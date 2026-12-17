@@ -2551,7 +2551,7 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 
 #### 2.8a.6 Preview builds
 
-HQ queues a Preview build for Accept, Rebuild or a described revision's stage check (origin
+HQ queues a Preview build for Accept, Rebuild or a handed-over revision's stage check (origin
 `describe`, *Stage check* below), and only for a Mate that builds previews (§2.8e *Who builds
 previews*). HQ holds the build's ID, origin, pinned head, progress and per-part result.
 The Mate's state HQ answers (§2.8) carries the actionable builds, each repository's `mainHead` and
@@ -2687,7 +2687,7 @@ the private request. A passing Accept or Rebuild deletes the change's preview se
 owns the active app versions. HQ owns the Preview build wire and its refusals in
 `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
-**Stage check.** HQ decides whether a described revision changes a stage definition and, when it
+**Stage check.** HQ decides whether a handed-over revision changes a stage definition and, when it
 does, queues a Preview build of origin `describe` for it, with no Acceptance and no version
 (`zeropsio/mate-hq:spec/changes.md`, Stage checks). zcp admits and takes it as an Accept, with each
 repository's current `main`, and runs it through the run above into the change's own preview
@@ -2699,7 +2699,8 @@ repository that joined or moved, or a Rebuild builds again. While HQ checks, the
 `checking`, which zcp reads as handed over. HQ shows the check on
 the card, holds Accept until it passes and tells the Mate holding the change of a failure once.
 describe-change writes the description and answers at once: zcp keeps no check of its own and waits
-for none. Cost: one build per described revision that changes a stage definition, reused by its
+for none. A working note queues none: HQ checks only a revision handed over (`handover=true`), so
+zcp takes a build of origin `describe` as that handover's. Cost: one build per handed-over revision that changes a stage definition, reused by its
 Accept. `TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothing`,
 `TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
 `TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`.
@@ -6607,7 +6608,7 @@ still the whole prompt (`TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut
 what it holds and nothing more, while the person reviews it by what it says. So the
 Mate writes it: `zerops_workflow action="describe-change" branch=… description=…` — markdown, at
 most 20000 characters and no NUL, which no text in HQ keeps — sets the body of the open change on that
-branch (`PATCH /api/mate/changes/:n {body}`). Without `handover=true` that write is a working note: pinned by `expectedHeads` to the revision HQ holds, so it never lands on a newer one (`head_moved`), with no event and no build; the Draft stays `working`, or stays offered when the note changed nothing (HC-WORKNOTE, HC-WORKNOTEPIN). `handover=true` ends the Draft: zcp sends `expectedHeads` naming every repository HQ holds a head of the change in (a joined repository whose branch stands at main has none), read from the copies holding its branch, and `builds="changed"` when the work changed a stage definition; it reports a handover only when HQ's answer carries `handover {heads, at, buildCheck}` (HC-HANDOVER, HC-HANDOVERCOPIES). `action="retry-build"` asks `POST /api/mate/changes/:n/retry-build` for a new build of the handed-over revision after its handover's build failed; HQ refuses it for a failed Accept's build, whose repair words therefore ask for a commit and handover or the person's own rerun (HC-RETRYBUILD, KL-DEPLOYLOG). A caller handing over a repair can pass
+branch (`PATCH /api/mate/changes/:n {body}`). Without `handover=true` that write is a working note: pinned by `expectedHeads` to the revision HQ holds, so it never lands on a newer one (`head_moved`), with no event and no build; the Draft stays `working`, or stays offered when the note changed nothing (HC-WORKNOTE, HC-WORKNOTEPIN). `handover=true` ends the Draft: zcp sends `expectedHeads` naming every repository HQ holds a head of the change in (a joined repository whose branch stands at main has none), read from the copies holding its branch, and `builds="changed"` when the work changed a stage definition; it reports a handover only when HQ's answer carries `handover {heads, at, buildCheck}` (HC-HANDOVER, HC-HANDOVERCOPIES). A failed build runs again only on the next handover, after a repair's commit, since HQ builds a revision once; a failed Accept's repair words ask for a commit and handover or the person's own rerun (KL-DEPLOYLOG). A caller handing over a repair can pass
 `expectedHead=` the full pushed commit. zcp refuses a different checkout head before it keeps or
 writes the description. A branch the classic dev service does not hold is described at its pushed
 head, read from the dev service's origin: one dev service moves between the Mate's Drafts, and

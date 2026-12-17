@@ -26,7 +26,6 @@ type handoverRig struct {
 	srv   *mcp.Server
 	mu    sync.Mutex
 	edits []hq.ChangeEdit
-	posts []string
 }
 
 func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response, error)) *handoverRig {
@@ -45,10 +44,6 @@ func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response
 			rig.mu.Lock()
 			rig.edits = append(rig.edits, edit)
 			rig.mu.Unlock()
-		case req.Method == http.MethodPost:
-			rig.mu.Lock()
-			rig.posts = append(rig.posts, req.URL.Path)
-			rig.mu.Unlock()
 		case req.Method+" "+req.URL.Path == "GET /api/mate/changes":
 			return previewTestAnswer(`{"change":` + ready + `}`), nil
 		}
@@ -66,10 +61,10 @@ func (r *handoverRig) call(t *testing.T, input map[string]any) (string, bool) {
 	return getTextContent(t, result), result.IsError
 }
 
-func (r *handoverRig) written() ([]hq.ChangeEdit, []string) {
+func (r *handoverRig) written() []hq.ChangeEdit {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.edits, r.posts
+	return r.edits
 }
 
 func refusalCode(t *testing.T, body string) string {
@@ -88,7 +83,7 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 		return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
 	})
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
-	edits, _ := rig.written()
+	edits := rig.written()
 	if failed || len(edits) != 1 || edits[0].Handover || edits[0].Builds != "" ||
 		len(edits[0].ExpectedHeads) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead ||
 		edits[0].Body == nil || *edits[0].Body != "Adds the item count." {
@@ -111,7 +106,7 @@ func TestDescribeChange_HCWorkNotePin_PinsTheNoteAndReadsTheStanding(t *testing.
 		return previewTestAnswer(withStanding(t, hqtest.Change(t, "edit.working"), "draft.ready")), nil
 	})
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
-	edits, _ := rig.written()
+	edits := rig.written()
 	if failed || len(edits) != 1 || edits[0].Handover || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead {
 		t.Fatalf("working note = %s, edits = %+v, want a note pinned to code's pushed head", body, edits)
 	}
@@ -161,7 +156,7 @@ func TestDescribeChange_HCHandoverAtMain_PinsOnlyTheReposWithAHead(t *testing.T)
 		`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"},{"repo":"web","head":null}]`, 1)
 	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(joined)
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
-	edits, _ := rig.written()
+	edits := rig.written()
 	if failed || len(edits) != 1 || len(edits[0].ExpectedHeads) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead {
 		t.Fatalf("handover with web at main = %s, edits = %+v, want code's head alone", body, edits)
 	}
@@ -189,7 +184,7 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 				input["builds"] = tc.builds
 			}
 			body, failed := rig.call(t, input)
-			edits, _ := rig.written()
+			edits := rig.written()
 			if len(edits) != 1 || !edits[0].Handover || edits[0].Builds != tc.builds || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || len(edits[0].ExpectedHeads) != 1 {
 				t.Fatalf("handover sent %+v, want handover at code's pushed head with builds %q", edits, tc.builds)
 			}
@@ -226,14 +221,14 @@ func TestDescribeChange_HCHandoverDirty_RefusesBeforeHQ(t *testing.T) {
 	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
 	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "builds": "changed"})
-	if edits, _ := rig.written(); len(edits) != 0 {
+	if edits := rig.written(); len(edits) != 0 {
 		t.Fatalf("dirty handover sent %+v, want nothing sent", edits)
 	}
 	if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "Nothing was handed over") || !strings.Contains(body, "uncommitted work") {
 		t.Fatalf("dirty handover = %s, want PREREQUISITE_MISSING naming the uncommitted work", body)
 	}
 	body, failed = rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
-	if edits, _ := rig.written(); failed || len(edits) != 1 || edits[0].Handover {
+	if edits := rig.written(); failed || len(edits) != 1 || edits[0].Handover {
 		t.Fatalf("working note from a dirty copy = %s, edits %+v, want the note sent", body, edits)
 	}
 }
@@ -293,7 +288,7 @@ func TestDescribeChange_HCHandoverAddressed_PinsTheAddressedCommitHQHasNoHeadOf(
 		t.Fatal(err)
 	}
 	rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
-	edits, _ := rig.written()
+	edits := rig.written()
 	if len(edits) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || edits[0].ExpectedHeads["web"] != hqtest.PreviewHead {
 		t.Fatalf("handover sent %+v, want code's commit beside web's", edits)
 	}
@@ -385,42 +380,6 @@ func TestDescribeChange_HCHandoverArgs_RefusesBuildsOutsideAHandover(t *testing.
 			if !failed || refusalCode(t, body) != platform.ErrInvalidParameter {
 				t.Errorf("%s = %s, want INVALID_PARAMETER", tc.name, body)
 			}
-		})
-	}
-}
-
-// witness: internal/tools/hq_change_retry_build.go | refused.Reason == "build_open": → refused.Reason == "build_opened":
-func TestRetryBuild_HCRetryBuild_AsksHQForANewBuildOfTheHandedOverRevision(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, recording, want string
-		status                int
-	}{
-		{name: "queued", recording: "retry-build.queued", want: "is queued"},
-		{name: "build open", recording: "retry-build.build-open", status: http.StatusConflict, want: "already running"},
-		{name: "not ready", recording: "retry-build.not-ready", status: http.StatusConflict, want: "hand over again"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
-				if req.Method+" "+req.URL.Path != "POST /api/mate/changes/7/retry-build" {
-					return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
-				}
-				if tc.status != 0 {
-					return previewTestRefusal(tc.status, hqtest.Change(t, tc.recording)), nil
-				}
-				return previewTestAnswer(hqtest.Change(t, tc.recording)), nil
-			})
-			body, failed := rig.call(t, map[string]any{"action": "retry-build", "service": "apidev", "branch": "feature"})
-			_, posts := rig.written()
-			var answer retryBuildResult
-			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || len(posts) != 1 || answer.PullRequest != 7 || !strings.Contains(answer.Message, tc.want) {
-				t.Fatalf("retry-build = %s (posts %v), want #7 saying %q", body, posts, tc.want)
-			}
-			if tc.status == 0 && answer.BuildID != "build-8" {
-				t.Errorf("retry-build build = %q, want build-8", answer.BuildID)
-			}
-			t.Logf("retry-build %s: %s", tc.name, answer.Message)
 		})
 	}
 }

@@ -309,7 +309,7 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 	}
 }
 
-// witness: internal/content/templates/agents_git_host.md | only on your next handover → on retry-build
+// witness: internal/content/templates/agents_git_host.md | only on your next handover → on a retry
 // witness: internal/content/templates/agents_git_host.md | add `builds="changed"` → add nothing
 func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 	t.Parallel()

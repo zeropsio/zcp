@@ -389,7 +389,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 // witness: internal/tools/hq_check_log.go | if part.Phase == reviewPhaseDeploy { → if false {
 // witness: internal/tools/hq_check_log.go | strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials) → strings.Join(lines, "\n"), reasonRedaction, func(s string) string { return s })
 // witness: internal/tools/hq_change_description.go | return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe → return origin == hq.PreviewBuildAccept
-// witness: internal/tools/hq_check_log.go | return readinessRepairWords + " " + retryBuildAgainWords → return readinessRepairWords
+// witness: internal/tools/hq_check_log.go | return readinessRepairWords + " " + handoverAgainWords → return readinessRepairWords
 // witness: internal/tools/hq_check_log.go | if build.Origin == hq.PreviewBuildAccept { → if false {
 func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	t.Parallel()
@@ -405,14 +405,14 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		{Facility: "local0", Tag: "api", Timestamp: "2026-11-26T20:00:05Z", ContainerID: "runtime", Message: "panic: connect https://user:hunter2@db.example refused"},
 	})
 	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
-	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft", "action=\"retry-build\": no new commit and no second handover"} {
+	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft", "runs again only on your next handover"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q lacks %q", got, want)
 		}
 	}
 	checks.PreviewBuild.Origin = hq.PreviewBuildAccept
-	if accepted := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); !strings.Contains(accepted, "commit and hand over") || strings.Contains(accepted, "action=\"retry-build\"") || strings.Contains(accepted, "describe the Draft again") {
-		t.Errorf("an Accept's failure offers retry-build, which HQ refuses for it, or no commit and handover: %q", accepted)
+	if accepted := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); !strings.Contains(accepted, "commit and hand over") || strings.Contains(accepted, "only on your next handover") || strings.Contains(accepted, "describe the Draft again") {
+		t.Errorf("an Accept's failure says a handover runs it again, though the person's acceptance started it, or asks no commit and handover: %q", accepted)
 	}
 	for _, absent := range []string{"build finished", "hunter2"} {
 		if strings.Contains(got, absent) {

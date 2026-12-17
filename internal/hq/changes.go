@@ -505,8 +505,9 @@ type PreviewBuildOrigin string
 const (
 	PreviewBuildAccept  PreviewBuildOrigin = "accept"
 	PreviewBuildRebuild PreviewBuildOrigin = "rebuild"
-	// PreviewBuildDescribe is a described revision's stage check: HQ queues
-	// it when the revision changes a stage definition; it has no version.
+	// PreviewBuildDescribe is a handed-over revision's stage check: HQ queues
+	// it when the revision changes a stage definition, never for a working
+	// note; it has no version.
 	PreviewBuildDescribe PreviewBuildOrigin = "describe"
 )
 
@@ -705,16 +706,6 @@ func (c Client) EditChange(ctx context.Context, number int, edit ChangeEdit) (Ch
 		return change, ErrHandoverUnacknowledged
 	}
 	return change, nil
-}
-
-// RetryBuild asks HQ to build the handed-over revision of change number
-// again after its build failed or found Zerops unavailable. HQ refuses 409
-// with reason build_open while a build is open and revision_not_ready when
-// no such build is the latest at the handed-over heads.
-func (c Client) RetryBuild(ctx context.Context, number int) (PreviewBuildReceipt, error) {
-	var answer PreviewBuildReceipt
-	err := c.Once().call.json(ctx, http.MethodPost, changePath(number)+"/retry-build", c.authorization(), nil, &answer)
-	return answer, err
 }
 
 // changePath is the Mate's change number, as its API names it: a number

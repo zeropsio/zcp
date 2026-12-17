@@ -128,22 +128,20 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
-// retryBuildAgainWords tell the Mate that a failed build runs again with no new
-// commit by retry-build (plan wire §2): a failure the Draft does not have
-// needs neither a commit nor a second handover.
-const retryBuildAgainWords = "When the app in the Draft passes that same readiness check on its dev server and needs no change, run the failed build again with zerops_workflow action=\"retry-build\": no new commit and no second handover."
+// handoverAgainWords tell the Mate that a handover's failed build runs again
+// only on its next handover, which a repair's commit starts: HQ builds a
+// revision once, so a handover of the same commit builds nothing.
+const handoverAgainWords = "This build ran because you handed the Draft over, and it runs again only on your next handover: after a repair, commit, push and hand over. A handover of the same commit builds nothing again; when the Draft needs no change, tell the person what failed."
 
-// acceptAgainWords tell the Mate how a failed Accept's build runs again
-// (words without the action's name, which atoms_lint keeps in its home):
-// retry-build reruns only a handover's build (HQ refuses it for an Accept's).
-const acceptAgainWords = "retry-build runs only the build a handover started, not this one, which the person's acceptance started: after a repair, commit and hand over; when the Draft needs no change, the person runs this build again."
+// acceptAgainWords tell the Mate how a failed Accept's build runs again.
+const acceptAgainWords = "The person's acceptance started this build: after a repair, commit and hand over; when the Draft needs no change, the person runs this build again."
 
 // repairWords is what a failed deploy or health of build asks of the Mate.
 func repairWords(build hq.PreviewBuild) string {
 	if build.Origin == hq.PreviewBuildAccept {
 		return readinessRepairWords + " " + acceptAgainWords
 	}
-	return readinessRepairWords + " " + retryBuildAgainWords
+	return readinessRepairWords + " " + handoverAgainWords
 }
 
 // isAcceptFailure reports whether HQ's failed build, the change's latest
