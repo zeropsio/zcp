@@ -171,7 +171,9 @@ names, replaced whole in one rename, never holding a credential:
 - A wake is a standing fact: `wake` names it until 32 later wakes push it out, and every read zcp
   takes carries the list as the file stood before HQ was asked. Which wakes it worked zcp keeps in
   its own state directory, not here, so a reload or restart of zcp neither works a wake twice nor
-  misses one the server acknowledged meanwhile.
+  misses one the server acknowledged meanwhile. Each entry is `{delivery, number, copy?}`: a server
+  that advertises previews protocol 6 also writes the wake's `copy` (`draft` or `preview`, absent
+  read as `preview`), only with a zcp that lists `previews-draft-wake`.
 - `turn` says whether a turn works in the Mate now: `running` while a run of any of its
   conversations or crews works, on any provider, never while it only waits on its person's answer;
   `at` is when that last changed, RFC 3339 UTC, dated from the Mate's own record so a restart of

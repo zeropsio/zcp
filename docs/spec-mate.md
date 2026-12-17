@@ -2583,8 +2583,9 @@ of its part set before it submits any part, then runs the parts side by side; no
 another, and HQ holds one open build per change. HQ's rechecks after a move of `main` (an origin
 `rebuild` it starts by itself, `zeropsio/mate-hq:spec/protocol.md`, Preview builds) reach the Mate as
 any `build` delivery and are taken like any build, so they need no capability beyond `previews`
-protocol 1. Every merge rechecks every open accepted change of every Mate of the application that
-named the moved repository; each Mate takes them in turn.
+protocol 1. A move of `main` rebuilds an open accepted change only when its application keeps
+Previews on the latest main or a merge of it waits; otherwise the change reads `main-moved` until
+a person updates it. Each Mate takes its rebuilds in turn.
 
 Preview failure reasons sent to HQ redact credentials and known values of the part's and the
 project's secrets from log diagnostics. When either environment read fails, the report carries the
@@ -2980,7 +2981,10 @@ wakes nothing.
   in the state file (§2.8) and the preview pass works it once (L11): it starts every stopped preview
   service of the change, all at once, writes what runs as soon as the starts are asked (each
   `waking`), and writes it again when they end. A wake of a change the read does not list open with
-  `previews: "run"` is worked as nothing. A wake is a standing fact in the state file:
+  `previews: "run"` is worked as nothing. A wake's `copy` in the state file names which copy the
+  person woke: `draft` wakes the change's Draft (its branch's dev pools, §2.8f) whatever its
+  `previews`, so the Draft wakes beside a running Preview; `preview` or none wakes what the change's
+  `open` is, as above; a copy zcp does not know is worked as nothing. A wake is a standing fact in the state file:
   every read carries the file's `wake` list as it stood before HQ was asked, and every `wake`
   delivery asks one whole read (the deliveries of one moment share it), so a read older than the
   wake, or one patched with a stale or absent previews word, never works it; an unreadable file
@@ -3024,7 +3028,11 @@ puts its dev pools to sleep and wakes them as §2.8f says; the server then adver
 whose `open` is its dev copy only for a Mate at protocol 3 or above. A server that writes no `turn`
 leaves the pools unswept. zcp lists `previews-check` too when it runs HQ's stage checks of described
 revisions (§2.8a.6 *Stage check*) and starts no such check by itself; the server then advertises `{ "protocol": 4 }`, and HQ
-queues a stage check only for a Mate at protocol 4 or above.
+queues a stage check only for a Mate at protocol 4 or above. zcp lists `previews-draft-wake` too when it
+reads a wake's `copy` (*Sleep and wake*); the server then advertises `{ "protocol": 6 }` while it
+also writes `copy` into each `wake` entry (it advertises 5 with `previews-handover`, 6 only with
+both), and only then does HQ keep an accepted version's previews running across newer work and
+deliver a wake of the Draft copy.
 
 **Who reads a change across repositories.** zcp lists `change-numbers` in the same `capabilities`
 when it names a change by its application's number alone (HQ's change routes, the mark, the runs

@@ -176,11 +176,19 @@ const mateCapabilityPreviewsCheck = "previews-check"
 // previews protocol 5 (docs/spec-mate.md §2.8e Handover).
 const mateCapabilityPreviewsHandover = "previews-handover"
 
+// mateCapabilityPreviewsDraftWake says this zcp reads a wake's copy and
+// wakes a change's Draft on a wake of copy draft whatever its previews: a
+// Mate server whose zcp lists it advertises previews protocol 6, and only
+// then does HQ keep an accepted version's previews running across newer work
+// and deliver a wake of the Draft copy (docs/spec-mate.md §2.8e Sleep and
+// wake).
+const mateCapabilityPreviewsDraftWake = "previews-draft-wake"
+
 // mateCapabilities is the one list of what this zcp offers the Mate and HQ:
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover}
+	return []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake}
 }
 
 // capabilitiesAnswer is zcp capabilities --json.

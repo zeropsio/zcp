@@ -43,11 +43,13 @@ type wakeDone struct {
 }
 
 // previewWakes is what the preview pass does for each of wakes, by read:
-// every stopped preview service of a change read lists open with previews
-// running, the Draft of one it lists open with previews stopped, by its
-// branch (its open is the dev copy, whose pools wake, docs/spec-mate.md
-// §2.8f), and nothing for any other, nor for one whose change read cannot
-// tell.
+// a wake of the Draft copy wakes the Draft of a change read lists open, by
+// its branch, whatever its previews; any other wakes what its open is: every
+// stopped preview service of a change read lists open with previews running,
+// the Draft of one it lists open with previews stopped (its open is the dev
+// copy, whose pools wake, docs/spec-mate.md §2.8f). It does nothing for a
+// change read lists open no more, a copy zcp does not know, nor for one
+// whose change read cannot tell.
 func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewService) []wakeAct {
 	var acts []wakeAct
 	for _, wake := range wakes {
@@ -61,6 +63,12 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewS
 			act.outcome = fmt.Sprintf("not started: its change could not be read: %v", err)
 		case change == nil || !hq.ChangeIsOpen(change.State):
 			act.outcome, act.worked = "nothing to wake: HQ lists the change open no more", true
+		case wake.Copy != "" && wake.Copy != hq.WakeCopyPreview && wake.Copy != hq.WakeCopyDraft:
+			act.outcome, act.worked = fmt.Sprintf("nothing to wake: zcp knows no copy %q", wake.Copy), true
+		case wake.Copy == hq.WakeCopyDraft && change.Branch == "":
+			act.outcome, act.worked = "nothing to wake: HQ names no branch of its Draft", true
+		case wake.Copy == hq.WakeCopyDraft:
+			act.draft = change.Branch
 		case change.Previews != hq.PreviewsRun && change.Branch == "":
 			act.outcome, act.worked = "nothing to wake: its previews stop and HQ names no branch of its Draft", true
 		case change.Previews != hq.PreviewsRun:

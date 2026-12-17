@@ -40,9 +40,11 @@ request, not in the Draft and not in Accept's build: HQ reads the pull
 request's checks, holds Merge while one fails and calls you with it. Leave
 them to CI: looping them to green in the Draft only spends the person's turn.
 
-When `main` moves, zcp checks every accepted change again on the new `main` by
-itself, and Merge waits until that check passes. A failed recheck calls you the
-way a failed Accept does.
+When `main` moves, HQ rebuilds an accepted change on the new `main` only when
+its application keeps Previews on the latest main or a merge of it waits;
+otherwise the change reads behind main (`main-moved`) until a person updates it,
+and Merge waits until that rebuild passes. A failed rebuild calls you the way a
+failed Accept does.
 
 A change's previews sleep after an hour nobody opened them and start again when
 someone opens them in Mate, which shows them waking; `zcp preview` wakes them

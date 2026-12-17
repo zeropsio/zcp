@@ -118,7 +118,16 @@ func (n MateStateNamed) Turn() (turn MateTurn, ok bool) { return n.turn, n.turns
 type MateWake struct {
 	Delivery string `json:"delivery"`
 	Number   int    `json:"number"`
+	// Copy is which copy of the change the person woke: WakeCopyDraft its
+	// Draft's dev copies, WakeCopyPreview or "" what its open is.
+	Copy string `json:"copy,omitempty"`
 }
+
+// The words of a wake's copy (docs/spec-mate.md §2.8e Sleep and wake).
+const (
+	WakeCopyPreview = "preview"
+	WakeCopyDraft   = "draft"
+)
 
 // Wakes are the file's `wake`, the latest last: HQ's wake deliveries the
 // server heard, each a person's press (docs/spec-mate.md §2.8e Sleep and
