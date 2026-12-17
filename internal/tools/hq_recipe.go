@@ -39,7 +39,7 @@ const recipePairMountRoot = "/var/www"
 // Where the person accepts it is Mate's own surface — the project's page,
 // whose card lists it as a change row — so the line names that and nothing
 // else: an agent that invented "Mate → Review … press Merge" sent a person
-// to a place that does not exist (atlas.studio, 2026-10-30).
+// to a place that does not exist (live, 2026-10-30).
 const recipeLanding = "HQ lands the change on main by itself; one whose merge would import, stop or start a service in a stage or production environment made from a tier — " + recipeHeldForPerson + ". One whose tier builds a setup main of its repository does not declare yet lands only once the change adding that setup is merged: say so, and never point a tier at a setup only an open change holds without it. Tell the person so in one line, and what accepting does: Stage gets it at once, Production on its next release, billed"
 
 // recipeHeldForPerson is where a change that changes an environment waits:

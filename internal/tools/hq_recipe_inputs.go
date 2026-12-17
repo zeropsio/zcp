@@ -64,7 +64,7 @@ func discoverWithoutPreviews(ctx context.Context, client platform.Client, projec
 // A pair's zerops.yaml is read from its dev checkout on the mount, else from
 // its repository's main in HQ (readMain, nil reads none): a pool holds no
 // checkout of its own, and a dev checkout is still empty when a classic
-// bootstrap closes, before develop puts the code in (the Mate Web Mate,
+// bootstrap closes, before develop puts the code in (a Mate,
 // 2026-10-27, whose recipe never composed for want of it).
 //
 // A dev-service pair whose repository's main holds the pool setup of every

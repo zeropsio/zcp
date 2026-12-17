@@ -25,7 +25,7 @@ import (
 // What serves only a Mate — the owner's cloud agent, a person's own tooling —
 // stays on the AI Agent tier, and Stage and Small Production leave it out.
 // Who decides that is the person, never a heuristic (the owner, 2026-10-28,
-// after atlas.studio's agentrunner named its pair's own stage, so zcp's
+// after a Mate's agentrunner named its pair's own stage, so zcp's
 // address rule carried it into both): the agent asks, and records the answer
 // with zerops_workflow action="group-recipe" mateOnly={"<hostname>": true}
 // — or false, to carry a service the rules would keep. zcp keeps the choice

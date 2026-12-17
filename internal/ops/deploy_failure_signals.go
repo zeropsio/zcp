@@ -139,7 +139,7 @@ func buildSignalLibrary() []failureSignal {
 		// PREPARE phase
 		// =================================================================
 		{
-			// The thread limit in run.prepareCommands: Relay's elixir pool
+			// The thread limit in run.prepareCommands: a Mate's elixir pool
 			// image, PREPARING_RUNTIME_FAILED on "Failed to create dirty cpu
 			// scheduler thread … error = 11" (2026-10-27).
 			id:         "prepare:thread-limit",
@@ -260,7 +260,7 @@ func buildSignalLibrary() []failureSignal {
 			build:         transportUploadUnfinished,
 		},
 		{
-			// Live incident (atlas.studio, 2026-10-28): zcli's upload of a
+			// Live incident (2026-10-28): zcli's upload of a
 			// 1.2 GB tree ended "io: read/write on closed pipe" 65 s in. zcli
 			// opens the upload before it packs the tree, so a large tree
 			// leaves it idle at first. No build was triggered.

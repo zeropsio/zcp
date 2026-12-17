@@ -18,7 +18,7 @@ import (
 // nobody changed since, still says what zcp composed — and a Mate's project
 // changes shape after its first recipe lands: its pairs move onto dev pools,
 // a part is added or removed, a runtime changes type. Left additive, such a
-// tier described a dev service for good (Sample Apps and Relay, 2026-10-27).
+// tier described a dev service for good (two Mates' projects, 2026-10-27).
 // So zcp proposes its OWN tier anew when the project's shape changed, as the
 // Mate's recipe change, which HQ lands by itself unless its merge would
 // change an environment made from the tier (recipeLanding).

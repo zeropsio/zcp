@@ -13,7 +13,7 @@ import (
 // pass reads the Mate's changes and main of the recipe repository, composes,
 // and only then opens or pushes its change, so two at once both read HQ from
 // before either change existed: on 2026-10-27 Core landed the first pass's
-// change onto Mate Web's empty recipe repository, and the second, composed
+// change onto a Mate's empty recipe repository, and the second, composed
 // against that empty main, pushed a second root commit onto a change of its
 // own that HQ judged unrelated to main and could never land. Passes start
 // together within one zcp — its start (GroupRecipeAtStart), the pass a

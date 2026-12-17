@@ -19,7 +19,7 @@ import (
 // A second Mate, a stage and a production are all made from the group
 // recipe's tiers, so the recipe follows the Mate's project (D36) without
 // waiting for the next bootstrap, adopt, develop start or zcp start: on
-// 2026-10-27 the Relay Mate's agent imported a Box and a runner pair, and its
+// 2026-10-27 a Mate's agent imported a Box and a runner pair, and its
 // recipe caught up only when the Mate restarted the next morning. So a tool
 // call that changes what the recipe reads asks for the recipe pass again
 // (RecipeFollower), after it answered and off its path: the pass runs under

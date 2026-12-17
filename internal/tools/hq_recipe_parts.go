@@ -639,7 +639,7 @@ func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, ope
 // A new part — one in a repository no tier on main carries, which a Mate
 // adds by bootstrapping a pair on a new repository in HQ — reaches main by
 // no steer: the new Mates and environments made from the tiers would never
-// get it while nobody calls for it (Bob Shock's firma and dakar, 2026-11-20).
+// get it while nobody calls for it (two new parts of a Mate's project, 2026-11-20).
 // So the pass proposes it itself, every new part in one change, as the
 // Mate's one open recipe proposal; a person who closes it unmerged is not
 // asked again until a later recipe change of the Mate merges

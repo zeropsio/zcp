@@ -43,7 +43,7 @@ import (
 // pooled path at its own start too (StandupAtBoot); one run at a time per
 // project.
 //
-// Done by the model, that took sixteen minutes on the Beviro trial
+// Done by the model, that took sixteen minutes on a customer trial
 // (2026-09-29): an improvised adopt, then one deploy after another, and a
 // stage it could not place. Done here, the model makes one call and is left
 // with the part only it can do — starting each dev server, whose command is

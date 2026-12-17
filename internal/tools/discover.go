@@ -242,7 +242,7 @@ func enrichWithMetaStatus(result *ops.DiscoverResult, stateDir string, activity 
 // (ServiceInfo.Deployed false) — "" when there are none. A startWithoutCode
 // import leaves a runtime ACTIVE, and a checkout may already hold the
 // repository's source, so without it an agent reads "active and deployed"
-// and treats an empty container as a running app (the Beviro trial,
+// and treats an empty container as a running app (a customer trial,
 // 2026-09-29). The note says what the flag means and what fills the service.
 func emptyRuntimesNote(services []ops.ServiceInfo) string {
 	var empty []string

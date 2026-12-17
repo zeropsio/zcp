@@ -20,7 +20,7 @@ import (
 // tier's services are written in decides nothing; their priorities do —
 // the platform creates a priority at a time, each wave deployed before the
 // next starts — so a target at priority 9 resolved in a reader at 1 on the
-// first boot (live, Mate2 lab, 2026-10-28). A service's own
+// first boot (live, 2026-10-28). A service's own
 // ${zeropsSubdomain} resolves on its first boot, and a reference in a
 // project variable resolves in each service under the same rule.
 //
@@ -51,7 +51,7 @@ type tierRank struct {
 // subdomainRead is a read by a runtime of a tier (reader) of another of the
 // tier's services' public address (target), through a
 // ${<host>_zeropsSubdomain} reference: where the reader reads it
-// (variable: `its ATLAS_SERVER`, `setup "prod"'s run.envVariables.API_URL`).
+// (variable: `its KIOSK_SERVER`, `setup "prod"'s run.envVariables.API_URL`).
 type subdomainRead struct {
 	reader, target, variable string
 }

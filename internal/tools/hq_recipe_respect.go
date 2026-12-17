@@ -19,7 +19,7 @@ import (
 // A Mate's recipe change is zcp's only while its branch holds what zcp last
 // pushed there. Anyone else's commit on it — the Mate's agent editing a tier
 // it disagrees with, a person in HQ — makes the change theirs, and zcp pushes
-// nothing over it again: on atlas.studio's change #2 (2026-10-28) the agent
+// nothing over it again: on a Mate's change #2 (2026-10-28) the agent
 // pushed stage and production without the owner's cloud agent, and every
 // pass after pushed zcp's composition back over it.
 //

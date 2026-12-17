@@ -19,7 +19,7 @@ import (
 
 // A Mate's group recipe is what a second Mate (Add Mate), the group's stage
 // and its production are built from: a project with no recipe on its
-// recipe repository's main breaks every one of them (the Mate Web Mate,
+// recipe repository's main breaks every one of them (a Mate,
 // 2026-10-27, whose group repository stayed empty). So a pass that cannot
 // propose a tier main lacks — a part whose stage setup nothing records and
 // no zerops.yaml tells — makes it a required step: on the bootstrap

@@ -50,8 +50,8 @@ import (
 // so every environment the tier creates gets its own value of the shape its
 // reader expects: any random value serves it. Every other secret a person set
 // by hand — a vendor's key, an OAuth client's ID, a password, an opaque value
-// — no random value serves: Bea's project, made from atlas.studio's AI Agent
-// tier, got ATLAS_GOOGLE_CLIENT_ID as 32 random characters and Google answered
+// — no random value serves: a Mate's project, made from another's AI Agent
+// tier, got KIOSK_GOOGLE_CLIENT_ID as 32 random characters and Google answered
 // invalid_client. So it is left out of the vault it was in, the environment
 // holding no such variable until a person sets it, and the tier's header
 // names it as what to set before the environment can work (unsetValue). An
@@ -445,7 +445,7 @@ func groupVaultFields(envs []ProjectEnvVar, w valueWriter) []yamlField {
 }
 
 // unsetValue is a value a tier leaves for a person to set before the
-// environment can work: the variable's owner — `runtime "atlas"`, "" for the
+// environment can work: the variable's owner — `runtime "kiosk"`, "" for the
 // project — the hostname the tier runs that service under ("" for the
 // project) and its key.
 type unsetValue struct{ owner, host, key string }

@@ -700,7 +700,7 @@ func buildOneSnapshot(svc platform.ServiceStack, meta *ServiceMeta, ws *WorkSess
 //     before ZCP touched them (the fizzy-export case). ACTIVE alone is not
 //     enough: a runtime imported startWithoutCode is ACTIVE too, holding
 //     only a placeholder version, and adopting it must leave it
-//     never-deployed so develop runs its first deploy (the Beviro trial,
+//     never-deployed so develop runs its first deploy (a customer trial,
 //     2026-09-29: a Mate's recipe runtimes read "active and deployed").
 //  4. meta.ProvisionedFromGit AND live ACTIVE — see below.
 //
