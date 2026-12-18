@@ -93,7 +93,7 @@ func handleOpenChange(
 	}
 	if err != nil {
 		// Only an open setup change: HQ would refuse this open on its branch.
-		if answer, aimed := setupHandoverOnRefusal(stateDir, target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, openSetupChangeOn); aimed {
+		if answer, aimed := setupHandoverOnRefusal(stateDir, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, openSetupChangeOn); aimed {
 			return answer, nil, nil
 		}
 		return convertError(err, WithRecoveryStatus()), nil, nil

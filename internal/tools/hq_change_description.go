@@ -663,7 +663,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		// No copy of zcp's holds the setup repository's own edit, pushed
 		// from the agent's shell: a describe of it is no Draft refusal.
-		if answer, aimed := setupHandoverOnRefusal(stateDir, target, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, describedSetupChange); aimed {
+		if answer, aimed := setupHandoverOnRefusal(stateDir, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, describedSetupChange); aimed {
 			return answer, nil, nil
 		}
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -903,13 +903,9 @@ func describedCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget,
 // named in HQ's state (describedSetupChange for a describe,
 // openSetupChangeOn for an open); or, with no branch named and service
 // naming the setup repository itself and no pair of that name, at the setup
-// repository, whose open change it names when one is. A lease of the setup repository is a copy
-// like any other, and its refusal stands. read is asked only past that check.
-// aimed is false while the state is unread.
-func setupHandoverOnRefusal(stateDir string, target changeTarget, input WorkflowInput, read func() hq.MateRead, setupOn func(hq.MateRead, string) *hq.MateChange) (*mcp.CallToolResult, bool) {
-	if target.Repo == hq.RecipeRepo {
-		return nil, false
-	}
+// repository, whose open change it names when one is. aimed is false while
+// the state is unread.
+func setupHandoverOnRefusal(stateDir string, input WorkflowInput, read func() hq.MateRead, setupOn func(hq.MateRead, string) *hq.MateChange) (*mcp.CallToolResult, bool) {
 	state := read()
 	named := strings.TrimSpace(input.Branch)
 	if branch, refusal := changeBranchOf(named); refusal == nil {

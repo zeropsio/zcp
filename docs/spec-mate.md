@@ -6746,8 +6746,7 @@ service — and describes the change open on the branch that copy holds, never a
 (`TestDescribeChange_ByBranch`). No copy is a refusal naming the step that makes one, except for a
 setup change: the agent pushes its own tier edit from its shell (*A tier edit of the Mate's own*),
 so no copy of zcp's holds it. A describe whose target or copy is refused (no repository resolved,
-no copy holding the branch, a copy not read, a moved expected head) reads HQ's state, unless it
-named a lease of `group`, which is a copy like any other and keeps its refusal. Where the Mate's
+no copy holding the branch, a copy not read, a moved expected head) reads HQ's state. Where the Mate's
 newest change on the branch named is its change in `group`, open or merged (HQ may land it on the
 push, before the describe), the describe is answered without an error: the setup change needs no
 hand-over, since HQ judges it on each push, nothing is written, no change is named, and the answer

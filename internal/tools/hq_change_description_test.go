@@ -910,7 +910,6 @@ func recordedOpenChange(t *testing.T, standing string) string {
 // witness: internal/tools/hq_change_description.go | (newest.State != hq.ChangeOpen && newest.State != hq.ChangeMerged) → newest.State == ""
 // witness: internal/tools/hq_change_open.go | return hqc.ReadMate(hq.MatePartChanges) }, openSetupChangeOn); aimed { → return hqc.ReadMate(hq.MatePartChanges) }, describedSetupChange); aimed {
 // witness: internal/tools/hq_change_description.go | return setupHandoverAnswer(input.Service, nil), true → return nil, false
-// witness: internal/tools/hq_change_description.go | if target.Repo == hq.RecipeRepo { → if false {
 // witness: internal/tools/hq_change_description.go | return err == nil && meta == nil → return err == nil || meta == nil
 // witness: internal/tools/hq_change_description.go | if named != "" || !namesSetupRepository(stateDir, input.Service) { → if !namesSetupRepository(stateDir, input.Service) {
 // witness: internal/tools/hq_change_open.go | if setup := setupChangeHolding(refused.Reason, state, branch); setup != nil { → if setup := setupChangeHolding(refused.Reason, state, branch); false && setup != nil {
@@ -924,7 +923,7 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 	const open, describe = "open-change", actionDescribeChange
 	inOtherRepo := `{"code":"conflict","reason":"branch_in_other_repo"}`
 	for _, tc := range []struct {
-		name, action, pair, service, branch, lease, words string
+		name, action, pair, service, branch, words string
 		// checkout is the branch the dev checkout holds, "other" for none given.
 		checkout string
 		// more are further pairs of other repositories, hostname → repo.
@@ -952,8 +951,6 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 			changes: []string{change(3, hq.RecipeRepo, "feature", "merged"), change(7, "code", "feature", "open")}},
 		{name: "describe: a closed setup change's branch", action: describe, branch: "setup/dropped",
 			changes: []string{change(4, hq.RecipeRepo, "setup/dropped", "closed")}},
-		{name: "describe: a lease of the setup repository off its branch", action: describe, lease: "setup/lean", branch: "setup/lean",
-			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}},
 		{name: "describe: a pair named after the setup repository", action: describe, pair: hq.RecipeRepo, service: hq.RecipeRepo, checkout: "main",
 			changes: []string{change(36, hq.RecipeRepo, "setup/lean", "open")}},
 		{name: "open: a code branch a merged setup change once used reaches HQ", action: open, branch: "fix-cache",
@@ -985,10 +982,6 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 				writeWiredPair(t, dir, host, repo)
 			}
 			service := tc.service
-			if tc.lease != "" {
-				writeHQLeaseRecord(t, dir, "grouppool", 2, "https://hq.example/git/org/"+labApp+"/"+hq.RecipeRepo+".git", tc.lease)
-				service = "grouppool-2"
-			}
 			state := `{"projectId":"project","rev":1,"chief":null,"appId":"` + labApp + `","repos":[{"name":"code","mainHead":"` + hqtest.PreviewMain + `"}],` +
 				`"changes":[` + strings.Join(tc.changes, ",") + `],"previewBuilds":[]}`
 			rt := runtime.Info{InContainer: true, MateEnabled: true, OrgID: "org", HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key",
