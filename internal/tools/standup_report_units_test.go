@@ -149,3 +149,32 @@ func TestStandupReport_SRNoRecipe_AnApplicationWithoutARecipe(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/tools/standup_report.go | ahead = fmt.Sprintf("Draft's branch %q", branch) → ahead = hqBase
+// witness: internal/tools/standup_report.go | if draft != "" { → if false {
+func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
+	t.Parallel()
+	const repo, head, built = "app1/app", "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
+	for _, tt := range []struct {
+		name, got string
+		want      []string
+	}{
+		{"built from the Draft", builtWords(repo, built, "add-site"),
+			[]string{"built at 222222222222", `the head of the Draft's branch "add-site"`, "main lacks the parts' setups"}},
+		{"built from main", builtWords(repo, built, ""), []string{"app1/app was built at 222222222222."}},
+		{"the Draft moved on", standupPooledNext(pooledOutcome{
+			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
+			ahead:   map[string]string{repo: head}, main: map[string]string{repo: built}, draft: map[string]string{repo: "add-site"},
+		}), []string{`app1/app's Draft's branch "add-site" is at 111111111111, ahead of what was built (222222222222)`}},
+		{"main moved on", standupPooledNext(pooledOutcome{
+			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
+			ahead:   map[string]string{repo: head}, main: map[string]string{repo: built}, draft: map[string]string{},
+		}), []string{"app1/app's main is at 111111111111, ahead of what was built (222222222222)"}},
+	} {
+		for _, want := range tt.want {
+			if !strings.Contains(tt.got, want) {
+				t.Errorf("%s: %q lacks %q", tt.name, tt.got, want)
+			}
+		}
+	}
+}
