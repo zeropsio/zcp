@@ -16,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -278,5 +279,44 @@ func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 	}
 	if d := lab.birth.draft; d == nil || len(d.tiers) == 0 {
 		t.Errorf("draft = %+v, want the tier edits it wrote", d)
+	}
+}
+
+// draftPartZeropsYAML is a repository's zerops.yaml holding a new part's
+// setups: site, its stage's, and sitepool, its dev pool's.
+const draftPartZeropsYAML = "zerops:\n  - setup: site\n    build:\n      base: nodejs@22\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: node index.js\n  - setup: sitepool\n    run:\n      base: nodejs@22\n      start: zsc noop\n"
+
+// witness: internal/tools/pooled_draft.go | Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public}}, → Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part}},
+func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
+	t.Parallel()
+	plan := pooledParts("site")
+	plan[0].Runtime.PublicAccess = string(topology.PublicAccessSubdomain)
+	part := pooledPartsFromPlan(plan)[0]
+	layout, _, err := bundle.BuildGroupRecipe(bundle.GroupRecipeInputs{
+		Name:     "app",
+		Runtimes: []bundle.GroupRuntime{part.draftRuntime("https://example.invalid/acme/app", draftPartZeropsYAML, "zcp")},
+	})
+	if err != nil {
+		t.Fatalf("compose: %v", err)
+	}
+	checked := 0
+	for _, tier := range layout.Tiers {
+		var doc struct {
+			Services []map[string]any `yaml:"services"`
+		}
+		if err := yaml.Unmarshal([]byte(tier.ImportYAML), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range doc.Services {
+			if host, _ := s["hostname"].(string); host == "sitestage" || host == "site" {
+				checked++
+				if s["enableSubdomainAccess"] != true {
+					t.Errorf("%s: %s opens to nobody, want the plan's subdomain access:\n%s", tier.Title, host, tier.ImportYAML)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatalf("no tier carries the part: %+v", layout.Tiers)
 	}
 }

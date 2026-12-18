@@ -357,15 +357,17 @@ func recipeTierFileBodies(tiers []recipeServiceTier) map[string]string {
 
 // draftRuntime is the part as the recipe's composer reads a part it carries,
 // before the project runs it: its dev pool beside its stage, built from
-// repoURL with the setups zeropsYAML holds, the stage typed by its setup,
-// the pool admitting zcpHostname over SSH.
+// repoURL with the setups zeropsYAML holds, the stage typed and opened as the
+// plan records it — no live stage gives its own, and a pool's access never
+// stands in for a part's — the pool admitting zcpHostname over SSH.
 func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bundle.GroupRuntime {
+	public := p.publicAccess != string(topology.PublicAccessNone)
 	return bundle.GroupRuntime{
 		DevHostname: p.pool, DevPool: true,
-		Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part}},
+		Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public}},
 		ServiceType: bundle.PoolType, RepoURL: repoURL, SetupName: p.pool,
 		ZeropsYAMLBody:   zeropsYAML,
-		SubdomainEnabled: p.publicAccess != string(topology.PublicAccessNone),
+		SubdomainEnabled: public,
 		ServiceEnvs:      []bundle.ProjectEnvVar{{Key: bundle.PoolSSHIsolationKey, Value: bundle.PoolSSHIsolation(zcpHostname)}},
 	}
 }
