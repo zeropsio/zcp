@@ -3406,10 +3406,10 @@ else about "is there a newer Mate" is answered by zcp and merely displayed:
    the click. `zcp mate update` writes an `update` request to the release loader, which drains the
    Mate, installs the newer Mate or zcp, starts it and records its receipt; zcp being behind is the
    same verb (step 7).
-5. **One check: Check for updates.** The status behind the line is the server's last read of it —
-   at start, on the keep job's `cancel` (a container not crossed yet), or on demand — so a release just published is invisible
-   until one of those.
-   The Mate menu therefore always offers "Check for updates"
+5. **One check: Check for updates, outside the loader.** The status behind the line is the
+   server's last read of it — at start, on the keep job's `cancel` (a container not crossed yet), or
+   on demand — so a release just published is invisible until one of those. Under the release
+   loader (step 7) the loader asks on its own timer, and the Mate menu offers no check. Outside it the menu offers "Check for updates"
    wherever `capabilities.mateUpdate` is true; it calls `zerops.mate.checkUpdate` (read scope,
    never operate), whose handler runs `zcp mate status --json` — the same reader, which
    reads the release source on every call — stores the answer as the descriptor's `update` and returns it, so
