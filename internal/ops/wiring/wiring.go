@@ -173,28 +173,36 @@ func (n Names) addresses(value string, parts []string) []occurrence {
 	return out
 }
 
-// urlHosts finds each part's hostname as the host after `://` or `@`, with
-// the port written beside it.
+// urlHosts finds each part's hostname as the host of a URL's authority:
+// after `://` and after any user-info (`user:pw@`), with the port written
+// beside it. A user name, an e-mail address or a scope (`@appstage/ui`) is no
+// host.
 func urlHosts(value string, parts []string) []occurrence {
 	var out []occurrence
-	for _, sep := range []string{"://", "@"} {
-		for at := 0; ; {
-			i := strings.Index(value[at:], sep)
-			if i < 0 {
-				break
+	for at := 0; ; {
+		i := strings.Index(value[at:], "://")
+		if i < 0 {
+			break
+		}
+		from := at + i + len("://")
+		at = from
+		end := len(value)
+		if k := strings.IndexAny(value[from:], "/?#, \t\n"); k >= 0 {
+			end = from + k
+		}
+		host := from
+		if k := strings.LastIndex(value[from:end], "@"); k >= 0 {
+			host = from + k + 1
+		}
+		for _, part := range parts {
+			if !strings.HasPrefix(value[host:], part) {
+				continue
 			}
-			from := at + i + len(sep)
-			at = from
-			for _, part := range parts {
-				if !strings.HasPrefix(value[from:], part) {
-					continue
-				}
-				end, port := portAfter(value, from+len(part))
-				if hostBoundary(value, end) {
-					out = append(out, occurrence{start: from, end: end, part: part, kind: kindURLHost, port: port})
-				}
-				break
+			end, port := portAfter(value, host+len(part))
+			if hostBoundary(value, end) {
+				out = append(out, occurrence{start: host, end: end, part: part, kind: kindURLHost, port: port})
 			}
+			break
 		}
 	}
 	return out
@@ -242,8 +250,8 @@ func listItems(value string, parts []string) []occurrence {
 }
 
 // PointsAt is the parts value points at, sorted: its whole or one item of a
-// list being a part's hostname or `<host>:<port>`, the host after `://` or
-// `@`, a reference to the part's `hostname` or `zeropsSubdomain`, or its
+// list being a part's hostname or `<host>:<port>`, the host of a URL's
+// authority, a reference to the part's `hostname` or `zeropsSubdomain`, or its
 // public address.
 func (n Names) PointsAt(value string) []string {
 	var parts []string

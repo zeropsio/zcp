@@ -2871,7 +2871,8 @@ change's head in a repository the change touches, its repository's `main` otherw
 vault values: the service variables of its main's preview and of its pool as the vault holds them
 (§5.8), never a project variable or a system variable. A value **points at** a part when, whole or
 as one item of a comma-separated list, it is the hostname of the part's main's preview; holds that
-hostname as the host after `://` or after `@`; is `<host>:<port>` with no scheme; is a reference
+hostname as the host of a URL's authority, after `://` and after any user-info (`user:pw@`) — a
+URL's user name, an e-mail address and a package scope (`@appstage/ui`) are no host; is `<host>:<port>` with no scheme; is a reference
 `${<host>_hostname}` or `${<host>_zeropsSubdomain}` to that service (a reference to any other key, a
 secret or a port, points at nothing and makes no part affected); or is the part's public address, written out (`https://<host>-<subdomain host>-<port>.` and the
 project's domain, the label the project's `zeropsSubdomainHost`) or in the
@@ -2952,7 +2953,8 @@ service's address (*The service*). Main's previews hold every part as itself, so
 there. A group environment's holds each part under the tier's name for it, with its address there
 (§10.10, *What a tier carries*). One function (`wiring.Names.Wire`, package `internal/ops/wiring`, since `ops/bundle` cannot import `ops`) applies a place's table to every value a
 copy of a part gets there and rewrites each value that points at a part the table holds, in the form
-it was written: a hostname, the host after `://` or `@`, or the host of `<host>:<port>`, to the table's
+it was written: a hostname, the host of a URL's authority (after `://` and any user-info: never a
+user name, an e-mail address or a package scope), or the host of `<host>:<port>`, to the table's
 hostname; a public address
 to the table's address, its path or query kept; an item of a list alone. A port written beside the
 host (`http://apistage:8080`, `apistage:8080`) that is one of the part's stage HTTP ports becomes the

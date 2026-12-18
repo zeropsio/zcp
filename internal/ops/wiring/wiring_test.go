@@ -10,6 +10,7 @@ var names = Names{Parts: []string{"apistage", "appstage", "hqstage"}, SubdomainH
 // witness: internal/ops/wiring/wiring.go | out = append(out, occurrence{start: start, end: start + len(trimmed), part: host, kind: kindBare}) → out = append(out)
 // witness: internal/ops/wiring/wiring.go | found = append(found, urlHosts(value, parts)...) → found = append(found)
 // witness: internal/ops/wiring/wiring.go | found = append(found, n.addresses(value, parts)...) → found = append(found)
+// witness: internal/ops/wiring/wiring.go | host = from + k + 1 → host = from
 func TestPointsAt_AFForms_EachFormOfAValueNamesItsPart(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -26,6 +27,9 @@ func TestPointsAt_AFForms_EachFormOfAValueNamesItsPart(t *testing.T) {
 		{"apistage.example.com", nil},
 		{"https://apistage2.example.com", nil},
 		{"the apistage is down", nil},
+		{"postgres://apistage:pw@db:5432/app", nil},
+		{"noreply@appstage", nil},
+		{"npm i @appstage/ui", nil},
 		{"https://apistage-b999-3000.prg1.zerops.app", nil},
 	}
 	for _, tt := range tests {
