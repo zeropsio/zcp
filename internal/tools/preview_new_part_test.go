@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,16 +78,18 @@ func (f *fakeHQ) pushAppBranch(branch string, files map[string]string) string {
 	return f.git(f.t.Context(), clone, "rev-parse", "HEAD")
 }
 
-// NP-NEW-PART — An Accept of a Draft that adds a part builds the part's
-// preview, typed and served by its setup on the Draft's head, though the
-// project has no main's preview of it and the recipe repository's tiers carry
-// none of it; a part of another repository that calls the new part comes as
-// its caller, and another Draft of the repository leaves the part out.
-// witness: internal/tools/review_build_take.go | if dev, found := ops.FindService(services, pool); err != nil && found == nil && part.Role == topology.PreviewChanged { → if dev, found := ops.FindService(services, pool); false && err != nil && found == nil && part.Role == topology.PreviewChanged {
-// witness: internal/tools/review_build_take.go | return nil, err == nil, err → return nil, false, err
-// witness: internal/tools/review_build_take.go | declared.Scheme = "http" → declared.Scheme = "tcp"
-func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *testing.T) {
-	t.Parallel()
+// newPartPreviewLab is an application of two repositories: app, whose
+// Draft #1 on add-site adds the part site (its pool sitepool runs, its
+// stage sitestage does not), and #2 on fix-index changes app's code; and
+// web, whose part webstage calls the site. sitePoolEnv is the new part's
+// pool's own service variables.
+type newPartPreviewLab struct {
+	appHead, otherHead, webMain string
+	prepare                     func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared
+}
+
+func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar) newPartPreviewLab {
+	t.Helper()
 	f := newFakeHQ(t)
 	lab := newHQLabWithHQ(t, f)
 	repoURL := func(repo string) string { return f.srv.URL + "/git/" + labOrg + "/" + labApp + "/" + repo }
@@ -120,7 +123,7 @@ func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *te
 	sitePool.SubdomainAccess = true
 	client := platform.NewMock().WithProject(&platform.Project{ID: labMate}).WithServices([]platform.ServiceStack{
 		sitePool, liveRuntime("svc-webpool", "webpool", "swarm@1"), liveRuntime("svc-webstage", "webstage", "nodejs@22"),
-	})
+	}).WithServiceEnv("svc-sitepool", sitePoolEnv)
 	d := devGitDeps{client: client, stateDir: lab.stateDir, httpClient: f.srv.Client(), rt: lab.rt}
 
 	head := func(repo string) *string {
@@ -139,16 +142,33 @@ func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepare := func(number int, appHead string) []previewBinding {
+	return newPartPreviewLab{appHead: appHead, otherHead: otherHead, webMain: *head("web"), prepare: func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared {
 		t.Helper()
 		build := hq.PreviewBuild{ID: "build-" + strconv.Itoa(number), Number: number, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
-			Repos: []hq.BuildRepo{{Repo: "app", Head: appHead}}}
+			Repos: repos, Selection: selection}
 		prepared, err := preparePreviewBuild(t.Context(), d, hqc, previewWork{app: labApp, build: build, read: func() hq.MateRead { return read }})
 		if err != nil {
 			t.Fatalf("prepare build #%d: %v", number, err)
 		}
-		return prepared.bindings
+		return prepared
+	}}
+}
+
+// NP-NEW-PART — An Accept of a Draft that adds a part builds the part's
+// preview, typed and served by its setup on the Draft's head, though the
+// project has no main's preview of it and the recipe repository's tiers carry
+// none of it; a part of another repository that calls the new part comes as
+// its caller, and another Draft of the repository leaves the part out.
+// witness: internal/tools/review_build_take.go | if standIn := added[part.Part]; err != nil && standIn != nil { → if standIn := added[part.Part]; false && err != nil && standIn != nil {
+// witness: internal/tools/review_build_take.go | return nil, err == nil, err → return nil, false, err
+// witness: internal/tools/review_build_take.go | declared.Scheme = "http" → declared.Scheme = "tcp"
+func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartPreviewLab(t, nil)
+	prepare := func(number int, appHead string) []previewBinding {
+		return lab.prepare(number, []hq.BuildRepo{{Repo: "app", Head: appHead}}).bindings
 	}
+	appHead, otherHead := lab.appHead, lab.otherHead
 
 	got := []hq.PreviewPart{}
 	for _, binding := range prepare(1, appHead) {
@@ -193,5 +213,35 @@ func TestPreviewPlace_NPAddedPorts_ANewPartsRowTakesItsBindingsPorts(t *testing.
 	row := place.Rows["sitestage"]
 	if row.Ports[3000] != 3000 || row.Addresses[3000] != ops.BuildSubdomainURL("sitestagepr4", r.subdomainHost, 3000) {
 		t.Errorf("the new part's row = %+v, want its preview's address on the port its setup serves", row)
+	}
+}
+
+// witness: internal/tools/review_build_take.go | unwired = append(unwired, fmt.Sprintf("part %s of repository %s is not wired as a caller: its pool runs and its stage does not yet", part.Part, part.Repo)) → kept = append(kept, part)
+// witness: internal/tools/review_build_take.go | prepared.stated = append(slices.Clone(prepared.stated), ref) → prepared.stated = slices.Clone(prepared.stated)
+func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing.T) {
+	t.Parallel()
+	// The new part's pool names web's stage in a variable of its own: the
+	// part calls web.
+	lab := newNewPartPreviewLab(t, []platform.ServiceEnvVar{{ID: "env-1", Key: "API_URL", Content: "http://webstage:3000"}})
+
+	// A change of web: the site is no caller of it, as it runs no stage.
+	web := lab.prepare(3, []hq.BuildRepo{{Repo: "web", Head: lab.webMain}})
+	for _, binding := range web.bindings {
+		if binding.part.Part == "sitestage" {
+			t.Errorf("a change of web builds the new part another Draft adds: %+v", binding.part)
+		}
+	}
+	if !slices.ContainsFunc(web.unwired, func(line string) bool {
+		return strings.Contains(line, "part sitestage of repository app is not wired as a caller")
+	}) {
+		t.Errorf("unwired = %q, want the new part named as pointing at nothing", web.unwired)
+	}
+
+	// The Draft's own build, its Mate stating web's part alone: the part
+	// it adds is still one it changes.
+	own := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead}, {Repo: "web", Head: lab.webMain}}, hq.PartRef{Repo: "web", Part: "webstage"})
+	i := slices.IndexFunc(own.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+	if i < 0 || own.bindings[i].part.Role != topology.PreviewChanged {
+		t.Fatalf("the Draft's build = %+v, want the part it adds built as changed", own.bindings)
 	}
 }

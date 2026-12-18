@@ -74,9 +74,12 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), stated: build.Selection, mains: map[string]string{}}
 	var parts []hq.PreviewPart
 	mains := map[string]string{}
-	heads := previewQueuedRepos(read, build)
+	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
+	if err != nil {
+		return previewPrepared{}, fmt.Errorf("read services: %w", err)
+	}
+	var added map[string]*platform.ServiceStack
 	if build.State == hq.PreviewBuildBuilding {
-		heads = build.Repos
 		if len(build.Parts) == 0 {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: the taken part set is missing")
 		}
@@ -86,20 +89,46 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		for _, r := range build.Repos {
 			mains[r.Repo] = r.Main
 		}
+		parts, added, _, prepared.unwired, err = previewNewParts(ctx, d, work.app, parts, metas, services, build.Repos, func(part hq.PreviewPart) bool {
+			return part.Role == topology.PreviewChanged
+		})
+		if err != nil {
+			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
+		}
 	} else {
 		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas, prepared.mains)
-		prepared.all, prepared.unwired = all, unwired
+		prepared.unwired = unwired
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
 		}
+		heads := previewQueuedRepos(read, build)
+		in := ops.Affecting{Stated: build.Selection}
+		for _, r := range heads {
+			in.Touched = append(in.Touched, r.Repo)
+		}
+		var own []hq.PartRef
+		all, added, own, unwired, err = previewNewParts(ctx, d, work.app, all, metas, services, heads, func(part hq.PreviewPart) bool {
+			return in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part})
+		})
+		prepared.all, prepared.unwired = all, append(prepared.unwired, unwired...)
+		if err != nil {
+			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
+		}
+		// A part the change adds is one of its changed parts, whatever its
+		// Mate stated: the change's head is what holds it.
+		for _, ref := range own {
+			if !in.Changed(ref) {
+				prepared.stated = append(slices.Clone(prepared.stated), ref)
+			}
+		}
 		var unread []string
-		parts, unread, err = prepared.values.affected(ctx, all, previewQueuedRepos(read, build), build.Selection, func(repo string) string { return prepared.mains[repo] })
+		parts, unread, err = prepared.values.affected(ctx, all, heads, prepared.stated, func(repo string) string { return prepared.mains[repo] })
 		prepared.unwired = append(prepared.unwired, unread...)
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
 		}
 	}
-	bindings, err := previewBindings(ctx, d, parts, metas, work.app, mains, read, heads)
+	bindings, err := previewBindings(parts, metas, work.app, mains, read, services, added)
 	if err != nil {
 		return previewPrepared{}, fmt.Errorf("read the parts' main previews: %w", err)
 	}
@@ -240,42 +269,65 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
-// previewBindings reads each part's main's preview. A caller is built
-// against its repository's main as the state names it now; a part the change
-// touches against the main of its repository the take names (mains, empty
-// before the take). A part of a pool whose stage the project does not run
-// has no main's preview: one the change adds (previewAddedStage, read where
-// heads names its repository's head and main) stands in by what the plan
-// recorded for it, and one another Draft adds is no part of this build.
-func previewBindings(ctx context.Context, d devGitDeps, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, heads []hq.BuildRepo) ([]previewBinding, error) {
-	bindings := make([]previewBinding, 0, len(parts))
-	if len(parts) == 0 {
-		return bindings, nil
-	}
-	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
-	if err != nil {
-		return nil, fmt.Errorf("read services: %w", err)
-	}
+// previewNewParts sorts out of parts each part whose stage the project
+// does not run while its pool does (docs/spec-mate.md §2.8b B-10). A part
+// the change adds — its setup on its repository's head in heads and not on
+// main — stays, its main's preview standing in (added, previewAddedStage),
+// and own names it. Any other points at nothing and leaves the set with a
+// line in unwired: one another Draft adds, and one of a repository the
+// build does not cover or whose main holds its setup while its stage waits
+// for the stand-up — except, for the last, a part changed says the change
+// changes, whose missing main's preview holds the build.
+func previewNewParts(ctx context.Context, d devGitDeps, app string, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, services []platform.ServiceStack, heads []hq.BuildRepo, changed func(hq.PreviewPart) bool) (kept []hq.PreviewPart, added map[string]*platform.ServiceStack, own []hq.PartRef, unwired []string, err error) {
+	added = map[string]*platform.ServiceStack{}
 	for _, part := range parts {
-		pool := reviewPoolForStage(metas, app, part.Repo, part.Part)
+		if _, stageErr := ops.FindService(services, part.Part); stageErr == nil {
+			kept = append(kept, part)
+			continue
+		}
+		dev, poolErr := ops.FindService(services, reviewPoolForStage(metas, app, part.Repo, part.Part))
+		if poolErr != nil {
+			kept = append(kept, part)
+			continue
+		}
+		at, _ := repoOf(heads, part.Repo)
+		stage, elsewhere, err := previewAddedStage(ctx, d, app, at, part, dev)
+		switch {
+		case err != nil:
+			return nil, nil, nil, nil, err
+		case stage != nil:
+			added[part.Part] = stage
+			own = append(own, hq.PartRef{Repo: part.Repo, Part: part.Part})
+			kept = append(kept, part)
+		case elsewhere:
+			unwired = append(unwired, fmt.Sprintf("part %s of repository %s is no part of this build: another Draft adds it, and it runs no preview yet", part.Part, part.Repo))
+		case changed(part):
+			kept = append(kept, part)
+		default:
+			unwired = append(unwired, fmt.Sprintf("part %s of repository %s is not wired as a caller: its pool runs and its stage does not yet", part.Part, part.Repo))
+		}
+	}
+	return kept, added, own, unwired, nil
+}
+
+// previewBindings reads each part's main's preview among the project's
+// services. A caller is built against its repository's main as the state
+// names it now; a part the change touches against the main of its
+// repository the take names (mains, empty before the take). A part the
+// change adds has no main's preview yet: added stands in for it
+// (previewNewParts).
+func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, services []platform.ServiceStack, added map[string]*platform.ServiceStack) ([]previewBinding, error) {
+	bindings := make([]previewBinding, 0, len(parts))
+	for _, part := range parts {
 		stage, err := ops.FindService(services, part.Part)
-		if dev, found := ops.FindService(services, pool); err != nil && found == nil && part.Role == topology.PreviewChanged {
-			at, _ := repoOf(heads, part.Repo)
-			added, elsewhere, addErr := previewAddedStage(ctx, d, app, at, part, dev)
-			switch {
-			case addErr != nil:
-				return nil, addErr
-			case elsewhere:
-				continue
-			case added != nil:
-				stage, err = added, nil
-			}
+		if standIn := added[part.Part]; err != nil && standIn != nil {
+			stage, err = standIn, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("find the main's preview %s: %w", part.Part, err)
 		}
 		binding := previewBinding{part: part, stage: stage, main: mains[part.Repo],
-			pool:    pool,
+			pool:    reviewPoolForStage(metas, app, part.Repo, part.Part),
 			dynamic: topology.RuntimeClassFor(stage.ServiceStackTypeInfo.ServiceStackTypeVersionName) == topology.RuntimeDynamic,
 			http:    stage.SubdomainAccess || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)}
 		if part.Role == topology.PreviewCaller {
