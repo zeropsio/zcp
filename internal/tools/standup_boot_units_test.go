@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -105,4 +106,47 @@ func TestStandup_NPMerged_AMergeOfGroupImportsAndBuildsTheNewPartsStage(t *testi
 	if got := drafted.bornStages(); len(got) != 0 {
 		t.Errorf("the plan's stand-up builds stages %+v of a Draft's part, want its pool alone", got)
 	}
+}
+
+// witness: internal/tools/standup_recipe_merged.go | if was != "" && moved != was { → if was != "" && moved == was {
+// witness: internal/tools/standup_recipe_merged.go | if was != "" && moved != was { → if moved != was {
+func TestStandup_NPMergeTrigger_AMoveOfTheRecipesMainRunsTheStandup(t *testing.T) {
+	t.Parallel()
+	at := func(main string) hq.MateRead {
+		return hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &main}}})
+	}
+	reads := make(chan hq.MateRead)
+	ran := make(chan string, 8)
+	var main string
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- main })
+	}()
+	for _, step := range []struct {
+		main string
+		runs bool
+	}{
+		{"a1", false}, // the service's start: the boot's stand-up covers it
+		{"a1", false}, // a read naming the same main
+		{"b2", true},  // the merge of a change into group
+		{"b2", false},
+		{"c3", true},
+	} {
+		main = step.main
+		reads <- at(step.main)
+		reads <- hq.HeardMateRead(hq.MateFacts{}) // a read naming no recipe main moves nothing
+		select {
+		case got := <-ran:
+			if !step.runs {
+				t.Errorf("main %s: the stand-up ran though the recipe's main did not move", got)
+			}
+		default:
+			if step.runs {
+				t.Errorf("main %s: the recipe's main moved and no stand-up ran", step.main)
+			}
+		}
+	}
+	close(reads)
+	<-done
 }

@@ -311,8 +311,9 @@ func mateLaunchSetup() {
 	// The release's move of older leases and pools runs beside the launch:
 	// its writes are the platform's processes, and nothing waits on them.
 	go migrateAtMateStart(env)
-	devGitReads, previewReads, passReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go shareMateState(env, devGitReads, previewReads, passReads)
+	devGitReads, previewReads, passReads, recipeReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+	go shareMateState(env, devGitReads, previewReads, passReads, recipeReads)
+	go keepStandupOnRecipeMerge(env, recipeReads, path)
 	go keepMateDevGit(env, devGitReads)
 	mains := tools.NewPreviewMains()
 	go keepMatePreviews(env, passReads, mains)
@@ -426,6 +427,23 @@ func keepMateDevGit(env func() func(string) string, stateRead <-chan hq.MateRead
 		}
 	}()
 	tools.KeepMateDevGit(context.Background(), env, stateRead, logHQ)
+}
+
+// keepStandupOnRecipeMerge runs the stand-up each time the recipe
+// repository's main moves (tools.KeepStandupOnRecipeMerge): its first look
+// and its run, as at the start. A panic in it stops only that, said on
+// stderr: this process supervises the Mate's server, which must outlive it.
+func keepStandupOnRecipeMerge(env func() func(string) string, stateRead <-chan hq.MateRead, statusPath string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logMate(fmt.Sprintf("the stand-up on the recipe's merges stopped: %v", r))
+		}
+	}()
+	tools.KeepStandupOnRecipeMerge(context.Background(), stateRead, func() {
+		if run := standupFirstLook(env, statusPath); run != nil {
+			standupRun(run)
+		}
+	})
 }
 
 // standupFirstLook takes tools.StandupAtBoot's bounded first look and hands
