@@ -526,11 +526,11 @@ func TestPoolWake_LPWakeCopyServers_WhatACopyNeedsToReadRunning(t *testing.T) {
 	}
 }
 
-// LP-WAKECOPY — A Draft's wake of a sleeping pool brings back every lease on
+// LP-WAKECOPYOTHER — A Draft's wake of a sleeping pool brings back every lease on
 // it but starts the stopped servers of that Draft's copies only: another
 // Draft's worker an agent stopped stays stopped.
 // witness: internal/ops/pool_sleep.go | mine := onPool(w.Pool) → mine, _ := poolRecords(d.StateDir, w.Pool)
-func TestPoolWake_LPWakeCopy_AnotherDraftsStoppedWorkerStaysStopped(t *testing.T) {
+func TestPoolWake_LPWakeCopyOther_AnotherDraftsStoppedWorkerStaysStopped(t *testing.T) {
 	t.Parallel()
 	pf, _ := newPoolSleepFixture(t, "STOPPED")
 	recordLeaseAt(t, pf.stateDir, testPoolHost, "svc-pool", 4, "feat-y", testRepo, parkNow.Add(-24*time.Hour))
