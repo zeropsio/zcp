@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -413,6 +414,99 @@ func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(
 			}
 			if _, marked, _ := PoolUsedAt(pf.stateDir, testPoolHost); marked {
 				t.Error("the release marked the pool used: nobody pressed it")
+			}
+		})
+	}
+}
+
+// LP-WAKECOPY — A Draft's wake on a running pool starts the dev servers its
+// copy needs to read running when a stop left it asleep (copyServersToWake):
+// a worker-only copy's stopped worker; an older supervisor keeps the wake that
+// starts nothing.
+// witness: internal/ops/pool_sleep.go | v.Note = joinNotes(v.Note, wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname)) → v.Note = joinNotes(v.Note)
+// witness: internal/ops/copy_wake.go | if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityCopyProcesses) { → if ds == nil {
+func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		old     bool
+		desired devsup.Desired
+		want    devsup.Desired
+	}{
+		{"a stopped worker starts", false, devsup.DesiredStopped, devsup.DesiredRunning},
+		{"an older supervisor starts nothing", true, devsup.DesiredStopped, devsup.DesiredStopped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, _ := newPoolSleepFixture(t, "ACTIVE")
+			delete(pf.mounter.states, "/var/www/devpool-3")
+			pf.ssh.c.Running = true
+			pf.ssh.c.Declaration = `{"version":1,"servers":[{"name":"worker","command":"node worker.js"}]}`
+			pf.ssh.c.Servers = map[string]*devsup.ServerState{"worker": {Source: devsup.SourceDeclared, Desired: tc.desired, Status: devsup.StatusStopped}}
+			if tc.old {
+				pf.ssh.c.Capabilities = slices.DeleteFunc(slices.Clone(devsup.Capabilities), func(c string) bool { return c == devsup.CapabilityCopyProcesses })
+			}
+			records, err := readLeaseRecords(pf.stateDir)
+			if err != nil || len(records) != 1 {
+				t.Fatalf("records %v: %v", records, err)
+			}
+			records[0].HQ = &hq.RepoRef{AppID: "app-1", Repo: "web"}
+			if err := writeLeaseRecord(pf.stateDir, records[0]); err != nil {
+				t.Fatal(err)
+			}
+			var woken []PoolWake
+			synctest.Test(t, func(t *testing.T) {
+				woken, err = WakeDraftPools(context.Background(), pf.deps, "app-1", "feat-x")
+			})
+			if err != nil || len(woken) != 1 || woken[0].Err != nil {
+				t.Fatalf("the wake answered %+v (%v); want devpool woken", woken, err)
+			}
+			if got := pf.ssh.c.Servers["worker"].Desired; got != tc.want {
+				t.Errorf("worker desired %s after the wake, want %s (note %q)", got, tc.want, woken[0].Note)
+			}
+		})
+	}
+}
+
+// copyServersToWake starts what the copy's state is read from, and only
+// while nothing of it is wanted running.
+// witness: internal/ops/copy_wake.go | return []string{preview.Name} → return nil
+// witness: internal/ops/copy_wake.go | return nil // the copy reads stopped whatever runs → continue
+// witness: internal/ops/copy_wake.go | case st.Desired != devsup.DesiredStopped: → case false:
+// witness: internal/ops/copy_wake.go | if len(auto) > 0 { → if false {
+func TestCopyServersToWake_WhatACopyNeedsToReadRunning(t *testing.T) {
+	t.Parallel()
+	off := false
+	worker := devsup.Server{Name: "worker", Command: "w"}
+	manual := devsup.Server{Name: "mailer", Command: "m", Autostart: &off}
+	web := devsup.Server{Name: "web", Command: "web", Port: 3000}
+	api := devsup.Server{Name: "api", Command: "api", Port: 3001}
+	state := func(desired map[string]devsup.Desired) devsup.State {
+		s := devsup.State{Servers: map[string]devsup.ServerState{}}
+		for n, d := range desired {
+			s.Servers[n] = devsup.ServerState{Source: devsup.SourceDeclared, Desired: d}
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		name    string
+		servers []devsup.Server
+		desired map[string]devsup.Desired
+		want    []string
+	}{
+		{"a stopped worker", []devsup.Server{worker}, map[string]devsup.Desired{"worker": devsup.DesiredStopped}, []string{"worker"}},
+		{"a running worker", []devsup.Server{worker, manual}, map[string]devsup.Desired{"worker": devsup.DesiredRunning, "mailer": devsup.DesiredStopped}, nil},
+		{"the autostart ones, not the manual", []devsup.Server{worker, manual}, map[string]devsup.Desired{"worker": devsup.DesiredStopped, "mailer": devsup.DesiredStopped}, []string{"worker"}},
+		{"only manual ones: all", []devsup.Server{manual}, map[string]devsup.Desired{"mailer": devsup.DesiredStopped}, []string{"mailer"}},
+		{"a stopped preview server", []devsup.Server{web, worker}, map[string]devsup.Desired{"web": devsup.DesiredStopped, "worker": devsup.DesiredStopped}, []string{"web"}},
+		{"ported servers, none preview", []devsup.Server{web, api, worker}, map[string]devsup.Desired{"web": devsup.DesiredStopped, "api": devsup.DesiredStopped, "worker": devsup.DesiredStopped}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ds := &DevServers{Hostname: "devpool-3", Service: "devpool", Declared: devsup.Declaration{Version: 1, Servers: tc.servers},
+				Supervisor: SupervisorVersion{Capabilities: devsup.Capabilities}, State: state(tc.desired)}
+			if got := copyServersToWake(ds); !slices.Equal(got, tc.want) {
+				t.Errorf("copyServersToWake = %v, want %v", got, tc.want)
 			}
 		})
 	}

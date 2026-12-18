@@ -3090,7 +3090,11 @@ wakes nothing.
   restart of zcp neither works a worked wake again nor misses a press the server acknowledged
   meanwhile: the start's read carries it. A state directory with no record takes its first read's
   wakes as worked. A Draft's wake on a pool already running restores each of the Draft's leases on
-  it that is not mounted or whose supervisor is down. HQ has no channel to show a wake's outcome
+  it that is not mounted or whose supervisor is down. On each lease it brings back, a supervisor
+  listing `copy-processes` has the servers its copy state is read from started when a stop left
+  them all stopped (its preview server; with none and no ported server, its declared processes that
+  start by themselves, else all), so the press leaves no copy asleep; an older supervisor's copy is
+  left as it is. HQ has no channel to show a wake's outcome
   to the person yet.
 
 **Only zcp writes them.** A marked service and a stage half belong to the preview machinery alone.

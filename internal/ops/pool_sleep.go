@@ -360,8 +360,21 @@ func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack,
 // each of its containers, so after it the lease runs again. On a pool that ran
 // already, the orchestrator says whether the lease's own container runs: a
 // parked one is started first, as an unpark does, since the press asks for the
-// Draft awake; a running one is restored in place.
+// Draft awake; a running one is restored in place. A brought-back lease
+// whose copy an agent's or a person's stop left asleep has its dev servers
+// started (wakeCopyServers): the press asks the Draft awake, and a running
+// pool alone leaves its card asleep.
 func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted bool) (LeaseView, error) {
+	v, err := bringBackLease(ctx, d, rp, rec, restarted)
+	if err == nil && d.SSH != nil && v.State == LeaseStateHeld && !v.supervisorDown {
+		v.Note = joinNotes(v.Note, wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname))
+	}
+	return v, err
+}
+
+// bringBackLease is restoreLease's container half: started, mounted and
+// supervised again.
+func bringBackLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted bool) (LeaseView, error) {
 	if restarted {
 		return unparkStarted(ctx, d, rp, rec, true, false, nil)
 	}
