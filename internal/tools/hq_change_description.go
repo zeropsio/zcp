@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -724,7 +725,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
-	var callerLines []string
 	if input.Handover.Bool() {
 		heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
 		if err != nil {
@@ -735,15 +735,6 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true}
-		// The handover's parts decide the Draft's set (DP-44): its callers
-		// are leased, within a budget, and each copy of the branch read once
-		// its servers settle, before the change is held and HQ hears the
-		// handover, so the Draft HQ shows from then on runs every caller at
-		// its address.
-		callerLines = draftCallersFor(deps, httpClient, rt).passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, stated)
-		if rt.MateEnabled {
-			reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
-		}
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
@@ -760,6 +751,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
+	callerLines := handoverCallers(ctx, httpClient, deps, rt, target, ask)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
@@ -771,7 +763,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover), nil, nil
+		return withCallerLines(descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover), callerLines), nil, nil
 	}
 	result := changeDescriptionResult{
 		Service:        service,
@@ -804,6 +796,51 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		result.Message += " " + strings.Join(callerLines, " ")
 	}
 	return jsonResult(result), nil, nil
+}
+
+// handoverCallers readies a handover's Draft before HQ hears it, past every
+// refusal zcp makes itself: the handover's parts decide the Draft's set
+// (DP-44), its callers are leased within a budget, and each copy of the
+// branch is read once its servers settle, so the Draft HQ shows from then
+// on runs every caller at its address. It returns the callers pass's lines;
+// none for a working note.
+func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, target changeTarget, ask *handoverAsk) []string {
+	if ask == nil || !ask.Handover {
+		return nil
+	}
+	lines := draftCallersFor(deps, httpClient, rt).passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
+	if rt.MateEnabled {
+		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
+	}
+	return lines
+}
+
+// withCallerLines adds the handover's callers lines to an answer whose HQ
+// write failed: its message, or its error, ends with them. The callers were
+// leased all the same.
+func withCallerLines(result *mcp.CallToolResult, lines []string) *mcp.CallToolResult {
+	if len(lines) == 0 || result == nil || len(result.Content) == 0 {
+		return result
+	}
+	text, ok := result.Content[0].(*mcp.TextContent)
+	if !ok {
+		return result
+	}
+	var answer map[string]any
+	if json.Unmarshal([]byte(text.Text), &answer) != nil {
+		text.Text += "\n\n" + strings.Join(lines, " ")
+		return result
+	}
+	key := "message"
+	if _, isError := answer["error"]; isError {
+		key = "error"
+	}
+	said, _ := answer[key].(string)
+	answer[key] = strings.TrimSpace(said + " " + strings.Join(lines, " "))
+	if raw, err := json.Marshal(answer); err == nil {
+		text.Text = string(raw)
+	}
+	return result
 }
 
 // workingNoteWords is describe-change's answer to a working note on the

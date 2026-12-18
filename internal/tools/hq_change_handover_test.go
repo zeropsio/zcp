@@ -479,3 +479,29 @@ func TestDescribeChange_HCHandoverArgs_RefusesPartsOutsideAHandover(t *testing.T
 		})
 	}
 }
+
+// witness: internal/tools/hq_change_description.go | callerLines), nil, nil → nil), nil, nil
+func TestDescribeChange_HCHandoverCallerLines_AFailedHQWriteKeepsTheCallersLines(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
+	})
+	// The agent's copy of the api part on the branch, whose files the
+	// callers pass cannot read when it looks for the docs part's calls into
+	// it: the pass has a line to say.
+	writeContractLeaseRecord(t, rig.d.stateDir, "apipool", "svc-apipool", "c-3", 3, "feature", "https://hq.example/git/org-1/app/code", "", &hq.RepoRef{AppID: "app", Repo: "code"})
+	for part, repo := range map[string]string{"api": "code", "docs": "docs"} {
+		meta := &workflow.ServiceMeta{Hostname: part + "pool", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part + "pool"}, Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part + "stage"}}}
+		if err := workflow.WriteServiceMeta(rig.d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	if len(rig.written()) != 1 || !failed || !strings.Contains(body, "not handed over") {
+		t.Fatalf("handover = %s, edits %+v, want HQ asked and its unacknowledged answer refused", body, rig.written())
+	}
+	if !strings.Contains(body, "The callers of branch feature were not read") {
+		t.Errorf("refused handover = %s, want the callers pass's line kept", body)
+	}
+}
