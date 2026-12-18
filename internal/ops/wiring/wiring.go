@@ -16,9 +16,9 @@ import (
 )
 
 // Names is what a value can name a part by: the hostname of each part's
-// main's preview and the project's subdomain host ("a012.prg1.zerops.app"),
-// which a part's public address is written with; "" reads only the
-// `${zeropsSubdomainHost}` form of an address.
+// main's preview and the project's subdomain host ("a012.prg1.zerops.app",
+// or its bare label "a012"), which a part's public address is written with;
+// "" reads only the `${zeropsSubdomainHost}` form of an address.
 type Names struct {
 	Parts         []string
 	SubdomainHost string
@@ -153,8 +153,13 @@ func (n Names) addresses(value string, parts []string) []occurrence {
 	var out []occurrence
 	for _, part := range parts {
 		forms := []string{`\$\{zeropsSubdomainHost\}((?:-[0-9]+)?)\.[A-Za-z0-9.-]+`}
-		if prefix, rest, ok := strings.Cut(n.SubdomainHost, "."); ok && prefix != "" && rest != "" {
+		switch prefix, rest, ok := strings.Cut(n.SubdomainHost, "."); {
+		case ok && prefix != "" && rest != "":
 			forms = append(forms, regexp.QuoteMeta(prefix)+`((?:-[0-9]+)?)\.`+regexp.QuoteMeta(rest))
+		case !ok && prefix != "":
+			// Zerops names some projects' subdomain host by its bare label
+			// ("8a"): the domain is whatever the address carries.
+			forms = append(forms, regexp.QuoteMeta(prefix)+`((?:-[0-9]+)?)\.[A-Za-z0-9.-]+`)
 		}
 		for _, form := range forms {
 			re := regexp.MustCompile(`https://` + regexp.QuoteMeta(part) + `-` + form)

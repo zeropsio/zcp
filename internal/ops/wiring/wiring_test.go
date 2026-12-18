@@ -11,6 +11,7 @@ var names = Names{Parts: []string{"apistage", "appstage", "hqstage"}, SubdomainH
 // witness: internal/ops/wiring/wiring.go | found = append(found, urlHosts(value, parts)...) → found = append(found)
 // witness: internal/ops/wiring/wiring.go | found = append(found, n.addresses(value, parts)...) → found = append(found)
 // witness: internal/ops/wiring/wiring.go | host = from + k + 1 → host = from
+// witness: internal/ops/wiring/wiring.go | case !ok && prefix != "": → case false:
 func TestPointsAt_AFForms_EachFormOfAValueNamesItsPart(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -35,6 +36,17 @@ func TestPointsAt_AFForms_EachFormOfAValueNamesItsPart(t *testing.T) {
 	for _, tt := range tests {
 		if got := names.PointsAt(tt.value); !slices.Equal(got, tt.want) {
 			t.Errorf("PointsAt(%q) = %v, want %v", tt.value, got, tt.want)
+		}
+	}
+	// A project Zerops names by its bare subdomain label.
+	bare := Names{Parts: names.Parts, SubdomainHost: "a012"}
+	for value, want := range map[string][]string{
+		"https://apistage-a012-3000.prg1.zerops.app/v1": {"apistage"},
+		"https://appstage-a012.prg1.zerops.app":         {"appstage"},
+		"https://apistage-b999-3000.prg1.zerops.app":    nil,
+	} {
+		if got := bare.PointsAt(value); !slices.Equal(got, want) {
+			t.Errorf("with a bare label, PointsAt(%q) = %v, want %v", value, got, want)
 		}
 	}
 }

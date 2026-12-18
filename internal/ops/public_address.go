@@ -21,6 +21,32 @@ func SubdomainURLForPort(ctx context.Context, client platform.Client, projectID 
 	return subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil)
 }
 
+// ProjectSubdomainHost is the project's subdomain host as an address is
+// written with it, label and domain ("a012.prg1.zerops.app"). Zerops names
+// some projects' host by its bare label ("8a"): the domain then comes from
+// the address one of services advertises, and the label stays bare while
+// none does.
+func ProjectSubdomainHost(ctx context.Context, client platform.Client, subdomainHost string, services []platform.ServiceStack) string {
+	if subdomainHost == "" || strings.Contains(subdomainHost, ".") {
+		return subdomainHost
+	}
+	for _, svc := range services {
+		if !svc.SubdomainAccess {
+			continue
+		}
+		envs, err := client.GetServiceEnv(ctx, svc.ID)
+		if err != nil {
+			continue
+		}
+		for _, env := range envs {
+			if domain := ParseSubdomainDomain(env.Content); env.Key == envKeyZeropsSubdomain && domain != "" {
+				return subdomainHost + "." + domain
+			}
+		}
+	}
+	return subdomainHost
+}
+
 // SubdomainAddress is svc's subdomain address on port given the project's
 // subdomain host as GetProject answers it: built from a full host, else read
 // from the service's advertised list (a bare host prefix, or none). Port 0

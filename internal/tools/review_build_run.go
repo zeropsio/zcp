@@ -502,8 +502,9 @@ type previewRun struct {
 	// (previewValues).
 	values *previewValues
 	report *previewReport
-	// subdomainHost is the project's, "" while unread: an address is known
-	// before its service exists.
+	// subdomainHost is the project's, label and domain where its services
+	// tell the domain (ops.ProjectSubdomainHost), "" while unread: an address
+	// is known before its service exists.
 	subdomainHost string
 	// view is the run's latest read of the change's preview services.
 	view previewView
@@ -521,6 +522,10 @@ func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []
 	}
 	if project, err := d.client.GetProject(ctx, d.rt.ProjectID); err == nil && project != nil {
 		run.subdomainHost = project.SubdomainHost
+		if !strings.Contains(run.subdomainHost, ".") {
+			services, _ := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
+			run.subdomainHost = ops.ProjectSubdomainHost(ctx, d.client, run.subdomainHost, services)
+		}
 	}
 	return run
 }

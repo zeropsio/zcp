@@ -3638,6 +3638,7 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 
 // witness: internal/tools/review_build_run.go | if preview.Mark.Number != r.work.build.Number { → if false {
 // witness: internal/tools/review_build_run.go | if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" { → if address := ops.BuildSubdomainURL(preview.Mark.Part, r.subdomainHost, port.Port); address != "" {
+// witness: internal/ops/public_address.go | return subdomainHost + "." + domain → return subdomainHost
 func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) {
 	t.Parallel()
 	service := func(name string, port int) platform.ServiceStack {
@@ -3657,8 +3658,14 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	for _, p := range previews {
 		services = append(services, p.Service)
 	}
-	run := previewTestRun(t, devGitDeps{}, nil, nil)
-	run.subdomainHost = "test.prg1.zerops.app"
+	// The project's subdomain host is a bare label; its domain is the one
+	// apistage advertises.
+	services[0].SubdomainAccess = true
+	d := previewTestDeps(t)
+	d.client = platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: "test"}).WithServices(services).
+		WithServiceEnv("apistage", []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: "https://apistage-test-3000.prg1.zerops.app"}})
+	build := previewTestState(t, hqtest.Change(t, "state.previewBuild.building")).Mate.PreviewBuilds[0]
+	run := previewRunOf(t.Context(), d, &previewWork{app: "app", build: build}, build.Repos, nil, nil)
 	run.view = previewView{services: services, previews: previews, change: run.work.build}
 	for value, want := range map[string]string{
 		"http://apistage:3000":                       "http://apic7:3000",
