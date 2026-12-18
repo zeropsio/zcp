@@ -45,6 +45,10 @@ the kept Accept: then the handover waits for a new Accept. A handover of the
 same revision builds nothing: a cause outside the repository is repaired
 there, then handed over as an empty commit.
 
+A clash of an accepted change with `main` is yours too, fixed without waiting
+for a person: in a new dev copy merge `origin/main` in (never rebase), resolve
+it, verify, commit, push and hand over; it builds again under the kept Accept.
+
 **Tests.** A repository's full tests run in its own CI on the change's pull
 request, not in the Draft and not in Accept's build: HQ reads the pull
 request's checks, holds Merge while one fails and calls you with it. Leave

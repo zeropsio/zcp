@@ -512,8 +512,7 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 // it differs from what it was told; "" otherwise. Behind main alone (HQ's
 // main-moved) asks nothing of the agent: a person updates an accepted change,
 // and work merged in would undo their Accept (docs/spec-mate.md §10.10). A
-// conflict is HQ's judgement, and its repair waits for the person's ask the
-// card offers: the words say how, never to do it now.
+// conflict's repair is the agent's, with no person to ask (MB-42).
 // leases are the leases on the branch, whose git runs there through `zcp git <alias>`; with
 // none, its git runs where route says.
 func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, gh gitHubBranch) string {
@@ -531,7 +530,13 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 	merge, push := route.git("fetch origin", "merge origin/"+hqBase), route.git("push origin "+branch)
 	switch label {
 	case "conflict":
-		return fmt.Sprintf("%s on %q no longer merges cleanly with main. HQ judged that clash and Mate's card offers the person to ask you to merge main into it: do nothing about it until they ask. When they ask: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
+		// Only an accepted change has a side that clashes: its dev copies
+		// ended at its Accept (DP-34), so a dev pool's repair takes a new one,
+		// and its handover builds again under the kept Accept.
+		if len(leases) == 0 && route.pool != "" {
+			where = "in a new dev copy of it (" + route.take(branch) + ")"
+		}
+		return fmt.Sprintf("%s on %q no longer merges cleanly with main, and its repair is yours with no person to ask: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s: it builds again under the person's kept acceptance",
 			name, branch, where, merge, push, sync, describe)
 	case labelPushed:
 		return fmt.Sprintf("%s on %q holds a push a person made to it through HQ's git, which your checkout lacks and Mate has not described: %s, fetch it and merge it in (%s) — a fast-forward where your branch has nothing of its own — resolve any conflicts so the branch keeps what both sides should, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",

@@ -292,6 +292,59 @@ func corePushed(t *testing.T, head string, push bool, behind bool) hq.MateChange
 	return c
 }
 
+// A clash of an accepted change with main is its Mate's repair, told with no
+// person's ask: merge origin/main in — in a new dev copy where the change's
+// copies ended at its Accept, in a lease of it where one stands, in the dev
+// service otherwise — push and hand it over, which builds again under the
+// person's kept Accept. Never a rebase, never a force.
+// witness: internal/tools/hq_change.go | if len(leases) == 0 && route.pool != "" { → if false {
+// witness: internal/tools/hq_change.go | and %s: it builds again under the person's kept acceptance", → and %s",
+func TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver(t *testing.T) {
+	t.Parallel()
+	const handover = `action="describe-change" handover=true branch="badge"`
+	pool := repoRoute{pool: "webpool"}
+	tests := []struct {
+		name   string
+		route  repoRoute
+		leases []string
+		want   []string
+		never  []string
+	}{
+		{name: "a dev pool, its copies ended at the Accept", route: pool,
+			want: []string{"its repair is yours with no person to ask", `in a new dev copy of it (` + "`" + `zerops_lease action="acquire" pool="webpool" branch="badge"` + "`" + `)`,
+				"merge origin/main", "resolve the conflicts", handover, "builds again under the person's kept acceptance"}},
+		{name: "a lease still on the branch", route: pool, leases: []string{"webpool-3"},
+			want:  []string{"in a lease of it (webpool-3)", "`zcp git webpool-3 fetch origin && zcp git webpool-3 merge origin/main`", handover, "builds again under the person's kept acceptance"},
+			never: []string{"new dev copy"}},
+		{name: "a dev service", route: appsdevRoute(t),
+			want:  []string{"in its dev service appsdev", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`", handover, "builds again under the person's kept acceptance"},
+			never: []string{"new dev copy"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			yes := true
+			head := "1111111111111111111111111111111111111111"
+			now := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", AcceptedVersion: 1,
+				Standing: hq.ChangeStanding{Change: recordedStanding(t, "change.conflict").Change},
+				Repos:    []hq.ChangeRepo{{Repo: "appsdev", Head: &head}},
+				Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: hq.RevisionReady}}
+			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
+			words, _ := hqChangeStanding(c, now, tt.route, tt.leases, gitHubBranch{})
+			for _, want := range tt.want {
+				if !strings.Contains(words, want) {
+					t.Errorf("words %q lack %q", words, want)
+				}
+			}
+			for _, never := range append(tt.never, "git rebase", "--force", "the person accepts") {
+				if strings.Contains(words, never) {
+					t.Errorf("words %q say %q", words, never)
+				}
+			}
+		})
+	}
+}
+
 // TestHQChangeStanding_CorePushAtHead_SaidOnce: HQ bringing main into a
 // change by a merge commit of its own leaves the agent's branch where it was,
 // so its next push is refused as non-fast-forward. While HQ's merge commit is
@@ -859,30 +912,5 @@ func TestChangesPass_HCPassLedger_OpenAfterTheStateReadStaysKept(t *testing.T) {
 	}
 	if kept := lab.kept(1); kept == nil {
 		t.Errorf("the pass forgot the change opened after its read:\n%s", report)
-	}
-}
-
-// TestHQChangeStanding_HCClashAsked_WaitsForThePersonsAsk: a conflict with main
-// is HQ's judgement and the card's ask to the person; the agent is told how to
-// merge main in once asked, never to do it now.
-// witness: internal/tools/hq_change.go | do nothing about it until they ask. When they ask: %s, merge → merge it now: %s, merge
-func TestHQChangeStanding_HCClashAsked_WaitsForThePersonsAsk(t *testing.T) {
-	t.Parallel()
-	yes := true
-	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "conflict"}
-	for name, leases := range map[string][]string{"its dev service": nil, "a lease": {"hqpool-4"}} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			words := standingWords("change #6", "badge", conflict, workflow.HQChangeTold{}, appsdevRoute(t), leases, gitHubBranch{})
-			for _, want := range []string{"no longer merges cleanly", "do nothing about it until they ask", "When they ask:", "merge origin/main", `action="describe-change" handover=true branch="badge"`} {
-				if !strings.Contains(words, want) {
-					t.Errorf("words %q lack %q", words, want)
-				}
-			}
-			ask := strings.Index(words, "When they ask:")
-			if merge := strings.Index(words, "merge origin/main"); merge < ask {
-				t.Errorf("words %q name the merge before the person's ask", words)
-			}
-		})
 	}
 }
