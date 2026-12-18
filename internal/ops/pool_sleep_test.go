@@ -487,7 +487,7 @@ func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 // witness: internal/ops/copy_wake.go | return nil // the copy reads stopped whatever runs → continue
 // witness: internal/ops/copy_wake.go | case st.Desired != devsup.DesiredStopped: → case false:
 // witness: internal/ops/copy_wake.go | if len(auto) > 0 { → if false {
-func TestCopyServersToWake_WhatACopyNeedsToReadRunning(t *testing.T) {
+func TestPoolWake_LPWakeCopyServers_WhatACopyNeedsToReadRunning(t *testing.T) {
 	t.Parallel()
 	off := false
 	worker := devsup.Server{Name: "worker", Command: "w"}
