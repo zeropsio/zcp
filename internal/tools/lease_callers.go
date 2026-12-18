@@ -334,7 +334,13 @@ func reportDraftCopies(ctx context.Context, d ops.LeaseDeps, statusPath, app, br
 		}
 		reads.Go(func() {
 			read, readErr := ops.ReadDevServersSettled(ctx, d.SSH, lease.Alias, supervisorRoot(d.StateDir, lease.Alias))
-			if err := reportLeaseCopy(ctx, d, statusPath, lease, read, readErr); err != nil {
+			if readErr != nil {
+				// An unanswered read says nothing of the copy: the state
+				// last read stands, and the copy's watch reads it again.
+				fmt.Fprintf(os.Stderr, "[zcp] read copy %s at the handover of branch %s: %v\n", lease.Alias, branch, readErr)
+				return
+			}
+			if err := reportLeaseCopy(ctx, d, statusPath, lease, read, nil); err != nil {
 				fmt.Fprintf(os.Stderr, "[zcp] report copy %s: %v\n", lease.Alias, err)
 			}
 		})

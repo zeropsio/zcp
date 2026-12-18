@@ -491,3 +491,38 @@ func TestLeaseCallers_DC10_AHandoverWaitsForItsCallersOnlyWithinItsBudget(t *tes
 		t.Errorf("leases after the pool woke = %v, want the web app leased as a caller all the same", r.leases(t))
 	}
 }
+
+// witness: internal/tools/lease_callers.go | 			if readErr != nil { → 			if false {
+func TestLeaseCallers_DC11_ACopyTheHandoverCannotReadKeepsItsLastState(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "status.json")
+	writeContractLeaseRecord(t, dir, "apipool", "svc-apipool", "c-3", 3, callersBranch, "https://hq.example/git/org-1/app-1/app", "", &hq.RepoRef{AppID: callersApp, Repo: "app"})
+	if err := ops.PublishMateLeases(dir, path); err != nil {
+		t.Fatal(err)
+	}
+	// The status file's last read found the copy running.
+	earlier := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
+	if err := mate.UpdateStatus(path, func(s *mate.Status) {
+		for i := range s.Copies.Leases {
+			s.Copies.Leases[i].State, s.Copies.Leases[i].StateAt = mate.CopyRunning, earlier
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Its container does not answer over SSH in time.
+	silent := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
+	silent.Silent = true
+	deps := ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", StateDir: dir, SSH: &rewireToolSSH{containers: map[string]*devservertest.Container{"apipool-3": silent}},
+		Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
+
+	reportDraftCopies(t.Context(), deps, path, callersApp, callersBranch)
+
+	status, err := mate.ReadStatus(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.Copies.Leases) != 1 || status.Copies.Leases[0].State != mate.CopyRunning || status.Copies.Leases[0].StateAt != earlier {
+		t.Errorf("the copy after an unanswered read = %+v, want it running as last read", status.Copies.Leases)
+	}
+}
