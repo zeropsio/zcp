@@ -397,6 +397,7 @@ func TestLeaseCallers_DC8_APartOutsideTheDraftThatCannotBeReadPointsAtNothing(t 
 
 // witness: internal/tools/lease_callers.go | for _, lease := range append(copies.agent, copies.callers...) { → for _, lease := range copies.agent {
 // witness: internal/tools/mate_copies.go | states := ops.DevServerStates(ctx, d.Client, d.ProjectID, &ops.DevServerResult{Hostname: info.Alias, Pool: info.Pool, Read: read}) → states := []topology.DevServerState(nil)
+// witness: internal/tools/lease_callers.go | read, readErr := ops.ReadDevServersSettled(ctx, d.SSH, lease.Alias, supervisorRoot(d.StateDir, lease.Alias)) → read, readErr := ops.ReadDevServers(ctx, d.SSH, lease.Alias, supervisorRoot(d.StateDir, lease.Alias))
 func TestLeaseCallers_DC9_AHandoverReportsEachCopyOfItsDraft(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -436,6 +437,10 @@ func TestLeaseCallers_DC9_AHandoverReportsEachCopyOfItsDraft(t *testing.T) {
 	for alias, number := range map[string]int{"apipool-3": 3, "webpool-4": 4} {
 		c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
 		c.StableNumber = number
+		// Each copy's server answers starting at the first read, running
+		// at the next: the handover waits for it to settle.
+		c.Settle = map[string]int{"web": 1}
+		c.Redeploy()
 		containers[alias] = c
 	}
 	deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: &rewireToolSSH{containers: containers},
