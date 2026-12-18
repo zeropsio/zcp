@@ -121,7 +121,8 @@ The file named by `ZCP_STATUS_FILE` carries a `copies` section independent of to
 replaces the whole file under its lock, preserving other sections; replacement is the event to the
 Mate. The section contains `leases` and `devServices`: null means unread and an empty array means
 read and none. A lease entry carries `alias`, `pool`, `containerHostname`, `branch`, `repo` and
-`acquiredAt` from the lease record. A classic dev-half entry carries `hostname`, its checked-out
+`acquiredAt` from the lease record, and `caller: true` on a copy zcp holds for a Draft's caller
+(`docs/spec-workflows.md` §8 DP-44), which a reader that does not know it passes by. A classic dev-half entry carries `hostname`, its checked-out
 `branch` and `branchReadAt` when read. Lease credentials never enter the file.
 
 Each entry may carry `checkout`: its checkout as last read, `{commit, dirty?, links?, linksUnread?,
@@ -2707,7 +2708,7 @@ note and describe-change answer at once: zcp keeps no check of its own and waits
 | `dev-server.status-starting.json` | a status of a server whose port is still awaited (`startPhase: awaiting_port`): `running` false, `reason: "starting"` with when to read it again, its `newLog` with an error line first, the entry's `status: "starting"` |
 | `dev-servers.declaration.json` | the §2.8a.1 example, `admin` with `autostart: false` |
 | `hq-change.receipt.json` | an HQ change record carrying the legacy receipt kept for existing readers |
-| `status.runs.json` | the §1.0a status file's runs value (§2.8e): a lease's dev copy, a change's two preview services (one `changed`, one `caller`), a running main's preview and one zcp could not read |
+| `status.runs.json` | the §1.0a status file's runs value (§2.8e): a lease's dev copy, a caller's dev copy of the same change (`change`, `role: "caller"`), a change's two preview services (one `changed`, one `caller`), a running main's preview and one zcp could not read |
 | `inventory.json` | §2.8d with a lease, a worktree, a branch without a checkout and an unanswered host |
 
 - zcp checks the fixtures against the contract and exercises the writer once a surface emits its
@@ -2869,7 +2870,8 @@ A change's **affected parts** are its changed parts and every part of the applic
 values points at a part already affected, repeated until no part joins: in any repository, touched
 or not, and a link back (an origin or CORS list naming a part) counts like any other, since it is a
 value pointing at that part. An affected part the change does not change is a **caller**: it runs
-its repository's `main` in the change's previews. One function (`ops.AffectedParts`) answers the set for a Draft and for its
+its repository's `main` in the change's previews and `main`'s files in the Draft's dev copies
+(*Callers' dev copies*). One function (`ops.AffectedParts`) answers the set for a Draft and for its
 builds alike, from the same values; its `calls` are, for each affected part, the parts of the set its
 values point at, which order the change's runs (*The runs value*) and its repositories at Merge.
 Every part outside the set is shared: the change reaches it at its main's preview.
@@ -2879,6 +2881,12 @@ Every part outside the set is shared: the change reaches it at its main's previe
 `TestAffectedParts_AFAnyRepository_ACallerOfATouchedRepositoryJoinsAsACaller`,
 `TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart`,
 `TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged`.
+
+**Callers' dev copies.** A Draft runs whole, as its previews will: zcp leases each of its callers
+on the Draft's branch beside the parts the agent leased, running `main`'s files and wired to the
+Draft's copies, so a person opening the Draft through a caller (an api change through its app)
+reaches the Draft's code (`docs/spec-workflows.md` §8 DP-44). These copies end at Accept with the
+change's others (DP-34).
 
 **The name.** A change's preview service of a part is named `<part>c<number>`: `<part>` the hostname
 of the part's main's preview without a trailing `stage` (`apistage` → `api`), `<number>` the
@@ -3114,8 +3122,8 @@ pages?, pagesAt?}`:
 | `part` | the hostname of the part's main's preview |
 | `host` | the lease alias or dev service hostname (`dev`), the preview service's hostname (`preview`), the stage's hostname (`main`) |
 | `branch` | `dev` only: the copy's branch |
-| `change` | `preview` only: the change's number from its mark |
-| `role` | `preview` only: `changed` or `caller` from its mark |
+| `change` | `preview`: the change's number from its mark; `dev`: on a caller's copy (`docs/spec-workflows.md` §8 DP-44), the number of the change its branch's group serves (zcp's change ledger, DP-33), absent while the branch has none |
+| `role` | `preview`: `changed` or `caller` from its mark; `dev`: `caller` on a caller's copy, absent on any other |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
 | `failedCommit` | `main` only, while its `state` is `failed`: the full commit its newest version, the one that failed, was built from (a `zcp <full commit>` version, §2.8b B-1); absent when zcp cannot tell. `commit` stays the active version's, which still serves |
 | `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
