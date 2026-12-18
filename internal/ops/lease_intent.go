@@ -185,7 +185,12 @@ func resolveLeaseIntent(ctx context.Context, d LeaseDeps, rp *resolvedPool, in l
 	if err != nil {
 		return ""
 	}
-	if slices.ContainsFunc(records, func(r leaseRecord) bool { return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID }) {
+	// The record must hold the lease answered: one naming the container under
+	// another lease (lost, or released and not yet dropped) keeps nothing of
+	// this reservation.
+	if slices.ContainsFunc(records, func(r leaseRecord) bool {
+		return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID && r.Lease == got.Lease.Secret()
+	}) {
 		in.done()
 		return ""
 	}

@@ -282,7 +282,7 @@ func TestLeaseAcquire_LPOrphanUnkeyed_AnOrchestratorIgnoringKeysLeaksNothingMore
 // A lease its writer recorded before dying with its intent left is its
 // lease: the sweep removes the intent alone.
 //
-// witness: internal/ops/lease_intent.go | return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID → return false && r.ContainerID == got.Container.ID
+// witness: internal/ops/lease_intent.go | return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID && r.Lease == got.Lease.Secret() → return false && r.ContainerID == got.Container.ID && r.Lease == got.Lease.Secret()
 func TestLeaseAcquire_LPOrphanRecorded_ARecordedLeaseIsNeverHandedBack(t *testing.T) {
 	t.Parallel()
 	o, url := newOrphanOrchestrator(t, true)
@@ -312,6 +312,58 @@ func TestLeaseAcquire_LPOrphanRecorded_ARecordedLeaseIsNeverHandedBack(t *testin
 	defer o.mu.Unlock()
 	if len(o.released) != 0 || o.held[aliasNumber(t, first.Alias)].lease == "" {
 		t.Errorf("released %v: the recorded lease %s was handed back", o.released, first.Alias)
+	}
+	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
+		t.Errorf("%d intent(s) left, want none", len(intents))
+	}
+}
+
+// writeOrphanIntent leaves an intent for key on the test pool, its writer gone.
+func writeOrphanIntent(t *testing.T, stateDir, name, key string) {
+	t.Helper()
+	raw, err := json.Marshal(leaseIntent{Pool: testPoolHost, PoolServiceID: "svc-pool", KeyLock: "lease-gone.lock", Key: key, StartedAt: "then"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(stateDir, leaseIntentsDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, leaseIntentsDir, name), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A record naming the container the key answers under another lease (one
+// lost before the killed acquire reserved the container again) keeps
+// nothing of this reservation: the sweep hands it back.
+//
+// witness: internal/ops/lease_intent.go | return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID && r.Lease == got.Lease.Secret() → return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID
+func TestLeaseAcquire_LPOrphanStale_ARecordUnderAnotherLeaseKeepsNothing(t *testing.T) {
+	t.Parallel()
+	o, url := newOrphanOrchestrator(t, true)
+	stateDir := t.TempDir()
+	deps := orphanDeps(t, url, stateDir)
+	const key = "0123456789abcdef0123456789abcdef"
+	o.held[1] = orphanReservation{lease: "lease-1-now", key: key}
+	if err := writeLeaseRecord(stateDir, leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-1", ContainerNumber: 1,
+		ContainerHostname: nodeHostname(1), Lease: "lease-1-then", Branch: "lost", AcquiredAt: "then"}); err != nil {
+		t.Fatal(err)
+	}
+	writeOrphanIntent(t, stateDir, "left.json", key)
+	rp, err := resolvePool(t.Context(), deps, testPoolHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	note := sweepLeaseIntents(t.Context(), deps, rp, "")
+
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.released) != 1 || o.released[0] != 1 || len(o.held) != 0 {
+		t.Errorf("released %v, holding %d: want the reservation under the key handed back", o.released, len(o.held))
+	}
+	if !strings.Contains(note, "handed back container #1") {
+		t.Errorf("note = %q, want the hand-back said", note)
 	}
 	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
 		t.Errorf("%d intent(s) left, want none", len(intents))
