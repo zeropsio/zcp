@@ -125,6 +125,12 @@ func composeGroupRecipeInputs(
 			// nothing to contribute and must not stall the others.
 			continue
 		}
+		if onMain, err := groupRecipePoolOnMain(ctx, mains, m, dev, live); err != nil {
+			return bundle.GroupRecipeInputs{}, nil, err
+		} else if !onMain {
+			warnings = append(warnings, fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup))
+			continue
+		}
 		// An unread scale is the composer's to warn about.
 		shape, _ := ops.FetchServiceShape(ctx, client, dev.svc.ServiceID)
 		devEnvs, err := groupRecipeServiceEnvs(ctx, client, dev.svc)
@@ -304,6 +310,25 @@ func (p recipeMainsOfPass) of(ctx context.Context, repo string) (recipeMainSetup
 		p.setups[repo] = got
 	}
 	return got.setup, got.err
+}
+
+// groupRecipePoolOnMain reports whether the dev pool keying the wired pair m
+// is a part main knows. A pool with no stage running whose setup main of its
+// repository does not declare is a Draft's new part (docs/spec-mate.md §2.8b
+// B-10): its stage comes with the Draft's merge, and its tier entries ride on
+// that Draft, never on a recipe change of their own. A pair keyed by a dev
+// service, one with a stage running, or a pass reading no main, answers true.
+func groupRecipePoolOnMain(ctx context.Context, mains recipeMainsOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (bool, error) {
+	staged := slices.ContainsFunc(m.Stages, func(s topology.StageRef) bool { _, running := live[s.Hostname]; return running })
+	if !dev.pool || staged || mains.read == nil {
+		return true, nil
+	}
+	setup, err := mains.of(ctx, m.HQ.Repo)
+	if err != nil {
+		return false, fmt.Errorf("whether main declares the setup of %s cannot be told: %w", m.Hostname, err)
+	}
+	doc, err := ops.ParseZeropsYmlContent([]byte(setup.ZeropsYAML), "zerops.yaml")
+	return err == nil && doc.FindEntry(dev.setup) != nil, nil
 }
 
 // groupRecipePairYAML is the zerops.yaml of the wired pair m: its dev

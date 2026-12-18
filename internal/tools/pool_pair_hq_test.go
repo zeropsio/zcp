@@ -19,6 +19,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -637,6 +638,48 @@ func TestGroupRecipeInputs_ZeropsYAMLFromHQ(t *testing.T) {
 			}
 			if len(inputs.Runtimes) != 1 || inputs.Runtimes[0].ZeropsYAMLBody != tt.want {
 				t.Errorf("zerops.yaml = %q, want %q", inputs.Runtimes[0].ZeropsYAMLBody, tt.want)
+			}
+		})
+	}
+}
+
+// NP-DRAFT-PART — A pair keyed by a dev pool with no stage running, whose
+// setup main of its repository does not declare yet — a Draft's new part —
+// is left out of the recipe a pass composes, and said; the same pair once
+// main declares the setup is carried. The pass never proposes a Draft's new
+// part on its own.
+// witness: internal/tools/hq_recipe_inputs.go | return err == nil && doc.FindEntry(dev.setup) != nil, nil → return err == nil || doc.FindEntry(dev.setup) != nil, nil
+func TestGroupRecipePass_NPDraftPart_NeverProposesADraftsNewPartOnItsOwn(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, mainYAML string
+		carried        bool
+	}{
+		{name: "main declares the pool's setup", mainYAML: "zerops:\n  - setup: pool\n    run:\n      start: zcp-devsup run\n  - setup: prod\n    run:\n      start: node .\n", carried: true},
+		{name: "a Draft's new part", mainYAML: "zerops:\n  - setup: prod\n    run:\n      start: node .\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			writeHQWiredPairMeta(t, stateDir)
+			keyOnPool(t, stateDir)
+			metas, err := workflow.ListServiceMetas(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			readMain := func(context.Context, string) (recipeMainSetup, error) {
+				return recipeMainSetup{ZeropsYAML: tt.mainYAML}, nil
+			}
+			// The Draft's part runs its pool alone: its stage comes with the merge.
+			alone := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
+			project := poolPairProject().WithServicesDirect(alone).WithServices(alone)
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
+			carried := err == nil && slices.ContainsFunc(inputs.Runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == testPool })
+			if carried != tt.carried {
+				t.Fatalf("the pool carried = %v (err %v, warnings %v), want %v", carried, err, warnings, tt.carried)
+			}
+			if !tt.carried && !warningsHave(warnings, testPool+" is left out") {
+				t.Errorf("warnings %v do not say the Draft's part is left out", warnings)
 			}
 		})
 	}
