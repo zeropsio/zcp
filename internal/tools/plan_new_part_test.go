@@ -235,7 +235,7 @@ func TestPlanNewPart_NPElsewhere_APartAnotherDraftCarriesIsRefused(t *testing.T)
 	}
 }
 
-// witness: internal/tools/pooled_draft.go | if drafted { → if false {
+// witness: internal/tools/pooled_draft.go | if drafted { → if drafted && false {
 func TestPlanNewPart_NPHealed_APlanSentAgainWritesTheHalfItLacked(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
@@ -464,7 +464,7 @@ func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testin
 }
 
 // witness: internal/tools/draft_tier_repair.go | Parents: []string{head, main}, → Parents: []string{head},
-// witness: internal/tools/draft_tier_repair.go | if slices.Contains(bundle.TierHostnames(before), host) || bundle.TierListsService(edited, host) { → if true {
+// witness: internal/tools/draft_tier_repair.go | if slices.Contains(bundle.TierHostnames(before), host) || bundle.TierListsService(edited, host) { → if true || slices.Contains(bundle.TierHostnames(before), host) {
 // witness: internal/tools/draft_tier_repair.go | group.Mergeability != hq.MergeConflict { → group.Mergeability == hq.MergeConflict {
 func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.T) {
 	t.Parallel()
@@ -595,9 +595,9 @@ func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T)
 	}
 }
 
-// witness: internal/tools/draft_dropped_pool.go | dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return doc.FindEntry(m.Hostname) != nil }) → dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return false })
+// witness: internal/tools/draft_dropped_pool.go | bool { return doc.FindEntry(m.Hostname) != nil }) → bool { return doc == nil })
 // witness: internal/tools/draft_dropped_pool.go | if err := workflow.DeleteServiceMeta(stateDir, m.Hostname); err != nil { → if err := error(nil); err != nil {
-// witness: internal/tools/draft_dropped_pool.go | if err != nil || !keepOpen(fresh) { → if err != nil {
+// witness: internal/tools/draft_dropped_pool.go | fresh, err := hqc.ReadMate(hq.MatePartChanges).Changes(repo) → fresh, err := changes, error(nil)
 // witness: internal/tools/draft_dropped_pool.go | return nil, err → return nil, nil
 // witness: internal/tools/draft_dropped_pool.go | if c.State != hq.ChangeClosed || c.Branch == "" || len(closed) == len(dropped) { → if c.State != hq.ChangeClosed || c.Branch == "" {
 func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T) {
@@ -689,7 +689,7 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 	}
 }
 
-// witness: internal/tools/pooled_draft.go | case found && head != mainHead: → case false:
+// witness: internal/tools/pooled_draft.go | case found && head != mainHead: → case false && found && head != mainHead:
 // witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) { → if !opened.Created || !errors.As(refusal, &said) {
 func TestPlanNewPart_NPKeepWork_ARefusalNeverClosesAChangeHoldingWork(t *testing.T) {
 	t.Parallel()
