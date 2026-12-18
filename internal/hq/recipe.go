@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // The application's recipe (SPEC §3.2c; @t3tools/shared/hqRecipe, which
@@ -16,16 +17,29 @@ import (
 // the name is reserved for it.
 const RecipeRepo = "group"
 
+// RecipeClone is the clone of the recipe repository at url into ./group by
+// a Mate's agent in its own shell: the clone keeps the helper that answers
+// git with the Mate's credential (`zcp hq git-credential`), so a later fetch
+// or push in it authenticates too.
+func RecipeClone(url string) string {
+	return "git clone -c credential.helper= -c 'credential.helper=!zcp hq git-credential' " + shellQuote(url) + " " + RecipeRepo
+}
+
 // RecipeBranchRead is how a Mate's agent reads branch of the recipe
 // repository at url — what it holds and its diff against main — in a clone
-// of its own: no pool holds the recipe repository, so no lease reads it. url
-// "" names the repository alone.
+// of its own, made once and fetched again on every later read: no pool holds
+// the recipe repository, so no lease reads it. url "" names the repository
+// alone.
 func RecipeBranchRead(url, branch string) string {
 	if url == "" {
 		return fmt.Sprintf("clone the recipe repository %q and diff origin/main...origin/%s", RecipeRepo, branch)
 	}
-	return fmt.Sprintf("`git -c credential.helper= -c 'credential.helper=!zcp hq git-credential' clone %s %s && git -C %s diff origin/main...origin/%s`", url, RecipeRepo, RecipeRepo, branch)
+	return fmt.Sprintf("`(test -d %s || %s) && git -C %s fetch -q origin && git -C %s diff origin/main...origin/%s`",
+		RecipeRepo, RecipeClone(url), RecipeRepo, RecipeRepo, branch)
 }
+
+// shellQuote is s as one POSIX shell word.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // RecipeProposalTitle is the exact title of a Mate's recipe proposal of the
 // tiers main lacks, in the person's words: HQ shows a setup change by its

@@ -197,7 +197,7 @@ func recipeEditClone(url, branch string) string {
 	if url == "" {
 		return fmt.Sprintf("clone the recipe repository %q and cut %s from origin/main", hq.RecipeRepo, branch)
 	}
-	return fmt.Sprintf("`git -c credential.helper= -c 'credential.helper=!zcp hq git-credential' clone %s group && cd group && git checkout -b %s origin/main`", url, branch)
+	return fmt.Sprintf("`%s && cd %s && git checkout -b %s origin/main`", hq.RecipeClone(url), hq.RecipeRepo, branch)
 }
 
 // recipeEditOnOpen is the answer when the Mate's recipe change result names

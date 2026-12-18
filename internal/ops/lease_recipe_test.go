@@ -23,7 +23,7 @@ func TestLeaseAcquire_LPRecipeRead_TheRecipeRepositoryIsReadNeverLeased(t *testi
 	if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter {
 		t.Fatalf("acquire of the recipe repository = %v, want it refused", err)
 	}
-	for _, want := range []string{"describe-change", "clone " + group + " group", "git -C group diff origin/main...origin/status-part"} {
+	for _, want := range []string{"describe-change", "credential.helper=!zcp hq git-credential' '" + group + "' group", "git -C group fetch -q origin", "git -C group diff origin/main...origin/status-part"} {
 		if !strings.Contains(pe.Suggestion, want) {
 			t.Errorf("suggestion %q lacks %q", pe.Suggestion, want)
 		}
