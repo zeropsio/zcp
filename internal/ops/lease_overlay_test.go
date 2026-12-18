@@ -1,10 +1,12 @@
 package ops
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -49,6 +51,7 @@ func TestLeaseOverlay_WRValues_EachValuePointingAtALeasedPartIsWiredInItsForm(t 
 		"API_HOST":   "apistage",
 		"API_URL":    "http://apistage:8080/v1",
 		"API_REF":    "${apistage_hostname}",
+		"API_SUB":    "${apistage_zeropsSubdomain}",
 		"PUBLIC_API": "https://apistage-${zeropsSubdomainHost}-8080.prg1.zerops.app/x",
 		"CORS":       "https://webstage-abc1.prg1.zerops.app,https://other.example.com",
 		"DB_URL":     "postgres://db:5432/app",
@@ -58,6 +61,7 @@ func TestLeaseOverlay_WRValues_EachValuePointingAtALeasedPartIsWiredInItsForm(t 
 		"API_HOST":   "node-id-2.runtime.apipool.zerops",
 		"API_URL":    "http://node-id-2.runtime.apipool.zerops:3001/v1",
 		"API_REF":    "node-id-2.runtime.apipool.zerops",
+		"API_SUB":    "https://apipool-abc1-8002.prg1.zerops.app",
 		"PUBLIC_API": "https://apipool-abc1-8002.prg1.zerops.app/x",
 		"CORS":       "https://webpool-abc1-8003.prg1.zerops.app,https://other.example.com",
 	}
@@ -93,16 +97,71 @@ func TestLeaseOverlay_WRLeftKey_AReferenceToAnyOtherKeyIsLeftToTheContainer(t *t
 	}
 }
 
+// zeropsYamlSSH answers a read of a checkout's zerops.yaml with body.
+type zeropsYamlSSH struct{ body string }
+
+func (s zeropsYamlSSH) ExecSSH(context.Context, string, string) ([]byte, error) {
+	return []byte("@@zcp-file zerops.yaml\n" + s.body), nil
+}
+
+func (s zeropsYamlSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+func (s zeropsYamlSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+// WR-SETUP — A lease's own values are the lists of the setup its pool
+// deploys, its pair's PrimarySetupName, as a build reads a pool's values;
+// the pool's hostname names the setup only where none is recorded.
+// witness: internal/ops/lease_overlay.go | run, build, err := poolSetupLists(body, o.poolParts.setup(pool)) → run, build, err := poolSetupLists(body, pool)
+func TestLeaseOverlay_WRSetup_ThePoolsDeployedSetupGivesItsValues(t *testing.T) {
+	t.Parallel()
+	// A pair migrated onto a pool keeps its dev setup's name, app.
+	body := `zerops:
+  - setup: app
+    run:
+      envVariables:
+        API_URL: http://apistage:8080
+  - setup: webpool
+    run:
+      envVariables:
+        API_URL: http://elsewhere:8080
+`
+	o := overlayReads{ssh: zeropsYamlSSH{body: body}, poolParts: func() map[string]PoolServes {
+		return map[string]PoolServes{"webpool": {Part: "webstage", Setup: "app"}}
+	}}
+	values, err := o.leaseValues(t.Context(), "webpool-3", "webpool", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := values["API_URL"]; got != "http://apistage:8080" {
+		t.Errorf("API_URL = %q, want the app setup's", got)
+	}
+}
+
 // overlayParts is the parts of the wiring tests' pools.
-func overlayParts() map[string]string {
-	return map[string]string{"hqpool": "hqstage", "webpool": "webstage", "apipool": "apistage"}
+func overlayParts() map[string]PoolServes {
+	return poolServing(map[string]string{"hqpool": "hqstage", "webpool": "webstage", "apipool": "apistage"})
+}
+
+// poolServing is each pool's part with no setup recorded: each pool deploys
+// the setup named after it.
+func poolServing(parts map[string]string) map[string]PoolServes {
+	out := map[string]PoolServes{}
+	for pool, part := range parts {
+		out[pool] = PoolServes{Part: part}
+	}
+	return out
 }
 
 // overlayClient answers the wiring tests' project: each pool (no deploy, so no
 // variable the zerops.yaml owns) and each part's stage on its HTTP port.
 func overlayClient() *platform.Mock {
 	services := make([]platform.ServiceStack, 0, 2*len(overlayParts()))
-	for pool, stage := range overlayParts() {
+	for pool, serves := range overlayParts() {
+		stage := serves.Part
 		services = append(services,
 			platform.ServiceStack{ID: "svc-" + pool[:len(pool)-len("pool")], Name: pool, ProjectID: "p1",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},

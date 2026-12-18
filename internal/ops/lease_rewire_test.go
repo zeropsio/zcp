@@ -46,8 +46,8 @@ const rewireYAML = `zerops:
 `
 
 // rewireParts is the parts the group fixture's pools serve.
-func rewireParts() map[string]string {
-	return map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage"}
+func rewireParts() map[string]PoolServes {
+	return poolServing(map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage"})
 }
 
 // rewireContainer is a leased container running decl, its checkout holding
@@ -405,8 +405,8 @@ func TestLeaseReleaseGroup_PartialFailure_DoesNotRestoreReleasedSibling(t *testi
         WEB_HOST: webstage
 `
 	rf.ssh.containers["latepool-9"] = lateSupervisor
-	rf.deps.PoolParts = func() map[string]string {
-		return map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage", "latepool": "latestage"}
+	rf.deps.PoolParts = func() map[string]PoolServes {
+		return poolServing(map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage", "latepool": "latestage"})
 	}
 	rf.deps.Client = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).

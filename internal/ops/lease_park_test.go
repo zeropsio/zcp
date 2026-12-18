@@ -373,7 +373,9 @@ func TestLeaseUnpark_StartsWaitsForSSHMountsAndSupervises(t *testing.T) {
 			recordLeaseAt(t, pf.stateDir, "webpool", "svc-web", 5, "feat-x", testRepo, parkNow.Add(-47*time.Hour))
 			pf.ssh.c.Declaration = decl
 			pf.ssh.c.YAMLFile, pf.ssh.c.YAML = "zerops.yaml", "zerops:\n  - setup: devpool\n    run:\n      envVariables:\n        API_HOST: webstage\n"
-			pf.deps.PoolParts = func() map[string]string { return map[string]string{"devpool": "devstage", "webpool": "webstage"} }
+			pf.deps.PoolParts = func() map[string]PoolServes {
+				return poolServing(map[string]string{"devpool": "devstage", "webpool": "webstage"})
+			}
 			if tt.runStart {
 				pf.ssh.c.Running = true
 				pf.ssh.c.Env = map[string]string{"API_HOST": "node-id-1.runtime.webpool.zerops"} // kept from before the park

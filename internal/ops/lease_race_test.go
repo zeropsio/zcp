@@ -190,8 +190,8 @@ func newRewireTrio(t *testing.T, hqRelease func()) (*rewireFixture, *devserverte
 	rf.deps.Swarm = func(baseURL, _ string) SwarmAPI { return orchs[baseURL] }
 	worker := devservertest.NewSupervised(raceWorkerDeclaration)
 	worker.YAML = raceWorkerYAML
-	rf.deps.PoolParts = func() map[string]string {
-		return map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage", "apipool": "apistage"}
+	rf.deps.PoolParts = func() map[string]PoolServes {
+		return poolServing(map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage", "apipool": "apistage"})
 	}
 	rf.ssh.mu.Lock()
 	rf.ssh.containers["apipool-5"] = worker

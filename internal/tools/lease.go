@@ -210,15 +210,15 @@ func poolRepository(stateDir string) func(pool string) (string, bool) {
 // Draft's overlay is wired by it (docs/spec-mate.md §2.8e Wiring); pairs that
 // cannot be read answer none.
 func poolParts(stateDir string) ops.PoolPartsFunc {
-	return func() map[string]string {
+	return func() map[string]ops.PoolServes {
 		metas, err := workflow.ListServiceMetas(stateDir)
 		if err != nil {
 			return nil
 		}
-		parts := map[string]string{}
+		parts := map[string]ops.PoolServes{}
 		for _, meta := range metas {
 			if meta != nil && meta.DevIsPool() && len(meta.Stages) > 0 && meta.Stages[0].Hostname != "" {
-				parts[meta.Hostname] = meta.Stages[0].Hostname
+				parts[meta.Hostname] = ops.PoolServes{Part: meta.Stages[0].Hostname, Setup: meta.PrimarySetupName}
 			}
 		}
 		return parts

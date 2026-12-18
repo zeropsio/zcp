@@ -24,10 +24,36 @@ import (
 // pointing at no part the group leases is left out of it and keeps the
 // container's own value, which reaches main's preview.
 
-// PoolPartsFunc answers which part each dev pool serves: pool hostname → the
-// hostname of its part's main's preview, for every pool zcp's pairs record.
-// The Draft's table keys its rows by part; nil answers none.
-type PoolPartsFunc func() map[string]string
+// PoolPartsFunc answers which part each dev pool serves and the setup it
+// deploys, by pool hostname, for every pool zcp's pairs record. The Draft's
+// table keys its rows by part; nil answers none.
+type PoolPartsFunc func() map[string]PoolServes
+
+// PoolServes is what a dev pool serves: its part, by the hostname of the
+// part's main's preview, and the zerops.yaml setup the pool deploys — its
+// pair's PrimarySetupName, the pool's hostname where none is recorded, as a
+// build reads a pool's values.
+type PoolServes struct{ Part, Setup string }
+
+// parts is each pool's part; none for a nil f.
+func (f PoolPartsFunc) parts() map[string]string {
+	if f == nil {
+		return nil
+	}
+	parts := map[string]string{}
+	for pool, serves := range f() {
+		parts[pool] = serves.Part
+	}
+	return parts
+}
+
+// setup is the setup pool deploys: the pool's hostname where f records none.
+func (f PoolPartsFunc) setup(pool string) string {
+	if f == nil {
+		return pool
+	}
+	return cmpOr(f()[pool].Setup, pool)
+}
 
 // LeaseReach is what a lease's dev servers reach through the overlay zcp hands
 // their supervisor: each variable set, with the parts it reaches and where,
@@ -74,8 +100,9 @@ func (d LeaseDeps) overlayReads() overlayReads {
 	return overlayReads{ssh: d.SSH, client: d.Client, projectID: d.ProjectID, stateDir: d.StateDir, poolParts: d.PoolParts}
 }
 
-// leaseValues is a lease's own values (DP-22): its pool setup's build and run
-// lists in the zerops.yaml its checkout holds now, and its pool's own service
+// leaseValues is a lease's own values (DP-22): the build and run lists of
+// the setup its pool deploys (PoolServes) in the zerops.yaml its checkout
+// holds now, and its pool's own service
 // variables, each name once as the container's servers read it — a run value
 // beats a service variable of the same name, and either beats a build value.
 // A masked, system or ZCP_ variable is none. A checkout whose zerops.yaml or
@@ -86,7 +113,7 @@ func (o overlayReads) leaseValues(ctx context.Context, alias, pool, poolServiceI
 	if err != nil {
 		return nil, err
 	}
-	run, build, err := poolSetupLists(body, pool)
+	run, build, err := poolSetupLists(body, o.poolParts.setup(pool))
 	if err != nil {
 		return nil, err
 	}
@@ -106,10 +133,10 @@ func (o overlayReads) leaseValues(ctx context.Context, alias, pool, poolServiceI
 	return values, nil
 }
 
-// poolSetupLists is the run and build lists of the setup named after the pool
-// in body, a zerops.yaml; none when body is empty or holds no such setup. A
-// body that does not parse is an error.
-func poolSetupLists(body, pool string) (run, build map[string]string, err error) {
+// poolSetupLists is the run and build lists of setup in body, a zerops.yaml;
+// none when body is empty or holds no such setup. A body that does not parse
+// is an error.
+func poolSetupLists(body, setup string) (run, build map[string]string, err error) {
 	if strings.TrimSpace(body) == "" {
 		return nil, nil, nil
 	}
@@ -117,10 +144,10 @@ func poolSetupLists(body, pool string) (run, build map[string]string, err error)
 	if err := yaml.Unmarshal([]byte(body), &probe); err != nil {
 		return nil, nil, fmt.Errorf("read the checked-out zerops.yaml: %w", err)
 	}
-	if !slices.ContainsFunc(probe.Zerops, func(entry map[string]any) bool { return entry["setup"] == pool }) {
+	if !slices.ContainsFunc(probe.Zerops, func(entry map[string]any) bool { return entry["setup"] == setup }) {
 		return nil, nil, nil
 	}
-	return SetupLists(body, pool)
+	return SetupLists(body, setup)
 }
 
 // draftFacts is what the Draft's table is built from beside the group's
@@ -281,9 +308,7 @@ func cmpOr(a, b string) string {
 // members at once. Reads that fail leave what they would give out.
 func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInfo, known map[string]*devsup.Declaration) draftTable {
 	f := draftFacts{stagePorts: map[string][]int{}, declarations: map[string]*devsup.Declaration{}}
-	if o.poolParts != nil {
-		f.parts = o.poolParts()
-	}
+	f.parts = o.poolParts.parts()
 	if len(f.parts) == 0 {
 		return draftTableOf(group, f)
 	}

@@ -69,10 +69,11 @@ func leasePreviewURLs(ctx context.Context, client platform.Client, projectID str
 func (o overlayReads) leaseReach(ctx context.Context, lease LeaseTargetInfo, values map[string]string, own *devsup.Declaration, leaving map[string]bool) (LeaseReach, error) {
 	branch := cmp.Or(lease.Branch, leaseDefaultBranch)
 	empty := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
-	var parts map[string]string
+	var served map[string]PoolServes
 	if o.poolParts != nil {
-		parts = o.poolParts()
+		served = o.poolParts()
 	}
+	parts := PoolPartsFunc(func() map[string]PoolServes { return served }).parts()
 	if !namesAPart(values, parts) {
 		return empty, nil
 	}
@@ -84,7 +85,7 @@ func (o overlayReads) leaseReach(ctx context.Context, lease LeaseTargetInfo, val
 	if own != nil {
 		known[lease.Alias] = own
 	}
-	o.poolParts = func() map[string]string { return parts }
+	o.poolParts = func() map[string]PoolServes { return served }
 	return o.readDraftTable(ctx, group, known).reach(values, branch), nil
 }
 
@@ -585,10 +586,7 @@ func rewireLease(ctx context.Context, o overlayReads, rec leaseRecord, read rewi
 	live := liveServers(ds.State)
 	branch := recordBranch(rec)
 	env := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
-	var parts map[string]string
-	if o.poolParts != nil {
-		parts = o.poolParts()
-	}
+	parts := o.poolParts.parts()
 	switch {
 	case read.valuesErr != nil:
 		records, err := readLeaseRecords(o.stateDir)
