@@ -38,7 +38,10 @@ type mateRunsRead struct {
 	names     map[string]string // service ID: its active version's name
 	failures  map[string]string // service ID: its newest version's name, while that version failed
 	addresses map[string]string // service ID: its subdomain's address, while enabled
-	err       error
+	// changes is the change ledger, which names the change a copy's branch
+	// serves.
+	changes []workflow.HQChange
+	err     error
 }
 
 // mateRunsOf is the runs value (docs/spec-mate.md §2.8e The runs value):
@@ -89,7 +92,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 				runs = append(runs, run)
 			}
 		}
-		return fitMateRuns(orderMateRuns(runs, read.records), mateRunsBudget)
+		return fitMateRuns(orderMateRuns(runs, read.records, read.changes), mateRunsBudget)
 	}
 	for _, preview := range read.previews {
 		svc, mark := preview.Service, preview.Mark
@@ -132,7 +135,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		run.Listeners = httpListeners(svc.Ports, run.State)
 		runs = append(runs, run)
 	}
-	return fitMateRuns(orderMateRuns(runs, read.records), mateRunsBudget)
+	return fitMateRuns(orderMateRuns(runs, read.records, read.changes), mateRunsBudget)
 }
 
 // served is run with svc's state (stateOf) and address: an enabled subdomain
@@ -442,11 +445,14 @@ func (r mateRunsRead) stateOf(svc *platform.ServiceStack, before *mate.Run) stri
 	return mate.RunUnknown
 }
 
-// orderMateRuns groups runs by slot, then by change (a preview by its change,
-// a copy by repository and branch, a main's preview by repository); within a
-// group a part comes before every part it calls, as the previews' wiring
-// recorded the calls, else by host.
-func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord) []mate.Run {
+// orderMateRuns groups runs by slot, then by the change they serve (a
+// preview by its change; a copy by the change the ledger keeps on its branch,
+// else by repository and branch; a main's preview by repository). In a
+// change's group its entry parts come first: each run serving HTTP (it has a
+// listener) whose part no other run of the group calls, as the previews'
+// wiring recorded the calls; then a part before every part it calls, else by
+// host.
+func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord, changes []workflow.HQChange) []mate.Run {
 	calls := map[string][]string{}
 	for _, record := range records {
 		calls[record.Part] = append(calls[record.Part], record.Calls...)
@@ -468,21 +474,53 @@ func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord) []mate
 			next = append(next, calls[part]...)
 		}
 	}
-	slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 1, mate.RunMain: 2}
-	group := func(run mate.Run) string {
-		switch run.Slot {
-		case mate.RunPreview:
-			if run.Change > 0 {
-				return fmt.Sprintf("#%09d", run.Change)
+	changeOf := func(run mate.Run) int {
+		if run.Slot == mate.RunDev && run.Change == 0 && run.Branch != "" {
+			if i := slices.IndexFunc(changes, func(c workflow.HQChange) bool { return c.Branch == run.Branch }); i >= 0 {
+				return changes[i].Number
 			}
-		case mate.RunDev:
+		}
+		if run.Slot == mate.RunMain {
+			return 0
+		}
+		return run.Change
+	}
+	group := func(run mate.Run) string {
+		if number := changeOf(run); number > 0 {
+			return fmt.Sprintf("#%09d", number)
+		}
+		if run.Slot == mate.RunDev {
 			return run.Repo + "\x00" + run.Branch
 		}
 		return run.Repo
 	}
+	// called is, per group, each part another run of the group calls.
+	called := map[string]map[string]bool{}
+	for _, run := range runs {
+		if run.Slot != mate.RunPreview {
+			continue
+		}
+		g := group(run)
+		for _, part := range records[run.ServiceID].Calls {
+			if part == run.Part {
+				continue
+			}
+			if called[g] == nil {
+				called[g] = map[string]bool{}
+			}
+			called[g][part] = true
+		}
+	}
+	entry := func(run mate.Run) int {
+		if changeOf(run) > 0 && run.Listeners != nil && len(*run.Listeners) > 0 && !called[group(run)][run.Part] {
+			return 0
+		}
+		return 1
+	}
+	slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 1, mate.RunMain: 2}
 	slices.SortStableFunc(runs, func(a, b mate.Run) int {
 		return cmp.Or(cmp.Compare(slot[a.Slot], slot[b.Slot]), cmp.Compare(group(a), group(b)),
-			cmp.Compare(callers[a.Part], callers[b.Part]), cmp.Compare(a.Host, b.Host))
+			cmp.Compare(entry(a), entry(b)), cmp.Compare(callers[a.Part], callers[b.Part]), cmp.Compare(a.Host, b.Host))
 	})
 	return runs
 }
@@ -593,6 +631,7 @@ func (p mateRuns) publish(ctx context.Context) {
 		read := mateRunsRead{copies: copies}
 		read.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
+		read.changes, _ = workflow.ListHQChanges(p.stateDir)
 		p.read(ctx, &read)
 		if read.err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", read.err)
@@ -627,6 +666,7 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error 
 		read := mateRunsRead{copies: copies, err: errZeropsNotAsked}
 		read.metas, _ = workflow.ListServiceMetas(stateDir)
 		read.records, _ = ops.ReadPreviewRecords(stateDir)
+		read.changes, _ = workflow.ListHQChanges(stateDir)
 		runs := mateRunsOf(read, stored)
 		if runs == nil {
 			runs = []mate.Run{}

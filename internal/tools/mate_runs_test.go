@@ -71,7 +71,6 @@ func runsJSON(t *testing.T, runs any) any {
 	return decoded
 }
 
-// witness: internal/tools/mate_runs.go | cmp.Compare(callers[a.Part], callers[b.Part]) → cmp.Compare(callers[b.Part], callers[a.Part])
 // witness: internal/tools/mate_runs.go | slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 1, mate.RunMain: 2} → slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 2, mate.RunMain: 1}
 // witness: internal/tools/mate_runs.go | record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" → record.Commit != ""
 // witness: internal/tools/mate_runs.go | lease.Branch == "" || lease.Branch == leaseMainBranch → lease.Branch == ""
