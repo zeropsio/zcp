@@ -22,6 +22,12 @@ import (
 // after the Draft began reaches the branch without the Draft's parts, which
 // the plan composed for the tiers it saw and the repair cannot compose: the
 // line names it, as the plan's answer names a tier it could not edit.
+//
+// A handed-over Draft is frozen until a person accepts it or asks its Mate
+// to change it: any push ends a hand-over (zeropsio/mate-hq:spec/changes.md,
+// A push ends a handover) and voids an Accept's pinned heads, so the repair
+// waits for the Draft to stand working again, when its Mate hands it over
+// anew anyway.
 func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState) []string {
 	app, err := state.App()
 	if err != nil || app == nil {
@@ -35,6 +41,9 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 	for _, c := range changes {
 		group, _ := c.In(hq.RecipeRepo)
 		if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || group.Mergeability != hq.MergeConflict {
+			continue
+		}
+		if !draftWorking(c) {
 			continue
 		}
 		name := mateChangeName(c)
@@ -53,6 +62,12 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// draftWorking is whether HQ reads c's Draft as working, its revision not
+// handed over.
+func draftWorking(c hq.MateChange) bool {
+	return c.Standing.Draft != nil && c.Standing.Draft.Kind == hq.DraftWorking
 }
 
 // mergeDraftTiers merges main of app's recipe repository into branch and

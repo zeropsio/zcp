@@ -499,7 +499,7 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache", bodies)
 	app := labApp
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-		Number: 1, State: hq.ChangeOpen, Branch: "add-site",
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}})
 	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
@@ -525,9 +525,47 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 		}
 	}
 	if again := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo}},
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking), Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo}},
 	}}})); len(again) != 0 {
 		t.Errorf("a Draft in step with main was touched: %q", again)
+	}
+}
+
+// witness: internal/tools/draft_tier_repair.go | 		if !draftWorking(c) { → 		if false {
+func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	bodies := map[string]string{}
+	for _, path := range hq.RecipeTierPaths {
+		bodies[path] = newPartTier + "  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n"
+	}
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache", bodies)
+	handed := lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
+	app := labApp
+	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, kind := range []string{hq.DraftReady, hq.DraftAccepting, hq.DraftFailed, ""} {
+		standing := hq.ChangeStanding{}
+		if kind != "" {
+			standing = draftStanding(kind)
+		}
+		lines := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
+			Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: standing,
+			Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
+		}}}))
+		if len(lines) != 0 {
+			t.Errorf("draft %q: lines = %q, want none", kind, lines)
+		}
+		if head := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); head != handed {
+			t.Fatalf("draft %q: the handed-over branch moved %s → %s", kind, handed, head)
+		}
 	}
 }
 
@@ -562,7 +600,7 @@ func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
 	}
 
 	lines := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-		Number: 1, State: hq.ChangeOpen, Branch: "add-site",
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}}))
 
@@ -742,4 +780,9 @@ func TestPlanNewPart_NPKeepWork_ARefusalNeverClosesAChangeHoldingWork(t *testing
 	if change := fresh.hq.answeredOpen("app", "add-site"); change == nil {
 		t.Error("HQ's own refusal closed the plan's change")
 	}
+}
+
+// draftStanding is HQ's standing of a Draft that reads kind.
+func draftStanding(kind string) hq.ChangeStanding {
+	return hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}
 }
