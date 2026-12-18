@@ -2874,7 +2874,10 @@ or not, and a link back (an origin or CORS list naming a part) counts like any o
 value pointing at that part. An affected part the change does not change is a **caller**: it runs
 its repository's `main` in the change's previews and `main`'s files in the Draft's dev copies
 (*Callers' dev copies*). One function (`ops.AffectedParts`) answers the set for a Draft and for its
-builds alike, from the same values; its `calls` are, for each affected part, the parts of the set its
+builds alike, from the same values; a Draft's set is computed at each acquire, relayed push and
+handover of its branch (`docs/spec-workflows.md` §8 DP-44), a build's at its take. A named limit: an
+edit of a vault value does not recompute a live Draft's set; its next acquire, push or handover does,
+and no machinery watches the vault for it; its `calls` are, for each affected part, the parts of the set its
 values point at, which order the change's runs (*The runs value*) and its repositories at Merge.
 Every part outside the set is shared: the change reaches it at its main's preview.
 `TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild`,
