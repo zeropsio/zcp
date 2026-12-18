@@ -262,7 +262,7 @@ func TestLeaseCallers_DC2_ACallerOfAnotherRepositoryHoldsTheBranchCutFromItsMain
 }
 
 // witness: internal/ops/lease_group.go | if r := own[heldView.Alias]; r.Caller && !d.callerAcquire { → if r := own[heldView.Alias]; false {
-// witness: internal/ops/lease_group.go | r.Caller, r.AcquiredAt = false, time.Now().UTC().Format(time.RFC3339Nano) → r.Caller = false
+// witness: internal/ops/lease_group.go | r.Caller, r.TakenOverAt = false, time.Now().UTC().Format(time.RFC3339Nano) → r.Caller = false
 func TestLeaseCallers_DC3_AnAgentAcquireTakesACallersCopyOver(t *testing.T) {
 	t.Parallel()
 	r := newCallersRig(t)
@@ -294,8 +294,9 @@ func TestLeaseCallers_DC3_AnAgentAcquireTakesACallersCopyOver(t *testing.T) {
 	}
 	// The agent's work in it starts at the takeover: an Accept's take
 	// before it never releases it as older work.
-	if taken, _, err := ops.LeaseTarget(r.deps.StateDir, "webpool-7"); err != nil || !taken.AcquiredAfter(leased.AcquiredAt) {
-		t.Errorf("the copy taken over was acquired at %q (%v), want later than the caller's %q", taken.AcquiredAt, err, leased.AcquiredAt)
+	// It stays the one acquisition its runs and status report.
+	if taken, _, err := ops.LeaseTarget(r.deps.StateDir, "webpool-7"); err != nil || !taken.AcquiredAfter(leased.AcquiredAt) || taken.AcquiredAt != leased.AcquiredAt {
+		t.Errorf("the copy taken over = %+v (%v), want acquired at the caller's %q and the agent's only after it", taken, err, leased.AcquiredAt)
 	}
 }
 

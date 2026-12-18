@@ -1031,8 +1031,9 @@ type leaseRecord struct {
 	// record.
 	StableNumber int `json:"stableNumber,omitempty"`
 	// Caller: zcp took the lease for a Draft's caller (DP-44); an agent's
-	// acquire of its key takes it over.
-	Caller bool `json:"caller,omitempty"`
+	// acquire of its key takes it over, at TakenOverAt (RFC 3339, UTC).
+	Caller      bool   `json:"caller,omitempty"`
+	TakenOverAt string `json:"takenOverAt,omitempty"`
 	// Calls are the parts of its Draft's affected set its part's values
 	// point at, as the Draft's last pass read them (RecordDraftCalls).
 	Calls []string `json:"calls,omitempty"`

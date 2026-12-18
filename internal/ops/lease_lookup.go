@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,15 +38,20 @@ type LeaseTargetInfo struct {
 	AcquiredAt string
 	// Caller: zcp holds the lease for a Draft's caller (DP-44).
 	Caller bool
+	// TakenOverAt is when an agent's acquire took a caller's copy over,
+	// "" for a copy acquired as the agent's.
+	TakenOverAt string
 	// Calls are the parts of its Draft's affected set its part calls
 	// (RecordDraftCalls).
 	Calls []string
 }
 
-// AcquiredAfter reports whether the lease's acquire answered after at (RFC
-// 3339, UTC); a record that keeps no time is no later.
+// AcquiredAfter reports whether the lease became the agent's after at (RFC
+// 3339, UTC): its acquire answered then, or the agent took a caller's copy
+// over then; a record that keeps no time is no later.
 func (l LeaseTargetInfo) AcquiredAfter(at string) bool {
-	return l.AcquiredAt != "" && compareLeaseAcquiredAt(l.AcquiredAt, at) > 0
+	since := cmp.Or(l.TakenOverAt, l.AcquiredAt)
+	return since != "" && compareLeaseAcquiredAt(since, at) > 0
 }
 
 // targetInfo is the record as a lease target: never the lease.
@@ -63,6 +69,7 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 		StableNumber:      r.StableNumber,
 		AcquiredAt:        r.AcquiredAt,
 		Caller:            r.Caller,
+		TakenOverAt:       r.TakenOverAt,
 		Calls:             r.Calls,
 	}
 }
