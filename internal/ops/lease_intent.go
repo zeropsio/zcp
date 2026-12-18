@@ -133,8 +133,12 @@ func reservedNothing(err error) bool {
 // only the intent goes; any other answer is handed back unreset, clean and
 // never used, and the intent goes with it. A full pool, or a pool created
 // again since, holds nothing under the key; any other failure keeps the
-// intent for the next sweep. It says what it handed back.
+// intent for the next sweep. It says what it handed back. Where no key
+// lock tells a writer still reserving from one gone, it sweeps nothing.
 func sweepLeaseIntents(ctx context.Context, d LeaseDeps, rp *resolvedPool, held string) string {
+	if !leaseKeyLocksHeld {
+		return ""
+	}
 	var notes []string
 	for _, in := range readLeaseIntents(d.StateDir, rp.svc.Name) {
 		if in.KeyLock != filepath.Base(held) {

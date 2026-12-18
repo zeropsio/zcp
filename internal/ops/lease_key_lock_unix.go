@@ -12,6 +12,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// leaseKeyLocksHeld is whether a key lock is held while its holder lives.
+const leaseKeyLocksHeld = true
+
 // leaseKeyLockPoll is how often an acquire waiting for a key's lock tries it
 // again.
 const leaseKeyLockPoll = 50 * time.Millisecond
