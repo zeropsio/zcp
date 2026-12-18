@@ -4077,6 +4077,54 @@ func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothi
 	})
 }
 
+// witness: internal/tools/review_build_values.go | in.Touched = append(in.Touched, r.Repo) → in.Touched = append(in.Touched, r.Repo[:0]+repos[0].Repo)
+func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHQ(t)
+	fake.landOnMain("code", map[string]string{"zerops.yaml": "zerops:\n  - setup: api\n"})
+	fake.landOnMain("web", map[string]string{"zerops.yaml": "zerops:\n  - setup: web\n    run:\n      envVariables:\n        API_URL: http://apistage:3000\n"})
+	mainOf := func(repo string) string {
+		return fake.git(t.Context(), fake.repoDir(labApp, repo), "rev-parse", "main")
+	}
+	codeMain, webMain := mainOf("code"), mainOf("web")
+	app := labApp
+	// The change's head in each repository is its main: each part builds
+	// from the zerops.yaml there.
+	build := hq.PreviewBuild{ID: "build-1", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
+		Repos: []hq.BuildRepo{{Repo: "code", Head: codeMain}, {Repo: "web", Head: webMain}}}
+	state := previewStateFixture{Mate: &hq.MateFacts{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
+		Repos: []hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}}}}
+	d := previewTestDeps(t)
+	d.rt.HQ, d.rt.OrgID, d.httpClient = fake.link(t), labOrg, fake.srv.Client()
+	web := previewTestMain()
+	web.ID, web.Name = "web", "webstage"
+	previewTestServices(d.client.(*platform.Mock), web)
+	for _, meta := range []*workflow.ServiceMeta{
+		{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: app, Repo: "code"}, Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}},
+		{Hostname: "webdev", HQ: &workflow.HQRepoRef{AppID: app, Repo: "web"}, Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}}},
+	} {
+		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tier := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+	})
+	prepared, err := preparePreviewBuild(t.Context(), d, tier, *previewTestWork(state, build))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]hq.PreviewPart, 0, len(prepared.bindings))
+	for _, b := range prepared.bindings {
+		got = append(got, b.part)
+	}
+	want := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
+		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged, Calls: []string{"apistage"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("part set %+v, want %+v", got, want)
+	}
+}
+
 // hqUnavailableBody is HQ's refusal body while it cannot answer
 // (zeropsio/mate-hq:spec/conventions.md).
 const hqUnavailableBody = `{"code":"unavailable"}`

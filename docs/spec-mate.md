@@ -2892,6 +2892,7 @@ edit of a vault value does not recompute a live Draft's set; its next acquire, p
 and no machinery watches the vault for it; its `calls` are, for each affected part, the parts of the set its
 values point at, which order the change's runs (*The runs value*) and its repositories at Merge.
 Every part outside the set is shared: the change reaches it at its main's preview.
+`TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild`,
 `TestPointsAt_AFForms_EachFormOfAValueNamesItsPart`,
 `TestPointsAt_AFHostPort_AHostAndPortWithNoSchemeNamesItsPart`,
 `TestPointsAt_AFReference_OnlyAHostnameOrSubdomainReferencePoints`,
