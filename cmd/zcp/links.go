@@ -418,6 +418,11 @@ func lockLinks(root string, wait time.Duration) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", dir, err)
 	}
+	return holdLinksDir(f, dir, wait)
+}
+
+// holdLinksDir takes the lock on f, the open folder dir, waiting at most wait; it owns f from here.
+func holdLinksDir(f *os.File, dir string, wait time.Duration) (func(), error) {
 	deadline := time.Now().Add(wait)
 	for {
 		ok, err := tryLockLinksDir(f)
@@ -430,7 +435,7 @@ func lockLinks(root string, wait time.Duration) (func(), error) {
 			return nil, fmt.Errorf("lock %s: %w", dir, err)
 		}
 		if ok {
-			return func() { f.Close() }, nil // closing the folder's descriptor releases its lock
+			return func() { unlockLinksDir(f); f.Close() }, nil
 		}
 		if time.Now().After(deadline) {
 			f.Close()
