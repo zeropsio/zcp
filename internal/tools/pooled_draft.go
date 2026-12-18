@@ -415,6 +415,20 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 		hosts, named = append(hosts, p.stage), append(named, part)
 	}
 	tiers := t.plan(named)
+	// The AI Agent tier is what every Mate of the application imports a
+	// merged part's stage from (B-2): left as main has it, the part would
+	// never get a stage, and each later Draft of the repository would fail
+	// its preview for want of it.
+	if i := slices.IndexFunc(tiers, func(tier recipeServiceTier) bool {
+		return tier.path == hq.RecipeTierPaths[hq.RecipeTierMate] && tier.refused != ""
+	}); i >= 0 {
+		gs.Close()
+		return draftTiers{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The recipe repository %q's %s tier, which every Mate imports a merged part's stage from, takes none of the parts' entries (refused: %s), so the parts would never get a stage.",
+				hq.RecipeRepo, tierTitle(tiers[i].path), tiers[i].refused),
+			fmt.Sprintf("Nothing was written or imported. Tell the person, in plain words, that the recipe's %s tier needs %s added as the reason says; once main's tier carries them, send the same plan again.",
+				tierTitle(tiers[i].path), strings.Join(hosts, ", ")))
+	}
 	group := draftTiers{base: base, tiers: tiers, hosts: hosts}
 	if refused := refusedServiceTiers(tiers); refused != "" {
 		group.note = fmt.Sprintf("A tier zcp could not edit for the parts gains none of them, and the environments made from it get them only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\").%s", refused)

@@ -406,6 +406,35 @@ func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t
 	}
 }
 
+// witness: internal/tools/pooled_draft.go | return tier.path == hq.RecipeTierPaths[hq.RecipeTierMate] && tier.refused != "" → return false
+func TestPlanNewPart_NPAgentTier_AnAgentTierThatRefusesThePartsRefusesThePlan(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
+	// A person wrote the AI Agent tier's services as a flow sequence, which
+	// zcp's edit never rewrites.
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Inline the agent tier", map[string]string{
+		agent: "services: [{hostname: db, type: postgresql@18}, {hostname: apistage, type: nodejs@22, buildFromGit: https://example.invalid/acme/api, zeropsSetup: api}]\n",
+	})
+	lab.snapshotMate(t.Context())
+	lab.leaseBranch("add-site")
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "would never get a stage") || !strings.Contains(refusal.Suggestion, "needs sitestage added") {
+		t.Fatalf("plan = %v, want the AI Agent tier's refusal named with what the person adds", err)
+	}
+	for _, repo := range []string{"app", hq.RecipeRepo} {
+		if head := lab.refHead(repo, "refs/heads/add-site"); head != "" {
+			t.Errorf("%s's add-site was written (%s) though the plan was refused", repo, head)
+		}
+	}
+	if change := lab.hq.answeredOpen("app", "add-site"); change != nil {
+		t.Errorf("the change opened for the parts stays open: %+v", change)
+	}
+}
+
 // witness: internal/tools/pooled_draft.go | if err == nil && joined.Change.Number != draft.number { → if false && err == nil && joined.Change.Number != draft.number {
 func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testing.T) {
 	t.Parallel()
