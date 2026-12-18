@@ -976,12 +976,14 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 	switch {
 	case heldView != nil:
 		if r := own[heldView.Alias]; r.Caller && !d.callerAcquire {
-			// The agent's acquire takes a caller's copy over (DP-44).
-			r.Caller = false
+			// The agent's acquire takes a caller's copy over (DP-44), as
+			// its own work from now: an Accept's take before it never
+			// releases it as older work.
+			r.Caller, r.AcquiredAt = false, time.Now().UTC().Format(time.RFC3339Nano)
 			if kept, err := rewriteLeaseRecord(d.StateDir, r); err != nil || kept != "" {
 				heldView.Note = joinNotes(heldView.Note, "zcp could not record the copy as yours: "+cmp.Or(kept, errorNote(err)))
 			} else {
-				own[heldView.Alias], heldView.Caller = r, false
+				own[heldView.Alias], heldView.Caller, heldView.AcquiredAt = r, false, r.AcquiredAt
 			}
 		}
 		if d.SSH != nil && heldView.State != LeaseStateParked {
