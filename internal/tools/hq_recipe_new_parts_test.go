@@ -511,3 +511,22 @@ func TestPlanRecipeService_NPCallersHost_OnlyAValueNamingTheHostReachesIt(t *tes
 		}
 	}
 }
+
+// A value the composer writes as a `{value: …}` entry is named whole for
+// the person to add: its other fields too.
+// witness: internal/ops/bundle/group_parts.go | 	if !isMap { → 	if true {
+func TestPlanRecipeService_NPCallersWhole_AHandAddedValueIsNamedWhole(t *testing.T) {
+	t.Parallel()
+	tiers := callersTiers(tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: {GREETING: hello}\n")
+	production := hq.RecipeTierPaths[hq.RecipeTierProduction]
+	for i, file := range tiers.composed {
+		if file.Path == production {
+			tiers.composed[i].Body = strings.Replace(file.Body, "API_HOST: http://api:8080", "API_HOST: {value: http://api:8080, sensitive: true}", 1)
+		}
+	}
+	planned := tiers.plan([]recipePart{tiers.newParts()[0].part})
+	const want = "app's vault needs API_HOST: {value: http://api:8080, sensitive: true}"
+	if got := unwiredCallerValues(planned); !strings.Contains(got, want) {
+		t.Errorf("unwired = %q, want it naming %q", got, want)
+	}
+}

@@ -354,10 +354,22 @@ func tierVaults(body string) map[string]map[string]any {
 	return vaults
 }
 
-// TierVaultValue is the value a tier file's service host sets key to in its
+// TierVaultValue is the entry a tier file's service host sets key to in its
 // vault, "" when it sets none.
 func TierVaultValue(body, host, key string) string {
-	return vaultText(tierVaults(body)[host][key])
+	entry, isMap := tierVaults(body)[host][key].(map[string]any)
+	if !isMap {
+		return vaultText(tierVaults(body)[host][key])
+	}
+	// A `{value: …}` entry is written whole, its value first: its other
+	// fields (sensitive, say) are the person's to add as well.
+	fields := []string{"value: " + vaultText(entry)}
+	for _, field := range slices.Sorted(maps.Keys(entry)) {
+		if field != "value" {
+			fields = append(fields, fmt.Sprintf("%s: %v", field, entry[field]))
+		}
+	}
+	return "{" + strings.Join(fields, ", ") + "}"
 }
 
 // tierProjectVault is a tier file's project vault.
