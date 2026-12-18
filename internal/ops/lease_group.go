@@ -1516,7 +1516,7 @@ func LeaseReleaseGroup(ctx context.Context, d LeaseDeps, repo, branch string, fo
 // members leave; one the orchestrator would not release is rewired after
 // those that went (DP-26).
 func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool) (LeaseChange, error) {
-	return leaseReleaseGroupChange(ctx, d, repo, branch, force, nil, "")
+	return leaseReleaseGroupChange(ctx, d, repo, branch, force, nil, "", true)
 }
 
 // LeaseReleaseGroupConfirmed captures the branch's records before confirm
@@ -1526,7 +1526,7 @@ func LeaseReleaseGroupConfirmed(ctx context.Context, d LeaseDeps, repo, branch s
 	if confirm == nil {
 		return LeaseChange{}, errors.New("confirm branch release: confirmation is required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, "")
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, "", true)
 }
 
 // LeaseReleaseGroupAtHead releases a confirmed group only when each of its
@@ -1539,7 +1539,20 @@ func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, hea
 	if confirm == nil || !topology.IsCommitID(head) {
 		return LeaseChange{}, errors.New("release settled branch: confirmation and a commit ID are required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, head)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, head, false)
+}
+
+// LeaseReleaseGroupAccepted releases a confirmed group once HQ answered the
+// take of its change's Accept build (DP-34): the build reads its sources from
+// HQ, so no head is matched. Nobody pressed it, as LeaseReleaseGroupAtHead:
+// it wakes no pool and is refused (PoolAsleep) while one sleeps, and the
+// unforced guard keeps a branch whose copy holds work a release would lose;
+// what stays ends at the change's Merge or Drop.
+func LeaseReleaseGroupAccepted(ctx context.Context, d LeaseDeps, repo, branch string, confirm func([]LeaseTargetInfo) bool) (LeaseChange, error) {
+	if confirm == nil {
+		return LeaseChange{}, errors.New("release accepted branch: confirmation is required")
+	}
+	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, "", false)
 }
 
 // groupToRelease is the branch's group a release reads, each sleeping pool
@@ -1590,8 +1603,8 @@ func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leaseRecord) e
 	return nil
 }
 
-func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string) (LeaseChange, error) {
-	group, err := groupToRelease(ctx, d, repo, branch, settledHead == "")
+func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string, pressed bool) (LeaseChange, error) {
+	group, err := groupToRelease(ctx, d, repo, branch, pressed)
 	if err != nil {
 		return LeaseChange{}, err
 	}

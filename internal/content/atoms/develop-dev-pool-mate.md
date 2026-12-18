@@ -87,8 +87,13 @@ its containers away from the app.
    For later work on the same draft, push its commits, then hand it over
    again once that work is done.
    To add work after releasing the lease, lease the same branch again.
-5. Keep a Draft's lease for its author to try. Once the lease is no longer
-   needed, `zerops_lease action=release lease="<alias>"` hands it back. The
+5. Keep a Draft's lease for its author to try until they accept it: once the
+   build their acceptance started is taken, zcp releases the Draft's leases
+   itself (a lease holding unsaved work stays until the change merges or is
+   dropped). Work after the acceptance, a failed build's repair included,
+   leases the branch again.
+   Released earlier, `zerops_lease action=release lease="<alias>"` hands a
+   lease back. The
    container is reset as the pool's warm container, or removed when the pool
    already has one, it runs an outdated version, or the pool is full (its
    next acquire creates a container). It refuses while it holds

@@ -128,10 +128,12 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
-// acceptAgainWords tell the Mate how a failed Accept's build runs again: HQ
-// builds a revision once, so a cause outside the repository is repaired there
-// and an empty commit makes the revision the person's next Accept builds.
-const acceptAgainWords = "The person's acceptance started this build: repair in a dev copy of the Draft's branch, commit, push and hand over; when the cause was outside the repository (a service's setting, a passing fault), repair it there and hand over an empty commit; when the Draft needs no change, the person runs this build again."
+// acceptAgainWords tell the Mate how a failed Accept's build runs again: the
+// Draft's dev copies ended when the build was taken (docs/spec-workflows.md
+// §8 DP-34), so the repair goes into a new one; HQ builds a revision once,
+// so a cause outside the repository is repaired there and an empty commit
+// makes the revision the person's next Accept builds.
+const acceptAgainWords = "The person's acceptance started this build, and the Draft's dev copies ended when it was taken: acquire the Draft's branch again for a new dev copy, repair there, commit, push and hand over; when the cause was outside the repository (a service's setting, a passing fault), repair it there and hand over an empty commit; when the Draft needs no change, the person runs this build again."
 
 // repairWords is what a failed deploy or health of an Accept's build asks of
 // the Mate.

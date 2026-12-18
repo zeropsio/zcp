@@ -161,6 +161,20 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		}
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: bindings[i].part, Outcome: previewNotRun}
 	}
+	if build.Origin == hq.PreviewBuildAccept && (take.receipt.State == hq.PreviewBuildBuilding || take.receipt.State == hq.PreviewBuildPassed) {
+		// HQ answered the Accept's take: the change's dev copies end beside
+		// the run, which reads its sources from HQ and never waits on them.
+		read, released := work.read(), make(chan struct{})
+		go func() {
+			defer close(released)
+			for _, line := range releaseAcceptedCopies(ctx, d.stateDir, work.app, build.Number, read, d.release) {
+				if work.log != nil {
+					work.log("Preview build " + build.ID + ": " + line)
+				}
+			}
+		}()
+		defer func() { <-released }()
+	}
 	if take.receipt.State != hq.PreviewBuildBuilding {
 		result.Outcome = take.receipt.State
 		return result, nil

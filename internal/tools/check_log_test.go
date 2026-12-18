@@ -405,13 +405,13 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	})
 	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft",
-		"repair in a dev copy of the Draft's branch", "hand over an empty commit", "the person runs this build again"} {
+		"dev copies ended when it was taken", "acquire the Draft's branch again", "hand over an empty commit", "the person runs this build again"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q lacks %q", got, want)
 		}
 	}
 	checks.PreviewBuild.Origin = hq.PreviewBuildRebuild
-	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); strings.Contains(rebuilt, "repair in a dev copy") {
+	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); strings.Contains(rebuilt, "acquire the Draft's branch again") {
 		t.Errorf("a Rebuild's failure asks for a repair of the Draft, though nobody handed it over: %q", rebuilt)
 	}
 	for _, absent := range []string{"build finished", "hunter2"} {

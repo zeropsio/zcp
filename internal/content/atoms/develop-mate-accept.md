@@ -28,8 +28,16 @@ commits change: `parts="<part>,…"`, each by its main's preview hostname
 (`apistage`); Accept builds those, with every part that calls them. Leave it
 out and Accept builds every part of the change's repositories.
 
-A failed Accept calls you: in a dev copy of the Draft's branch, fix what the
-failure names, verify on the dev server, commit, push and hand over. A handover of
+Once zcp takes the Accept's build, the Draft's dev copies end: the build reads
+its sources from HQ, so no Draft runs beside the previews. A copy holding
+uncommitted or unpushed work stays until the change merges or is dropped.
+Work after Accept takes a new dev copy: acquire the Draft's branch again. Its
+push is newer work: it voids the Accept, stops the previews, and the card
+opens your new copy until the next Accept builds it.
+
+A failed Accept calls you: its dev copies ended when its build was taken, so
+acquire the branch again for a new dev copy, fix what the failure names
+there, verify on the dev server, commit, push and hand over. A handover of
 the same revision builds nothing: a cause outside the repository is repaired
 there, then handed over as an empty commit.
 
@@ -50,7 +58,8 @@ too. An asleep preview answers 502: that is sleep, not a failure, and zcp
 alone starts and deploys it.
 
 Mate calls you only when a check failed. Read `zerops_check_log` for the
-failed revision, with `repo` naming the repository whose checks to read. Fix the application in a dev copy of that Draft's branch. Verify it there with the
+failed revision, with `repo` naming the repository whose checks to read. Fix the application in a dev copy of that Draft's branch (acquire it
+again when its copies ended). Verify it there with the
 original readiness method, path and port. Ask the person before changing the
 readiness check. Follow their deployment instructions. A failed Accept gives
 you no permission to deploy. Commit, push and hand over the repaired Draft. A

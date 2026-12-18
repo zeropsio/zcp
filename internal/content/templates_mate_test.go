@@ -311,6 +311,7 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 
 // witness: internal/content/templates/agents_git_host.md | only after your next handover → on a retry
 // witness: internal/content/templates/agents_git_host.md | Add `parts="<part>,…"` → Add nothing
+// witness: internal/content/templates/agents_git_host.md | Acceptance ends the Draft's dev copies → Acceptance keeps the Draft's dev copies
 func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 	t.Parallel()
 	flat := mateAgentsFlat(t)
@@ -318,6 +319,7 @@ func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 		"A Draft ends with a commit and your handover",
 		`handover=true`,
 		"Add `parts=\"<part>,…\"`",
+		"Acceptance ends the Draft's dev copies: work after it, a repair included, acquires the branch again",
 		"What a merge of `main` brought is main's",
 		"read `zerops_check_log` for that revision",
 		"a failed build runs again only after your next handover",

@@ -16,7 +16,10 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// leaseBranchRelease guards and releases the confirmed group at head.
+// leaseBranchRelease guards and releases the confirmed group at head, the
+// release nobody pressed (DP-34): at a change's Merge or Drop the group's
+// checkouts must stand at head; head "" is the release once HQ answered the
+// take of the change's Accept build, which matches no head.
 type leaseBranchRelease func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error)
 
 // leaseBranchReleaseFor is the terminal-change release over the same lease
@@ -30,11 +33,17 @@ func leaseBranchReleaseFor(client platform.Client, projectID, stateDir string, m
 	return settledRelease(deps)
 }
 
-// settledRelease is the terminal-change release over deps.
+// settledRelease is the release nobody pressed over deps (leaseBranchRelease).
 func settledRelease(deps ops.LeaseDeps) leaseBranchRelease {
 	stateDir := deps.StateDir
 	return func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
-		change, err := ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
+		release := ops.LeaseReleaseGroupAtHead
+		if head == "" {
+			release = func(ctx context.Context, deps ops.LeaseDeps, repo, branch, _ string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+				return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm)
+			}
+		}
+		change, err := release(ctx, deps, repo, branch, head, confirm)
 		forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
 		return change, leaseBranchReleaseError(err)
 	}
@@ -120,6 +129,77 @@ func releaseSettledLeases(
 		}
 	}
 	return lines
+}
+
+// releaseAcceptedCopies ends the dev copies of change number once HQ
+// answered the take of its Accept build (docs/spec-workflows.md §8 DP-34):
+// every agent-held lease group of the change's branch in app, in every
+// repository, through the unforced branch guard, the build never waiting on
+// it. A group the guard keeps (work a release would lose, a pool asleep, a
+// copy that does not answer) stays until the change's Merge or Drop, and the
+// lines name it.
+func releaseAcceptedCopies(ctx context.Context, stateDir, app string, number int, read hq.MateRead, release leaseBranchRelease) []string {
+	if release == nil {
+		return nil
+	}
+	state, err := read.State()
+	if err != nil {
+		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: its branch was not read (%v)", number, err)}
+	}
+	change, err := state.Change(number)
+	if err != nil || change == nil || change.Branch == "" {
+		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: HQ's state names no branch of it", number)}
+	}
+	var lines []string
+	for _, group := range leaseGroupsOnHQ(stateDir, app) {
+		if group.branch != change.Branch {
+			continue
+		}
+		released, err := release(ctx, group.repoURL, group.branch, "", func(leases []ops.LeaseTargetInfo) bool {
+			group.leases = leases
+			return !slices.ContainsFunc(leases, func(lease ops.LeaseTargetInfo) bool {
+				return lease.HQ == nil || lease.HQ.AppID != app || lease.HQ.Repo != group.repo
+			})
+		})
+		if errors.Is(err, ops.ErrNoLeaseOfBranch) || err == nil && len(released.Leases) == 0 {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, acceptedReleaseWords(number, group, released, err)))
+	}
+	return lines
+}
+
+// acceptedReleaseWords says what an Accept's take did to a group's copies.
+func acceptedReleaseWords(number int, group leaseGroupOnHQ, released ops.LeaseChange, err error) string {
+	aliases := make([]string, 0, len(group.leases))
+	for _, lease := range group.leases {
+		aliases = append(aliases, lease.Alias)
+	}
+	held := strings.Join(aliases, ", ")
+	accepted := fmt.Sprintf("the build accepting change #%d was taken", number)
+	var refusal *ops.LeaseUnsavedError
+	if pool, asleep := ops.PoolAsleep(err); asleep {
+		return fmt.Sprintf("%s, but the copies of %q stay while pool %s sleeps, until the change merges or is dropped", accepted, group.branch, pool)
+	}
+	switch {
+	case errors.As(err, &refusal):
+		return fmt.Sprintf("%s, but its copies %s of %q stay until the change merges or is dropped: %s", accepted, held, group.branch, unsavedWorkWords(refusal))
+	case err != nil:
+		return fmt.Sprintf("%s, but its copies %s of %q stay until the change merges or is dropped (%s)", accepted, held, group.branch, err)
+	}
+	var went, stayed []string
+	for _, lease := range released.Leases {
+		if lease.Error != "" {
+			stayed = append(stayed, fmt.Sprintf("%s (%s)", lease.Alias, lease.Error))
+			continue
+		}
+		went = append(went, lease.Alias+releaseOutcomeWords(lease.ReleaseOutcome()))
+	}
+	words := fmt.Sprintf("%s, so zcp released the copies of %q: %s", accepted, group.branch, strings.Join(went, ", "))
+	if len(stayed) > 0 {
+		words += fmt.Sprintf("; %s stay until the change merges or is dropped", strings.Join(stayed, ", "))
+	}
+	return joinNext(words, leaseRewireNext(released.Rewired))
 }
 
 // leaseGroupsOnHQ is every agent-held lease group of appID on this HQ,
