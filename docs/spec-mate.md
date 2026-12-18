@@ -2551,9 +2551,10 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 
 #### 2.8a.6 Preview builds
 
-HQ queues a Preview build for Accept, Rebuild or a handed-over revision's stage check (origin
-`describe`, *Stage check* below), and only for a Mate that builds previews (§2.8e *Who builds
-previews*). HQ holds the build's ID, origin, pinned head, progress and per-part result.
+HQ queues a Preview build for Accept or Rebuild, and only for a Mate that builds previews (§2.8e
+*Who builds previews*). Accept's build is the change's one check that its previews build and serve:
+nothing builds a change's previews before it, and the build runs on the change's own preview
+services, never on a lease. HQ holds the build's ID, origin, pinned head, progress and per-part result.
 The Mate's state HQ answers (§2.8) carries the actionable builds, each repository's `mainHead` and
 `firstVersion`, and each change's repositories with its head and accepted head in each, its latest
 build and `previews`. A build covers one or more repositories of its change, each with its queued
@@ -2631,7 +2632,6 @@ A part's service is the change's preview service of that part, found by its mark
 | P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a submitted part's service shows no candidate | unchanged, W2 |
 | P2 | unread | the change has no service of the part | to create |
 | P3 | unread | the service has no candidate of this build | to submit |
-| P3a | unread | an Accept's part the change touches, its service has no candidate of this build, and its active version is the stage check's candidate of the same revision, every repository's `main` and head (started first where it was stopped) | probing, that candidate adopted |
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version (an unread part's service started first where it was stopped) | probing |
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
@@ -2672,10 +2672,7 @@ service's later processes are not queued behind it.
 
 Zerops runs a service's processes one after another, so a submit first waits the service's live
 processes out, oldest first, and reads the service again (P7): a build asked while a stop ran would
-start on the stopped service and never deploy. An Accept adopting its stage check's candidate waits
-the same way before it reads the service, reporting its build started before a wait as a submit does:
-a stop still running shows the service `ACTIVE`, and the probe it then ran failed on a preview left
-stopped. A run holds its change's previews from the preview
+start on the stopped service and never deploy. A run holds its change's previews from the preview
 pass (§2.8e) from its take to its finish, at most two hours; the pass decides and asks each stop or
 delete under the same lock, so no stop begins after a run's read.
 
@@ -2687,23 +2684,14 @@ the private request. A passing Accept or Rebuild deletes the change's preview se
 owns the active app versions. HQ owns the Preview build wire and its refusals in
 `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
-**Stage check.** HQ decides whether a handed-over revision changes a stage definition and, when it
-does, queues a Preview build of origin `describe` for it, with no Acceptance and no version
-(`zeropsio/mate-hq:spec/changes.md`, Stage checks). zcp admits and takes it as an Accept, with each
-repository's current `main`, and runs it through the run above into the change's own preview
-services; its pass finishes with no built tree and deletes no preview of a part it did not take, and
-its failure reports each failed part's phase and reason as an Accept's does. Its candidates are
-named for the revision it checks, every repository's `main` and head, in place of the build ID, so an
-Accept of the same revision adopts the checked candidate (P3a) and only probes it; a moved `main`, a
-repository that joined or moved, or a Rebuild builds again. While HQ checks, the Draft's kind is
-`checking`, which zcp reads as handed over. HQ shows the check on
-the card, holds Accept until it passes and tells the Mate holding the change of a failure once.
-describe-change writes the description and answers at once: zcp keeps no check of its own and waits
-for none. A working note queues none: HQ checks only a revision handed over (`handover=true`), so
-zcp takes a build of origin `describe` as that handover's. Cost: one build per handed-over revision that changes a stage definition, reused by its
-Accept. `TestPreviewBuild_RBDescribe_AStageCheckPassesWithNoBuiltTreeAndDeletesNothing`,
+**A failed Accept.** An Accept build that fails reports each failed part's phase and reason, and
+HQ tells the Mate holding the change of it once (`zeropsio/mate-hq:spec/changes.md`, Preview
+builds). The change's dev copies ended at the build's take (`docs/spec-workflows.md` §8 DP-34), so
+the agent repairs it in a new dev copy of the branch, pushes the repair (an empty commit where the
+cause lay outside the repository) and hands it over; the person's next Accept builds it. A working
+note and describe-change answer at once: zcp keeps no check of its own and waits for none.
 `TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
-`TestPreviewStage_RBAdopt_AcceptReusesTheStageChecksCandidate`.
+`TestPreviewBuild_RBAcceptOnly_ABuildOfAnotherOriginIsNeverTaken`.
 
 #### 2.8a.7 Shared fixtures
 
@@ -2850,12 +2838,10 @@ moves, and a part whose setups `main` does not hold yet stays as its birth left 
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
 
-**The agent's stage check (gone).** zcp once let the agent build its lease on a private service
-(`zerops_deploy ... check=true`) before describing a dependency change. A Draft now ends with a
-commit and a handover; the build runs once at Accept, the repository's tests in its CI on the pull request (§2.8a
-*Tests*), and a handover with `builds="changed"` has HQ build the changed parts privately
-before Accept. `zerops_deploy` takes no `check`: its schema refuses the parameter as one that does
-not exist (MD-CHECKGONE). A service an earlier zcp left for such a check carries
+**No build before Accept.** A Draft ends with a commit and a handover; the build runs once, at
+Accept (§2.8a.6), and the repository's tests in its CI on the pull request (§2.8a *Tests*).
+`zerops_deploy` takes no `check`: its schema refuses the parameter as one that does
+not exist (MD-CHECKGONE). A service an earlier zcp left for a check of its own carries
 `ZCP_STAGE_CHECK=<lease alias>` on a hostname ending in `chk`; each preview pass starts deleting
 every one, whichever lease it names, waits for none and passes by one already being deleted
 (MR-CHECKLEFT). The Mate's AGENTS.md bounds the agent's own check to one run of about 30 s and never
@@ -3034,9 +3020,13 @@ previews unswept, so no preview sleeps that nobody could wake. zcp lists `pools-
 puts its dev pools to sleep and wakes them as §2.8f says; the server then advertises `{ "protocol": 3
 }` while it also writes `turn` into its state file, always carrying the key, and HQ wakes a change
 whose `open` is its dev copy only for a Mate at protocol 3 or above. A server that writes no `turn`
-leaves the pools unswept. zcp lists `previews-check` too when it runs HQ's stage checks of described
-revisions (§2.8a.6 *Stage check*) and starts no such check by itself; the server then advertises `{ "protocol": 4 }`, and HQ
-queues a stage check only for a Mate at protocol 4 or above. zcp lists `previews-draft-wake` too when it
+leaves the pools unswept. zcp lists `previews-check` too when it builds a change's previews only
+for the builds HQ queues (Accept, Rebuild) and keeps no build check of its own (§2.8a.6); the
+server then advertises `{ "protocol": 4 }`. HQ decides nothing on protocol 4 alone: the server's
+ladder counts it on the way to 5 and above, so zcp lists it while a Mate server whose ladder counts
+it may run beside it, and stops once zcp's Mate floor (`MinimumMateVersion`, MD-10) is a server whose
+ladder reads 5 from `previews-handover` beside `previews`, `previews-wake` and `pools-sleep`
+(`TestMateStatus_GLLadder_ListsEveryCapabilityTheFloorsLadderCounts`). zcp lists `previews-draft-wake` too when it
 reads a wake's `copy` (*Sleep and wake*); the server then advertises `{ "protocol": 6 }` while it
 also writes `copy` into each `wake` entry (it advertises 5 with `previews-handover`, 6 only with
 both), and only then does HQ keep an accepted version's previews running across newer work and
@@ -6625,7 +6615,7 @@ still the whole prompt (`TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut
 what it holds and nothing more, while the person reviews it by what it says. So the
 Mate writes it: `zerops_workflow action="describe-change" branch=… description=…` — markdown, at
 most 20000 characters and no NUL, which no text in HQ keeps — sets the body of the open change on that
-branch (`PATCH /api/mate/changes/:n {body}`). Without `handover=true` that write is a working note: pinned by `expectedHeads` to the revision HQ holds, so it never lands on a newer one (`head_moved`), with no event and no build; the Draft stays `working`, or stays offered when the note changed nothing (HC-WORKNOTE, HC-WORKNOTEPIN). `handover=true` ends the Draft: zcp sends `expectedHeads` naming every repository HQ holds a head of the change in (a joined repository whose branch stands at main has none), read from the copies holding its branch, and `builds="changed"` when the work changed a stage definition; it reports a handover only when HQ's answer carries `handover {heads, at, buildCheck}` (HC-HANDOVER, HC-HANDOVERCOPIES). A failed build runs again only on the next handover, after a repair's commit (an empty one when the cause lay outside the repository), since HQ builds a revision once; a failed Accept's repair words ask for a commit and handover or the person's own rerun (KL-DEPLOYLOG). A caller handing over a repair can pass
+branch (`PATCH /api/mate/changes/:n {body}`). Without `handover=true` that write is a working note: pinned by `expectedHeads` to the revision HQ holds, so it never lands on a newer one (`head_moved`), with no event and no build; the Draft stays `working`, or stays offered when the note changed nothing (HC-WORKNOTE, HC-WORKNOTEPIN). `handover=true` ends the Draft: zcp sends `expectedHeads` naming every repository HQ holds a head of the change in (a joined repository whose branch stands at main has none), read from the copies holding its branch, and `parts`, the parts the work changes as the agent states them (`parts=<part>,…`, each the hostname of the part's main's preview, sent as `[{repo, part}]` with the repository of the pair or lease group that holds it; a part no pair of the change's repositories records is refused before HQ is asked, naming the parts it may state), absent when the agent states none, which HQ reads as every part of each repository the change touches: they are the change's changed parts (§2.8e *What a change touches*); it reports a handover only when HQ's answer carries `handover {heads, at}` (HC-HANDOVER, HC-HANDOVERCOPIES, `TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated`). A failed Accept build runs again only after the next handover, of a repair's commit (an empty one when the cause lay outside the repository), since HQ builds a revision once; a failed Accept's repair words ask for a commit and handover or the person's own rerun (KL-DEPLOYLOG). A caller handing over a repair can pass
 `expectedHead=` the full pushed commit. zcp refuses a different checkout head before it keeps or
 writes the description. A branch the classic dev service does not hold is described at its pushed
 head, read from the dev service's origin: one dev service moves between the Mate's Drafts, and
