@@ -2864,7 +2864,8 @@ beside its pool (§2.8b B-10) — and none another open Draft adds. Its **change
 handover (HQ's selection, `zeropsio/mate-hq:spec/changes.md`, Preview builds), or every part it
 touches where the Mate stated none, and always each part it adds; a part whose pool runs and whose stage
 does not (another Draft's new part, or one merged and waiting for its stand-up) points at nothing
-outside its own Draft, and a build that would take it as a caller names it in one line; a Draft not yet handed over reads them as the parts whose pools
+outside its own Draft: a build leaves it out unless it changes it, and names it in one line, while a
+build HQ already took keeps every part it recorded; a Draft not yet handed over reads them as the parts whose pools
 the branch's group leases for the agent (`docs/spec-workflows.md` §8 DP-17).
 
 A part's **values** are the `run.envVariables` and `build.envVariables` of each setup its services

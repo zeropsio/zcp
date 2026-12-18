@@ -219,7 +219,7 @@ func TestPreviewPlace_NPAddedPorts_ANewPartsRowTakesItsBindingsPorts(t *testing.
 	}
 }
 
-// witness: internal/tools/review_build_take.go | unwired = append(unwired, fmt.Sprintf("part %s of repository %s is not wired as a caller: its pool runs and its stage does not yet", part.Part, part.Repo)) → kept = append(kept, part)
+// witness: internal/tools/review_build_take.go | case out && !in.Changed(ref): → case out && false && !in.Changed(ref):
 // witness: internal/tools/review_build_take.go | prepared.stated = append(slices.Clone(prepared.stated), ref) → prepared.stated = slices.Clone(prepared.stated)
 func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing.T) {
 	t.Parallel()
@@ -235,7 +235,7 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 		}
 	}
 	if !slices.ContainsFunc(web.unwired, func(line string) bool {
-		return strings.Contains(line, "part sitestage of repository app is not wired as a caller")
+		return strings.Contains(line, "part sitestage of repository app points at nothing in this build")
 	}) {
 		t.Errorf("unwired = %q, want the new part named as pointing at nothing", web.unwired)
 	}

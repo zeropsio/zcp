@@ -89,10 +89,9 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		for _, r := range build.Repos {
 			mains[r.Repo] = r.Main
 		}
-		parts, added, _, prepared.unwired, err = previewNewParts(ctx, d, work.app, parts, metas, services, build.Repos, func(part hq.PreviewPart) bool {
-			return part.Role == topology.PreviewChanged
-		})
-		if err != nil {
+		// Every part the take recorded stays: each has one result, and a
+		// part whose main's preview is gone fails the read.
+		if added, _, err = previewStandIns(ctx, d, work.app, parts, metas, services, build.Repos); err != nil {
 			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
 		}
 	} else {
@@ -106,21 +105,29 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		for _, r := range heads {
 			in.Touched = append(in.Touched, r.Repo)
 		}
-		var own []hq.PartRef
-		all, added, own, unwired, err = previewNewParts(ctx, d, work.app, all, metas, services, heads, func(part hq.PreviewPart) bool {
-			return in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part})
-		})
-		prepared.all, prepared.unwired = all, append(prepared.unwired, unwired...)
-		if err != nil {
+		var unbuilt map[string]bool
+		if added, unbuilt, err = previewStandIns(ctx, d, work.app, all, metas, services, heads); err != nil {
 			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
 		}
-		// A part the change adds is one of its changed parts, whatever its
-		// Mate stated: the change's head is what holds it.
-		for _, ref := range own {
-			if !in.Changed(ref) {
+		prepared.all = nil
+		for _, part := range all {
+			ref := hq.PartRef{Repo: part.Repo, Part: part.Part}
+			elsewhere, out := unbuilt[part.Part]
+			switch {
+			case added[part.Part] != nil && !in.Changed(ref):
+				// A part the change adds is one of its changed parts,
+				// whatever its Mate stated: the change's head holds it.
 				prepared.stated = append(slices.Clone(prepared.stated), ref)
+			case elsewhere:
+				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: another Draft adds it, and it runs no preview yet", part.Part, part.Repo))
+				continue
+			case out && !in.Changed(ref):
+				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: its pool runs and no stage of it does", part.Part, part.Repo))
+				continue
 			}
+			prepared.all = append(prepared.all, part)
 		}
+		all = prepared.all
 		var unread []string
 		parts, unread, err = prepared.values.affected(ctx, all, heads, prepared.stated, func(repo string) string { return prepared.mains[repo] })
 		prepared.unwired = append(prepared.unwired, unread...)
@@ -269,45 +276,35 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
-// previewNewParts sorts out of parts each part whose stage the project
-// does not run while its pool does (docs/spec-mate.md §2.8b B-10). A part
-// the change adds — its setup on its repository's head in heads and not on
-// main — stays, its main's preview standing in (added, previewAddedStage),
-// and own names it. Any other points at nothing and leaves the set with a
-// line in unwired: one another Draft adds, and one of a repository the
-// build does not cover or whose main holds its setup while its stage waits
-// for the stand-up — except, for the last, a part changed says the change
-// changes, whose missing main's preview holds the build.
-func previewNewParts(ctx context.Context, d devGitDeps, app string, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, services []platform.ServiceStack, heads []hq.BuildRepo, changed func(hq.PreviewPart) bool) (kept []hq.PreviewPart, added map[string]*platform.ServiceStack, own []hq.PartRef, unwired []string, err error) {
-	added = map[string]*platform.ServiceStack{}
+// previewStandIns reads each part of parts whose stage the project does not
+// run while its pool does (docs/spec-mate.md §2.8b B-10). One the change
+// adds — its setup on its repository's head in heads and not on main — gets
+// its main's preview's stand-in in added (previewAddedStage); unbuilt names
+// every other, true for one another Draft adds. The build's part set decides
+// what each means: a prepare leaves such a part out unless the change
+// changes it, and a taken build keeps every part it recorded.
+func previewStandIns(ctx context.Context, d devGitDeps, app string, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, services []platform.ServiceStack, heads []hq.BuildRepo) (added map[string]*platform.ServiceStack, unbuilt map[string]bool, err error) {
+	added, unbuilt = map[string]*platform.ServiceStack{}, map[string]bool{}
 	for _, part := range parts {
 		if _, stageErr := ops.FindService(services, part.Part); stageErr == nil {
-			kept = append(kept, part)
 			continue
 		}
 		dev, poolErr := ops.FindService(services, reviewPoolForStage(metas, app, part.Repo, part.Part))
 		if poolErr != nil {
-			kept = append(kept, part)
 			continue
 		}
 		at, _ := repoOf(heads, part.Repo)
 		stage, elsewhere, err := previewAddedStage(ctx, d, app, at, part, dev)
 		switch {
 		case err != nil:
-			return nil, nil, nil, nil, err
+			return nil, nil, err
 		case stage != nil:
 			added[part.Part] = stage
-			own = append(own, hq.PartRef{Repo: part.Repo, Part: part.Part})
-			kept = append(kept, part)
-		case elsewhere:
-			unwired = append(unwired, fmt.Sprintf("part %s of repository %s is no part of this build: another Draft adds it, and it runs no preview yet", part.Part, part.Repo))
-		case changed(part):
-			kept = append(kept, part)
 		default:
-			unwired = append(unwired, fmt.Sprintf("part %s of repository %s is not wired as a caller: its pool runs and its stage does not yet", part.Part, part.Repo))
+			unbuilt[part.Part] = elsewhere
 		}
 	}
-	return kept, added, own, unwired, nil
+	return added, unbuilt, nil
 }
 
 // previewBindings reads each part's main's preview among the project's
@@ -315,7 +312,7 @@ func previewNewParts(ctx context.Context, d devGitDeps, app string, parts []hq.P
 // names it now; a part the change touches against the main of its
 // repository the take names (mains, empty before the take). A part the
 // change adds has no main's preview yet: added stands in for it
-// (previewNewParts).
+// (previewStandIns).
 func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, services []platform.ServiceStack, added map[string]*platform.ServiceStack) ([]previewBinding, error) {
 	bindings := make([]previewBinding, 0, len(parts))
 	for _, part := range parts {
