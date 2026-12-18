@@ -1471,7 +1471,9 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 	}
 	defer unlockGroup()
 	if callerCopyTaken(d.StateDir, rec) {
-		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, ErrCallerCopyTaken)
+		// The agent's copy now, maybe running for it since this release
+		// started it: never stopped again.
+		return LeaseChange{}, ErrCallerCopyTaken
 	}
 	var siblings []leaseRecord
 	var rewired []LeaseRewire

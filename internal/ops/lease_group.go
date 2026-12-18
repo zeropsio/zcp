@@ -1731,9 +1731,12 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	}
 	defer unlock()
 	// A caller's copy the agent took over after the group was read is the
-	// agent's work now: the release that read it as zcp's changes nothing.
-	if slices.ContainsFunc(members, func(m *releaseMember) bool { return callerCopyTaken(d.StateDir, m.rec) }) {
-		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, ErrCallerCopyTaken))
+	// agent's work now: the release that read it as zcp's changes nothing,
+	// and the copies it started are stopped again, never one the agent took
+	// over, which may run for it since.
+	taken := func(m *releaseMember) bool { return callerCopyTaken(d.StateDir, m.rec) }
+	if slices.ContainsFunc(members, taken) {
+		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, slices.DeleteFunc(slices.Clone(members), taken), ErrCallerCopyTaken))
 	}
 	// A lease can join after the group was read. It is not being released,
 	// so remove the departing members from its overlay before they go.

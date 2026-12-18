@@ -604,7 +604,7 @@ func TestLeaseCallers_DC14_APassNeverReleasesACopyTheAgentTookOver(t *testing.T)
 	}
 }
 
-// witness: internal/ops/lease_group.go | 	if slices.ContainsFunc(members, func(m *releaseMember) bool { return callerCopyTaken(d.StateDir, m.rec) }) { → 	if false {
+// witness: internal/ops/lease_group.go | 	if slices.ContainsFunc(members, taken) { → 	if false {
 func TestLeaseCallers_DC15_AReleaseThatReadACallersCopyLeavesItOnceTakenOver(t *testing.T) {
 	t.Parallel()
 	r := newCallersRig(t)
