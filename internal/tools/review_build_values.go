@@ -147,37 +147,37 @@ func (p *previewValues) of(ctx context.Context, part hq.PreviewPart, from hq.Bui
 // repository the build covers (repos) — and every part pointing into the
 // set, each with its role and calls, read where each part's copy runs
 // (mainOf: an uncovered repository's main). A part alone in its application
-// points at no other, so nothing is read for it.
-func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repos []hq.BuildRepo, stated []hq.PartRef, mainOf func(repo string) string) ([]hq.PreviewPart, error) {
+// points at no other, so nothing is read for it. A part outside the changed
+// set whose values cannot be read points at nothing, and unread says so in
+// a line naming it: another repository between its merge and its stand-up,
+// or one failed read, never holds the change's build. A changed part that
+// cannot be read does.
+func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repos []hq.BuildRepo, stated []hq.PartRef, mainOf func(repo string) string) (out []hq.PreviewPart, unread []string, err error) {
 	in := ops.Affecting{}
 	for _, r := range repos {
 		in.Touched = append(in.Touched, r.Repo)
 	}
 	for _, s := range stated {
-		in.Stated = append(in.Stated, s.Part)
+		in.Stated = append(in.Stated, ops.PartRef{Repo: s.Repo, Part: s.Part})
 	}
 	byPart := map[string]hq.PreviewPart{}
 	for _, part := range all {
-		from, covered := repoOf(repos, part.Repo)
-		if !covered {
-			from = hq.BuildRepo{Repo: part.Repo, Main: mainOf(part.Repo)}
-		}
+		byPart[part.Part] = part
 		values := ops.PartValues{Repo: part.Repo, Part: part.Part}
 		if len(all) > 1 {
-			if from.Main == "" {
-				return nil, fmt.Errorf("the main of %s is unknown", part.Repo)
+			read, err := p.read(ctx, part, repos, mainOf)
+			switch {
+			case err == nil:
+				values = read
+			case in.Changed(ops.PartRef{Repo: part.Repo, Part: part.Part}):
+				return nil, nil, err
+			default:
+				unread = append(unread, fmt.Sprintf("part %s of repository %s is not wired as a caller: its values could not be read (%v)", part.Part, part.Repo, err))
 			}
-			read, err := p.of(ctx, part, from)
-			if err != nil {
-				return nil, err
-			}
-			values = read
 		}
 		in.Parts = append(in.Parts, values)
-		byPart[part.Part] = part
 	}
 	in.SubdomainHost = p.subdomainHost
-	var out []hq.PreviewPart
 	for _, a := range ops.AffectedParts(in) {
 		part := byPart[a.Part]
 		part.Role, part.Calls = topology.PreviewCaller, a.Calls
@@ -186,7 +186,20 @@ func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repo
 		}
 		out = append(out, part)
 	}
-	return out, nil
+	return out, unread, nil
+}
+
+// read is part's values where its copy runs: its repository's head merged
+// onto its main where the build covers it (repos), else its main (mainOf).
+func (p *previewValues) read(ctx context.Context, part hq.PreviewPart, repos []hq.BuildRepo, mainOf func(repo string) string) (ops.PartValues, error) {
+	from, covered := repoOf(repos, part.Repo)
+	if !covered {
+		from = hq.BuildRepo{Repo: part.Repo, Main: mainOf(part.Repo)}
+	}
+	if from.Main == "" {
+		return ops.PartValues{}, fmt.Errorf("the main of %s is unknown", part.Repo)
+	}
+	return p.of(ctx, part, from)
 }
 
 // runKeys is the names setup's run.envVariables gives at from, which beat a

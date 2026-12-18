@@ -25,8 +25,22 @@ type PartValues struct {
 type Affecting struct {
 	Parts         []PartValues
 	Touched       []string
-	Stated        []string
+	Stated        []PartRef
 	SubdomainHost string
+}
+
+// PartRef names a part by its repository and the hostname of its main's
+// preview.
+type PartRef struct{ Repo, Part string }
+
+// Changed is whether the change changes part: a part of a repository it
+// touches that its Mate stated, or, with none stated there, any part of a
+// touched repository. A stated part of a repository the change does not
+// touch (merged ahead) runs its main.
+func (in Affecting) Changed(part PartRef) bool {
+	touched := func(repo string) bool { return slices.Contains(in.Touched, repo) }
+	stated := slices.ContainsFunc(in.Stated, func(s PartRef) bool { return touched(s.Repo) })
+	return touched(part.Repo) && (!stated || slices.Contains(in.Stated, part))
 }
 
 // AffectedPart is one part a change affects: changed, or a caller that runs
@@ -58,13 +72,9 @@ func AffectedParts(in Affecting) []AffectedPart {
 		}
 		points[p.Part] = at
 	}
-	// A stated part counts only in a repository the change touches: one of
-	// a repository merged ahead runs its main.
-	touched := func(p PartValues) bool { return slices.Contains(in.Touched, p.Repo) }
-	stated := slices.ContainsFunc(in.Parts, func(p PartValues) bool { return touched(p) && slices.Contains(in.Stated, p.Part) })
 	affected := map[string]bool{}
 	for _, p := range in.Parts {
-		if touched(p) && (!stated || slices.Contains(in.Stated, p.Part)) {
+		if in.Changed(PartRef{Repo: p.Repo, Part: p.Part}) {
 			affected[p.Part] = true
 		}
 	}

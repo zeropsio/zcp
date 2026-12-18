@@ -51,8 +51,8 @@ type previewPrepared struct {
 	all    []hq.PreviewPart
 	stated []hq.PartRef
 	mains  map[string]string
-	// unwired says, a line each, which repository's parts the build goes
-	// on without reading, and why (previewAppParts).
+	// unwired says, a line each, which parts the build goes on without
+	// reading, and why (previewAppParts, previewValues.affected).
 	unwired []string
 }
 
@@ -90,7 +90,9 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
 		}
-		parts, err = prepared.values.affected(ctx, all, previewQueuedRepos(read, build), build.Selection, func(repo string) string { return prepared.mains[repo] })
+		var unread []string
+		parts, unread, err = prepared.values.affected(ctx, all, previewQueuedRepos(read, build), build.Selection, func(repo string) string { return prepared.mains[repo] })
+		prepared.unwired = append(prepared.unwired, unread...)
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
 		}
@@ -110,7 +112,8 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 // part's role and calls as the values there give them. A part the set no
 // longer holds stays a caller, so the take keeps the set it prepared.
 func (p previewPrepared) recall(ctx context.Context, parts []hq.PreviewPart, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
-	affected, err := p.values.affected(ctx, p.all, repos, p.stated, func(repo string) string { return p.mains[repo] })
+	// The lines of parts left unread were said when the set was prepared.
+	affected, _, err := p.values.affected(ctx, p.all, repos, p.stated, func(repo string) string { return p.mains[repo] })
 	if err != nil {
 		return nil, err
 	}
@@ -171,9 +174,10 @@ func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, meta
 // previewAppParts is every part of each repository of the application, with
 // its setup: those the build covers, and those of every other repository HQ
 // holds a main of, whose main mains takes. A repository HQ holds no main of
-// has no main to read or deploy a part from: the build goes on without it,
-// and unwired says so in a line naming its parts. Only a state that could not
-// be read holds the build.
+// has no main to read or deploy a part from, and one whose parts' stage
+// records cannot be read points at nothing: the build goes on without it, and
+// unwired says so in a line naming its parts. Only a state that could not be
+// read, or a covered repository's records, hold the build.
 func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta, mains map[string]string) (all []hq.PreviewPart, unwired []string, err error) {
 	repos := map[string]bool{}
 	for _, meta := range metas {
@@ -198,6 +202,13 @@ func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.Pr
 			mains[repo] = *row.MainHead
 		}
 		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo}, &tier)
+		if _, covered := build.In(repo); err != nil && !covered {
+			// Another repository's parts, between its merge and its
+			// stand-up, point at nothing: they never hold this build.
+			unwired = append(unwired, fmt.Sprintf("parts %s of repository %s are not wired as callers: %v",
+				cmp.Or(strings.Join(stageNames(reviewStages(metas, app, repo)), ", "), "(none recorded)"), repo, err))
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -206,14 +217,20 @@ func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.Pr
 	return all, unwired, nil
 }
 
-// previewUnwiredLine is the one line a build that goes on without reading
-// repo's parts says: which parts, and that HQ holds no main of repo
-// (absent: HQ does not know repo at all).
-func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) string {
+// stageNames is each stage's hostname.
+func stageNames(stages []topology.StageRef) []string {
 	names := make([]string, 0, len(stages))
 	for _, stage := range stages {
 		names = append(names, stage.Hostname)
 	}
+	return names
+}
+
+// previewUnwiredLine is the one line a build that goes on without reading
+// repo's parts says: which parts, and that HQ holds no main of repo
+// (absent: HQ does not know repo at all).
+func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) string {
+	names := stageNames(stages)
 	why := "HQ holds no main of it yet"
 	if absent {
 		why = "HQ does not know that repository"

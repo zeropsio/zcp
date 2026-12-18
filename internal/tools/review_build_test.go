@@ -141,7 +141,7 @@ func TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt(t *testing.T)
 	all := []hq.PreviewPart{part("code", "apistage", "api"), part("code", "webstage", "web"),
 		part("other", "adminstage", "admin"), part("other", "docsstage", "docs"), part("other", "mailstage", "mail"),
 		part("other", "jobsstage", "jobs")}
-	got, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, func(string) string { return other.Main })
+	got, _, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, func(string) string { return other.Main })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4022,6 +4022,59 @@ func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testi
 			t.Errorf("unwired[%d] = %q, want it to start %q", i, unwired[i], want)
 		}
 	}
+}
+
+// witness: internal/tools/review_build_values.go | case in.Changed(ops.PartRef{Repo: part.Repo, Part: part.Part}): → case true:
+// witness: internal/tools/review_build_take.go | if _, covered := build.In(repo); err != nil && !covered { → if _, covered := build.In(repo); false && !covered {
+func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothing(t *testing.T) {
+	t.Parallel()
+	t.Run("values", func(t *testing.T) {
+		t.Parallel()
+		code := hq.BuildRepo{Repo: "code", Head: "head", Main: "main"}
+		services := []platform.ServiceStack{{ID: "apistage", Name: "apistage"}, {ID: "adminstage", Name: "adminstage"}}
+		values := newPreviewValues(devGitDeps{rt: runtime.Info{ProjectID: "project"}, client: platform.NewMock().
+			WithProject(&platform.Project{ID: "project"}).WithServices(services).
+			WithError("GetServiceEnv", errors.New("the variables did not answer"))}, "app", nil)
+		values.yaml = map[hq.BuildRepo]string{code: "zerops: [{setup: api}]", {Repo: "admin", Main: "admin-main"}: "zerops: [{setup: admin}]"}
+		all := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api"}, {Repo: "admin", Part: "adminstage", Setup: "admin"}}
+		mainOf := func(string) string { return "admin-main" }
+		// apistage's variables were read; adminstage's do not answer.
+		values.vault["apistage"] = nil
+		got, unread, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, mainOf)
+		want := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}}
+		if err != nil || !reflect.DeepEqual(got, want) || len(unread) != 1 || !strings.Contains(unread[0], "part adminstage of repository admin") {
+			t.Fatalf("part set %+v, unread %q, %v; want apistage alone and adminstage named", got, unread, err)
+		}
+		// A changed part that cannot be read holds the build.
+		delete(values.vault, "apistage")
+		if _, _, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, mainOf); err == nil {
+			t.Error("a changed part's unread values were passed over")
+		}
+	})
+	t.Run("stage records", func(t *testing.T) {
+		t.Parallel()
+		pooled := func(pool, repo, stage, setup string) *workflow.ServiceMeta {
+			return &workflow.ServiceMeta{Hostname: pool, HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+				DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + pool}, Stages: []topology.StageRef{{Hostname: stage, SetupName: setup}}}
+		}
+		state := previewTwoReposState()
+		client := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+			return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+		})
+		// admin, which the build does not cover, records its stage with no
+		// setup, and no tier names one.
+		metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"),
+			pooled("adminpool", "admin", "adminstage", "")}
+		got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas, map[string]string{})
+		if err != nil || len(got) != 2 || len(unwired) != 1 || !strings.HasPrefix(unwired[0], "parts adminstage of repository admin are not wired as callers") {
+			t.Fatalf("parts = %+v, unwired = %q, %v; want code's and web's parts and adminstage named", got, unwired, err)
+		}
+		// A covered repository's unread records hold the build.
+		metas[1] = pooled("webpool", "web", "webstage", "")
+		if _, _, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas, map[string]string{}); err == nil {
+			t.Error("a covered repository's unread stage record was passed over")
+		}
+	})
 }
 
 // hqUnavailableBody is HQ's refusal body while it cannot answer
