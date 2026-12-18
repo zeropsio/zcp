@@ -332,8 +332,12 @@ func (t *tierAddresses) writer(owner, own string) valueWriter {
 
 // write writes one value: each address of the Mate's own project as the
 // address its service has in the environment the tier makes, or as written;
-// the rest through promote.
+// the rest through promote. A group environment's value keeps only the app's
+// own frame sources (withoutMateFrameSources).
 func (t *tierAddresses) write(owner, own, key, value string) string {
+	if t.promote != nil {
+		value, _ = withoutMateFrameSources(value)
+	}
 	var b strings.Builder
 	at := 0
 	for _, a := range t.mate.in(value) {

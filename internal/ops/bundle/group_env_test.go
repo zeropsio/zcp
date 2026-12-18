@@ -53,6 +53,7 @@ func TestRecipeSecret_Rule(t *testing.T) {
 		{name: "a reference whose default is config", env: ProjectEnvVar{Key: "SMTP_PORT", Value: "${SMTP_PORT_OVERRIDE:-587}"}},
 		{name: "JVM options", env: ProjectEnvVar{Key: "JAVA_OPTS", Value: "-Xmx512m -XX:+UseG1GC -XX:MaxRAMPercentage=75.0 -Dfile.encoding=UTF-8"}},
 		{name: "node's inspector address", env: ProjectEnvVar{Key: "NODE_OPTIONS", Value: "--enable-source-maps --inspect=0.0.0.0:9229"}},
+		{name: "a policy's frame sources", env: ProjectEnvVar{Key: "FRAME_ANCESTORS", Value: "'self' https://partner.example.com https://*.example.org"}},
 
 		// References are wiring, whatever the name or the flag says.
 		{name: "a reference under a key's name", env: ProjectEnvVar{Key: "STORE_PUBLISHABLE_KEY", Value: "${medusa_CHANNEL_PUBLISHABLE_KEY}"}},

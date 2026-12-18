@@ -675,6 +675,34 @@ func TestBuildGroupRecipe_GSLeftOut_APartZcpsRuleLeavesOutIsNamed(t *testing.T) 
 	}
 }
 
+// witness: internal/ops/bundle/group_mate_own.go | value, _ := withoutMateFrameSources(env.Value) → value := env.Value
+// witness: internal/ops/bundle/group_subdomain.go | value, _ = withoutMateFrameSources(value) → value, _ = value, false
+// witness: internal/ops/bundle/group_env_shape.go | isSourceList(value) || isFlagList(value) → isFlagList(value)
+func TestBuildGroupRecipe_GSFramed_APartShownInThePaneStaysInEveryTier(t *testing.T) {
+	t.Parallel()
+	const key, mates = "FRAME_ANCESTORS", " https://mate.zerops.io https://zcp-a001-8080.prg1.zerops.app"
+	for _, own := range []string{"'self'", "'self' https://partner.example.com"} {
+		in := partsMateInputs()
+		in.Runtimes[1].Stages[0].ServiceEnvs = []ProjectEnvVar{{Key: key, Value: own + mates}}
+		layout, _, err := BuildGroupRecipe(in)
+		if err != nil {
+			t.Fatalf("BuildGroupRecipe: %v", err)
+		}
+		for _, tier := range layout.Tiers {
+			host, want := "web", own
+			if tier.Title == "AI Agent" {
+				host, want = "webstage", own+mates
+			}
+			if got, _ := tierVaultValue(t, tier.ImportYAML, host, key); got != want {
+				t.Errorf("tier %q writes %s of %s as %q, want %q:\n%s", tier.Title, key, host, got, want, tier.ImportYAML)
+			}
+			if len(tier.LeftOut) != 0 || len(tier.ToSet) != 0 {
+				t.Errorf("tier %q leaves out %v and asks for %v, want neither", tier.Title, tier.LeftOut, tier.ToSet)
+			}
+		}
+	}
+}
+
 // witness: internal/ops/bundle/group.go | 	if u.AppBuild == nil { → 	if u.AppBuild == nil && false {
 func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *testing.T) {
 	t.Parallel()

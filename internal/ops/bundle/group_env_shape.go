@@ -41,6 +41,8 @@ import (
 //     name's tag opens with a version (`node:22-alpine`), so `admin:hunter`
 //     is none.
 //   - A comma-separated list of the above.
+//   - The sources of a content security policy: `'self'`, `'none'`,
+//     addresses and globs, joined by spaces (`'self' https://*.example.com`).
 //   - Command-line flags (`--max-old-space-size=4096`) no flag or value of
 //     which names a credential.
 //
@@ -185,7 +187,7 @@ func resolveDefaults(value string) (referenced, defaulted string, ok bool) {
 // isConfigValue reports a whole value in a config shape, its references
 // already without defaults.
 func isConfigValue(value string) bool {
-	return value == "" || isStrictWiring(value) || isConfigItem(value) || isConfigList(value) || isFlagList(value)
+	return value == "" || isStrictWiring(value) || isConfigItem(value) || isConfigList(value) || isSourceList(value) || isFlagList(value)
 }
 
 // isConfigItem reports one setting: a scalar, a phrase, an email address, an
@@ -203,6 +205,17 @@ func isConfigList(value string) bool {
 	}
 	for item := range strings.SplitSeq(value, ",") {
 		if item = strings.TrimSpace(item); item == "" || !isConfigItem(item) {
+			return false
+		}
+	}
+	return true
+}
+
+// isSourceList reports the sources of a content security policy's directive,
+// joined by spaces: `'self'`, `'none'`, addresses and globs.
+func isSourceList(value string) bool {
+	for source := range strings.FieldsSeq(value) {
+		if source != "'self'" && source != "'none'" && !isAddress(source) && !isGlob(source) {
 			return false
 		}
 	}
