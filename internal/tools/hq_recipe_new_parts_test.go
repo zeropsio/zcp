@@ -457,3 +457,29 @@ func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t 
 		})
 	}
 }
+
+// A value main's project vault sets reaches every service of the tier: the
+// app's entry gains no value of the same name, which would override it.
+// witness: internal/ops/bundle/group_parts.go | 			if _, shared := project[key]; shared { → 			if _, shared := project[key]; shared && key == "" {
+func TestPlanRecipeService_NPCallersProject_AValueTheProjectVaultSetsStays(t *testing.T) {
+	t.Parallel()
+	tiers := callersTiers(callerApp("app", ""))
+	production := hq.RecipeTierPaths[hq.RecipeTierProduction]
+	tiers.main[production] = strings.Replace(tiers.main[production], "  name: shop-production\n",
+		"  name: shop-production\n  vault:\n    API_HOST: http://api:8080\n", 1)
+	parts := tiers.newParts()
+	if len(parts) != 1 {
+		t.Fatalf("new parts = %+v, want the api's", parts)
+	}
+	for _, tier := range tiers.plan([]recipePart{parts[0].part}) {
+		if tier.path != production {
+			continue
+		}
+		if edits := serviceTierEdits([]recipeServiceTier{tier}); !slices.Equal(edits, []string{"4 — Small Production: adds api"}) {
+			t.Errorf("edits = %q, want the api added and no value given", edits)
+		}
+		if vault := tierVaultsOf(t, tier.body)["app"]; len(vault) != 0 {
+			t.Errorf("app's vault = %v, want none beside the project's API_HOST\n%s", vault, tier.body)
+		}
+	}
+}

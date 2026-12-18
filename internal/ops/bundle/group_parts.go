@@ -313,12 +313,12 @@ func inLineEnding(body string, edit func(string) (string, error)) (string, error
 // name one of added — by hostname, `${host_…}` reference or subdomain
 // address — and main's entry lacks: the values a part's callers reach it by,
 // which a tier gaining the part gains with it. A key main's entry already
-// has stays as main has it.
+// has, or main's project vault sets, stays as main has it.
 func TierCallerValues(mainBody, composedBody string, added []string) map[string][]string {
 	if len(added) == 0 {
 		return nil
 	}
-	mainVaults, composedVaults := tierVaults(mainBody), tierVaults(composedBody)
+	mainVaults, composedVaults, project := tierVaults(mainBody), tierVaults(composedBody), tierProjectVault(mainBody)
 	out := map[string][]string{}
 	for _, host := range TierHostnames(mainBody) {
 		if slices.Contains(added, host) {
@@ -327,6 +327,9 @@ func TierCallerValues(mainBody, composedBody string, added []string) map[string]
 		for key, value := range composedVaults[host] {
 			if _, kept := mainVaults[host][key]; kept {
 				continue
+			}
+			if _, shared := project[key]; shared {
+				continue // main's project vault sets it for every service
 			}
 			if slices.ContainsFunc(added, func(part string) bool { return valueNamesHost(vaultText(value), part) }) {
 				out[host] = append(out[host], key)
@@ -355,6 +358,19 @@ func tierVaults(body string) map[string]map[string]any {
 // vault, "" when it sets none.
 func TierVaultValue(body, host, key string) string {
 	return vaultText(tierVaults(body)[host][key])
+}
+
+// tierProjectVault is a tier file's project vault.
+func tierProjectVault(body string) map[string]any {
+	var doc struct {
+		Project struct {
+			Vault map[string]any `yaml:"vault"`
+		} `yaml:"project"`
+	}
+	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		return nil
+	}
+	return doc.Project.Vault
 }
 
 // vaultText is a vault entry's value: the string, or a `{value: …}` map's.
