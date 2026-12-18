@@ -257,20 +257,33 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 }
 
 // witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) { → if false {
+// witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) { → if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) {
 func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *testing.T) {
 	t.Parallel()
-	// Each stage setup declares no port: the runtime serves on the
-	// platform's. One case, so the lab's skip under -short is the case's.
-	for _, base := range []string{"static", "nginx@1.22", "php-nginx@8.4"} {
-		lab := newNewPartPreviewLab(t, nil, "      base: "+base+"\n")
+	// One case, so the lab's skip under -short is the case's.
+	for _, c := range []struct {
+		run    string
+		port80 bool
+	}{
+		// A static, nginx or PHP runtime serves on the platform's port
+		// with no port declared.
+		{"      base: static\n", true},
+		{"      base: nginx@1.22\n", true},
+		{"      base: php-nginx@8.4\n", true},
+		{"      base: php-apache@8.3\n", true},
+		// A dynamic runtime serves on what it declares: none, no HTTP.
+		{"      base: bun@1.2\n      start: bun worker.js\n", false},
+	} {
+		lab := newNewPartPreviewLab(t, nil, c.run)
 		prepared := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead}})
 		i := slices.IndexFunc(prepared.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
 		if i < 0 {
-			t.Fatalf("%s: the Draft's build = %+v, want the part it adds", base, prepared.bindings)
+			t.Fatalf("%q: the Draft's build = %+v, want the part it adds", c.run, prepared.bindings)
 		}
-		port, _ := ops.PreferredHTTPPort(prepared.bindings[i].stage.Ports)
-		if port.Port != 80 || !ops.IsHTTPPort(port) || !prepared.bindings[i].http {
-			t.Errorf("%s: the new part's preview = %+v, want it serving HTTP on the platform's port 80", base, prepared.bindings[i].stage)
+		stage := prepared.bindings[i].stage
+		port, _ := ops.PreferredHTTPPort(stage.Ports)
+		if served := port.Port == 80 && ops.IsHTTPPort(port); served != c.port80 {
+			t.Errorf("%q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, stage.Ports, c.port80)
 		}
 	}
 }
