@@ -2926,7 +2926,10 @@ part with no HTTP port has no subdomain and no address. (Read live:
 service answers 502, and after a start the subdomain answers on its first request.)
 
 **Wiring.** Each place a part runs in has one **table**: for each part it holds there, its hostname
-there and its public address there (none for a part with no HTTP port). A Draft's holds each part the
+there, its public address there (none for a part with no HTTP port) and its ports there: for each HTTP
+port of the part's stage setup, the port that answers it in that place. A Draft's lease answers it on
+its declared Preview server's port (DP-22), which may differ from the stage's; a preview and a group
+environment run the stage setup, so their ports are the stage's. A Draft's holds each part the
 branch's group leases: the lease's container hostname and its preview URL (`docs/spec-workflows.md`
 §8 DP-31). A change's previews' holds each affected part: its preview service (*The name*) and that
 service's address (*The service*). Main's previews hold every part as itself, so nothing moves
@@ -2935,7 +2938,9 @@ there. A group environment's holds each part under the tier's name for it, with 
 copy of a part gets there and rewrites each value that points at a part the table holds, in the form
 it was written: a hostname, the host after `://` or `@`, or the host of `<host>:<port>`, to the table's
 hostname; a public address
-to the table's address, its path or query kept; an item of a list alone. A value pointing at a part
+to the table's address, its path or query kept; an item of a list alone. A port written beside the
+host (`http://apistage:8080`, `apistage:8080`) that is one of the part's stage HTTP ports becomes the
+table's port for it; any other port is kept. A value pointing at a part
 the table does not hold keeps its value and reaches that part's main's preview. In a copy beside main's
 previews (a Draft, a change's previews) only addresses move: a reference `${<host>_hostname}` or
 `${<host>_zeropsSubdomain}` moves to the table's host, and one to any other key
@@ -2952,7 +2957,8 @@ repository. A value in a setup's `run.envVariables` beats a service variable of 
 Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.
 `TestWire_WRForms_EachFormMovesToTheTablesPlace`, `TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing`,
 `TestWire_WREnvironment_AGroupTierMovesEveryReference`, `TestWire_WRBuildList_APreviewBuildsWithItsWiredBuildValues`,
-`TestWire_WRUnheld_APartTheTableLacksKeepsItsValue`.
+`TestWire_WRUnheld_APartTheTableLacksKeepsItsValue`,
+`TestWire_WRPort_AStagePortBesideTheHostBecomesTheCopysPort`.
 
 **Lifecycle.** Each preview service has one state, keyed by its mark. A run of a Preview build
 (§2.8a.6), the preview pass and the sweep (*Sleep and wake*) are its only writers; a read of Zerops
