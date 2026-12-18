@@ -164,10 +164,13 @@ const mateCapabilityChangeNext = "change-next"
 // (docs/spec-mate.md §2.8f).
 const mateCapabilityPoolsSleep = "pools-sleep"
 
-// mateCapabilityPreviewsCheck says this zcp runs HQ's stage checks of a
-// described revision (Preview builds of origin describe) and keeps no check
-// of its own (docs/spec-mate.md §2.8a.6): HQ queues them only for a Mate
-// that lists it.
+// mateCapabilityPreviewsCheck says this zcp builds a change's previews only
+// for the builds HQ queues (Accept, Rebuild) and keeps no build check of its
+// own (docs/spec-mate.md §2.8e Who builds previews): HQ acts on nothing by
+// it alone, but a Mate server's ladder counts it on the way to previews
+// protocol 5, so it is listed while a server whose ladder counts it may run
+// beside this zcp — until the Mate floor (mate.MinimumMateVersion) reads 5
+// from previews-handover alone.
 const mateCapabilityPreviewsCheck = "previews-check"
 
 // mateCapabilityPreviewsHandover says this zcp ends a Draft by a handover
@@ -176,12 +179,12 @@ const mateCapabilityPreviewsCheck = "previews-check"
 // previews protocol 5 (docs/spec-mate.md §2.8e Handover).
 const mateCapabilityPreviewsHandover = "previews-handover"
 
-// mateCapabilityPreviewsDraftWake says this zcp reads a wake's copy and
-// wakes a change's Draft on a wake of copy draft whatever its previews: a
-// Mate server whose zcp lists it advertises previews protocol 6, and only
-// then does HQ keep an accepted version's previews running across newer work
-// and deliver a wake of the Draft copy (docs/spec-mate.md §2.8e Sleep and
-// wake).
+// mateCapabilityPreviewsDraftWake names nothing HQ acts on alone — a wake
+// carries no copy of its own (docs/spec-mate.md §2.8e Sleep and wake) — but
+// a Mate server's ladder counts it on the way to previews protocol 6 and 7,
+// so it is listed while a server whose ladder counts it may run beside this
+// zcp, until the Mate floor reads 7 from stage-hold beside the capabilities
+// of 5.
 const mateCapabilityPreviewsDraftWake = "previews-draft-wake"
 
 // mateCapabilityStageHold says this zcp deploys to each main's preview the
