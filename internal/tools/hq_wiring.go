@@ -320,6 +320,7 @@ func reconcileHQPairs(
 			report = append(report, recipeChangeTurn(ctx, client, httpClient, rt, stateDir, hqc, state, cfg.recipeFollows, cfg.schemas)...)
 			report = append(report, draftTierRepairTurn(ctx, hqc, state)...)
 		}
+		report = append(report, droppedDraftPoolsTurn(ctx, client, rt.ProjectID, stateDir, hqc, state)...)
 	}
 	return report
 }

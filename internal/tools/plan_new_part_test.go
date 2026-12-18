@@ -488,7 +488,7 @@ func TestPlanNewPart_NPOnHead_TheSetupsMoveTheDraftsBranchForward(t *testing.T) 
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
 	lab.leaseBranch("add-site")
-	work := lab.hq.pushBranchAs("app", "add-site", map[string]string{"site.js": "console.log('site')\n"})
+	work := lab.hq.pushAppBranch("add-site", map[string]string{"site.js": "console.log('site')\n"})
 
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -515,5 +515,51 @@ func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T)
 		if !strings.Contains(line, want) {
 			t.Errorf("the plan's answer lacks %q:\n%s", want, line)
 		}
+	}
+}
+
+// witness: internal/tools/draft_dropped_pool.go | if main.FindEntry(m.Hostname) != nil || open[m.Hostname] || !closed[m.Hostname] { → if main.FindEntry(m.Hostname) != nil || !closed[m.Hostname] {
+// witness: internal/tools/draft_dropped_pool.go | if err := workflow.DeleteServiceMeta(stateDir, m.Hostname); err != nil { → if err := error(nil); err != nil {
+func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{Hostname: "sitepool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
+		DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}}); err != nil {
+		t.Fatal(err)
+	}
+	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The part is planned again on another Draft, which carries it too.
+	lab.hq.pushAppBranch("again", map[string]string{"zerops.yaml": lab.fileAt("app", "refs/heads/add-site", "zerops.yaml")})
+	app := labApp
+	stateOf := func(again string) hq.MateState {
+		return hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
+			{Number: 1, State: hq.ChangeClosed, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app"}}},
+			{Number: 2, State: again, Branch: "again", Repos: []hq.ChangeRepo{{Repo: "app"}}},
+		}})
+	}
+	clientOf := func() *platform.Mock {
+		return platform.NewMock().WithProject(&platform.Project{ID: labMate}).WithServices([]platform.ServiceStack{liveRuntime("svc-sitepool", "sitepool", "swarm@1")})
+	}
+
+	open := clientOf()
+	if lines := droppedDraftPoolsTurn(t.Context(), open, labMate, lab.stateDir, hqc, stateOf(hq.ChangeOpen)); len(lines) != 0 || open.CallCount("DeleteService") != 0 {
+		t.Fatalf("the pool of a part an open Draft carries was touched: %q", lines)
+	}
+
+	closed := clientOf()
+	lines := droppedDraftPoolsTurn(t.Context(), closed, labMate, lab.stateDir, hqc, stateOf(hq.ChangeClosed))
+
+	if closed.CallCount("DeleteService") != 1 || len(lines) != 1 || !strings.Contains(lines[0], "sitepool is deleted") {
+		t.Errorf("lines = %q, %d deletes: want the closed Draft's pool deleted and said", lines, closed.CallCount("DeleteService"))
+	}
+	if meta, err := workflow.ReadServiceMeta(lab.stateDir, "sitepool"); err != nil || meta != nil {
+		t.Errorf("the pool's record = %+v (%v), want it gone", meta, err)
 	}
 }

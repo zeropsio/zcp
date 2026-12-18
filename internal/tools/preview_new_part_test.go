@@ -51,8 +51,10 @@ func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *test
 	}
 }
 
-// pushBranchAs puts files on branch of repo, cut from main, as HQ.
-func (f *fakeHQ) pushBranchAs(repo, branch string, files map[string]string) string {
+// pushAppBranch puts files on branch of the repository app, cut from main,
+// as HQ.
+func (f *fakeHQ) pushAppBranch(branch string, files map[string]string) string {
+	const repo = "app"
 	f.t.Helper()
 	clone := filepath.Join(f.t.TempDir(), "branch")
 	f.git(f.t.Context(), "", "clone", "-q", f.repoDir(f.appID, repo), clone)
@@ -99,11 +101,11 @@ func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *te
 	f.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The recipe", map[string]string{mateTier: "services:\n" +
 		"  - hostname: webpool\n    type: swarm@1\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: webpool\n" +
 		"  - hostname: webstage\n    type: nodejs@22\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: web\n"})
-	appHead := f.pushBranchAs("app", "add-site", map[string]string{
+	appHead := f.pushAppBranch("add-site", map[string]string{
 		"zerops.yaml":           "zerops:\n  - setup: sitepool\n    run:\n      start: zcp-devsup run\n  - setup: site\n    run:\n      base: bun@1.2\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: bun index.js\n",
 		".zcp/dev-servers.json": `{"version":1,"previewPortBase":4000}` + "\n",
 	})
-	otherHead := f.pushBranchAs("app", "fix-index", map[string]string{"index.js": "console.log('fixed')\n"})
+	otherHead := f.pushAppBranch("fix-index", map[string]string{"index.js": "console.log('fixed')\n"})
 
 	for _, meta := range []*workflow.ServiceMeta{
 		{Hostname: "sitepool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"}, DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}},
