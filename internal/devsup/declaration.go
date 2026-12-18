@@ -61,6 +61,11 @@ const CapabilityCopyState = "copy-state"
 // CapabilityCopyServers names the copy-state wait's --after-servers flag.
 const CapabilityCopyServers = "copy-servers"
 
+// CapabilityCopyProcesses: copy-state answers a copy whose declaration names
+// no preview server by its declared processes together (ProcessesStatus); an
+// older one answers it stopped.
+const CapabilityCopyProcesses = "copy-processes"
+
 // CapabilityRun names runtime entries added with `ctl run`, including its
 // --health-path flag. Older supervisors have a run verb but do not promise
 // this complete contract, so zcp never sends it without the capability.
@@ -71,7 +76,7 @@ const CapabilityRun = "run"
 // `ctl version` reports them. An older ctl fails on a verb or flag it does
 // not know, so zcp sends one only to a supervisor that lists it, and reads
 // such a field only from one that lists it.
-var Capabilities = []string{CapabilityEnv, CapabilityActivity, CapabilityHold, CapabilityLogsSince, CapabilityStartPhase, CapabilityWait, CapabilityCopyState, CapabilityCopyServers, CapabilityRun}
+var Capabilities = []string{CapabilityEnv, CapabilityActivity, CapabilityHold, CapabilityLogsSince, CapabilityStartPhase, CapabilityWait, CapabilityCopyState, CapabilityCopyServers, CapabilityRun, CapabilityCopyProcesses}
 
 // DeclarationPath is where a repo declares its dev servers, relative to the
 // repo root.

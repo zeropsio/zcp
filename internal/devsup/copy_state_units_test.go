@@ -106,6 +106,57 @@ func TestStartPhase_STCopyWait_TransitionsAnswerTheHeldWait(t *testing.T) {
 	})
 }
 
+// witness: internal/devsup/supervisor_unix.go | statuses = append(statuses, transition(sv)) → statuses = append(statuses, StatusStopped)
+// witness: internal/devsup/state.go | for _, status := range []Status{StatusStarting, StatusCrashed, StatusRunning} { → for _, status := range []Status{StatusStarting, StatusCrashed} {
+func TestStartPhase_STCopyWorker_ACopyWithNoPreviewServerIsItsProcesses(t *testing.T) {
+	t.Parallel()
+	live := func() *group { return &group{done: make(chan struct{})} }
+	worker := func(port int) Server { return Server{Name: "worker", Port: port, Command: "worker"} }
+	for _, tc := range []struct {
+		name    string
+		servers []*server
+		want    Status
+	}{
+		{name: "a running worker with no port runs", want: StatusRunning, servers: []*server{
+			{name: "worker", spec: worker(0), source: SourceDeclared, desired: DesiredRunning, g: live()},
+		}},
+		{name: "a stopped worker", want: StatusStopped, servers: []*server{
+			{name: "worker", spec: worker(0), source: SourceDeclared, desired: DesiredStopped},
+		}},
+		{name: "a crashed worker beside a running one", want: StatusCrashed, servers: []*server{
+			{name: "worker", spec: worker(0), source: SourceDeclared, desired: DesiredRunning, exit: &Exit{Code: 1}},
+			{name: "mailer", spec: Server{Name: "mailer", Command: "mailer"}, source: SourceDeclared, desired: DesiredRunning, g: live()},
+		}},
+		{name: "a starting worker beside a crashed one", want: StatusStarting, servers: []*server{
+			{name: "worker", spec: worker(0), source: SourceDeclared, desired: DesiredRunning, starting: true},
+			{name: "mailer", spec: Server{Name: "mailer", Command: "mailer"}, source: SourceDeclared, desired: DesiredRunning, exit: &Exit{Code: 1}},
+		}},
+		{name: "two ported servers, none marked preview, both answered", want: StatusRunning, servers: []*server{
+			{name: "worker", spec: worker(3001), source: SourceDeclared, desired: DesiredRunning, g: live(), answered: true},
+			{name: "admin", spec: Server{Name: "admin", Port: 3002, Command: "admin"}, source: SourceDeclared, desired: DesiredRunning, g: live(), answered: true},
+		}},
+		{name: "a lease's runtime server is no declared process", want: StatusStopped, servers: []*server{
+			{name: "crew", spec: worker(0), source: SourceRuntime, desired: DesiredRunning, g: live()},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			s, err := New(Config{Root: dir, StateDir: dir, Tasks: func() (Tasks, bool) { return Tasks{}, false }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sv := range tc.servers {
+				s.servers[sv.name] = sv
+			}
+			got, err := s.WaitCopy(t.Context(), "", nil)
+			if err != nil || got.Status != tc.want {
+				t.Fatalf("copy = %+v, %v; want %s", got, err, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/devsup/supervisor_unix.go | if facts.currentStatus(ctx) != afterServers[name] { → if facts.currentStatus(ctx) != afterServers[name] && afterServers[name] == StatusStopped {
 func TestStartPhase_STCopyServers_AChangedSiblingAnswersTheHeldWait(t *testing.T) {
 	t.Parallel()

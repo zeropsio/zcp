@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,19 @@ type ServerState struct {
 	// RssKB is the resident memory of the server's whole process group in
 	// KiB, measured when the state is read; 0 when it has no live group.
 	RssKB int64 `json:"rssKb,omitempty"`
+}
+
+// ProcessesStatus is the state of a copy whose declaration names no preview
+// server: its declared processes' together, so a copy that runs a worker and
+// no page runs. Starting while any starts, crashed while any crashed, running
+// while any runs, stopped when none is wanted running.
+func ProcessesStatus(statuses []Status) Status {
+	for _, status := range []Status{StatusStarting, StatusCrashed, StatusRunning} {
+		if slices.Contains(statuses, status) {
+			return status
+		}
+	}
+	return StatusStopped
 }
 
 // statusFacts are what a server's status is derived from (deriveStatus).

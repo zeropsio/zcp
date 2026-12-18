@@ -1402,10 +1402,37 @@ func (s *Supervisor) Wait(name string, timeout time.Duration) error {
 	}
 }
 
-// CopySnapshot is the supervisor's transition state for its declared preview.
-// StatusCrashed includes a start whose listen wait ended without an answer.
+// CopySnapshot is the supervisor's transition state for its copy: its
+// declared preview server's, or, with none, its declared processes' together
+// (copyStatusLocked). StatusCrashed includes a start whose listen wait ended
+// without an answer.
 type CopySnapshot struct {
 	Status Status `json:"status"`
+}
+
+// copyStatusLocked is the copy's state from transition facts alone: its
+// preview server's when the declaration has one, since that is what its
+// address serves; else its declared processes' together (ProcessesStatus).
+func (s *Supervisor) copyStatusLocked() Status {
+	transition := func(sv *server) Status {
+		f := sv.facts()
+		f.accepts = f.answered
+		status := deriveStatus(f)
+		if status == StatusRunning && sv.listenWaitEnded {
+			return StatusCrashed
+		}
+		return status
+	}
+	if sv := s.servers[s.previewName]; sv != nil {
+		return transition(sv)
+	}
+	var statuses []Status
+	for _, sv := range s.servers {
+		if sv.source == SourceDeclared {
+			statuses = append(statuses, transition(sv))
+		}
+	}
+	return ProcessesStatus(statuses)
 }
 
 // WaitCopy captures the state and receipt under the same lock. The preview
@@ -1419,15 +1446,7 @@ func (s *Supervisor) WaitCopy(ctx context.Context, after Status, afterServers ma
 	}
 	for {
 		s.mu.Lock()
-		status := StatusStopped
-		if sv := s.servers[s.previewName]; sv != nil {
-			f := sv.facts()
-			f.accepts = f.answered
-			status = deriveStatus(f)
-			if status == StatusRunning && sv.listenWaitEnded {
-				status = StatusCrashed
-			}
-		}
+		status := s.copyStatusLocked()
 		if after == "" || status != after || (afterServers != nil && len(s.servers) != len(afterServers)) {
 			s.mu.Unlock()
 			return CopySnapshot{Status: status}, nil
