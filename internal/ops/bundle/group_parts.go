@@ -382,28 +382,35 @@ func vaultText(value any) string {
 	return text
 }
 
-// valueNamesHost reports whether value reaches host: its hostname as a whole
-// word, a `${host_…}` reference, or its subdomain address.
+// valueNamesHost reports whether value reaches host where it stands as a
+// host: the whole value, or a word of it, after a scheme's `://` or a
+// credential's `@`, followed by a port, a path or the word's end; a
+// `${host_…}` reference; its subdomain address. A path segment (`/api`) or a
+// part of a longer hostname (`api.example.org`, `myapi`) is no host.
 func valueNamesHost(value, host string) bool {
 	if strings.Contains(value, "${"+canonicalRefHost(host)+"_") || strings.Contains(value, host+"-${zeropsSubdomainHost}") {
 		return true
 	}
-	for i := strings.Index(value, host); i >= 0; {
+	for from := 0; ; {
+		i := strings.Index(value[from:], host)
+		if i < 0 {
+			return false
+		}
+		i += from
 		end := i + len(host)
-		if (i == 0 || !hostnameRune(rune(value[i-1]))) && (end == len(value) || !hostnameRune(rune(value[end]))) {
+		left := i == 0 || strings.HasSuffix(value[:i], "://") || value[i-1] == '@' || wordSeparator(value[i-1])
+		right := end == len(value) || strings.IndexByte(":/?#", value[end]) >= 0 || wordSeparator(value[end])
+		if left && right {
 			return true
 		}
-		next := strings.Index(value[i+1:], host)
-		if next < 0 {
-			break
-		}
-		i += next + 1
+		from = i + 1
 	}
-	return false
 }
 
-func hostnameRune(r rune) bool {
-	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.'
+// wordSeparator is a byte that ends a word of a value: a space or a list's
+// punctuation.
+func wordSeparator(b byte) bool {
+	return strings.IndexByte(" \t,;=\"'", b) >= 0
 }
 
 // AddTierServiceVault returns mainBody with composedBody's vault values keys

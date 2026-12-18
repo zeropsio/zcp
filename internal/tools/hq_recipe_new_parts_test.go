@@ -483,3 +483,26 @@ func TestPlanRecipeService_NPCallersProject_AValueTheProjectVaultSetsStays(t *te
 		}
 	}
 }
+
+// Only a value that reaches the new part as a host makes its runtime a
+// caller: a path segment or a longer hostname that spells its name does not.
+// witness: internal/ops/bundle/group_parts.go | 		left := i == 0 || strings.HasSuffix(value[:i], "://") || value[i-1] == '@' || wordSeparator(value[i-1]) → 		left := true
+func TestPlanRecipeService_NPCallersHost_OnlyAValueNamingTheHostReachesIt(t *testing.T) {
+	t.Parallel()
+	tiers := callersTiers(callerApp("app", ""))
+	production := hq.RecipeTierPaths[hq.RecipeTierProduction]
+	tiers.composed[2].Body = strings.Replace(tiers.composed[2].Body, "      API_HOST: http://api:8080\n",
+		"      API_HOST: http://api:8080\n      BASE_PATH: /api\n      DOCS: https://example.org/api/docs\n      MIRROR: https://myapi.example.org\n      QUEUE: postgres://user@api:5432,db:5432\n", 1)
+	parts := tiers.newParts()
+	if len(parts) != 1 {
+		t.Fatalf("new parts = %+v, want the api's", parts)
+	}
+	for _, tier := range tiers.plan([]recipePart{parts[0].part}) {
+		if tier.path != production {
+			continue
+		}
+		if edits := serviceTierEdits([]recipeServiceTier{tier}); !slices.Equal(edits, []string{"4 — Small Production: adds api, gives app API_HOST, QUEUE"}) {
+			t.Errorf("edits = %q, want API_HOST and QUEUE given, none of the paths or longer hostnames", edits)
+		}
+	}
+}
