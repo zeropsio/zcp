@@ -2006,7 +2006,6 @@ retired dev service, so this snapshot is where the part's pool shows beside its 
 | Key | Meaning |
 |---|---|
 | `name`, `port` | from the declaration (§2.8a.1); `port` absent for a portless server |
-| `previewPort` | a lease's server only: the preview port its pool forwards to this copy (`previewPortBase` + the container's stable number), the outward port a browser reaches it on |
 | `url` | the port's public subdomain URL as Zerops reports it — only when the dev setup's port has `httpSupport` and the subdomain is enabled |
 | `status` | the supervisor's `status`, verbatim: `running\|stopped\|crashed\|starting` |
 | `readAt` | when zcp read the supervisor for this envelope |
