@@ -3797,7 +3797,7 @@ func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.
 // witness: internal/tools/review_build_run.go | err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault) → err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault[:0])
 // witness: internal/ops/preview_service.go | case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive, → case keep && !row.Masked && row.Sensitive == v.Sensitive,
 // witness: internal/ops/preview_service.go | keep && row.Masked && v.Shared && row.Sensitive: → keep && row.Masked && v.Shared && false:
-func TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain(t *testing.T) {
+func TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)
 	mock := d.client.(*platform.Mock)

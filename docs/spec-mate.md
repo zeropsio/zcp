@@ -2933,7 +2933,7 @@ deployed setup's `run.envVariables` also names, which the setup's value beats an
 beside it. Every build of the preview, not only the one that imports it, applies them again through
 the one wiring function before its deploy, so a vault edit reaches the change's previews at their
 next build (`TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired`,
-`TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain`). Shared
+`TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain`). Shared
 storage is mounted by the part's own `run.initCommands` (`zsc shared-storage mount`): an import's
 `mount:` is refused. The import's `enableSubdomainAccess` only creates the subdomain's variable;
 zcp enables the subdomain after the service's first deploy, before which Zerops refuses it
