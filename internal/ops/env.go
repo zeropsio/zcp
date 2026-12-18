@@ -361,6 +361,9 @@ func envSet(
 	if err := rejectEncodingPrefixedSecrets(pairs, variables); err != nil {
 		return nil, err
 	}
+	if err := rejectContainerHostnames(pairs); err != nil {
+		return nil, err
+	}
 
 	if isProject {
 		res, err := setProjectEnvs(ctx, client, projectID, pairs, sensitiveOf)
@@ -684,6 +687,23 @@ func rejectEncodingPrefixedSecrets(pairs []envPair, originalVariables []string) 
 					len(p.Value)-len(prefix), (len(p.Value)-len(prefix))*3/4),
 				"Pass the <@...> expression without the "+prefix+" prefix. Frameworks like Laravel accept the raw 32-char output directly (Encrypter::supported() checks the byte length, which equals the char length for the preprocessor's single-byte ASCII alphabet).")
 		}
+	}
+	return nil
+}
+
+// rejectContainerHostnames refuses a value naming a container
+// (`node-id-N.runtime.<service>.zerops`, WR-CONTAINER): it names no part, so
+// zcp wires it to no branch's copy, and every copy reading it reaches that one
+// container, which a pool hands to whichever Draft takes it next.
+func rejectContainerHostnames(pairs []envPair) error {
+	for _, p := range pairs {
+		host := containerHostnameIn.FindString(p.Value)
+		if host == "" {
+			continue
+		}
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("%s names the container %s: every copy reading %s would reach that one container, which a pool hands to whichever Draft takes it next, and zcp wires a container to no branch's copy", p.Key, host, p.Key),
+			"Point at the part's stage hostname instead (http://<stage>:<port> or ${<stage>_hostname}): zcp wires it in each Draft to that branch's copy of the part.")
 	}
 	return nil
 }

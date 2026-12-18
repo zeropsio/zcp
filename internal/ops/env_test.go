@@ -415,6 +415,40 @@ func TestEnvSet_Project_RejectsBase64PrefixedPreprocessor(t *testing.T) {
 	}
 }
 
+// WR-CONTAINER: an env write whose value names a container is refused before
+// any write, naming the key and the container; a stage hostname is written.
+// witness: internal/ops/env.go | if host == "" { → if host != "" {
+func TestEnvSet_WRContainer_AValueNamingAContainerIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{
+		"http://node-id-1.runtime.apipool.zerops:8080",
+		"postgres://u@node-id-12.runtime.db2.zerops:5432/app",
+	} {
+		mock := &countingProjectEnvMock{Client: platform.NewMock()}
+		_, err := EnvSet(context.Background(), mock, "proj-1", "", true, []string{"API_URL=" + value}, nil)
+		if err == nil {
+			t.Fatalf("%s: want a refusal", value)
+		}
+		if !strings.Contains(err.Error(), "API_URL names the container node-id-") {
+			t.Errorf("%s: refusal names no key and container: %v", value, err)
+		}
+		var pe *platform.PlatformError
+		if !errors.As(err, &pe) || !strings.Contains(pe.Suggestion, "stage hostname") {
+			t.Errorf("%s: refusal points at no stage hostname: %v", value, err)
+		}
+		if len(mock.calls) != 0 {
+			t.Errorf("%s: refused value was written (%d calls)", value, len(mock.calls))
+		}
+	}
+	mock := &countingProjectEnvMock{Client: platform.NewMock()}
+	if _, err := EnvSet(context.Background(), mock, "proj-1", "", true, []string{"API_URL=http://apistage:8080"}, nil); err != nil {
+		t.Fatalf("a stage hostname must be written: %v", err)
+	}
+	if len(mock.calls) != 1 {
+		t.Fatalf("want 1 write, got %d", len(mock.calls))
+	}
+}
+
 func TestEnvSet_Project_AllowsLiteralBase64Value(t *testing.T) {
 	t.Parallel()
 
