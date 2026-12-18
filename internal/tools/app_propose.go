@@ -192,6 +192,11 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		// The card is the person's to see, and in an application that limits
 		// who merges the release may not be theirs to press.
 		if result != nil {
+			// What the release creates is production's setup's to say; an
+			// unread setup leaves the proposal as it is.
+			if tier, err := src.ProductionTier(ctx); err == nil {
+				result.Note += ops.ReleaseSetupNote(tier)
+			}
 			result.Note += mergeGuidanceOf(hqIdentity(src.rt).ReadMate(hq.MatePartApp)).note()
 		}
 		return orgAnswer(result, err)

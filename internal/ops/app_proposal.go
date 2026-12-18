@@ -386,6 +386,37 @@ const ProposalReleaseOffer = "release.offer"
 // is read, and a creation that failed is asked for again, never deployed past.
 const ReleaseNote = " After the person releases, read zerops_observe action=deployments for how it ended before you say it is live: a job that did not go out carries reason and evidence.processes[].error. If a service could not be created, say so in plain words, name the service and propose creating it again with zerops_propose_create_service; never tell the person to run the deploy again."
 
+// ReleaseSetupNote follows a release.offer proposal's note with the parts
+// production's setup, the production tier of the recipe repository on main,
+// builds from a repository: a release creates each one production lacks and
+// never a part the setup does not list, so the agent says only those go out.
+// A tier that is absent or does not read as an import adds nothing.
+func ReleaseSetupNote(tier ProductionTier) string {
+	if !tier.Present {
+		return ""
+	}
+	var doc struct {
+		Services []struct {
+			Hostname     string `yaml:"hostname"`
+			BuildFromGit string `yaml:"buildFromGit"`
+		} `yaml:"services"`
+	}
+	if yaml.Unmarshal([]byte(tier.ImportYAML), &doc) != nil {
+		return ""
+	}
+	var parts []string
+	for _, svc := range doc.Services {
+		if strings.TrimSpace(svc.BuildFromGit) != "" && strings.TrimSpace(svc.Hostname) != "" {
+			parts = append(parts, strings.TrimSpace(svc.Hostname))
+		}
+	}
+	never := " A release never creates a part production's setup does not list: never tell the person it will. A part production lacks goes into that setup first, as a change of the recipe repository the person merges."
+	if len(parts) == 0 {
+		return " Production's setup (the production tier of the recipe repository) builds no part from a repository, so this release creates none." + never
+	}
+	return " Production's setup (the production tier of the recipe repository) builds " + domainList(parts) + ": this release creates each of them production lacks." + never
+}
+
 // ReleaseOfferParams are release.offer's params, as HQ gave them: the head
 // that pins what waits and the version HQ suggests.
 type ReleaseOfferParams struct {

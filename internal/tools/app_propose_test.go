@@ -321,6 +321,10 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := httptest.NewServer(hqtest.StateRoute(`{"rev":1,"projectId":"P_MATE","appId":"a1","appName":"Tea Shop"`+tt.facts+`,"repos":[],"changes":[],"chief":null}`, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/mate/recipe/production" {
+					_, _ = w.Write([]byte(`{"state":"absent"}`))
+					return
+				}
 				if r.Method != http.MethodGet || r.URL.Path != "/api/mate/release-offer" {
 					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 					http.NotFound(w, r)
