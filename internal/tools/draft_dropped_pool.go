@@ -134,7 +134,13 @@ func droppedRepoPools(ctx context.Context, client platform.Client, stateDir stri
 	}
 	var lines []string
 	for _, m := range dropped {
-		if held := poolLeases(stateDir, m.Hostname); len(held) > 0 {
+		held, err := poolLeases(stateDir, m.Hostname)
+		if err != nil {
+			lines = append(lines, fmt.Sprintf("the dev pool %s of a part only a Draft closed without merging added is kept: whether a lease holds it did not read (%v); the next pass looks again",
+				m.Hostname, err))
+			continue
+		}
+		if len(held) > 0 {
 			lines = append(lines, fmt.Sprintf("the dev pool %s of a part only a Draft closed without merging added is kept while the leases %s hold it: release them, and the next pass deletes it",
 				m.Hostname, strings.Join(held, ", ")))
 			continue
@@ -156,10 +162,10 @@ func droppedRepoPools(ctx context.Context, client platform.Client, stateDir stri
 }
 
 // poolLeases are the leases zcp records of pool, by alias.
-func poolLeases(stateDir, pool string) []string {
+func poolLeases(stateDir, pool string) ([]string, error) {
 	leases, err := ops.LeaseBranches(stateDir)
 	if err != nil {
-		return []string{"(the lease records did not read)"}
+		return nil, err
 	}
 	var held []string
 	for _, lease := range leases {
@@ -167,5 +173,5 @@ func poolLeases(stateDir, pool string) []string {
 			held = append(held, lease.Alias)
 		}
 	}
-	return held
+	return held, nil
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -567,6 +569,7 @@ func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T)
 // witness: internal/tools/draft_dropped_pool.go | dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return doc.FindEntry(m.Hostname) != nil }) → dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return false })
 // witness: internal/tools/draft_dropped_pool.go | if err := workflow.DeleteServiceMeta(stateDir, m.Hostname); err != nil { → if err := error(nil); err != nil {
 // witness: internal/tools/draft_dropped_pool.go | if err != nil || !keepOpen(fresh) { → if err != nil {
+// witness: internal/tools/draft_dropped_pool.go | return nil, err → return nil, nil
 // witness: internal/tools/draft_dropped_pool.go | if c.State != hq.ChangeClosed || c.Branch == "" || len(closed) == len(dropped) { → if c.State != hq.ChangeClosed || c.Branch == "" {
 func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T) {
 	t.Parallel()
@@ -633,6 +636,19 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 
 	lab.hq.closeChange("app", 2)
 	lab.snapshotMate(t.Context())
+	// A lease record that does not read may hold the pool.
+	broken := filepath.Join(lab.stateDir, "leases", "sitepool-1.json")
+	if err := os.WriteFile(broken, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unread := clientOf()
+	if lines := droppedDraftPoolsTurn(t.Context(), unread, labMate, lab.stateDir, hqc, stateOf(dropped, again(hq.ChangeClosed))); unread.CallCount("DeleteService") != 0 ||
+		len(lines) != 1 || !strings.Contains(lines[0], "whether a lease holds it did not read") {
+		t.Fatalf("lines = %q, want the pool kept and the unread leases said", lines)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
 	closed := clientOf()
 	lines := droppedDraftPoolsTurn(t.Context(), closed, labMate, lab.stateDir, hqc, stateOf(dropped, again(hq.ChangeClosed)))
 
