@@ -431,3 +431,54 @@ func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testin
 		t.Errorf("%d recipe changes are open, want the one HQ opened closed again", n)
 	}
 }
+
+// witness: internal/tools/draft_tier_repair.go | Parents: []string{head, main}, → Parents: []string{head},
+// witness: internal/tools/draft_tier_repair.go | if slices.Contains(bundle.TierHostnames(before), host) || bundle.TierListsService(edited, host) { → if true {
+// witness: internal/tools/draft_tier_repair.go | group.Mergeability != hq.MergeConflict { → group.Mergeability == hq.MergeConflict {
+func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	// A sibling's change lands a service on the recipe's main where the
+	// Draft's entries went: the Draft's branch there no longer merges.
+	bodies := map[string]string{}
+	for _, path := range hq.RecipeTierPaths {
+		bodies[path] = newPartTier + "  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n"
+	}
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache", bodies)
+	app := labApp
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site",
+		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
+	}}})
+	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := draftTierRepairTurn(t.Context(), hqc, state)
+
+	if len(lines) != 1 || !strings.Contains(lines[0], "zcp merged main in") {
+		t.Fatalf("lines = %q, want the repair said", lines)
+	}
+	main := lab.refHead(hq.RecipeRepo, "refs/heads/main")
+	if out := lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "merge-base", "main", "add-site"); out != main {
+		t.Errorf("main %s is not in the Draft's branch (merge base %s)", main, out)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
+		for _, host := range []string{"hostname: cache", "hostname: sitepool", "hostname: sitestage", "hostname: apistage"} {
+			if !strings.Contains(body, host) {
+				t.Errorf("%s on the Draft's branch lacks %q after the repair:\n%s", path, host, body)
+			}
+		}
+	}
+	if again := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo}},
+	}}})); len(again) != 0 {
+		t.Errorf("a Draft in step with main was touched: %q", again)
+	}
+}
