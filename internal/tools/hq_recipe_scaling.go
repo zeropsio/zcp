@@ -22,8 +22,8 @@ import (
 // memory reindexing at the recipe's 1 GB — so a scale change has its own,
 // narrow way back to the group: the scale tool says when the recipe on main
 // differs and names the call, and that call proposes ONE host's
-// verticalAutoscaling block in each tier file as the Mate's change in the
-// recipe repository, the recipe's floors applied (bundle.ApplyResourceFloor),
+// verticalAutoscaling block and maxContainers in each tier file as the Mate's
+// change in the recipe repository, the recipe's floors applied (bundle.ApplyResourceFloor),
 // which HQ lands by itself unless its merge would change an environment made
 // from a tier (recipeLanding). Nothing is proposed on its own: a
 // Mate's experiment with its own scale is not the group's until someone says
@@ -71,8 +71,8 @@ func tierHostname(tierHosts map[string]map[string]string, path, host string) str
 // (tierHostname: a pair's stage `appstage` is `app` in a group environment),
 // what replacing that entry's verticalAutoscaling block with the composed
 // one would change. Tiers are read at main, the commit a proposal is written
-// over.
-func planRecipeScaling(ctx context.Context, scratch *hq.Scratch, main string, files []recipe.File, tierHosts map[string]map[string]string, host string) (recipeScalingPlan, error) {
+// over. The container maximum goes with the block (carriesMaxContainers).
+func planRecipeScaling(ctx context.Context, scratch *hq.Scratch, main string, files []recipe.File, tierHosts map[string]map[string]string, host string, maxContainers bool) (recipeScalingPlan, error) {
 	var plan recipeScalingPlan
 	for _, file := range files {
 		if !strings.HasSuffix(file.Path, "/import.yaml") {
@@ -100,9 +100,19 @@ func planRecipeScaling(ctx context.Context, scratch *hq.Scratch, main string, fi
 				tier.body, tier.changes = spliced, changes
 			}
 		}
+		if maxContainers && tier.refused == "" {
+			body, changes := bundle.SpliceHostMaxContainers(tier.body, file.Body, name)
+			tier.body, tier.changes = body, append(tier.changes, changes...)
+		}
 		plan.tiers = append(plan.tiers, tier)
 	}
 	return plan, nil
+}
+
+// carriesMaxContainers reports whether a scaling proposal of host carries its
+// container maximum. One container is how a Mate saves money, so it stays.
+func carriesMaxContainers(inputs bundle.GroupRecipeInputs, host string) bool {
+	return bundle.LiveMaxContainers(inputs, host) > 1
 }
 
 // changedTiers reads the tiers a proposal changes as "Tier: key old → new",
@@ -161,12 +171,12 @@ func groupRecipeScalingSteer(
 		return ""
 	}
 	defer comp.close()
-	plan, err := planRecipeScaling(ctx, comp.scratch, comp.main, comp.files, comp.tierHosts, host)
+	plan, err := planRecipeScaling(ctx, comp.scratch, comp.main, comp.files, comp.tierHosts, host, carriesMaxContainers(comp.inputs, host))
 	parts := changedTiers(plan.tiers, host)
 	if err != nil || len(parts) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("The group recipe on %q of the recipe repository %q still writes %s differently (%s). To carry this scale into the recipe the group's next Mates and environments are made from, call zerops_workflow action=\"group-recipe\" scaling=%q — it proposes only %s's verticalAutoscaling, floors applied, as the Mate's recipe change.",
+	return fmt.Sprintf("The group recipe on %q of the recipe repository %q still writes %s differently (%s). To carry this scale into the recipe the group's next Mates and environments are made from, call zerops_workflow action=\"group-recipe\" scaling=%q — it proposes only %s's scale, floors applied, as the Mate's recipe change.",
 		hqBase, hq.RecipeRepo, host, strings.Join(parts, "; "), host, host)
 }
 
@@ -194,8 +204,9 @@ func tierTitle(path string) string {
 
 // handleGroupRecipeScaling is `zerops_workflow action="group-recipe"
 // scaling=<host>`: the Mate's change in the recipe repository, titled for
-// host, that changes host's verticalAutoscaling block, and nothing else, in
-// each tier file whose block differs from this Mate's (floors applied).
+// host, that changes host's verticalAutoscaling block and maxContainers, and
+// nothing else, in each tier file where they differ from this Mate's (floors
+// applied).
 // Every tier that names host is written as this proposal has it, over main:
 // an earlier proposal for the same host moves forward on the same change,
 // and one with nothing left to propose is brought to main's tree.
@@ -222,7 +233,7 @@ func handleGroupRecipeScaling(
 	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), recipeScalingTitle(host),
 		"recipe: "+host+"'s scale, from "+comp.inputs.MateProjectName,
 		func(ctx context.Context, scratch *hq.Scratch, main string, _ []string) (map[string]string, error) {
-			planned, err := planRecipeScaling(ctx, scratch, main, comp.files, comp.tierHosts, host)
+			planned, err := planRecipeScaling(ctx, scratch, main, comp.files, comp.tierHosts, host, carriesMaxContainers(comp.inputs, host))
 			plan = planned
 			files := make(map[string]string, len(planned.tiers))
 			for _, tier := range planned.tiers {
@@ -236,6 +247,10 @@ func handleGroupRecipeScaling(
 	tiers := plan.tiers
 	changed := changedTiers(tiers, host)
 	result := map[string]any{"groupRepo": hq.RecipeRepo}
+	one := ""
+	if bundle.LiveMaxContainers(comp.inputs, host) == 1 {
+		one = fmt.Sprintf(" %s's maximum of one container is not carried: the environments keep theirs.", host)
+	}
 	if written.edited && len(changed) > 0 {
 		return recipeEditedRefusal("The scaling proposal", comp, written), nil, nil
 	}
@@ -256,13 +271,13 @@ func handleGroupRecipeScaling(
 		if written.pushed {
 			message += fmt.Sprintf(" Change #%d, which proposed it before, now adds nothing.", written.number)
 		}
-		result["message"] = message + refusedTiers(tiers) + absentTiers(plan.absent, host) + recipeEditSteer
+		result["message"] = message + refusedTiers(tiers) + absentTiers(plan.absent, host) + one + recipeEditSteer
 		return jsonResult(result), nil, nil
 	}
 	result["branch"] = written.branch
 	result["tiers"] = changed
-	result["message"] = fmt.Sprintf("Proposed %s's scale to the recipe repository %q as change #%d (%s): it changes only %s's verticalAutoscaling (%s). %s.%s",
-		host, hq.RecipeRepo, written.number, result["changeUrl"], host, strings.Join(changed, "; "), recipeLanding, refusedTiers(tiers)+absentTiers(plan.absent, host))
+	result["message"] = fmt.Sprintf("Proposed %s's scale to the recipe repository %q as change #%d (%s): it changes only %s's scale (%s). %s.%s",
+		host, hq.RecipeRepo, written.number, result["changeUrl"], host, strings.Join(changed, "; "), recipeLanding, refusedTiers(tiers)+absentTiers(plan.absent, host)+one)
 	return jsonResult(result), nil, nil
 }
 
