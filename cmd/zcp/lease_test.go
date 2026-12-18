@@ -64,6 +64,17 @@ func TestMateStatus_GLChangeNext_AdvertisesThatItReadsHQsNextMove(t *testing.T) 
 	})
 }
 
+// witness: cmd/zcp/mate.go | mateCapabilityStageHold}, mateCapabilityChangeNewParts) → mateCapabilityStageHold})
+func TestMateStatus_GLNewParts_ListsChangeNewPartsBesideChangeNext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		capabilities := readMateStatus("v9.400.0", true).Capabilities
+		if !slices.Contains(capabilities, "change-next") || !slices.Contains(capabilities, "change-new-parts") {
+			t.Errorf("capabilities = %v, want change-next and change-new-parts", capabilities)
+		}
+	})
+}
+
 // witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsCheck, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}
 func TestMateStatus_GLHandover_AdvertisesTheHandover(t *testing.T) {
 	t.Parallel()

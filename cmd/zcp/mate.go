@@ -158,6 +158,14 @@ const mateCapabilityChangeRepos = "change-repos"
 // (docs/spec-mate.md §2.8e Who reads a change across repositories).
 const mateCapabilityChangeNext = "change-next"
 
+// mateCapabilityChangeNewParts says this zcp carries a Draft's new parts
+// into the recipe repository on the Draft's branch (docs/spec-mate.md §2.8b
+// B-10): a Mate server whose zcp lists it beside change-repos and
+// change-next advertises changes protocol 4, and only then does HQ let the
+// recipe repository join a code change (docs/spec-mate.md §2.8e Who reads a
+// change across repositories).
+const mateCapabilityChangeNewParts = "change-new-parts"
+
 // mateCapabilityPoolsSleep says this zcp puts a Mate's dev pools to sleep
 // once nobody used them for an hour, judged with the state file's `turn`, and
 // wakes them on a use, a turn starting and HQ's `wake` of a Draft
@@ -197,7 +205,7 @@ const mateCapabilityStageHold = "stage-hold"
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}
+	return append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}, mateCapabilityChangeNewParts)
 }
 
 // capabilitiesAnswer is zcp capabilities --json.
