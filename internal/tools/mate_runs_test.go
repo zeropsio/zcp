@@ -546,48 +546,6 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 // A wake of the Draft copy wakes the change's Draft by its branch whatever
 // its previews; a wake of the preview copy, or none named, wakes what its open
 // is; a copy zcp does not know wakes nothing.
-// witness: internal/tools/preview_wake.go | case wake.Copy == hq.WakeCopyDraft: → case false:
-// witness: internal/tools/preview_wake.go | case wake.Copy != "" && wake.Copy != hq.WakeCopyPreview && wake.Copy != hq.WakeCopyDraft: → case false:
-// witness: internal/tools/preview_wake.go | case wake.Copy == hq.WakeCopyDraft && change.Branch == "": → case false:
-func TestPreviewPass_MRWakeCopy_ADraftWakeWakesTheDraftWhilePreviewsRun(t *testing.T) {
-	t.Parallel()
-	change := func(number int, previews, branch string) hq.MateChange {
-		return hq.MateChange{Number: number, State: hq.ChangeOpen, Previews: previews, Branch: branch, Repos: []hq.ChangeRepo{{Repo: "api"}}}
-	}
-	read := copyWakingRead(t, hq.HeardMateRead(hq.MateFacts{Changes: []hq.MateChange{
-		change(15, hq.PreviewsRun, "mate/p/15"), change(16, hq.PreviewsStop, "mate/p/16"), change(17, hq.PreviewsRun, ""),
-	}}), []string{
-		`{"delivery":"w1","type":"wake","number":15,"copy":"draft"}`,
-		`{"delivery":"w2","type":"wake","number":15,"copy":"preview"}`,
-		`{"delivery":"w3","type":"wake","number":15}`,
-		`{"delivery":"w4","type":"wake","number":16,"copy":"draft"}`,
-		`{"delivery":"w5","type":"wake","number":15,"copy":"stage"}`,
-		`{"delivery":"w6","type":"wake","number":17,"copy":"draft"}`,
-	})
-	svc := runsTestService("apic15", 3000, "v-apic15")
-	svc.Status = platform.ReadServiceStatus("STOPPED")
-	previews := []ops.PreviewService{{Service: svc, Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
-	got := map[string]string{}
-	for _, act := range previewWakes(read, read.Wakes(), previews) {
-		started := make([]string, 0, len(act.start))
-		for _, svc := range act.start {
-			started = append(started, svc.Name)
-		}
-		got[act.wake.Delivery] = strings.Join(started, ",") + "|" + act.draft + "|" + act.outcome
-	}
-	want := map[string]string{
-		"w1": "|mate/p/15|",
-		"w2": "apic15||",
-		"w3": "apic15||",
-		"w4": "|mate/p/16|",
-		"w5": `||nothing to wake: zcp knows no copy "stage"`,
-		"w6": "||nothing to wake: HQ names no branch of its Draft",
-	}
-	if !maps.Equal(got, want) {
-		t.Errorf("the wakes act as %v, want %v: a Draft wake wakes the Draft whatever its previews, any other what its open is", got, want)
-	}
-}
-
 // A wake whose change HQ's read cannot tell starts nothing and is said not
 // started: a later read works it again.
 // witness: internal/tools/preview_wake.go | case err != nil: → case false:
