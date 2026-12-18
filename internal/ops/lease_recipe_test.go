@@ -35,3 +35,30 @@ func TestLeaseAcquire_LPRecipeRead_TheRecipeRepositoryIsReadNeverLeased(t *testi
 		t.Errorf("records = %+v (%v), want none", records, err)
 	}
 }
+
+// witness: internal/ops/lease_group.go | 	clean, err := validateLeaseRepo(repo) → 	clean, err := repo, error(nil)
+func TestLeaseAcquire_LPRecipeEcho_ARefusalNeverEchoesACredentialOrQuery(t *testing.T) {
+	t.Parallel()
+	for _, repo := range []string{
+		"https://mate:the-secret-token@hq.example.invalid/git/o1/a1/group.git",
+		"https://hq.example.invalid/git/o1/a1/group.git?the-secret-token;touch%20x",
+	} {
+		t.Run(repo, func(t *testing.T) {
+			t.Parallel()
+			fx := newLeaseFixture(t)
+			fx.deps.HQAddress = func() string { return leaseHQURL }
+
+			_, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, repo, "status-part")
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) {
+				t.Fatalf("acquire = %v, want it refused", err)
+			}
+			if strings.Contains(pe.Message+pe.Suggestion, "the-secret-token") {
+				t.Errorf("refusal %q / %q echoes what repo carried", pe.Message, pe.Suggestion)
+			}
+			if len(fx.swarm.acquireReqs) != 0 {
+				t.Errorf("acquire calls = %d, want none", len(fx.swarm.acquireReqs))
+			}
+		})
+	}
+}

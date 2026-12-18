@@ -259,9 +259,15 @@ func refuseRecipeLease(d LeaseDeps, repo, branch string) error {
 	if _, name, onHQ := hq.RepoOfURL(d.hqAddress(), repo); !onHQ || name != hq.RecipeRepo {
 		return nil
 	}
+	// Checked before the refusal names it: a credential or query in repo is
+	// never echoed back.
+	clean, err := validateLeaseRepo(repo)
+	if err != nil {
+		return err
+	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("No lease holds the recipe repository %q: a lease is a part's copy, and no part lives there, so nothing was leased.", hq.RecipeRepo),
-		fmt.Sprintf("A Draft's tier entries on %q are zcp's own, and describe-change hands them over as HQ holds them. To read the branch: %s.", branch, hq.RecipeBranchRead(strings.TrimSpace(repo), branch)))
+		fmt.Sprintf("A Draft's tier entries on %q are zcp's own, and describe-change hands them over as HQ holds them. To read the branch: %s.", branch, hq.RecipeBranchRead(clean, branch)))
 }
 
 func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request *LeaseStartRequest) (LeaseAcquireOutcome, error) {
