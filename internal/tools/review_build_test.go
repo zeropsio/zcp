@@ -3641,8 +3641,10 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if preview.Mark.Number != r.work.build.Number { → if false {
-// witness: internal/tools/review_build_run.go | if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" { → if address := ops.BuildSubdomainURL(preview.Mark.Part, r.subdomainHost, port.Port); address != "" {
+// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || !slices.ContainsFunc → if !slices.ContainsFunc
+// witness: internal/tools/review_build_run.go | return p.Part == mark.Part && p.Role == mark.Role }) { → return p.Part == mark.Part }) {
+// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || !slices.ContainsFunc(r.set, → if mark.Number != r.work.build.Number || false && !slices.ContainsFunc(r.set,
+// witness: internal/tools/review_build_run.go | if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" { → if address := ops.BuildSubdomainURL(mark.Part, r.subdomainHost, port.Port); address != "" {
 // witness: internal/ops/public_address.go | return subdomainHost + "." + domain → return subdomainHost
 func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) {
 	t.Parallel()
@@ -3652,14 +3654,19 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	preview := func(name string, number int, part string, role topology.PreviewRole) ops.PreviewService {
 		return ops.PreviewService{Service: service(name, 80), Mark: topology.PreviewMark{Number: number, Part: part, Role: role}}
 	}
+	// oldc7 is a preview of a part the set no longer holds, docsc7 one of
+	// docsstage as a caller while the set changes it.
 	previews := []ops.PreviewService{
 		preview("apic7", 7, "apistage", topology.PreviewChanged),
 		preview("webc7", 7, "webstage", topology.PreviewChanged),
 		preview("adminc7", 7, "adminstage", topology.PreviewCaller),
 		preview("authc8", 8, "authstage", topology.PreviewChanged),
+		preview("oldc7", 7, "oldstage", topology.PreviewChanged),
+		preview("docsc7", 7, "docsstage", topology.PreviewCaller),
 	}
-	services := make([]platform.ServiceStack, 0, 4+len(previews))
-	services = append(services, service("apistage", 3000), service("webstage", 80), service("adminstage", 80), service("authstage", 80))
+	services := make([]platform.ServiceStack, 0, 6+len(previews))
+	services = append(services, service("apistage", 3000), service("webstage", 80), service("adminstage", 80), service("authstage", 80),
+		service("oldstage", 80), service("docsstage", 80))
 	for _, p := range previews {
 		services = append(services, p.Service)
 	}
@@ -3672,12 +3679,19 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	build := previewTestState(t, hqtest.Change(t, "state.previewBuild.building")).Mate.PreviewBuilds[0]
 	run := previewRunOf(t.Context(), d, &previewWork{app: "app", build: build}, build.Repos, nil, nil)
 	run.view = previewView{services: services, previews: previews, change: run.work.build}
+	in := func(part string, role topology.PreviewRole) hq.PreviewPart {
+		return hq.PreviewPart{Part: part, Role: role}
+	}
+	run.set = []hq.PreviewPart{in("apistage", topology.PreviewChanged), in("webstage", topology.PreviewChanged),
+		in("adminstage", topology.PreviewCaller), in("authstage", topology.PreviewChanged), in("docsstage", topology.PreviewChanged)}
 	for value, want := range map[string]string{
+		"http://oldstage/":                           "http://oldstage/",
+		"http://docsstage/":                          "http://docsstage/",
 		"http://apistage:3000":                       "http://apic7:3000",
 		"https://apistage-test-3000.prg1.zerops.app": "https://apic7-test-3000.prg1.zerops.app",
-		"adminstage":                             "adminc7",
-		"http://webstage/":                       "http://webc7/",
-		"https://authstage-test.prg1.zerops.app": "https://authstage-test.prg1.zerops.app",
+		"adminstage":                                 "adminc7",
+		"http://webstage/":                           "http://webc7/",
+		"https://authstage-test.prg1.zerops.app":     "https://authstage-test.prg1.zerops.app",
 	} {
 		if got := run.wire(value); got != want {
 			t.Errorf("wire(%q) = %q, want %q", value, got, want)
@@ -3720,9 +3734,11 @@ func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T
 }
 
 // previewTestValues gives run the part apistage's own vault values and
-// repository code's zerops.yaml at the build's revision, as read already.
+// repository code's zerops.yaml at the build's revision, as read already, and
+// its set: apistage and webstage, both changed.
 func previewTestValues(run *previewRun, vault []platform.ServiceEnvVar, zeropsYaml string) {
 	from, _ := repoOf(run.repos, "code")
+	run.set = []hq.PreviewPart{previewTestBinding().part, {Repo: "code", Part: "webstage", Role: topology.PreviewChanged}}
 	run.values = &previewValues{yaml: map[hq.BuildRepo]string{from: zeropsYaml},
 		vault: map[string][]platform.ServiceEnvVar{"apistage": vault}}
 }
