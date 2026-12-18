@@ -250,9 +250,15 @@ func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState
 		return ""
 	}
 	if s != nil {
-		if in, _ := s.In(repo); in.Head != nil {
-			// The change's branch at the head HQ landed holds only work on main.
-			route = route.carrying(workflow.OwnBranch{Name: c.Branch, Head: *in.Head})
+		// The change's branch at the head HQ landed holds only work on main;
+		// a closed change's later head there holds work main lacks.
+		in, _ := s.In(repo)
+		head := in.LandedHead
+		if head == nil && outcome != changeClosed {
+			head = in.Head
+		}
+		if head != nil {
+			route = route.carrying(workflow.OwnBranch{Name: c.Branch, Head: *head})
 		}
 	}
 	merged := []string{repo}

@@ -152,6 +152,7 @@ func TestHQChange_DGHanded_TakesOrCutsAHandedChangeOnlyWhereTheCheckoutMayMove(t
 }
 
 // witness: internal/tools/hq_repo_host.go | step := workflow.MissingEditCopyStep(branch, classic, r.own...) → step := workflow.MissingEditCopyStep(branch, classic)
+// witness: internal/tools/hq_change.go | 		head := in.LandedHead → 		head := in.Head
 func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *testing.T) {
 	t.Parallel()
 	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "key", ProjectID: "proj-1", OrgID: "org-1"})
@@ -189,6 +190,17 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 		}})
 		return strings.Join(hqTakeHanded(t.TempDir(), state, app, "app", nil, route), "\n")
 	}
+	later := "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	closed := func(t *testing.T, route repoRoute) string {
+		t.Helper()
+		stateDir, app := t.TempDir(), "app-1"
+		c := workflow.HQChange{AppID: app, Repos: []string{"app", "web"}, Number: 7, Branch: "feature"}
+		if err := workflow.RecordHQChange(stateDir, c); err != nil {
+			t.Fatal(err)
+		}
+		state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Number: 7, Branch: "feature", State: hq.ChangeClosed, Repos: []hq.ChangeRepo{{Repo: "app", Head: &later, MergedSha: &landed, LandedHead: &landed}, {Repo: "web"}}}}})
+		return learnChangeLanding(stateDir, c, state, c.Repos[0], route)
+	}
 	openChanges := func(_ *testing.T, route repoRoute) string {
 		return openChangesWords([]workflow.HQChange{{Number: 7, Branch: "feature"}}, route, time.Time{}, nil)
 	}
@@ -201,6 +213,7 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 		{"the open changes' take", openChanges, "`zcp git appdev fetch origin <branch> && zcp git appdev checkout <branch>`", on("fresh", true, nil)},
 		{"new work from main", openChanges, "`zcp git appdev checkout main && zcp git appdev fetch origin && zcp git appdev merge --ff-only origin/main && zcp git appdev checkout -b <branch>`", on("fresh", true, nil)},
 		{"a merged change's note", merged, "`zcp git appdev checkout main && zcp git appdev fetch origin && zcp git appdev merge --ff-only origin/main`", on("feature", false, &topology.BranchRef{Head: landed, Published: true})},
+		{"a closed change's note", closed, "`zcp git appdev checkout main && zcp git appdev fetch origin && zcp git appdev merge --ff-only origin/main`", on("feature", false, &topology.BranchRef{Head: landed, Published: true})},
 		{"a handed change's take", handed, "`zcp git appdev fetch origin fix-login && zcp git appdev checkout fix-login`", on("fix-login", false, nil)},
 		{"a handed change's cut", handed, "`zcp git appdev fetch origin main && zcp git appdev checkout -b add-signup origin/main`", on("add-signup", false, nil)},
 		{"the realignment's cut", func(_ *testing.T, route repoRoute) string {
@@ -229,6 +242,15 @@ func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *tes
 			})
 		}
 	}
+	// A closed change's branch that moved on after its landing holds work
+	// main lacks, which may be another conversation's: its checkout stays.
+	t.Run("a closed change's note/moved on after its landing", func(t *testing.T) {
+		t.Parallel()
+		text := closed(t, plannedRoute(on("feature", false, &topology.BranchRef{Head: later, Published: true})))
+		if strings.Contains(text, "zcp git appdev checkout main") {
+			t.Errorf("words = %q; want no move of a checkout holding unlanded work", text)
+		}
+	})
 }
 
 // checkoutSSH answers a dev service's checkout reads: the head read with
