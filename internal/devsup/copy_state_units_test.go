@@ -107,6 +107,8 @@ func TestStartPhase_STCopyWait_TransitionsAnswerTheHeldWait(t *testing.T) {
 }
 
 // witness: internal/devsup/supervisor_unix.go | statuses = append(statuses, transition(sv)) → statuses = append(statuses, StatusStopped)
+// witness: internal/devsup/supervisor_unix.go | if sv.spec.Port != 0 { → if sv.spec.Port != 0 && false {
+// witness: internal/devsup/supervisor_unix.go | if sv.source != SourceDeclared || sv.spec.Command == "" { → if sv.source != SourceDeclared {
 // witness: internal/devsup/state.go | for _, status := range []Status{StatusStarting, StatusCrashed, StatusRunning} { → for _, status := range []Status{StatusStarting, StatusCrashed} {
 func TestStartPhase_STCopyWorker_ACopyWithNoPreviewServerIsItsProcesses(t *testing.T) {
 	t.Parallel()
@@ -131,12 +133,19 @@ func TestStartPhase_STCopyWorker_ACopyWithNoPreviewServerIsItsProcesses(t *testi
 			{name: "worker", spec: worker(0), source: SourceDeclared, desired: DesiredRunning, starting: true},
 			{name: "mailer", spec: Server{Name: "mailer", Command: "mailer"}, source: SourceDeclared, desired: DesiredRunning, exit: &Exit{Code: 1}},
 		}},
-		{name: "two ported servers, none marked preview, both answered", want: StatusRunning, servers: []*server{
+		// A ported server could carry the preview flag: the copy stays stopped as
+		// before, so moving the flag still moves the copy between stopped and
+		// running and wakes a held wait.
+		{name: "two ported servers, none marked preview", want: StatusStopped, servers: []*server{
 			{name: "worker", spec: worker(3001), source: SourceDeclared, desired: DesiredRunning, g: live(), answered: true},
 			{name: "admin", spec: Server{Name: "admin", Port: 3002, Command: "admin"}, source: SourceDeclared, desired: DesiredRunning, g: live(), answered: true},
 		}},
 		{name: "a lease's runtime server is no declared process", want: StatusStopped, servers: []*server{
 			{name: "crew", spec: worker(0), source: SourceRuntime, desired: DesiredRunning, g: live()},
+		}},
+		{name: "a worker known only from saved state, the declaration unreadable", want: StatusRunning, servers: []*server{
+			{name: "worker", spec: worker(0), source: SourceDeclared, desired: DesiredRunning, g: live()},
+			{name: "mailer", source: SourceDeclared, desired: DesiredRunning},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

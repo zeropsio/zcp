@@ -61,8 +61,8 @@ const CapabilityCopyState = "copy-state"
 // CapabilityCopyServers names the copy-state wait's --after-servers flag.
 const CapabilityCopyServers = "copy-servers"
 
-// CapabilityCopyProcesses: copy-state answers a copy whose declaration names
-// no preview server by its declared processes together (ProcessesStatus); an
+// CapabilityCopyProcesses: copy-state answers a copy whose declared servers
+// have no port by its declared processes together (ProcessesStatus); an
 // older one answers it stopped.
 const CapabilityCopyProcesses = "copy-processes"
 

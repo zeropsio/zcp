@@ -1403,8 +1403,8 @@ func (s *Supervisor) Wait(name string, timeout time.Duration) error {
 }
 
 // CopySnapshot is the supervisor's transition state for its copy: its
-// declared preview server's, or, with none, its declared processes' together
-// (copyStatusLocked). StatusCrashed includes a start whose listen wait ended
+// declared preview server's, or, for a copy whose servers have no port, its
+// declared processes' together (copyStatusLocked). StatusCrashed includes a start whose listen wait ended
 // without an answer.
 type CopySnapshot struct {
 	Status Status `json:"status"`
@@ -1412,7 +1412,11 @@ type CopySnapshot struct {
 
 // copyStatusLocked is the copy's state from transition facts alone: its
 // preview server's when the declaration has one, since that is what its
-// address serves; else its declared processes' together (ProcessesStatus).
+// address serves; with none, its declared processes' together
+// (ProcessesStatus) when none of them has a port, so no address can exist
+// for a preview flag to move; else stopped. A server the supervisor knows only
+// from its saved state (no command while the declaration cannot be read)
+// counts for none.
 func (s *Supervisor) copyStatusLocked() Status {
 	transition := func(sv *server) Status {
 		f := sv.facts()
@@ -1428,9 +1432,13 @@ func (s *Supervisor) copyStatusLocked() Status {
 	}
 	var statuses []Status
 	for _, sv := range s.servers {
-		if sv.source == SourceDeclared {
-			statuses = append(statuses, transition(sv))
+		if sv.source != SourceDeclared || sv.spec.Command == "" {
+			continue
 		}
+		if sv.spec.Port != 0 {
+			return StatusStopped
+		}
+		statuses = append(statuses, transition(sv))
 	}
 	return ProcessesStatus(statuses)
 }
