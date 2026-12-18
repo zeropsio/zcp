@@ -2695,7 +2695,9 @@ the agent repairs it in a new dev copy of the branch, pushes the repair (an empt
 cause lay outside the repository) and hands it over. The failure keeps the Accept, so the repair's
 handover builds again without a person's press, for the same person and wish, and its pass is the
 version Merge lands; the same holds for a failed Rebuild (`zeropsio/mate-hq:spec/changes.md`,
-_A failed build keeps the Accept_). zcp's answer to that handover says so
+_A failed build keeps the Accept_), until the third consecutive failed build under it, after which
+the change is the person's again and a repair waits for their Accept. zcp's answer to that handover
+says which holds
 (`TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain`). A working
 note and describe-change answer at once: zcp keeps no check of its own and waits for none.
 `TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
