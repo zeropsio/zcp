@@ -142,6 +142,7 @@ func handleCloseChange(
 	}
 	result.Closed = true
 	result.Message = sentenceOf(closedWords(fmt.Sprintf("%s on %q", pick.Name, target.Branch), " by this Mate", closed.Repos)) +
+		landedMainWords(stateDir, target, closed.Repos) +
 		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
 	if held := leasesOnBranch(stateDir, target.AppID, closedRepos(closed, target.Repo), target.Branch); len(held) > 0 {
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
@@ -149,6 +150,17 @@ func handleCloseChange(
 	}
 	result.Message, result.Opened = openWaiting(ctx, httpClient, deps, rt, target, result.Message)
 	return jsonResult(result), nil, nil
+}
+
+// landedMainWords asks main's refresh in each repository a close leaves some
+// of the change's work on (repos[].mergedSha): the close records the change
+// as told, so no later pass asks it.
+func landedMainWords(stateDir string, target changeTarget, repos []hq.ChangeRepo) string {
+	landed := hq.LandedRepos(repos)
+	if len(landed) == 0 {
+		return ""
+	}
+	return " " + sentenceOf(mainTakesTheMergeIn(stateDir, target.AppID, landed, target.Repo, repoDevHost(stateDir, target.AppID, target.Repo)))
 }
 
 // openWaiting opens, in the slot a close freed, the branch of target's

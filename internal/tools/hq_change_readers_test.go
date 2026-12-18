@@ -84,12 +84,18 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 // in the second, then dropped, is said with what of it is on main by each
 // repository's landing (mergedSha) — never "closed without merging" or "none
 // of its work is on main" — and the pass in the landed repository brings main
-// up to date there. A change closed with nothing landed reads as before.
+// up to date there — asked by whichever repository's pass learns it first,
+// since that pass forgets the change, and by close-change, which records it
+// told. A branch that moved on after its landed head says those commits are
+// not on main. A change closed with nothing landed reads as before.
 // witness: internal/tools/hq_change.go | 	landed := hq.LandedRepos(repos) → 	landed := []string(nil)
+// witness: internal/tools/hq_change.go | 			at = repoDevHost(stateDir, appID, r) → 			continue
+// witness: internal/tools/hq_change.go | *r.Head != *r.LandedHead { → *r.Head != *r.LandedHead && false {
 func TestLearnChangeLanding_HCClosedLanded_SaysWhatIsOnMain(t *testing.T) {
 	t.Parallel()
 	app := labApp
 	sha := "2222222222222222222222222222222222222222"
+	landedHead, laterHead := "3333333333333333333333333333333333333333", "4444444444444444444444444444444444444444"
 	tests := []struct {
 		name  string
 		repos []hq.ChangeRepo
@@ -103,8 +109,11 @@ func TestLearnChangeLanding_HCClosedLanded_SaysWhatIsOnMain(t *testing.T) {
 			never: []string{"without merging", "none of its work is on"}},
 		{name: "api landed, web refused, dropped; the web pass", repo: "webdev",
 			repos: []hq.ChangeRepo{{Repo: "apidev", MergedSha: &sha}, {Repo: "webdev"}},
-			want:  []string{"was closed after its work in apidev reached \"main\"", "none of its work in webdev is on \"main\""},
-			never: []string{"without merging", "bring it up to date"}},
+			want:  []string{"was closed after its work in apidev reached \"main\"", "none of its work in webdev is on \"main\"", "for apidev, bring it up to date"},
+			never: []string{"without merging", "for webdev"}},
+		{name: "api landed, then pushed again, then dropped", repo: "apidev",
+			repos: []hq.ChangeRepo{{Repo: "apidev", MergedSha: &sha, LandedHead: &landedHead, Head: &laterHead}, {Repo: "webdev"}},
+			want:  []string{"its branch in apidev holds commits after the one that landed, which are not on \"main\""}},
 		{name: "nothing landed", repo: "apidev",
 			repos: []hq.ChangeRepo{{Repo: "apidev"}, {Repo: "webdev"}},
 			want:  []string{"was closed without merging — none of its work is on \"main\""}},
@@ -120,6 +129,12 @@ func TestLearnChangeLanding_HCClosedLanded_SaysWhatIsOnMain(t *testing.T) {
 			state := hq.NewMateState(hq.MateFacts{Rev: 3, AppID: &app, Changes: []hq.MateChange{{Number: 4, State: hq.ChangeClosed, Branch: "orders", Repos: tt.repos}}})
 
 			words := learnChangeLanding(stateDir, c, state, tt.repo, repoRoute{})
+			if landed := hq.LandedRepos(tt.repos); len(landed) > 0 {
+				closing := landedMainWords(stateDir, changeTarget{AppID: labApp, Repo: tt.repo}, tt.repos)
+				if !strings.Contains(closing, "ring it up to date") {
+					t.Errorf("close-change asks no refresh of main in %v: %q", landed, closing)
+				}
+			}
 
 			for _, want := range tt.want {
 				if !strings.Contains(words, want) {

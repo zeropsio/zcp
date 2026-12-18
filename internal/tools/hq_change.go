@@ -255,21 +255,25 @@ func learnChangeLanding(stateDir string, c workflow.HQChange, state hq.MateState
 			route = route.carrying(workflow.OwnBranch{Name: c.Branch, Head: *in.Head})
 		}
 	}
+	merged := []string{repo}
+	if s != nil && len(s.Repos) > 0 {
+		merged = s.RepoNames()
+	}
 	switch outcome {
 	case changeMerged:
-		return fmt.Sprintf("change #%d is merged — this Mate's work is on %q now; %s", c.Number, hqBase, mainTakesTheMerge(route)) +
+		return fmt.Sprintf("change #%d is merged — this Mate's work is on %q now; %s", c.Number, hqBase, mainTakesTheMergeIn(stateDir, c.AppID, merged, repo, route)) +
 			heldChangeLeases(stateDir, c) + applicationMergedWords(state)
 	case changeLandedWith:
 		with := s.CarriedBy()
 		return fmt.Sprintf("change #%d was merged as part of #%d — #%d was built on it and merged first, so its merge carried every commit of this one and HQ closed it with nothing lost and nothing to do again: all of its work is on %q now; %s",
-			c.Number, with, with, hqBase, mainTakesTheMerge(route)) +
+			c.Number, with, with, hqBase, mainTakesTheMergeIn(stateDir, c.AppID, merged, repo, route)) +
 			heldChangeLeases(stateDir, c) + applicationMergedWords(state)
 	case changeUnlisted:
 		return fmt.Sprintf("#%d is no longer open — HQ no longer lists it for this Mate, so whether it merged is its review's to say (%s)", c.Number, changeBranchWords(c))
 	case changeClosed:
 		words := closedWords(mateChangeName(*s), "", s.Repos)
-		if slices.Contains(hq.LandedRepos(s.Repos), repo) {
-			words += "; " + mainTakesTheMerge(route)
+		if landed := hq.LandedRepos(s.Repos); len(landed) > 0 {
+			words += "; " + mainTakesTheMergeIn(stateDir, c.AppID, landed, repo, route)
 		}
 		return words + heldChangeLeases(stateDir, c)
 	case changeStillOpen, changeUnknown:
@@ -294,10 +298,45 @@ func closedWords(name, by string, repos []hq.ChangeRepo) string {
 		}
 	}
 	if len(out) == 0 {
-		return fmt.Sprintf("%s was closed%s after all of its work reached %q", name, by, hqBase)
+		return fmt.Sprintf("%s was closed%s after all of its work reached %q", name, by, hqBase) + laterThanLanded(repos)
 	}
 	return fmt.Sprintf("%s was closed%s after its work in %s reached %q — none of its work in %s is on %q",
-		name, by, strings.Join(landed, ", "), hqBase, strings.Join(out, ", "), hqBase)
+		name, by, strings.Join(landed, ", "), hqBase, strings.Join(out, ", "), hqBase) + laterThanLanded(repos)
+}
+
+// laterThanLanded names the landed repositories whose branch moved on after
+// the head that landed there (repos[].head against landedHead): those later
+// commits are not on main, though the repository's work reached it.
+func laterThanLanded(repos []hq.ChangeRepo) string {
+	var later []string
+	for _, r := range repos {
+		if r.MergedSha != nil && r.Head != nil && r.LandedHead != nil && *r.Head != *r.LandedHead {
+			later = append(later, r.Repo)
+		}
+	}
+	if len(later) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (its branch in %s holds commits after the one that landed, which are not on %q)", strings.Join(later, ", "), hqBase)
+}
+
+// mainTakesTheMergeIn says how main takes a settled change in each of repos
+// (its merged or landed repositories): repo's where route runs its git, each
+// other's where repoDevHost finds it. The first pass that learns the change
+// forgets it, so it asks every repository's refresh, not only its caller's.
+func mainTakesTheMergeIn(stateDir, appID string, repos []string, repo string, route repoRoute) string {
+	if len(repos) == 1 && repos[0] == repo {
+		return mainTakesTheMerge(route)
+	}
+	parts := make([]string, 0, len(repos))
+	for _, r := range repos {
+		at := route
+		if r != repo {
+			at = repoDevHost(stateDir, appID, r)
+		}
+		parts = append(parts, fmt.Sprintf("for %s, %s", r, mainTakesTheMerge(at)))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // mainTakesTheMerge says how the repository's main takes a merged change —
