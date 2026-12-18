@@ -89,22 +89,30 @@ func ImportPreviewService(ctx context.Context, client platform.Client, projectID
 }
 
 // PreviewVaultValue is one of a part's own vault values as its preview gets
-// it, wired.
+// it, wired. Shared marks a secret the platform withheld from zcp's key,
+// which the preview reads by reference to main's preview's value.
 type PreviewVaultValue struct {
 	Key, Value string
 	Sensitive  bool
+	Shared     bool
 }
 
 // PreviewVault is what a part's preview gets of the service variables of its
-// main's preview, rows as the vault holds them (docs/spec-mate.md §2.8e The
-// service): each value wired, except a ZCP_* name, a system variable, a
-// value the platform withheld and a key the deployed setup's run.envVariables
-// names (setupKeys), which the setup's value beats and Zerops refuses beside
-// it. Sorted by key.
-func PreviewVault(rows []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) []PreviewVaultValue {
+// main's preview, host, rows as the vault holds them (docs/spec-mate.md
+// §2.8e The service): each value wired, except a ZCP_* name, a system
+// variable and a key the deployed setup's run.envVariables names
+// (setupKeys), which the setup's value beats and Zerops refuses beside it. A
+// value the platform withheld (a project-scoped key reads every sensitive
+// value masked) is written as a reference to main's preview's, so the
+// preview shares its secret. Sorted by key.
+func PreviewVault(host string, rows []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) []PreviewVaultValue {
 	var out []PreviewVaultValue
 	for _, row := range rows {
-		if row.IsSystem() || row.Masked || strings.HasPrefix(row.Key, "ZCP_") || setupKeys[row.Key] {
+		if row.IsSystem() || strings.HasPrefix(row.Key, "ZCP_") || setupKeys[row.Key] {
+			continue
+		}
+		if row.Masked {
+			out = append(out, PreviewVaultValue{Key: row.Key, Value: "${" + host + "_" + row.Key + "}", Sensitive: true, Shared: true})
 			continue
 		}
 		out = append(out, PreviewVaultValue{Key: row.Key, Value: wire(row.Content), Sensitive: row.Sensitive})
@@ -116,7 +124,8 @@ func PreviewVault(rows []platform.ServiceEnvVar, setupKeys map[string]bool, wire
 // ApplyPreviewVault makes the preview service's own variables want, before a
 // build of it deploys: a key it lacks is created, one whose value differs —
 // or that the platform withholds — is written again, and one want no longer
-// names goes; its mark stays. Every build applies them, so a vault edit
+// names goes; its mark stays. A shared secret's row, which reads masked, is
+// kept. Every build applies them, so a vault edit
 // reaches the change's previews at their next build. Zerops runs a service's
 // processes one after another, so the deploy asked next runs with them.
 func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID string, want []PreviewVaultValue) error {
@@ -134,7 +143,10 @@ func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID st
 		switch {
 		case row.Key == topology.PreviewMarkKey:
 			continue
-		case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive:
+		case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive,
+			// A shared secret reads masked on the preview too: its reference
+			// never changes, so a masked row of it is kept.
+			keep && row.Masked && v.Shared && row.Sensitive:
 			written[row.Key] = true
 			continue
 		}

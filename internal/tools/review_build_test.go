@@ -3733,14 +3733,15 @@ func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T
 	}
 }
 
-// previewTestValues gives run the part apistage's own vault values and
-// repository code's zerops.yaml at the build's revision, as read already, and
-// its set: apistage and webstage, both changed.
-func previewTestValues(run *previewRun, vault []platform.ServiceEnvVar, zeropsYaml string) {
+// previewTestValues gives apistage's main's preview the own variables vault
+// as Zerops answers them, run repository code's zerops.yaml at the build's
+// revision, as read already, and its set: apistage and webstage, both
+// changed.
+func previewTestValues(run *previewRun, mock *platform.Mock, vault []platform.ServiceEnvVar, zeropsYaml string) {
 	from, _ := repoOf(run.repos, "code")
+	mock.WithServiceEnv("main", vault)
 	run.set = []hq.PreviewPart{previewTestBinding().part, {Repo: "code", Part: "webstage", Role: topology.PreviewChanged}}
-	run.values = &previewValues{yaml: map[hq.BuildRepo]string{from: zeropsYaml},
-		vault: map[string][]platform.ServiceEnvVar{"apistage": vault}}
+	run.values = &previewValues{d: run.d, yaml: map[hq.BuildRepo]string{from: zeropsYaml}, vault: map[string][]platform.ServiceEnvVar{}}
 }
 
 // previewTestWebstage is the part webstage's main's preview and change #7's
@@ -3752,19 +3753,20 @@ func previewTestWebstage(mock *platform.Mock) []platform.ServiceStack {
 	return []platform.ServiceStack{web, preview}
 }
 
-// previewTestVault is apistage's own vault: a value pointing at webstage, a
-// secret, a name its setup's run.envVariables also gives, a system variable
-// and zcp's own.
+// previewTestVault is apistage's own vault as a project-scoped key reads it:
+// a value pointing at webstage, a secret the platform masks, a name its
+// setup's run.envVariables also gives, a system variable and zcp's own.
 var previewTestVault = []platform.ServiceEnvVar{
 	{Key: "WEB_URL", Content: "http://webstage"},
-	{Key: "TOKEN", Content: "token-value", Sensitive: true},
+	{Key: "TOKEN", Content: platform.MaskedEnvValue, Sensitive: true},
 	{Key: "PORT", Content: "80"},
 	{Key: "hostname", Content: "apistage", Type: platform.ServiceEnvSystem},
 	{Key: "ZCP_OWN", Content: "zcp"},
 }
 
 // witness: internal/ops/preview_service.go | for _, v := range vault { → for _, v := range vault[:0] {
-// witness: internal/tools/review_build_run.go | return ops.PreviewVault(rows, keys, r.wire), nil → return ops.PreviewVault(rows, keys, func(v string) string { return v }), nil
+// witness: internal/tools/review_build_run.go | return ops.PreviewVault(b.part.Part, rows, keys, r.wire), nil → return ops.PreviewVault(b.part.Part, rows, keys, func(v string) string { return v }), nil
+// witness: internal/ops/preview_service.go | Value: "${" + host + "_" + row.Key + "}" → Value: ""
 // witness: internal/ops/preview_service.go | strings.HasPrefix(row.Key, "ZCP_") || setupKeys[row.Key] { → strings.HasPrefix(row.Key, "ZCP_") {
 func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.T) {
 	t.Parallel()
@@ -3779,21 +3781,22 @@ func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.
 		return reply, nil
 	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
-	previewTestValues(&run, previewTestVault, "zerops: [{setup: api, run: {envVariables: {PORT: '3000'}}}]")
+	previewTestValues(&run, mock, previewTestVault, "zerops: [{setup: api, run: {envVariables: {PORT: '3000'}}}]")
 	if _, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread); err != nil {
 		t.Fatal(err)
 	}
 	mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}.Encode()
 	want := []previewImport{{Hostname: "apic7", Type: "nodejs@22", MinContainers: 1, MaxContainers: 1,
 		EnvVariables: map[string]string{topology.PreviewMarkKey: mark},
-		Vault:        map[string]previewVaultItem{"WEB_URL": {Value: "http://webc7"}, "TOKEN": {Value: "token-value", Sensitive: true}}}}
+		Vault:        map[string]previewVaultItem{"WEB_URL": {Value: "http://webc7"}, "TOKEN": {Value: "${apistage_TOKEN}", Sensitive: true}}}}
 	if !reflect.DeepEqual(project.imports, want) {
 		t.Errorf("imports %+v, want %+v", project.imports, want)
 	}
 }
 
 // witness: internal/tools/review_build_run.go | err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault) → err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault[:0])
-// witness: internal/ops/preview_service.go | case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive: → case keep && !row.Masked && row.Sensitive == v.Sensitive:
+// witness: internal/ops/preview_service.go | case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive, → case keep && !row.Masked && row.Sensitive == v.Sensitive,
+// witness: internal/ops/preview_service.go | keep && row.Masked && v.Shared && row.Sensitive: → keep && row.Masked && v.Shared && false:
 func TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)
@@ -3802,7 +3805,8 @@ func TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain(t *testing.T)
 	mock.WithServices(append([]platform.ServiceStack{previewTestMain(), preview}, previewTestWebstage(mock)...)).
 		WithServiceEnv("preview", append(previewTestMark(7, "apistage"),
 			platform.ServiceEnvVar{ID: "held-web", Key: "WEB_URL", Content: "http://webstage"},
-			platform.ServiceEnvVar{ID: "held-gone", Key: "GONE", Content: "removed from the vault"})).
+			platform.ServiceEnvVar{ID: "held-gone", Key: "GONE", Content: "removed from the vault"},
+			platform.ServiceEnvVar{ID: "held-token", Key: "TOKEN", Content: platform.MaskedEnvValue, Sensitive: true})).
 		WithError("BuildAndDeployAppVersion", errors.New("the build is not this case's"))
 	d.client = &previewProject{Mock: mock}
 	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
@@ -3810,8 +3814,8 @@ func TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain(t *testing.T)
 		return reply, nil
 	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
-	previewTestValues(&run, []platform.ServiceEnvVar{{Key: "WEB_URL", Content: "http://webstage"}, {Key: "ADDED", Content: "since the import"}},
-		"zerops: [{setup: api}]")
+	previewTestValues(&run, mock, []platform.ServiceEnvVar{{Key: "WEB_URL", Content: "http://webstage"}, {Key: "ADDED", Content: "since the import"},
+		{Key: "TOKEN", Content: platform.MaskedEnvValue, Sensitive: true}}, "zerops: [{setup: api}]")
 	if _, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread); err != nil {
 		t.Fatal(err)
 	}
@@ -3820,7 +3824,9 @@ func TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain(t *testing.T)
 	for _, row := range held {
 		got[row.Key] = row.Content
 	}
-	want := map[string]string{topology.PreviewMarkKey: previewTestMark(7, "apistage")[0].Content, "WEB_URL": "http://webc7", "ADDED": "since the import"}
+	// The shared secret, masked on the preview too, is kept as written.
+	want := map[string]string{topology.PreviewMarkKey: previewTestMark(7, "apistage")[0].Content, "WEB_URL": "http://webc7", "ADDED": "since the import",
+		"TOKEN": platform.MaskedEnvValue}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the preview holds %v, want %v", got, want)
 	}

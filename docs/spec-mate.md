@@ -2925,7 +2925,9 @@ change (its number, which names it in its application, HQ's protocol, Changes), 
 **The service.** zcp imports it with the type of the part's main's preview, one container, its mark,
 its part's own vault values and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing
 else is set on it. The vault values are the service variables of the part's main's preview as the
-vault holds them, each wired (*Wiring*), except a `ZCP_*` name, a system variable and a key the
+vault holds them, each wired (*Wiring*) — a value the platform withholds from zcp's key (a project-scoped key
+reads every sensitive value masked, `docs/spec-zerops-env-lifecycle.md` §7) goes in as a sensitive reference
+`${<part>_<KEY>}` to main's preview's, which the preview shares — except a `ZCP_*` name, a system variable and a key the
 deployed setup's `run.envVariables` also names, which the setup's value beats and Zerops refuses
 beside it. Every build of the preview, not only the one that imports it, applies them again through
 the one wiring function before its deploy, so a vault edit reaches the change's previews at their

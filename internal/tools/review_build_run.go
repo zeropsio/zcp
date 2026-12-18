@@ -1212,7 +1212,7 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 	if err != nil {
 		return nil, err
 	}
-	return ops.PreviewVault(rows, keys, r.wire), nil
+	return ops.PreviewVault(b.part.Part, rows, keys, r.wire), nil
 }
 
 // deleteUntaken deletes the change's previews of parts a passing build did
