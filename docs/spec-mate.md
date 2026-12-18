@@ -2564,7 +2564,11 @@ changed part from its repository's taken head merged onto that repository's `mai
 head with a history of its own onto `main`'s unwritten root is its own tree, as HQ lands it), a
 caller from its repository's `main` as the state names it at the take. Its finish reports each of
 the build's repositories with its head and, on a pass of an Accept or Rebuild, its built tree. HQ
-settles an empty part set in the Take. The setup repository is excluded from Preview builds.
+settles an empty part set in the Take. The recipe repository `group`, which a change that adds parts
+touches (§2.8b B-10), is one of the build's repositories but builds no part: the take names its head
+and `main` as any repository's, and the finish reports it with its head and no built tree, so the
+Accepted version freezes `group`'s head beside the code repositories' and Merge lands exactly it
+(`TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree`).
 `TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain`,
 `TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain`,
 `TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree`.
