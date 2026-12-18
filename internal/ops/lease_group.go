@@ -1183,6 +1183,10 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	// Reservations an earlier zcp made and never recorded go back first.
 	keyLock := leaseKeyLockPath(d.StateDir, repoURL, branch, m.pool)
 	swept := sweepLeaseIntents(ctx, d, rp, keyLock)
+	if d.reservationStartPassed() {
+		m.err = reservationStartRefusal(branch, m.pool)
+		return
+	}
 	// The orchestrator reserves the container before it answers: one cut
 	// short by its caller would leave a container reserved, with no expiry,
 	// for a lease zcp never received. The request runs to its own deadline

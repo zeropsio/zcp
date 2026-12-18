@@ -141,6 +141,9 @@ func sweepLeaseIntents(ctx context.Context, d LeaseDeps, rp *resolvedPool, held 
 	}
 	var notes []string
 	for _, in := range readLeaseIntents(d.StateDir, rp.svc.Name) {
+		if d.reservationStartPassed() {
+			break // the acquire's own reservation may no longer start (DP-39)
+		}
 		if in.KeyLock != filepath.Base(held) {
 			unlock, err := lockLeaseFileWithin(filepath.Join(d.StateDir, leaseLocksDir, in.KeyLock), 0)
 			if err != nil {

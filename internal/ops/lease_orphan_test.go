@@ -28,6 +28,7 @@ type orphanOrchestrator struct {
 	honour bool
 
 	mu       sync.Mutex
+	delay    time.Duration // how long each acquire takes to answer
 	kill     func()
 	held     map[int64]orphanReservation // by container number
 	bodies   []string                    // every acquire's body
@@ -109,6 +110,7 @@ func sscan(path, format string, id *int64) bool {
 }
 
 func (o *orphanOrchestrator) acquire(r *http.Request, answer func(any)) {
+	time.Sleep(o.delay)
 	o.bodies = append(o.bodies, readAll(r))
 	key := r.Header.Get(platform.SwarmIdempotencyHeader)
 	o.keys = append(o.keys, key)
@@ -367,6 +369,41 @@ func TestLeaseAcquire_LPOrphanStale_ARecordUnderAnotherLeaseKeepsNothing(t *test
 	}
 	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
 		t.Errorf("%d intent(s) left, want none", len(intents))
+	}
+}
+
+// A sweep that outlasts the acquire's latest start (DP-39) asks no further
+// intent, and the acquire reserves nothing of its own: it is refused as
+// past its start, the unswept intent kept for the next sweep.
+//
+// witness: internal/ops/lease_intent.go | 			break // the acquire's own reservation may no longer start (DP-39) → 			_ = d
+// witness: internal/ops/lease_group.go | 	if d.reservationStartPassed() { → 	if false {
+func TestLeaseAcquire_LPSweepLatestStart_ASlowSweepRefusesTheAcquire(t *testing.T) {
+	t.Parallel()
+	o, url := newOrphanOrchestrator(t, true)
+	o.delay = 800 * time.Millisecond
+	stateDir := t.TempDir()
+	deps := orphanDeps(t, url, stateDir)
+	writeOrphanIntent(t, stateDir, "a.json", "0123456789abcdef0123456789abcde1")
+	writeOrphanIntent(t, stateDir, "b.json", "0123456789abcdef0123456789abcde2")
+	deps.reserveBy = time.Now().Add(500 * time.Millisecond)
+
+	_, err := LeaseAcquire(t.Context(), deps, testPoolHost, testRepo, "late")
+
+	var pe *platform.PlatformError
+	if !errors.As(err, &pe) || !strings.Contains(pe.Message, "latest start") {
+		t.Fatalf("err = %v, want the acquire refused past its latest start", err)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.keys) != 1 || len(o.held) != 0 {
+		t.Errorf("%d acquire(s) asked, %d held: want the one intent swept before the latest start and nothing reserved", len(o.keys), len(o.held))
+	}
+	if records, _ := readLeaseRecords(stateDir); len(records) != 0 {
+		t.Errorf("records = %d, want none", len(records))
+	}
+	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 1 {
+		t.Errorf("%d intent(s) left, want the unswept one", len(intents))
 	}
 }
 
