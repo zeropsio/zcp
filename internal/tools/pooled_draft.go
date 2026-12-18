@@ -156,22 +156,22 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	// the branches hold, so the same plan sent again after a half write
 	// writes the other half.
 	if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); err != nil {
-		return b.undoOpen(ctx, repos, opened, err)
+		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
-		return b.undoOpen(ctx, repos, opened, err)
+		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
 	group, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, parts, zeropsYAML)
 	if err != nil {
-		return b.undoOpen(ctx, repos, opened, err)
+		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
 	draft.tierNote = group.note
 	tiered := group.scratch != nil
 	if tiered {
 		defer group.scratch.Close()
 		if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil {
-			return b.undoOpen(ctx, repos, opened, err)
+			return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 		}
 	}
 
@@ -236,14 +236,29 @@ func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositorie
 }
 
 // undoOpen is refusal, a plan's refusal before anything was written, after
-// it closed the change this call opened for the parts, which holds nothing;
-// its words say so. A change that was open before keeps all it holds.
-func (b *pooledBirth) undoOpen(ctx context.Context, repos partRepositories, opened hq.OpenedChange, refusal error) error {
+// it closed the change this call opened for the parts when that change holds
+// nothing: HQ answers an open on a lease's branch holding pushed work as
+// created too, so the branch in the parts' repository (scratch) is read, and
+// only one HQ lacks, or one at main's head (mainHead), is empty. A refusal
+// of the plan's own closes it; a read or an answer that failed (HQ's or a
+// transient one) leaves it open for the same plan sent again. Its words say
+// what became of the change. A change that was open before keeps all it
+// holds.
+func (b *pooledBirth) undoOpen(ctx context.Context, repos partRepositories, scratch *hq.Scratch, mainHead string, opened hq.OpenedChange, refusal error) error {
 	var said *platform.PlatformError
-	if !opened.Created || !errors.As(refusal, &said) {
+	if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) {
 		return refusal
 	}
-	n := opened.Change.Number
+	n, branch := opened.Change.Number, opened.Change.Branch
+	head, found, err := scratch.RemoteHead(ctx, branch)
+	switch {
+	case err != nil:
+		said.Message += fmt.Sprintf(" zcp had opened change #%d for the parts; whether its branch %q holds work did not read (%v), so it stays open.", n, branch, err)
+		return said
+	case found && head != mainHead:
+		said.Message += fmt.Sprintf(" Change #%d, which zcp opened for the parts, stays open: its branch %q holds work of its own.", n, branch)
+		return said
+	}
 	if _, err := repos.CloseChange(ctx, n); err != nil && !ops.SeedCloseDone(err) {
 		said.Message += fmt.Sprintf(" zcp had opened change #%d for the parts, which holds nothing; its close failed (%v), so a person closes it.", n, err)
 		return said

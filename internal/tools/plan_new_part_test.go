@@ -180,7 +180,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 // whose Draft HQ does not let the recipe repository join, is refused naming
 // the Mate's update, with nothing written on either repository's branch.
 // witness: internal/tools/pooled_draft.go | if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil { → if err := b.joinRecipeRepository(ctx, repos, draft, title); false && err != nil {
-// witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) { → if true || !opened.Created || !errors.As(refusal, &said) {
+// witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) { → if true || !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) {
 func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, false)
@@ -561,5 +561,43 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 	}
 	if meta, err := workflow.ReadServiceMeta(lab.stateDir, "sitepool"); err != nil || meta != nil {
 		t.Errorf("the pool's record = %+v (%v), want it gone", meta, err)
+	}
+}
+
+// witness: internal/tools/pooled_draft.go | case found && head != mainHead: → case false:
+// witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) { → if !opened.Created || !errors.As(refusal, &said) {
+func TestPlanNewPart_NPKeepWork_ARefusalNeverClosesAChangeHoldingWork(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, false)
+	lab.leaseBranch("add-site")
+	work := lab.hq.pushAppBranch("add-site", map[string]string{"site.js": "console.log('site')\n"})
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "holds work of its own") {
+		t.Fatalf("plan = %v, want a refusal that keeps the change holding work open", err)
+	}
+	if change := lab.hq.answeredOpen("app", "add-site"); change == nil {
+		t.Error("the change carrying the branch's work was closed")
+	}
+	if head := lab.refHead("app", "refs/heads/add-site"); head != work {
+		t.Errorf("the branch moved from the work %s to %s", work, head)
+	}
+
+	// HQ refuses the recipe repository's join on a fresh Draft for a reason
+	// of its own: the plan fails, and the change it opened stays for the plan
+	// sent again.
+	fresh := newNewPartLab(t, true, true)
+	fresh.leaseBranch("add-site")
+	var opens atomic.Int32
+	fresh.hq.refuseWith(http.StatusConflict, "conflict", "busy", 1, func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes" && opens.Add(1) == 2
+	})
+	if err := fresh.plan(); err == nil {
+		t.Fatal("the plan passed though HQ refused the join")
+	}
+	if change := fresh.hq.answeredOpen("app", "add-site"); change == nil {
+		t.Error("HQ's own refusal closed the plan's change")
 	}
 }
