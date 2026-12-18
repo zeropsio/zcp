@@ -96,40 +96,6 @@
       },
       "change": null
     },
-    "draft.checking.building": {
-      "draft": {
-        "kind": "checking",
-        "reason": "building"
-      },
-      "change": null
-    },
-    "draft.checking.waiting": {
-      "draft": {
-        "kind": "checking",
-        "reason": "waiting",
-        "wait": "offline"
-      },
-      "change": null
-    },
-    "draft.checking.failed": {
-      "draft": {
-        "kind": "failed"
-      },
-      "change": null
-    },
-    "draft.checking.passed": {
-      "draft": {
-        "kind": "ready"
-      },
-      "change": null
-    },
-    "draft.checking.stopped": {
-      "draft": {
-        "kind": "ready",
-        "note": "stopped"
-      },
-      "change": null
-    },
     "draft.rule-stopped": {
       "draft": {
         "kind": "rule-stopped"

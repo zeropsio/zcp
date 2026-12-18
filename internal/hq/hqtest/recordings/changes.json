@@ -206,14 +206,6 @@
         }
       }
     },
-    "retry-build.not-ready": {
-      "route": "POST /api/mate/changes/{n}/retry-build",
-      "status": 409,
-      "body": {
-        "code": "conflict",
-        "reason": "revision_not_ready"
-      }
-    },
     "edit.handover-invalid": {
       "route": "PATCH /api/mate/changes/{n}",
       "status": 400,
@@ -281,8 +273,7 @@
           "heads": {
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
-          "at": "2026-11-28T12:00:00Z",
-          "buildCheck": "pending"
+          "at": "2026-11-28T12:00:00Z"
         },
         "repo": "code",
         "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1111,13 +1102,13 @@
       "title": "Both",
       "updatedAt": "2026-11-28T12:00:00Z"
     },
-    "edit.handover-builds": {
+    "edit.handover-parts": {
       "route": "PATCH /api/mate/changes/{n}",
       "status": 200,
       "body": {
         "standing": {
           "draft": {
-            "kind": "checking",
+            "kind": "accepting",
             "reason": "waiting",
             "wait": "offline"
           },
@@ -1153,7 +1144,7 @@
               "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
             }
           ],
-          "origin": "describe",
+          "origin": "accept",
           "state": "queued",
           "at": "2026-11-28T12:00:00Z"
         },
@@ -1199,42 +1190,37 @@
             "code": "7777777777777777777777777777777777777777",
             "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
           },
-          "at": "2026-11-28T12:00:00Z",
-          "buildCheck": "queued"
+          "at": "2026-11-28T12:00:00Z"
         }
       }
     },
-    "retry-build.build-open": {
-      "route": "POST /api/mate/changes/{n}/retry-build",
-      "status": 409,
-      "body": {
-        "code": "conflict",
-        "reason": "build_open"
-      }
-    },
-    "progress.check": {
-      "route": "POST /api/mate/preview-builds/{buildId}/progress",
+    "build.selection": {
+      "route": "GET /api/mate/preview-builds/{buildId}",
       "status": 200,
       "body": {
-        "buildId": "build-7",
-        "state": "building",
-        "sequence": 1
-      }
-    },
-    "finish.failed-check": {
-      "route": "POST /api/mate/preview-builds/{buildId}/finish",
-      "status": 200,
-      "body": {
-        "buildId": "build-7",
-        "state": "failed"
-      }
-    },
-    "retry-build.queued": {
-      "route": "POST /api/mate/changes/{n}/retry-build",
-      "status": 200,
-      "body": {
-        "buildId": "build-8",
-        "state": "queued"
+        "build": {
+          "id": "build-7",
+          "number": 9,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "7777777777777777777777777777777777777777"
+            },
+            {
+              "repo": "web",
+              "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          ],
+          "origin": "accept",
+          "state": "queued",
+          "selection": [
+            {
+              "repo": "code",
+              "part": "apistage"
+            }
+          ],
+          "at": "2026-11-28T12:00:00Z"
+        }
       }
     },
     "state.change.pushed-by-person.described": {
@@ -1250,20 +1236,33 @@
       },
       "number": 9,
       "previewBuild": {
-        "id": "build-8",
+        "id": "build-7",
         "number": 9,
         "repos": [
           {
             "repo": "code",
-            "head": "7777777777777777777777777777777777777777"
+            "head": "7777777777777777777777777777777777777777",
+            "main": "dddddddddddddddddddddddddddddddddddddddd"
           },
           {
             "repo": "web",
-            "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           }
         ],
-        "origin": "describe",
-        "state": "void",
+        "origin": "accept",
+        "state": "failed",
+        "parts": [
+          {
+            "repo": "code",
+            "part": "apistage",
+            "setup": "api",
+            "role": "changed",
+            "outcome": "failed",
+            "phase": "build",
+            "reason": "npm ci: lockfile out of date"
+          }
+        ],
         "at": "2026-11-28T12:00:00Z"
       },
       "previews": "stop",
@@ -1298,8 +1297,7 @@
       },
       "standing": {
         "draft": {
-          "kind": "ready",
-          "note": "after failure"
+          "kind": "failed"
         },
         "change": null
       },
@@ -1475,8 +1473,7 @@
           "heads": {
             "group": "8888888888888888888888888888888888888888"
           },
-          "at": "2026-11-28T12:00:00Z",
-          "buildCheck": "pending"
+          "at": "2026-11-28T12:00:00Z"
         },
         "repo": "group",
         "head": "8888888888888888888888888888888888888888",
