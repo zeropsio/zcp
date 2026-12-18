@@ -137,6 +137,9 @@ type acquireReservation struct {
 
 func (a acquireAttempt) Acquire(ctx context.Context, req platform.SwarmAcquireRequest) (platform.SwarmAcquired, error) {
 	got, err := a.SwarmAPI.Acquire(ctx, req)
+	if ops.ReplayingIntent(ctx) {
+		return got, err // the sweep's ask of an earlier reservation is no outcome of this one
+	}
 	var se *platform.SwarmError
 	a.reservation.attempted = true
 	a.reservation.declined = errors.As(err, &se) &&

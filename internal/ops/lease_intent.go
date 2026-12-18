@@ -159,6 +159,13 @@ func sweepLeaseIntents(ctx context.Context, d LeaseDeps, rp *resolvedPool, held 
 	return joinNotes(notes...)
 }
 
+type intentReplayKey struct{}
+
+// ReplayingIntent is whether ctx is the sweep's ask of an earlier
+// reservation again, under its intent's key: never the outcome of the
+// acquire the sweep runs in.
+func ReplayingIntent(ctx context.Context) bool { return ctx.Value(intentReplayKey{}) != nil }
+
 // resolveLeaseIntent asks the orchestrator for in's reservation again, under
 // in's key lock, and settles it.
 func resolveLeaseIntent(ctx context.Context, d LeaseDeps, rp *resolvedPool, in leaseIntent) string {
@@ -169,7 +176,7 @@ func resolveLeaseIntent(ctx context.Context, d LeaseDeps, rp *resolvedPool, in l
 		in.done()
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.WithoutCancel(ctx), intentReplayKey{}, true), LeaseCallTimeout)
 	defer cancel()
 	got, err := rp.api.Acquire(ctx, platform.SwarmAcquireRequest{Clean: true, Key: in.Key})
 	var se *platform.SwarmError

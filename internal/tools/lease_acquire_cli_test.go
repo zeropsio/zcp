@@ -184,3 +184,54 @@ func TestAcquireLeaseAnswer_ReservationStartPassed_RefusesReservingNothing(t *te
 		t.Fatalf("the first Apply ended with exit %d, want 0", got)
 	}
 }
+
+// sweptFullPool is a full pool whose orchestrator answers a key an earlier
+// zcp's intent kept: the first ask fails, a later one answers its
+// reservation of #3, which a release hands back.
+type sweptFullPool struct {
+	fullPoolOrchestrator
+	asked atomic.Int32
+}
+
+const sweptKey = "0123456789abcdef0123456789abcde9"
+
+func (o *sweptFullPool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/container/acquire" && r.Header.Get(platform.SwarmIdempotencyHeader) == sweptKey:
+		if o.asked.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"c-3","number":3,"hostname":"node-id-3.runtime.devpool.zerops","status":"ACTIVE","serviceId":"svc-pool","lockState":"reserved","lease":"fedcba9876543210fedcba9876543210","replayed":true}`))
+	case r.Method == http.MethodPost && r.URL.Path == "/container/c-3/release":
+		_, _ = w.Write([]byte(`{"id":"c-3","number":3,"hostname":"node-id-3.runtime.devpool.zerops","status":"ACTIVE","lockState":"free"}`))
+	default:
+		o.fullPoolOrchestrator.ServeHTTP(w, r)
+	}
+}
+
+// A full pool exits 3 even when the sweep in its refusal handed an earlier
+// zcp's reservation back after the acquire was declined.
+//
+// witness: internal/tools/lease_acquire_cli.go | 	if ops.ReplayingIntent(ctx) { → 	if false {
+func TestAcquireLeaseAnswer_LASweepOutcome_ASweepNeverAnswersTheAcquire(t *testing.T) {
+	t.Parallel()
+	orch := &sweptFullPool{}
+	deps := acquireCLIDeps(t, orch)
+	raw, err := json.Marshal(map[string]string{"pool": "devpool", "poolServiceId": "svc-pool", "keyLock": "lease-gone.lock", "key": sweptKey, "startedAt": "then"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(deps.StateDir, "lease-intents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deps.StateDir, "lease-intents", "left.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	answer, exit := AcquireLeaseAnswer(t.Context(), deps, "devpool", leaseTestRepo, "crew/writer", time.Time{})
+
+	if asked := orch.asked.Load(); asked != 2 || exit != 3 || answer.Refused == nil {
+		t.Fatalf("key asked %d time(s), exit %d, refused %v: want the refusal's sweep to hand #3 back and the full pool to exit 3", asked, exit, answer.Refused != nil)
+	}
+}
