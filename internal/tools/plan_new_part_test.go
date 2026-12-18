@@ -483,6 +483,52 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 	}
 }
 
+// witness: internal/tools/draft_tier_repair.go | gained = append(gained, tierTitle(path)) → gained = nil
+func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false, true)
+	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
+	early := map[string]string{}
+	for tier, path := range hq.RecipeTierPaths {
+		if tier != hq.RecipeTierMate {
+			early[path] = newPartTier
+		}
+	}
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The recipe", early)
+	lab.snapshotMate(t.Context())
+	lab.leaseBranch("add-site")
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	// Main gains the AI Agent tier after the Draft began, and a sibling's
+	// service where the Draft's entries went.
+	later := map[string]string{agent: newPartTier}
+	for path := range early {
+		later[path] = newPartTier + "  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n"
+	}
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache and the agent tier", later)
+	app := labApp
+	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site",
+		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
+	}}}))
+
+	if len(lines) != 1 || !strings.Contains(lines[0], "("+tierTitle(agent)+") carry none of its new parts") {
+		t.Fatalf("lines = %q, want the tier main gained named", lines)
+	}
+	if body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", agent); strings.TrimSpace(body) != strings.TrimSpace(newPartTier) {
+		t.Errorf("the tier main gained reached the Draft's branch other than main holds it:\n%s", body)
+	}
+	if body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", hq.RecipeTierPaths[hq.RecipeTierStage]); !strings.Contains(body, "hostname: sitestage") {
+		t.Errorf("the Draft's entries left the tier the plan saw:\n%s", body)
+	}
+}
+
 // witness: internal/tools/pooled_draft.go | commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{base}, Message: message, → commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: nil, Message: message,
 func TestPlanNewPart_NPOnHead_TheSetupsMoveTheDraftsBranchForward(t *testing.T) {
 	t.Parallel()

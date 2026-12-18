@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -17,7 +18,10 @@ import (
 // conflict with main: the agent never edits the recipe repository for them,
 // so the repair is zcp's own. It merges main into the branch — main's tiers
 // with the entries the Draft added — and pushes it; one line per Draft
-// repaired or left, none for a Draft in step with main.
+// repaired or left, none for a Draft in step with main. A tier main gained
+// after the Draft began reaches the branch without the Draft's parts, which
+// the plan composed for the tiers it saw and the repair cannot compose: the
+// line names it, as the plan's answer names a tier it could not edit.
 func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState) []string {
 	app, err := state.App()
 	if err != nil || app == nil {
@@ -34,14 +38,19 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 			continue
 		}
 		name := mateChangeName(c)
-		merged, err := mergeDraftTiers(ctx, hqc, *app, c.Branch)
+		merged, gained, err := mergeDraftTiers(ctx, hqc, *app, c.Branch)
 		if err != nil {
 			lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp could not merge main in (%v): tell the person the Draft merges once a person brings that branch in step with main",
 				name, c.Branch, hq.RecipeRepo, err))
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflicted with its main: zcp merged main in, keeping them (%s); never edit %q for them",
-			name, c.Branch, hq.RecipeRepo, shortCommit(merged), hq.RecipeRepo))
+		line := fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflicted with its main: zcp merged main in, keeping them (%s); never edit %q for them",
+			name, c.Branch, hq.RecipeRepo, shortCommit(merged), hq.RecipeRepo)
+		if len(gained) > 0 {
+			line += fmt.Sprintf(". The tiers main gained since the Draft began (%s) carry none of its new parts, which its plan composed for the tiers it saw: the environments made from them get the parts only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\"); tell the person so in plain words",
+				strings.Join(gained, ", "))
+		}
+		lines = append(lines, line)
 	}
 	return lines
 }
@@ -50,42 +59,47 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 // pushes the merge: each tier main holds, with every service the branch's
 // tier added since the two parted added to it as the branch writes it. A
 // person's edits on main stay as they are; a service main lists already
-// keeps main's entry. It answers the merge's commit.
-func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (string, error) {
+// keeps main's entry. It answers the merge's commit and the titles of the
+// tiers main holds and the branch does not, which gain nothing.
+func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (commit string, gained []string, err error) {
 	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer scratch.Close()
 	head, found, err := scratch.Fetch(ctx, branch)
 	if err != nil || !found {
-		return "", cmp.Or(err, fmt.Errorf("HQ holds no branch %q", branch))
+		return "", nil, cmp.Or(err, fmt.Errorf("HQ holds no branch %q", branch))
 	}
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil || !found {
-		return "", cmp.Or(err, fmt.Errorf("HQ holds no %s", hqBase))
+		return "", nil, cmp.Or(err, fmt.Errorf("HQ holds no %s", hqBase))
 	}
 	base, err := scratch.MergeBase(ctx, head, main)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	files := map[string]string{}
 	for _, path := range recipeTierPathList() {
 		body, onMain, err := scratch.File(ctx, main, path)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		drafted, onBranch, err := scratch.File(ctx, head, path)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		if !onMain || !onBranch {
+		if !onMain {
+			continue
+		}
+		if !onBranch {
+			gained = append(gained, tierTitle(path))
 			continue
 		}
 		before := ""
 		if base != "" {
 			if before, _, err = scratch.File(ctx, base, path); err != nil {
-				return "", err
+				return "", nil, err
 			}
 		}
 		edited := body
@@ -94,7 +108,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (st
 				continue
 			}
 			if edited, err = bundle.AddTierServiceInRank(edited, drafted, host); err != nil {
-				return "", fmt.Errorf("%s: %w", tierTitle(path), err)
+				return "", nil, fmt.Errorf("%s: %w", tierTitle(path), err)
 			}
 		}
 		if edited != body {
@@ -103,16 +117,17 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (st
 	}
 	tree, err := scratch.TreeWith(ctx, main, files)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
+	commit, err = scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
 		Message: fmt.Sprintf("Merge %s into %s, keeping the new parts' tier entries\n", hqBase, branch),
 		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := scratch.Push(ctx, commit, branch); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return commit, nil
+	slices.Sort(gained)
+	return commit, gained, nil
 }
