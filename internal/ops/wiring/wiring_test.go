@@ -141,6 +141,8 @@ func TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing(t *testing.T) {
 
 // witness: internal/ops/wiring/wiring.go | occurrences := n.scan(value, place.Environment) → occurrences := n.scan(value, false)
 // witness: internal/ops/wiring/wiring.go | return "https://" + row.Host + value[o.hostEnd:o.end] → return written
+// witness: internal/ops/wiring/wiring.go | key, ok := strings.CutPrefix(ref.Name, refHost(part)+"_") → key, ok := strings.CutPrefix(ref.Name, part+"_")
+// witness: internal/ops/wiring/wiring.go | parts := byLength(n.Parts) → parts := n.Parts
 func TestWire_WREnvironment_AGroupTierMovesEveryReference(t *testing.T) {
 	t.Parallel()
 	tier := Place{Environment: true, Rows: map[string]Row{"apistage": {Host: "api"}, "appstage": {Host: "app"}}}
@@ -154,6 +156,20 @@ func TestWire_WREnvironment_AGroupTierMovesEveryReference(t *testing.T) {
 	for _, tt := range tests {
 		if got := names.Wire(tt.value, tier); got != tt.want {
 			t.Errorf("Wire(%q) = %q, want %q", tt.value, got, tt.want)
+		}
+	}
+	// A reference spells a dashed hostname with `_`, and the longer of two
+	// hostnames it could open with is its own.
+	dashed := Names{Parts: []string{"api", "api-dev"}}
+	pair := Place{Environment: true, Rows: map[string]Row{"api": {Host: "backend"}, "api-dev": {Host: "api"}}}
+	for value, want := range map[string]string{
+		"${api_dev_port}":        "${api_port}",
+		"${api_port}":            "${backend_port}",
+		"${api_devtools_x}":      "${backend_devtools_x}",
+		"http://api-dev:3000/v1": "http://api:3000/v1",
+	} {
+		if got := dashed.Wire(value, pair); got != want {
+			t.Errorf("Wire(%q) = %q, want %q", value, got, want)
 		}
 	}
 }
