@@ -87,32 +87,53 @@ func droppedRepoPools(ctx context.Context, client platform.Client, stateDir stri
 	if !read {
 		return nil
 	}
+	dropped := slices.DeleteFunc(stageless, func(m *workflow.ServiceMeta) bool { return main.FindEntry(m.Hostname) != nil })
 	// An open change carries a pool its branch holds the setup of; one whose
 	// branch was not read may, and the pass leaves every pool to the next.
-	open, closed := map[string]bool{}, map[string]bool{}
-	for _, c := range changes {
-		if c.Branch == "" || (c.State != hq.ChangeOpen && c.State != hq.ChangeClosed) {
-			continue
-		}
-		doc, read := setupsAt(c.Branch)
-		if !read {
-			if c.State == hq.ChangeOpen {
-				return nil
+	// The open ones are read first: a closed branch is fetched only for a
+	// pool no open change carries.
+	keepOpen := func(changes []hq.MateChange) bool {
+		for _, c := range changes {
+			if c.State != hq.ChangeOpen || c.Branch == "" || len(dropped) == 0 {
+				continue
 			}
+			doc, read := setupsAt(c.Branch)
+			if !read {
+				return false
+			}
+			dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return doc.FindEntry(m.Hostname) != nil })
+		}
+		return true
+	}
+	if !keepOpen(changes) {
+		return nil
+	}
+	closed := map[string]bool{}
+	for _, c := range changes {
+		if c.State != hq.ChangeClosed || c.Branch == "" || len(closed) == len(dropped) {
 			continue
 		}
-		for _, m := range stageless {
-			if doc.FindEntry(m.Hostname) != nil {
-				open[m.Hostname] = open[m.Hostname] || c.State == hq.ChangeOpen
-				closed[m.Hostname] = closed[m.Hostname] || c.State == hq.ChangeClosed
+		if doc, read := setupsAt(c.Branch); read {
+			for _, m := range dropped {
+				if doc.FindEntry(m.Hostname) != nil {
+					closed[m.Hostname] = true
+				}
 			}
 		}
 	}
+	dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return !closed[m.Hostname] })
+	if len(dropped) == 0 {
+		return nil
+	}
+	// The changes are read again before anything is deleted: the part may
+	// be planned again on another Draft, which reuses its pool, since the
+	// pass read them (ridingElsewhere).
+	fresh, err := hqc.ReadMate(hq.MatePartChanges).Changes(repo)
+	if err != nil || !keepOpen(fresh) {
+		return nil
+	}
 	var lines []string
-	for _, m := range stageless {
-		if main.FindEntry(m.Hostname) != nil || open[m.Hostname] || !closed[m.Hostname] {
-			continue
-		}
+	for _, m := range dropped {
 		if held := poolLeases(stateDir, m.Hostname); len(held) > 0 {
 			lines = append(lines, fmt.Sprintf("the dev pool %s of a part only a Draft closed without merging added is kept while the leases %s hold it: release them, and the next pass deletes it",
 				m.Hostname, strings.Join(held, ", ")))

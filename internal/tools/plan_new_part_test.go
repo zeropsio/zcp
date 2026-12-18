@@ -564,8 +564,10 @@ func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T)
 	}
 }
 
-// witness: internal/tools/draft_dropped_pool.go | if main.FindEntry(m.Hostname) != nil || open[m.Hostname] || !closed[m.Hostname] { → if main.FindEntry(m.Hostname) != nil || !closed[m.Hostname] {
+// witness: internal/tools/draft_dropped_pool.go | dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return doc.FindEntry(m.Hostname) != nil }) → dropped = slices.DeleteFunc(dropped, func(m *workflow.ServiceMeta) bool { return false })
 // witness: internal/tools/draft_dropped_pool.go | if err := workflow.DeleteServiceMeta(stateDir, m.Hostname); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/draft_dropped_pool.go | if err != nil || !keepOpen(fresh) { → if err != nil {
+// witness: internal/tools/draft_dropped_pool.go | if c.State != hq.ChangeClosed || c.Branch == "" || len(closed) == len(dropped) { → if c.State != hq.ChangeClosed || c.Branch == "" {
 func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
@@ -581,26 +583,58 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The part is planned again on another Draft, which carries it too.
-	lab.hq.pushAppBranch("again", map[string]string{"zerops.yaml": lab.fileAt("app", "refs/heads/add-site", "zerops.yaml")})
 	app := labApp
-	stateOf := func(again string) hq.MateState {
-		return hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
-			{Number: 1, State: hq.ChangeClosed, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app"}}},
-			{Number: 2, State: again, Branch: "again", Repos: []hq.ChangeRepo{{Repo: "app"}}},
-		}})
+	stateOf := func(changes ...hq.MateChange) hq.MateState {
+		return hq.NewMateState(hq.MateFacts{AppID: &app, Changes: changes})
+	}
+	dropped := hq.MateChange{Number: 1, State: hq.ChangeClosed, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app"}}}
+	again := func(state string) hq.MateChange {
+		return hq.MateChange{Number: 2, State: state, Branch: "again", Repos: []hq.ChangeRepo{{Repo: "app"}}}
 	}
 	clientOf := func() *platform.Mock {
 		return platform.NewMock().WithProject(&platform.Project{ID: labMate}).WithServices([]platform.ServiceStack{liveRuntime("svc-sitepool", "sitepool", "swarm@1")})
 	}
+	var fetches atomic.Int32
+	lab.hq.around(func(r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
+			fetches.Add(1)
+		}
+	}, nil)
+
+	// What one branch's read costs HQ.
+	scratch, err := hqc.OpenScratch(t.Context(), labApp, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	if _, _, err := scratch.FetchTip(t.Context(), hqBase); err != nil {
+		t.Fatal(err)
+	}
+	perRead := fetches.Swap(0)
+
+	// The person drops the Draft, and the part is planned again on another,
+	// which carries it too.
+	lab.hq.closeChange("app", 1)
+	lab.hq.handOver("app", "Add the site", "again", map[string]string{"zerops.yaml": lab.fileAt("app", "refs/heads/add-site", "zerops.yaml")})
+	lab.snapshotMate(t.Context())
 
 	open := clientOf()
-	if lines := droppedDraftPoolsTurn(t.Context(), open, labMate, lab.stateDir, hqc, stateOf(hq.ChangeOpen)); len(lines) != 0 || open.CallCount("DeleteService") != 0 {
+	if lines := droppedDraftPoolsTurn(t.Context(), open, labMate, lab.stateDir, hqc, stateOf(dropped, again(hq.ChangeOpen))); len(lines) != 0 || open.CallCount("DeleteService") != 0 {
 		t.Fatalf("the pool of a part an open Draft carries was touched: %q", lines)
 	}
+	if n := fetches.Load(); n != 2*perRead {
+		t.Errorf("the pass made %d fetches, want %d: main and the open Draft alone", n, 2*perRead)
+	}
+	// A pass that read the changes before the other Draft opened.
+	raced := clientOf()
+	if lines := droppedDraftPoolsTurn(t.Context(), raced, labMate, lab.stateDir, hqc, stateOf(dropped)); len(lines) != 0 || raced.CallCount("DeleteService") != 0 {
+		t.Fatalf("the pool a Draft opened since the pass read the changes carries was touched: %q", lines)
+	}
 
+	lab.hq.closeChange("app", 2)
+	lab.snapshotMate(t.Context())
 	closed := clientOf()
-	lines := droppedDraftPoolsTurn(t.Context(), closed, labMate, lab.stateDir, hqc, stateOf(hq.ChangeClosed))
+	lines := droppedDraftPoolsTurn(t.Context(), closed, labMate, lab.stateDir, hqc, stateOf(dropped, again(hq.ChangeClosed)))
 
 	if closed.CallCount("DeleteService") != 1 || len(lines) != 1 || !strings.Contains(lines[0], "sitepool is deleted") {
 		t.Errorf("lines = %q, %d deletes: want the closed Draft's pool deleted and said", lines, closed.CallCount("DeleteService"))
