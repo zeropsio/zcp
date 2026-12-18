@@ -519,8 +519,8 @@ type stateReadRepos struct {
 func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
 
 // PP-ORIGINASK — While this Mate's ask of where a repository's code is kept
-// is open, the parts' birth lands nothing in it: neither the seed nor the
-// setup change. HQ's state read at that moment naming the repository's
+// is open, the parts' birth lands nothing in it: neither the seed nor a
+// Draft's setups. HQ's state read at that moment naming the repository's
 // origin ends the ask and the birth goes on; a state that did not read
 // leaves it open.
 // witness: internal/tools/pooled_part.go | if originOf(rows, repository) != "" { → if originOf(rows, repository) != "" || true {

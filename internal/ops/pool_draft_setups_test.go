@@ -37,7 +37,7 @@ var docsPart = PoolPart{Part: "docs", Pool: "docspool", Stage: "docsstage", DevT
 // byte a person wrote to the zerops file the main holds, and previewPortBase
 // declared, so the change passes the setup check.
 // witness: internal/ops/pool_draft_setups.go | if pool == nil || stage == nil { → if stage == nil {
-func TestPoolSetupChange_PTSetupAdds_OnlyTheAbsentSetups(t *testing.T) {
+func TestDraftSetups_PTSetupAdds_OnlyTheAbsentSetups(t *testing.T) {
 	t.Parallel()
 	files, err := SetupFiles([]PoolPart{docsPart}, seedCatalog(), "zerops.yml", personZeropsYml, "")
 	if err != nil {
@@ -67,7 +67,7 @@ func TestPoolSetupChange_PTSetupAdds_OnlyTheAbsentSetups(t *testing.T) {
 // they wrote keeps its servers and keys and gains previewPortBase only where
 // it sets none.
 // witness: internal/ops/pool_draft_setups.go | return nil, &SetupRefusedError{Lacks: lacks} → lacks = nil
-func TestPoolSetupChange_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T) {
+func TestDraftSetups_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T) {
 	t.Parallel()
 	ownPool := personZeropsYml + `  - setup: docspool
     build:
@@ -117,7 +117,7 @@ func TestPoolSetupChange_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T
 // the list indented or flush with its key, a flow list, a list followed by
 // another key, and no list at all, each passing the setup check after.
 // witness: internal/ops/pool_draft_setups.go | top.Content[at].Content = append(top.Content[at].Content, added.Content...) → top.Content[at].Content = added.Content
-func TestPoolSetupChange_PTSetupForms_EveryListFormTakesTheSetups(t *testing.T) {
+func TestDraftSetups_PTSetupForms_EveryListFormTakesTheSetups(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
 		"flush with its key":   "zerops:\n- setup: docs\n  run:\n    base: static\n",
@@ -174,7 +174,7 @@ func TestDraftSetups_PTDraftBirth_TheHeadThatHoldsTheSetups(t *testing.T) {
 // never starts in the new part's containers, and the new part's own server
 // may take the same name and port in its own.
 // witness: internal/ops/pool_draft_setups.go | owners := existingPools(doc, parts) → owners := []string(nil)
-func TestPoolSetupChange_PTSetupScopes_AnEarlierPartsServersStayInItsPool(t *testing.T) {
+func TestDraftSetups_PTSetupScopes_AnEarlierPartsServersStayInItsPool(t *testing.T) {
 	t.Parallel()
 	app := PoolPart{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "ubuntu/nodejs@24", StageType: "ubuntu/nodejs@24"}
 	visits := PoolPart{Part: "visits", Pool: "visitspool", Stage: "visitsstage", DevType: "ubuntu/nodejs@24", StageType: "ubuntu/nodejs@24"}
