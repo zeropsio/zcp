@@ -466,6 +466,8 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 		f.changes = append(f.changes, change)
 		f.writeRefs()
 		writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(change), Created: true})
+	case r.Method == http.MethodGet && len(parts) == 4 && parts[1] == "mate" && parts[2] == "recipe":
+		writeHQJSON(w, http.StatusOK, f.recipeTier(r.Context(), parts[3]))
 	case len(parts) >= 4 && parts[2] == "changes":
 		number, _ := strconv.Atoi(parts[3])
 		change := f.numbered(f.appID, number)
@@ -512,6 +514,21 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 	default:
 		refuse(http.StatusNotFound, "not_found", "not_found")
 	}
+}
+
+// recipeTier is tier as main of the application's recipe repository holds
+// it, absent where main or the file is not there. f.mu is held.
+func (f *fakeHQ) recipeTier(ctx context.Context, tier string) hq.RecipeTier {
+	dir := f.repoDir(f.appID, hq.RecipeRepo)
+	path, known := hq.RecipeTierPaths[tier]
+	if !known || !f.repos[f.appID+"/"+hq.RecipeRepo] {
+		return hq.RecipeTier{State: hq.RecipeAbsent}
+	}
+	body, err := exec.CommandContext(ctx, "git", "-C", dir, "show", "main:"+path).Output()
+	if err != nil {
+		return hq.RecipeTier{State: hq.RecipeAbsent}
+	}
+	return hq.RecipeTier{State: hq.RecipePresent, ImportYAML: string(body), MainHead: f.git(ctx, dir, "rev-parse", "main")}
 }
 
 // self is HQ's answer to the Mate's state: the Mate's latest changes per repository of the

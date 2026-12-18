@@ -72,6 +72,10 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) (previewPrepared, error) {
 	build, read := work.build, work.read()
 	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), stated: build.Selection, mains: map[string]string{}}
+	added, err := previewAddedParts(ctx, hqc, work.app, build, read, metas)
+	if err != nil {
+		return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
+	}
 	var parts []hq.PreviewPart
 	mains := map[string]string{}
 	if build.State == hq.PreviewBuildBuilding {
@@ -97,7 +101,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
 		}
 	}
-	bindings, err := previewBindings(ctx, d, parts, metas, work.app, mains, read)
+	bindings, err := previewBindings(ctx, d, parts, metas, work.app, mains, read, added)
 	if err != nil {
 		return previewPrepared{}, fmt.Errorf("read the parts' main previews: %w", err)
 	}
@@ -238,11 +242,55 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
+// previewAddedParts are the parts build's change adds (docs/spec-mate.md
+// §2.8b B-10), by the hostname of the stage each one's entry declares in
+// the Mate tier on the change's branch in the recipe repository, read at the
+// build's head there: none where the build does not cover the recipe
+// repository.
+func previewAddedParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta) (map[string]workflow.MateTierRuntime, error) {
+	added := map[string]workflow.MateTierRuntime{}
+	group, covered := build.In(hq.RecipeRepo)
+	if !covered {
+		return added, nil
+	}
+	change, err := read.Change(build.Number)
+	if err != nil {
+		return nil, err
+	}
+	if change == nil {
+		return nil, fmt.Errorf("HQ's state names no change #%d", build.Number)
+	}
+	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
+	if err != nil {
+		return nil, err
+	}
+	defer scratch.Close()
+	if _, _, err := scratch.Fetch(ctx, change.Branch); err != nil {
+		return nil, fmt.Errorf("fetch %s of %s: %w", change.Branch, hq.RecipeRepo, err)
+	}
+	body, found, err := scratch.File(ctx, group.Head, hq.RecipeTierPaths[hq.RecipeTierMate])
+	if err != nil || !found {
+		return nil, cmp.Or(err, fmt.Errorf("%s holds no %s at %s", hq.RecipeRepo, hq.RecipeTierPaths[hq.RecipeTierMate], shortCommit(group.Head)))
+	}
+	tier, err := workflow.ParseMateTier(body, hqc.Address(), app, metas...)
+	if err != nil && !errors.Is(err, workflow.ErrMateTierNoPairs) {
+		return nil, err
+	}
+	for _, pair := range tier.Pairs {
+		for _, stage := range pair.Stages {
+			added[stage.Hostname] = stage
+		}
+	}
+	return added, nil
+}
+
 // previewBindings reads each part's main's preview. A caller is built
 // against its repository's main as the state names it now; a part the change
 // touches against the main of its repository the take names (mains, empty
-// before the take).
-func previewBindings(ctx context.Context, d devGitDeps, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead) ([]previewBinding, error) {
+// before the take). A part the change adds has no main's preview until the
+// change merges: it is typed as its tier entry declares it (added), and
+// serves HTTP where its dev pool does, as the plan that made both intended.
+func previewBindings(ctx context.Context, d devGitDeps, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, added map[string]workflow.MateTierRuntime) ([]previewBinding, error) {
 	bindings := make([]previewBinding, 0, len(parts))
 	if len(parts) == 0 {
 		return bindings, nil
@@ -252,12 +300,20 @@ func previewBindings(ctx context.Context, d devGitDeps, parts []hq.PreviewPart, 
 		return nil, fmt.Errorf("read services: %w", err)
 	}
 	for _, part := range parts {
+		pool := reviewPoolForStage(metas, app, part.Repo, part.Part)
 		stage, err := ops.FindService(services, part.Part)
+		if declared, adds := added[part.Part]; err != nil && adds {
+			stage = &platform.ServiceStack{Name: part.Part, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: declared.Type}}
+			if dev, found := ops.FindService(services, pool); found == nil {
+				stage.SubdomainAccess = dev.SubdomainAccess
+			}
+			err = nil
+		}
 		if err != nil {
 			return nil, fmt.Errorf("find the main's preview %s: %w", part.Part, err)
 		}
 		binding := previewBinding{part: part, stage: stage, main: mains[part.Repo],
-			pool:    reviewPoolForStage(metas, app, part.Repo, part.Part),
+			pool:    pool,
 			dynamic: topology.RuntimeClassFor(stage.ServiceStackTypeInfo.ServiceStackTypeVersionName) == topology.RuntimeDynamic,
 			http:    stage.SubdomainAccess || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)}
 		if part.Role == topology.PreviewCaller {

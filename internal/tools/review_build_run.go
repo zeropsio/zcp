@@ -522,7 +522,9 @@ func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []
 		merged: map[string]ops.DeploySource{},
 		plain:  ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
 	for _, r := range repos {
-		run.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
+		if hasPreviewBuilds(r.Repo) {
+			run.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
+		}
 	}
 	if project, err := d.client.GetProject(ctx, d.rt.ProjectID); err == nil && project != nil {
 		run.subdomainHost = project.SubdomainHost
@@ -580,13 +582,17 @@ func (s pinnedSource) Open(ctx context.Context, repository, _ string) (ops.Commi
 
 // builtTrees fills each repository's built tree into repos: the tree a part
 // of it read, else its head merged onto its main read once now (a repository
-// none of whose parts the build ran). False when one cannot be read, and for
-// a finish that names no repository.
+// none of whose parts the build ran). The recipe repository builds no part
+// and is reported with its head alone (docs/spec-mate.md §2.8a.6). False
+// when one cannot be read, and for a finish that names no repository.
 func (r *previewRun) builtTrees(ctx context.Context, repos []hq.FinishRepo) bool {
 	if len(repos) == 0 {
 		return false
 	}
 	for i := range repos {
+		if !hasPreviewBuilds(repos[i].Repo) {
+			continue
+		}
 		tree := r.trees[repos[i].Repo]
 		if source := r.merged[repos[i].Repo]; tree == "" && source != nil {
 			if opened, err := source.Open(ctx, r.app+"/"+repos[i].Repo, ""); err == nil {
