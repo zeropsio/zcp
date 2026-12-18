@@ -151,21 +151,22 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	// Both halves are composed before anything is written: what a person
 	// wrote that a pool cannot run, a recipe that does not compose and a
 	// Mate HQ does not let the recipe repository join refuse the plan with
-	// nothing on either branch.
+	// nothing on either branch, and the change this call opened for them
+	// closed again.
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
-		return err
+		return b.undoOpen(ctx, repos, opened, err)
 	}
 	group, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, parts, zeropsYAML)
 	if err != nil {
-		return err
+		return b.undoOpen(ctx, repos, opened, err)
 	}
 	draft.tierNote = group.note
 	tiered := group.scratch != nil
 	if tiered {
 		defer group.scratch.Close()
 		if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil {
-			return err
+			return b.undoOpen(ctx, repos, opened, err)
 		}
 	}
 
@@ -187,6 +188,23 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	}
 	b.draft = draft
 	return nil
+}
+
+// undoOpen is refusal, a plan's refusal before anything was written, after
+// it closed the change this call opened for the parts, which holds nothing;
+// its words say so. A change that was open before keeps all it holds.
+func (b *pooledBirth) undoOpen(ctx context.Context, repos partRepositories, opened hq.OpenedChange, refusal error) error {
+	var said *platform.PlatformError
+	if !opened.Created || !errors.As(refusal, &said) {
+		return refusal
+	}
+	n := opened.Change.Number
+	if _, err := repos.CloseChange(ctx, n); err != nil && !ops.SeedCloseDone(err) {
+		said.Message += fmt.Sprintf(" zcp had opened change #%d for the parts, which holds nothing; its close failed (%v), so a person closes it.", n, err)
+		return said
+	}
+	said.Message += fmt.Sprintf(" zcp had opened change #%d for the parts, and closed it again empty.", n)
+	return said
 }
 
 // draftSetups is what the Draft's branch is written for the parts' setups,

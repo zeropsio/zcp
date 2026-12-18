@@ -178,6 +178,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 // whose Draft HQ does not let the recipe repository join, is refused naming
 // the Mate's update, with nothing written on either repository's branch.
 // witness: internal/tools/pooled_draft.go | if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil { → if err := b.joinRecipeRepository(ctx, repos, draft, title); false && err != nil {
+// witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) { → if true || !opened.Created || !errors.As(refusal, &said) {
 func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, false)
@@ -197,6 +198,9 @@ func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *t
 	}
 	if got := lab.refHead(hq.RecipeRepo, "refs/heads/main"); got != groupMain {
 		t.Errorf("the recipe repository's main moved")
+	}
+	if change := lab.hq.answeredOpen("app", "add-site"); change != nil || !strings.Contains(refusal.Message, "closed it again") {
+		t.Errorf("the change the plan opened = %+v, refusal %q: want it closed again, and said", change, refusal.Message)
 	}
 }
 
