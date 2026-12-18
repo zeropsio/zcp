@@ -5659,7 +5659,9 @@ container.
   wired too. An address of anything else — another part's stage, a managed service, a Box, a
   utility not wired so, the Mate's dev tooling among them — is the app's own wiring and wires
   nothing: a monorepo's `webstage` naming `apistage`'s public address stays in Stage and Small
-  Production, as do a utility naming a stage and a stage naming the Mate's mail catcher. And a
+  Production, as do a utility naming a stage and a stage naming the Mate's mail catcher. Mate's
+  origins in a list of frame sources (below, `bundle.WithoutMateFraming`) wire nothing either: they
+  let the preview pane show the runtime, and Stage and Small Production carry the list without them. And a
   volume (local or shared storage) that nothing a group
   environment runs mounts or names — no setup a part builds there, with the setups it extends, no
   carried part's or the project's variable, no utility those environments carry; a dev half's

@@ -52,10 +52,12 @@ func mateAddressIn(value, label string, hosts map[string]bool) string {
 // mateOwnHosts), and that address; "" when none does. An address of
 // anything a group environment runs — a stage, a managed service, a utility
 // those environments carry or the Mate's dev tooling — is the app's own
-// wiring, and wires nothing.
+// wiring, and wires nothing. So does Mate's origin in a list of frame
+// sources: it lets the preview pane show the app (withoutMateFrameSources).
 func wiredToMate(envs []ProjectEnvVar, label string, hosts map[string]bool) (key, address string) {
 	for _, env := range envs {
-		if address := mateAddressIn(env.Value, label, hosts); address != "" {
+		value, _ := withoutMateFrameSources(env.Value)
+		if address := mateAddressIn(value, label, hosts); address != "" {
 			return env.Key, address
 		}
 	}
