@@ -593,18 +593,19 @@ func (e *Engine) BootstrapCompletePlan(targets []BootstrapTarget, schemas *schem
 	if err != nil {
 		return nil, err
 	}
-	return e.completePlanWithTargets(state, targets, "", schemas, liveServices)
+	return e.completePlanWithTargets(state, targets, "", "", schemas, liveServices)
 }
 
 // BootstrapCompletePooledPlan is BootstrapCompletePlan of a Mate's pooled
 // plan: the plan is recorded with repository, the HQ repository its parts
-// share, so the plan sent again is told from another one.
-func (e *Engine) BootstrapCompletePooledPlan(targets []BootstrapTarget, repository string, schemas *schema.Schemas) (*BootstrapResponse, error) {
+// share, so the plan sent again is told from another one, and with draft,
+// the branch of the Draft its parts ride on ("" for none).
+func (e *Engine) BootstrapCompletePooledPlan(targets []BootstrapTarget, repository, draft string, schemas *schema.Schemas) (*BootstrapResponse, error) {
 	state, err := e.explicitPlanState(targets)
 	if err != nil {
 		return nil, err
 	}
-	return e.completePlanWithTargets(state, targets, repository, schemas, nil)
+	return e.completePlanWithTargets(state, targets, repository, draft, schemas, nil)
 }
 
 // BootstrapCheckPlan refuses targets as BootstrapCompletePlan would now,
@@ -711,7 +712,7 @@ func (e *Engine) BootstrapCompleteRecipePlan(submitted []BootstrapTarget, devOnl
 		state.Bootstrap.RecipeOverrides = &overrides
 	}
 
-	resp, err := e.completePlanWithTargets(state, targets, "", schemas, liveServices)
+	resp, err := e.completePlanWithTargets(state, targets, "", "", schemas, liveServices)
 	if err != nil {
 		return nil, err
 	}
@@ -735,7 +736,7 @@ func (e *Engine) BootstrapCompleteRecipePlan(submitted []BootstrapTarget, devOnl
 // step. It is the shared core of BootstrapCompletePlan (explicit agent plan) and
 // BootstrapCompleteAdoptPlan (auto-derived adopt plan); both load state and run the
 // active/route/step guards before delegating here.
-func (e *Engine) completePlanWithTargets(state *WorkflowState, targets []BootstrapTarget, repository string, schemas *schema.Schemas, liveServices []platform.ServiceStack) (*BootstrapResponse, error) {
+func (e *Engine) completePlanWithTargets(state *WorkflowState, targets []BootstrapTarget, repository, draft string, schemas *schema.Schemas, liveServices []platform.ServiceStack) (*BootstrapResponse, error) {
 	defaulted, err := e.planRefusal(targets, schemas, liveServices)
 	if err != nil {
 		return nil, err
@@ -770,6 +771,7 @@ func (e *Engine) completePlanWithTargets(state *WorkflowState, targets []Bootstr
 	state.Bootstrap.Plan = &ServicePlan{
 		Targets:    targets,
 		Repository: repository,
+		Draft:      draft,
 		CreatedAt:  time.Now().UTC().Format(time.RFC3339),
 	}
 

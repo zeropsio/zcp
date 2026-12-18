@@ -124,7 +124,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		return nil
 	}
 	progress.st().begin()
-	rows := d.startPooledRows(readCtx, tier)
+	rows := d.startPooledRows(readCtx, standupSource{tier: tier})
 	return func() {
 		defer release()
 		ctx, cancel := context.WithTimeout(ctx, d.runBound)

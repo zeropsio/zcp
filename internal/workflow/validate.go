@@ -365,7 +365,12 @@ type ServicePlan struct {
 	// Repository is the HQ repository a Mate's pooled plan's parts share;
 	// empty for every other plan.
 	Repository string `json:"repository,omitempty"`
-	CreatedAt  string `json:"createdAt"`
+	// Draft is the branch of the Draft a Mate's pooled plan's parts ride on
+	// while their repository's main lacks their setups (docs/spec-mate.md
+	// §2.8b B-10): each part has its pool alone, its stage coming with the
+	// Draft's merge. Empty for every other plan.
+	Draft     string `json:"draft,omitempty"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // RuntimeBase returns the base runtime name (before @) of the first target.

@@ -355,9 +355,11 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 		case "branch_taken", reasonBranchInOtherRepo:
 			where := fmt.Sprintf("in %q", target.Repo)
 			if refused.Reason == reasonBranchInOtherRepo {
-				// A branch names one open change in the whole application,
-				// and the recipe repository and a code change join nothing.
-				where = "in another repository of this application, which this change cannot span: the recipe repository and a code repository never share a change"
+				// A branch names one open change in the whole application;
+				// a recipe change takes no code repository, and the recipe
+				// repository joins a code change only when zcp carries a
+				// Draft's new parts (docs/spec-mate.md §2.8b B-10).
+				where = "in another repository of this application, which this change cannot span: a recipe change takes no code repository, and an agent's open never brings the recipe repository into a code change"
 			}
 			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Nothing was opened. Other work already holds the branch %q %s.", branch, where),

@@ -158,11 +158,18 @@ func checkRepoInitAt(ctx context.Context, ssh ops.SSHDeployer, rt runtime.Info, 
 // StageEffectiveType handles cross-type pairs (nodejs dev → static stage);
 // the plan carries one stage type, so stages of a pair with several are
 // type-checked only when they share a StageType.
-func checkStagesProvisioned(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, svcMap map[string]platform.ServiceStack, rt workflow.RuntimeTarget, typeCheck bool) []workflow.StepCheck {
+func checkStagesProvisioned(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, svcMap map[string]platform.ServiceStack, rt workflow.RuntimeTarget, typeCheck, draft bool) []workflow.StepCheck {
 	stages := rt.StageHostnames()
 	typeKnown := len(stages) == 1 || rt.StageType != ""
 	var checks []workflow.StepCheck
 	for _, stage := range stages {
+		if _, exists := svcMap[stage]; !exists && draft {
+			// A part a Draft adds has its pool alone: its stage comes with
+			// the Draft's merge (docs/spec-mate.md §2.8b B-10).
+			checks = append(checks, workflow.StepCheck{Name: stage + "_exists", Status: statusPass,
+				Detail: "not created yet: the part rides on a Draft, and its stage comes when the Draft merges"})
+			continue
+		}
 		checks = append(checks, checkServiceStatusAny(ctx, client, fetcher, projectID, svcMap, stage, platform.ServiceStatusNew, platform.ServiceStatusReadyToDeploy, platform.ServiceStatusActive)...)
 		if typeKnown && typeCheck {
 			checks = append(checks, checkServiceType(svcMap, stage, rt.StageEffectiveType())...)
@@ -229,7 +236,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			// Stage may be newly imported (NEW/READY_TO_DEPLOY) or already running (ACTIVE).
 			// Mixed cases (existing dev + new stage) are valid for adoption scenarios.
 			typeCheckStages := skipDevCheck || target.Runtime.DevHostname == "" || devIsPool
-			checks = append(checks, checkStagesProvisioned(ctx, client, fetcher, projectID, svcMap, target.Runtime, typeCheckStages)...)
+			checks = append(checks, checkStagesProvisioned(ctx, client, fetcher, projectID, svcMap, target.Runtime, typeCheckStages, devIsPool && plan.Draft != "")...)
 
 			// Check dependencies.
 			for _, dep := range target.Dependencies {

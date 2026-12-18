@@ -274,7 +274,7 @@ func TestPlaybookMonorepo_ContentPins_PartRules(t *testing.T) {
 		{"one dev serving several parts is never the end state, nor a dev per part", "One dev service serving several parts is never where the repo ends up, and neither is a dev service per part"},
 		{"a dev service per part splits the repository in a Mate, which zcp refuses", "in a Mate each pair asks HQ for a repository of its own, which splits one repo into several — zcp refuses that split"},
 		{"in a Mate each part is a pool beside its stage, as the plan check takes it", "plan each part as a runtime of its own — `devHostname=\"<part>pool\"`, `stageHostname=\"<part>stage\"`"},
-		{"a main without the pools' setups gets the setup change, built first", "discover opens this Mate's setup change that adds them and builds the parts from it"},
+		{"a main without the pools' setups puts them on the conversation's Draft", "discover writes them on this conversation's Draft"},
 		{"a dev service is never planned in a Mate; one that exists moves with pool-migrate", "A dev service is never planned in a Mate; one a project already has moves onto pools with `zerops_workflow workflow=\"pool-migrate\" service=\"<dev>\"`"},
 		{"outside a Mate each part gets its dev pool beside its stage", "**Outside a Mate**, give each part its own dev pool beside its stage"},
 		{"a part's dev pool is set up from the pools-and-box theme", `zerops_knowledge uri="zerops://themes/pools-and-box"`},

@@ -15,45 +15,25 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// The setup change (docs/spec-mate.md §2.8b B-10): a main holding code that
-// lacks the pooled parts' setups gets them as a change of the Mate's own,
-// one commit on main's head adding exactly what CheckPoolSetups says main
-// lacks. The parts are born from that change's head (B-1), so it is built,
-// accepted and merged in Mate like any other change; nothing a person wrote
-// is rewritten.
+// A Draft's setups (docs/spec-mate.md §2.8b B-10): a main holding code that
+// lacks a plan's parts' setups gets none of its own; the Draft that adds the
+// parts carries them, one commit on its branch adding exactly what
+// CheckPoolSetups says the branch lacks. The parts' pools are born from that
+// branch's head (B-1); nothing a person wrote is rewritten.
 
-// SetupTitle is the setup change's title and its commit's message head.
-const SetupTitle = "Set up development in Mate"
-
-// setupComment heads the setups the change appends to a zerops.yaml.
+// setupComment heads the setups a Draft appends to a zerops.yaml.
 const setupComment = "# Development in Mate: each branch runs in one container of the dev pool."
-
-// SetupBranch is the setup change's branch: one per repository, so the
-// plan that opens the change and every later stand-up ask HQ for the
-// Mate's open change on it, never a list that trails HQ.
-const SetupBranch = "mate-setup"
-
-// SetupParents are the setup commit's parents: main's head, and the setup
-// branch's head when the branch already holds another commit (one left from
-// an earlier setup change), so the push moves the branch forward and the
-// change's difference from main is the setup alone.
-func SetupParents(main, branchHead string) []string {
-	if branchHead == "" || branchHead == main {
-		return []string{main}
-	}
-	return []string{main, branchHead}
-}
 
 // BirthHead is the commit pooled parts are born from (B-1): main's head
 // when main holds their setups (mainLacks empty), else the head of the
-// Mate's open setup change when that holds them; ok false when neither
-// does, and the parts are not built.
-func BirthHead(main string, mainLacks []string, setup string, setupLacks []string) (string, bool) {
+// Draft's branch that adds the parts when that holds them; ok false when
+// neither does, and the parts are not built.
+func BirthHead(main string, mainLacks []string, draft string, draftLacks []string) (string, bool) {
 	switch {
 	case len(mainLacks) == 0:
 		return main, true
-	case setup != "" && len(setupLacks) == 0:
-		return setup, true
+	case draft != "" && len(draftLacks) == 0:
+		return draft, true
 	}
 	return "", false
 }
@@ -66,8 +46,8 @@ type SetupRefusedError struct{ Lacks []string }
 
 func (e *SetupRefusedError) Error() string { return strings.Join(e.Lacks, " ") }
 
-// SetupFiles is what a main holding code is written so it holds parts'
-// setups, each changed file by its path: its zerops.yaml (zeropsName holding
+// SetupFiles is what a Draft's branch holding code is written so it holds
+// parts' setups, each changed file by its path: its zerops.yaml (zeropsName holding
 // zeropsYaml, both "" when main holds none) with each part's absent pool
 // setup and stage setup appended as the seed composes them, and its
 // dev-server declaration (declaration, "" for none) with previewPortBase set
@@ -122,7 +102,7 @@ func SetupFiles(parts []PoolPart, catalog *schema.Schemas, zeropsName, zeropsYam
 		if pool == nil || stage == nil {
 			bases, err := partBases(p, catalog)
 			if err != nil {
-				return nil, fmt.Errorf("compose the setup change: %w", err)
+				return nil, fmt.Errorf("compose the setups: %w", err)
 			}
 			if pool == nil {
 				add = append(add, poolSetupOf(p, bases, base))
@@ -163,19 +143,19 @@ func SetupFiles(parts []PoolPart, catalog *schema.Schemas, zeropsName, zeropsYam
 		}
 		body, err := appendSetups(zeropsYaml, add)
 		if err != nil {
-			return nil, fmt.Errorf("compose the setup change's %s: %w", name, err)
+			return nil, fmt.Errorf("compose the setups' %s: %w", name, err)
 		}
 		files[name], finalYaml = body, body
 	}
 	if !declared || poolPreviewBaseUnset(decl.PreviewPortBase) || len(servers) > 0 || unscoped {
 		body, err := setupDeclaration(declaration, base, servers, owners)
 		if err != nil {
-			return nil, fmt.Errorf("compose the setup change's %s: %w", devsup.DeclarationPath, err)
+			return nil, fmt.Errorf("compose the setups' %s: %w", devsup.DeclarationPath, err)
 		}
 		files[devsup.DeclarationPath], finalDecl = body, body
 	}
 	if still := CheckPoolSetups(finalYaml, finalDecl, parts); len(still) > 0 {
-		return nil, fmt.Errorf("compose the setup change: it still lacks %s", strings.Join(still, " "))
+		return nil, fmt.Errorf("compose the setups: they still lack %s", strings.Join(still, " "))
 	}
 	return files, nil
 }

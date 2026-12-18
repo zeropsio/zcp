@@ -1,0 +1,282 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// newPartTier is a tier of the recipe on main: a database and one part, api,
+// built from another repository.
+const newPartTier = "services:\n  - hostname: db\n    type: postgresql@18\n  - hostname: apistage\n    type: nodejs@22\n    buildFromGit: https://example.invalid/acme/api\n    zeropsSetup: api\n"
+
+// newPartLab is a Mate whose repository "app" holds code on main without a
+// dev pool's setups, beside the application's recipe repository, and the
+// birth of a plan adding the part "site" to it.
+type newPartLab struct {
+	*hqLab
+	birth *pooledBirth
+	parts []pooledPlanPart
+}
+
+// newNewPartLab is the lab with the recipe repository's main holding the
+// tiers when tiers is set, else unborn; newParts says whether the Mate is
+// at changes protocol 4.
+func newNewPartLab(t *testing.T, tiers, newParts bool) *newPartLab {
+	t.Helper()
+	f := newFakeHQ(t)
+	f.newParts = newParts
+	lab := newHQLabWithHQ(t, f)
+	f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
+	if tiers {
+		bodies := map[string]string{}
+		for _, path := range hq.RecipeTierPaths {
+			bodies[path] = newPartTier
+		}
+		f.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The recipe", bodies)
+	} else {
+		f.unbornRecipe()
+	}
+	lab.snapshotMate(t.Context())
+	rt := lab.rt
+	rt.ServiceName = "zcp"
+	birth := &pooledBirth{d: standupDeps{
+		batch:    batchDeployer{client: lab.mock, httpClient: f.srv.Client(), projectID: labMate, rtInfo: rt, stateDir: lab.stateDir},
+		identity: func() hq.Identity { return hqIdentity(rt) },
+	}, progress: newStandupProgress(nil), composeDraft: composeNewPartTiers}
+	return &newPartLab{hqLab: lab, birth: birth, parts: pooledPartsFromPlan(pooledParts("site"))}
+}
+
+// composeNewPartTiers is the recipe composed with the Draft's parts: every
+// tier holds main's services and, for each part, its dev pool and its stage
+// built from the part's repository for the part's setup.
+func composeNewPartTiers(_ context.Context, draft []bundle.GroupRuntime) (draftComposition, error) {
+	var body strings.Builder
+	body.WriteString(newPartTier)
+	for _, r := range draft {
+		body.WriteString("  - hostname: " + r.DevHostname + "\n    type: nodejs@22\n    zeropsSetup: " + r.SetupName + "\n")
+		for _, s := range r.Stages {
+			body.WriteString("  - hostname: " + s.Hostname + "\n    type: nodejs@22\n    buildFromGit: " + r.RepoURL + "\n    zeropsSetup: " + s.SetupName + "\n")
+		}
+	}
+	files := make([]recipe.File, 0, len(hq.RecipeTierPaths))
+	for _, path := range hq.RecipeTierPaths {
+		files = append(files, recipe.File{Path: path, Body: body.String()})
+	}
+	return draftComposition{files: files, runtimes: draft}, nil
+}
+
+// leaseBranch makes this process's conversation hold a lease of the pool
+// "apipool" on branch, as an acquire records it.
+func (l *newPartLab) leaseBranch(branch string) {
+	l.t.Helper()
+	writeLeaseRecordFile(l.t, l.stateDir, "apipool", "svc-pool", "c-abc", 1, branch)
+	recordLeaseSessions(l.stateDir, []ops.LeaseView{{Alias: "apipool-1", AcquiredAt: "2026-10-23T18:00:00Z"}})
+}
+
+// plan runs the birth's step that seeds or checks main for the plan.
+func (l *newPartLab) plan() error {
+	l.t.Helper()
+	hqc, err := hq.Open(l.hq.srv.Client(), l.birth.d.identity())
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return l.birth.seedOrCheckMain(l.t.Context(), hqc, labApp, "app", l.parts, nil)
+}
+
+// refHead is where ref is in the application's repository repo, "" when
+// it is not there.
+func (l *newPartLab) refHead(repo, ref string) string {
+	l.t.Helper()
+	out, err := exec.CommandContext(l.t.Context(), "git", "-C", l.hq.repoDir(labApp, repo), "rev-parse", "-q", "--verify", ref).Output() //nolint:gosec // G204: a test's own git
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// fileAt is path at ref in the application's repository repo.
+func (l *newPartLab) fileAt(repo, ref, path string) string {
+	l.t.Helper()
+	return l.hq.git(l.t.Context(), l.hq.repoDir(labApp, repo), "show", ref+":"+path)
+}
+
+// NP-DRAFT — On a main holding code without a new part's setups, the plan
+// writes them on the branch of the Draft the calling conversation's lease
+// holds, opened there as the Mate's change; main is written nothing.
+// witness: internal/tools/pooled_draft.go | opened, err = repos.OpenChange(ctx, repository, title, leased) → opened, err = repos.OpenChange(ctx, repository, title, "")
+func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false, true)
+	lab.leaseBranch("add-site")
+	mainBefore := lab.refHead("app", "refs/heads/main")
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	if got := lab.refHead("app", "refs/heads/main"); got != mainBefore {
+		t.Errorf("main moved from %s to %s: the setups went on main, not on the Draft", mainBefore, got)
+	}
+	if lab.refHead("app", "refs/heads/add-site") == "" {
+		t.Fatal("the lease's branch add-site holds nothing: the setups are not on the conversation's Draft")
+	}
+	zerops := lab.fileAt("app", "refs/heads/add-site", "zerops.yaml")
+	for _, setup := range []string{"setup: sitepool", "setup: site"} {
+		if !strings.Contains(zerops, setup) {
+			t.Errorf("the Draft's zerops.yaml lacks %q:\n%s", setup, zerops)
+		}
+	}
+	if change := lab.hq.answeredOpen("app", "add-site"); change == nil {
+		t.Error("no change of the Mate is open on add-site in app")
+	}
+	if d := lab.birth.draft; d == nil || d.branch != "add-site" || d.byDefault {
+		t.Errorf("draft = %+v, want the lease's branch add-site", d)
+	}
+}
+
+// NP-NO-LEASE — A conversation holding no lease gets the Mate's default
+// change in the repository: the setups go on the branch HQ names for it,
+// and the plan's answer names that branch for the acquire.
+// witness: internal/tools/pooled_part.go | branch = draft.branch → branch = "<your branch>"
+func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false, true)
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	d := lab.birth.draft
+	if d == nil || !d.byDefault || d.branch != "mate/"+labMate+"/1" {
+		t.Fatalf("draft = %+v, want the Mate's default change on mate/%s/1", d, labMate)
+	}
+	if !strings.Contains(lab.fileAt("app", "refs/heads/"+d.branch, "zerops.yaml"), "setup: sitepool") {
+		t.Errorf("the default change's branch %s lacks the pool's setup", d.branch)
+	}
+	line := pooledPlanStoodLine(mate.HeadlineReady, nil, lab.parts, d)
+	if want := `branch="` + d.branch + `"`; !strings.Contains(line, want) {
+		t.Errorf("the answer does not name %s for the acquire:\n%s", want, line)
+	}
+}
+
+// NP-OLD-MATE — A plan adding a part on a Mate below changes protocol 4,
+// whose Draft HQ does not let the recipe repository join, is refused naming
+// the Mate's update, with nothing written on either repository's branch.
+// witness: internal/tools/pooled_draft.go | if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil { → if err := b.joinRecipeRepository(ctx, repos, draft, title); false && err != nil {
+func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, false)
+	lab.leaseBranch("add-site")
+	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "the Mate needs an update") {
+		t.Fatalf("plan = %v, want a refusal naming the Mate's update", err)
+	}
+	for _, repo := range []string{"app", hq.RecipeRepo} {
+		if head := lab.refHead(repo, "refs/heads/add-site"); head != "" {
+			t.Errorf("%s's add-site was written (%s) before the refusal", repo, head)
+		}
+	}
+	if got := lab.refHead(hq.RecipeRepo, "refs/heads/main"); got != groupMain {
+		t.Errorf("the recipe repository's main moved")
+	}
+}
+
+// NP-POOL-ONLY — A Draft's new part has its pool alone: the birth imports
+// no stage for it, and provision passes the stage the Draft's merge brings.
+// witness: internal/tools/pooled_part.go | if live[p.stage] == nil && b.draft == nil { → if live[p.stage] == nil {
+// witness: internal/tools/workflow_checks.go | typeCheckStages, devIsPool && plan.Draft != "")...) → typeCheckStages, false)...)
+func TestPlanNewPart_NPPoolOnly_ADraftsNewPartHasItsPoolAndNoStage(t *testing.T) {
+	t.Parallel()
+	plan := pooledParts("site")
+	parts := pooledPartsFromPlan(plan)
+	client := platform.NewMock().WithImportResult(&platform.ImportResult{})
+	birth := pooledBirth{d: standupDeps{batch: batchDeployer{client: client, projectID: "p1",
+		rtInfo: runtime.Info{ServiceName: "zcp"},
+	}}, draft: &planDraft{repository: "app", branch: "add-site", number: 1}}
+	if err := birth.importParts(t.Context(), parts, nil); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	var imported struct {
+		Services []struct {
+			Hostname string `yaml:"hostname"`
+			Type     string `yaml:"type"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+		t.Fatalf("decode the import: %v", err)
+	}
+	live := make([]platform.ServiceStack, 0, len(imported.Services))
+	for _, svc := range imported.Services {
+		if svc.Hostname == "sitestage" {
+			t.Errorf("the import holds sitestage: a Draft's new part got its stage before the Draft merged")
+		}
+		live = append(live, platform.ServiceStack{Name: svc.Hostname, Status: platform.ReadServiceStatus("ACTIVE"),
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: svc.Type}})
+	}
+	if len(live) == 0 {
+		t.Fatal("nothing imported: the Draft's new part has no pool")
+	}
+	got, err := checkProvision(client.WithServices(live), nil, "p1", nil)(t.Context(),
+		&workflow.ServicePlan{Targets: pooledPlanTargets(plan), Draft: "add-site"}, nil)
+	if err != nil {
+		t.Fatalf("check provision: %v", err)
+	}
+	if !got.Passed {
+		t.Errorf("provision failed on the Draft's new part without its stage: %+v", got.Checks)
+	}
+}
+
+// NP-TIER — The new part's tier entries go on the Draft's branch in the
+// recipe repository, which joins the Draft; the recipe's main is written
+// nothing and no recipe change of its own is opened.
+// witness: internal/tools/pooled_draft.go | if _, err := pushDraftCommit(ctx, group.scratch, group.base, draft.branch, recipeTierFileBodies(group.tiers), → if _, err := pushDraftCommit(ctx, group.scratch, group.base, draft.branch, nil,
+func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	for _, path := range hq.RecipeTierPaths {
+		body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
+		for _, host := range []string{"hostname: sitepool", "hostname: sitestage", "hostname: apistage"} {
+			if !strings.Contains(body, host) {
+				t.Errorf("%s on the Draft's branch lacks %q:\n%s", path, host, body)
+			}
+		}
+	}
+	if got := lab.refHead(hq.RecipeRepo, "refs/heads/main"); got != groupMain {
+		t.Error("the recipe repository's main moved")
+	}
+	change := lab.hq.answeredOpen("app", "add-site")
+	if change == nil || len(change.Joined) != 1 || change.Joined[0] != hq.RecipeRepo {
+		t.Fatalf("the Draft = %+v, want it joined by %s", change, hq.RecipeRepo)
+	}
+	if n := lab.hq.openCount(hq.RecipeRepo); n != 0 {
+		t.Errorf("%d recipe changes of their own were opened, want none", n)
+	}
+	if d := lab.birth.draft; d == nil || len(d.tiers) == 0 {
+		t.Errorf("draft = %+v, want the tier edits it wrote", d)
+	}
+}

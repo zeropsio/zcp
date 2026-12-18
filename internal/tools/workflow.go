@@ -547,7 +547,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		}
 		// New multi-action handler.
 		if input.Action != "" {
-			return handleWorkflowAction(ctx, projectID, engine, client, httpClient, schemaCache, logFetcher, input, stateDir, selfHostname, mounter, sshDeployer, rt, apiHost, cfg.standup.birth(ctx, req), cfg.swarm)
+			return handleWorkflowAction(ctx, projectID, engine, client, httpClient, schemaCache, logFetcher, input, stateDir, selfHostname, mounter, sshDeployer, rt, apiHost, cfg.standup.birth(ctx, req, schemaCache), cfg.swarm)
 		}
 
 		// Immediate workflows (export) may be fetched without action.

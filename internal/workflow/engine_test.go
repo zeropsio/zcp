@@ -736,7 +736,7 @@ func recordPooledBootstrap(t *testing.T, eng *Engine) *BootstrapResponse {
 		Dependencies: []Dependency{
 			{Hostname: "db", Type: "postgresql@16", Resolution: ResolutionExists},
 		},
-	}}, "example/app", nil)
+	}}, "example/app", "", nil)
 	if err != nil {
 		t.Fatalf("record pooled plan: %v", err)
 	}

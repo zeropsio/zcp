@@ -122,6 +122,11 @@ type fakeHQ struct {
 	losing     int
 	loseStatus int
 	loseOn     func(*http.Request) bool
+	// newParts: the lab's Mate is at changes protocol 4 (change-new-parts),
+	// so an opening in the recipe repository naming the branch of its open
+	// code change joins that change; below, HQ refuses it
+	// branch_in_other_repo.
+	newParts bool
 }
 
 // labOpenCap is how many open changes a Mate holds off task in a repository.
@@ -419,6 +424,16 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(*open), Created: false})
 			return
 		}
+		if code := f.codeChangeOn(in.Repo, in.Branch); code != nil {
+			if !f.newParts {
+				refuse(http.StatusConflict, "conflict", "branch_in_other_repo")
+				return
+			}
+			code.Joined = append(code.Joined, in.Repo)
+			f.writeRefs()
+			writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(*code), Created: false, Joined: true})
+			return
+		}
 		// HQ numbers changes per application, across its repositories.
 		number := 1
 		for _, c := range f.changes {
@@ -639,11 +654,14 @@ func mateChangeWindow(mine []hq.MateChange) []hq.MateChange {
 	return listed
 }
 
-// labChange is the fake's record of a change: the lab's changes each touch
-// one repository, whose head and landing it keeps beside the change.
+// labChange is the fake's record of a change: the repository it was opened
+// in, whose head and landing it keeps beside the change, and the
+// repositories that joined it since (only the recipe repository, on a Mate
+// at changes protocol 4).
 type labChange struct {
 	hq.Change
 	Repo                        string
+	Joined                      []string
 	Head, MergedSha, LandedHead *string
 	Mergeability                string
 	Behind                      bool
@@ -655,6 +673,9 @@ func wireChange(c labChange) hq.Change {
 	wire := c.Change
 	wire.Branch = strings.TrimPrefix(c.Branch, "refs/heads/")
 	wire.Repos = []hq.ChangeRepo{{Repo: c.Repo, Head: c.Head, MergedSha: c.MergedSha, LandedHead: c.LandedHead, Mergeability: c.Mergeability, Behind: c.Behind}}
+	for _, repo := range c.Joined {
+		wire.Repos = append(wire.Repos, hq.ChangeRepo{Repo: repo})
+	}
 	return wire
 }
 
@@ -664,13 +685,28 @@ func (f *fakeHQ) answeredOpen(repo, branch string) *labChange {
 	want := "refs/heads/" + branch
 	for i := range f.changes {
 		c := &f.changes[i]
-		if c.MateProjectID != labMate || c.AppID != f.appID || c.Repo != repo || c.State != hq.ChangeOpen {
+		if c.MateProjectID != labMate || c.AppID != f.appID || (c.Repo != repo && !slices.Contains(c.Joined, repo)) || c.State != hq.ChangeOpen {
 			continue
 		}
 		if branch != "" && c.Branch == want {
 			return c
 		}
 		if branch == "" && c.Branch == fmt.Sprintf("refs/heads/mate/%s/%d", labMate, c.Number) {
+			return c
+		}
+	}
+	return nil
+}
+
+// codeChangeOn is the lab's Mate's open code change on branch the recipe
+// repository repo would join, nil for none.
+func (f *fakeHQ) codeChangeOn(repo, branch string) *labChange {
+	if repo != hq.RecipeRepo || branch == "" {
+		return nil
+	}
+	for i := range f.changes {
+		c := &f.changes[i]
+		if c.MateProjectID == labMate && c.AppID == f.appID && c.Repo != repo && c.State == hq.ChangeOpen && c.Branch == "refs/heads/"+branch {
 			return c
 		}
 	}
@@ -836,7 +872,9 @@ func (f *fakeHQ) writeRefs() {
 		case c.State == hq.ChangeOpen && c.MateProjectID != labMate:
 			refs = append(refs, fmt.Sprintf("taken %s.git %s", c.Repo, c.Branch))
 		case c.State == hq.ChangeOpen:
-			refs = append(refs, fmt.Sprintf("own %s.git %s", c.Repo, c.Branch))
+			for _, repo := range append([]string{c.Repo}, c.Joined...) {
+				refs = append(refs, fmt.Sprintf("own %s.git %s", repo, c.Branch))
+			}
 		case strings.HasPrefix(c.Branch, "refs/heads/mate/"):
 			refs = append(refs, fmt.Sprintf("closed %s.git %s", c.Repo, c.Branch))
 		}

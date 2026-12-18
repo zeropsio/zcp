@@ -116,7 +116,7 @@ func pooledParts(names ...string) []workflow.BootstrapTarget {
 // repository they share.
 func completedPooledDiscover(t *testing.T, engine *workflow.Engine, plan []workflow.BootstrapTarget, repository string) {
 	t.Helper()
-	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(plan), repository, nil); err != nil {
+	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(plan), repository, "", nil); err != nil {
 		t.Fatalf("complete the pooled discover: %v", err)
 	}
 }

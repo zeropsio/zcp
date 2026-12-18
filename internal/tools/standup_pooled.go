@@ -65,7 +65,7 @@ func pooledServices(pairs []*standupPair) []pooledService {
 	out := make([]pooledService, 0, 2*len(pairs))
 	for _, sp := range pairs {
 		out = append(out, pooledService{pair: sp, host: sp.pair.Dev.Hostname, kind: mate.RowPool, setup: sp.pair.Dev.Setup})
-		for _, st := range sp.pair.Stages {
+		for _, st := range sp.bornStages() {
 			out = append(out, pooledService{pair: sp, host: st.Hostname, kind: mate.RowStage, setup: st.Setup})
 		}
 	}
@@ -164,22 +164,22 @@ func (r *standupVerdictRows) verdictLocked() mate.StandupVerdict {
 // for, and main's head where it moved during the run after a build (F13).
 type pooledOutcome struct {
 	verdict mate.StandupVerdict
-	// main, built, ahead and setup are by repository (appId/name).
+	// main, built, ahead and draft are by repository (appId/name).
 	main, ahead map[string]string
 	built       map[string]bool
-	// setup is the number of the Mate's setup change a repository's parts
-	// were built from in main's place, while main lacks their setups.
-	setup map[string]int
+	// draft is the branch of the Draft a repository's new parts were built
+	// from in main's place, while main lacks their setups.
+	draft map[string]string
 }
 
 // startPooledRows writes the first verdict, before any wait: a row per
 // pooled service, building, a service the import is still creating saying so
 // (F2), and one the project lacks that the run imports it.
-func (d standupDeps) startPooledRows(ctx context.Context, tier workflow.MateTier) *standupVerdictRows {
+func (d standupDeps) startPooledRows(ctx context.Context, src standupSource) *standupVerdictRows {
 	var pairs []*standupPair
-	for _, p := range tier.Pairs {
+	for _, p := range src.tier.Pairs {
 		if p.DevPool {
-			pairs = append(pairs, &standupPair{pair: p})
+			pairs = append(pairs, src.pair(p))
 		}
 	}
 	if len(pairs) == 0 {
@@ -219,7 +219,7 @@ func serviceBeingCreated(status platform.ServiceStatus) bool {
 // preparePairs: a pair stopped there gets its rows failed with what stopped
 // it; the others go on.
 func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*standupPair, live map[string]*platform.ServiceStack, rows *standupVerdictRows, progress *standupProgress) pooledOutcome {
-	out := pooledOutcome{main: map[string]string{}, ahead: map[string]string{}, built: map[string]bool{}, setup: map[string]int{}}
+	out := pooledOutcome{main: map[string]string{}, ahead: map[string]string{}, built: map[string]bool{}, draft: map[string]string{}}
 	services := pooledServices(pairs)
 	if fresh, err := d.liveServices(ctx); err == nil {
 		live = fresh
@@ -245,15 +245,15 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 			continue
 		}
 		wg.Go(func() {
-			commit, built, ahead, setup := d.buildPooledPair(ctx, hqc, sp, services, live, rows, progress)
+			commit, built, ahead, draft := d.buildPooledPair(ctx, hqc, sp, services, live, rows, progress)
 			mu.Lock()
 			defer mu.Unlock()
 			if commit != "" {
 				out.main[sp.repository] = commit
 				out.built[sp.repository] = built
 			}
-			if setup > 0 {
-				out.setup[sp.repository] = setup
+			if draft != "" {
+				out.draft[sp.repository] = draft
 			}
 			if ahead != "" {
 				out.ahead[sp.repository] = ahead
@@ -279,8 +279,9 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 // zerops.yaml and the dev-server declaration at it hold the part's pool setup
 // (ops.CheckPoolSetups, F4), commit-deploys it to
 // every service of the part with no build, waits for each build, and reads
-// main again (F13). Answers the commit built and main's head when it moved.
-func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *standupPair, services []pooledService, live map[string]*platform.ServiceStack, rows *standupVerdictRows, progress *standupProgress) (commit string, built bool, ahead string, setup int) {
+// main again (F13). Answers the commit built and main's head when it moved,
+// and the Draft's branch when a Draft's new part was built from its head.
+func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *standupPair, services []pooledService, live map[string]*platform.ServiceStack, rows *standupVerdictRows, progress *standupProgress) (commit string, built bool, ahead string, draft string) {
 	var mine []pooledService
 	for _, s := range services {
 		if s.pair == sp {
@@ -311,37 +312,37 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		}
 	}
 	if len(toBuild) == 0 {
-		return "", false, "", 0
+		return "", false, "", ""
 	}
 
 	scratch, err := hqc.OpenScratch(ctx, sp.appID(), sp.pair.RepoName)
 	if err != nil {
 		failAll(platform.ClassOf(err), fmt.Sprintf("could not open %s in HQ: %s", sp.repository, platform.WordsOf(err)))
-		return "", false, "", 0
+		return "", false, "", ""
 	}
 	defer scratch.Close()
 	commit, found, err := scratch.FetchTip(ctx, hqBase)
 	switch {
 	case err != nil:
 		failAll(platform.ClassOf(err), fmt.Sprintf("could not read %s's %s from HQ: %s", sp.repository, hqBase, platform.WordsOf(err)))
-		return "", false, "", 0
+		return "", false, "", ""
 	case !found:
 		failAll(platform.ClassRefused, fmt.Sprintf("%s has no %s branch in HQ", sp.repository, hqBase))
-		return "", false, "", 0
+		return "", false, "", ""
 	}
 	lacks, err := poolSetupLacks(ctx, scratch, commit, sp, live)
 	if err != nil {
 		failAll(classOr(err), fmt.Sprintf("The setup for %s on main could not be read: %s", sp.repository, platform.WordsOf(err)))
-		return "", false, "", 0
+		return "", false, "", ""
 	}
 	source := hqBase
-	if len(lacks) > 0 {
-		// main lacks the setups: the Mate's open setup change that adds
-		// them is built in its place (B-1, B-10).
-		if head, headLacks, number := d.setupChangeHead(ctx, hqc, scratch, sp, live); number > 0 {
+	if len(lacks) > 0 && sp.draft != "" {
+		// main lacks the setups of a Draft's new part: the head of the
+		// Draft's branch, which holds them, is built in its place (B-1, B-10).
+		if head, headLacks, ok := d.draftHead(ctx, scratch, sp, live); ok {
 			if birth, ok := ops.BirthHead(commit, lacks, head, headLacks); ok {
-				progress.say(fmt.Sprintf("%s's main lacks the part's setups; building setup change #%d at %s", sp.repository, number, shortCommit(birth)))
-				commit, lacks, source, setup = birth, nil, ops.SetupBranch, number
+				progress.say(fmt.Sprintf("%s's main lacks the part's setups; building the Draft's branch %s at %s", sp.repository, sp.draft, shortCommit(birth)))
+				commit, lacks, source, draft = birth, nil, sp.draft, sp.draft
 			}
 		}
 	}
@@ -352,7 +353,7 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 				in.Commit, in.Class, in.Cause = commit, platform.ClassRefused, cause
 			})
 		}
-		return "", false, "", 0
+		return "", false, "", ""
 	}
 
 	var wg sync.WaitGroup
@@ -368,14 +369,14 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	}
 	wg.Wait()
 	if !started.Load() {
-		return commit, false, "", setup
+		return commit, false, "", draft
 	}
 
 	if head, found, err := scratch.RemoteHead(ctx, source); err == nil && found && head != commit {
 		progress.say(fmt.Sprintf("%s's %s moved to %s during the stand-up; %s was built, and %s is ahead of it", sp.repository, source, shortCommit(head), shortCommit(commit), source))
 		ahead = head
 	}
-	return commit, true, ahead, setup
+	return commit, true, ahead, draft
 }
 
 // keepBuilt is a service that has a build: never written, its row read from
@@ -642,23 +643,19 @@ func poolSetupLacks(ctx context.Context, scratch *hq.Scratch, commit string, sp 
 	return ops.CheckPoolSetups(held.zeropsYaml, held.declaration, parts), nil
 }
 
-// setupChangeHead is the head of the Mate's open setup change of sp's
-// repository, as HQ answers for ops.SetupBranch, what that head lacks of
-// the part's setups, and the change's number; number 0 while none is open
-// or HQ cannot say, and the part is not built.
-func (d standupDeps) setupChangeHead(ctx context.Context, hqc hq.Client, scratch *hq.Scratch, sp *standupPair, live map[string]*platform.ServiceStack) (head string, lacks []string, number int) {
-	open, err := hqc.OpenChangeOnBranch(ctx, sp.pair.RepoName, ops.SetupBranch)
-	if err != nil || open == nil || open.Title != ops.SetupTitle {
-		return "", nil, 0
-	}
-	head, found, err := scratch.FetchTip(ctx, ops.SetupBranch)
+// draftHead is the head of the Draft's branch sp's new part rides on, as
+// HQ answers for it, and what that head lacks of the part's setups; ok
+// false while the branch cannot be read or holds no commit, and the part is
+// not built.
+func (d standupDeps) draftHead(ctx context.Context, scratch *hq.Scratch, sp *standupPair, live map[string]*platform.ServiceStack) (head string, lacks []string, ok bool) {
+	head, found, err := scratch.FetchTip(ctx, sp.draft)
 	if err != nil || !found {
-		return "", nil, 0
+		return "", nil, false
 	}
 	if lacks, err = poolSetupLacks(ctx, scratch, head, sp, live); err != nil {
-		return "", nil, 0
+		return "", nil, false
 	}
-	return head, lacks, open.Number
+	return head, lacks, true
 }
 
 // setupFiles is what a commit holds of a pooled part's setup: its root's

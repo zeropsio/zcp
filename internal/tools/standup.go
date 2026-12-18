@@ -238,7 +238,7 @@ func (d standupDeps) stand(ctx context.Context, progress *standupProgress) (*mcp
 // The tier is the recipe's for zerops_standup, a plan's parts for a Mate's
 // plan (pooled_part.go).
 func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSource, progress *standupProgress) standupResponse {
-	rows := d.startPooledRows(ctx, src.tier)
+	rows := d.startPooledRows(ctx, src)
 	pairs, live := d.preparePairs(ctx, hqc, src, progress)
 	classic, pooled := pooledPairs(pairs)
 	var outcome pooledOutcome
@@ -291,6 +291,19 @@ type standupSource struct {
 	// tierYAML is the tier as HQ answered it, what a pooled part the project
 	// lacks is imported from (importAbsentParts); "" for a plan's parts.
 	tierYAML string
+	// drafts are the Draft branches a plan's new parts ride on, by their
+	// repository's name (docs/spec-mate.md §2.8b B-10): while main lacks the
+	// parts' setups their pools are born from the branch's head, and their
+	// stages wait for the Draft's merge, neither imported nor built.
+	drafts map[string]string
+}
+
+// pair is p as the stand-up works it: a pair of a Draft's new parts names
+// the Draft's branch.
+func (s standupSource) pair(p workflow.MateTierPair) *standupPair {
+	sp := newStandupPair(p, s.appID)
+	sp.draft = s.drafts[p.RepoName]
+	return sp
 }
 
 // recipeRepoHasMain is whether the application's recipe repository has a
@@ -444,6 +457,19 @@ type standupPair struct {
 	missing bool
 	// failClass is the class of what stopped the pair ("" reads as failed).
 	failClass platform.ErrorClass
+	// draft is the branch of the Draft whose new part the pair is, "" for a
+	// part main holds: its pool is born from the branch's head and its
+	// stages wait for the Draft's merge.
+	draft string
+}
+
+// bornStages are the pair's stages the stand-up imports and builds: none
+// for a Draft's new part, whose stage comes with its merge (B-10).
+func (p *standupPair) bornStages() []workflow.MateTierRuntime {
+	if p.draft != "" {
+		return nil
+	}
+	return p.pair.Stages
 }
 
 // appID is the application the pair's repository is in.
@@ -524,7 +550,7 @@ func (p *standupPair) fail(what, next string) {
 func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standupSource, progress *standupProgress) ([]*standupPair, map[string]*platform.ServiceStack) {
 	pairs := make([]*standupPair, 0, len(src.tier.Pairs))
 	for _, p := range src.tier.Pairs {
-		pairs = append(pairs, newStandupPair(p, src.appID))
+		pairs = append(pairs, src.pair(p))
 	}
 	d.importAbsentParts(ctx, src, pairs, progress)
 	live, err := d.awaitRuntimes(ctx, src.tier, progress)
@@ -857,7 +883,7 @@ func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live 
 	for _, rt := range p.DevServices {
 		halves = append(halves, half{rt, true})
 	}
-	for _, rt := range p.Stages {
+	for _, rt := range sp.bornStages() {
 		halves = append(halves, half{rt, false})
 	}
 	for _, half := range halves {

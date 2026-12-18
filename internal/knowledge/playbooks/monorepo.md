@@ -45,8 +45,10 @@ repository of its own, which splits one repo into several — zcp refuses that s
    setup name in `zerops.yaml` — all naming the one repository they share
    (`repository="<name>"`). Completing discover creates every pool and stage from
    that repository. When its `main` holds code without the pools' setups, discover
-   opens this Mate's setup change that adds them and builds the parts from it: that
-   change is the first work, finished and merged before any other. Its stage setups
+   writes them on this conversation's Draft — the branch of the lease it holds, or
+   with no lease the Mate's default change, whose branch its answer names to acquire —
+   with the parts' entries in the recipe repository, and creates each new part's pool
+   alone, built from that branch: its stage comes when the Draft merges. Its stage setups
    deploy a placeholder page, never the checkout: write each part's build there. A dev service is
    never planned in a Mate; one a project already has moves onto pools with
    `zerops_workflow workflow="pool-migrate" service="<dev>"`.

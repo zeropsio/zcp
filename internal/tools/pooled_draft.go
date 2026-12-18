@@ -1,0 +1,448 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// A part a Draft adds rides on that Draft (docs/spec-mate.md §2.8b B-10). On
+// a `main` holding code without the plan's parts' setups, zcp writes both
+// halves of the parts from its scratch repositories: their setups on the
+// Draft's branch in the parts' repository, and their tier entries on the same
+// branch name in the recipe repository, which joins the Draft. The Draft is
+// the agent's current one, the branch the calling conversation's lease
+// holds; a conversation holding no lease gets the Mate's default change in
+// the repository. The parts' pools are born from the branch's head; their
+// stages come with the Draft's merge, when HQ's `merged` of the recipe
+// repository runs the stand-up. The agent never edits the recipe repository
+// for a new part.
+
+// planDraft is the Draft a plan's new parts ride on.
+type planDraft struct {
+	// repository is the parts' repository, by its name; branch the Draft's
+	// branch in it and in the recipe repository; number the change HQ
+	// answered on it.
+	repository, branch string
+	number             int
+	// byDefault: the calling conversation holds no lease, and the branch is
+	// the Mate's default change in the repository, which HQ named.
+	byDefault bool
+	// setups and tiers say what this plan wrote: the setups' commit on the
+	// branch, "" when the branch held them already; the tier edits, one
+	// line per tier, none when the recipe repository was left alone.
+	setups string
+	tiers  []string
+}
+
+// draftComposition is the application's recipe composed with a plan's new
+// parts beside the Mate's own runtimes: what their tier entries are read
+// from.
+type draftComposition struct {
+	files       []recipe.File
+	runtimes    []bundle.GroupRuntime
+	retiredDevs map[string]bool
+}
+
+// composeRecipe composes the recipe with the parts in draft: the composer's
+// own pass, its refusal as an error.
+func (b *pooledBirth) composeRecipe(ctx context.Context, draft []bundle.GroupRuntime) (draftComposition, error) {
+	if b.composeDraft != nil {
+		return b.composeDraft(ctx, draft)
+	}
+	d := b.d.batch
+	comp, outcome, ok := composeGroupRecipePass(ctx, d.client, d.httpClient, d.rtInfo, d.stateDir, b.schemaCache, false, draft)
+	if !ok {
+		return draftComposition{}, errors.New(strings.TrimSuffix(cmp.Or(outcome.Line, outcome.Blocked, "the recipe did not compose"), "."))
+	}
+	defer comp.close()
+	return draftComposition{files: comp.files, runtimes: comp.inputs.Runtimes, retiredDevs: comp.retiredDevs}, nil
+}
+
+// conversationBranch is the branch the calling conversation's lease holds:
+// of the leases this zcp session took or reused (lease_sessions.go), the one
+// whose acquire answered last; "" when it holds none. A lease of main is no
+// Draft's.
+func conversationBranch(stateDir string) (string, error) {
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		return "", fmt.Errorf("read the leases: %w", err)
+	}
+	pid, start := os.Getpid(), workflow.CurrentProcessStartTime()
+	var branch, at string
+	for _, lease := range leases {
+		if lease.Branch == hqBase {
+			continue
+		}
+		for _, s := range readLeaseSessions(stateDir, lease.Alias) {
+			if s.PID == pid && s.Start == start && s.AcquiredAt == lease.AcquiredAt && s.At > at {
+				branch, at = lease.Branch, s.At
+			}
+		}
+	}
+	return branch, nil
+}
+
+// draftTitle is the title zcp opens a Draft for the parts with, when no
+// change is open on its branch yet: the agent's description retitles it.
+func draftTitle(parts []pooledPlanPart) string {
+	names := make([]string, 0, len(parts))
+	for _, p := range parts {
+		names = append(names, p.part)
+	}
+	return "Add " + strings.Join(names, ", ")
+}
+
+// carryOnDraft writes the parts, whose setups main at mainHead (holding
+// held) lacks, onto the agent's current Draft: it opens the Draft in the
+// parts' repository (the branch of the conversation's lease, else the Mate's
+// default change), composes both halves, has the recipe repository join the
+// Draft where its tiers gain the parts, and only then pushes the setups on
+// the branch and the tier entries on the same branch in the recipe
+// repository. Setups a person wrote that a pool cannot run are refused
+// before anything is opened, and a Mate below changes protocol 4 before
+// anything is written.
+func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, scratch *hq.Scratch, appID, repository, mainHead string, held setupFiles, parts []pooledPlanPart, schemas *schema.Schemas) error {
+	full := appID + "/" + repository
+	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
+		return err
+	}
+	leased, err := conversationBranch(b.d.batch.stateDir)
+	if err != nil {
+		return platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("Which Draft carries the plan's parts is unknown: this conversation's leases did not read (%v).", err),
+			"Nothing was opened, written or imported. Send the same plan again.")
+	}
+	title := draftTitle(parts)
+	b.progress.say("opening the Draft that carries the parts in " + full)
+	var opened hq.OpenedChange
+	if err := b.d.askHQ(ctx, b.progress, "the Draft", func(ctx context.Context) (err error) {
+		opened, err = repos.OpenChange(ctx, repository, title, leased)
+		return err
+	}); err != nil {
+		var refused *hq.RefusedError
+		if errors.As(err, &refused) && refused.Reason == reasonBranchInOtherRepo {
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("The branch %q of this conversation's lease holds this Mate's change of the recipe repository %q, which takes no code repository, so the plan's parts cannot ride on it (refused).", leased, hq.RecipeRepo),
+				"Nothing was written or imported. Acquire a lease of the work the parts belong to, on a branch of its own, then send the same plan again.")
+		}
+		return pooledHQError("HQ did not open the Draft that carries the parts in "+full, err)
+	}
+	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == ""}
+
+	// Both halves are composed before anything is written: what a person
+	// wrote that a pool cannot run, a recipe that does not compose and a
+	// Mate HQ does not let the recipe repository join refuse the plan with
+	// nothing on either branch.
+	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
+	if err != nil {
+		return err
+	}
+	group, tiered, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, parts, zeropsYAML)
+	if err != nil {
+		return err
+	}
+	if tiered {
+		defer group.scratch.Close()
+		if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil {
+			return err
+		}
+	}
+
+	if len(files) > 0 {
+		b.progress.say(fmt.Sprintf("writing the parts' setups on the Draft's branch %s of %s", draft.branch, full))
+		commit, err := pushDraftCommit(ctx, scratch, base, draft.branch, files, draftSetupsMessage(parts, files))
+		if err != nil {
+			return pooledHQError(fmt.Sprintf("Could not write the parts' setups on the branch %s of %s", draft.branch, full), err)
+		}
+		draft.setups = commit
+	}
+	if tiered {
+		b.progress.say(fmt.Sprintf("writing the parts' tier entries on the Draft's branch %s of %s/%s", draft.branch, appID, hq.RecipeRepo))
+		if _, err := pushDraftCommit(ctx, group.scratch, group.base, draft.branch, recipeTierFileBodies(group.tiers),
+			recipeServiceTitle(group.tiers, group.hosts...)+"\n"); err != nil {
+			return pooledHQError(fmt.Sprintf("Could not write the parts' tier entries on the branch %s of %s/%s", draft.branch, appID, hq.RecipeRepo), err)
+		}
+		draft.tiers = serviceTierEdits(group.tiers)
+	}
+	b.draft = draft
+	return nil
+}
+
+// draftSetups is what the Draft's branch is written for the parts' setups,
+// composed over the branch's head where the repository has the branch, else
+// over main's head (base answers which): each changed file by its path, none
+// when that head holds them already, and the zerops file it then holds.
+func (b *pooledBirth) draftSetups(ctx context.Context, scratch *hq.Scratch, full, mainHead, branch string, parts []pooledPlanPart, schemas *schema.Schemas) (files map[string]string, zeropsYAML, base string, err error) {
+	base = mainHead
+	head, found, err := scratch.FetchTip(ctx, branch)
+	if err != nil {
+		return nil, "", "", pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
+	}
+	if found {
+		base = head
+	}
+	held, err := readSetupFiles(ctx, scratch, base)
+	if err != nil {
+		return nil, "", "", pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(base)), err)
+	}
+	files, zeropsYAML, err = b.setupFilesOver(full, base, held, parts, schemas)
+	return files, zeropsYAML, base, err
+}
+
+// setupFilesOver is what the parts' setups write over held, the setup files
+// at commit at: each changed file by its path, none when held carries them,
+// and the zerops file it then holds. Setups a person wrote that a pool
+// cannot run, and a base Zerops does not list, are refused.
+func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []pooledPlanPart, schemas *schema.Schemas) (map[string]string, string, error) {
+	if len(ops.CheckPoolSetups(held.zeropsYaml, held.declaration, b.poolParts(parts))) == 0 {
+		return nil, held.zeropsYaml, nil
+	}
+	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
+		schemas = schema.Embedded()
+	}
+	files, err := ops.SetupFiles(b.poolParts(parts), schemas, held.name, held.zeropsYaml, held.declaration)
+	var refused *ops.SetupRefusedError
+	var baseErr *ops.SeedBaseError
+	switch {
+	case errors.As(err, &refused):
+		return nil, "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s at %s holds setups a dev pool cannot run, and zcp never rewrites what a person wrote (refused): %s", full, shortCommit(at), refused.Error()),
+			"Nothing was written or imported. Tell the person what this names; once a change of theirs fixes it, send the same plan again.")
+	case errors.As(err, &baseErr):
+		return nil, "", platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
+			"Nothing was written or imported. Choose a type whose bases Zerops lists, then send the plan again.")
+	case err != nil:
+		return nil, "", platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not compose the parts' setups for %s: %v.", full, err), "Nothing was written or imported.")
+	}
+	zeropsYAML := held.zeropsYaml
+	for path, body := range files {
+		if path != devsup.DeclarationPath {
+			zeropsYAML = body
+		}
+	}
+	return files, zeropsYAML, nil
+}
+
+// draftTiers is what the parts' tier entries write in the recipe
+// repository: each tier file its main holds with the parts' entries added,
+// over the head of the Draft's branch there where it has one (base), in a
+// scratch of the recipe repository; hosts names the parts by their stages.
+type draftTiers struct {
+	scratch *hq.Scratch
+	base    string
+	tiers   []recipeServiceTier
+	hosts   []string
+}
+
+// draftTierEdits composes the parts' tier entries (tiered false when the
+// recipe repository has no tier on main to carry them, or its tiers carry
+// them already): the recipe composed with the parts beside the Mate's own
+// runtimes, the parts' entries added to each tier file as a part's proposal
+// adds them (recipeTiers.plan). A recipe that does not compose refuses the
+// plan before anything is written.
+func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories, appID, repository, branch string, parts []pooledPlanPart, zeropsYAML string) (group draftTiers, tiered bool, err error) {
+	full := appID + "/" + hq.RecipeRepo
+	gs, err := repos.OpenScratch(ctx, appID, hq.RecipeRepo)
+	if err != nil {
+		return draftTiers{}, false, pooledHQError("Could not open "+full+" in HQ", err)
+	}
+	main, found, err := gs.FetchTip(ctx, hqBase)
+	if err != nil {
+		gs.Close()
+		return draftTiers{}, false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
+	}
+	paths := []string{}
+	if found {
+		if paths, err = gs.Paths(ctx, main); err != nil {
+			gs.Close()
+			return draftTiers{}, false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
+		}
+	}
+	if !slices.ContainsFunc(paths, func(path string) bool { return slices.Contains(recipeTierPathList(), path) }) {
+		// No tier on main to carry the parts: the recipe's first proposal,
+		// composed once main declares their setups, carries them.
+		gs.Close()
+		return draftTiers{}, false, nil
+	}
+	id := b.d.identity()
+	repoURL, err := hq.RepoURLAt(id.Origin, id.OrgID, appID, repository)
+	if err != nil {
+		gs.Close()
+		return draftTiers{}, false, platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("Could not name %s/%s in HQ: %v.", appID, repository, err), "Nothing was written or imported.")
+	}
+	runtimes := make([]bundle.GroupRuntime, 0, len(parts))
+	for _, p := range parts {
+		runtimes = append(runtimes, p.draftRuntime(topology.CanonicalRepoURL(repoURL), zeropsYAML, b.d.batch.rtInfo.ServiceName))
+	}
+	composed, err := b.composeRecipe(ctx, runtimes)
+	if err != nil {
+		gs.Close()
+		return draftTiers{}, false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The parts' tier entries for the recipe repository %q do not compose (refused): %v.", hq.RecipeRepo, err),
+			"Nothing was written or imported. Fix what this names, then send the same plan again.")
+	}
+	base := main
+	head, onBranch, err := gs.FetchTip(ctx, branch)
+	if err != nil {
+		gs.Close()
+		return draftTiers{}, false, pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
+	}
+	if onBranch {
+		base = head
+	}
+	t := recipeTiers{composed: recipeTierFiles(composed.files), main: map[string]string{}, runtimes: composed.runtimes, retiredDevs: composed.retiredDevs}
+	for _, file := range t.composed {
+		body, held, err := gs.File(ctx, base, file.Path)
+		if err != nil {
+			gs.Close()
+			return draftTiers{}, false, pooledHQError(fmt.Sprintf("Could not read %q of %s", file.Path, full), err)
+		}
+		if held {
+			t.main[file.Path] = body
+		}
+	}
+	var hosts []string
+	var named []recipePart
+	for _, p := range parts {
+		part, ok := t.partOf(p.stage)
+		if !ok {
+			gs.Close()
+			return draftTiers{}, false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("The recipe composes no tier entry for %s (refused), so the Draft would carry its setups without it.", p.stage),
+				"Nothing was written or imported. Send the same plan again; if it stays, tell the person the recipe leaves "+p.part+" out.")
+		}
+		hosts, named = append(hosts, p.stage), append(named, part)
+	}
+	tiers := t.plan(named)
+	if len(serviceTierEdits(tiers)) == 0 {
+		gs.Close()
+		return draftTiers{}, false, nil
+	}
+	return draftTiers{scratch: gs, base: base, tiers: tiers, hosts: hosts}, true, nil
+}
+
+// recipeTierPathList is the recipe repository's tier files.
+func recipeTierPathList() []string {
+	paths := make([]string, 0, len(hq.RecipeTierPaths))
+	for _, path := range hq.RecipeTierPaths {
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// recipeTierFileBodies is each planned tier's body, by its path.
+func recipeTierFileBodies(tiers []recipeServiceTier) map[string]string {
+	files := make(map[string]string, len(tiers))
+	for _, tier := range tiers {
+		files[tier.path] = tier.body
+	}
+	return files
+}
+
+// draftRuntime is the part as the recipe's composer reads a part it carries,
+// before the project runs it: its dev pool beside its stage, built from
+// repoURL with the setups zeropsYAML holds, the stage typed by its setup,
+// the pool admitting zcpHostname over SSH.
+func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bundle.GroupRuntime {
+	return bundle.GroupRuntime{
+		DevHostname: p.pool, DevPool: true,
+		Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part}},
+		ServiceType: bundle.PoolType, RepoURL: repoURL, SetupName: p.pool,
+		ZeropsYAMLBody:   zeropsYAML,
+		SubdomainEnabled: p.publicAccess != string(topology.PublicAccessNone),
+		ServiceEnvs:      []bundle.ProjectEnvVar{{Key: bundle.PoolSSHIsolationKey, Value: bundle.PoolSSHIsolation(zcpHostname)}},
+	}
+}
+
+// joinRecipeRepository has the recipe repository join the Draft, its branch
+// there the same name. HQ lets it only for a Mate at changes protocol 4
+// (change-new-parts): below, it answers branch_in_other_repo, and the plan
+// is refused with nothing written.
+func (b *pooledBirth) joinRecipeRepository(ctx context.Context, repos partRepositories, draft *planDraft, title string) error {
+	err := b.d.askHQ(ctx, b.progress, "the recipe repository's join", func(ctx context.Context) error {
+		_, err := repos.OpenChange(ctx, hq.RecipeRepo, title, draft.branch)
+		return err
+	})
+	if err == nil {
+		return nil
+	}
+	var refused *hq.RefusedError
+	if errors.As(err, &refused) && (refused.Reason == reasonBranchInOtherRepo || refused.Reason == "mate_needs_update") {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("HQ does not let the recipe repository %q join change #%d on %q (refused, %s): this Mate's server has not said it reads a change that adds parts, so the parts' tier entries cannot ride on their Draft.", hq.RecipeRepo, draft.number, draft.branch, refused.Reason),
+			"Nothing was written or imported. Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Send the same plan again after it.")
+	}
+	return pooledHQError(fmt.Sprintf("HQ did not let the recipe repository %q join change #%d on %q", hq.RecipeRepo, draft.number, draft.branch), err)
+}
+
+// pushDraftCommit writes files over base in one commit on branch, which it
+// only moves forward: base is the branch's head, or main's head where the
+// repository has no such branch yet.
+func pushDraftCommit(ctx context.Context, scratch *hq.Scratch, base, branch string, files map[string]string, message string) (string, error) {
+	tree, err := scratch.TreeWith(ctx, base, files)
+	if err != nil {
+		return "", err
+	}
+	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{base}, Message: message,
+		Name: ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
+	if err != nil {
+		return "", err
+	}
+	if err := scratch.Push(ctx, commit, branch); err != nil {
+		return "", err
+	}
+	return commit, nil
+}
+
+// draftSetupsMessage is the setups commit's message: what each file gains,
+// for the person who reviews the Draft in Mate or on GitHub.
+func draftSetupsMessage(parts []pooledPlanPart, files map[string]string) string {
+	names := make([]string, 0, len(parts))
+	for _, p := range parts {
+		names = append(names, p.part)
+	}
+	lines := []string{"Add the dev pool setups of " + strings.Join(names, ", "), ""}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		if path == devsup.DeclarationPath {
+			lines = append(lines, "- "+path+": the dev pool's preview ports (previewPortBase) and its dev servers.")
+		} else {
+			lines = append(lines, "- "+path+": each new part's dev pool setup, which each branch's container runs, beside its stage's.")
+		}
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// words is what the plan's answer says of the Draft its parts ride on:
+// where zcp wrote them, and what the parts have while it is a Draft.
+func (d *planDraft) words() string {
+	var said strings.Builder
+	if d.byDefault {
+		fmt.Fprintf(&said, "This conversation holds no lease, so the parts ride on this Mate's default change #%d in %s, branch %q.", d.number, d.repository, d.branch)
+	} else {
+		fmt.Fprintf(&said, "The parts ride on this conversation's Draft, change #%d on branch %q.", d.number, d.branch)
+	}
+	if d.setups != "" {
+		fmt.Fprintf(&said, " zcp wrote their setups on %q in %s at %s: bring that commit into a checkout of the branch before your next push there.", d.branch, d.repository, shortCommit(d.setups))
+	}
+	if len(d.tiers) > 0 {
+		fmt.Fprintf(&said, " Their tier entries are on %q in the recipe repository %q, which joined the change (%s); never edit %q for them.", d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo)
+	}
+	said.WriteString(" Each new part has its pool alone while the change is a Draft: its stage comes when the change merges, and Accept builds its preview.")
+	return said.String()
+}

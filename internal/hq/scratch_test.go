@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// TestScratchPush_SCPush_SendsWholeHistory: the setup change reads main with
-// FetchTip and pushes its commit on main's tip. HQ's git box refuses a
+// TestScratchPush_SCPush_SendsWholeHistory: a Draft's setups read main with
+// FetchTip and push their commit on main's tip. HQ's git box refuses a
 // shallow sender, which stock git accepts, so the case reads the scratch
 // itself after the push.
 // witness: internal/hq/scratch.go | if err != nil || shallow != "true" { → if err != nil || shallow != "never" {
@@ -61,18 +61,18 @@ func TestScratchPush_SCPush_SendsWholeHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit, err := scratch.Commit(ctx, CommitSpec{Tree: tree, Parents: []string{head}, Message: "Set up development in Mate", Name: "Mate", Email: "mate@example.invalid"})
+	commit, err := scratch.Commit(ctx, CommitSpec{Tree: tree, Parents: []string{head}, Message: "Add the api part", Name: "Mate", Email: "mate@example.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := scratch.Push(ctx, commit, "mate-setup"); err != nil {
+	if err := scratch.Push(ctx, commit, "mate/p1/1"); err != nil {
 		t.Fatal(err)
 	}
 	if shallow, err := scratch.git(ctx, nil, "rev-parse", "--is-shallow-repository"); err != nil || shallow != "false" {
 		t.Errorf("the scratch pushed from a shallow history (%q, %v); HQ refuses a shallow sender", shallow, err)
 	}
-	if got := run("-C", origin, "rev-parse", "refs/heads/mate-setup"); got != commit {
-		t.Errorf("mate-setup = %s, want %s", got, commit)
+	if got := run("-C", origin, "rev-parse", "refs/heads/mate/p1/1"); got != commit {
+		t.Errorf("mate/p1/1 = %s, want %s", got, commit)
 	}
 }
 

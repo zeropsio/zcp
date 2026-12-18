@@ -233,7 +233,7 @@ func groupRecipePass(
 		return recipeOutcome{Line: recipePassHeldLine(err)}
 	}
 	defer release()
-	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, unasked)
+	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, unasked, nil)
 	if !ok {
 		if early.decided {
 			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required})
@@ -521,12 +521,15 @@ func composeGroupRecipe(
 	stateDir string,
 	schemas *schema.Cache,
 ) (groupRecipeComposition, recipeOutcome, bool) {
-	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false)
+	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false, nil)
 }
 
 // composeGroupRecipePass is composeGroupRecipe; for an unasked pass the same
 // read of the Mate's state first says whether a person declined the proposal
 // (recipeDeclinedAtStart), and then nothing composes and the outcome is empty.
+// draft are a plan's new parts the Mate's project does not run yet, composed
+// beside its own runtimes for their tier entries on the Draft that adds them
+// (pooled_draft.go); none for a pass.
 func composeGroupRecipePass(
 	ctx context.Context,
 	client platform.Client,
@@ -535,6 +538,7 @@ func composeGroupRecipePass(
 	stateDir string,
 	schemas *schema.Cache,
 	unasked bool,
+	draft []bundle.GroupRuntime,
 ) (groupRecipeComposition, recipeOutcome, bool) {
 	hqc, metas, blocked, ready := recipePassReady(client, httpClient, rt, stateDir)
 	if !ready {
@@ -581,6 +585,7 @@ func composeGroupRecipePass(
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
+	inputs.Runtimes = append(inputs.Runtimes, draft...)
 	// What serves only this Mate is the person's choice, kept beside the other
 	// recipe records: every pass composes with it.
 	if inputs.MateOnly, err = readRecipeChoices(stateDir); err != nil {

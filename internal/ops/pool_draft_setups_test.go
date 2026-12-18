@@ -36,7 +36,7 @@ var docsPart = PoolPart{Part: "docs", Pool: "docspool", Stage: "docsstage", DevT
 // the absent ones: each missing pool or stage setup appended after every
 // byte a person wrote to the zerops file the main holds, and previewPortBase
 // declared, so the change passes the setup check.
-// witness: internal/ops/pool_setup_change.go | if pool == nil || stage == nil { → if stage == nil {
+// witness: internal/ops/pool_draft_setups.go | if pool == nil || stage == nil { → if stage == nil {
 func TestPoolSetupChange_PTSetupAdds_OnlyTheAbsentSetups(t *testing.T) {
 	t.Parallel()
 	files, err := SetupFiles([]PoolPart{docsPart}, seedCatalog(), "zerops.yml", personZeropsYml, "")
@@ -66,7 +66,7 @@ func TestPoolSetupChange_PTSetupAdds_OnlyTheAbsentSetups(t *testing.T) {
 // wrote that lacks a piece refuses the change naming it, and a declaration
 // they wrote keeps its servers and keys and gains previewPortBase only where
 // it sets none.
-// witness: internal/ops/pool_setup_change.go | return nil, &SetupRefusedError{Lacks: lacks} → lacks = nil
+// witness: internal/ops/pool_draft_setups.go | return nil, &SetupRefusedError{Lacks: lacks} → lacks = nil
 func TestPoolSetupChange_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T) {
 	t.Parallel()
 	ownPool := personZeropsYml + `  - setup: docspool
@@ -116,7 +116,7 @@ func TestPoolSetupChange_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T
 // PT-SETUP-FORMS — Every form a zerops file's list takes gets the setups:
 // the list indented or flush with its key, a flow list, a list followed by
 // another key, and no list at all, each passing the setup check after.
-// witness: internal/ops/pool_setup_change.go | top.Content[at].Content = append(top.Content[at].Content, added.Content...) → top.Content[at].Content = added.Content
+// witness: internal/ops/pool_draft_setups.go | top.Content[at].Content = append(top.Content[at].Content, added.Content...) → top.Content[at].Content = added.Content
 func TestPoolSetupChange_PTSetupForms_EveryListFormTakesTheSetups(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
@@ -141,52 +141,30 @@ func TestPoolSetupChange_PTSetupForms_EveryListFormTakesTheSetups(t *testing.T) 
 	}
 }
 
-// PT-SETUP-BIRTH — Pooled parts are born from main while main holds their
-// setups, from the Mate's open setup change while only that holds them, and
-// are not built while neither does.
-// witness: internal/ops/pool_setup_change.go | case setup != "" && len(setupLacks) == 0: → case setup != "":
-func TestPoolSetupChange_PTSetupBirth_TheHeadThatHoldsTheSetups(t *testing.T) {
+// PT-DRAFT-BIRTH — Pooled parts are born from main while main holds their
+// setups, from the head of the Draft's branch that adds them while only that
+// holds them, and are not built while neither does.
+// witness: internal/ops/pool_draft_setups.go | case draft != "" && len(draftLacks) == 0: → case draft != "":
+func TestDraftSetups_PTDraftBirth_TheHeadThatHoldsTheSetups(t *testing.T) {
 	t.Parallel()
 	lacking := []string{`zerops.yml has no pool setup "docspool".`}
 	tests := []struct {
 		name       string
 		mainLacks  []string
-		setup      string
-		setupLacks []string
+		draft      string
+		draftLacks []string
 		want       string
 		wantBuilt  bool
 	}{
-		{"main holds the setups", nil, "s1", nil, "m1", true},
-		{"main lacks, the setup change holds them", lacking, "s1", nil, "s1", true},
-		{"main lacks, no setup change", lacking, "", nil, "", false},
-		{"main lacks, the setup change lacks them too", lacking, "s1", lacking, "", false},
+		{"main holds the setups", nil, "d1", nil, "m1", true},
+		{"main lacks, the Draft's branch holds them", lacking, "d1", nil, "d1", true},
+		{"main lacks, no Draft", lacking, "", nil, "", false},
+		{"main lacks, the Draft's branch lacks them too", lacking, "d1", lacking, "", false},
 	}
 	for _, tt := range tests {
-		got, built := BirthHead("m1", tt.mainLacks, tt.setup, tt.setupLacks)
+		got, built := BirthHead("m1", tt.mainLacks, tt.draft, tt.draftLacks)
 		if got != tt.want || built != tt.wantBuilt {
 			t.Errorf("%s: BirthHead = %q, %v; want %q, %v", tt.name, got, built, tt.want, tt.wantBuilt)
-		}
-	}
-}
-
-// PT-SETUP-PARENTS — The setup commit sits on main's head, and also on the
-// setup branch's head when an earlier setup change left one there, so the
-// push only moves the branch forward and the change differs from main by
-// the setup alone.
-// witness: internal/ops/pool_setup_change.go | return []string{main, branchHead} → return []string{main}
-func TestPoolSetupChange_PTSetupParents_FastForwardOverAnEarlierBranch(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, branch string
-		want         []string
-	}{
-		{"no setup branch yet", "", []string{"m1"}},
-		{"the branch at main's head", "m1", []string{"m1"}},
-		{"an earlier setup change's branch", "old", []string{"m1", "old"}},
-	}
-	for _, tt := range tests {
-		if got := SetupParents("m1", tt.branch); strings.Join(got, ",") != strings.Join(tt.want, ",") {
-			t.Errorf("%s: SetupParents = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }
@@ -195,7 +173,7 @@ func TestPoolSetupChange_PTSetupParents_FastForwardOverAnEarlierBranch(t *testin
 // each dev server naming no service to the parts the repository has, so it
 // never starts in the new part's containers, and the new part's own server
 // may take the same name and port in its own.
-// witness: internal/ops/pool_setup_change.go | owners := existingPools(doc, parts) → owners := []string(nil)
+// witness: internal/ops/pool_draft_setups.go | owners := existingPools(doc, parts) → owners := []string(nil)
 func TestPoolSetupChange_PTSetupScopes_AnEarlierPartsServersStayInItsPool(t *testing.T) {
 	t.Parallel()
 	app := PoolPart{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "ubuntu/nodejs@24", StageType: "ubuntu/nodejs@24"}
