@@ -35,6 +35,10 @@ var agentGitSourceAllowed = map[string][]agentGitAllow{
 		{"BuildMainCheckoutCommand", "", "zcp's own builder, executed over ssh in a pool pair's stage for the pool's first image — no agent runs it"},
 	},
 	"internal/ops/hq_project.go": {{"*", "", "the plain-project door's builders, executed in the dev service over ssh — no agent runs them"}},
+	"internal/hq/recipe.go": {
+		{"RecipeClone", "", "a clone of the group recipe repository in the agent's own shell, with the Mate's credential helper kept in it — no mount, no dev repository, no pool holds it (docs/spec-mate.md HC-HANDOVERRECIPE, docs/spec-workflows.md DP-3a)"},
+		{"RecipeBranchRead", "", "the read of a branch of the group recipe repository in that clone, fetched again on every read — no lease holds the recipe repository (docs/spec-workflows.md DP-3a)"},
+	},
 	"internal/hq/gitcredential.go": {
 		{"GitHubHelperConfig", "", "the persisted github.com helper's writer, and the mount-fallback refusal that names it, kept for sessions on the old guidance; no new guidance names it"},
 	},
