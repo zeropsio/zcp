@@ -46,6 +46,7 @@ func handleCloseChange(
 	httpClient ops.HTTPDoer,
 	deps ops.LeaseDeps,
 	rt runtime.Info,
+	work serverWork,
 	input WorkflowInput,
 ) (*mcp.CallToolResult, any, error) {
 	ssh, stateDir := deps.SSH, deps.StateDir
@@ -148,7 +149,7 @@ func handleCloseChange(
 		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
 			strings.Join(held, ", "), ops.LeaseReleaseBranchCall(target.Branch, "", false))
 	}
-	result.Message, result.Opened = openWaiting(ctx, httpClient, deps, rt, target, result.Message)
+	result.Message, result.Opened = openWaiting(ctx, httpClient, deps, rt, work, target, result.Message)
 	return jsonResult(result), nil, nil
 }
 
@@ -168,7 +169,7 @@ func landedMainWords(stateDir string, target changeTarget, repos []hq.ChangeRepo
 // task its refused open carried — and says so after words; nothing when none
 // waits. Its answer, a refusal included, is open-change's own: a branch HQ
 // still refuses keeps waiting.
-func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, target changeTarget, words string) (string, json.RawMessage) {
+func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, work serverWork, target changeTarget, words string) (string, json.RawMessage) {
 	waiting := workflow.ListHQWaitingOpens(deps.StateDir)
 	i := slices.IndexFunc(waiting, func(w workflow.HQWaitingOpen) bool {
 		return w.AppID == target.AppID && w.Repo == target.Repo
@@ -177,7 +178,7 @@ func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDep
 		return words, nil
 	}
 	w := waiting[i]
-	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, serverWork{}, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service, Task: w.Task})
+	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, work, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service, Task: w.Task})
 	text := ""
 	if len(answer.Content) == 1 {
 		if content, ok := answer.Content[0].(*mcp.TextContent); ok {

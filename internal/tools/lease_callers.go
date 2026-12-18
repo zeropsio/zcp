@@ -43,6 +43,17 @@ type serverWork struct {
 	spawn   func(func())
 }
 
+// leaseDeps is deps with the warm policy's background work (DP-27, DP-32)
+// run on w and given up once w stops; deps as they are for the zero value.
+func (w serverWork) leaseDeps(deps ops.LeaseDeps) ops.LeaseDeps {
+	if w.spawn != nil && deps.Warm != nil {
+		warm := *deps.Warm
+		warm.Go, warm.Stopped = w.spawn, w.stopped
+		deps.Warm = &warm
+	}
+	return deps
+}
+
 func (w serverWork) run(fn func()) {
 	if w.spawn == nil {
 		go fn()

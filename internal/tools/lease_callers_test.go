@@ -728,3 +728,34 @@ func TestLeaseCallers_DC18_AnAcquiresPassFollowsOnTheServersWork(t *testing.T) {
 		t.Errorf("passes run on the server's work = %d, want the one that followed the running pass", n)
 	}
 }
+
+// witness: internal/tools/lease_callers.go | 		warm.Go, warm.Stopped = w.spawn, w.stopped → 		warm.Go, warm.Stopped = nil, nil
+func TestLeaseCallers_DC19_AChangeActionsWarmWorkIsTheServers(t *testing.T) {
+	t.Parallel()
+	stopped := make(chan struct{})
+	var spawned atomic.Int32
+	work := serverWork{stopped: stopped, spawn: func(fn func()) {
+		spawned.Add(1)
+		fn()
+	}}
+	rt := runtime.Info{MateEnabled: true}
+
+	// open-change, describe-change and close-change build their lease
+	// operations this way (workflow.go).
+	deps := work.leaseDeps(LeaseDepsFor(nil, "p1", t.TempDir(), nil, nil, nil, rt))
+
+	if deps.Warm == nil || deps.Warm.Go == nil {
+		t.Fatal("the warm policy's work runs on a goroutine of its own, outside the server")
+	}
+	ran := false
+	deps.Warm.Go(func() { ran = true })
+	if !ran || spawned.Load() != 1 {
+		t.Errorf("warm work ran %v, on the server's work %d times, want once there", ran, spawned.Load())
+	}
+	if deps.Warm.Stopped != (<-chan struct{})(stopped) {
+		t.Error("the warm policy's work does not give up when the server stops")
+	}
+	if zero := (serverWork{}).leaseDeps(LeaseDepsFor(nil, "p1", t.TempDir(), nil, nil, nil, rt)); zero.Warm == nil || zero.Warm.Go != nil {
+		t.Errorf("a call no server serves got warm work %+v, want its own goroutines", zero.Warm)
+	}
+}

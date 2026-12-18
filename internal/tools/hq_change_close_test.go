@@ -22,7 +22,7 @@ import (
 // closeChange is zerops_workflow action="close-change" in the lab.
 func (l *hqLab) closeChange(service, branch string) (changeCloseResult, string, bool) {
 	l.t.Helper()
-	res, typed, err := handleCloseChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{StateDir: l.stateDir}, l.rt, WorkflowInput{Service: service, Branch: branch})
+	res, typed, err := handleCloseChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{StateDir: l.stateDir}, l.rt, serverWork{}, WorkflowInput{Service: service, Branch: branch})
 	if err != nil {
 		l.t.Fatalf("handleCloseChange: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestCloseChange_RefusedKey_SaysSoAndNoRetry(t *testing.T) {
 		StatePath: filepath.Join(t.TempDir(), "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 	refusing := refusingDoer{status: http.StatusUnauthorized, body: `{"code":"key_refused"}`}
 
-	res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, WorkflowInput{Branch: "fix-login"})
+	res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, serverWork{}, WorkflowInput{Branch: "fix-login"})
 	if err != nil {
 		t.Fatalf("handleCloseChange: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestCloseChange_HCHeldClose_AHeldChangeIsAFinalAnswer(t *testing.T) {
 				StatePath: filepath.Join(t.TempDir(), "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 			refusing := refusingDoer{status: http.StatusConflict, body: `{"code":"conflict","reason":"` + tc.reason + `"}`}
 
-			res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, WorkflowInput{Branch: "fix-login"})
+			res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, serverWork{}, WorkflowInput{Branch: "fix-login"})
 			if err != nil {
 				t.Fatalf("handleCloseChange: %v", err)
 			}

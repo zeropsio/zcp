@@ -789,18 +789,18 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		return handleGroupRecipeAction(ctx, client, httpClient, rt, stateDir, input, schemaCache)
 	case "open-change":
 		// The agent's own branch, opened as its change (hq_change_open.go).
-		deps := LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt)
+		deps := work.leaseDeps(LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt))
 		return handleOpenChange(ctx, httpClient, deps, rt, work, input)
 	case actionDescribeChange:
 		// The Mate's words about its change, which the person reviews it by:
 		// its change's description in HQ (hq_change_description.go).
-		deps := LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt)
+		deps := work.leaseDeps(LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt))
 		return handleDescribeChange(ctx, httpClient, deps, rt, work, input)
 	case "close-change":
 		// The Mate's own abandoned or folded change, closed by its branch
 		// (hq_change_close.go).
-		deps := LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt)
-		return handleCloseChange(ctx, httpClient, deps, rt, input)
+		deps := work.leaseDeps(LeaseDepsFor(client, projectID, stateDir, swarm, mounter, sshDeployer, rt))
+		return handleCloseChange(ctx, httpClient, deps, rt, work, input)
 	default:
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,

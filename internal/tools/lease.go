@@ -318,10 +318,8 @@ type LeaseOption func(*leaseSetup)
 // that work not yet started gives up then.
 func WithLeaseBackground(stopped <-chan struct{}, spawn func(func())) LeaseOption {
 	return func(s *leaseSetup) {
-		if s.deps.Warm != nil {
-			s.deps.Warm.Go, s.deps.Warm.Stopped = spawn, stopped
-		}
 		s.work = serverWork{stopped: stopped, spawn: spawn}
+		s.deps = s.work.leaseDeps(s.deps)
 	}
 }
 
