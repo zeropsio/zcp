@@ -80,6 +80,45 @@ type changeDescriptionResult struct {
 	// a working note.
 	Handover *hq.Handover `json:"handover,omitempty"`
 	Message  string       `json:"message"`
+	// pressed is what HQ pressed in this call's handover (handoverPressOf).
+	pressed handoverPress
+}
+
+// handoverPress is what HQ's answer to a handover says the handover started
+// (zeropsio/mate-hq:spec/changes.md, A failed build keeps the Accept).
+type handoverPress int
+
+const (
+	// pressedNothing: the handover waits for a person's acceptance, as any.
+	pressedNothing handoverPress = iota
+	// pressedAccept: HQ accepted the handed-over revision in the handover's
+	// write — the acceptance a failed build kept, or an automated Mate's
+	// rule — so it builds with no person's press.
+	pressedAccept
+	// pressedAfterFailure: the Draft reads ready after a failure, the
+	// acceptance its failed builds kept having ended, so the repair waits for
+	// the person's.
+	pressedAfterFailure
+)
+
+// handoverPressOf reads what the handover started from HQ's standing of the
+// change before it (before, nil when the Mate's state named none) and in the
+// handover's answer: an Acceptance the Draft did not have before the write
+// was opened by it.
+func handoverPressOf(before *hq.MateChange, answer hq.Change) handoverPress {
+	draftKind := func(s hq.ChangeStanding) string {
+		if s.Draft == nil {
+			return ""
+		}
+		return s.Draft.Kind
+	}
+	switch {
+	case draftKind(answer.Standing) == hq.DraftAccepting && (before == nil || draftKind(before.Standing) != hq.DraftAccepting):
+		return pressedAccept
+	case draftKind(answer.Standing) == hq.DraftReady && answer.Standing.Draft.Note == hq.DraftNoteAfterFailure:
+		return pressedAfterFailure
+	}
+	return pressedNothing
 }
 
 // handedRevision is HQ's Draft revision as a handover passes it to Mate:
@@ -447,6 +486,10 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	prefix := fmt.Sprintf("Description saved for %s at %s", name, at)
 	handedOver := step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
 	switch {
+	case r.pressed == pressedAccept && r.Handover != nil:
+		r.Message = fmt.Sprintf("%s and handed over at %s. HQ accepted it again in this handover, so it builds with no person's press: Mate shows its outcome. End your turn.", prefix, at)
+	case r.pressed == pressedAfterFailure && r.Handover != nil:
+		r.Message = fmt.Sprintf("%s and handed over at %s. Its failed builds ended the acceptance they kept, so this repair waits for the person's: tell the author about #%d as your instructions' \"Words for the person\" say, and leave the Draft's actions to the Mate app. End your turn.", prefix, at, number)
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
@@ -731,6 +774,8 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return jsonResult(result), nil, nil
 	}
 	result.Handover = answer.Handover
+	before, _ := state.Change(number)
+	result.pressed = handoverPressOf(before, answer)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
 	var heard *hq.MateChange
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditRecipeWaitsSetup) {

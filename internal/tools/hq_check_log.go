@@ -128,23 +128,27 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
 
-// acceptAgainWords tell the Mate how a failed Accept's build runs again: the
-// Draft's dev copies ended when the build was taken (docs/spec-workflows.md
-// §8 DP-34), so the repair goes into a new one; HQ builds a revision once,
-// so a cause outside the repository is repaired there and an empty commit
-// makes the revision the person's next Accept builds.
-const acceptAgainWords = "The person's acceptance started this build, and the Draft's dev copies ended when it was taken: acquire the Draft's branch again for a new dev copy, repair there, commit, push and hand over; when the cause was outside the repository (a service's setting, a passing fault), repair it there and hand over an empty commit; when the Draft needs no change, the person runs this build again."
+// acceptAgainWords tell the Mate how a failed build of an accepted change
+// runs again: the Draft's dev copies ended when the build was taken
+// (docs/spec-workflows.md §8 DP-34), so the repair goes into a new one; the
+// failure keeps the Accept, so the repair's handover builds again with no
+// person's press until the third failed build in a row
+// (zeropsio/mate-hq:spec/changes.md, A failed build keeps the Accept); HQ
+// builds a revision once, so a cause outside the repository is repaired there
+// and handed over as an empty commit.
+const acceptAgainWords = "The person's acceptance stands behind this build, and the Draft's dev copies ended when it was taken: acquire the Draft's branch again for a new dev copy, repair there, commit, push and hand over; when the cause was outside the repository (a service's setting, a passing fault), repair it there and hand over an empty commit. The failure keeps the acceptance, so your handover builds the repair with no new press, until a third failed build in a row, or the person sending it back, gives the change back to them: then the handover waits for their acceptance."
 
-// repairWords is what a failed deploy or health of an Accept's build asks of
-// the Mate.
+// repairWords is what a failed deploy or health of an accepted change's
+// build asks of the Mate.
 func repairWords() string {
 	return readinessRepairWords + " " + acceptAgainWords
 }
 
 // isAcceptFailure reports whether HQ's failed build, the change's latest
-// settled one, was an Accept's: the one build that checks a Draft.
+// settled one, is the Mate's to repair: an Accept's or a Rebuild's, whose
+// failure keeps the Accept.
 func isAcceptFailure(build *hq.PreviewBuild) bool {
-	return build != nil && build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed
+	return build != nil && (build.Origin == hq.PreviewBuildAccept || build.Origin == hq.PreviewBuildRebuild) && build.State == hq.PreviewBuildFailed
 }
 
 // buildHeadsWords names the heads a build ran: "commit <head>" for one

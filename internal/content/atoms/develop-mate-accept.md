@@ -31,14 +31,18 @@ out and Accept builds every part of the change's repositories.
 Once zcp takes the Accept's build, the Draft's dev copies end: the build reads
 its sources from HQ, so no Draft runs beside the previews. A copy holding
 uncommitted or unpushed work stays until the change merges or is dropped.
-Work after Accept takes a new dev copy: acquire the Draft's branch again. Its
-push is newer work: it voids the Accept, stops the previews, and the card
-opens your new copy until the next Accept builds it.
+Work after Accept takes a new dev copy: acquire the Draft's branch again.
+After a passing build, its push is newer work: it voids the Accept, stops the
+previews, and the card opens your new copy until the next Accept builds it.
 
 A failed Accept calls you: its dev copies ended when its build was taken, so
 acquire the branch again for a new dev copy, fix what the failure names
-there, verify on the dev server, commit, push and hand over. A handover of
-the same revision builds nothing: a cause outside the repository is repaired
+there, verify on the dev server, commit, push and hand over. The failure
+keeps the Accept: your handover builds the repair with no new Accept, for the
+same person, and describe-change's answer says so. A third failed build in a
+row gives the change back to the person, and a person who sends it back ends
+the kept Accept: then the handover waits for a new Accept. A handover of the
+same revision builds nothing: a cause outside the repository is repaired
 there, then handed over as an empty commit.
 
 **Tests.** A repository's full tests run in its own CI on the change's pull
@@ -50,7 +54,7 @@ When `main` moves, HQ rebuilds an accepted change on the new `main` only when
 its application keeps Previews on the latest main or a merge of it waits;
 otherwise the change reads behind main (`main-moved`) until a person updates it,
 and Merge waits until that rebuild passes. A failed rebuild calls you the way a
-failed Accept does.
+failed Accept does, and your repair builds again the same way.
 
 A change's previews sleep after an hour nobody opened them and start again when
 someone opens them in Mate, which shows them waking; `zcp preview` wakes them

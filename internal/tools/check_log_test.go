@@ -389,7 +389,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 // witness: internal/tools/hq_check_log.go | if part.Phase == reviewPhaseDeploy { → if false {
 // witness: internal/tools/hq_check_log.go | strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials) → strings.Join(lines, "\n"), reasonRedaction, func(s string) string { return s })
 // witness: internal/tools/hq_check_log.go | return readinessRepairWords + " " + acceptAgainWords → return readinessRepairWords
-// witness: internal/tools/hq_check_log.go | return build != nil && build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed → return build != nil && build.State == hq.PreviewBuildFailed
+// witness: internal/tools/hq_check_log.go | (build.Origin == hq.PreviewBuildAccept || build.Origin == hq.PreviewBuildRebuild) → build.Origin == hq.PreviewBuildAccept
 func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	t.Parallel()
 	created := "2026-11-26T20:00:00Z"
@@ -405,14 +405,14 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	})
 	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft",
-		"dev copies ended when it was taken", "acquire the Draft's branch again", "hand over an empty commit", "the person runs this build again"} {
+		"dev copies ended when it was taken", "acquire the Draft's branch again", "hand over an empty commit", "builds the repair with no new press"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q lacks %q", got, want)
 		}
 	}
 	checks.PreviewBuild.Origin = hq.PreviewBuildRebuild
-	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); strings.Contains(rebuilt, "acquire the Draft's branch again") {
-		t.Errorf("a Rebuild's failure asks for a repair of the Draft, though nobody handed it over: %q", rebuilt)
+	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); !strings.Contains(rebuilt, "builds the repair with no new press") {
+		t.Errorf("a Rebuild's failure, which keeps the Accept, asks for no repair: %q", rebuilt)
 	}
 	for _, absent := range []string{"build finished", "hunter2"} {
 		if strings.Contains(got, absent) {

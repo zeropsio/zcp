@@ -201,6 +201,53 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 	}
 }
 
+// A repair's handover is HQ's to build: the Accept a failed build kept is
+// pressed again in the handover's write, and the answer says the repair
+// builds with no person's press; once the failed builds ended that Accept, it
+// says the repair waits for the person's. An Acceptance the Draft already had
+// before the handover is no press of the handover's.
+// witness: internal/tools/hq_change_description.go | result.pressed = handoverPressOf(before, answer) → result.pressed = pressedNothing
+// witness: internal/tools/hq_change_description.go | && (before == nil || draftKind(before.Standing) != hq.DraftAccepting) → && true
+// witness: internal/tools/hq_change_description.go | case r.pressed == pressedAfterFailure && r.Handover != nil: → case false:
+func TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, before, answer string
+		want, never          []string
+	}{
+		{name: "a kept acceptance builds the repair", before: "draft.failed", answer: "draft.accepting.building",
+			want: []string{"handed over at", "HQ accepted it again in this handover", "builds with no person's press"}, never: []string{"Tell the author", "waits for the person's"}},
+		{name: "an ended acceptance waits for the person", before: "draft.failed", answer: "draft.ready.after-failure",
+			want: []string{"handed over at", "ended the acceptance they kept", "waits for the person's", "tell the author"}, never: []string{"accepted it again"}},
+		{name: "an acceptance from before the handover", before: "draft.accepting.building", answer: "draft.accepting.building",
+			never: []string{"accepted it again", "waits for the person's"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(withStanding(t, hqtest.Change(t, "edit.handover"), tc.answer)), nil
+			})
+			state := hqtest.DraftState("code")
+			rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(state, `"previewBuild":null`, `"standing":`+hqtest.Standing(t, tc.before)+`,"previewBuild":null`, 1))
+			body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Repairs the item count.", "handover": true})
+			var answer changeDescriptionResult
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil {
+				t.Fatalf("repair handover = %s, want HQ's acknowledgement", body)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(answer.Message, want) {
+					t.Errorf("message %q lacks %q", answer.Message, want)
+				}
+			}
+			for _, never := range tc.never {
+				if strings.Contains(answer.Message, never) {
+					t.Errorf("message %q says %q", answer.Message, never)
+				}
+			}
+		})
+	}
+}
+
 // writePartPairs records the pairs of repository code whose main's previews
 // are apistage and webstage.
 func writePartPairs(t *testing.T, stateDir string) {

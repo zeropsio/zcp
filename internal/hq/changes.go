@@ -354,6 +354,11 @@ const (
 
 const RevisionReady = "ready"
 
+// DraftNoteAfterFailure is a ready Draft's note when its failed builds gave it
+// back to its person (zeropsio/mate-hq:spec/changes.md, A failed build keeps
+// the Accept).
+const DraftNoteAfterFailure = "after failure"
+
 const (
 	DraftWorking     = "working"
 	DraftAccepting   = "accepting"
