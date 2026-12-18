@@ -1207,7 +1207,7 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 // agent states them.
 type handoverAsk struct {
 	Heads map[string]string
-	Parts []hq.ChangePart
+	Parts []hq.PartRef
 	// Handover hands the revision over; without it the words are a
 	// working note pinned to Heads.
 	Handover bool
@@ -1303,7 +1303,7 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 // repository; nil when it states none, which HQ reads as every part of each
 // repository the change touches. A part no such pair records is refused
 // before HQ is asked, naming the parts it may state.
-func statedParts(stateDir, appID string, state hq.MateState, number int, heads map[string]string, stated string) ([]hq.ChangePart, error) {
+func statedParts(stateDir, appID string, state hq.MateState, number int, heads map[string]string, stated string) ([]hq.PartRef, error) {
 	var names []string
 	for name := range strings.SplitSeq(stated, ",") {
 		if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) {
@@ -1326,16 +1326,16 @@ func statedParts(stateDir, appID string, state hq.MateState, number int, heads m
 	if err != nil {
 		return nil, fmt.Errorf("read the pairs that record the change's parts: %w", err)
 	}
-	var known []hq.ChangePart
+	var known []hq.PartRef
 	for _, repo := range repos {
 		for _, stage := range reviewStages(metas, appID, repo) {
-			known = append(known, hq.ChangePart{Repo: repo, Part: stage.Hostname})
+			known = append(known, hq.PartRef{Repo: repo, Part: stage.Hostname})
 		}
 	}
-	parts := make([]hq.ChangePart, 0, len(names))
+	parts := make([]hq.PartRef, 0, len(names))
 	var unknown []string
 	for _, name := range names {
-		i := slices.IndexFunc(known, func(p hq.ChangePart) bool { return p.Part == name })
+		i := slices.IndexFunc(known, func(p hq.PartRef) bool { return p.Part == name })
 		if i < 0 {
 			unknown = append(unknown, name)
 			continue

@@ -674,14 +674,7 @@ type ChangeEdit struct {
 	Body          *string           `json:"body,omitempty"`
 	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
 	Handover      bool              `json:"handover,omitempty"`
-	Parts         []ChangePart      `json:"parts,omitempty"`
-}
-
-// ChangePart is one part a handover states the work changes: its repository
-// and the hostname of its main's preview.
-type ChangePart struct {
-	Repo string `json:"repo"`
-	Part string `json:"part"`
+	Parts         []PartRef         `json:"parts,omitempty"`
 }
 
 // Handover is HQ's acknowledgement of a handover: the heads it stands at

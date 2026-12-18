@@ -262,17 +262,17 @@ func writePartPairs(t *testing.T, stateDir string) {
 }
 
 // witness: internal/tools/hq_change_description.go | edit.Handover, edit.Parts = true, ask.Parts → edit.Handover = true
-// witness: internal/tools/hq_change_description.go | 		unknown = append(unknown, name) → 		parts = append(parts, hq.ChangePart{Repo: "code", Part: name})
+// witness: internal/tools/hq_change_description.go | 		unknown = append(unknown, name) → 		parts = append(parts, hq.PartRef{Repo: "code", Part: name})
 // witness: internal/tools/hq_change_description.go | if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) { → if name = strings.TrimSpace(name); name != "" {
 func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, parts string
-		want        []hq.ChangePart
+		want        []hq.PartRef
 		refused     bool
 	}{
-		{name: "one part stated", parts: "apistage", want: []hq.ChangePart{{Repo: "code", Part: "apistage"}}},
-		{name: "each stated part once", parts: " webstage, apistage,webstage ", want: []hq.ChangePart{{Repo: "code", Part: "webstage"}, {Repo: "code", Part: "apistage"}}},
+		{name: "one part stated", parts: "apistage", want: []hq.PartRef{{Repo: "code", Part: "apistage"}}},
+		{name: "each stated part once", parts: " webstage, apistage,webstage ", want: []hq.PartRef{{Repo: "code", Part: "webstage"}, {Repo: "code", Part: "apistage"}}},
 		{name: "none stated", parts: ""},
 		{name: "a part no pair records", parts: "apistage,dbstage", refused: true},
 	} {
