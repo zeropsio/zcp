@@ -482,3 +482,26 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 		t.Errorf("a Draft in step with main was touched: %q", again)
 	}
 }
+
+// witness: internal/tools/pooled_draft.go | commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{base}, Message: message, → commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: nil, Message: message,
+func TestPlanNewPart_NPOnHead_TheSetupsMoveTheDraftsBranchForward(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	work := lab.hq.pushBranchAs("app", "add-site", map[string]string{"site.js": "console.log('site')\n"})
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	head := lab.refHead("app", "refs/heads/add-site")
+	if parent := lab.refHead("app", head+"^"); parent != work {
+		t.Errorf("the setups' commit sits on %s, want the branch's head %s", parent, work)
+	}
+	if body := lab.fileAt("app", head, "site.js"); !strings.Contains(body, "site") {
+		t.Errorf("the agent's work on the branch is gone: %q", body)
+	}
+	if !strings.Contains(lab.fileAt("app", head, "zerops.yaml"), "setup: sitepool") {
+		t.Error("the setups' commit lacks the pool's setup")
+	}
+}
