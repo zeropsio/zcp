@@ -70,17 +70,30 @@ type SwarmPool struct {
 	MaximumContainerCount int `json:"maximumContainerCount"`
 }
 
-// SwarmAcquireRequest is the body of POST /container/acquire.
+// SwarmAcquireRequest is the body of POST /container/acquire, and its key.
 type SwarmAcquireRequest struct {
 	Start           bool  `json:"start"`
 	Clean           bool  `json:"clean"`
 	LeaseTTLSeconds int64 `json:"leaseTtlSeconds"`
+	// Key is the reservation's idempotency key, sent only in the
+	// SwarmIdempotencyHeader header: the orchestrator answers a repeat of a
+	// key whose reservation lives with that reservation, whatever the body,
+	// and forgets the key when the reservation ends (pool author, 12-18;
+	// live-verify once deployed). It is as secret as a lease. "" sends none.
+	Key string `json:"-"`
 }
+
+// SwarmIdempotencyHeader carries an acquire's key (SwarmAcquireRequest.Key).
+const SwarmIdempotencyHeader = "Idempotency-Key"
 
 // SwarmAcquired is the container an acquire reserved, with its lease.
 type SwarmAcquired struct {
 	Container SwarmContainer `json:"container"`
 	Lease     SwarmLease     `json:"lease"`
+	// Replayed is the orchestrator's mark of a keyed acquire it answered with
+	// the reservation the key already held; nil from an orchestrator that
+	// sends none.
+	Replayed *bool `json:"-"`
 }
 
 // SwarmRollout is what POST /container/rollout did with each outdated
@@ -144,8 +157,9 @@ func NewSwarmClient(baseURL, token string, hc *http.Client) *SwarmClient {
 	return &SwarmClient{baseURL: strings.TrimRight(baseURL, "/"), token: token, http: hc}
 }
 
-// Acquire reserves a container (POST /container/acquire). There is no
-// idempotency key: a lost response leaves the container reserved.
+// Acquire reserves a container (POST /container/acquire), under req's key
+// when it carries one: a lost answer leaves the container reserved, and only
+// a repeat of the key finds it again.
 func (c *SwarmClient) Acquire(ctx context.Context, req SwarmAcquireRequest) (SwarmAcquired, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -153,19 +167,26 @@ func (c *SwarmClient) Acquire(ctx context.Context, req SwarmAcquireRequest) (Swa
 	}
 	var wire struct {
 		SwarmContainer
-		Lease string `json:"lease"`
+		Lease    string `json:"lease"`
+		Replayed *bool  `json:"replayed"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/container/acquire", body, "", &wire); err != nil {
+	if err := c.call(ctx, http.MethodPost, "/container/acquire", body, swarmSecrets{key: req.Key}, &wire); err != nil {
 		return SwarmAcquired{}, fmt.Errorf("swarm acquire: %w", err)
 	}
-	return SwarmAcquired{Container: wire.SwarmContainer, Lease: SwarmLease(wire.Lease)}, nil
+	return SwarmAcquired{Container: wire.SwarmContainer, Lease: SwarmLease(wire.Lease), Replayed: wire.Replayed}, nil
 }
 
-// scrub removes the secrets this client holds (the bearer token and the
-// lease of the call) from text that may reach an error, a log or a tool
-// result: an orchestrator may echo what it was sent.
-func (c *SwarmClient) scrub(text, lease string) string {
-	for _, secret := range []string{lease, c.token} {
+// swarmSecrets are a call's own secrets, each sent in its header alone and
+// scrubbed from everything the call reports.
+type swarmSecrets struct {
+	lease, key string
+}
+
+// scrub removes the secrets this client holds (the bearer token, and the
+// lease and key of the call) from text that may reach an error, a log or a
+// tool result: an orchestrator may echo what it was sent.
+func (c *SwarmClient) scrub(text string, s swarmSecrets) string {
+	for _, secret := range []string{s.lease, s.key, c.token} {
 		if secret != "" {
 			text = strings.ReplaceAll(text, secret, "[redacted]")
 		}
@@ -176,7 +197,7 @@ func (c *SwarmClient) scrub(text, lease string) string {
 // transportError maps a failure to reach the orchestrator (DNS, refused,
 // timeout) to a NETWORK_ERROR. The text names the orchestrator's base URL and
 // the transport cause only — never the request URL a *url.Error prints.
-func (c *SwarmClient) transportError(ctx context.Context, err error, lease string) error {
+func (c *SwarmClient) transportError(ctx context.Context, err error, s swarmSecrets) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("request: %w", ctxErr)
 	}
@@ -186,7 +207,7 @@ func (c *SwarmClient) transportError(ctx context.Context, err error, lease strin
 		cause = ue.Err
 	}
 	pe := NewPlatformError(ErrNetworkError,
-		c.scrub(fmt.Sprintf("the orchestrator at %s did not answer: %v", c.baseURL, cause), lease), "")
+		c.scrub(fmt.Sprintf("the orchestrator at %s did not answer: %v", c.baseURL, cause), s), "")
 	pe.Cause = cause
 	return pe
 }
@@ -338,6 +359,12 @@ func (c *SwarmClient) Rollout(ctx context.Context) (SwarmRollout, error) {
 // do sends one request and decodes a JSON answer into out (nil: ignore the
 // body). lease, when non-empty, goes in the X-Swarm-Lease header.
 func (c *SwarmClient) do(ctx context.Context, method, path string, body []byte, lease string, out any) error {
+	return c.call(ctx, method, path, body, swarmSecrets{lease: lease}, out)
+}
+
+// call is do with the call's secrets: the lease in the X-Swarm-Lease header
+// and the key in the SwarmIdempotencyHeader header, each when non-empty.
+func (c *SwarmClient) call(ctx context.Context, method, path string, body []byte, s swarmSecrets, out any) error {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -351,12 +378,15 @@ func (c *SwarmClient) do(ctx context.Context, method, path string, body []byte, 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if lease != "" {
-		req.Header.Set("X-Swarm-Lease", lease)
+	if s.lease != "" {
+		req.Header.Set("X-Swarm-Lease", s.lease)
+	}
+	if s.key != "" {
+		req.Header.Set(SwarmIdempotencyHeader, s.key)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return c.transportError(ctx, err, lease)
+		return c.transportError(ctx, err, s)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, swarmMaxBody))
@@ -367,11 +397,11 @@ func (c *SwarmClient) do(ctx context.Context, method, path string, body []byte, 
 		se := parseSwarmError(resp.StatusCode, raw)
 		// Every field Error() prints is scrubbed, the code and the reason
 		// too: an orchestrator may echo what it was sent anywhere.
-		se.Code, se.Reason = c.scrub(se.Code, lease), c.scrub(se.Reason, lease)
-		se.Message = c.scrub(se.Message, lease)
-		se.Cause = c.scrub(se.Cause, lease)
+		se.Code, se.Reason = c.scrub(se.Code, s), c.scrub(se.Reason, s)
+		se.Message = c.scrub(se.Message, s)
+		se.Cause = c.scrub(se.Cause, s)
 		for i := range se.Details {
-			se.Details[i] = c.scrub(se.Details[i], lease)
+			se.Details[i] = c.scrub(se.Details[i], s)
 		}
 		return se
 	}
