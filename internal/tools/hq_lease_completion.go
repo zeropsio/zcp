@@ -137,8 +137,8 @@ func releaseSettledLeases(
 // every agent-held lease group of the change's branch in app, in every
 // repository, through the unforced branch guard, the build never waiting on
 // it. It runs once per build (ops.AcceptReleaseDue): a take resumed after it
-// ran releases nothing, and a group holding a copy acquired after the take
-// was answered is newer work, left to the agent. A group the guard keeps
+// ran releases nothing, and a group holding a copy the agent acquired after
+// the take was answered is newer work, left to the agent. A group the guard keeps
 // (work a release would lose, a pool asleep, a copy that does not answer)
 // stays until the change's Merge or Drop, and the lines name it.
 func releaseAcceptedCopies(ctx context.Context, stateDir, app string, build hq.PreviewBuild, resumed bool, read hq.MateRead, release leaseBranchRelease) []string {
@@ -161,7 +161,7 @@ func releaseAcceptedCopies(ctx context.Context, stateDir, app string, build hq.P
 }
 
 // releaseAcceptedGroups releases the groups of change number's branch whose
-// every copy was acquired by takenAt.
+// every copy of the agent's was acquired by takenAt.
 func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int, takenAt string, read hq.MateRead, release leaseBranchRelease) []string {
 	state, err := read.State()
 	if err != nil {
@@ -179,7 +179,9 @@ func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int
 		released, err := release(ctx, group.repoURL, group.branch, "", func(leases []ops.LeaseTargetInfo) bool {
 			group.leases = leases
 			return !slices.ContainsFunc(leases, func(lease ops.LeaseTargetInfo) bool {
-				return lease.HQ == nil || lease.HQ.AppID != app || lease.HQ.Repo != group.repo || lease.AcquiredAfter(takenAt)
+				// A copy zcp leased for a caller is the Draft's, never the
+				// agent's newer work, whenever the callers pass took it.
+				return lease.HQ == nil || lease.HQ.AppID != app || lease.HQ.Repo != group.repo || !lease.Caller && lease.AcquiredAfter(takenAt)
 			})
 		})
 		if errors.Is(err, ops.ErrNoLeaseOfBranch) || err == nil && len(released.Leases) == 0 {

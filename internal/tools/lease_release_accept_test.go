@@ -144,7 +144,7 @@ func TestPreviewTake_LRRebuild_ReleasesNothing(t *testing.T) {
 // recorded, and never a group holding a copy acquired for newer work.
 // witness: internal/ops/accept_release.go | 		delete(records, build) → 		_ = records
 // witness: internal/ops/accept_release.go | 		if resumed { → 		if false {
-// witness: internal/tools/hq_lease_completion.go | lease.HQ.Repo != group.repo || lease.AcquiredAfter(takenAt) → lease.HQ.Repo != group.repo
+// witness: internal/tools/hq_lease_completion.go | lease.HQ.Repo != group.repo || !lease.Caller && lease.AcquiredAfter(takenAt) → lease.HQ.Repo != group.repo
 func TestPreviewTake_LRAcceptOnce_AResumedTakeReleasesOnlyWhatItsFirstRunOwed(t *testing.T) {
 	recorded := func(takenAt string, done bool) func(dir, build string) {
 		return func(dir, build string) {
@@ -219,5 +219,33 @@ func TestPreviewTake_LRAcceptCaller_ACallersCopyGoesWithTheDraftsCopies(t *testi
 	}
 	if said := strings.Join(lines, "\n"); !strings.Contains(said, `repository "docs"`) || !strings.Contains(said, "docspool-1") {
 		t.Errorf("lines = %q, want the caller's repository and copy named", lines)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
+// witness: internal/tools/hq_lease_completion.go | !lease.Caller && lease.AcquiredAfter(takenAt) → lease.AcquiredAfter(takenAt)
+func TestPreviewTake_LRAcceptLateCaller_ACallersCopyLeasedAfterTheTakeGoesToo(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, []string{"docs"})
+	// The callers pass leased the docs copy half an hour after the take.
+	path := filepath.Join(dir, "leases", "docspool-1.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), "2026-10-25T10:00:00Z", "2026-10-25T11:30:00Z", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+	build.State = hq.PreviewBuildBuilding
+	takenAt, err := time.Parse(time.RFC3339, "2026-10-25T11:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ops.AcceptReleaseDue(t.Context(), dir, build.ID, false, takenAt); err != nil {
+		t.Fatal(err)
+	}
+	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, previewTestWork(state, build).read(), settledRelease(deps))
+	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
+		t.Errorf("held after the Accept's take = %v, lines %q; want the caller's late docspool-1 released with the Draft's copies", held, lines)
 	}
 }
