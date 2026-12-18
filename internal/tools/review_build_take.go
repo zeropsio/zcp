@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/inventory"
@@ -40,14 +39,20 @@ type previewBinding struct {
 	main string
 }
 
-// previewPrepared is a build's part set as the run reads it, and the
-// declarations its calls were read from (previewDeclarations), kept for the
-// take to read them again only where a main moved.
+// previewPrepared is a build's part set as the run reads it, and what it
+// was read from (previewValues), kept for the take to read it again only where
+// a main moved.
 type previewPrepared struct {
-	bindings     []previewBinding
-	declarations *previewDeclarations
+	bindings []previewBinding
+	values   *previewValues
+	// all is every part of the application the set was chosen from, stated
+	// the parts the build builds as changed, and mains each uncovered
+	// repository's main as the read named it.
+	all    []hq.PreviewPart
+	stated []hq.PartRef
+	mains  map[string]string
 	// unwired says, a line each, which repository's parts the build goes
-	// on without wiring as callers, and why (previewCallers).
+	// on without reading, and why (previewAppParts).
 	unwired []string
 }
 
@@ -60,13 +65,13 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 }
 
 // preparePreviewBindings is a build's part set: a taken build's as HQ
-// recorded it, else every part of each of its repositories and every caller
-// of one (docs/spec-mate.md §2.8e What a change touches), each with its setup
-// and the parts it calls, read from the declarations it is deployed from at
-// the mains the state names now.
+// recorded it, else the change's affected parts (docs/spec-mate.md §2.8e What
+// a change affects) out of every part of the application, each with its setup,
+// its role and the parts it calls, read where each part's copy runs at the
+// mains the state names now.
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) (previewPrepared, error) {
 	build, read := work.build, work.read()
-	prepared := previewPrepared{declarations: newPreviewDeclarations(d, work.app, metas)}
+	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), stated: build.Selection, mains: map[string]string{}}
 	var parts []hq.PreviewPart
 	mains := map[string]string{}
 	if build.State == hq.PreviewBuildBuilding {
@@ -80,23 +85,14 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			mains[r.Repo] = r.Main
 		}
 	} else {
-		var tier *workflow.MateTier
-		for _, r := range build.Repos {
-			changed, err := previewRepoParts(ctx, hqc, work.app, r.Repo, metas, hq.PreviewPart{Repo: r.Repo, Role: topology.PreviewChanged}, &tier)
-			if err != nil {
-				return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
-			}
-			parts = append(parts, changed...)
-		}
-		callers, unwired, err := previewCallers(ctx, prepared.declarations, hqc, work.app, build, read, metas, parts, &tier)
-		prepared.unwired = unwired
+		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas, prepared.mains)
+		prepared.all, prepared.unwired = all, unwired
 		if err != nil {
-			return previewPrepared{}, fmt.Errorf("read the parts that call this change's: %w", err)
+			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
 		}
-		parts = append(parts, callers...)
-		source := previewPartSource(previewQueuedRepos(read, build), func(repo string) string { return previewMain(read, repo) })
-		if parts, err = prepared.declarations.calls(ctx, parts, source); err != nil {
-			return previewPrepared{}, fmt.Errorf("read which parts each part calls: %w", err)
+		parts, err = prepared.values.affected(ctx, all, previewQueuedRepos(read, build), build.Selection, func(repo string) string { return prepared.mains[repo] })
+		if err != nil {
+			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
 		}
 	}
 	bindings, err := previewBindings(ctx, d, parts, metas, work.app, mains, read)
@@ -108,6 +104,24 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 	})
 	prepared.bindings = bindings
 	return prepared, nil
+}
+
+// recall is the prepared part set read again at the mains repos names: each
+// part's role and calls as the values there give them. A part the set no
+// longer holds stays a caller, so the take keeps the set it prepared.
+func (p previewPrepared) recall(ctx context.Context, parts []hq.PreviewPart, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
+	affected, err := p.values.affected(ctx, p.all, repos, p.stated, func(repo string) string { return p.mains[repo] })
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(parts)
+	for i := range out {
+		out[i].Role, out[i].Calls = topology.PreviewCaller, nil
+		if j := slices.IndexFunc(affected, func(a hq.PreviewPart) bool { return a.Repo == out[i].Repo && a.Part == out[i].Part }); j >= 0 {
+			out[i].Role, out[i].Calls = affected[j].Role, affected[j].Calls
+		}
+	}
+	return out, nil
 }
 
 // previewQueuedRepos is each repository of build with its queued head and
@@ -154,58 +168,45 @@ func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, meta
 	return parts, nil
 }
 
-// previewCallers is every part of a repository of the application build
-// does not cover whose declaration on its repository's main names, in
-// siblingEnv or siblingPreviewEnv, the pool of a part in changed: a direct
-// caller only. A repository HQ holds no main of has no main to deploy a
-// caller from, so it calls nothing the build could wire: the build goes on
-// without it, and unwired says so in a line naming its parts. Only a state
-// that could not be read holds the build.
-func previewCallers(ctx context.Context, declarations *previewDeclarations, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta, changed []hq.PreviewPart, tier **workflow.MateTier) (callers []hq.PreviewPart, unwired []string, err error) {
-	touched := make(map[string]bool)
-	for _, part := range changed {
-		if pool := reviewPoolForStage(metas, app, part.Repo, part.Part); pool != "" {
-			touched[pool] = true
-		}
-	}
-	if len(touched) == 0 {
-		return nil, nil, nil
-	}
+// previewAppParts is every part of each repository of the application, with
+// its setup: those the build covers, and those of every other repository HQ
+// holds a main of, whose main mains takes. A repository HQ holds no main of
+// has no main to read or deploy a part from: the build goes on without it,
+// and unwired says so in a line naming its parts. Only a state that could not
+// be read holds the build.
+func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta, mains map[string]string) (all []hq.PreviewPart, unwired []string, err error) {
 	repos := map[string]bool{}
 	for _, meta := range metas {
-		if meta == nil || meta.HQ == nil || meta.HQ.AppID != app || !hasPreviewBuilds(meta.HQ.Repo) {
-			continue
-		}
-		if _, covered := build.In(meta.HQ.Repo); !covered {
+		if meta != nil && meta.HQ != nil && meta.HQ.AppID == app && hasPreviewBuilds(meta.HQ.Repo) {
 			repos[meta.HQ.Repo] = true
 		}
 	}
+	for _, r := range build.Repos {
+		repos[r.Repo] = true
+	}
+	var tier *workflow.MateTier
 	for _, repo := range slices.Sorted(maps.Keys(repos)) {
-		row, err := read.Repo(repo)
-		if err != nil {
-			return nil, nil, fmt.Errorf("read the main of %s: %w", repo, err)
+		if _, covered := build.In(repo); !covered {
+			row, err := read.Repo(repo)
+			if err != nil {
+				return nil, nil, fmt.Errorf("read the main of %s: %w", repo, err)
+			}
+			if row == nil || row.MainHead == nil {
+				unwired = append(unwired, previewUnwiredLine(repo, reviewStages(metas, app, repo), row == nil))
+				continue
+			}
+			mains[repo] = *row.MainHead
 		}
-		if row == nil || row.MainHead == nil {
-			unwired = append(unwired, previewUnwiredLine(repo, reviewStages(metas, app, repo), row == nil))
-			continue
-		}
-		declaration, err := declarations.read(ctx, hq.BuildRepo{Repo: repo, Main: *row.MainHead})
-		if err != nil {
-			return nil, nil, fmt.Errorf("read the declaration of %s's main: %w", repo, err)
-		}
-		if !previewCalls(declaration, touched) {
-			continue
-		}
-		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo, Role: topology.PreviewCaller}, tier)
+		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo}, &tier)
 		if err != nil {
 			return nil, nil, err
 		}
-		callers = append(callers, parts...)
+		all = append(all, parts...)
 	}
-	return callers, unwired, nil
+	return all, unwired, nil
 }
 
-// previewUnwiredLine is the one line a build that goes on without wiring
+// previewUnwiredLine is the one line a build that goes on without reading
 // repo's parts says: which parts, and that HQ holds no main of repo
 // (absent: HQ does not know repo at all).
 func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) string {
@@ -220,55 +221,6 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
-// previewCalls reports whether a repository's declaration names one of
-// pools in siblingEnv or siblingPreviewEnv. A declaration that does not parse
-// names none.
-func previewCalls(declaration string, pools map[string]bool) bool {
-	for _, pool := range declaredPools(declaration) {
-		if pools[pool] {
-			return true
-		}
-	}
-	return false
-}
-
-// declaredPools are the pools a repository's declaration names in siblingEnv
-// or siblingPreviewEnv, sorted; none for one that does not parse.
-func declaredPools(declaration string) []string {
-	parsed, err := devsup.ParseDeclaration([]byte(declaration))
-	if err != nil {
-		return nil
-	}
-	var pools []string
-	for _, wiring := range []map[string]string{parsed.SiblingEnv, parsed.SiblingPreviewEnv} {
-		for _, pool := range wiring {
-			if !slices.Contains(pools, pool) {
-				pools = append(pools, pool)
-			}
-		}
-	}
-	slices.Sort(pools)
-	return pools
-}
-
-// previewDeclarations reads the declaration each part of a build is deployed
-// from — a part the change touches from its repository's head merged onto
-// that repository's main, a caller from its repository's main — once per
-// repository and commits, for what each part calls (docs/spec-mate.md
-// §2.8a.6, the part set's calls).
-type previewDeclarations struct {
-	d     devGitDeps
-	app   string
-	cache map[hq.BuildRepo]string
-	// pools names each pool's part, every repository's of the application,
-	// as the run's wiring names them.
-	pools map[string]string
-}
-
-func newPreviewDeclarations(d devGitDeps, app string, metas []*workflow.ServiceMeta) *previewDeclarations {
-	return &previewDeclarations{d: d, app: app, cache: map[hq.BuildRepo]string{}, pools: previewPools(metas, app)}
-}
-
 // previewPools names each dev pool of app's pairs by its part: the hostname
 // of its first stage, the part's main's preview.
 func previewPools(metas []*workflow.ServiceMeta, app string) map[string]string {
@@ -279,88 +231,6 @@ func previewPools(metas []*workflow.ServiceMeta, app string) map[string]string {
 		}
 	}
 	return pools
-}
-
-// read is the declaration of r's repository at r.Main, with r.Head merged
-// onto it when r names a head. A head that does not merge, or a tree with no
-// Zerops configuration, names no pool: the run fails its parts with that
-// reason, so the take goes on.
-func (p *previewDeclarations) read(ctx context.Context, r hq.BuildRepo) (string, error) {
-	if declaration, ok := p.cache[r]; ok {
-		return declaration, nil
-	}
-	source := ops.NewHQDeploySource(p.d.httpClient, hqIdentity(p.d.rt))
-	if r.Head != "" {
-		source = ops.NewHQPreviewDeploySource(p.d.httpClient, hqIdentity(p.d.rt), r.Main, r.Head)
-	}
-	opened, err := source.Open(ctx, p.app+"/"+r.Repo, r.Main)
-	var conflict *ops.MergeConflictError
-	var unconfigured *ops.MissingDeployConfigError
-	if errors.As(err, &conflict) || errors.As(err, &unconfigured) {
-		p.cache[r] = ""
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("open %s: %w", r.Repo, err)
-	}
-	_ = opened.Archive.Close()
-	p.cache[r] = opened.DevServersJSON
-	return opened.DevServersJSON, nil
-}
-
-// calls is parts, each with the other parts of the set it calls: those whose
-// pool the declaration it is deployed from names (source: its repository,
-// head and main), in siblingEnv or siblingPreviewEnv. A declaration names
-// pools, so only a part of a pool can be called: where no other part of the
-// set has one, nothing is read.
-func (p *previewDeclarations) calls(ctx context.Context, parts []hq.PreviewPart, source func(hq.PreviewPart) hq.BuildRepo) ([]hq.PreviewPart, error) {
-	out := slices.Clone(parts)
-	inSet, pooled := map[string]bool{}, map[string]bool{}
-	for _, part := range parts {
-		inSet[part.Part] = true
-	}
-	for _, part := range p.pools {
-		pooled[part] = inSet[part]
-	}
-	for i := range out {
-		out[i].Calls = nil
-		callable := false
-		for part, inIt := range pooled {
-			callable = callable || (inIt && part != out[i].Part)
-		}
-		if !callable {
-			continue
-		}
-		from := source(out[i])
-		if from.Main == "" {
-			return nil, fmt.Errorf("the main of %s is unknown", out[i].Repo)
-		}
-		declaration, err := p.read(ctx, from)
-		if err != nil {
-			return nil, err
-		}
-		for _, pool := range declaredPools(declaration) {
-			if called := p.pools[pool]; called != "" && called != out[i].Part && inSet[called] && !slices.Contains(out[i].Calls, called) {
-				out[i].Calls = append(out[i].Calls, called)
-			}
-		}
-		slices.Sort(out[i].Calls)
-	}
-	return out, nil
-}
-
-// previewPartSource is where a part of build is deployed from: a part the
-// change touches from its repository's entry in repos (its head and main),
-// a caller from its repository's main as callerMain names it.
-func previewPartSource(repos []hq.BuildRepo, callerMain func(repo string) string) func(hq.PreviewPart) hq.BuildRepo {
-	return func(part hq.PreviewPart) hq.BuildRepo {
-		if part.Role == topology.PreviewChanged {
-			if i := slices.IndexFunc(repos, func(r hq.BuildRepo) bool { return r.Repo == part.Repo }); i >= 0 {
-				return repos[i]
-			}
-		}
-		return hq.BuildRepo{Repo: part.Repo, Main: callerMain(part.Repo)}
-	}
 }
 
 // previewBindings reads each part's main's preview. A caller is built

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -61,11 +60,12 @@ func PreviewHostnames(previews []PreviewService) map[string]bool {
 }
 
 // ImportPreviewService imports a change's preview of a part: the type of the
-// part's main's preview, one container, its mark, and the subdomain's
-// variable where the setup serves HTTP. Nothing else is set: shared storage
-// is mounted by the part's own initCommands, and the subdomain itself is
-// enabled after the first deploy, before which Zerops refuses it.
-func ImportPreviewService(ctx context.Context, client platform.Client, projectID, hostname, serviceType string, mark topology.PreviewMark, http bool) error {
+// part's main's preview, one container, its mark, its part's own vault
+// values wired (PreviewVault) and the subdomain's variable where the setup
+// serves HTTP. Nothing else is set: shared storage is mounted by the part's
+// own initCommands, and the subdomain itself is enabled after the first
+// deploy, before which Zerops refuses it.
+func ImportPreviewService(ctx context.Context, client platform.Client, projectID, hostname, serviceType string, mark topology.PreviewMark, vault []PreviewVaultValue, http bool) error {
 	service := map[string]any{
 		"hostname":      hostname,
 		"type":          serviceType,
@@ -73,10 +73,84 @@ func ImportPreviewService(ctx context.Context, client platform.Client, projectID
 		"maxContainers": 1,
 		"envVariables":  map[string]string{topology.PreviewMarkKey: mark.Encode()},
 	}
+	// Each value carries its own flag, so the import's name rule never makes
+	// a value sensitive that the vault holds plain.
+	values := map[string]any{}
+	for _, v := range vault {
+		values[v.Key] = map[string]any{"value": v.Value, "sensitive": v.Sensitive}
+	}
+	if len(values) > 0 {
+		service["vault"] = values
+	}
 	if http {
 		service["enableSubdomainAccess"] = true
 	}
 	return importOneService(ctx, client, projectID, service)
+}
+
+// PreviewVaultValue is one of a part's own vault values as its preview gets
+// it, wired.
+type PreviewVaultValue struct {
+	Key, Value string
+	Sensitive  bool
+}
+
+// PreviewVault is what a part's preview gets of the service variables of its
+// main's preview, rows as the vault holds them (docs/spec-mate.md §2.8e The
+// service): each value wired, except a ZCP_* name, a system variable, a
+// value the platform withheld and a key the deployed setup's run.envVariables
+// names (setupKeys), which the setup's value beats and Zerops refuses beside
+// it. Sorted by key.
+func PreviewVault(rows []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) []PreviewVaultValue {
+	var out []PreviewVaultValue
+	for _, row := range rows {
+		if row.IsSystem() || row.Masked || strings.HasPrefix(row.Key, "ZCP_") || setupKeys[row.Key] {
+			continue
+		}
+		out = append(out, PreviewVaultValue{Key: row.Key, Value: wire(row.Content), Sensitive: row.Sensitive})
+	}
+	slices.SortFunc(out, func(a, b PreviewVaultValue) int { return strings.Compare(a.Key, b.Key) })
+	return out
+}
+
+// ApplyPreviewVault makes the preview service's own variables want, before a
+// build of it deploys: a key it lacks is created, one whose value differs —
+// or that the platform withholds — is written again, and one want no longer
+// names goes; its mark stays. Every build applies them, so a vault edit
+// reaches the change's previews at their next build. Zerops runs a service's
+// processes one after another, so the deploy asked next runs with them.
+func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID string, want []PreviewVaultValue) error {
+	held, err := FetchServiceUserEnvs(ctx, client, serviceID)
+	if err != nil {
+		return fmt.Errorf("read the preview's variables: %w", err)
+	}
+	wanted := make(map[string]PreviewVaultValue, len(want))
+	for _, v := range want {
+		wanted[v.Key] = v
+	}
+	written := map[string]bool{}
+	for _, row := range held {
+		v, keep := wanted[row.Key]
+		switch {
+		case row.Key == topology.PreviewMarkKey:
+			continue
+		case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive:
+			written[row.Key] = true
+			continue
+		}
+		if _, err := client.DeleteUserData(ctx, row.ID); err != nil {
+			return fmt.Errorf("remove the preview's %s: %w", row.Key, err)
+		}
+	}
+	for _, v := range want {
+		if written[v.Key] {
+			continue
+		}
+		if _, err := client.CreateServiceEnvVar(ctx, serviceID, v.Key, v.Value, v.Sensitive); err != nil {
+			return fmt.Errorf("write the preview's %s: %w", v.Key, err)
+		}
+	}
+	return nil
 }
 
 // importOneService imports one service zcp makes for a build of its own (a
@@ -136,53 +210,45 @@ func waitPreviewImport(ctx context.Context, client platform.Client, hostname str
 	return nil
 }
 
-// PreviewWiring is what a part's preview deploys with in its setup's
-// run.envVariables (docs/spec-mate.md §2.8e Wiring): each named variable set
-// to its value, and every reference to the part's own main's preview
-// (`${<Stage>_…}`) moved to its preview service (`${<Service>_…}`).
-type PreviewWiring struct {
-	Set            map[string]string
-	Stage, Service string
-}
-
-// WirePreviewSetup is body, a zerops.yaml, with setup's run.envVariables
-// wired. Every other byte of meaning stays: the copy lives for the deploy
-// alone. A setup the file does not hold is an error.
-func WirePreviewSetup(body, setup string, w PreviewWiring) (string, error) {
-	var raw struct {
-		Zerops []map[string]any `yaml:"zerops"`
-		Other  map[string]any   `yaml:",inline"`
+// SetupLists is setup's run.envVariables and build.envVariables in body, a
+// zerops.yaml, its extends resolved: each list by name, string values only. A
+// setup the file does not hold is an error.
+func SetupLists(body, setup string) (run, build map[string]string, err error) {
+	entry, _, _, err := previewSetupEntry(body, setup)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
-		return "", fmt.Errorf("read the preview's setup: %w", err)
-	}
-	resolved := resolveExtends(raw.Zerops)
-	i := slices.IndexFunc(resolved, func(entry map[string]any) bool { return entry["setup"] == setup })
-	if i < 0 {
-		return "", fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)
-	}
-	entry := resolved[i]
-	run, _ := entry["run"].(map[string]any)
-	if run == nil {
-		run = make(map[string]any)
-	}
-	vars, _ := run["envVariables"].(map[string]any)
-	if vars == nil {
-		vars = make(map[string]any)
-	}
-	if w.Stage != "" && w.Service != "" && w.Stage != w.Service {
+	lists := [2]map[string]string{{}, {}}
+	for i, section := range []string{"run", "build"} {
+		block, _ := entry[section].(map[string]any)
+		vars, _ := block["envVariables"].(map[string]any)
 		for name, value := range vars {
 			if text, ok := value.(string); ok {
-				vars[name] = strings.ReplaceAll(text, "${"+w.Stage+"_", "${"+w.Service+"_")
+				lists[i][name] = text
 			}
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(w.Set)) {
-		vars[name] = w.Set[name]
+	return lists[0], lists[1], nil
+}
+
+// WirePreviewSetup is body, a zerops.yaml, with setup's run.envVariables and
+// build.envVariables each rewritten by wire (docs/spec-mate.md §2.8e
+// Wiring), so an address the build bakes in is the preview's too. Every other
+// byte of meaning stays: the copy lives for the deploy alone. A setup the
+// file does not hold is an error.
+func WirePreviewSetup(body, setup string, wire func(string) string) (string, error) {
+	entry, raw, i, err := previewSetupEntry(body, setup)
+	if err != nil {
+		return "", err
 	}
-	if len(vars) > 0 {
-		run["envVariables"] = vars
-		entry["run"] = run
+	for _, section := range []string{"run", "build"} {
+		block, _ := entry[section].(map[string]any)
+		vars, _ := block["envVariables"].(map[string]any)
+		for name, value := range vars {
+			if text, ok := value.(string); ok {
+				vars[name] = wire(text)
+			}
+		}
 	}
 	raw.Zerops[i] = entry
 	encoded, err := yaml.Marshal(raw)
@@ -190,4 +256,25 @@ func WirePreviewSetup(body, setup string, w PreviewWiring) (string, error) {
 		return "", fmt.Errorf("write the preview's setup: %w", err)
 	}
 	return string(encoded), nil
+}
+
+// previewZerops is a zerops.yaml as the preview's copy reads and writes it.
+type previewZerops struct {
+	Zerops []map[string]any `yaml:"zerops"`
+	Other  map[string]any   `yaml:",inline"`
+}
+
+// previewSetupEntry is setup's entry in body, its extends resolved, the file
+// as written, and the entry's index there.
+func previewSetupEntry(body, setup string) (map[string]any, previewZerops, int, error) {
+	var raw previewZerops
+	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
+		return nil, raw, 0, fmt.Errorf("read the preview's setup: %w", err)
+	}
+	resolved := resolveExtends(raw.Zerops)
+	i := slices.IndexFunc(resolved, func(entry map[string]any) bool { return entry["setup"] == setup })
+	if i < 0 {
+		return nil, raw, 0, fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)
+	}
+	return resolved[i], raw, i, nil
 }

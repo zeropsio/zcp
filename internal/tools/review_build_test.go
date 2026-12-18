@@ -109,6 +109,53 @@ func TestReviewStages_RBStages_Repository_CoversParts(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_values.go | part.Role, part.Calls = topology.PreviewCaller, a.Calls → part.Role, part.Calls = topology.PreviewCaller, nil
+// witness: internal/tools/review_build_values.go | values.Values[setup+" build "+name] = value → _, _ = name, value
+// witness: internal/tools/review_build_values.go | values.Values[host+" vault "+row.Key] = row.Content → _ = row
+func TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt(t *testing.T) {
+	t.Parallel()
+	code := hq.BuildRepo{Repo: "code", Head: "head", Main: "main"}
+	other := hq.BuildRepo{Repo: "other", Main: "other-main"}
+	values := &previewValues{
+		yaml: map[hq.BuildRepo]string{
+			code: "zerops: [{setup: api}, {setup: web, run: {envVariables: {API_URL: 'http://apistage:3000'}}}]",
+			// adminstage's build reaches apistage's public address.
+			other: "zerops: [{setup: admin, build: {envVariables: {API: 'https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app'}}}, {setup: docs}, {setup: mail}]",
+		},
+		vault: map[string][]platform.ServiceEnvVar{},
+	}
+	services := make([]platform.ServiceStack, 0, 5)
+	for _, name := range []string{"apistage", "webstage", "adminstage", "docsstage", "mailstage"} {
+		services = append(services, platform.ServiceStack{ID: name, Name: name, ProjectID: "project"})
+	}
+	values.d = devGitDeps{rt: runtime.Info{ProjectID: "project"}, client: platform.NewMock().
+		WithProject(&platform.Project{ID: "project", SubdomainHost: "test"}).WithServices(services).
+		WithServiceEnv("docsstage", []platform.ServiceEnvVar{{Key: "ADMIN_HOST", Content: "adminstage"}}).
+		WithServiceEnv("mailstage", []platform.ServiceEnvVar{{Key: "RELAY", Content: "relay.example"}})}
+	part := func(repo, name, setup string) hq.PreviewPart {
+		return hq.PreviewPart{Repo: repo, Part: name, Setup: setup}
+	}
+	all := []hq.PreviewPart{part("code", "apistage", "api"), part("code", "webstage", "web"),
+		part("other", "adminstage", "admin"), part("other", "docsstage", "docs"), part("other", "mailstage", "mail")}
+	got, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, func(string) string { return other.Main })
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := func(p hq.PreviewPart, r topology.PreviewRole, calls ...string) hq.PreviewPart {
+		p.Role, p.Calls = r, calls
+		return p
+	}
+	want := []hq.PreviewPart{
+		role(all[0], topology.PreviewChanged),
+		role(all[1], topology.PreviewChanged, "apistage"),
+		role(all[2], topology.PreviewCaller, "apistage"),
+		role(all[3], topology.PreviewCaller, "adminstage"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("part set %+v, want %+v", got, want)
+	}
+}
+
 // witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) { → if false {
 // witness: internal/tools/review_build_take.go | if len(build.Parts) == 0 { → if false {
 func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
@@ -116,6 +163,7 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 	changed := func(part, setup string) hq.PreviewPart {
 		return hq.PreviewPart{Repo: "code", Part: part, Setup: setup, Role: topology.PreviewChanged}
 	}
+	recorded := func(part, setup string) hq.PreviewPart { return hq.PreviewPart{Repo: "code", Part: part, Setup: setup} }
 	for _, tc := range []struct {
 		name, tier string
 		stages     []topology.StageRef
@@ -127,7 +175,7 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 		{name: "stand-up has not written its first record", tier: hqtest.Recipe(t, "tier.present"), missing: "apistage"},
 		{name: "stand-up wrote one of two parts", tier: hqtest.Recipe(t, "tier.present"), stages: []topology.StageRef{{Hostname: "apistage"}}, missing: "workerstage"},
 		{name: "all declared parts", tier: hqtest.Recipe(t, "tier.present"), stages: []topology.StageRef{{Hostname: "apistage"}, {Hostname: "workerstage"}},
-			want: []hq.PreviewPart{changed("apistage", "api"), changed("workerstage", "worker")}},
+			want: []hq.PreviewPart{recorded("apistage", "api"), recorded("workerstage", "worker")}},
 		{name: "inherited take has no parts", inherited: true, missing: "the taken part set is missing"},
 		{name: "inherited take has its recorded part", inherited: true, want: []hq.PreviewPart{changed("apistage", "api")}},
 	} {
@@ -158,16 +206,27 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 			if tc.missing != "" && tc.inherited {
 				work.build.Parts = nil
 			}
-			bindings, err := preparePreviewBuild(t.Context(), d, client, *work)
+			// A queued build's inventory is every part of the application,
+			// before its values choose the affected ones.
+			got := []hq.PreviewPart{}
+			var err error
+			if tc.inherited {
+				var bindings previewPrepared
+				bindings, err = preparePreviewBuild(t.Context(), d, client, *work)
+				for _, binding := range bindings.bindings {
+					got = append(got, binding.part)
+				}
+			} else {
+				metas, _ := workflow.ListServiceMetas(d.stateDir)
+				var all []hq.PreviewPart
+				all, _, err = previewAppParts(t.Context(), client, "app", work.build, work.read(), metas, map[string]string{})
+				got = append(got, all...)
+			}
 			if (err != nil) != (tc.missing != "") || (err != nil && !strings.Contains(err.Error(), tc.missing)) {
 				t.Fatalf("part set returned %v, missing part %q", err, tc.missing)
 			}
 			if err != nil {
 				return
-			}
-			got := make([]hq.PreviewPart, 0, len(bindings.bindings))
-			for _, binding := range bindings.bindings {
-				got = append(got, binding.part)
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("part set = %+v, want %+v", got, tc.want)
@@ -805,7 +864,7 @@ func previewTestRun(t *testing.T, d devGitDeps, report *previewReport, source op
 	t.Helper()
 	build := previewTestState(t, hqtest.Change(t, "state.previewBuild.building")).Mate.PreviewBuilds[0]
 	return previewRun{d: d, work: &previewWork{app: "app", build: build}, repos: build.Repos, trees: map[string]string{}, app: "app",
-		merged: map[string]ops.DeploySource{"code": source}, plain: source, pools: map[string]string{}, report: report}
+		merged: map[string]ops.DeploySource{"code": source}, plain: source, report: report}
 }
 
 func previewTestDeps(t *testing.T) devGitDeps {
@@ -1377,12 +1436,19 @@ type previewProject struct {
 
 // previewImport is one service an import asked for.
 type previewImport struct {
-	Hostname              string            `yaml:"hostname"`
-	Type                  string            `yaml:"type"`
-	MinContainers         int               `yaml:"minContainers"`
-	MaxContainers         int               `yaml:"maxContainers"`
-	EnableSubdomainAccess bool              `yaml:"enableSubdomainAccess"`
-	EnvVariables          map[string]string `yaml:"envVariables"`
+	Hostname              string                      `yaml:"hostname"`
+	Type                  string                      `yaml:"type"`
+	MinContainers         int                         `yaml:"minContainers"`
+	MaxContainers         int                         `yaml:"maxContainers"`
+	EnableSubdomainAccess bool                        `yaml:"enableSubdomainAccess"`
+	EnvVariables          map[string]string           `yaml:"envVariables"`
+	Vault                 map[string]previewVaultItem `yaml:"vault"`
+}
+
+// previewVaultItem is one vault value an import asked for.
+type previewVaultItem struct {
+	Value     string `yaml:"value"`
+	Sensitive bool   `yaml:"sensitive"`
 }
 
 // reveal lists the services whose import answers were lost.
@@ -1816,7 +1882,7 @@ func TestPreviewBuild_RBUpdate_ATakeOfAnOlderZcp_IsReadByTheSameRows(t *testing.
 			work := previewTestWork(previewTestState(t, record), previewTestState(t, record).Mate.PreviewBuilds[0])
 			report := previewReport{hq: previewTestHQ(t, doer), buildID: "build-1", waits: &work.waits,
 				last: hq.PreviewBuildProgress{TakeID: work.build.TakeID, Steps: work.build.Steps}}
-			run := previewRunOf(t.Context(), d, work, work.build.Repos, &report)
+			run := previewRunOf(t.Context(), d, work, work.build.Repos, &report, nil)
 			run.merged = map[string]ops.DeploySource{"code": reviewTestSource{yaml: "zerops: [{setup: api}]"}}
 			binding := previewTestBinding()
 			result, err := run.build(t.Context(), []previewBinding{binding}, hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
@@ -2576,7 +2642,7 @@ func TestPreviewStage_RBAdoptSettle_AnAcceptWaitsOutTheStopBeforeItAdopts(t *tes
 // binding's candidate into apic7, with the setup run prepares and wires now.
 func previewTestCheckRecord(t *testing.T, run *previewRun, binding previewBinding, version string) {
 	t.Helper()
-	source := run.readySource(&previewPart{binding: binding}, "apic7")
+	source := run.readySource(&previewPart{binding: binding})
 	opened, err := source.Open(t.Context(), "app/code", run.checkedCandidate(binding))
 	if err != nil {
 		t.Fatal(err)
@@ -2612,7 +2678,9 @@ func TestPreviewStage_RBAdoptSetup_AnAcceptBuildsAgainWhenTheCheckedWiringMoved(
 				return platform.ServiceStack{ID: "other", Name: "otherstage", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
 					Ports: []platform.Port{{Port: port, Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
 			}
-			previewTestServices(d.client.(*platform.Mock), service, called(tc.acceptPort)).
+			otherPreview := platform.ServiceStack{ID: "otherc7", Name: "otherc7", ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE")}
+			previewTestServices(d.client.(*platform.Mock), service, called(tc.acceptPort), otherPreview).
+				WithServiceEnv("otherc7", previewTestMark(7, "otherstage")).
 				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "checked", Status: "ACTIVE"}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "checked", Name: checked, ServiceStackID: "preview"}}).
 				WithError("CreateAppVersion", errors.New("must not create a version"))
@@ -2620,13 +2688,14 @@ func TestPreviewStage_RBAdoptSetup_AnAcceptBuildsAgainWhenTheCheckedWiringMoved(
 				_, answer := previewAnswerProgress(t, req)
 				return answer, nil
 			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
-			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n", devServers: `{"version":1,"siblingPreviewEnv":{"OTHER_URL":"otherpool"}}`}
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      envVariables:\n        OTHER_URL: https://otherstage-test-3000.prg1.zerops.app\n"}
 			run := previewTestRun(t, d, &report, source)
 			run.work.build.Origin = hq.PreviewBuildAccept
-			run.pools, run.subdomainHost = map[string]string{"otherpool": "otherstage"}, "test.prg1.zerops.app"
+			run.subdomainHost = "test.prg1.zerops.app"
 			binding := previewTestBinding()
 			if tc.recorded {
-				run.view = previewView{services: []platform.ServiceStack{called(tc.checkedPort)}}
+				run.view = previewView{services: []platform.ServiceStack{called(tc.checkedPort), otherPreview},
+					previews: []ops.PreviewService{{Service: otherPreview, Mark: topology.PreviewMark{Number: 7, Part: "otherstage", Role: topology.PreviewChanged}}}}
 				previewTestCheckRecord(t, &run, binding, "checked")
 			}
 			part, _, _ := previewTestPass(t, &run, binding, partUnread)
@@ -3802,54 +3871,10 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 	}
 }
 
-// witness: internal/tools/review_build_take.go | for _, wiring := range []map[string]string{parsed.SiblingEnv, parsed.SiblingPreviewEnv} { → for _, wiring := range []map[string]string{parsed.SiblingEnv} {
-// witness: internal/tools/review_build_take.go | if pools[pool] { → if pool != "" {
-// witness: internal/tools/review_build_take.go | part := like → part := hq.PreviewPart{Repo: repo, Role: topology.PreviewChanged}
-func TestPreviewParts_RBParts_TouchedPartsAndTheirCallers(t *testing.T) {
-	t.Parallel()
-	touched := map[string]bool{"apipool": true}
-	for _, tc := range []struct {
-		name, declaration string
-		calls             bool
-	}{
-		{"names a touched part's pool in siblingEnv", `{"version":1,"siblingEnv":{"API_HOST":"apipool"}}`, true},
-		{"names a touched part's pool in siblingPreviewEnv", `{"version":1,"siblingPreviewEnv":{"API_URL":"apipool"}}`, true},
-		{"names another pool", `{"version":1,"siblingEnv":{"AUTH_HOST":"authpool"}}`, false},
-		{"names no pool", `{"version":1}`, false},
-		{"does not parse", `{"version":`, false},
-	} {
-		if got := previewCalls(tc.declaration, touched); got != tc.calls {
-			t.Errorf("%s: calls %t, want %t", tc.name, got, tc.calls)
-		}
-	}
-	metas := []*workflow.ServiceMeta{
-		{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}, Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}},
-		{Hostname: "webdev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "web"},
-			Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "adminstage", SetupName: "admin"}}},
-	}
-	tier := &workflow.MateTier{}
-	for _, tc := range []struct {
-		repo string
-		role topology.PreviewRole
-		want []hq.PreviewPart
-	}{
-		{"code", topology.PreviewChanged, []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}}},
-		{"web", topology.PreviewCaller, []hq.PreviewPart{
-			{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller},
-			{Repo: "web", Part: "adminstage", Setup: "admin", Role: topology.PreviewCaller},
-		}},
-	} {
-		got, err := previewRepoParts(t.Context(), hq.Client{}, "app", tc.repo, metas, hq.PreviewPart{Repo: tc.repo, Role: tc.role}, &tier)
-		if err != nil || !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("parts of %s = %+v, %v; want %+v", tc.repo, got, err, tc.want)
-		}
-	}
-}
-
 // witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Number: build.Number, → mark := topology.PreviewMark{Number: build.Number + 1,
 // witness: internal/tools/review_build_run.go | if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
 // witness: internal/tools/review_build_run.go | if err == nil || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil {
-// witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http && r.public()) → "nodejs@20", mark, part.binding.http && r.public())
+// witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && r.public()) → "nodejs@20", mark, vault, part.binding.http && r.public())
 func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	t.Parallel()
 	other := func(name string) platform.ServiceStack {
@@ -3924,9 +3949,8 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | } else if svc := r.view.of(hq.PreviewPart{Part: part, Role: topology.PreviewChanged}); svc != nil { → } else if svc := r.view.of(hq.PreviewPart{Part: part, Role: topology.PreviewCaller}); svc != nil {
-// witness: internal/tools/review_build_run.go | host = service → host = part
-// witness: internal/tools/review_build_run.go | address = ops.BuildSubdomainURL(host, r.subdomainHost, port.Port) → address = ops.BuildSubdomainURL(part, r.subdomainHost, port.Port)
+// witness: internal/tools/review_build_run.go | if preview.Mark.Number != r.work.build.Number { → if false {
+// witness: internal/tools/review_build_run.go | if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" { → if address := ops.BuildSubdomainURL(preview.Mark.Part, r.subdomainHost, port.Port); address != "" {
 func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) {
 	t.Parallel()
 	service := func(name string, port int) platform.ServiceStack {
@@ -3948,25 +3972,16 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	}
 	run := previewTestRun(t, devGitDeps{}, nil, nil)
 	run.subdomainHost = "test.prg1.zerops.app"
-	run.pools = map[string]string{"apipool": "apistage", "webpool": "webstage", "adminpool": "adminstage", "authpool": "authstage"}
 	run.view = previewView{services: services, previews: previews, change: run.work.build}
-	for _, tc := range []struct {
-		name, part, service, declaration string
-		role                             topology.PreviewRole
-		want                             map[string]string
-	}{
-		{name: "a part the change touches", part: "webstage", service: "webc7", role: topology.PreviewChanged,
-			declaration: `{"version":1,"siblingEnv":{"API_HOST":"apipool","AUTH_HOST":"authpool","ADMIN_HOST":"adminpool","SELF_HOST":"webpool","GONE_HOST":"gonepool"},"siblingPreviewEnv":{"API_URL":"apipool","AUTH_URL":"authpool"}}`,
-			want: map[string]string{"API_HOST": "apic7", "AUTH_HOST": "authstage", "ADMIN_HOST": "adminstage", "SELF_HOST": "webc7",
-				"API_URL": "https://apic7-test-3000.prg1.zerops.app", "AUTH_URL": "https://authstage-test.prg1.zerops.app"}},
-		{name: "a caller", part: "adminstage", service: "adminc7", role: topology.PreviewCaller,
-			declaration: `{"version":1,"siblingEnv":{"API_HOST":"apipool","SELF_HOST":"adminpool"}}`,
-			want:        map[string]string{"API_HOST": "apic7", "SELF_HOST": "adminc7"}},
+	for value, want := range map[string]string{
+		"http://apistage:3000":                       "http://apic7:3000",
+		"https://apistage-test-3000.prg1.zerops.app": "https://apic7-test-3000.prg1.zerops.app",
+		"adminstage":                             "adminc7",
+		"http://webstage/":                       "http://webc7/",
+		"https://authstage-test.prg1.zerops.app": "https://authstage-test.prg1.zerops.app",
 	} {
-		binding := previewBinding{part: hq.PreviewPart{Repo: "code", Part: tc.part, Role: tc.role}}
-		got, _ := run.wiring(binding, tc.service, tc.declaration)
-		if want := (ops.PreviewWiring{Set: tc.want, Stage: tc.part, Service: tc.service}); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: wiring = %+v, want %+v", tc.name, got, want)
+		if got := run.wire(value); got != want {
+			t.Errorf("wire(%q) = %q, want %q", value, got, want)
 		}
 	}
 }
@@ -4002,6 +4017,97 @@ func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T
 				t.Errorf("a %s preview saw %q, want %q", tc.status, got, tc.want)
 			}
 		})
+	}
+}
+
+// previewTestValues gives run the part apistage's own vault values and
+// repository code's zerops.yaml at the build's revision, as read already.
+func previewTestValues(run *previewRun, vault []platform.ServiceEnvVar, zeropsYaml string) {
+	from, _ := repoOf(run.repos, "code")
+	run.values = &previewValues{yaml: map[hq.BuildRepo]string{from: zeropsYaml},
+		vault: map[string][]platform.ServiceEnvVar{"apistage": vault}}
+}
+
+// previewTestWebstage is the part webstage's main's preview and change #7's
+// preview of it, webc7, marked.
+func previewTestWebstage(mock *platform.Mock) []platform.ServiceStack {
+	web, preview := previewTestMain(), previewTestMain()
+	web.ID, web.Name, preview.ID, preview.Name = "web", "webstage", "webc7", "webc7"
+	mock.WithServiceEnv("webc7", previewTestMark(7, "webstage"))
+	return []platform.ServiceStack{web, preview}
+}
+
+// previewTestVault is apistage's own vault: a value pointing at webstage, a
+// secret, a name its setup's run.envVariables also gives, a system variable
+// and zcp's own.
+var previewTestVault = []platform.ServiceEnvVar{
+	{Key: "WEB_URL", Content: "http://webstage"},
+	{Key: "TOKEN", Content: "token-value", Sensitive: true},
+	{Key: "PORT", Content: "80"},
+	{Key: "hostname", Content: "apistage", Type: platform.ServiceEnvSystem},
+	{Key: "ZCP_OWN", Content: "zcp"},
+}
+
+// witness: internal/ops/preview_service.go | for _, v := range vault { → for _, v := range vault[:0] {
+// witness: internal/tools/review_build_run.go | return ops.PreviewVault(rows, keys, r.wire), nil → return ops.PreviewVault(rows, keys, func(v string) string { return v }), nil
+// witness: internal/ops/preview_service.go | strings.HasPrefix(row.Key, "ZCP_") || setupKeys[row.Key] { → strings.HasPrefix(row.Key, "ZCP_") {
+func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	mock := d.client.(*platform.Mock)
+	mock.WithServices(append([]platform.ServiceStack{previewTestMain()}, previewTestWebstage(mock)...)).
+		WithError("BuildAndDeployAppVersion", errors.New("the build is not this case's"))
+	project := &previewProject{Mock: mock}
+	d.client = project
+	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, reply := previewAnswerProgress(t, req)
+		return reply, nil
+	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
+	previewTestValues(&run, previewTestVault, "zerops: [{setup: api, run: {envVariables: {PORT: '3000'}}}]")
+	if _, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread); err != nil {
+		t.Fatal(err)
+	}
+	mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}.Encode()
+	want := []previewImport{{Hostname: "apic7", Type: "nodejs@22", MinContainers: 1, MaxContainers: 1,
+		EnvVariables: map[string]string{topology.PreviewMarkKey: mark},
+		Vault:        map[string]previewVaultItem{"WEB_URL": {Value: "http://webc7"}, "TOKEN": {Value: "token-value", Sensitive: true}}}}
+	if !reflect.DeepEqual(project.imports, want) {
+		t.Errorf("imports %+v, want %+v", project.imports, want)
+	}
+}
+
+// witness: internal/tools/review_build_run.go | err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault) → err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault[:0])
+// witness: internal/ops/preview_service.go | case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive: → case keep && !row.Masked && row.Sensitive == v.Sensitive:
+func TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	mock := d.client.(*platform.Mock)
+	preview := previewTestPreview()
+	mock.WithServices(append([]platform.ServiceStack{previewTestMain(), preview}, previewTestWebstage(mock)...)).
+		WithServiceEnv("preview", append(previewTestMark(7, "apistage"),
+			platform.ServiceEnvVar{ID: "held-web", Key: "WEB_URL", Content: "http://webstage"},
+			platform.ServiceEnvVar{ID: "held-gone", Key: "GONE", Content: "removed from the vault"})).
+		WithError("BuildAndDeployAppVersion", errors.New("the build is not this case's"))
+	d.client = &previewProject{Mock: mock}
+	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, reply := previewAnswerProgress(t, req)
+		return reply, nil
+	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
+	previewTestValues(&run, []platform.ServiceEnvVar{{Key: "WEB_URL", Content: "http://webstage"}, {Key: "ADDED", Content: "since the import"}},
+		"zerops: [{setup: api}]")
+	if _, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread); err != nil {
+		t.Fatal(err)
+	}
+	held, _ := mock.GetServiceEnv(t.Context(), "preview")
+	got := map[string]string{}
+	for _, row := range held {
+		got[row.Key] = row.Content
+	}
+	want := map[string]string{topology.PreviewMarkKey: previewTestMark(7, "apistage")[0].Content, "WEB_URL": "http://webc7", "ADDED": "since the import"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the preview holds %v, want %v", got, want)
 	}
 }
 
@@ -4161,35 +4267,6 @@ func TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/review_build_take.go | return repos[i] → return hq.BuildRepo{Repo: part.Repo, Main: repos[i].Main}
-func TestPreviewTake_RBCalls_EachPartCallsWhatItsOwnDeclarationNames(t *testing.T) {
-	t.Parallel()
-	declarations := &previewDeclarations{app: "app",
-		pools: map[string]string{"apipool": "apistage", "webpool": "webstage", "adminpool": "adminstage", "authpool": "authstage"},
-		cache: map[hq.BuildRepo]string{
-			twoReposTaken[0]:                         `{"version":1}`,
-			twoReposTaken[1]:                         `{"version":1,"siblingEnv":{"API_HOST":"apipool","AUTH_HOST":"authpool"}}`,
-			{Repo: "code", Main: twoReposCodeMain}:   `{"version":1}`,
-			{Repo: "web", Main: twoReposWebMain}:     `{"version":1}`,
-			{Repo: "admin", Main: twoReposAdminMain}: `{"version":1,"siblingPreviewEnv":{"API_URL":"apipool","SELF_URL":"adminpool"}}`,
-		}}
-	parts := []hq.PreviewPart{
-		{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
-		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
-		{Repo: "admin", Part: "adminstage", Setup: "admin", Role: topology.PreviewCaller},
-	}
-	got, err := declarations.calls(t.Context(), parts, previewPartSource(twoReposTaken, func(string) string { return twoReposAdminMain }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := [][]string{nil, {"apistage"}, {"apistage"}}
-	for i, part := range got {
-		if !slices.Equal(part.Calls, want[i]) {
-			t.Errorf("%s calls %v, want %v", part.Part, part.Calls, want[i])
-		}
-	}
-}
-
 // witness: internal/tools/review_build_run.go | own, _ := repoOf(r.repos, b.part.Repo) → own := r.repos[0]
 func TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain(t *testing.T) {
 	t.Parallel()
@@ -4235,70 +4312,6 @@ func TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree(t *te
 	}
 }
 
-// witness: internal/tools/review_build_take.go | parts = append(parts, changed...) → parts = changed
-func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T) {
-	t.Parallel()
-	client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-		if req.Method != http.MethodGet || req.URL.Path != "/api/mate/recipe/mate" {
-			t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
-		}
-		return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
-	})
-	d := previewTestDeps(t)
-	web := previewTestMain()
-	web.ID, web.Name = "web", "webstage"
-	previewTestServices(d.client.(*platform.Mock), previewTestPreview(), web)
-	for _, meta := range []*workflow.ServiceMeta{
-		{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}, Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}},
-		{Hostname: "webdev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "web"}, Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}}},
-	} {
-		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
-			t.Fatal(err)
-		}
-	}
-	state := previewTwoReposState()
-	prepared, err := preparePreviewBuild(t.Context(), d, client, *previewTestWork(state, state.Mate.PreviewBuilds[0]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := make([]hq.PreviewPart, 0, len(prepared.bindings))
-	for _, binding := range prepared.bindings {
-		got = append(got, binding.part)
-	}
-	want := []hq.PreviewPart{
-		{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
-		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("part set = %+v, want %+v", got, want)
-	}
-}
-
-// witness: internal/tools/review_build_take.go | if _, covered := build.In(meta.HQ.Repo); !covered { → if meta.HQ.Repo != build.Repos[0].Repo {
-func TestPreviewParts_RBCallers_OnlyARepositoryTheChangeLeavesAloneCalls(t *testing.T) {
-	t.Parallel()
-	pooled := func(pool, repo, stage, setup string) *workflow.ServiceMeta {
-		return &workflow.ServiceMeta{Hostname: pool, HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
-			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + pool}, Stages: []topology.StageRef{{Hostname: stage, SetupName: setup}}}
-	}
-	metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"), pooled("adminpool", "admin", "adminstage", "admin")}
-	declarations := &previewDeclarations{app: "app", pools: previewPools(metas, "app"), cache: map[hq.BuildRepo]string{
-		{Repo: "web", Main: twoReposWebMain}:     `{"version":1,"siblingEnv":{"API_HOST":"apipool"}}`,
-		{Repo: "admin", Main: twoReposAdminMain}: `{"version":1,"siblingPreviewEnv":{"API_URL":"apipool"}}`,
-	}}
-	state := previewTwoReposState()
-	changed := []hq.PreviewPart{
-		{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
-		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewChanged},
-	}
-	tier := &workflow.MateTier{}
-	got, unwired, err := previewCallers(t.Context(), declarations, hq.Client{}, "app", state.Mate.PreviewBuilds[0], state.read(), metas, changed, &tier)
-	want := []hq.PreviewPart{{Repo: "admin", Part: "adminstage", Setup: "admin", Role: topology.PreviewCaller}}
-	if err != nil || len(unwired) != 0 || !reflect.DeepEqual(got, want) {
-		t.Fatalf("callers = %+v, %v; want only admin's part", got, err)
-	}
-}
-
 // witness: internal/tools/review_build_take.go | if row == nil || row.MainHead == nil { → if row == nil {
 // witness: internal/tools/review_build_take.go | unwired = append(unwired, previewUnwiredLine(repo, reviewStages(metas, app, repo), row == nil)) → unwired = append(unwired, repo)
 func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testing.T) {
@@ -4309,14 +4322,14 @@ func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testi
 	}
 	metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"),
 		pooled("adminpool", "admin", "adminstage", "admin"), pooled("legacypool", "legacy", "legacystage", "legacy")}
-	declarations := &previewDeclarations{app: "app", pools: previewPools(metas, "app"), cache: map[hq.BuildRepo]string{}}
 	state := previewTwoReposState()
 	state.Mate.Repos[2].MainHead = nil // admin: HQ holds no main of it yet; legacy: HQ does not know it
-	changed := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}}
-	tier := &workflow.MateTier{}
-	got, unwired, err := previewCallers(t.Context(), declarations, hq.Client{}, "app", state.Mate.PreviewBuilds[0], state.read(), metas, changed, &tier)
-	if err != nil || len(got) != 0 || len(unwired) != 2 {
-		t.Fatalf("callers = %+v, unwired = %q, %v; want none wired and two lines", got, unwired, err)
+	client := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+	})
+	got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas, map[string]string{})
+	if err != nil || len(got) != 2 || len(unwired) != 2 {
+		t.Fatalf("parts = %+v, unwired = %q, %v; want code's and web's parts and two lines", got, unwired, err)
 	}
 	for i, want := range []string{"parts adminstage of repository admin are not wired as callers: HQ holds no main of it yet", "parts legacystage of repository legacy are not wired as callers: HQ does not know that repository"} {
 		if !strings.HasPrefix(unwired[i], want) {

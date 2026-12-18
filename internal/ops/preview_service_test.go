@@ -1,67 +1,59 @@
 package ops
 
 import (
+	"maps"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 )
 
-// witness: internal/ops/preview_service.go | strings.ReplaceAll(text, "${"+w.Stage+"_", "${"+w.Service+"_") → text
-// witness: internal/ops/preview_service.go | vars[name] = w.Set[name] → vars[name] = name
-func TestWirePreviewSetup_PWWiring_SetsTheChangesWiringInItsOwnSetup(t *testing.T) {
+// witness: internal/ops/preview_service.go | for _, section := range []string{"run", "build"} { → for _, section := range []string{"run"} {
+func TestWire_WRBuildList_APreviewBuildsWithItsWiredBuildValues(t *testing.T) {
 	t.Parallel()
 	const body = `zerops:
-  - setup: apipool
+  - setup: webpool
     run:
       envVariables:
-        SELF: ${apistage_zeropsSubdomain}
-  - setup: api
+        API: http://apistage:3000
+  - setup: web
+    build:
+      envVariables:
+        VITE_API_URL: https://apistage-a001-3000.prg1.zerops.app
     run:
       start: node server.js
       envVariables:
-        WEB_HOST: webstage
-        SELF_URL: ${apistage_zeropsSubdomain}
+        API_HOST: apistage
         DB: ${db_connectionString}
-        DOCS: https://apistage-a001-3000.prg1.zerops.app
 `
-	wired, err := WirePreviewSetup(body, "api", PreviewWiring{
-		Set:   map[string]string{"WEB_HOST": "webc15", "WEB_URL": "https://webc15-a001.prg1.zerops.app"},
-		Stage: "apistage", Service: "apic15",
-	})
+	names := wiring.Names{Parts: []string{"apistage", "webstage"}, SubdomainHost: "a001.prg1.zerops.app"}
+	place := wiring.Place{Rows: map[string]wiring.Row{"apistage": {Host: "apic15",
+		Addresses: map[int]string{3000: "https://apic15-a001-3000.prg1.zerops.app"}, Ports: map[int]int{3000: 3000}}}}
+	wired, err := WirePreviewSetup(body, "web", func(v string) string { return names.Wire(v, place) })
 	if err != nil {
 		t.Fatal(err)
+	}
+	type lists struct {
+		EnvVariables map[string]string `yaml:"envVariables"`
 	}
 	var doc struct {
 		Zerops []struct {
 			Setup string `yaml:"setup"`
-			Run   struct {
-				Start        string            `yaml:"start"`
-				EnvVariables map[string]string `yaml:"envVariables"`
-			} `yaml:"run"`
+			Build lists  `yaml:"build"`
+			Run   lists  `yaml:"run"`
 		} `yaml:"zerops"`
 	}
 	if err := yaml.Unmarshal([]byte(wired), &doc); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]map[string]string{
-		"apipool": {"SELF": "${apistage_zeropsSubdomain}"},
-		"api": {
-			"WEB_HOST": "webc15", "WEB_URL": "https://webc15-a001.prg1.zerops.app",
-			"SELF_URL": "${apic15_zeropsSubdomain}", "DB": "${db_connectionString}",
-			"DOCS": "https://apistage-a001-3000.prg1.zerops.app",
-		},
+	want := map[string][2]map[string]string{
+		"webpool": {nil, {"API": "http://apistage:3000"}},
+		"web":     {{"VITE_API_URL": "https://apic15-a001-3000.prg1.zerops.app"}, {"API_HOST": "apic15", "DB": "${db_connectionString}"}},
 	}
 	for _, entry := range doc.Zerops {
-		for name, value := range want[entry.Setup] {
-			if entry.Run.EnvVariables[name] != value {
-				t.Errorf("%s: %s = %q, want %q", entry.Setup, name, entry.Run.EnvVariables[name], value)
-			}
-		}
-		if len(entry.Run.EnvVariables) != len(want[entry.Setup]) {
-			t.Errorf("%s: variables = %v, want %v", entry.Setup, entry.Run.EnvVariables, want[entry.Setup])
-		}
-		if entry.Setup == "api" && entry.Run.Start != "node server.js" {
-			t.Errorf("api start = %q", entry.Run.Start)
+		if !maps.Equal(entry.Build.EnvVariables, want[entry.Setup][0]) || !maps.Equal(entry.Run.EnvVariables, want[entry.Setup][1]) {
+			t.Errorf("%s: build %v run %v, want %v", entry.Setup, entry.Build.EnvVariables, entry.Run.EnvVariables, want[entry.Setup])
 		}
 	}
 }

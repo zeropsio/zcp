@@ -461,8 +461,18 @@ type PreviewBuild struct {
 	Reason  string             `json:"reason,omitempty"`
 	RetryAt string             `json:"retryAt,omitempty"`
 	Steps   []PreviewBuildStep `json:"steps,omitempty"`
-	Parts   []PreviewBuildPart `json:"parts,omitempty"`
-	At      string             `json:"at"`
+	// Selection is the parts the build builds as changed, as the Mate stated
+	// them at its handover; absent, every part of each repository it covers.
+	Selection []PartRef          `json:"selection,omitempty"`
+	Parts     []PreviewBuildPart `json:"parts,omitempty"`
+	At        string             `json:"at"`
+}
+
+// PartRef names one part: its repository and the hostname of its main's
+// preview.
+type PartRef struct {
+	Repo string `json:"repo"`
+	Part string `json:"part"`
 }
 
 // BuildRepo is one repository a build covers, in its change's merge order:

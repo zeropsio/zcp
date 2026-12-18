@@ -18,9 +18,9 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 type previewReport struct {
@@ -185,7 +185,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		return hq.PreviewBuildFinish{}, fmt.Errorf("hold the change's previews: %w", err)
 	}
 	defer release()
-	run := previewRunOf(ctx, d, work, repos, &report)
+	run := previewRunOf(ctx, d, work, repos, &report, prepared.values)
 	return run.build(ctx, bindings, result)
 }
 
@@ -225,12 +225,8 @@ func (r *previewRun) build(ctx context.Context, bindings []previewBinding, resul
 func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (previewAdmitted, []hq.BuildRepo, error) {
 	build := work.build
 	parts := make([]hq.PreviewPart, len(prepared.bindings))
-	callerMains := map[string]string{}
 	for i, binding := range prepared.bindings {
 		parts[i] = binding.part
-		if binding.part.Role == topology.PreviewCaller {
-			callerMains[binding.part.Repo] = binding.main
-		}
 	}
 	if build.State == hq.PreviewBuildBuilding {
 		return previewAdmitted{receipt: hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, parts: parts}, build.Repos, nil
@@ -245,7 +241,7 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 		take.Snapshot = snapshot
 	} else {
 		recall = func(ctx context.Context, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
-			return prepared.declarations.calls(ctx, parts, previewPartSource(repos, func(repo string) string { return callerMains[repo] }))
+			return prepared.recall(ctx, parts, repos)
 		}
 	}
 	answer, err := previewTakeReceipt(ctx, hqc, work, &take, recall)
@@ -495,8 +491,9 @@ type previewRun struct {
 	// repository at its main.
 	merged map[string]ops.DeploySource
 	plain  ops.DeploySource
-	// pools names each pool's part, every repository's of the application.
-	pools  map[string]string
+	// values reads each part's own vault values and setup keys
+	// (previewValues).
+	values *previewValues
 	report *previewReport
 	// subdomainHost is the project's, "" while unread: an address is known
 	// before its service exists.
@@ -508,15 +505,12 @@ type previewRun struct {
 }
 
 // previewRunOf names the sources of a taken build.
-func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []hq.BuildRepo, report *previewReport) previewRun {
-	run := previewRun{d: d, work: work, repos: repos, trees: map[string]string{}, app: work.app, report: report, pools: map[string]string{},
+func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []hq.BuildRepo, report *previewReport, values *previewValues) previewRun {
+	run := previewRun{d: d, work: work, repos: repos, trees: map[string]string{}, app: work.app, report: report, values: values,
 		merged: map[string]ops.DeploySource{},
 		plain:  ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
 	for _, r := range repos {
 		run.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
-	}
-	if metas, err := workflow.ListServiceMetas(d.stateDir); err == nil {
-		run.pools = previewPools(metas, work.app)
 	}
 	if project, err := d.client.GetProject(ctx, d.rt.ProjectID); err == nil && project != nil {
 		run.subdomainHost = project.SubdomainHost
@@ -651,12 +645,10 @@ type previewPart struct {
 	// adopted: the part's candidate is its stage check's (adopt).
 	adopted bool
 	svc     *platform.ServiceStack
-	// calls are the parts the preview's wiring named.
-	calls  []string
-	found  reviewVersion
-	source reviewReadySource
-	reason string // why the part waits or failed
-	result *hq.PreviewBuildPart
+	found   reviewVersion
+	source  reviewReadySource
+	reason  string // why the part waits or failed
+	result  *hq.PreviewBuildPart
 }
 
 func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
@@ -679,7 +671,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		return part.wait(seenNothing, "the change has no preview of the part yet")
 	}
 	part.svc, part.result.Service = svc, svc.Name
-	part.source = r.readySource(part, svc.Name)
+	part.source = r.readySource(part)
 	name := r.candidate(part.binding)
 	if part.adopted {
 		name = r.checkedCandidate(part.binding)
@@ -737,16 +729,12 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 
 // readySource is where part's candidate is read and prepared from for its
 // preview service, wired as this run wires it.
-func (r *previewRun) readySource(part *previewPart, service string) reviewReadySource {
+func (r *previewRun) readySource(part *previewPart) reviewReadySource {
 	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
 	return reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
 		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int), effective: new(string),
-		wire: func(declaration string) ops.PreviewWiring {
-			wiring, calls := r.wiring(part.binding, service, declaration)
-			part.calls = calls
-			return wiring
-		}}
+		wire: r.wire}
 }
 
 // rechecks: a stage check's part, before it submits, read the revision's
@@ -872,9 +860,13 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 		return part.wait(importRefused, fmt.Sprintf("no hostname is free for the preview of %s: %sc%d and its nine variants are taken",
 			part.binding.part.Part, strings.TrimSuffix(part.binding.part.Part, "stage"), build.Number))
 	}
+	vault, err := r.vault(ctx, part.binding)
+	if err != nil {
+		return part.wait(importUnasked, "could not read the part's own vault values: "+previewReason(err.Error()))
+	}
 	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
-		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, part.binding.http && r.public())
+		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && r.public())
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
 		part.imported = true
 		return part.wait(importAsked, "")
@@ -906,6 +898,15 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 			return seen, nil
 		}
 	}
+	// Every build applies the part's own vault values again, so a vault edit
+	// reaches the change's previews at their next build.
+	vault, err := r.vault(ctx, part.binding)
+	if err == nil {
+		err = ops.ApplyPreviewVault(ctx, r.d.client, part.svc.ID, vault)
+	}
+	if err != nil {
+		return part.wait(submitUnasked, "could not apply the part's own vault values to its preview: "+previewReason(err.Error())), nil
+	}
 	res, err := ops.CommitDeploy(ctx, r.d.client, part.source, ops.CommitDeployRequest{
 		ServiceID: part.svc.ID, Hostname: part.svc.Name, Setup: part.binding.part.Setup,
 		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding),
@@ -917,7 +918,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
 		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
-		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.calls, Setup: *part.source.effective}
+		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.binding.part.Calls, Setup: *part.source.effective}
 		if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
 			r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
 		}
@@ -1260,61 +1261,62 @@ func (r *previewRun) address(ctx context.Context, svc *platform.ServiceStack, po
 	return ops.SubdomainAddress(ctx, r.d.client, r.subdomainHost, svc, port)
 }
 
-// wiring is what a part's preview, service, deploys with from its source's
-// declaration: each variable naming a pool set to the hostname
-// (siblingEnv) or address (siblingPreviewEnv) of that pool's part as this
-// change runs it, its own preview for itself; and the other parts it named,
-// the parts this one calls.
-func (r *previewRun) wiring(b previewBinding, service, declaration string) (ops.PreviewWiring, []string) {
-	wiring := ops.PreviewWiring{Set: map[string]string{}, Stage: b.part.Part, Service: service}
-	parsed, err := devsup.ParseDeclaration([]byte(declaration))
-	if err != nil {
-		return wiring, nil
-	}
-	var calls []string
-	called := func(pool string) {
-		if part := r.pools[pool]; part != "" && part != b.part.Part && !slices.Contains(calls, part) {
-			calls = append(calls, part)
+// place is the change's previews' table (docs/spec-mate.md §2.8e Wiring):
+// each affected part at the change's preview service of it, as the run's
+// latest read finds them, with its address there on each HTTP port of its
+// main's preview. A part whose preview the read lacks is not held, so a value
+// pointing at it keeps main's preview.
+func (r *previewRun) place() (wiring.Names, wiring.Place) {
+	names := wiring.Names{SubdomainHost: r.subdomainHost}
+	place := wiring.Place{Rows: map[string]wiring.Row{}}
+	for _, preview := range r.view.previews {
+		if preview.Mark.Number != r.work.build.Number {
+			continue
 		}
-	}
-	for name, pool := range parsed.SiblingEnv {
-		if host, _, ok := r.reach(b, service, pool); ok {
-			wiring.Set[name] = host
-			called(pool)
+		row := wiring.Row{Host: preview.Service.Name, Addresses: map[int]string{}, Ports: map[int]int{}}
+		if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == preview.Mark.Part }); i >= 0 {
+			for _, port := range r.view.services[i].Ports {
+				if !ops.IsHTTPPort(port) {
+					continue
+				}
+				row.Ports[port.Port] = port.Port
+				if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" {
+					row.Addresses[port.Port] = address
+				}
+			}
 		}
+		place.Rows[preview.Mark.Part] = row
+		names.Parts = append(names.Parts, preview.Mark.Part)
 	}
-	for name, pool := range parsed.SiblingPreviewEnv {
-		if _, address, ok := r.reach(b, service, pool); ok && address != "" {
-			wiring.Set[name] = address
-			called(pool)
-		}
-	}
-	slices.Sort(calls)
-	return wiring, calls
+	return names, place
 }
 
-// reach is the hostname and address of the part pool names, as the change
-// runs it: its own preview for the part being wired, the change's preview of
-// a part it touches, else that part's main's preview; the address on the
-// port that part's main's preview serves. False for a pool of no part.
-func (r *previewRun) reach(b previewBinding, service, pool string) (string, string, bool) {
-	part, ok := r.pools[pool]
-	if !ok {
-		return "", "", false
+// wire is value as the change's previews get it (place).
+func (r *previewRun) wire(value string) string {
+	names, place := r.place()
+	return names.Wire(value, place)
+}
+
+// vault is what b's preview gets of its part's own vault values, wired
+// (ops.PreviewVault): its main's preview's variables beside the names its
+// setup's run.envVariables gives where it is built from.
+func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.PreviewVaultValue, error) {
+	if r.values == nil {
+		return nil, nil
 	}
-	host := part
-	if part == b.part.Part {
-		host = service
-	} else if svc := r.view.of(hq.PreviewPart{Part: part, Role: topology.PreviewChanged}); svc != nil {
-		host = svc.Name
+	rows, err := r.values.serviceVault(ctx, b.part.Part)
+	if err != nil {
+		return nil, err
 	}
-	address := ""
-	if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == part }); i >= 0 {
-		if port, ok := ops.PreferredHTTPPort(r.view.services[i].Ports); ok {
-			address = ops.BuildSubdomainURL(host, r.subdomainHost, port.Port)
-		}
+	from := hq.BuildRepo{Repo: b.part.Repo, Main: b.main}
+	if b.part.Role == topology.PreviewChanged {
+		from, _ = repoOf(r.repos, b.part.Repo)
 	}
-	return host, address, true
+	keys, err := r.values.runKeys(ctx, from, b.part.Setup)
+	if err != nil {
+		return nil, err
+	}
+	return ops.PreviewVault(rows, keys, r.wire), nil
 }
 
 // deleteUntaken deletes the change's previews of parts a passing build did
@@ -1601,9 +1603,8 @@ type reviewReadySource struct {
 	// serves is the HTTP port the prepared setup serves on, 0 for none
 	// (ops.ReviewStage.HTTPPort).
 	serves *int
-	// wire is the change's wiring of the setup, from the source's own
-	// declaration.
-	wire func(declaration string) ops.PreviewWiring
+	// wire is the change's wiring of a value of the setup.
+	wire func(string) string
 	// effective is the digest of the setup the opened candidate deploys
 	// with, prepared and wired (checkedAlike).
 	effective *string
@@ -1658,7 +1659,7 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 	yaml := stage.Yaml
 	*s.path, *s.tree, *s.check, *s.serves = stage.Path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup), stage.HTTPPort
 	if s.wire != nil {
-		yaml, err = ops.WirePreviewSetup(yaml, s.setup, s.wire(opened.DevServersJSON))
+		yaml, err = ops.WirePreviewSetup(yaml, s.setup, s.wire)
 		if err != nil {
 			_ = opened.Archive.Close()
 			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}
