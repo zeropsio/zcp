@@ -514,7 +514,7 @@ func TestPlanRecipeService_NPCallersHost_OnlyAValueNamingTheHostReachesIt(t *tes
 
 // A value the composer writes as a `{value: …}` entry is named whole for
 // the person to add: its other fields too.
-// witness: internal/ops/bundle/group_parts.go | 	if !isMap { → 	if true {
+// witness: internal/ops/bundle/group_parts.go | 	if !isMap { → 	if !isMap || true {
 func TestPlanRecipeService_NPCallersWhole_AHandAddedValueIsNamedWhole(t *testing.T) {
 	t.Parallel()
 	tiers := callersTiers(tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: {GREETING: hello}\n")
