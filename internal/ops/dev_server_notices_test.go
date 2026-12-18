@@ -92,7 +92,7 @@ func TestDevServerNotices_DNFraming_APreviewThatRefusesMatesFrameSaysWhatItSends
 		"web": {Status: devsup.StatusRunning, Desired: devsup.DesiredRunning, PreviewFraming: &devsup.Framing{XFrameOptions: "SAMEORIGIN", Path: "/admin", At: now}},
 	}}
 	got := DevServerNotices("apppool-3", read, noticeOrigins, now)
-	want := "The preview of dev server web on apppool-3 sends `X-Frame-Options: SAMEORIGIN` on the page `/admin`, so Mate's preview pane cannot show that page (\"refused to connect\"); read zerops_knowledge uri=\"zerops://playbooks/preview-pane\"."
+	want := "The preview of dev server web on apppool-3 sends `X-Frame-Options: SAMEORIGIN` on the page \"/admin\", so Mate's preview pane cannot show that page (\"refused to connect\"); read zerops_knowledge uri=\"zerops://playbooks/preview-pane\"."
 	if len(got) != 1 || got[0].Line != want {
 		t.Fatalf("notices:\n%s\nwant:\n%s", noticeLines(got), want)
 	}
