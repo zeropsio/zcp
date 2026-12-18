@@ -640,7 +640,7 @@ func (s *Server) registerTools() {
 	// container, so the client outwaits the 15 s readiness client above.
 	// Inside a Mate status reads the Mate's state from HQ for each lease group's change (docs/spec-mate.md §10.10).
 	if s.rtInfo.InContainer {
-		leaseOpts := []tools.LeaseOption{tools.WithLeaseBackground(s.background.Go)}
+		leaseOpts := []tools.LeaseOption{tools.WithLeaseBackground(s.stopped, s.background.Go)}
 		tools.RegisterLease(s.server, s.client, httpClient, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), s.mounter, s.sshDeployer, s.rtInfo,
 			leaseOpts...)
 	}

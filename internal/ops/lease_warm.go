@@ -100,6 +100,11 @@ type LeaseWarm struct {
 	Target int
 	// Go runs a background create; nil runs it on a goroutine of its own.
 	Go func(func())
+	// Stopped closes when Go's owner stops: background work that has not
+	// begun its create gives up then (a wait for the pool's warm lock, the
+	// wait for a removed container to leave), and work already creating
+	// ends within its own bound. nil never closes.
+	Stopped <-chan struct{}
 	// LockWait bounds a release's wait for its pool's warm lock; zero means
 	// leaseWarmLockWait.
 	LockWait time.Duration
@@ -118,6 +123,48 @@ func (w *LeaseWarm) spawn(fn func()) {
 		return
 	}
 	go fn()
+}
+
+// untilStopped is ctx, ended too once Go's owner stops (Stopped): the
+// context of background work's wait before its create begins.
+func (w *LeaseWarm) untilStopped(ctx context.Context) (context.Context, context.CancelFunc) {
+	waitCtx, cancel := context.WithCancel(ctx)
+	if w.Stopped != nil {
+		go func() {
+			select {
+			case <-w.Stopped:
+				cancel()
+			case <-waitCtx.Done():
+			}
+		}()
+	}
+	return waitCtx, cancel
+}
+
+// stopped reports whether Go's owner has stopped.
+func (w *LeaseWarm) stopped() bool {
+	select {
+	case <-w.Stopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// lockAfterWait takes the pool's warm lock for background work, waiting up
+// to wait; nothing (nil) once the owner stops before the work began.
+func (w *LeaseWarm) lockAfterWait(ctx context.Context, stateDir, pool string, wait time.Duration) func() {
+	waitCtx, cancel := w.untilStopped(ctx)
+	defer cancel()
+	unlock, err := lockPoolWarm(waitCtx, stateDir, pool, wait)
+	if err != nil {
+		return nil
+	}
+	if w.stopped() {
+		unlock()
+		return nil
+	}
+	return unlock
 }
 
 // LeaseWarmOutcome is what zcp last did to keep a pool's warm containers,
@@ -609,11 +656,9 @@ func (w *LeaseWarm) afterAcquire(ctx context.Context, d LeaseDeps, rp *resolvedP
 		w.spawn(func() {
 			bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
 			defer cancel()
-			unlock, err := lockPoolWarm(bctx, d.StateDir, pool, LeaseCallTimeout)
-			if err != nil {
-				return
+			if unlock := w.lockAfterWait(bctx, d.StateDir, pool, LeaseCallTimeout); unlock != nil {
+				w.topUpRead(bctx, d, rp, unlock)
 			}
-			w.topUpRead(bctx, d, rp, unlock)
 		})
 		return ""
 	case err != nil:

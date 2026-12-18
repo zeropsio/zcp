@@ -181,9 +181,11 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 	if next, ok := endDraftPass(key); ok {
 		c.beside(ctx, func(ctx context.Context) {
 			for asked := true; asked; next, asked = endDraftPass(key) {
-				if ctx.Err() == nil {
-					logCallersLines(branch, c.passOnce(ctx, app, branch, next))
+				if ctx.Err() != nil {
+					logCallersLines(branch, []string{"a pass asked for meanwhile did not run: the server stopped or the passes' bound passed, so the next acquire, push or handover of the branch leases what is left"})
+					continue
 				}
+				logCallersLines(branch, c.passOnce(ctx, app, branch, next))
 			}
 		})
 	}
@@ -421,8 +423,12 @@ func (c *draftCallers) afterPush(ctx context.Context, alias string) []string {
 }
 
 // acquiredCallers runs the callers pass for each Draft branch the agent's
-// acquire took a lease of (DP-44).
-func acquiredCallers(ctx context.Context, c *draftCallers, leases []ops.LeaseView) []string {
+// acquire took a lease of (DP-44), on work, the server's own: a pass asked
+// for while this one runs follows it there.
+func acquiredCallers(ctx context.Context, c *draftCallers, work serverWork, leases []ops.LeaseView) []string {
+	if c != nil {
+		c.work = work
+	}
 	var lines []string
 	seen := map[string]bool{}
 	for _, lease := range leases {

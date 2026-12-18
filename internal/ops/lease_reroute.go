@@ -190,8 +190,10 @@ func poolServesHTTP(ctx context.Context, d LeaseDeps, rp *resolvedPool) bool {
 // still listed after leaseRerouteGoneWait is recorded, and the pool's next
 // acquire or release tops it up.
 func (w *LeaseWarm) replaceRemoved(ctx context.Context, d LeaseDeps, rp *resolvedPool, id string) {
-	wctx, cancel := context.WithTimeout(ctx, leaseRerouteGoneWait)
+	gone, cancel := context.WithTimeout(ctx, leaseRerouteGoneWait)
 	defer cancel()
+	wctx, cancelWait := w.untilStopped(gone)
+	defer cancelWait()
 	for {
 		list, err := d.containers(wctx, rp)
 		if err == nil && !slices.ContainsFunc(list, func(c platform.SwarmContainer) bool { return c.ID == id }) {
@@ -199,14 +201,16 @@ func (w *LeaseWarm) replaceRemoved(ctx context.Context, d LeaseDeps, rp *resolve
 		}
 		select {
 		case <-wctx.Done():
-			w.record(d, rp.svc.Name, LeaseWarmFailed, 0, fmt.Sprintf("the warm container zcp removed to route an unparked lease again was still in the pool after %s, so no replacement was created; the pool's next acquire or release creates it", leaseRerouteGoneWait))
+			why := fmt.Sprintf("was still in the pool after %s", leaseRerouteGoneWait)
+			if w.stopped() {
+				why = "had not left the pool when zcp stopped"
+			}
+			w.record(d, rp.svc.Name, LeaseWarmFailed, 0, "the warm container zcp removed to route an unparked lease again "+why+", so no replacement was created; the pool's next acquire or release creates it")
 			return
 		case <-time.After(leaseRerouteGoneEvery):
 		}
 	}
-	unlock, err := lockPoolWarm(ctx, d.StateDir, rp.svc.Name, LeaseCallTimeout)
-	if err != nil {
-		return
+	if unlock := w.lockAfterWait(ctx, d.StateDir, rp.svc.Name, LeaseCallTimeout); unlock != nil {
+		w.topUpRead(ctx, d, rp, unlock)
 	}
-	w.topUpRead(ctx, d, rp, unlock)
 }

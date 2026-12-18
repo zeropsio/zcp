@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -217,7 +218,7 @@ func TestLeaseCallers_DC1_AnAcquireLeasesEachCallerTheGroupLacks(t *testing.T) {
 	r := newCallersRig(t)
 	agent := ops.LeaseView{Alias: "apipool-1", Pool: "apipool", Branch: callersBranch, HQ: &hq.RepoRef{AppID: callersApp, Repo: "api"}}
 
-	lines := acquiredCallers(t.Context(), r.c, []ops.LeaseView{agent})
+	lines := acquiredCallers(t.Context(), r.c, serverWork{}, []ops.LeaseView{agent})
 	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
 		t.Fatalf("leases of %s = %v, lines %q; want the web app, which calls the api, leased as a caller and nothing for the docs", callersBranch, r.leases(t), lines)
 	}
@@ -685,5 +686,45 @@ func TestLeaseCallers_DC17_APassAskedForWhileAnotherRunsNeverWaitsForIt(t *testi
 	beside.Wait()
 	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": true}; !maps.Equal(r.leases(t), want) {
 		t.Errorf("leases once both passes ran = %v, want the web app and the new caller, the worker, leased", r.leases(t))
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 		c.work = work → 		_ = work
+func TestLeaseCallers_DC18_AnAcquiresPassFollowsOnTheServersWork(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	// The web app's pool wakes a container for minutes.
+	woken := make(chan struct{})
+	r.mu.Lock()
+	r.held["webpool"] = woken
+	r.mu.Unlock()
+	reading := make(chan struct{})
+	var readOnce sync.Once
+	values := r.c.values
+	r.c.values = func(app string, metas []*workflow.ServiceMeta) *previewValues {
+		readOnce.Do(func() { close(reading) })
+		return values(app, metas)
+	}
+	var beside sync.WaitGroup
+	var spawned atomic.Int32
+	work := serverWork{spawn: func(fn func()) {
+		spawned.Add(1)
+		beside.Go(fn)
+	}}
+	agent := []ops.LeaseView{{Alias: "apipool-1", Pool: "apipool", Branch: callersBranch, HQ: &hq.RepoRef{AppID: callersApp, Repo: "api"}}}
+
+	// Two acquires of the branch at once, as the lease tool runs them.
+	first := make(chan []string, 1)
+	go func() { first <- acquiredCallers(t.Context(), r.c, work, agent) }()
+	<-reading
+	second := *r.c
+	if lines := acquiredCallers(t.Context(), &second, work, agent); len(lines) != 1 || !strings.Contains(lines[0], "still running") {
+		t.Errorf("the second acquire's lines = %q, want one saying its pass follows the running one", lines)
+	}
+	close(woken)
+	<-first
+	beside.Wait()
+	if n := spawned.Load(); n != 1 {
+		t.Errorf("passes run on the server's work = %d, want the one that followed the running pass", n)
 	}
 }

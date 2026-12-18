@@ -313,7 +313,7 @@ func registerLeaseTool(t *testing.T, srv *mcp.Server, client platform.Client, pr
 		}
 		background.Wait()
 	})
-	registerLease(srv, deps, http.DefaultClient, rt)
+	registerLease(srv, deps, http.DefaultClient, rt, serverWork{})
 	return background.Wait
 }
 

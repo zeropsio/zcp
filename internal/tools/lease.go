@@ -297,26 +297,31 @@ func RegisterLease(srv *mcp.Server, client platform.Client, httpClient ops.HTTPD
 	for _, opt := range opts {
 		opt(&setup)
 	}
-	registerLease(srv, setup.deps, httpClient, rt)
+	registerLease(srv, setup.deps, httpClient, rt, setup.work)
 }
 
-// leaseSetup is what LeaseOptions configure: the lease operations' deps.
+// leaseSetup is what LeaseOptions configure: the lease operations' deps, and
+// the server's work an acquire's callers pass runs on.
 type leaseSetup struct {
 	deps ops.LeaseDeps
+	work serverWork
 }
 
 // LeaseOption configures RegisterLease.
 type LeaseOption func(*leaseSetup)
 
-// WithLeaseBackground runs the warm policy's background work — the creates
-// and clones a call starts and returns without waiting for (DP-27, DP-32) —
-// through spawn, which must run it on a goroutine of its own, so its owner
-// can wait for it (server.Server.WaitBackground).
-func WithLeaseBackground(spawn func(func())) LeaseOption {
+// WithLeaseBackground runs the work a call starts and returns without
+// waiting for — the warm policy's creates and clones (DP-27, DP-32), and an
+// acquire's callers pass that follows a running one (DP-44) — through spawn,
+// which must run it on a goroutine of its own, so its owner can wait for it
+// (server.Server.WaitBackground); stopped closes when the owner stops, and
+// that work not yet started gives up then.
+func WithLeaseBackground(stopped <-chan struct{}, spawn func(func())) LeaseOption {
 	return func(s *leaseSetup) {
 		if s.deps.Warm != nil {
-			s.deps.Warm.Go = spawn
+			s.deps.Warm.Go, s.deps.Warm.Stopped = spawn, stopped
 		}
+		s.work = serverWork{stopped: stopped, spawn: spawn}
 	}
 }
 
@@ -338,7 +343,7 @@ func leaseHandoverStep(ctx context.Context, deps ops.LeaseDeps, httpClient ops.H
 	return "Step: " + step.Words() + "."
 }
 
-func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, input LeaseInput, envelope func(context.Context, ...ops.LeaseView) *workflow.StateEnvelope) (*mcp.CallToolResult, any, error) {
+func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, input LeaseInput, envelope func(context.Context, ...ops.LeaseView) *workflow.StateEnvelope) (*mcp.CallToolResult, any, error) {
 	pools := input.Pools
 	switch {
 	case input.Pool != "" && pools != nil:
@@ -367,7 +372,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
 	next := joinNext(leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
-		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), change.Leases), " "))
+		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired,
 		// Stamp the dev servers this acquire read into the envelope (DP-30).
@@ -379,7 +384,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 // registerLease is RegisterLease over deps leaseDeps wired. The warm policy's
 // creates and clones run in the background and outlive the call that started
 // them (DP-27, DP-32); tests set deps.Warm.Go to wait for them.
-func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info) {
+func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork) {
 	deps = leaseDepsIn(deps, rt)
 	client, projectID, stateDir, swarm := deps.Client, deps.ProjectID, deps.StateDir, deps.Swarm
 	// An acquire that starts a lease's dev servers runs the public-access
@@ -423,7 +428,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 		}
 		switch input.Action {
 		case leaseActionAcquire:
-			return acquireLease(ctx, deps, httpClient, rt, input, envelope)
+			return acquireLease(ctx, deps, httpClient, rt, work, input, envelope)
 		case leaseActionStatus:
 			status, err := ops.LeaseStatus(ctx, deps, input.Pool)
 			if err != nil {
