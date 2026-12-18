@@ -723,6 +723,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
+	var callerLines []string
 	if input.Handover.Bool() {
 		heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
 		if err != nil {
@@ -733,6 +734,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true}
+		// The handover's parts decide the Draft's set (DP-44): its callers
+		// are leased before the change is held and HQ hears the handover, so
+		// the Draft HQ shows from then on runs every caller.
+		callerLines = draftCallersFor(deps, httpClient, rt).pass(ctx, target.AppID, target.Branch, stated)
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
@@ -789,9 +794,8 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
 	result.Message = shotWords + result.Message
-	// The handover's parts decide the Draft's set: its callers follow (DP-44).
-	if lines := draftCallersFor(deps, httpClient, rt).pass(ctx, target.AppID, target.Branch, ask.Parts); len(lines) > 0 {
-		result.Message += " " + strings.Join(lines, " ")
+	if len(callerLines) > 0 {
+		result.Message += " " + strings.Join(callerLines, " ")
 	}
 	return jsonResult(result), nil, nil
 }
