@@ -2691,7 +2691,11 @@ owns the active app versions. HQ owns the Preview build wire and its refusals in
 HQ tells the Mate holding the change of it once (`zeropsio/mate-hq:spec/changes.md`, Preview
 builds). The change's dev copies ended at the build's take (`docs/spec-workflows.md` §8 DP-34), so
 the agent repairs it in a new dev copy of the branch, pushes the repair (an empty commit where the
-cause lay outside the repository) and hands it over; the person's next Accept builds it. A working
+cause lay outside the repository) and hands it over. The failure keeps the Accept, so the repair's
+handover builds again without a person's press, for the same person and wish, and its pass is the
+version Merge lands; the same holds for a failed Rebuild (`zeropsio/mate-hq:spec/changes.md`,
+_A failed build keeps the Accept_). zcp's answer to that handover says so
+(`TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain`). A working
 note and describe-change answer at once: zcp keeps no check of its own and waits for none.
 `TestPreviewImport_RBImport_ThePreviewIsReadOnceItsImportEnded`,
 `TestPreviewBuild_RBAcceptOnly_ABuildOfAnotherOriginIsNeverTaken`.
