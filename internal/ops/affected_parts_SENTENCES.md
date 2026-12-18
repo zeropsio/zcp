@@ -1,0 +1,8 @@
+# A change's affected parts
+
+The key after a sentence is its place in docs/spec-mate.md §2.8e.
+
+- AF-CLOSURE — A part whose value points at an affected part joins the set, and so does each part pointing at a part that joined, until none joins; each part's calls are the parts of the set its values point at. Breaks: an app reached through an api that calls a changed part keeps running main's api, so the change cannot be seen where a person opens it. (What a change affects)
+- AF-ANYREPOSITORY — A part of a repository the change touches that the Mate did not state joins as a caller when its values point at a changed part. Breaks: an api change's preview of the app in the same repository keeps calling main's api. (What a change affects)
+- AF-BACKLINK — An origin or CORS list naming a part links its own part like any other value, so the api whose list names a changed storefront joins. Breaks: a storefront's preview calls an api that refuses its origin. (What a change affects)
+- AF-STATED — Only the parts the Mate stated are changed; with none stated every part of each touched repository is. Breaks: a change builds a part it never changed from its head, or misses one it did. (What a change affects)
