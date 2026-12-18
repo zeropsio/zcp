@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/links"
 )
 
 // witness: cmd/zcp/links.go | if !linksHas(lines, links.Slot{Service: service, Kind: links.KindPage, Key: pos[3]}) { → if false {
@@ -135,6 +138,41 @@ func TestLockLinks_LCLock_OneWriterAtATime(t *testing.T) {
 	} else {
 		again()
 	}
+}
+
+// witness: cmd/zcp/links.go | 			return func() { unlockLinksDir(f); f.Close() }, nil → 			return func() { f.Close() }, nil
+func TestLockLinks_LCUnlock_ReleasedWhileACopyOfItsDescriptorLives(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, filepath.Dir(links.Path))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := holdLinksDir(f, dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A process started while the write holds the lock keeps a copy of the folder's descriptor:
+	// here one that inherits it on purpose and outlives the write.
+	child := exec.CommandContext(t.Context(), "sleep", "30")
+	child.ExtraFiles = []*os.File{f}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	unlock()
+	again, err := lockLinks(root, 0)
+	if err != nil {
+		t.Fatalf("the next write while a process holds a copy of the ended one's descriptor: %v", err)
+	}
+	again()
 }
 
 // witness: cmd/zcp/links.go | 			fmt.Fprintln(stdout, "no Git conflict in "+links.Path+", but the merged file has the problems above: ask the person, then fix them with zcp links set or drop") → 			return 0
