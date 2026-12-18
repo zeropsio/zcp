@@ -419,7 +419,7 @@ func setupChangeHolding(reason string, state hq.MateState, branch string) *hq.Ma
 // or closed one, which binds nothing, and for an unread state.
 func openSetupChangeOn(read hq.MateRead, branch string) *hq.MateChange {
 	setup, err := read.ChangeOn(hq.RecipeRepo, branch)
-	if err != nil || setup == nil || setup.State != hq.ChangeOpen {
+	if err != nil || setup == nil || setup.State != hq.ChangeOpen || !setup.Recipe() {
 		return nil
 	}
 	return setup

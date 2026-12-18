@@ -879,7 +879,7 @@ func setupHandoverOnRefusal(stateDir string, target changeTarget, input Workflow
 		return nil, false
 	}
 	for i := range changes {
-		if changes[i].State == hq.ChangeOpen {
+		if changes[i].State == hq.ChangeOpen && changes[i].Recipe() {
 			return setupHandoverAnswer(input.Service, &changes[i]), true
 		}
 	}
@@ -893,7 +893,7 @@ func setupHandoverOnRefusal(stateDir string, target changeTarget, input Workflow
 // is none; so is an unread state.
 func describedSetupChange(read hq.MateRead, branch string) *hq.MateChange {
 	newest, err := read.ChangeOn("", branch)
-	if err != nil || newest == nil || !newest.Touches(hq.RecipeRepo) || (newest.State != hq.ChangeOpen && newest.State != hq.ChangeMerged) {
+	if err != nil || newest == nil || !newest.Recipe() || (newest.State != hq.ChangeOpen && newest.State != hq.ChangeMerged) {
 		return nil
 	}
 	return newest

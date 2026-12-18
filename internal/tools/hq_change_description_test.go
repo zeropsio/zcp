@@ -280,7 +280,7 @@ func recordedRecipeChange(t *testing.T, name string) *hq.Change {
 	return &change
 }
 
-// witness: internal/tools/hq_change.go | recipe := slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo == hq.RecipeRepo }) → recipe := false
+// witness: internal/tools/hq_change.go | return changeName(number, standing, settled || hq.RecipeChange(repos)) → return changeName(number, standing, settled)
 func TestMateChangeName_HCRecipeName_ARecipeChangeIsAChange(t *testing.T) {
 	t.Parallel()
 	standing := hq.ChangeStanding{}
@@ -308,6 +308,39 @@ func TestMateChangeName_HCRecipeName_ARecipeChangeIsAChange(t *testing.T) {
 	}
 	if got := openedChangeName(changeTarget{Repo: "code"}, code, nil); got != "draft #8" {
 		t.Errorf("a code change HQ just opened: named %q, want draft #8", got)
+	}
+}
+
+// joinedDraftState is a Mate whose one open change is a code Draft on
+// mate/p1/4 that the recipe repository joined to carry its new part's tier
+// entries.
+func joinedDraftState() hq.MateState {
+	app := "app1"
+	return hq.NewMateState(hq.MateFacts{ProjectID: "p1", AppID: &app, Changes: []hq.MateChange{{
+		Number: 4, State: hq.ChangeOpen, Branch: "mate/p1/4",
+		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo}},
+	}}})
+}
+
+// witness: internal/hq/self.go | return len(repos) == 1 && repos[0].Repo == RecipeRepo → return len(repos) > 0 && repos[len(repos)-1].Repo == RecipeRepo
+// witness: internal/tools/hq_change_description.go | !newest.Recipe() || → !newest.Touches(hq.RecipeRepo) ||
+// witness: internal/tools/hq_change_open.go | setup.State != hq.ChangeOpen || !setup.Recipe() { → setup.State != hq.ChangeOpen {
+func TestRecipeChange_HCJoinedDraft_ADraftTheRecipeJoinedIsNoSetupChange(t *testing.T) {
+	t.Parallel()
+	state := joinedDraftState()
+	changes, err := state.Changes(hq.RecipeRepo)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("the joined Draft does not touch the recipe repository: %v %+v", err, changes)
+	}
+	if got := mateChangeName(changes[0]); got != "draft #4" {
+		t.Errorf("a Draft the recipe repository joined is named %q, want draft #4", got)
+	}
+	read := hq.HeardState(state)
+	if got := describedSetupChange(read, "mate/p1/4"); got != nil {
+		t.Errorf("a describe of the Draft's branch is answered as setup change #%d", got.Number)
+	}
+	if got := openSetupChangeOn(read, "mate/p1/4"); got != nil {
+		t.Errorf("the Draft's branch is held by setup change #%d", got.Number)
 	}
 }
 
@@ -881,7 +914,7 @@ func recordedOpenChange(t *testing.T, standing string) string {
 // witness: internal/tools/hq_change_description.go | return err == nil && meta == nil → return err == nil || meta == nil
 // witness: internal/tools/hq_change_description.go | if named != "" || !namesSetupRepository(stateDir, input.Service) { → if !namesSetupRepository(stateDir, input.Service) {
 // witness: internal/tools/hq_change_open.go | if setup := setupChangeHolding(refused.Reason, state, branch); setup != nil { → if setup := setupChangeHolding(refused.Reason, state, branch); false && setup != nil {
-// witness: internal/tools/hq_change_open.go | if err != nil || setup == nil || setup.State != hq.ChangeOpen { → if err != nil || setup == nil {
+// witness: internal/tools/hq_change_open.go | if err != nil || setup == nil || setup.State != hq.ChangeOpen || !setup.Recipe() { → if err != nil || setup == nil || !setup.Recipe() {
 // witness: internal/tools/hq_change_open.go | if reason != reasonBranchInOtherRepo { → if false {
 func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 	t.Parallel()

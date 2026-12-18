@@ -314,6 +314,17 @@ func (c MateChange) Touches(repo string) bool {
 	return ok
 }
 
+// Recipe reports whether c is a recipe change (RecipeChange).
+func (c MateChange) Recipe() bool { return RecipeChange(c.Repos) }
+
+// RecipeChange reports whether a change touching repos is a recipe change:
+// one touching the recipe repository alone (zeropsio/mate-hq:spec/changes.md).
+// A code Draft the recipe repository joined, carrying its new parts' tier
+// entries, is none.
+func RecipeChange(repos []ChangeRepo) bool {
+	return len(repos) == 1 && repos[0].Repo == RecipeRepo
+}
+
 // RepoNames are the repositories c touches, in its merge order.
 func (c MateChange) RepoNames() []string { return changeRepoNames(c.Repos) }
 

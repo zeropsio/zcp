@@ -195,3 +195,15 @@ func TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/hq_recipe.go | changes := slices.DeleteFunc(slices.Clone(touching), func(c hq.MateChange) bool { return !c.Recipe() }) → changes := touching
+func TestRecipeState_RPJoinedDraft_ADraftTheRecipeJoinedIsNoRecipeChange(t *testing.T) {
+	t.Parallel()
+	read, err := recipeStateOf(joinedDraftState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if open := openRecipeChange(read); open != nil {
+		t.Errorf("the recipe pass takes Draft #%d as the Mate's open recipe change", open.Number)
+	}
+}

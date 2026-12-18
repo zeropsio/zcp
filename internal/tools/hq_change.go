@@ -63,10 +63,10 @@ func changeName(number int, standing *hq.ChangeStanding, isChange bool) string {
 
 // hqChangeName names a change HQ answered, touching repos, as changeName
 // does: settled is whether it has an Accepted version or landed. A change in
-// the recipe repository, which has no Draft side, is always a change.
+// the recipe repository alone, which has no Draft side, is always a change; a
+// Draft the recipe repository joined stays a draft.
 func hqChangeName(number int, standing *hq.ChangeStanding, repos []hq.ChangeRepo, settled bool) string {
-	recipe := slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo == hq.RecipeRepo })
-	return changeName(number, standing, settled || recipe)
+	return changeName(number, standing, settled || hq.RecipeChange(repos))
 }
 
 // mateChangeName names c from the Mate's state (hqChangeName).

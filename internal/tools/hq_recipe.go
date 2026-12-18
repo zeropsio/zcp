@@ -743,8 +743,8 @@ func (t changeTarget) readRecipeState(read hq.MateRead) (recipeState, error) {
 }
 
 // recipeState is the Mate's state as a recipe pass acts on it: its
-// application (app, nil for none) and its changes touching the recipe
-// repository (changes), each read.
+// application (app, nil for none) and its recipe changes (changes), each
+// read: a code Draft the recipe repository joined is none of them.
 type recipeState struct {
 	hq.MateState
 	app     *string
@@ -758,10 +758,11 @@ func recipeStateOf(state hq.MateState) (recipeState, error) {
 	if err != nil {
 		return recipeState{}, err
 	}
-	changes, err := state.Changes(hq.RecipeRepo)
+	touching, err := state.Changes(hq.RecipeRepo)
 	if err != nil {
 		return recipeState{}, fmt.Errorf("read the Mate's recipe changes: %w", err)
 	}
+	changes := slices.DeleteFunc(slices.Clone(touching), func(c hq.MateChange) bool { return !c.Recipe() })
 	return recipeState{MateState: state, app: app, changes: changes}, nil
 }
 
