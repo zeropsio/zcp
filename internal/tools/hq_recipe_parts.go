@@ -497,6 +497,17 @@ func unwiredCallerValues(tiers []recipeServiceTier) string {
 	return " zcp could not write the values these runtimes reach the added parts by, so they must be added to the tier by hand, or the environments made from it start them pointing at nothing: " + strings.Join(out, "; ") + "."
 }
 
+// recipeProposalMessage is the commit message of a proposal of hosts, which
+// the person who merges it reads: what it does, from which project, and each
+// value a runtime reaches an added part by that they must add by hand.
+func recipeProposalMessage(tiers []recipeServiceTier, project string, hosts ...string) string {
+	message := recipeServiceTitle(tiers, hosts...) + ", from " + project
+	if unwired := strings.TrimSpace(unwiredCallerValues(tiers)); unwired != "" {
+		message += "\n\n" + unwired
+	}
+	return message
+}
+
 // recipePartSteer is what the reconcile says when main's tiers do not carry
 // this Mate's parts of a repository they carry as it runs them: for each
 // part one tier holds and another lacks or still carries, the call that proposes it — named by
@@ -603,8 +614,7 @@ func handleGroupRecipeService(
 			title = recipeServiceTitle(tiers, host)
 		}
 	}
-	written, err := writeRecipeChange(ctx, comp, open, title,
-		recipeServiceTitle(tiers, host)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
+	written, err := writeRecipeChange(ctx, comp, open, title, recipeProposalMessage(tiers, comp.inputs.MateProjectName, host), recipeTierBodies(tiers))
 	if err != nil {
 		return serviceProposalFailed(err), nil, nil
 	}
@@ -704,7 +714,7 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	named := strings.Join(hosts, ", ")
 	tiers := t.plan(proposed)
 	written, err := writeRecipeChange(ctx, comp, openRecipeChange(comp.state), recipeProposalTitle(openRecipeChange(comp.state), tiers, hosts...),
-		recipeServiceTitle(tiers, hosts...)+", from "+comp.inputs.MateProjectName, recipeTierBodies(tiers))
+		recipeProposalMessage(tiers, comp.inputs.MateProjectName, hosts...), recipeTierBodies(tiers))
 	if err != nil {
 		return "", &recipeNewParts{Hosts: hosts}, err
 	}
@@ -722,7 +732,7 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 		return fmt.Sprintf("this Mate's new parts %s wait for its change #%d in the recipe repository %q (%q) to be merged or closed: it keeps one recipe proposal open at a time, and the next pass proposes them",
 			named, written.other.number, hq.RecipeRepo, written.other.title), parts, nil
 	case written.edited:
-		return recipeEditedLine(parts.Change, parts.ChangeURL), parts, nil
+		return recipeEditedLine(parts.Change, parts.ChangeURL) + strings.TrimSuffix(unwiredCallerValues(tiers), "."), parts, nil
 	case written.created || written.pushed:
 		return fmt.Sprintf("this Mate's new parts %s are proposed to the tiers on %q of the recipe repository %q as change #%d (%s): %s — every other line of each tier as main has it. %s%s",
 			named, hqBase, hq.RecipeRepo, parts.Change, parts.ChangeURL, strings.Join(serviceTierEdits(tiers), "; "), recipeLanding, strings.TrimSuffix(refusedServiceTiers(tiers)+unwiredCallerValues(tiers), ".")), parts, nil

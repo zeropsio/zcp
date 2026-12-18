@@ -2489,7 +2489,7 @@ How zcp does it:
   values its composed entry reaches the part by and its entry on `main` lacks, wired for that tier,
   so an environment made from the tier starts the part's callers pointing at it; a value the entry
   has, or the tier's project vault on `main` sets, stays as `main` has it; a value the text edit cannot write never keeps the part out, and the
-  answer names it, tier by tier, for a person to add (`TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt`).
+  answer and the proposal's commit message name it, tier by tier, for a person to add (`TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt`).
   A tier the text edit cannot read is refused and named. A tier's service names its part by its repository and the
   setup a group environment builds for it (`bundle.GroupEnvironmentSetup`, the composer's own rule):
   a stage deploying Mate's preview variant of a setup — which the AI Agent tier keeps, while Stage and

@@ -398,6 +398,7 @@ func tierVaultsOf(t *testing.T, body string) map[string]map[string]string {
 // witness: internal/tools/hq_recipe_parts.go | callers := bundle.TierCallerValues(tier.body, file.Body, tier.added) → callers := map[string][]string{}
 // witness: internal/ops/bundle/group_parts.go | 			if _, kept := mainVaults[host][key]; kept { → 			if _, kept := mainVaults[host][key]; kept && key == "" {
 // witness: internal/tools/hq_recipe_parts.go | tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(file.Body, host, key))) → _ = key
+// witness: internal/tools/hq_recipe_parts.go | 		message += "\n\n" + unwired → 		_ = unwired
 func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t *testing.T) {
 	t.Parallel()
 	const unwired = "in 4 — Small Production, app's vault needs API_HOST: http://api:8080"
@@ -434,6 +435,10 @@ func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t 
 			}
 			if got := unwiredCallerValues(planned); strings.Contains(got, unwired) != tc.wantUnwired {
 				t.Errorf("unwired = %q, want it naming %q: %v", got, unwired, tc.wantUnwired)
+			}
+			// The person who merges the proposal reads its message.
+			if got := recipeProposalMessage(planned, "shop", "apistage"); strings.Contains(got, unwired) != tc.wantUnwired {
+				t.Errorf("proposal message = %q, want it naming %q: %v", got, unwired, tc.wantUnwired)
 			}
 			paths := hq.RecipeTierPaths
 			wantVault := map[string]map[string]string{
