@@ -109,7 +109,7 @@ func TestStandup_NPMerged_AMergeOfGroupImportsAndBuildsTheNewPartsStage(t *testi
 }
 
 // witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if !first && moved != "" && moved != was && was != "" {
-// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if moved != "" && moved != was {
+// witness: internal/tools/standup_recipe_merged.go | first := !started → first := false
 // witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if !first && moved != "" && moved == was {
 func TestStandup_NPMergeTrigger_AMoveOfTheRecipesMainRunsTheStandup(t *testing.T) {
 	t.Parallel()
