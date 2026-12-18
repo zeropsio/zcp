@@ -54,10 +54,10 @@ request, not in the Draft and not in Accept's build: HQ reads the pull
 request's checks, holds Merge while one fails and calls you with it. Leave
 them to CI: looping them to green in the Draft only spends the person's turn.
 
-When `main` moves, HQ rebuilds an accepted change on the new `main` only when
-its application keeps Previews on the latest main or a merge of it waits;
-otherwise the change reads behind main (`main-moved`) until a person updates it,
-and Merge waits until that rebuild passes. A failed rebuild calls you the way a
+When `main` moves, HQ rebuilds every accepted change built on the older `main`
+on the new one, and Merge waits until that rebuild passes; only a rebuild a
+person stopped, or one that could not start, leaves the change behind main
+(`main-moved`) for a person to update. A failed rebuild calls you the way a
 failed Accept does, and your repair builds again the same way.
 
 A change's previews sleep after an hour nobody opened them and start again when
