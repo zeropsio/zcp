@@ -294,6 +294,27 @@ var groupTiers = []groupTierPolicy{
 	},
 }
 
+// checkGroupRuntimes refuses runtimes, sorted by dev hostname, that lack
+// what a tier entry is written from or name one dev half twice — a part
+// keyed twice composes as neither, and every tier would lose it.
+func checkGroupRuntimes(name string, runtimes []GroupRuntime) error {
+	for i, r := range runtimes {
+		switch {
+		case i > 0 && r.DevHostname == runtimes[i-1].DevHostname:
+			return fmt.Errorf("group recipe %q: runtime %q named twice", name, r.DevHostname)
+		case strings.TrimSpace(r.DevHostname) == "":
+			return fmt.Errorf("group recipe %q: runtime[%d]: DevHostname required", name, i)
+		case strings.TrimSpace(r.ServiceType) == "":
+			return fmt.Errorf("group recipe %q: runtime %q: ServiceType required", name, r.DevHostname)
+		case strings.TrimSpace(r.RepoURL) == "":
+			return fmt.Errorf("group recipe %q: runtime %q: RepoURL required (the pair's repository in HQ)", name, r.DevHostname)
+		case strings.TrimSpace(r.SetupName) == "":
+			return fmt.Errorf("group recipe %q: runtime %q: SetupName required", name, r.DevHostname)
+		}
+	}
+	return nil
+}
+
 // BuildGroupRecipe composes the group's whole app into the published recipe
 // layout. Pure composition — no I/O; the caller writes the files (A2's pull
 // request) and owns where they land.
@@ -322,17 +343,8 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 	}
 	runtimes := append([]GroupRuntime(nil), inputs.Runtimes...)
 	sort.SliceStable(runtimes, func(i, j int) bool { return runtimes[i].DevHostname < runtimes[j].DevHostname })
-	for i, r := range runtimes {
-		switch {
-		case strings.TrimSpace(r.DevHostname) == "":
-			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: runtime[%d]: DevHostname required", inputs.Name, i)
-		case strings.TrimSpace(r.ServiceType) == "":
-			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: runtime %q: ServiceType required", inputs.Name, r.DevHostname)
-		case strings.TrimSpace(r.RepoURL) == "":
-			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: runtime %q: RepoURL required (the pair's repository in HQ)", inputs.Name, r.DevHostname)
-		case strings.TrimSpace(r.SetupName) == "":
-			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: runtime %q: SetupName required", inputs.Name, r.DevHostname)
-		}
+	if err := checkGroupRuntimes(inputs.Name, runtimes); err != nil {
+		return recipe.Layout{}, nil, err
 	}
 
 	managed := dedupeManagedByHostname(inputs.ManagedServices)

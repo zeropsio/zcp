@@ -128,13 +128,22 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
 		return err
 	}
+	// A plan names every part of its repository; a part whose pool setup main
+	// holds already stands, and its tier entries are main's: only the parts
+	// main lacks ride on the Draft (draftParts), which is named by them —
+	// by the plan's parts where it adds none, main lacking a declaration.
+	drafted := draftParts(held, parts)
+	named := drafted
+	if len(named) == 0 {
+		named = parts
+	}
 	leased, err := conversationBranch(b.d.batch.stateDir)
 	if err != nil {
 		return platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Which Draft carries the plan's parts is unknown: this conversation's leases did not read (%v).", err),
 			"Nothing was opened, written or imported. Send the same plan again.")
 	}
-	title := draftTitle(parts)
+	title := draftTitle(named)
 	b.progress.say("opening the Draft that carries the parts in " + full)
 	var opened hq.OpenedChange
 	if err := b.d.askHQ(ctx, b.progress, "the Draft", func(ctx context.Context) (err error) {
@@ -165,7 +174,7 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	if err != nil {
 		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
-	group, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, parts, zeropsYAML)
+	group, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, drafted, zeropsYAML)
 	if err != nil {
 		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
@@ -180,7 +189,7 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 
 	if len(files) > 0 {
 		b.progress.say(fmt.Sprintf("writing the parts' setups on the Draft's branch %s of %s", draft.branch, full))
-		commit, err := pushDraftCommit(ctx, scratch, base, draft.branch, files, draftSetupsMessage(parts, files))
+		commit, err := pushDraftCommit(ctx, scratch, base, draft.branch, files, draftSetupsMessage(named, files))
 		if err != nil {
 			return pooledHQError(fmt.Sprintf("Could not write the parts' setups on the branch %s of %s", draft.branch, full), err)
 		}
@@ -198,6 +207,23 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	}
 	b.draft = draft
 	return nil
+}
+
+// draftParts are the parts a Draft adds: each whose pool setup main (held)
+// lacks — none where main lacks only a declaration, every part where main's
+// zerops file does not read.
+func draftParts(held setupFiles, parts []pooledPlanPart) []pooledPlanPart {
+	onMain, err := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
+	if err != nil || onMain == nil {
+		return parts
+	}
+	var lacking []pooledPlanPart
+	for _, p := range parts {
+		if onMain.FindEntry(p.pool) == nil {
+			lacking = append(lacking, p)
+		}
+	}
+	return lacking
 }
 
 // ridingElsewhere refuses a part that rides on another open change of the

@@ -7,6 +7,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// GS-TWICE
+// witness: internal/ops/bundle/group.go | i > 0 && r.DevHostname == runtimes[i-1].DevHostname → false
+func TestGroupSetup_GSTwice_ARuntimeNamedTwiceIsRefused(t *testing.T) {
+	t.Parallel()
+	inputs := poolMonorepoInputs()
+	inputs.Runtimes = append(inputs.Runtimes, inputs.Runtimes[0])
+	if _, _, err := BuildGroupRecipe(inputs); err == nil || !strings.Contains(err.Error(), `runtime "webpool" named twice`) {
+		t.Fatalf("err = %v, want the runtime named twice refused", err)
+	}
+}
+
 // witness: internal/ops/bundle/group.go | why = groupUndeclaredStageSetup(r, setups) →
 func TestGroupSetup_GSUndeclared_WithholdsTiersUntilDeclared(t *testing.T) {
 	t.Parallel()

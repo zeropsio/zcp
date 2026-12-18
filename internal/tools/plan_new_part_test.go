@@ -21,6 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -343,6 +344,42 @@ func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 	}
 	if d := lab.birth.draft; d == nil || len(d.tiers) == 0 {
 		t.Errorf("draft = %+v, want the tier edits it wrote", d)
+	}
+}
+
+// NP-ONLY-NEW — A plan naming a part whose setups main holds beside new
+// ones has the Draft add the new parts alone: its title names them, and the
+// tiers gain none of the standing part's entries.
+// witness: internal/tools/pooled_draft.go | drafted := draftParts(held, parts) → drafted := parts
+func TestPlanNewPart_NPOnlyNew_APartMainHoldsNeverRidesOnTheDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	app := pooledPartsFromPlan(pooledParts("app"))[0]
+	files, err := ops.SeedFiles([]ops.PoolPart{app.poolPart()}, schema.Embedded())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.landAs("app", "Ada", "ada@example.invalid", "The app's setups", files)
+	lab.snapshotMate(t.Context())
+	lab.parts = pooledPartsFromPlan(pooledParts("app", "site"))
+	lab.leaseBranch("add-site")
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	change := lab.hq.answeredOpen("app", "add-site")
+	if change == nil || change.Title != "Add site" {
+		t.Fatalf("the Draft = %+v, want it titled \"Add site\"", change)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
+		if !strings.Contains(body, "hostname: sitestage") {
+			t.Errorf("%s on the Draft's branch lacks the new part:\n%s", path, body)
+		}
+		if strings.Contains(body, "hostname: appstage") || strings.Contains(body, "hostname: apppool") {
+			t.Errorf("%s on the Draft's branch gained the part main holds:\n%s", path, body)
+		}
 	}
 }
 

@@ -585,7 +585,13 @@ func composeGroupRecipePass(
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
-	inputs.Runtimes = append(inputs.Runtimes, draft...)
+	// A part the project runs already is composed from its live services: a
+	// plan's part of the same pool is the same part, never a second one.
+	for _, r := range draft {
+		if !slices.ContainsFunc(inputs.Runtimes, func(own bundle.GroupRuntime) bool { return own.DevHostname == r.DevHostname }) {
+			inputs.Runtimes = append(inputs.Runtimes, r)
+		}
+	}
 	// What serves only this Mate is the person's choice, kept beside the other
 	// recipe records: every pass composes with it.
 	if inputs.MateOnly, err = readRecipeChoices(stateDir); err != nil {

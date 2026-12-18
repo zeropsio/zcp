@@ -6,6 +6,7 @@ package tools
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -313,6 +314,22 @@ const recipePreviewYAML = `zerops:
             values:
               Content-Security-Policy: "frame-ancestors 'self' https://mate.zerops.io https://*.zerops.app"
 `
+
+// RP-DRAFTRUNS
+// witness: internal/tools/hq_recipe.go | if !slices.ContainsFunc(inputs.Runtimes, func(own bundle.GroupRuntime) bool { return own.DevHostname == r.DevHostname }) { → if true {
+func TestGroupRecipe_RPDraftRuns_ADraftPartTheProjectRunsComposesOnce(t *testing.T) {
+	lab, _ := newPartsLab(t)
+	lab.snapshotMate(t.Context())
+	again := bundle.GroupRuntime{DevHostname: "appdev", ServiceType: "nodejs@22", RepoURL: "https://example.invalid/acme/app", SetupName: "appdev"}
+	comp, outcome, ok := composeGroupRecipePass(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas, false, []bundle.GroupRuntime{again})
+	if !ok {
+		t.Fatalf("compose with the Draft's part the project runs: %+v", outcome)
+	}
+	t.Cleanup(comp.close)
+	if n := len(slices.DeleteFunc(slices.Clone(comp.inputs.Runtimes), func(r bundle.GroupRuntime) bool { return r.DevHostname != "appdev" })); n != 1 {
+		t.Errorf("appdev composes %d times, want once", n)
+	}
+}
 
 // composeLabWithYAML composes the lab's recipe as composeGroupRecipe does, the
 // pair's zerops.yaml read as yaml — the lab mounts no checkout.
