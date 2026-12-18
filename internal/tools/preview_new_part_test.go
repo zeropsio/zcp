@@ -256,8 +256,9 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 	}
 }
 
-// witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) { → if false {
-// witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) { → if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) {
+// witness: internal/tools/review_build_take.go | implicit := ops.IsImplicitWebServerType(setup.Run.Base) → implicit := false
+// witness: internal/tools/review_build_take.go | implicit := ops.IsImplicitWebServerType(setup.Run.Base) → implicit := true
+// witness: internal/tools/review_build_take.go | if implicit && port.Port == 80 { → if false {
 func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *testing.T) {
 	t.Parallel()
 	// One case, so the lab's skip under -short is the case's.
@@ -271,6 +272,9 @@ func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *te
 		{"      base: nginx@1.22\n", true},
 		{"      base: php-nginx@8.4\n", true},
 		{"      base: php-apache@8.3\n", true},
+		// Whatever it declares: 80 comes first, and a declared 80 is not
+		// listed twice.
+		{"      base: php-nginx@8.4\n      ports:\n        - port: 8080\n          httpSupport: true\n        - port: 80\n          httpSupport: true\n", true},
 		// A dynamic runtime serves on what it declares: none, no HTTP.
 		{"      base: bun@1.2\n      start: bun worker.js\n", false},
 	} {
@@ -284,6 +288,9 @@ func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *te
 		port, _ := ops.PreferredHTTPPort(stage.Ports)
 		if served := port.Port == 80 && ops.IsHTTPPort(port); served != c.port80 {
 			t.Errorf("%q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, stage.Ports, c.port80)
+		}
+		if n := len(slices.DeleteFunc(slices.Clone(stage.Ports), func(p platform.Port) bool { return p.Port != 80 })); n > 1 {
+			t.Errorf("%q: the new part's preview lists port 80 %d times: %+v", c.run, n, stage.Ports)
 		}
 	}
 }

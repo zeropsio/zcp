@@ -344,8 +344,8 @@ func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app 
 // main. It stands in by what the plan recorded for the part, never the
 // recipe repository's tiers, which may carry none of it: typed by the
 // setup's run.base, serving on its run.ports — a static, nginx or PHP
-// runtime, which declares none, on the platform's port 80 — opened to the
-// internet as its pool is. elsewhere: neither main nor the head holds the
+// runtime on the platform's port 80 first, whatever it declares — opened to
+// the internet as its pool is. elsewhere: neither main nor the head holds the
 // setup — another Draft adds the part, and this build has none of it. nil for
 // a setup main holds, or a head or main the build does not name: a main's
 // preview the project lacks.
@@ -391,17 +391,21 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 	}
 	stage = &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
+	// A static, nginx or PHP runtime keeps the platform's HTTP port 80,
+	// whether or not its setup declares a port (§2.8a.6): it comes first.
+	implicit := ops.IsImplicitWebServerType(setup.Run.Base)
+	if implicit {
+		stage.Ports = append(stage.Ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: "http"})
+	}
 	for _, port := range setup.Run.Ports {
+		if implicit && port.Port == 80 {
+			continue
+		}
 		declared := platform.Port{Port: port.Port, Protocol: "tcp"}
 		if port.HTTPSupport {
 			declared.Scheme = "http"
 		}
 		stage.Ports = append(stage.Ports, declared)
-	}
-	// A static, nginx or PHP runtime serves on the platform's port 80
-	// without declaring it.
-	if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) {
-		stage.Ports = append(stage.Ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: "http"})
 	}
 	return stage, false, nil
 }
