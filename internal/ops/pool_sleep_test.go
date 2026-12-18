@@ -385,7 +385,7 @@ func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) 
 	}
 }
 
-// witness: internal/ops/lease_group.go | group, err := groupToRelease(ctx, d, repo, branch, settledHead == "") → group, err := groupToRelease(ctx, d, repo, branch, true)
+// witness: internal/ops/lease_group.go | group, err := groupToRelease(ctx, d, repo, branch, pressed) → group, err := groupToRelease(ctx, d, repo, branch, true)
 // witness: internal/ops/lease_group.go | if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && poolStopped(svc.Status) { → if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && false {
 func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(t *testing.T) {
 	t.Parallel()
