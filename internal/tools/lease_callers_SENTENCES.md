@@ -1,0 +1,9 @@
+# Draft callers (`lease_callers.go`)
+
+- DC1 — An acquire of the agent's leases every caller of its Draft that the branch's group holds no lease of, read from the values each part's copy runs, and a pass over a whole Draft leases nothing more; each copy of the branch keeps the parts of the set it calls. Breaks: a person opening the Draft through its app reaches main's app calling main's api, never the Draft's code.
+- DC2 — A caller in a repository the change does not touch holds the change's branch name, cut from that repository's main and never pushed, recorded on the Mate's HQ as zcp's copy for a caller. Breaks: the change touches a repository it never edited, or the Accept's release misses the caller's copy.
+- DC3 — An agent's acquire of a caller's pool on the branch takes the caller's copy over as its own lease, and no later pass releases it. Breaks: the agent's edits in a copy it acquired are released when the part leaves the set.
+- DC4 — A caller whose pool is full stays at its main's preview, the pass naming the full pool as why, and the call it runs in never fails. Breaks: a full pool fails the agent's acquire, push or handover for a copy the agent never asked for.
+- DC5 — A caller copy whose part no longer points into the Draft is released through the unforced guard. Breaks: a Draft keeps a pool container for a part it no longer affects.
+- DC6 — A relayed push whose commit gives a part a value pointing into the Draft leases that part as a new caller. Breaks: a link added by the agent's own commit reaches main's version of the caller until the next acquire.
+- DC7 — The runs value reports a caller's copy with the change its branch serves in zcp's change ledger and `role: "caller"`; the agent's copies stay the Draft's own. Breaks: HQ shows a caller's copy as a part the Draft changed, or apart from the Draft it serves.

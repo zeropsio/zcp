@@ -95,6 +95,10 @@ type gitCmdDeps struct {
 	// observe reads host's checkout into the Mate's copies after a call that
 	// moved it (a save among them); nil outside a Mate.
 	observe func(ctx context.Context, host string)
+	// callers runs the Draft's callers pass after a relayed push of a lease
+	// (docs/spec-workflows.md §8 DP-44), a line for each copy it changed;
+	// nil outside a Mate.
+	callers func(ctx context.Context, host string) []string
 }
 
 // hostVerb is the command d resolves a host for: `zcp git` unless d names
@@ -132,7 +136,23 @@ func runGit(args []string) int {
 		stdout:     os.Stdout,
 		stderr:     os.Stderr,
 		observe:    mateCheckoutObserver(runtime.DetectFrom(lookup)),
+		callers:    mateDraftCallers(runtime.DetectFrom(lookup)),
 	})
+}
+
+// mateDraftCallers leases the callers a pushed Draft branch gained
+// (tools.DraftCallersAfterPush), in a Mate only.
+func mateDraftCallers(rt runtime.Info) func(context.Context, string) []string {
+	if !rt.MateEnabled {
+		return nil
+	}
+	return func(ctx context.Context, host string) []string {
+		deps, err := resolveLiveLeaseDeps(ctx)
+		if err != nil {
+			return []string{"the Draft's callers were not read: " + err.Error()}
+		}
+		return tools.DraftCallersAfterPush(ctx, deps, &http.Client{}, rt, host)
+	}
 }
 
 // mateCheckoutObserver reads a copy's checkout into the Mate's status file
@@ -242,6 +262,11 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	if err == nil {
 		if code == 0 && d.observe != nil && gitMovesCheckout(gitArgs) {
 			d.observe(ctx, host)
+		}
+		if code == 0 && d.callers != nil && gitArgs.Subcommand == "push" && isRelayedGit(d.rt, target) && platform.ValidateLeaseAlias(host) == nil {
+			for _, line := range d.callers(ctx, host) {
+				fmt.Fprintln(d.stderr, "zcp git: "+line)
+			}
 		}
 		return code
 	}

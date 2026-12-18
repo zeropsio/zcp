@@ -1,0 +1,276 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// draftCallers keeps a Draft whole (docs/spec-workflows.md §8 DP-44): its
+// branch's group holds a lease of every part the Draft affects, the callers'
+// as well as the parts the agent leased. It reads the affected set with the
+// one function a build reads it with (ops.AffectedParts), from the values
+// each part's copy runs: a repository the agent's leases hold the branch in
+// at their checkout, any other at its main in HQ.
+type draftCallers struct {
+	lease ops.LeaseDeps
+	read  func() hq.MateRead
+	// values reads app's parts' values (newPreviewValues).
+	values func(app string, metas []*workflow.ServiceMeta) *previewValues
+}
+
+// draftCallersFor is the pass over deps in the Mate rt describes; nil outside
+// a Mate, where no Draft has callers to lease.
+func draftCallersFor(deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info) *draftCallers {
+	if !rt.MateEnabled {
+		return nil
+	}
+	git := devGitDeps{client: deps.Client, httpClient: httpClient, ssh: deps.SSH, rt: rt, stateDir: deps.StateDir}
+	return &draftCallers{
+		lease: deps,
+		read:  func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartRepos) },
+		values: func(app string, metas []*workflow.ServiceMeta) *previewValues {
+			return newPreviewValues(git, app, metas)
+		},
+	}
+}
+
+// draftCopies are the leases of a Draft's branch in its application, the
+// agent's and the callers' zcp holds, as zcp's records keep them.
+type draftCopies struct {
+	agent, callers []ops.LeaseTargetInfo
+}
+
+func readDraftCopies(stateDir, app, branch string) (draftCopies, error) {
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		return draftCopies{}, err
+	}
+	var copies draftCopies
+	for _, lease := range leases {
+		if lease.MateHeld || lease.Branch != branch || lease.HQ == nil || lease.HQ.AppID != app {
+			continue
+		}
+		if lease.Caller {
+			copies.callers = append(copies.callers, lease)
+		} else {
+			copies.agent = append(copies.agent, lease)
+		}
+	}
+	return copies, nil
+}
+
+// pass computes the Draft's affected set on branch and leases each caller
+// the group holds no lease of; a caller copy whose part left the set is
+// released through the unforced guard. Each lease of the branch then keeps
+// the calls the set found for its part, which order the Draft's runs. stated are the parts the Mate stated
+// at its handover, none before: then the parts the agent leases are the
+// changed ones. It returns a line for each copy it leased, released or could
+// not lease; it never fails the call it runs in.
+func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq.PartRef) []string {
+	if c == nil || app == "" || branch == "" || branch == hqBase {
+		return nil
+	}
+	copies, err := readDraftCopies(c.lease.StateDir, app, branch)
+	if err != nil {
+		return []string{fmt.Sprintf("The callers of branch %s were not read: zcp could not read its lease records (%v).", branch, err)}
+	}
+	if len(copies.agent) == 0 {
+		return nil
+	}
+	metas, err := workflow.ListServiceMetas(c.lease.StateDir)
+	if err != nil {
+		return []string{fmt.Sprintf("The callers of branch %s were not read: zcp could not read its pairs (%v).", branch, err)}
+	}
+	values := c.values(app, metas)
+	partOf := map[string]string{}
+	for part, pool := range values.pools {
+		partOf[pool] = part
+	}
+	affected, err := c.affected(ctx, app, branch, values, metas, partOf, copies, stated)
+	if err != nil {
+		return []string{fmt.Sprintf("The callers of branch %s were not read, so none was leased: %v.", branch, err)}
+	}
+	poolOf := map[string]string{}
+	for pool, part := range partOf {
+		poolOf[part] = pool
+	}
+	held := map[string]bool{}
+	for _, lease := range append(slices.Clone(copies.agent), copies.callers...) {
+		held[lease.Pool] = true
+	}
+	wanted := map[string]bool{}
+	calls := map[string][]string{}
+	var lines []string
+	for _, a := range affected {
+		pool, ok := poolOf[a.Part]
+		if ok {
+			calls[pool] = a.Calls
+		}
+		if a.Changed || !ok {
+			continue
+		}
+		wanted[pool] = true
+		if held[pool] {
+			continue
+		}
+		lines = append(lines, c.acquire(ctx, a.Part, pool, branch))
+	}
+	for _, lease := range copies.callers {
+		if !wanted[lease.Pool] {
+			lines = append(lines, c.release(ctx, lease, partOf[lease.Pool]))
+		}
+	}
+	if err := ops.RecordDraftCalls(c.lease.StateDir, app, branch, calls); err != nil {
+		lines = append(lines, fmt.Sprintf("zcp could not record which copies of branch %s call which, so its runs keep their host order: %v.", branch, err))
+	}
+	return lines
+}
+
+// affected is the Draft's affected set out of every part of app's pool
+// pairs: changed are stated, else the parts the agent leases; the touched
+// repositories are the ones the agent's leases hold the branch in and those
+// zcp's change ledger names for the branch.
+func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, stated []hq.PartRef) ([]ops.AffectedPart, error) {
+	checkouts := map[string]string{} // repository → an agent lease holding the branch there
+	leased := len(stated) == 0
+	for _, lease := range copies.agent {
+		if _, ok := checkouts[lease.HQ.Repo]; !ok {
+			checkouts[lease.HQ.Repo] = lease.Alias
+		}
+		if part, ok := partOf[lease.Pool]; ok && leased {
+			stated = append(stated, hq.PartRef{Repo: lease.HQ.Repo, Part: part})
+		}
+	}
+	in := ops.Affecting{Touched: slices.Sorted(maps.Keys(checkouts))}
+	for _, s := range stated {
+		in.Stated = append(in.Stated, ops.PartRef{Repo: s.Repo, Part: s.Part})
+	}
+	if changes, err := workflow.ListHQChanges(c.lease.StateDir); err == nil {
+		for _, change := range changes {
+			if change.AppID == app && change.Branch == branch {
+				in.Touched = append(in.Touched, change.Repos...)
+			}
+		}
+	}
+	bodies := map[string]string{}
+	var read *hq.MateRead
+	for _, meta := range metas {
+		part, pooled := partOf[meta.Hostname]
+		if !pooled {
+			continue
+		}
+		repo := meta.HQ.Repo
+		body, ok := bodies[repo]
+		if !ok {
+			var err error
+			if alias, leased := checkouts[repo]; leased {
+				_, body, err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, alias, ops.LeaseWorkDir)
+			} else {
+				if read == nil {
+					r := c.read()
+					read = &r
+				}
+				body, err = c.mainYaml(ctx, values, *read, repo)
+			}
+			if err != nil {
+				return nil, err
+			}
+			bodies[repo] = body
+		}
+		setup := ""
+		if len(meta.Stages) > 0 {
+			setup = meta.Stages[0].SetupName
+		}
+		got, err := values.ofBody(ctx, hq.PreviewPart{Repo: repo, Part: part, Setup: setup}, body)
+		if err != nil {
+			return nil, err
+		}
+		in.Parts = append(in.Parts, got)
+	}
+	in.SubdomainHost = values.subdomainHost
+	return ops.AffectedParts(in), nil
+}
+
+// mainYaml is the zerops.yaml of repo's main as HQ holds it; none where HQ
+// holds no main of it yet.
+func (c *draftCallers) mainYaml(ctx context.Context, values *previewValues, read hq.MateRead, repo string) (string, error) {
+	row, err := read.Repo(repo)
+	if err != nil {
+		return "", fmt.Errorf("HQ's main of %s was not read: %w", repo, err)
+	}
+	if row == nil || row.MainHead == nil {
+		return "", nil
+	}
+	return values.zeropsYaml(ctx, hq.BuildRepo{Repo: repo, Main: *row.MainHead})
+}
+
+// acquire leases part's pool on branch for the Draft: in its repository the
+// pool's recorded one. A full pool leaves the caller at its main's preview.
+func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string) string {
+	change, err := ops.LeaseAcquireCaller(ctx, c.lease, pool, "", branch)
+	var full *ops.LeasePoolFullError
+	switch {
+	case errors.As(err, &full):
+		return fmt.Sprintf("%s calls this Draft, but pool %s is full (all-reserved): the Draft reaches %s at its main's preview, and the values pointing at it keep the container's own value.", part, pool, part)
+	case err != nil:
+		return fmt.Sprintf("%s calls this Draft, but zcp could not lease it on pool %s, so the Draft reaches %s at its main's preview: %v", part, pool, part, err)
+	}
+	aliases := make([]string, 0, len(change.Leases))
+	for _, lease := range change.Leases {
+		aliases = append(aliases, lease.Alias)
+	}
+	return fmt.Sprintf("%s calls this Draft: zcp leased %s on branch %s for it, running %s's files wired to the Draft's copies.", part, cmp.Or(strings.Join(aliases, ", "), pool), branch, part)
+}
+
+// release returns a caller copy whose part no longer calls the Draft,
+// through the unforced guard: work in it keeps it.
+func (c *draftCallers) release(ctx context.Context, lease ops.LeaseTargetInfo, part string) string {
+	if _, err := ops.LeaseRelease(ctx, c.lease, lease.Alias, false); err != nil {
+		return fmt.Sprintf("%s no longer calls this Draft, but zcp kept its copy %s: %v", cmp.Or(part, lease.Pool), lease.Alias, err)
+	}
+	return fmt.Sprintf("%s no longer calls this Draft: zcp released its copy %s.", cmp.Or(part, lease.Pool), lease.Alias)
+}
+
+// DraftCallersAfterPush runs the callers pass (DP-44) for the branch the
+// lease at alias holds, after a push of it zcp relayed (`zcp git <alias>
+// push`): a link the push added leases its new caller. A lease zcp holds for
+// a caller, or one outside a Mate, leads to nothing.
+func DraftCallersAfterPush(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, alias string) []string {
+	return draftCallersFor(deps, httpClient, rt).afterPush(ctx, alias)
+}
+
+func (c *draftCallers) afterPush(ctx context.Context, alias string) []string {
+	if c == nil {
+		return nil
+	}
+	lease, ok, err := ops.LeaseTarget(c.lease.StateDir, alias)
+	if err != nil || !ok || lease.MateHeld || lease.Caller || lease.HQ == nil {
+		return nil
+	}
+	return c.pass(ctx, lease.HQ.AppID, lease.Branch, nil)
+}
+
+// acquiredCallers runs the callers pass for each Draft branch the agent's
+// acquire took a lease of (DP-44).
+func acquiredCallers(ctx context.Context, c *draftCallers, leases []ops.LeaseView) []string {
+	var lines []string
+	seen := map[string]bool{}
+	for _, lease := range leases {
+		if lease.HQ == nil || lease.HolderID != "" || lease.Caller || seen[lease.HQ.AppID+"\x00"+lease.Branch] {
+			continue
+		}
+		seen[lease.HQ.AppID+"\x00"+lease.Branch] = true
+		lines = append(lines, c.pass(ctx, lease.HQ.AppID, lease.Branch, nil)...)
+	}
+	return lines
+}

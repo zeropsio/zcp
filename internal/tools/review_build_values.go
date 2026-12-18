@@ -107,11 +107,16 @@ func (p *previewValues) serviceVault(ctx context.Context, hostname string) ([]pl
 
 // of is part's values read at from, each list's names kept apart.
 func (p *previewValues) of(ctx context.Context, part hq.PreviewPart, from hq.BuildRepo) (ops.PartValues, error) {
-	values := ops.PartValues{Repo: part.Repo, Part: part.Part, Values: map[string]string{}}
 	body, err := p.zeropsYaml(ctx, from)
 	if err != nil {
-		return values, err
+		return ops.PartValues{Repo: part.Repo, Part: part.Part, Values: map[string]string{}}, err
 	}
+	return p.ofBody(ctx, part, body)
+}
+
+// ofBody is part's values with body the zerops.yaml its copy runs.
+func (p *previewValues) ofBody(ctx context.Context, part hq.PreviewPart, body string) (ops.PartValues, error) {
+	values := ops.PartValues{Repo: part.Repo, Part: part.Part, Values: map[string]string{}}
 	pool := p.pools[part.Part]
 	for _, setup := range []string{part.Setup, p.poolSetups[part.Part]} {
 		if setup == "" || body == "" {

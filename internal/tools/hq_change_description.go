@@ -789,6 +789,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
 	result.Message = shotWords + result.Message
+	// The handover's parts decide the Draft's set: its callers follow (DP-44).
+	if lines := draftCallersFor(deps, httpClient, rt).pass(ctx, target.AppID, target.Branch, ask.Parts); len(lines) > 0 {
+		result.Message += " " + strings.Join(lines, " ")
+	}
 	return jsonResult(result), nil, nil
 }
 

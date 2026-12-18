@@ -41,7 +41,10 @@ type mateRunsRead struct {
 	// changes is the change ledger, which names the change a copy's branch
 	// serves.
 	changes []workflow.HQChange
-	err     error
+	// copyCalls are, by lease alias, the parts a Draft's copy calls, as its
+	// lease record keeps them (ops.RecordDraftCalls).
+	copyCalls map[string][]string
+	err       error
 }
 
 // mateRunsOf is the runs value (docs/spec-mate.md §2.8e The runs value):
@@ -59,7 +62,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	for _, svc := range read.services {
 		ids[svc.Name] = svc.ID
 	}
-	runs := mateDevRuns(read.copies, parts, read.poolSleep(parts), ids)
+	runs := mateDevRuns(read.copies, parts, read.poolSleep(parts), ids, read.changes)
 	before := func(run mate.Run) *mate.Run {
 		i := slices.IndexFunc(stored, func(old mate.Run) bool {
 			return old.Slot == run.Slot && old.Host == run.Host && old.Branch == run.Branch && old.Change == run.Change
@@ -92,7 +95,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 				runs = append(runs, run)
 			}
 		}
-		return fitMateRuns(orderMateRuns(runs, read.records, read.changes), mateRunsBudget)
+		return fitMateRuns(orderMateRuns(runs, read.records, read.copyCalls, read.changes), mateRunsBudget)
 	}
 	for _, preview := range read.previews {
 		svc, mark := preview.Service, preview.Mark
@@ -135,7 +138,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		run.Listeners = httpListeners(svc.Ports, run.State)
 		runs = append(runs, run)
 	}
-	return fitMateRuns(orderMateRuns(runs, read.records, read.changes), mateRunsBudget)
+	return fitMateRuns(orderMateRuns(runs, read.records, read.copyCalls, read.changes), mateRunsBudget)
 }
 
 // served is run with svc's state (stateOf) and address: an enabled subdomain
@@ -209,8 +212,10 @@ func (r mateRunsRead) poolSleep(parts map[string]mateRunPart) map[string]string 
 // sleeps or wakes (poolSleep) takes the pool's state and the address its
 // preview server last served. Its service is the pool's or the dev service's
 // in ids (by hostname), its listeners its named dev servers', and its commit
-// and pages its checkout's last read (devCheckout).
-func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSleep map[string]string, ids map[string]string) []mate.Run {
+// and pages its checkout's last read (devCheckout). A copy zcp holds for a
+// Draft's caller is the caller's, of the change its branch serves in zcp's
+// change ledger (changes; none while the branch has no change).
+func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSleep map[string]string, ids map[string]string, changes []workflow.HQChange) []mate.Run {
 	if copies == nil {
 		return nil
 	}
@@ -231,6 +236,12 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: lease.Alias, Branch: lease.Branch,
 			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers),
 			ServiceID: ids[lease.Pool], AcquiredAt: lease.AcquiredAt}
+		if lease.Caller {
+			run.Role = string(topology.PreviewCaller)
+			if i := slices.IndexFunc(changes, func(c workflow.HQChange) bool { return c.Branch == lease.Branch }); i >= 0 {
+				run.Change = changes[i].Number
+			}
+		}
 		if sleep, ok := poolSleep[lease.Pool]; ok {
 			run.State, run.Address = sleep, servedAddress(lease.DevServers)
 		}
@@ -450,12 +461,23 @@ func (r mateRunsRead) stateOf(svc *platform.ServiceStack, before *mate.Run) stri
 // else by repository and branch; a main's preview by repository). In a
 // change's group its entry parts come first: each run serving HTTP (it has a
 // listener) whose part no other run of the group calls, as the previews'
-// wiring recorded the calls; then a part before every part it calls, else by
-// host.
-func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord, changes []workflow.HQChange) []mate.Run {
+// records and the Draft's lease records (copyCalls, by alias) keep the calls;
+// then a part before every part it calls, else by host.
+func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord, copyCalls map[string][]string, changes []workflow.HQChange) []mate.Run {
+	callsOf := func(run mate.Run) []string {
+		if run.Slot == mate.RunDev {
+			return copyCalls[run.Host]
+		}
+		return records[run.ServiceID].Calls
+	}
 	calls := map[string][]string{}
 	for _, record := range records {
 		calls[record.Part] = append(calls[record.Part], record.Calls...)
+	}
+	for _, run := range runs {
+		if run.Slot == mate.RunDev {
+			calls[run.Part] = append(calls[run.Part], callsOf(run)...)
+		}
 	}
 	// callers counts the parts that call a part, directly or through
 	// another: a part has fewer than every part it calls.
@@ -497,11 +519,11 @@ func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord, change
 	// called is, per group, each part another run of the group calls.
 	called := map[string]map[string]bool{}
 	for _, run := range runs {
-		if run.Slot != mate.RunPreview {
+		if run.Slot == mate.RunMain {
 			continue
 		}
 		g := group(run)
-		for _, part := range records[run.ServiceID].Calls {
+		for _, part := range callsOf(run) {
 			if part == run.Part {
 				continue
 			}
@@ -523,6 +545,22 @@ func orderMateRuns(runs []mate.Run, records map[string]ops.PreviewRecord, change
 			cmp.Compare(entry(a), entry(b)), cmp.Compare(callers[a.Part], callers[b.Part]), cmp.Compare(a.Host, b.Host))
 	})
 	return runs
+}
+
+// draftCopyCalls are, by alias, the calls each lease record keeps; none
+// where the records cannot be read, so the copies keep their host order.
+func draftCopyCalls(stateDir string) map[string][]string {
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		return nil
+	}
+	calls := map[string][]string{}
+	for _, lease := range leases {
+		if len(lease.Calls) > 0 {
+			calls[lease.Alias] = lease.Calls
+		}
+	}
+	return calls
 }
 
 // mateRuns reads and publishes the runs value.
@@ -632,6 +670,7 @@ func (p mateRuns) publish(ctx context.Context) {
 		read.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
 		read.changes, _ = workflow.ListHQChanges(p.stateDir)
+		read.copyCalls = draftCopyCalls(p.stateDir)
 		p.read(ctx, &read)
 		if read.err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", read.err)
@@ -667,6 +706,7 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error 
 		read.metas, _ = workflow.ListServiceMetas(stateDir)
 		read.records, _ = ops.ReadPreviewRecords(stateDir)
 		read.changes, _ = workflow.ListHQChanges(stateDir)
+		read.copyCalls = draftCopyCalls(stateDir)
 		runs := mateRunsOf(read, stored)
 		if runs == nil {
 			runs = []mate.Run{}

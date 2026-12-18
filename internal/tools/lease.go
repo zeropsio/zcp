@@ -366,7 +366,8 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases))
+	next := joinNext(leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired,
 		// Stamp the dev servers this acquire read into the envelope (DP-30).

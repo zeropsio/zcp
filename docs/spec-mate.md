@@ -3193,7 +3193,7 @@ serve (a preview by its `change`; a copy by the change its branch's group serves
 ledger, `docs/spec-workflows.md` §8 DP-33, else by `repo` and `branch`; a main's preview by `repo`).
 In a change's group its **entry parts** come first: each run that serves HTTP (its stage setup's
 answer, `ops.ReviewStageSetup`, §2.8a.6) and that no other run of the change calls (*What a change
-affects*); then the rest, a part before every part it calls, else by `host`. So a change's first run
+affects*: a preview by its build's set, a Draft's copy by the set its Draft last computed); then the rest, a part before every part it calls, else by `host`. So a change's first run
 with an address is the app an api change is reached through, never the api behind it; a change none
 of whose affected parts serves HTTP (a worker alone) has none. zcp reads no front door: HQ puts the
 application's front door first in the change's `open`, so a two-way pair (a storefront and its api
@@ -3201,7 +3201,8 @@ naming each other), which has no entry part, opens there (`zeropsio/mate-hq:spec
 Runs). Main's previews are the Mate's, never a change's
 (`TestRunsValue_ENEntry_AChangesEntryPartsComeFirst`,
 `TestRunsValue_ENNoEntry_PartsAllPointedAtKeepTheCallsThenHostOrder`,
-`TestRunsValue_ENGroup_ACallersCopyGroupsWithItsChangeAcrossRepositories`). The key is additive to the status file
+`TestRunsValue_ENGroup_ACallersCopyGroupsWithItsChangeAcrossRepositories`,
+`TestRunsValue_ENDraft_ADraftsCopiesOrderByTheCallsItsLeasesKeep`). The key is additive to the status file
 and needs no version gate; a Mate server that does not know a state (`waking`, before previews
 protocol 2) keeps the value it holds until zcp writes one without it.
 

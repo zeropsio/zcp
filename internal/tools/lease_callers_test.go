@@ -1,0 +1,359 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/devservertest"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// callersPart is one part of the callers rig's application: its repository,
+// its pool's container number and its stage.
+type callersPart struct {
+	repo   string
+	number int
+}
+
+// The callers rig's application app-1: the api and its worker in repository
+// api, the web app in appdev, the docs in docs; each part's pool is
+// <part>pool, its stage <part>stage.
+var callersParts = map[string]callersPart{
+	"api": {repo: "api", number: 1}, "worker": {repo: "api", number: 2},
+	"web": {repo: "appdev", number: 7}, "docs": {repo: "docs", number: 4},
+}
+
+const (
+	callersApp    = "app-1"
+	callersBranch = "feature"
+	// The api's checkout in the agent's lease: no part's values point at
+	// another yet.
+	callersAPIYaml = `zerops:
+  - setup: apipool
+    run:
+      envVariables:
+        GREETING: hello
+  - setup: workerpool
+    run:
+      envVariables:
+        QUEUE: jobs
+`
+	// The web app's main: its pool reaches the api, so it calls it.
+	callersWebYaml = `zerops:
+  - setup: webpool
+    run:
+      envVariables:
+        API_URL: http://apistage:3000/v1
+`
+	callersDocsYaml = `zerops:
+  - setup: docspool
+    run:
+      envVariables:
+        TITLE: Docs
+`
+)
+
+// callersRig runs the callers pass over real lease operations against a
+// fake orchestrator per pool and a container per alias; the agent holds
+// apipool-1 on branch feature.
+type callersRig struct {
+	c       *draftCallers
+	deps    ops.LeaseDeps
+	orchs   map[string]*poolOrchestrator
+	ssh     *callersSSH
+	mains   map[string]string // repository → its main's zerops.yaml
+	refused map[string]bool   // pools whose orchestrator is full
+	mu      sync.Mutex
+}
+
+// callersSSH is rewireToolSSH that keeps, per host, every command sent.
+type callersSSH struct {
+	*rewireToolSSH
+	mu   sync.Mutex
+	sent map[string][]string
+}
+
+func (s *callersSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	s.mu.Lock()
+	s.sent[host] = append(s.sent[host], command)
+	s.mu.Unlock()
+	return s.rewireToolSSH.ExecSSH(ctx, host, command)
+}
+
+func (s *callersSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+func (s *callersSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+func newCallersRig(t *testing.T) *callersRig {
+	t.Helper()
+	stateDir := t.TempDir()
+	r := &callersRig{orchs: map[string]*poolOrchestrator{}, refused: map[string]bool{},
+		mains: map[string]string{"appdev": callersWebYaml, "docs": callersDocsYaml}}
+	containers := map[string]*devservertest.Container{}
+	services := make([]platform.ServiceStack, 0, len(callersParts))
+	urls := map[string]string{}
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", Name: "proj", SubdomainHost: "abc1.prg1.zerops.app"})
+	for _, part := range slices.Sorted(maps.Keys(callersParts)) {
+		p, pool, stage := callersParts[part], part+"pool", part+"stage"
+		meta := &workflow.ServiceMeta{Hostname: pool, RemoteURL: "https://hq.example/git/org-1/" + callersApp + "/" + p.repo,
+			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + pool}, HQ: &workflow.HQRepoRef{AppID: callersApp, Repo: p.repo},
+			Stages: []topology.StageRef{{Hostname: stage, SetupName: stage}}}
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		o := &poolOrchestrator{pool: pool, token: pool + "-orchestrator-fixture", number: p.number}
+		r.orchs[pool] = o
+		hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.mu.Lock()
+			full := r.refused[pool]
+			r.mu.Unlock()
+			if full && req.URL.Path == "/container/acquire" {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":{"code":"containerAction","message":"every container is reserved","meta":[{"metadata":{"reason":["all-reserved"],"retryable":["true"]}}]}}`))
+				return
+			}
+			o.ServeHTTP(w, req)
+		}))
+		t.Cleanup(hs.Close)
+		urls["http://orch."+pool+".zerops"] = hs.URL
+		services = append(services,
+			platform.ServiceStack{ID: "svc-" + pool, Name: pool, Status: platform.ReadServiceStatus("ACTIVE"),
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
+			platform.ServiceStack{ID: "svc-" + stage, Name: stage, Status: platform.ReadServiceStatus("ACTIVE"),
+				Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", HTTPSupport: true}},
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}})
+		mock = mock.WithServiceEnv("svc-"+pool, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: o.token, Sensitive: true}})
+		c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"` + part + `","port":3000,"command":"run ` + part + `"}]}`)
+		c.YAML = map[string]string{"api": callersAPIYaml, "appdev": callersWebYaml, "docs": callersDocsYaml}[p.repo]
+		containers[fmt.Sprintf("%s-%d", pool, p.number)] = c
+	}
+	mock = mock.WithServices(services)
+	r.ssh = &callersSSH{rewireToolSSH: &rewireToolSSH{containers: containers}, sent: map[string][]string{}}
+	factory := func(baseURL, token string) ops.SwarmAPI {
+		return platform.NewSwarmClient(urls[baseURL], token, http.DefaultClient)
+	}
+	r.deps = leaseDeps(mock, "proj-1", stateDir, factory, nil, r.ssh)
+	r.deps.HQAddress = func() string { return "https://hq.example" }
+	var background sync.WaitGroup
+	r.deps.Warm.Go = background.Go
+	t.Cleanup(background.Wait)
+	// The agent's lease of the api on the branch.
+	if _, err := ops.LeaseAcquireGroupChange(t.Context(), r.deps, []string{"apipool"}, "", callersBranch); err != nil {
+		t.Fatalf("the agent's acquire: %v", err)
+	}
+	r.c = &draftCallers{lease: r.deps,
+		read: func() hq.MateRead {
+			names := []string{"api", "appdev", "docs"}
+			repos := make([]hq.MateRepo, 0, len(names))
+			for _, repo := range names {
+				head := "main-of-" + repo
+				repos = append(repos, hq.MateRepo{Name: repo, MainHead: &head})
+			}
+			app := callersApp
+			return hq.HeardMateRead(hq.MateFacts{ProjectID: "proj-1", AppID: &app, Repos: repos})
+		},
+		values: func(app string, metas []*workflow.ServiceMeta) *previewValues {
+			v := newPreviewValues(devGitDeps{client: mock, rt: runtime.Info{ProjectID: "proj-1"}}, app, metas)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			for repo, body := range r.mains {
+				v.yaml[hq.BuildRepo{Repo: repo, Main: "main-of-" + repo}] = body
+			}
+			return v
+		},
+	}
+	return r
+}
+
+// leases are zcp's records of the branch: alias → whether it is a caller's.
+func (r *callersRig) leases(t *testing.T) map[string]bool {
+	t.Helper()
+	all, err := ops.LeaseBranches(r.deps.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for _, lease := range all {
+		if lease.Branch == callersBranch {
+			out[lease.Alias] = lease.Caller
+		}
+	}
+	return out
+}
+
+// witness: internal/tools/lease_callers.go | lines = append(lines, c.pass(ctx, lease.HQ.AppID, lease.Branch, nil)...) → lines = append(lines, c.pass(ctx, lease.HQ.AppID, "other", nil)...)
+// witness: internal/tools/lease_callers.go | 		if held[pool] { → 		if true {
+// witness: internal/tools/lease_callers.go | ops.RecordDraftCalls(c.lease.StateDir, app, branch, calls) → ops.RecordDraftCalls(c.lease.StateDir, app, branch, nil)
+func TestLeaseCallers_DC1_AnAcquireLeasesEachCallerTheGroupLacks(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	agent := ops.LeaseView{Alias: "apipool-1", Pool: "apipool", Branch: callersBranch, HQ: &hq.RepoRef{AppID: callersApp, Repo: "api"}}
+
+	lines := acquiredCallers(t.Context(), r.c, []ops.LeaseView{agent})
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases of %s = %v, lines %q; want the web app, which calls the api, leased as a caller and nothing for the docs", callersBranch, r.leases(t), lines)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "webpool-7") || !strings.Contains(lines[0], "webstage calls this Draft") {
+		t.Errorf("lines = %q, want one naming the caller's copy", lines)
+	}
+	// The caller's copy keeps the call its runs are ordered by.
+	if web, _, err := ops.LeaseTarget(r.deps.StateDir, "webpool-7"); err != nil || !slices.Equal(web.Calls, []string{"apistage"}) {
+		t.Errorf("the caller's copy calls %q (%v), want the api", web.Calls, err)
+	}
+	// A second pass finds the caller held and leases nothing more.
+	if again := r.c.pass(t.Context(), callersApp, callersBranch, nil); len(again) != 0 {
+		t.Errorf("a pass over a whole Draft said %q", again)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | change, err := ops.LeaseAcquireCaller(ctx, c.lease, pool, "", branch) → change, err := ops.LeaseAcquireCaller(ctx, c.lease, pool, "", branch+"-caller")
+func TestLeaseCallers_DC2_ACallerOfAnotherRepositoryHoldsTheBranchCutFromItsMain(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	view, ok, err := ops.LeaseTarget(r.deps.StateDir, "webpool-7")
+	if err != nil || !ok {
+		t.Fatalf("no record of the caller's copy: %v", err)
+	}
+	if view.Branch != callersBranch || view.HQ == nil || *view.HQ != (hq.RepoRef{AppID: callersApp, Repo: "appdev"}) || !view.Caller {
+		t.Fatalf("the caller's copy = %+v, want branch %s of appdev on the Mate's HQ, held for a caller", view, callersBranch)
+	}
+	r.ssh.mu.Lock()
+	sent := slices.Clone(r.ssh.sent["webpool-7"])
+	r.ssh.mu.Unlock()
+	checkedOut := false
+	for _, command := range sent {
+		checkedOut = checkedOut || strings.Contains(command, callersBranch)
+		if strings.Contains(command, "git push") || strings.Contains(command, " push ") {
+			t.Errorf("zcp pushed from the caller's copy: %s", command)
+		}
+	}
+	if !checkedOut {
+		t.Errorf("no checkout of %s reached webpool-7: %q", callersBranch, sent)
+	}
+}
+
+// witness: internal/ops/lease_group.go | if r := own[heldView.Alias]; r.Caller && !d.callerAcquire { → if r := own[heldView.Alias]; false {
+func TestLeaseCallers_DC3_AnAgentAcquireTakesACallersCopyOver(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+
+	change, err := ops.LeaseAcquireGroupChange(t.Context(), r.deps, []string{"webpool"}, "", callersBranch)
+	if err != nil {
+		t.Fatalf("the agent's acquire of the web app: %v", err)
+	}
+	if len(change.Leases) != 1 || change.Leases[0].Alias != "webpool-7" || change.Leases[0].Caller {
+		t.Fatalf("leases = %+v, want webpool-7 as the agent's", change.Leases)
+	}
+	o := r.orchs["webpool"]
+	o.mu.Lock()
+	acquires := o.acquires
+	o.mu.Unlock()
+	if acquires != 1 {
+		t.Errorf("webpool's orchestrator was asked %d times, want once: the agent takes the caller's container, no other", acquires)
+	}
+	if want := map[string]bool{"apipool-1": false, "webpool-7": false}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases of %s = %v, want the web app's copy the agent's now", callersBranch, r.leases(t))
+	}
+	if again := r.c.pass(t.Context(), callersApp, callersBranch, nil); len(again) != 0 {
+		t.Errorf("the pass after the takeover said %q, want nothing leased or released", again)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 	case errors.As(err, &full): → 	case errors.As(err, &full) && false:
+func TestLeaseCallers_DC4_AFullPoolLeavesTheCallerAtMainsPreview(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.mu.Lock()
+	r.refused["webpool"] = true
+	r.mu.Unlock()
+
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases = %v, want none taken on the full pool", r.leases(t))
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "pool webpool is full (all-reserved)") || !strings.Contains(lines[0], "main's preview") {
+		t.Errorf("lines = %q, want the full pool named as why the web app stays at its main's preview", lines)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 		if !wanted[lease.Pool] { → 		if false {
+func TestLeaseCallers_DC5_ACallerLeavingTheSetIsReleased(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	r.mu.Lock()
+	r.mains["appdev"] = callersDocsYaml // main's web app no longer reaches the api
+	r.mu.Unlock()
+
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases = %v, lines %q; want the web app's copy released", r.leases(t), lines)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "webstage no longer calls this Draft") || !strings.Contains(lines[0], "webpool-7") {
+		t.Errorf("lines = %q, want the released copy named", lines)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 	return c.pass(ctx, lease.HQ.AppID, lease.Branch, nil) → 	return nil
+func TestLeaseCallers_DC6_APushThatAddsALinkLeasesTheNewCaller(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	// The pushed commit gives the worker, in the api's own repository, a
+	// value reaching the api.
+	r.ssh.rewireToolSSH.mu.Lock()
+	r.ssh.containers["apipool-1"].YAML = strings.Replace(callersAPIYaml, "QUEUE: jobs", "QUEUE: jobs\n        API_HOST: apistage", 1)
+	r.ssh.rewireToolSSH.mu.Unlock()
+
+	lines := r.c.afterPush(t.Context(), "apipool-1")
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": true}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases = %v, lines %q; want the worker leased as a new caller", r.leases(t), lines)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "workerpool-2") {
+		t.Errorf("lines = %q, want the worker's copy named", lines)
+	}
+}
+
+// witness: internal/tools/mate_runs.go | run.Role = string(topology.PreviewCaller) → run.Role = ""
+// witness: internal/tools/mate_runs.go | 				run.Change = changes[i].Number → 				run.Change = 0
+func TestMateRuns_DC7_ACallersCopyRunsAsItsChangesCaller(t *testing.T) {
+	t.Parallel()
+	read := mateRunsRead{metas: []*workflow.ServiceMeta{runsTestPair("app", "webpool", "webstage"), runsTestPair("api", "apipool", "apistage")},
+		copies: &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
+			{Alias: "apipool-1", Pool: "apipool", Branch: "feature/cart", State: mate.CopyRunning},
+			{Alias: "webpool-2", Pool: "webpool", Branch: "feature/cart", State: mate.CopyRunning, Caller: true},
+		}},
+		changes: []workflow.HQChange{{AppID: "app", Number: 15, Repos: []string{"api"}, Branch: "feature/cart"}},
+		err:     errZeropsNotAsked}
+	got := map[string]mate.Run{}
+	for _, run := range mateRunsOf(read, []mate.Run{}) {
+		got[run.Host] = run
+	}
+	if web := got["webpool-2"]; web.Role != string(topology.PreviewCaller) || web.Change != 15 {
+		t.Errorf("the caller's copy runs with role %q in change %d, want %q in 15", web.Role, web.Change, topology.PreviewCaller)
+	}
+	if api := got["apipool-1"]; api.Role != "" || api.Change != 0 {
+		t.Errorf("the agent's copy runs with role %q in change %d, want neither", api.Role, api.Change)
+	}
+}

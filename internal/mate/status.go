@@ -145,17 +145,20 @@ type CopyStatus struct {
 
 // LeaseCopyStatus identifies a lease without its credential.
 type LeaseCopyStatus struct {
-	Alias             string                     `json:"alias"`
-	Pool              string                     `json:"pool"`
-	ContainerHostname string                     `json:"containerHostname"`
-	Branch            string                     `json:"branch"`
-	Repo              string                     `json:"repo,omitempty"`
-	AcquiredAt        string                     `json:"acquiredAt"`
-	State             CopyState                  `json:"state"`
-	StateAt           string                     `json:"stateAt"`
-	DevServers        *[]topology.DevServerState `json:"devServers,omitempty"`
-	DevServersReadAt  string                     `json:"devServersReadAt,omitempty"`
-	Checkout          *CopyCheckout              `json:"checkout,omitempty"`
+	Alias             string `json:"alias"`
+	Pool              string `json:"pool"`
+	ContainerHostname string `json:"containerHostname"`
+	Branch            string `json:"branch"`
+	Repo              string `json:"repo,omitempty"`
+	AcquiredAt        string `json:"acquiredAt"`
+	// Caller: a copy zcp holds for a Draft's caller (docs/spec-workflows.md
+	// §8 DP-44).
+	Caller           bool                       `json:"caller,omitempty"`
+	State            CopyState                  `json:"state"`
+	StateAt          string                     `json:"stateAt"`
+	DevServers       *[]topology.DevServerState `json:"devServers,omitempty"`
+	DevServersReadAt string                     `json:"devServersReadAt,omitempty"`
+	Checkout         *CopyCheckout              `json:"checkout,omitempty"`
 }
 
 // CopyCheckout is a copy's checkout at its last read: its commit ("" on an

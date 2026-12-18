@@ -81,7 +81,7 @@ func TestLeaseTarget_ResolvesRecordedAliasOnly(t *testing.T) {
 			if ok != tt.wantOK {
 				t.Fatalf("LeaseTarget(%q) ok = %v, want %v", tt.host, ok, tt.wantOK)
 			}
-			if ok && got != tt.want {
+			if ok && !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("LeaseTarget(%q) = %+v, want %+v", tt.host, got, tt.want)
 			}
 		})

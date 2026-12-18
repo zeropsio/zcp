@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +25,14 @@ import (
 // It answers the leases still held and the lines the build said.
 func acceptTakeRig(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]string) ([]string, []string) {
 	t.Helper()
+	return acceptTakeRigWith(t, origin, files, nil)
+}
+
+// acceptTakeRigWith is acceptTakeRig with a copy zcp holds for a caller of
+// the Draft (DP-44) on branch feature in each repository of callers, on its
+// pool <repository>pool.
+func acceptTakeRigWith(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]string, callers []string) ([]string, []string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("ZCP_MATE_ENABLED", "1")
 	t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
@@ -30,8 +40,14 @@ func acceptTakeRig(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]
 	writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, "feature")
 	writeHQLeaseRecord(t, dir, "apipool", 1, api, "feature")
 	writeHQLeaseRecord(t, dir, "apipool", 2, api, "other")
-	pools := make([]platform.ServiceStack, 0, 2)
-	for _, pool := range []string{"webpool", "apipool"} {
+	names := append(make([]string, 0, 2+len(callers)), "webpool", "apipool")
+	for _, repo := range callers {
+		writeHQLeaseRecord(t, dir, repo+"pool", 1, "https://hq.example/git/org-1/app-1/"+repo, "feature")
+		markCallerCopy(t, dir, repo+"pool-1")
+		names = append(names, repo+"pool")
+	}
+	pools := make([]platform.ServiceStack, 0, len(names))
+	for _, pool := range names {
 		pools = append(pools, platform.ServiceStack{ID: "svc-" + pool, Name: pool, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}})
 	}
 	client := platform.NewMock().WithProject(&platform.Project{ID: "p1"}).WithServices(pools)
@@ -101,5 +117,39 @@ func TestPreviewTake_LRRebuild_ReleasesNothing(t *testing.T) {
 	held, lines := acceptTakeRig(t, hq.PreviewBuildRebuild, nil)
 	if !slices.Equal(held, []string{"apipool-1", "apipool-2", "webpool-1"}) || len(lines) != 0 {
 		t.Fatalf("held after a Rebuild's take = %v, lines %q; want every copy kept and nothing said", held, lines)
+	}
+}
+
+// markCallerCopy records the lease at alias as zcp's copy of a Draft's
+// caller, as the callers pass leases it.
+func markCallerCopy(t *testing.T, stateDir, alias string) {
+	t.Helper()
+	path := filepath.Join(stateDir, "leases", alias+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec["caller"] = true
+	if raw, err = json.Marshal(rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
+// witness: internal/tools/hq_lease_completion.go | 		if lease.MateHeld { → 		if lease.MateHeld || lease.Caller {
+func TestPreviewTake_LRAcceptCaller_ACallersCopyGoesWithTheDraftsCopies(t *testing.T) {
+	held, lines := acceptTakeRigWith(t, hq.PreviewBuildAccept, nil, []string{"docs"})
+	if !slices.Equal(held, []string{"apipool-2"}) {
+		t.Fatalf("held after the Accept's take = %v, lines %q; want the caller's docspool-1 released with the Draft's copies", held, lines)
+	}
+	if said := strings.Join(lines, "\n"); !strings.Contains(said, `repository "docs"`) || !strings.Contains(said, "docspool-1") {
+		t.Errorf("lines = %q, want the caller's repository and copy named", lines)
 	}
 }

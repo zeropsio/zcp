@@ -35,6 +35,11 @@ type LeaseTargetInfo struct {
 	// AcquiredAt is when the acquire that took the lease answered (RFC 3339,
 	// UTC), as zcp's record keeps it.
 	AcquiredAt string
+	// Caller: zcp holds the lease for a Draft's caller (DP-44).
+	Caller bool
+	// Calls are the parts of its Draft's affected set its part calls
+	// (RecordDraftCalls).
+	Calls []string
 }
 
 // targetInfo is the record as a lease target: never the lease.
@@ -51,6 +56,8 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 		Task:              r.Task,
 		StableNumber:      r.StableNumber,
 		AcquiredAt:        r.AcquiredAt,
+		Caller:            r.Caller,
+		Calls:             r.Calls,
 	}
 }
 

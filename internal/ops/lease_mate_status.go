@@ -69,14 +69,14 @@ func publishMateLeaseRecords(stateDir, statusPath string, bootAt time.Time) erro
 		leases := make([]mate.LeaseCopyStatus, 0, len(records))
 		for _, rec := range records {
 			fresh := mate.LeaseCopyStatus{Alias: rec.alias(), Pool: rec.PoolHostname, ContainerHostname: rec.ContainerHostname,
-				Branch: rec.Branch, Repo: topology.RepoIdentity(rec.Repo), AcquiredAt: rec.AcquiredAt}
+				Branch: rec.Branch, Repo: topology.RepoIdentity(rec.Repo), AcquiredAt: rec.AcquiredAt, Caller: rec.Caller}
 			v := fresh
 			// The same acquisition keeps every observation of it (servers,
 			// state, checkout); only the record's own fields are rewritten.
 			for _, old := range previous {
 				if old.Alias == fresh.Alias && old.AcquiredAt == fresh.AcquiredAt && old.Branch == fresh.Branch {
 					v = old
-					v.Pool, v.ContainerHostname, v.Repo = fresh.Pool, fresh.ContainerHostname, fresh.Repo
+					v.Pool, v.ContainerHostname, v.Repo, v.Caller = fresh.Pool, fresh.ContainerHostname, fresh.Repo, fresh.Caller
 					break
 				}
 			}

@@ -104,6 +104,15 @@ func LeaseAcquireForMate(ctx context.Context, d LeaseDeps, pool, repo, branch st
 	return LeaseAcquireGroupChange(ctx, d, []string{pool}, repo, branch)
 }
 
+// LeaseAcquireCaller leases pool on branch for a Draft's caller (DP-44): an
+// acquire as any, its lease recorded as zcp's (Caller) on the branch, so the
+// Accept's release of the branch frees it with the agent's. A key the agent
+// already holds is reused as it is.
+func LeaseAcquireCaller(ctx context.Context, d LeaseDeps, pool, repo, branch string) (LeaseChange, error) {
+	d.callerAcquire = true
+	return LeaseAcquireGroupChange(ctx, d, []string{pool}, repo, branch)
+}
+
 // errReservationStartPassed is the cause of a step before the reservation
 // ended by LeaseDeps.reserveBy rather than by its caller.
 var errReservationStartPassed = errors.New("the latest reservation start passed")
@@ -966,6 +975,15 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 	}
 	switch {
 	case heldView != nil:
+		if r := own[heldView.Alias]; r.Caller && !d.callerAcquire {
+			// The agent's acquire takes a caller's copy over (DP-44).
+			r.Caller = false
+			if kept, err := rewriteLeaseRecord(d.StateDir, r); err != nil || kept != "" {
+				heldView.Note = joinNotes(heldView.Note, "zcp could not record the copy as yours: "+cmp.Or(kept, errorNote(err)))
+			} else {
+				own[heldView.Alias], heldView.Caller = r, false
+			}
+		}
 		if d.SSH != nil && heldView.State != LeaseStateParked {
 			rec, got, note, err := resumeHeldCheckout(ctx, d, own[heldView.Alias], repoURL, branch, base, from, heldView.State == LeaseStateUnmounted)
 			switch {
@@ -1118,6 +1136,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
 	rec.HQ = placement
 	rec.Start, rec.StartHead, rec.Combine = decision.Start, decision.Head, decision.Merge
+	rec.Caller = d.callerAcquire
 	if d.mateAcquire {
 		var id [16]byte
 		_, _ = rand.Read(id[:])

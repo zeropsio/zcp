@@ -51,6 +51,8 @@ var _ SwarmAPI = (*platform.SwarmClient)(nil)
 // LeaseDeps are what the lease operations need.
 type LeaseDeps struct {
 	mateAcquire bool
+	// callerAcquire: the acquire is zcp's own, for a Draft's caller (DP-44).
+	callerAcquire bool
 	// reserveBy is the latest start of a Mate acquire's reservation (DP-39);
 	// zero for no bound.
 	reserveBy time.Time
@@ -272,11 +274,14 @@ type LeaseView struct {
 	// Repo is the repository the lease's group is keyed by beside Branch
 	// (DP-17), credential-free (topology.RepoIdentity); "" for a lease zcp
 	// holds no record of, or an older record that names none.
-	Repo  string               `json:"repo,omitempty"`
-	HQ    *hq.RepoRef          `json:"-"`
-	Task  string               `json:"task,omitempty"`
-	State string               `json:"state"`
-	Start *topology.LeaseStart `json:"start,omitempty"`
+	Repo string      `json:"repo,omitempty"`
+	HQ   *hq.RepoRef `json:"-"`
+	Task string      `json:"task,omitempty"`
+	// Caller: zcp holds the lease for a Draft's caller (DP-44), not the
+	// agent.
+	Caller bool                 `json:"caller,omitempty"`
+	State  string               `json:"state"`
+	Start  *topology.LeaseStart `json:"start,omitempty"`
 	// Unverified marks a state read from zcp's own record because the pool's
 	// orchestrator could not be asked (LeaseStatus of every pool).
 	Unverified bool `json:"unverified,omitempty"`
@@ -1025,6 +1030,12 @@ type leaseRecord struct {
 	// the container number; 0 when the session had none, or in an older
 	// record.
 	StableNumber int `json:"stableNumber,omitempty"`
+	// Caller: zcp took the lease for a Draft's caller (DP-44); an agent's
+	// acquire of its key takes it over.
+	Caller bool `json:"caller,omitempty"`
+	// Calls are the parts of its Draft's affected set its part's values
+	// point at, as the Draft's last pass read them (RecordDraftCalls).
+	Calls []string `json:"calls,omitempty"`
 }
 
 func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.ContainerNumber) }
@@ -1033,7 +1044,7 @@ func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.Contai
 func (r leaseRecord) view(state string) LeaseView {
 	return LeaseView{
 		HolderID: r.HolderID, Alias: r.alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
-		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start,
+		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, Caller: r.Caller, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start,
 	}
 }
 
@@ -1115,6 +1126,7 @@ func rewriteLeaseRecord(stateDir string, rec leaseRecord) (kept string, err erro
 	}
 	rec.Task = current.Task
 	rec.HQ = current.HQ
+	rec.Calls = current.Calls
 	return "", writeLeaseRecordLocked(stateDir, rec)
 }
 
