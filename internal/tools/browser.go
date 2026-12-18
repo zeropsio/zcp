@@ -96,7 +96,7 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			"open, close, window and tab new/close never run (invalid-command steps); popups: see commands. " +
 			"{{env:KEY}} in an argument: see commands. " +
 			"screenshot=true captures the viewport after your commands run, fullPage=true for the whole page as one image — an image block beside the result, " +
-			"kept as the picture screenshot.picture names: ![what it shows](shot-3) in a describe-change description shows it to the person. " +
+			browserPictureWords(inMate) +
 			"Returns: steps[], errorsOutput, consoleOutput (warnings and errors; [\"console\"] in commands gives every level), " +
 			"networkOutput (4xx/5xx; a request with no status — failed or in flight — is not listed), " +
 			"durationMs, freshBrowser, browserRecycled, failedSteps, message, keptSignIn; outputs past 20k chars are cut; fullResult names a file with all of it. " +
@@ -137,6 +137,16 @@ var browserCallIDKeys = []string{"claudecode/toolUseId"}
 // browserCallIDMax bounds an id zcp publishes; a longer one is no tool-call
 // id it publishes, never one it cuts.
 const browserCallIDMax = 256
+
+// browserPictureWords says where a kept screenshot's id shows the picture to
+// the person: in a Mate, the Mate server shows it in the agent's answer as
+// well as in a change's description (docs/spec-mate.md, a change's pictures).
+func browserPictureWords(inMate bool) string {
+	if inMate {
+		return "kept as the picture screenshot.picture names: ![what it shows](shot-3) in your answer in the conversation or in a describe-change description shows it to the person. "
+	}
+	return "kept as the picture screenshot.picture names: ![what it shows](shot-3) in a describe-change description shows it to the person. "
+}
 
 // requestBrowserCall is the call a zerops_browser request runs for: the
 // client's own tool-call id and its name from initialize (browserCall).

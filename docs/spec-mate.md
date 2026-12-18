@@ -6726,6 +6726,14 @@ now, keeps them the same way. A picture's file kept only as another change's add
 cannot show. `TestDescribeChange_Pictures`, `TestKeepBrowserPicture`,
 `TestKeepPicture_*`, `TestDescribeChange_MissingPictureNamesWhatIsKept`, `TestPictureRefs`.
 
+**A picture in the conversation.** The same `![what it shows](shot-3)` in the agent's answer shows the
+picture in the conversation, and `zerops_browser` says so in a Mate (§2.0). The Mate server reads the
+kept picture as zcp's store keeps it: the PNG file `<stateDir>/pictures/<id>.png`, the session's own
+`.zcp/state/pictures` as §5.9's pages, so that path and format are this contract and the store's
+layout changes only with it. An id the store no longer keeps has no file, and the server shows the
+picture as unavailable. Additive both ways: an older Mate server shows every such picture as
+unavailable, and an older zcp's words name only the description. `TestKeepPicture_PICFile_TheMateServerReadsItsFile`.
+
 **A merge may come at any moment.** A change appears in
 its Mate's conversation as soon as it opens, and the person may merge it while the agent still
 works. A pass reads what became of each change zcp keeps from the Mate's own state and tells the

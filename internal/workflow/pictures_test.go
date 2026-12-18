@@ -45,6 +45,23 @@ func TestKeepPicture_NamesEachPictureOnce(t *testing.T) {
 	}
 }
 
+// TestKeepPicture_PICFile_TheMateServerReadsItsFile: the Mate server shows
+// shot-N in a conversation by reading <state dir>/pictures/shot-N.png, so a
+// kept picture is exactly there, its bytes as taken.
+// witness: internal/workflow/pictures.go | id+".png" → id+".img"
+func TestKeepPicture_PICFile_TheMateServerReadsItsFile(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	pic, err := KeepPicture(stateDir, fakePNG(7), 1280, 720)
+	if err != nil {
+		t.Fatalf("KeepPicture: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(stateDir, "pictures", pic.ID+".png"))
+	if err != nil || !bytes.Equal(got, fakePNG(7)) {
+		t.Errorf("the Mate server reads %s at <state dir>/pictures/%s.png: %q %v", pic.ID, pic.ID, got, err)
+	}
+}
+
 // TestKeepPicture_KeepsAWorkingDaysPictures: run 12's Sage took 69 pictures
 // over seven and a half hours — the "before" of every page at the start, the
 // "after" at the end — and described its change with 30 of them. Every one is
