@@ -634,14 +634,15 @@ func handleDescribeChange(
 	httpClient ops.HTTPDoer,
 	deps ops.LeaseDeps,
 	rt runtime.Info,
+	work serverWork,
 	input WorkflowInput,
 ) (*mcp.CallToolResult, any, error) {
-	return describeChange(ctx, httpClient, deps, rt, input, nil, nil)
+	return describeChange(ctx, httpClient, deps, rt, work, input, nil, nil)
 }
 
 // describeChange accepts the copy and change already selected by open-change.
 // The open reads that copy's head before writing to HQ.
-func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
+func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, work serverWork, input WorkflowInput, openedCopy *descriptionCopy, openedPick *changePick) (*mcp.CallToolResult, any, error) {
 	ssh, stateDir := deps.SSH, deps.StateDir
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
@@ -751,7 +752,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			return convertError(refusal, WithRecoveryStatus()), nil, nil
 		}
 	}
-	callerLines := handoverCallers(ctx, httpClient, deps, rt, target, ask)
+	callerLines := handoverCallers(ctx, httpClient, deps, rt, work, target, ask)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
@@ -804,11 +805,15 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 // branch is read once its servers settle, so the Draft HQ shows from then
 // on runs every caller at its address. It returns the callers pass's lines;
 // none for a working note.
-func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, target changeTarget, ask *handoverAsk) []string {
+func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, work serverWork, target changeTarget, ask *handoverAsk) []string {
 	if ask == nil || !ask.Handover {
 		return nil
 	}
-	lines := draftCallersFor(deps, httpClient, rt).passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
+	callers := draftCallersFor(deps, httpClient, rt)
+	if callers != nil {
+		callers.work = work
+	}
+	lines := callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
 	if rt.MateEnabled {
 		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
 	}

@@ -60,7 +60,7 @@ func TestOpenChange_HCLeaseBranch_RefusesMovedCheckout(t *testing.T) {
 				t.Fatal("open reached HQ with a checkout on the wrong branch")
 				return nil, errors.New("unexpected request to HQ")
 			})
-			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir, SSH: ssh}, rt,
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir, SSH: ssh}, rt, serverWork{},
 				WorkflowInput{Service: "devpool-3", Title: "The work", Description: "The draft's work."})
 			if err != nil || res == nil || !res.IsError {
 				t.Fatalf("open = %v, %v, want a tool refusal", res, err)
@@ -150,7 +150,7 @@ func TestOpenChange_HCOpenTask_CarriesOnlyTheBranchLeaseTask(t *testing.T) {
 				assertTaskOpenRequest(t, r, tc.repo, tc.wantTask)
 				return taskOpenAnswer(http.StatusOK, fmt.Sprintf(`{"change":{"number":7,"repos":[{"repo":%q}],"branch":"feature","state":"open"},"created":%t}`, tc.repo, !tc.handed)), nil
 			})
-			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt,
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt, serverWork{},
 				WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work"})
 			if err != nil || res.IsError {
 				t.Fatalf("open = %v, %v", res, err)
@@ -197,7 +197,7 @@ func TestOpenChange_HCNamedTask_SendsTheNamedTaskAtOpen(t *testing.T) {
 				assertTaskOpenRequest(t, r, openTaskRepo, namedTaskID)
 				return taskOpenAnswer(http.StatusOK, `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"}}`), nil
 			})
-			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, serverWork{},
 				WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work", Task: " " + namedTaskID + " "})
 			if err != nil || res.IsError {
 				t.Fatalf("open = %v, %v, want the change", res, err)
@@ -222,7 +222,7 @@ func TestOpenChange_HCTaskMismatch_RefusesBeforeHQ(t *testing.T) {
 			unexpected := checkLogDoer(func(*http.Request) (*http.Response, error) {
 				return nil, errors.New("open reached HQ with conflicting tasks")
 			})
-			res, _, err := handleOpenChange(t.Context(), unexpected, ops.LeaseDeps{StateDir: dir}, rt,
+			res, _, err := handleOpenChange(t.Context(), unexpected, ops.LeaseDeps{StateDir: dir}, rt, serverWork{},
 				WorkflowInput{Service: service, Branch: openTaskBranch, Title: "The work", Task: namedTaskID})
 			if err != nil || !res.IsError {
 				t.Fatalf("open = %v, %v, want a refusal", res, err)
@@ -248,7 +248,7 @@ func TestOpenChange_HCTaskRefusal_PreservesHQReason(t *testing.T) {
 				assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
 				return taskOpenAnswer(http.StatusConflict, fmt.Sprintf(`{"code":"conflict","reason":%q}`, tc.reason)), nil
 			})
-			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt,
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir}, rt, serverWork{},
 				WorkflowInput{Service: "devpool-3", Title: "The work"})
 			if err != nil || !res.IsError {
 				t.Fatalf("open = %v, %v; want a refusal", res, err)
@@ -383,7 +383,7 @@ func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 					assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
 					return taskOpenAnswer(http.StatusOK, reused), nil
 				})
-				res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, input)
+				res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, serverWork{}, input)
 				if err != nil || res.IsError {
 					t.Fatalf("open after HQ recovered = %v, %v", res, err)
 				}
@@ -453,7 +453,7 @@ func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *test
 				return taskOpenAnswer(http.StatusOK, created), nil
 			})
 			input := WorkflowInput{Service: "devpool-3", Title: "The work"}
-			res, _, err := handleOpenChange(t.Context(), doer, deps, rt, input)
+			res, _, err := handleOpenChange(t.Context(), doer, deps, rt, serverWork{}, input)
 			if err != nil || res.IsError != (tc.reason != "") {
 				t.Fatalf("open = %v, %v", res, err)
 			}
@@ -481,7 +481,7 @@ func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *test
 					t.Fatal("open sent the refused base again")
 					return nil, errors.New("unexpected open")
 				})
-				retry, _, err := handleOpenChange(t.Context(), unexpected, deps, rt, input)
+				retry, _, err := handleOpenChange(t.Context(), unexpected, deps, rt, serverWork{}, input)
 				if err != nil || !retry.IsError {
 					t.Fatalf("open retry = %v, %v, want a refusal", retry, err)
 				}
@@ -515,7 +515,7 @@ func TestOpenChange_HCOpenHolds_CarriesHQsFourHoldings(t *testing.T) {
 				}
 				return taskOpenAnswer(http.StatusOK, tc.body), nil
 			})
-			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, WorkflowInput{Service: "devpool-3", Title: "The work"})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, serverWork{}, WorkflowInput{Service: "devpool-3", Title: "The work"})
 			if err != nil || res.IsError {
 				t.Fatalf("open = %v, %v", res, err)
 			}
@@ -546,7 +546,7 @@ func TestOpenChange_HCOpenRevision_CarriesHQsDraftRevision(t *testing.T) {
 			doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
 				return taskOpenAnswer(http.StatusOK, tc.body), nil
 			})
-			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, WorkflowInput{Service: "devpool-3", Title: "The work"})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, serverWork{}, WorkflowInput{Service: "devpool-3", Title: "The work"})
 			if err != nil || res.IsError {
 				t.Fatalf("open = %v, %v", res, err)
 			}
@@ -580,7 +580,7 @@ func taskOpenAnswer(status int, body string) *http.Response {
 // openChangeFrom is zerops_workflow action="open-change" in the lab.
 func (l *hqLab) openChangeFrom(branch, title string) (changeOpenResult, string, bool) {
 	l.t.Helper()
-	res, typed, err := handleOpenChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, WorkflowInput{Service: "appdev", Branch: branch, Title: title})
+	res, typed, err := handleOpenChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: "appdev", Branch: branch, Title: title})
 	if err != nil {
 		l.t.Fatalf("handleOpenChange: %v", err)
 	}
@@ -849,7 +849,7 @@ func TestOpenChange_HCOpenJoin_AnOpenFromAnotherRepositorysLeaseJoinsTheBranchsC
 		assertTaskOpenRequest(t, r, openTaskRepo, "")
 		return taskOpenAnswer(http.StatusOK, `{"change":{"number":7,"repos":[{"repo":"api"},{"repo":"web"}],"branch":"feature","state":"open"},"created":false,"joined":true}`), nil
 	})
-	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
+	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, serverWork{},
 		WorkflowInput{Service: "devpool-3", Branch: openTaskBranch, Title: "The work"})
 	if err != nil || res.IsError {
 		t.Fatalf("open = %v, %v", res, err)
@@ -871,7 +871,7 @@ func TestOpenChange_HCBaseOneRepo_NamesTheRefusal(t *testing.T) {
 	doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
 		return taskOpenAnswer(http.StatusConflict, `{"code":"conflict","reason":"base_one_repo"}`), nil
 	})
-	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt,
+	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, serverWork{},
 		WorkflowInput{Service: "devpool-3", Branch: openTaskBranch, Title: "The work"})
 	if err != nil || !res.IsError {
 		t.Fatalf("open = %v, %v, want a refusal", res, err)

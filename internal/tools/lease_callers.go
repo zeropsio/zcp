@@ -30,9 +30,25 @@ type draftCallers struct {
 	read  func() hq.MateRead
 	// values reads app's parts' values (newPreviewValues).
 	values func(app string, metas []*workflow.ServiceMeta) *previewValues
-	// spawn runs a pass that outlives the handover waiting on it
-	// (passWithin); tests wait for it.
-	spawn func(func())
+	// work runs a handover's pass that outlives the handover (passWithin).
+	work serverWork
+}
+
+// serverWork is the server's own background work, which its Stop ends and
+// waits for: spawn runs fn on it, and stopped closes at Stop. The zero value
+// runs fn on a goroutine of its own, never stopped, for a call no server
+// serves.
+type serverWork struct {
+	stopped <-chan struct{}
+	spawn   func(func())
+}
+
+func (w serverWork) run(fn func()) {
+	if w.spawn == nil {
+		go fn()
+		return
+	}
+	w.spawn(fn)
 }
 
 // draftCallersFor is the pass over deps in the Mate rt describes; nil outside
@@ -48,7 +64,6 @@ func draftCallersFor(deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Inf
 		values: func(app string, metas []*workflow.ServiceMeta) *previewValues {
 			return newPreviewValues(git, app, metas)
 		},
-		spawn: func(fn func()) { go fn() },
 	}
 }
 
@@ -58,17 +73,43 @@ func draftCallersFor(deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Inf
 // a cancelled call.
 const handoverCallersBudget = 60 * time.Second
 
+// handoverCallersBound bounds a handover's callers pass as a whole, the part
+// that outlives the handover included: past it, or once the server stops,
+// it leases no further caller (one being reserved is recorded, or handed
+// back), and the next pass leases what is left.
+const handoverCallersBound = 10 * time.Minute
+
 // passWithin is pass for a handover, waited for at most budget: past it, or
-// once the call is cancelled, the pass goes on beside the handover, each
-// caller it leases joining the Draft's runs as its copy runs, and its lines
-// go to the log; the line returned says so. The pass's own acquires take
-// the branch group's lock one after another.
+// once the call is cancelled, the pass goes on beside the handover as the
+// server's own work, within handoverCallersBound, each caller it leases
+// joining the Draft's runs as its copy runs, and its lines go to the log;
+// the line returned says so.
 func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, stated []hq.PartRef) []string {
 	if c == nil {
 		return nil
 	}
-	done := make(chan []string, 1)
-	c.spawn(func() { done <- c.pass(context.WithoutCancel(ctx), app, branch, stated) })
+	passCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handoverCallersBound)
+	done, gaveUp := make(chan []string), make(chan struct{})
+	c.work.run(func() {
+		defer cancel()
+		ended := make(chan struct{})
+		defer close(ended)
+		go func() {
+			select {
+			case <-c.work.stopped:
+				cancel()
+			case <-ended:
+			}
+		}()
+		lines := c.pass(passCtx, app, branch, stated)
+		select {
+		case done <- lines:
+		case <-gaveUp:
+			for _, line := range lines {
+				fmt.Fprintf(os.Stderr, "[zcp] callers of branch %s after its handover: %s\n", branch, line)
+			}
+		}
+	})
 	timer := time.NewTimer(budget)
 	defer timer.Stop()
 	select {
@@ -77,11 +118,7 @@ func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app
 	case <-timer.C:
 	case <-ctx.Done():
 	}
-	c.spawn(func() {
-		for _, line := range <-done {
-			fmt.Fprintf(os.Stderr, "[zcp] callers of branch %s after its handover: %s\n", branch, line)
-		}
-	})
+	close(gaveUp)
 	return []string{fmt.Sprintf("Leasing the callers of branch %s took longer than %s, so the handover went on without waiting: each caller zcp is still leasing joins the Draft once its copy runs, and the next handover or push names any it could not lease.", branch, budget)}
 }
 

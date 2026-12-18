@@ -356,7 +356,7 @@ func (l *hqLab) describe(service, words string) (text string, isError bool) {
 // describeTitled is describe-change with a title for the change.
 func (l *hqLab) describeTitled(service, title, words string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, WorkflowInput{Service: service, Title: title, Description: words})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: service, Title: title, Description: words})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -370,7 +370,7 @@ func (l *hqLab) describeTitled(service, title, words string) (text string, isErr
 // describedWords.
 func (l *hqLab) describeOn(branch string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, WorkflowInput{Branch: branch, Description: describedWords})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Branch: branch, Description: describedWords})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -590,7 +590,7 @@ func TestDescribeChange_Refusals(t *testing.T) {
 				}
 			}
 
-			res, _, err := handleDescribeChange(context.Background(), fake.srv.Client(), ops.LeaseDeps{StateDir: stateDir}, runtime.Info{HQ: link},
+			res, _, err := handleDescribeChange(context.Background(), fake.srv.Client(), ops.LeaseDeps{StateDir: stateDir}, runtime.Info{HQ: link}, serverWork{},
 				WorkflowInput{Service: tt.service, Title: tt.title, Description: tt.description})
 			if err != nil {
 				t.Fatalf("handleDescribeChange: %v", err)
@@ -1010,7 +1010,7 @@ func TestHandover_HCSetupHandover_ASetupChangeTakesNoHandover(t *testing.T) {
 				input.Description, handle = "Valkey keeps every key.", handleDescribeChange
 			}
 
-			result, _, err := handle(t.Context(), doer, ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed}, rt, input)
+			result, _, err := handle(t.Context(), doer, ops.LeaseDeps{SSH: ssh, StateDir: dir, GitRelay: neverPushed}, rt, serverWork{}, input)
 
 			if err != nil || result == nil {
 				t.Fatalf("%s = %v, %v", tc.action, result, err)

@@ -511,7 +511,7 @@ func TestDescribeChange_HCHandoverCallerLines_AFailedHQWriteKeepsTheCallersLines
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | lines := draftCallersFor(deps, httpClient, rt).passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts) → lines := []string(nil)
+// witness: internal/tools/hq_change_description.go | lines := callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts) → lines := []string(nil)
 // witness: internal/tools/hq_change_description.go | 		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch) → 		_ = mate.StatusFilePath()
 func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheHandover(t *testing.T) {
 	statusPath := filepath.Join(t.TempDir(), "status.json")

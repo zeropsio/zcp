@@ -177,7 +177,7 @@ func openWaiting(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDep
 		return words, nil
 	}
 	w := waiting[i]
-	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service, Task: w.Task})
+	answer, _, _ := handleOpenChange(ctx, httpClient, deps, rt, serverWork{}, WorkflowInput{Action: "open-change", Branch: w.Branch, Title: w.Title, Service: w.Service, Task: w.Task})
 	text := ""
 	if len(answer.Content) == 1 {
 		if content, ok := answer.Content[0].(*mcp.TextContent); ok {

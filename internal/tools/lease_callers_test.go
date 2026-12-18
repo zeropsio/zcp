@@ -487,7 +487,7 @@ func TestLeaseCallers_DC10_AHandoverWaitsForItsCallersOnlyWithinItsBudget(t *tes
 	r.held["webpool"] = woken
 	r.mu.Unlock()
 	var beside sync.WaitGroup
-	r.c.spawn = beside.Go
+	r.c.work = serverWork{spawn: beside.Go}
 
 	lines := r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
 	if len(lines) != 1 || !strings.Contains(lines[0], "took longer than 50ms") || !strings.Contains(lines[0], "joins the Draft once its copy runs") {
@@ -623,5 +623,30 @@ func TestLeaseCallers_DC15_AReleaseThatReadACallersCopyLeavesItOnceTakenOver(t *
 	}
 	if want := map[string]bool{"apipool-1": false, "webpool-7": false}; !maps.Equal(r.leases(t), want) {
 		t.Errorf("leases = %v, want the agent's copy of the web app kept", r.leases(t))
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 			case <-c.work.stopped: → 			case <-make(chan struct{}):
+func TestLeaseCallers_DC16_APassThatOutlivedItsHandoverStopsWithTheServer(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	// The pass is still reading the Draft's parts when the handover goes on.
+	reading := make(chan struct{})
+	values := r.c.values
+	r.c.values = func(app string, metas []*workflow.ServiceMeta) *previewValues {
+		<-reading
+		return values(app, metas)
+	}
+	var beside sync.WaitGroup
+	stopped := make(chan struct{})
+	r.c.work = serverWork{stopped: stopped, spawn: beside.Go}
+
+	// The server stops while the pass reads, past the handover's wait.
+	close(stopped)
+	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
+	close(reading)
+	beside.Wait()
+	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases after the server stopped = %v, want no caller leased", r.leases(t))
 	}
 }

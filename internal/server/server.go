@@ -67,9 +67,10 @@ type Server struct {
 	// off the startup path, and what tool calls start and return without
 	// waiting for (WaitBackground).
 	background sync.WaitGroup
-	// stop ends the context New's own background work runs under (Stop);
-	// nil for a server New did not make.
-	stop context.CancelFunc
+	// stop ends the context New's own background work runs under (Stop),
+	// which closes stopped; nil for a server New did not make.
+	stop    context.CancelFunc
+	stopped <-chan struct{}
 	// recipeFollower is told of every tool call (followRecipe): a Mate's
 	// tools.RecipeFollower, nil outside a Mate.
 	recipeFollower callWatcher
@@ -181,6 +182,7 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 		logger:      logger,
 		telemetry:   tel,
 		stop:        stop,
+		stopped:     background.Done(),
 		stateDir:    stateDir,
 	}
 
@@ -528,7 +530,8 @@ func (s *Server) registerTools() {
 	tools.RegisterWorkflow(s.server, s.client, httpClient, projectID, schemaCache, wfEngine, s.logFetcher, stateDir, s.rtInfo.ServiceName, s.mounter, s.sshDeployer, s.rtInfo, s.authInfo.APIHost,
 		tools.WithPoolOrchestratorsForWorkflow(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})),
 		tools.WithDevsupForWorkflow(devsup),
-		tools.WithStandupForWorkflow(standup))
+		tools.WithStandupForWorkflow(standup),
+		tools.WithServerWorkForWorkflow(s.stopped, s.background.Go))
 	tools.RegisterDiscover(s.server, s.client, projectID, stateDir, wfEngine)
 	tools.RegisterKnowledge(s.server, s.store, s.client, schemaCache, knowledgeTracker, wfEngine)
 	tools.RegisterRecordFact(s.server, wfEngine, recipeProbe)

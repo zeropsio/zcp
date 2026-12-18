@@ -60,6 +60,7 @@ func handleOpenChange(
 	httpClient ops.HTTPDoer,
 	deps ops.LeaseDeps,
 	rt runtime.Info,
+	work serverWork,
 	input WorkflowInput,
 ) (*mcp.CallToolResult, any, error) {
 	ssh, stateDir := deps.SSH, deps.StateDir
@@ -166,7 +167,7 @@ func handleOpenChange(
 		learnSettled()
 		if workcopy != nil {
 			pick := changePick{Number: h.Number, Branch: branch, Title: titleOf(h), Name: mateChangeName(h), InState: true, Handed: true}
-			described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
+			described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
 			return openDescriptionResult(result, described), nil, err
 		}
 		return jsonResult(result), nil, nil
@@ -212,7 +213,7 @@ func handleOpenChange(
 	result.Message = openChangeWords(target, origin, route, handed, opened, lostNote, read, workcopy != nil)
 	if workcopy != nil {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state)}
-		described, _, err := describeChange(ctx, httpClient, deps, rt, input, workcopy, &pick)
+		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
 		return openDescriptionResult(result, described), nil, err
 	}
 	return jsonResult(result), nil, nil

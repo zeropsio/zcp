@@ -120,7 +120,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 				return nil, fmt.Errorf("unexpected change request %s", req.Method)
 			})
-			result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, input)
+			result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, serverWork{}, input)
 			if err != nil || result == nil {
 				t.Fatalf("describe result = %v, %v", result, err)
 			}
@@ -228,7 +228,7 @@ func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBra
 				t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
 				return nil, fmt.Errorf("unexpected change request %s", req.Method)
 			})
-			result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, input)
+			result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, serverWork{}, input)
 			if err != nil || result == nil {
 				t.Fatalf("describe result = %v, %v", result, err)
 			}
