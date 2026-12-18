@@ -23,11 +23,17 @@ import (
 // the plan composed for the tiers it saw and the repair cannot compose: the
 // line names it, as the plan's answer names a tier it could not edit.
 //
-// A handed-over Draft is frozen until a person accepts it or asks its Mate
-// to change it: any push ends a hand-over (zeropsio/mate-hq:spec/changes.md,
-// A push ends a handover) and voids an Accept's pinned heads, so the repair
-// waits for the Draft to stand working again, when its Mate hands it over
-// anew anyway.
+// A handed-over Draft is never pushed onto for anything but this clash: any
+// push ends a hand-over (zeropsio/mate-hq:spec/changes.md, A push ends a
+// handover). Where the recipe repository is the change's only clash, no one
+// else can mend it, so zcp repairs it and hands the change over again itself
+// with the description HQ holds, read before the push: its own mechanical
+// merge changes no work the words describe. On a failed Accept build or an
+// Accepted version in conflict, HQ presses the kept Accept again in that
+// handover's write (A failed build keeps the Accept), so the change builds
+// again with no person. A clash in a code repository as well is the Mate's
+// merge-main first; an open Acceptance is left to end, as its push would
+// void it.
 func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState) []string {
 	app, err := state.App()
 	if err != nil || app == nil {
@@ -39,14 +45,19 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 	}
 	var lines []string
 	for _, c := range changes {
-		group, _ := c.In(hq.RecipeRepo)
-		if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || group.Mergeability != hq.MergeConflict {
-			continue
-		}
-		if !draftWorking(c) {
+		repair, handBack := tierRepairOf(c)
+		if !repair {
 			continue
 		}
 		name := mateChangeName(c)
+		var words string
+		if handBack {
+			if words, err = handedOverWords(ctx, hqc, c); err != nil {
+				lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp left the handed-over change as it stands: it could not read the description it would hand over again (%v)",
+					name, c.Branch, hq.RecipeRepo, err))
+				continue
+			}
+		}
 		merged, gained, err := mergeDraftTiers(ctx, hqc, *app, c.Branch)
 		if err != nil {
 			lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp could not merge main in (%v): tell the person the Draft merges once a person brings that branch in step with main",
@@ -55,6 +66,9 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 		}
 		line := fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflicted with its main: zcp merged main in, keeping them (%s); never edit %q for them",
 			name, c.Branch, hq.RecipeRepo, shortCommit(merged), hq.RecipeRepo)
+		if handBack {
+			line += handBackLine(ctx, hqc, c, words, merged)
+		}
 		if len(gained) > 0 {
 			line += fmt.Sprintf(". The tiers main gained since the Draft began (%s) carry none of its new parts, which its plan composed for the tiers it saw: the environments made from them get the parts only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\"); tell the person so in plain words",
 				strings.Join(gained, ", "))
@@ -64,10 +78,62 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 	return lines
 }
 
-// draftWorking is whether HQ reads c's Draft as working, its revision not
-// handed over.
-func draftWorking(c hq.MateChange) bool {
-	return c.Standing.Draft != nil && c.Standing.Draft.Kind == hq.DraftWorking
+// tierRepairOf is whether the pass repairs c's branch in the recipe
+// repository, which HQ reads in conflict with main, and whether it hands c
+// over again after: a working Draft is repaired and its Mate hands it over;
+// a ready or failed Draft, or an Accepted version in conflict (or whose
+// Merge stopped on it), is repaired
+// and handed over again where the recipe repository is its only clash.
+func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
+	group, _ := c.In(hq.RecipeRepo)
+	if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || group.Mergeability != hq.MergeConflict {
+		return false, false
+	}
+	draft, change := c.Standing.Draft, c.Standing.Change
+	if draft != nil && draft.Kind == hq.DraftWorking {
+		return true, false
+	}
+	if slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) {
+		return false, false
+	}
+	switch {
+	case draft != nil:
+		handed := draft.Kind == hq.DraftReady || draft.Kind == hq.DraftFailed
+		return handed, handed
+	case change != nil && (change.Kind == hq.StandingConflict || change.Kind == hq.StandingNotMerged && change.Reason == hq.StandingConflict):
+		return true, true
+	}
+	return false, false
+}
+
+// handedOverWords is the description HQ holds for c, which zcp hands c over
+// again with after its repair, read before the repair's push.
+func handedOverWords(ctx context.Context, hqc hq.Client, c hq.MateChange) (string, error) {
+	read, err := hqc.Bounded(hqConnectBound, hqCallTimeout).OpenChangeOnBranch(ctx, hq.RecipeRepo, c.Branch)
+	switch {
+	case err != nil:
+		return "", err
+	case read == nil || read.Number != c.Number:
+		return "", fmt.Errorf("HQ answers no open change #%d on %q", c.Number, c.Branch)
+	case strings.TrimSpace(read.Body) == "":
+		return "", fmt.Errorf("HQ holds no description of #%d", c.Number)
+	}
+	return read.Body, nil
+}
+
+// handBackLine hands c over again at its heads with merged as its head in
+// the recipe repository, with words, and is what the pass's line adds. The
+// parts it states are none, which HQ reads as every part of each repository
+// the change touches: the statement the agent made is not HQ's to answer.
+// Where HQ refuses it, the agent hands the change over again.
+func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, merged string) string {
+	heads := c.Heads()
+	heads[hq.RecipeRepo] = merged
+	_, err := hqc.Once().Bounded(hqConnectBound, hqCallTimeout).EditChange(ctx, c.Number, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true})
+	if err != nil {
+		return fmt.Sprintf(". The push ended %s's hand-over, and zcp could not hand it over again (%v): hand it over again now with zerops_workflow action=%q handover=true and its words unchanged", mateChangeName(c), err, actionDescribeChange)
+	}
+	return fmt.Sprintf(", and handed %s over again with its description as it stood: nothing is yours to do", mateChangeName(c))
 }
 
 // mergeDraftTiers merges main of app's recipe repository into branch and

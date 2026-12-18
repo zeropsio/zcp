@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -531,10 +532,13 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 	}
 }
 
-// witness: internal/tools/draft_tier_repair.go | 		if !draftWorking(c) { → 		if false {
-func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *testing.T) {
-	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+// clashedDraftLab is a lab whose Draft "add-site" carries its tier entries
+// in the recipe repository, described as words, while a sibling's landing
+// on the recipe's main leaves that branch in conflict with it; with the
+// Draft's head in the app and in the recipe repository.
+func clashedDraftLab(t *testing.T, words string) (lab *newPartLab, hqc hq.Client, app, recipe string) {
+	t.Helper()
+	lab = newNewPartLab(t, true, true)
 	lab.leaseBranch("add-site")
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -544,28 +548,99 @@ func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *tes
 		bodies[path] = newPartTier + "  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n"
 	}
 	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache", bodies)
-	handed := lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
-	app := labApp
+	lab.hq.mu.Lock()
+	lab.hq.numbered(labApp, 1).Body = words
+	lab.hq.mu.Unlock()
 	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)
 	}
+	return lab, hqc, lab.refHead("app", "refs/heads/add-site"), lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
+}
 
-	for _, kind := range []string{hq.DraftReady, hq.DraftAccepting, hq.DraftFailed, ""} {
-		standing := hq.ChangeStanding{}
-		if kind != "" {
-			standing = draftStanding(kind)
-		}
-		lines := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-			Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: standing,
-			Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
-		}}}))
-		if len(lines) != 0 {
-			t.Errorf("draft %q: lines = %q, want none", kind, lines)
-		}
-		if head := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); head != handed {
-			t.Fatalf("draft %q: the handed-over branch moved %s → %s", kind, handed, head)
-		}
+// clashedDraft is the Draft of clashedDraftLab as the Mate's state reads it,
+// standing as standing and clashing with main in the recipe repository and,
+// with appClash, in the app.
+func clashedDraft(standing hq.ChangeStanding, app, recipe string, appClash bool) hq.MateState {
+	appMerge := hq.MergeClean
+	if appClash {
+		appMerge = hq.MergeConflict
+	}
+	id := labApp
+	return hq.NewMateState(hq.MateFacts{AppID: &id, Changes: []hq.MateChange{{
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: standing,
+		Repos: []hq.ChangeRepo{{Repo: "app", Head: &app, Mergeability: appMerge}, {Repo: hq.RecipeRepo, Head: &recipe, Mergeability: hq.MergeConflict}},
+	}}})
+}
+
+// witness: internal/tools/draft_tier_repair.go | 		handed := draft.Kind == hq.DraftReady || draft.Kind == hq.DraftFailed → 		handed := draft.Kind != hq.DraftWorking
+// witness: internal/tools/draft_tier_repair.go | 	if slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) { → 	if false {
+func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, tc := range []struct {
+		name     string
+		standing hq.ChangeStanding
+		appClash bool
+	}{
+		{name: "an open Acceptance", standing: draftStanding(hq.DraftAccepting)},
+		{name: "a code repository clashing too", standing: draftStanding(hq.DraftReady), appClash: true},
+		{name: "a blocked Draft", standing: draftStanding(hq.DraftBlocked)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lab, hqc, app, recipe := clashedDraftLab(t, "Adds the site.")
+
+			lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(tc.standing, app, recipe, tc.appClash))
+
+			if len(lines) != 0 {
+				t.Errorf("lines = %q, want none", lines)
+			}
+			if head := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); head != recipe {
+				t.Errorf("the handed-over branch moved %s → %s", recipe, head)
+			}
+			if len(lab.hq.handovers) != 0 {
+				t.Errorf("handovers = %+v, want none", lab.hq.handovers)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/draft_tier_repair.go | 		return handed, handed → 		return handed && false, handed
+// witness: internal/tools/draft_tier_repair.go | 		return true, true → 		return false, false
+// witness: internal/tools/draft_tier_repair.go | change.Kind == hq.StandingNotMerged && change.Reason == hq.StandingConflict): → change.Kind == hq.StandingNotMerged && false):
+// witness: internal/tools/draft_tier_repair.go | 	heads[hq.RecipeRepo] = merged → 	heads[hq.RecipeRepo] = c.Heads()[hq.RecipeRepo]
+func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverAgain(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, tc := range []struct {
+		name     string
+		standing hq.ChangeStanding
+	}{
+		{name: "a ready Draft", standing: draftStanding(hq.DraftReady)},
+		{name: "a Draft whose Accept build failed", standing: draftStanding(hq.DraftFailed)},
+		{name: "an Accepted version in conflict", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict}}},
+		{name: "a Merge stopped on the conflict", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: hq.StandingConflict}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const words = "Adds the site.\n\nIts stage serves the landing page."
+			lab, hqc, app, recipe := clashedDraftLab(t, words)
+
+			lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(tc.standing, app, recipe, false))
+
+			if len(lines) != 1 || !strings.Contains(lines[0], "over again with its description as it stood") || !strings.Contains(lines[0], "nothing is yours to do") {
+				t.Fatalf("lines = %q, want the repair and the handover said", lines)
+			}
+			repaired := lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
+			if repaired == recipe {
+				t.Fatal("the recipe branch was not repaired")
+			}
+			want := []labHandover{{Number: 1, Body: words, Heads: map[string]string{"app": app, hq.RecipeRepo: repaired}}}
+			if !reflect.DeepEqual(lab.hq.handovers, want) {
+				t.Errorf("handovers = %+v, want the repaired heads handed over with the words HQ held", lab.hq.handovers)
+			}
+		})
 	}
 }
 

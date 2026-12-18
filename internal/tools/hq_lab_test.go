@@ -73,6 +73,8 @@ type fakeHQ struct {
 	// nexts is HQ's next move on each change, by repo#number; nil for none.
 	nexts       map[string]*hq.ChangeNext
 	attachments map[string][]byte
+	// handovers are the handovers HQ took, in order.
+	handovers []labHandover
 	// failing is how many of the next requests failOn matches — any, when
 	// nil — are answered failStatus with failCode, and failReason when one
 	// is set, instead of being served.
@@ -466,6 +468,8 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 		f.changes = append(f.changes, change)
 		f.writeRefs()
 		writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(change), Created: true})
+	case r.Method == http.MethodGet && r.URL.Path == "/api/mate/changes":
+		f.openOnBranch(w, r)
 	case r.Method == http.MethodGet && len(parts) == 4 && parts[1] == "mate" && parts[2] == "recipe":
 		writeHQJSON(w, http.StatusOK, f.recipeTier(r.Context(), parts[3]))
 	case len(parts) >= 4 && parts[2] == "changes":
@@ -486,18 +490,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			f.writeRefs()
 			writeHQJSON(w, http.StatusOK, wireChange(*change))
 		case r.Method == http.MethodPatch && len(parts) == 4:
-			var edit hq.ChangeEdit
-			_ = json.NewDecoder(r.Body).Decode(&edit)
-			if edit.Title != nil {
-				change.Title = *edit.Title
-			}
-			if edit.Body != nil {
-				change.Body = *edit.Body
-				if head := f.branchHead(r.Context(), change); head != nil {
-					f.described[fmt.Sprintf("%s#%d", change.Repo, change.Number)] = *head
-				}
-			}
-			writeHQJSON(w, http.StatusOK, wireChange(*change))
+			f.editChange(w, r, change)
 		case r.Method == http.MethodPost && len(parts) == 5 && parts[4] == "attachments":
 			png, _ := io.ReadAll(r.Body)
 			if r.Header.Get("Content-Type") != "image/png" || !strings.HasPrefix(string(png), "\x89PNG") {
@@ -514,6 +507,38 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 	default:
 		refuse(http.StatusNotFound, "not_found", "not_found")
 	}
+}
+
+// openOnBranch answers the Mate's open change on a branch
+// (GET /api/mate/changes?repo=&branch=). f.mu is held.
+func (f *fakeHQ) openOnBranch(w http.ResponseWriter, r *http.Request) {
+	var open any
+	if c := f.answeredOpen(r.URL.Query().Get("repo"), r.URL.Query().Get("branch")); c != nil {
+		open = wireChange(*c)
+	}
+	writeHQJSON(w, http.StatusOK, map[string]any{"change": open})
+}
+
+// editChange answers PATCH M on change: its title, its words, and a
+// handover HQ acknowledges and keeps in f.handovers. f.mu is held.
+func (f *fakeHQ) editChange(w http.ResponseWriter, r *http.Request, change *labChange) {
+	var edit hq.ChangeEdit
+	_ = json.NewDecoder(r.Body).Decode(&edit)
+	if edit.Title != nil {
+		change.Title = *edit.Title
+	}
+	if edit.Body != nil {
+		change.Body = *edit.Body
+		if head := f.branchHead(r.Context(), change); head != nil {
+			f.described[fmt.Sprintf("%s#%d", change.Repo, change.Number)] = *head
+		}
+	}
+	answer := wireChange(*change)
+	if edit.Handover {
+		f.handovers = append(f.handovers, labHandover{Number: change.Number, Body: change.Body, Heads: edit.ExpectedHeads})
+		answer.Handover = &hq.Handover{Heads: edit.ExpectedHeads, At: time.Now().UTC().Format(time.RFC3339)}
+	}
+	writeHQJSON(w, http.StatusOK, answer)
 }
 
 // recipeTier is tier as main of the application's recipe repository holds
@@ -675,6 +700,14 @@ func mateChangeWindow(mine []hq.MateChange) []hq.MateChange {
 // in, whose head and landing it keeps beside the change, and the
 // repositories that joined it since (only the recipe repository, on a Mate
 // at changes protocol 4).
+// labHandover is one handover HQ took: the change, its words and the heads
+// handed over.
+type labHandover struct {
+	Number int
+	Body   string
+	Heads  map[string]string
+}
+
 type labChange struct {
 	hq.Change
 	Repo                        string
