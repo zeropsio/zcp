@@ -572,7 +572,7 @@ func (d *planDraft) words() string {
 	if d.tierNote != "" {
 		said.WriteString(" " + d.tierNote)
 	}
-	said.WriteString(" Each new part has its pool alone while the change is a Draft: its stage comes when the change merges, and Accept builds its preview.")
+	said.WriteString(" Each new part has its pool alone while the change is a Draft: its stage comes when the change merges, and the change's previews build it from its stage setup.")
 	said.WriteString(draftPersonWords)
 	return said.String()
 }
