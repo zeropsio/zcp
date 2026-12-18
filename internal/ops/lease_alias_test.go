@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -312,53 +313,74 @@ func fakeAliasSudo(_ context.Context, _ string, args ...string) error {
 // hostFixture is a lease fixture whose host side is fake: the install runner
 // copies the file it is handed to a temp "alias file" (what sudo install
 // does), and the mounter is the mock mounter. events records the order of
-// host and orchestrator actions.
+// host and orchestrator actions. The code under test acts on several leases
+// at once (a pool's wake restores its leases in parallel), so every fake
+// writes events and installs under eventsMu.
 type hostFixture struct {
 	*leaseFixture
 	mounter   *mockMounter
 	aliasFile string
+	eventsMu  sync.Mutex
 	events    []string
 	installs  [][]string
 }
 
+// sink is where a fake of this fixture records its events.
+func (hf *hostFixture) sink() eventSink { return eventSink{mu: &hf.eventsMu, list: &hf.events} }
+
+// eventSink appends a fake's events to its fixture's list under the
+// fixture's lock.
+type eventSink struct {
+	mu   *sync.Mutex
+	list *[]string
+}
+
+func (s eventSink) add(e string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	*s.list = append(*s.list, e)
+}
+
 type orderedSwarm struct {
 	*fakeSwarm
-	events *[]string
+	events eventSink
 }
 
 func (o orderedSwarm) Release(ctx context.Context, id, lease string, reset bool) (platform.SwarmContainer, error) {
-	*o.events = append(*o.events, "orchestrator-release")
+	o.events.add("orchestrator-release")
 	return o.fakeSwarm.Release(ctx, id, lease, reset)
 }
 
 type eventMounter struct {
 	*mockMounter
-	events *[]string
+	events eventSink
 }
 
 func (e eventMounter) Mount(ctx context.Context, h, p string) error {
-	*e.events = append(*e.events, "mount")
+	e.events.add("mount")
 	return e.mockMounter.Mount(ctx, h, p)
 }
 
 func (e eventMounter) Unmount(ctx context.Context, h, p string) error {
-	*e.events = append(*e.events, "unmount")
+	e.events.add("unmount")
 	return e.mockMounter.Unmount(ctx, h, p)
 }
 
 func newHostFixture(t *testing.T) *hostFixture {
 	t.Helper()
 	hf := &hostFixture{leaseFixture: newLeaseFixture(t), mounter: newMockMounter(), aliasFile: filepath.Join(t.TempDir(), "zcp-leases.conf")}
-	swarm := orderedSwarm{fakeSwarm: hf.swarm, events: &hf.events}
+	swarm := orderedSwarm{fakeSwarm: hf.swarm, events: hf.sink()}
 	hf.deps.Swarm = func(string, string) SwarmAPI { return swarm }
 	hf.deps.Host = LeaseHost{
-		Mounter:   eventMounter{mockMounter: hf.mounter, events: &hf.events},
+		Mounter:   eventMounter{mockMounter: hf.mounter, events: hf.sink()},
 		AliasFile: hf.aliasFile,
 		Run: func(ctx context.Context, name string, args ...string) error {
+			hf.eventsMu.Lock()
 			if sudoVerb(args) == "install" {
 				hf.events = append(hf.events, "install-aliases")
 			}
 			hf.installs = append(hf.installs, append([]string{name}, args...))
+			hf.eventsMu.Unlock()
 			return fakeAliasSudo(ctx, name, args...)
 		},
 	}

@@ -27,12 +27,12 @@ var parkNow = time.Date(2026, 10, 24, 9, 30, 0, 0, time.UTC)
 type powerSwarm struct{ orderedSwarm }
 
 func (p powerSwarm) Stop(ctx context.Context, id, lease string) (platform.SwarmContainer, error) {
-	*p.events = append(*p.events, "orchestrator-stop")
+	p.events.add("orchestrator-stop")
 	return p.fakeSwarm.Stop(ctx, id, lease)
 }
 
 func (p powerSwarm) Start(ctx context.Context, id, lease string) (platform.SwarmContainer, error) {
-	*p.events = append(*p.events, "orchestrator-start")
+	p.events.add("orchestrator-start")
 	return p.fakeSwarm.Start(ctx, id, lease)
 }
 
@@ -46,7 +46,7 @@ type parkSSH struct {
 	c  *devservertest.Container
 	// byHost answers a host's commands in place of c: a lease of its own.
 	byHost    map[string]*devservertest.Container
-	events    *[]string
+	events    eventSink
 	unready   int
 	porcelain string
 	unpushed  string
@@ -58,7 +58,7 @@ func (s *parkSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, er
 	s.hosts = append(s.hosts, host)
 	switch {
 	case command == "true":
-		*s.events = append(*s.events, "ssh-ready")
+		s.events.add("ssh-ready")
 		if s.unready > 0 {
 			s.unready--
 			s.mu.Unlock()
@@ -67,7 +67,7 @@ func (s *parkSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, er
 		s.mu.Unlock()
 		return nil, nil
 	case strings.Contains(command, "status --porcelain"):
-		*s.events = append(*s.events, "guard")
+		s.events.add("guard")
 		out := s.porcelain
 		s.mu.Unlock()
 		return []byte(out), nil
@@ -76,7 +76,7 @@ func (s *parkSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, er
 		s.mu.Unlock()
 		return []byte(out), nil
 	case strings.Contains(command, "@@zcp-devsup check"):
-		*s.events = append(*s.events, "supervisor")
+		s.events.add("supervisor")
 	}
 	c := s.c
 	if own := s.byHost[host]; own != nil {
@@ -122,12 +122,12 @@ func newParkFixture(t *testing.T, parked bool) *parkFixture {
 		hf.mounter.states["/var/www/devpool-3"] = platform.MountStateActive
 	}
 	hf.swarm.containers = []platform.SwarmContainer{c}
-	swarm := powerSwarm{orderedSwarm{fakeSwarm: hf.swarm, events: &hf.events}}
+	swarm := powerSwarm{orderedSwarm{fakeSwarm: hf.swarm, events: hf.sink()}}
 	hf.deps.Swarm = func(string, string) SwarmAPI { return swarm }
 	hf.deps.Now = func() time.Time { return parkNow }
 	ssh := &parkSSH{
 		c:      &devservertest.Container{Installed: true, SupervisorVersion: "v9.300.0", Formats: []int{1}, Capabilities: slices.Clone(devsup.Capabilities)},
-		events: &hf.events, unpushed: "0\n",
+		events: hf.sink(), unpushed: "0\n",
 	}
 	hf.deps.SSH = ssh
 	hf.deps.SSHReadyEvery = time.Millisecond
