@@ -610,7 +610,7 @@ func TestLeaseAcquire_Timeout_SaysAContainerMayBeReserved(t *testing.T) {
 	if !errors.As(err, &got) {
 		t.Fatalf("err = %v, want a platform error", err)
 	}
-	if !strings.Contains(got.Message, "may have reserved") || !strings.Contains(got.Suggestion, "next acquire on this pool hands") {
+	if !strings.Contains(got.Message, "may have reserved") || !strings.Contains(got.Suggestion, "only a pool admin can release it") {
 		t.Errorf("refusal %q / %q should say a container may be reserved and that the next acquire hands it back", got.Message, got.Suggestion)
 	}
 	if strings.Contains(got.Suggestion, "answers only inside the project") {
