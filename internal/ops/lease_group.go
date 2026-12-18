@@ -1585,8 +1585,9 @@ type releaseMember struct {
 	work unsavedWork
 	err  error
 	view LeaseView
-	// atHead is proven by the final checkout read of an automatic release.
-	atHead bool
+	// settled is proven by the final checkout read of an automatic release:
+	// the copy holds nothing past the settled head (checkoutSettled).
+	settled bool
 	// wake is what the release did to read a parked lease (DP-28).
 	wake leaseWake
 	// verdict is whose its container is, as the orchestrator answered before
@@ -1808,12 +1809,11 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			again, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
 			m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
 			if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {
-				head, checkedOut, dirty, err := ReadEditHead(ctx, d.SSH, m.rec.alias(), LeaseWorkDir)
-				m.atHead, m.err = head == settledHead && checkedOut == branch && !dirty, err
+				m.settled, m.err = checkoutSettled(ctx, d, m.rec, branch, settledHead)
 			}
 		})
 		moved := settledHead != "" && slices.ContainsFunc(members, func(m *releaseMember) bool {
-			return m.lost == "" && m.guard.lost == "" && !m.atHead
+			return m.lost == "" && m.guard.lost == "" && !m.settled
 		})
 		if release, err := branchReleaseGuard(d, members, repo, branch); !release || moved {
 			err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))

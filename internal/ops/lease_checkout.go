@@ -1331,6 +1331,61 @@ func ReadEditHead(ctx context.Context, ssh SSHDeployer, alias, root string) (str
 	return parseEditHead(lines)
 }
 
+// checkoutSettled tells whether rec's checkout, clean on branch, holds
+// nothing past settled, the head HQ answers merged or closed: its head is
+// settled or an ancestor of it — a copy another copy of the branch moved on
+// from, one Draft's parts each written in its own copy. git tells the
+// ancestry, after the checkout fetches origin's branches where it lacks
+// settled's commit; a commit origin no longer holds reads as moved on, and
+// the copy stays.
+func checkoutSettled(ctx context.Context, d LeaseDeps, rec leaseRecord, branch, settled string) (bool, error) {
+	alias := rec.alias()
+	head, checkedOut, dirty, err := ReadEditHead(ctx, d.SSH, alias, LeaseWorkDir)
+	if err != nil || dirty || checkedOut != branch || head == "" {
+		return false, err
+	}
+	if head == settled {
+		return true, nil
+	}
+	holds, known, err := settledHolds(ctx, d.SSH, alias, head, settled)
+	if err != nil || known {
+		return holds, err
+	}
+	if _, err := d.gitSSH(IsHQRemote(rec.Repo, d.hqAddress())).ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil {
+		return false, fmt.Errorf("fetch origin's branches to compare with the settled head: %w", err)
+	}
+	holds, _, err = settledHolds(ctx, d.SSH, alias, head, settled)
+	return holds, err
+}
+
+// settledHolds asks alias's checkout whether settled holds head; known is
+// false where the checkout lacks settled's commit and cannot tell.
+func settledHolds(ctx context.Context, ssh SSHDeployer, alias, head, settled string) (holds, known bool, err error) {
+	out, err := ssh.ExecSSH(ctx, alias, settledHoldsScript(LeaseWorkDir, head, settled))
+	if err != nil {
+		return false, false, fmt.Errorf("compare the checkout with the settled head: %w", err)
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "settled-holds":
+		return true, true, nil
+	case "settled-lacks":
+		return false, true, nil
+	case "settled-missing":
+		return false, false, nil
+	}
+	return false, false, errors.New("checkout answered no comparison with the settled head")
+}
+
+// settledHoldsScript prints settled-holds where settled is head or one of
+// its descendants in root, settled-lacks where it is not, and
+// settled-missing where root lacks settled's commit.
+func settledHoldsScript(root, head, settled string) string {
+	git := leaseGitRead + shellQuote(root)
+	return git + " cat-file -e " + shellQuote(settled+"^{commit}") + " 2>/dev/null || { printf 'settled-missing\n'; exit 0; }; " +
+		git + " merge-base --is-ancestor " + shellQuote(head) + " " + shellQuote(settled) + "; zcp_rc=$?; " +
+		`case "$zcp_rc" in 0) printf 'settled-holds\n' ;; 1) printf 'settled-lacks\n' ;; *) exit "$zcp_rc" ;; esac`
+}
+
 // errInvalidEditHead is a checkout's answer that is no head, branch and status.
 var errInvalidEditHead = errors.New("checkout answered an invalid head, branch or status")
 

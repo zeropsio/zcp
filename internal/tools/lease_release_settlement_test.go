@@ -24,6 +24,10 @@ func (s *settlementSSH) ExecSSH(ctx context.Context, host, command string) ([]by
 	if strings.Contains(command, "checkout-head:") {
 		return s.checkout.ExecSSH(ctx, host, command)
 	}
+	if strings.Contains(command, "merge-base --is-ancestor") {
+		// Every head the cases check out other than the answered one is later.
+		return []byte("settled-lacks\n"), nil
+	}
 	return s.guardSSH.ExecSSH(ctx, host, command)
 }
 
@@ -37,7 +41,7 @@ func settlementLeaseDeps(dir string, ssh ops.SSHDeployer) ops.LeaseDeps {
 }
 
 // non-parallel: terminal release publishes through the process environment.
-// witness: internal/ops/lease_group.go | head == settledHead && checkedOut == branch && !dirty → checkedOut == branch && !dirty && head != ""
+// witness: internal/ops/lease_group.go | return m.lost == "" && m.guard.lost == "" && !m.settled → return m.lost == "" && m.guard.lost == "" && false
 func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 	const repo, branch, alias = "appdev", "feature", "webpool-1"
 	app, head := "app-1", hqtest.PreviewHead
