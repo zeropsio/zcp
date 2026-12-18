@@ -1044,7 +1044,7 @@ func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.Contai
 func (r leaseRecord) view(state string) LeaseView {
 	return LeaseView{
 		HolderID: r.HolderID, Alias: r.alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
-		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, Caller: r.Caller, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start,
+		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start, Caller: r.Caller,
 	}
 }
 

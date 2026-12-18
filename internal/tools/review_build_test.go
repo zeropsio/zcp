@@ -4077,7 +4077,7 @@ func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothi
 	})
 }
 
-// witness: internal/tools/review_build_values.go | in.Touched = append(in.Touched, r.Repo) → in.Touched = append(in.Touched, r.Repo[:0]+repos[0].Repo)
+// witness: internal/tools/review_build_values.go | touched = append(touched, r.Repo) → touched = append(touched, r.Repo[:0]+repos[0].Repo)
 func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHQ(t)
