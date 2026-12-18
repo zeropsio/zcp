@@ -3,7 +3,6 @@ package tools
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -769,7 +768,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
 			return step
 		}
-		return withCallerLines(descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover), callerLines), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, callerLines), nil, nil
 	}
 	result := changeDescriptionResult{
 		Service:        service,
@@ -827,34 +826,6 @@ func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Leas
 		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
 	}
 	return lines
-}
-
-// withCallerLines adds the handover's callers lines to an answer whose HQ
-// write failed: its message, or its error, ends with them. The callers were
-// leased all the same.
-func withCallerLines(result *mcp.CallToolResult, lines []string) *mcp.CallToolResult {
-	if len(lines) == 0 || result == nil || len(result.Content) == 0 {
-		return result
-	}
-	text, ok := result.Content[0].(*mcp.TextContent)
-	if !ok {
-		return result
-	}
-	var answer map[string]any
-	if json.Unmarshal([]byte(text.Text), &answer) != nil {
-		text.Text += "\n\n" + strings.Join(lines, " ")
-		return result
-	}
-	key := "message"
-	if _, isError := answer["error"]; isError {
-		key = "error"
-	}
-	said, _ := answer[key].(string)
-	answer[key] = strings.TrimSpace(said + " " + strings.Join(lines, " "))
-	if raw, err := json.Marshal(answer); err == nil {
-		text.Text = string(raw)
-	}
-	return result
 }
 
 // workingNoteWords is describe-change's answer to a working note on the
@@ -1014,10 +985,15 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
-func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover bool) *mcp.CallToolResult {
+func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover bool, callerLines []string) *mcp.CallToolResult {
+	// The callers pass ran all the same: every answer ends with its lines.
+	callers := ""
+	if len(callerLines) > 0 {
+		callers = " " + strings.Join(callerLines, " ")
+	}
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
-		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words())
+		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words()) + callers
 		return jsonResult(result)
 	}
 	var gone *picturesGoneError
@@ -1025,7 +1001,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		forgetChangeDescription(stateDir, ref, text, head)
 		return convertError(causedError(err,
 			platform.ErrInvalidParameter,
-			fmt.Sprintf("Nothing was written onto %s (%v). %s", name, err, keptPicturesSentence(stateDir, ref.pictureTarget())),
+			fmt.Sprintf("Nothing was written onto %s (%v). %s", name, err, keptPicturesSentence(stateDir, ref.pictureTarget()))+callers,
 			pictureRetakeSuggestion,
 		), WithRecoveryStatus())
 	}
@@ -1033,17 +1009,17 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		forgetChangeDescription(stateDir, ref, text, head)
 		return convertError(causedError(err,
 			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err),
+			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err)+callers,
 			"Describe the work again without that picture. "+pictureRetakeSuggestion,
 		), WithRecoveryStatus())
 	}
 	if errors.Is(err, hq.ErrHandoverUnacknowledged) {
 		return convertError(causedError(err, platform.ErrAPIError,
-			fmt.Sprintf("%s was not handed over: %v.", name, err),
+			fmt.Sprintf("%s was not handed over: %v.", name, err)+callers,
 			"Tell the person this Mate's HQ cannot take a handover yet; the Draft stays as it is."), WithRecoveryStatus())
 	}
 	if keepErr != nil {
-		return convertError(fmt.Errorf("HQ did not take the description of %s (%w), and it could not be kept either: %w", name, err, keepErr), WithRecoveryStatus())
+		return convertError(fmt.Errorf("HQ did not take the description of %s (%w), and it could not be kept either: %w%s", name, err, keepErr, callers), WithRecoveryStatus())
 	}
 	refusal := accessRefusal(err)
 	switch {
@@ -1064,6 +1040,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	default:
 		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again with the same input.", name, err)
 	}
+	result.Message += callers
 	return jsonResult(result)
 }
 
