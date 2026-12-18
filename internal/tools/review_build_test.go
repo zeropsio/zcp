@@ -3331,10 +3331,17 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				// The job reads the state for its callers' mains and then for
 				// the Take's main: the third read is the one before Take.
 				const takeRead = 3
+				// The observer reads in its loop and each job reads in its own
+				// goroutine, as KeepMatePreviewBuild's read is called: the
+				// count and the state the fake answers from are held under mu.
+				var mu sync.Mutex
 				reads := 0
 				read := func() hq.MateRead {
+					mu.Lock()
 					reads++
-					if tc.failBeforeTake && reads == takeRead {
+					n, answer := reads, state
+					mu.Unlock()
+					if tc.failBeforeTake && n == takeRead {
 						if tc.overlap {
 							select {
 							case <-finishRead:
@@ -3344,7 +3351,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 						}
 						return hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("HQ's state answer is temporarily unreadable")}
 					}
-					return state.read()
+					return answer.read()
 				}
 				changed := make(chan hq.MateRead, 1)
 				took := false
@@ -3360,7 +3367,9 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 							}
 							return previewTestRefusal(http.StatusConflict, hqtest.Change(t, "take.build-ended")), nil
 						}
+						mu.Lock()
 						state = previewTestState(t, "") // HQ passed the empty stage set.
+						mu.Unlock()
 						return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
 					default:
 						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
