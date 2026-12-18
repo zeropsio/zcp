@@ -298,8 +298,7 @@ func TestWhere_WHOccupied_ClassicBranchCannotBeMoved(t *testing.T) {
 		{"dirty detached", WhereCopy{Name: "appdev", Dirty: true}, EditStep{Action: "occupied by (detached): ask the person"}},
 		{"clean detached", WhereCopy{Name: "appdev"}, EditStep{Action: EditUnknown, Reason: "checkout appdev is not on a branch"}},
 		{"clean but not handed over", WhereCopy{Name: "appdev", Branch: "other", Step: &EditStep{Action: "describe change"}}, EditStep{Action: "occupied by other: ask the person"}},
-		{"handed over but behind", WhereCopy{Name: "appdev", Branch: "other", Step: &EditStep{Action: EditRefreshBase, ReadyToSwitch: true}}, EditStep{Action: "checkout feature", Copy: "appdev"}},
-		{"undescribed and behind", WhereCopy{Name: "appdev", Branch: "other", Step: &EditStep{Action: EditRefreshBase}}, EditStep{Action: "occupied by other: ask the person"}},
+		{"handed over but conflicting", WhereCopy{Name: "appdev", Branch: "other", Step: &EditStep{Action: editRepairConflict, ReadyToSwitch: true}}, EditStep{Action: "checkout feature", Copy: "appdev"}},
 		{"unread handover", WhereCopy{Name: "appdev", Branch: "other"}, EditStep{Action: EditUnknown, Reason: "checkout appdev handover has not been checked"}},
 		{"HQ unread", WhereCopy{Name: "appdev", Branch: "other", Step: &EditStep{Action: EditUnknown, Reason: "HQ was not read"}}, EditStep{Action: EditUnknown, Reason: "HQ was not read"}},
 		{"checkout unread", WhereCopy{Name: "appdev", WorkUnread: "no answer"}, EditStep{Action: EditUnknown, Reason: "checkout appdev branch was not read"}},
@@ -578,13 +577,16 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 	}
 }
 
-// witness: internal/workflow/where.go | if beforeEdit && change.Behind { → if beforeEdit && !change.Behind {
-func TestPlanEdit_WHBase_RefreshOnlyBeforeTheNextEdit(t *testing.T) {
+// TestPlanEdit_WHBase_BehindAsksNothingBeforeTheNextEdit: a main that moved
+// cleanly asks no merge before the next edit — a person updates an accepted
+// change (spec-mate §10.10); only HQ's conflict asks one.
+// witness: internal/workflow/where.go | 	if !handedOver { → 	if !handedOver || change.Behind {
+func TestPlanEdit_WHBase_BehindAsksNothingBeforeTheNextEdit(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: "head", Published: true}}}
 	runEditCases(t, []editPlanCase{
-		{name: "behind before edit", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady, Behind: true}, fresh: true, beforeEdit: true, want: EditStep{Action: EditRefreshBase, Copy: "appdev", ReadyToSwitch: true}},
-		{name: "behind undescribed before edit", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking, Behind: true}, fresh: true, beforeEdit: true, want: EditStep{Action: EditRefreshBase, Copy: "appdev"}},
+		{name: "behind before edit", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady, Behind: true}, fresh: true, beforeEdit: true, want: EditStep{Action: EditHandedOver, Head: "head", Number: 7}},
+		{name: "behind undescribed before edit", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking, Behind: true}, fresh: true, beforeEdit: true, want: EditStep{Action: editDescribe, Head: "head", Number: 7}},
 		{name: "current before edit", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, beforeEdit: true, want: EditStep{Action: EditHandedOver, Head: "head", Number: 7}},
 		{name: "behind at handover", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady, Behind: true}, fresh: true, want: EditStep{Action: EditHandedOver, Head: "head", Number: 7}},
 	})

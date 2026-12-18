@@ -16,12 +16,11 @@ Git signs in to HQ as the user `mate` with this Mate's own credential: nobody mi
 
 Bring `main` up to date with `zcp git <host> checkout main && zcp git <host> fetch origin && zcp git <host> merge --ff-only origin/main`. A `main` that will not fast-forward holds commits that never landed: keep them with `zcp git <host> branch <name>`, then `zcp git <host> reset --keep origin/main` — unless `origin/main` holds only HQ's initial commit, when that `main` is the repository's first history: keep it as it is and cut your branch from it; merged, its change becomes `main`.
 
-Keep a branch current by merging `main` into it: `zcp git <host> fetch origin && zcp git <host> merge origin/main`.
+Merge `main` into a draft's branch only when told it no longer merges cleanly: `zcp git <host> fetch origin && zcp git <host> merge origin/main`. Behind `main` alone asks nothing: a person updates an accepted change.
 
 ## 3. Changes
 
-A follow-up continues its open draft on its own branch; status lists each repository's open changes by number and branch. Start an unrelated draft from current `main`, never another draft. Before the next edit of an open draft, fetch and merge `main` into it if `main` moved; verify the draft and push.
-
+A follow-up continues its open draft on its own branch; status lists each repository's open changes by number and branch. Start an unrelated draft from current `main`, never another draft.
 Never open a change only to record another's merge or to update a plan, roadmap or log: put it in the change doing the work, or in the next one that has work in it. A file every change appends to — a work log, a diary kept in one file — makes each open change conflict with `main` once another merges: give each change an entry of its own, such as a file per change, or per day and change. An HQ that keeps one open change per repository answers its open one instead, and open-change then says the work goes on that change's branch.
 
 Describe the private draft with `zerops_workflow action="describe-change"`. Follow the Draft handover. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for Preview builds and how to recover from a failed build.

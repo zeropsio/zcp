@@ -57,9 +57,6 @@ const editRepairRecipeConflict = "repair recipe conflict"
 const editFixRecipe = "fix recipe change"
 const editRefreshRecipe = "refresh recipe change"
 
-// EditRefreshBase is work needed before editing an otherwise handed-over draft.
-const EditRefreshBase = "before editing this draft, fetch origin and merge origin/main into its branch"
-
 // recipeFindingsShown bounds the findings a step names; status lists all.
 const recipeFindingsShown = 3
 
@@ -220,9 +217,6 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	}
 	if change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head {
 		return EditStep{Action: editDescribe, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number}
-	}
-	if beforeEdit && change.Behind {
-		return EditStep{Action: EditRefreshBase, Copy: copies[0].Name, ReadyToSwitch: handedOver}
 	}
 	if change.DraftKind == hq.DraftWorking {
 		return EditStep{Action: editDescribe, Head: change.Head, Number: change.Number}

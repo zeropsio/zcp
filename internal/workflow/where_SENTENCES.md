@@ -28,4 +28,4 @@
 - WH-STEPWORDS — A step names the copy or missing read, and a handed-over change names its first seven commit characters.
 - WH-EDITLINE — A copy's where line carries its edit step and HQ's standing for its change.
 - WH-GROUP — A branch is not handed over while another copy is unread or holds work, but a readable copy's work remains actionable.
-- WH-BASE — When main moved, the next edit of an open draft first brings it into that draft; handover alone does not require this update. Breaks: a draft misses already merged work or delays its first handover.
+- WH-BASE — A main that moved cleanly asks nothing before the next edit of an open draft; only HQ's conflict asks a merge of main. Breaks: an edit merges main into an accepted change and undoes the person's Accept.
