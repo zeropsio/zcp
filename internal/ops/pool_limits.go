@@ -215,6 +215,16 @@ func (u poolUsage) safeReleaseCandidate() (LeaseView, bool) {
 // only while the platform's cause is the pool holding its maximum and that
 // maximum is below the per-pool ceiling.
 func leasePoolFullError(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *platform.SwarmError) error {
+	// A reservation an earlier zcp never recorded frees its place now (DP-3).
+	swept := sweepLeaseIntents(ctx, d, rp, "")
+	full := poolFullRefusal(ctx, d, rp, se)
+	if swept != "" {
+		full.Suggestion = capitalize(swept) + ": acquire again for it. " + full.Suggestion
+	}
+	return full
+}
+
+func poolFullRefusal(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *platform.SwarmError) *LeasePoolFullError {
 	pool := rp.svc.Name
 	u := readPoolUsage(ctx, d, rp)
 	atMaximum := se.AtServiceMaximum()

@@ -289,8 +289,9 @@ func TestLeaseAcquire_WritesRecord0600(t *testing.T) {
 		t.Fatalf("LeaseAcquire: %v", err)
 	}
 
-	if len(fx.swarm.acquireReqs) != 1 || fx.swarm.acquireReqs[0] != (platform.SwarmAcquireRequest{Start: true, Clean: true, LeaseTTLSeconds: 0}) {
-		t.Errorf("acquire requests = %+v, want one {start:true, clean:true, leaseTtlSeconds:0}", fx.swarm.acquireReqs)
+	if len(fx.swarm.acquireReqs) != 1 || len(fx.swarm.acquireReqs[0].Key) != 32 ||
+		fx.swarm.acquireReqs[0] != (platform.SwarmAcquireRequest{Start: true, Clean: true, LeaseTTLSeconds: 0, Key: fx.swarm.acquireReqs[0].Key}) {
+		t.Errorf("acquire requests = %d, want one {start:true, clean:true, leaseTtlSeconds:0} under a 32-hex key", len(fx.swarm.acquireReqs))
 	}
 	if view.Alias != "devpool-3" || view.ContainerHostname != nodeHostname(3) || view.Branch != "feature-x" || view.State != LeaseStateHeld {
 		t.Errorf("view = %+v, want held devpool-3 on %s for branch feature-x", view, nodeHostname(3))
@@ -594,8 +595,9 @@ func TestLeaseAcquire_CallerGoneMidAcquire_NoLeak(t *testing.T) {
 }
 
 // An acquire the orchestrator did not answer in time may still have reserved
-// a container: the refusal says so and how status shows it, and does not send
-// the agent off to run zcp inside the project it already runs in.
+// a container: the refusal says so and that the next acquire hands it back,
+// and does not send the agent off to run zcp inside the project it already
+// runs in.
 func TestLeaseAcquire_Timeout_SaysAContainerMayBeReserved(t *testing.T) {
 	t.Parallel()
 	fx := newLeaseFixture(t)
@@ -608,8 +610,8 @@ func TestLeaseAcquire_Timeout_SaysAContainerMayBeReserved(t *testing.T) {
 	if !errors.As(err, &got) {
 		t.Fatalf("err = %v, want a platform error", err)
 	}
-	if !strings.Contains(got.Message, "may have reserved") || !strings.Contains(got.Suggestion, "unknown-holder") {
-		t.Errorf("refusal %q / %q should say a container may be reserved and how status shows it", got.Message, got.Suggestion)
+	if !strings.Contains(got.Message, "may have reserved") || !strings.Contains(got.Suggestion, "next acquire on this pool hands") {
+		t.Errorf("refusal %q / %q should say a container may be reserved and that the next acquire hands it back", got.Message, got.Suggestion)
 	}
 	if strings.Contains(got.Suggestion, "answers only inside the project") {
 		t.Errorf("a timeout is not an outside-the-project error: %q", got.Suggestion)

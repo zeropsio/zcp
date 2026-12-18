@@ -824,7 +824,7 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 		}
 		views = append(views, LeaseView{Alias: leaseAlias(rp.svc.Name, c.Number), Pool: pool, ContainerHostname: c.Hostname,
 			State: LeaseStateUnknownHolder,
-			Note:  "reserved on the pool but zcp holds no lease for it (a lost acquire answer leaves a container reserved); zcp never re-leases it, and only its holder or a pool admin can release it"})
+			Note:  "reserved on the pool but zcp holds no lease for it; zcp never re-leases it, and one zcp reserved without recording it goes back at the next acquire on this pool, found again by the key zcp kept for it"})
 	}
 	slices.SortFunc(views, func(a, b LeaseView) int { return cmp.Compare(leaseNumber(a.Alias), leaseNumber(b.Alias)) })
 	return views, nil
@@ -940,7 +940,7 @@ func leaseAcquireError(ctx context.Context, d LeaseDeps, rp *resolvedPool, err e
 		}
 		out := platform.NewPlatformError(platform.ErrNetworkError,
 			fmt.Sprintf("The orchestrator of pool '%s' did not answer the acquire in time; it may have reserved a container whose lease zcp never received", pool),
-			"zerops_lease action=status lists such a container as unknown-holder; it stays reserved until a pool admin releases it. Acquire again for a container of your own")
+			"The next acquire on this pool hands such a container back by the key zcp kept for it. Acquire again for a container of your own")
 		out.Cause = err
 		return out
 	}

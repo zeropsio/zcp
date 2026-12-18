@@ -813,13 +813,13 @@ func (w *LeaseWarm) recordCreate(d LeaseDeps, pool string, created []platform.Sw
 	}
 }
 
-// acquireThroughPreparing is the acquire of a container, retried while the
-// orchestrator answers containers-preparing — a refusal that reserved nothing
-// — every PreparingRetry, for up to leasePreparingWait on a container pool and
+// acquireThroughPreparing is the acquire of a container under key, retried
+// while the orchestrator answers containers-preparing — a refusal that
+// reserved nothing, so the retry keeps the key — every PreparingRetry, for up to leasePreparingWait on a container pool and
 // to ctx's deadline on a VM pool. note says how long it waited, "" when it did
 // not.
-func acquireThroughPreparing(ctx context.Context, d LeaseDeps, rp *resolvedPool) (platform.SwarmAcquired, string, error) {
-	req := platform.SwarmAcquireRequest{Start: true, Clean: true, LeaseTTLSeconds: 0}
+func acquireThroughPreparing(ctx context.Context, d LeaseDeps, rp *resolvedPool, key string) (platform.SwarmAcquired, string, error) {
+	req := platform.SwarmAcquireRequest{Start: true, Clean: true, LeaseTTLSeconds: 0, Key: key}
 	every := cmp.Or(d.PreparingRetry, leasePreparingRetry)
 	vm := topology.IsPoolVMType(rp.svc.ServiceStackTypeInfo.ServiceStackTypeVersionName)
 	start := d.now()

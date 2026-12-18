@@ -1180,13 +1180,17 @@ func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMem
 // hands the fresh container straight back.
 func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string, placement *hq.RepoRef, decision leaseStartDecision) {
 	rp := m.rp
-	// The orchestrator reserves the container before it answers, and an
-	// acquire carries no idempotency key: one cut short by its caller would
-	// leave a container reserved, with no expiry, for a lease zcp never
-	// received. The request runs to its own deadline instead; a caller gone
-	// meanwhile makes the steps below fail, which hands the container back.
-	// A create in progress refuses it containers-preparing, reserving nothing:
-	// it is retried within its own deadline (DP-27).
+	// Reservations an earlier zcp made and never recorded go back first.
+	keyLock := leaseKeyLockPath(d.StateDir, repoURL, branch, m.pool)
+	swept := sweepLeaseIntents(ctx, d, rp, keyLock)
+	// The orchestrator reserves the container before it answers: one cut
+	// short by its caller would leave a container reserved, with no expiry,
+	// for a lease zcp never received. The request runs to its own deadline
+	// instead; a caller gone meanwhile makes the steps below fail, which hands
+	// the container back. A zcp that dies before its record leaves the
+	// intent, whose key finds the reservation again (DP-3). A create in
+	// progress refuses it containers-preparing, reserving nothing: it is
+	// retried within its own deadline (DP-27).
 	acqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
 	reserveBegun := d.now()
 	if err := d.holdPoolMemoryToAcquire(acqCtx, rp); err != nil {
@@ -1194,13 +1198,23 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = err
 		return
 	}
-	got, waitNote, err := acquireThroughPreparing(acqCtx, d, rp)
+	intent, err := writeLeaseIntent(d.StateDir, rp, keyLock, d.now())
+	if err != nil {
+		cancel()
+		m.err = fmt.Errorf("nothing was reserved: %w", err)
+		return
+	}
+	got, waitNote, err := acquireThroughPreparing(acqCtx, d, rp, intent.Key)
 	timings := &LeaseTimings{ReserveMs: d.sinceMs(reserveBegun)}
 	cancel()
 	if err != nil {
+		if reservedNothing(err) {
+			intent.done()
+		}
 		m.err = leaseAcquireError(ctx, d, rp, err)
 		return
 	}
+	waitNote = joinNotes(swept, waitNote)
 	rec := receivedPlace(rp, got)
 	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
 	rec.HQ = placement
@@ -1227,13 +1241,17 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		// Without a record the lease is unusable and, with no expiry, the
 		// container would stay reserved for good: hand it straight back (it is
 		// clean, so no reset).
+		// A failed hand-back keeps the intent: the next acquire on the pool
+		// hands it back by its key.
 		if _, relErr := rp.api.Release(context.WithoutCancel(ctx), rec.ContainerID, rec.Lease, false); relErr != nil {
-			m.err = fmt.Errorf("record lease %s: %w (and handing the container back failed: container %s stays reserved on %s)", rec.alias(), err, rec.ContainerID, m.pool)
+			m.err = fmt.Errorf("record lease %s: %w (and handing the container back failed: container %s stays reserved on %s until the next acquire on the pool hands it back)", rec.alias(), err, rec.ContainerID, m.pool)
 			return
 		}
+		intent.done()
 		m.err = fmt.Errorf("record lease %s: %w (the container was handed back)", rec.alias(), err)
 		return
 	}
+	intent.done() // the lease is recorded
 	m.rec, m.reserved = rec, true
 	m.view = rec.view(LeaseStateHeld)
 	m.view.Note = waitNote
