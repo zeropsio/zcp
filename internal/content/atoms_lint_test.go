@@ -786,7 +786,6 @@ func TestAtomAuthoringLint_ALContract_MateTextKeepsTheChangeContract(t *testing.
 	}{
 		{name: "a note while the work grows", file: "atoms/x.md", line: "Keep a working note as the work grows.", want: true},
 		{name: "opening at the first push", file: "atoms/x.md", line: "Commit and push once there is something to see and open its change.", want: true},
-		{name: "a push stopping previews", file: "templates/x.md", line: "A push past the accepted version stops the previews.", want: true},
 		{name: "a stage deploy in a playbook", file: "playbooks/x.md", line: "Deploy it with `zerops_deploy sourceService=\"<dev>\" targetService=\"<stage>\"`.", want: true},
 		{name: "tests in the turn in a Mate atom", file: "atoms/x.md", head: mate, line: "Build it with TDD.", want: true},
 		{name: "a stage deploy outside a Mate", file: "atoms/x.md", line: "Promote with `zerops_deploy sourceService=\"<dev>\" targetService=\"<stage>\"`."},

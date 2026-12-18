@@ -500,25 +500,6 @@ func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftChecking { → if change.DraftKind == hq.DraftReady {
-// witness: internal/workflow/where.go | && classic.Step.Action != EditChecking && → &&
-func TestPlanEdit_WHChecking_StageCheckAtHead(t *testing.T) {
-	t.Parallel()
-	copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: "head", Published: true}}}
-	checking := EditStep{Action: EditChecking, Number: 7, Head: "head"}
-	runEditCases(t, []editPlanCase{
-		{name: "checking", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftChecking}, fresh: true, want: checking},
-		{name: "checking a newer draft", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftChecking, AcceptedHead: "old"}, fresh: true, want: checking},
-	})
-	if words := checking.Words(); !strings.Contains(words, "End your turn") || strings.Contains(words, "unknown") {
-		t.Errorf("checking says %q", words)
-	}
-	classic := &WhereCopy{Name: "appdev", Branch: "feature", Step: &checking}
-	if got := MissingEditCopyStep("other", classic); got != (EditStep{Action: "checkout other", Copy: "appdev"}) {
-		t.Errorf("a checkout whose draft is checked gives %+v, want it free to move", got)
-	}
-}
-
 // witness: internal/workflow/where.go | if change.DraftKind == hq.DraftFailed && !change.FailedElsewhere { → if change.DraftKind != hq.DraftFailed && !change.FailedElsewhere {
 // witness: internal/workflow/where.go | verify its original readiness check in that Draft → verify any readiness check
 func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {

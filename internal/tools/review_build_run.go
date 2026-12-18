@@ -3,8 +3,6 @@ package tools
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -270,11 +268,6 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			if result.Outcome == hq.PreviewBuildFailed {
 				break
 			}
-			// A stage check (origin describe) freezes no version: its pass
-			// names no built tree and leaves the change's other previews.
-			if result.Outcome == hq.PreviewBuildPassed && r.work.build.Origin == hq.PreviewBuildDescribe {
-				break
-			}
 			if result.Outcome == hq.PreviewBuildPassed {
 				if !r.builtTrees(ctx, result.Repos) {
 					result.Outcome = hq.PreviewBuildUnavailable
@@ -523,29 +516,11 @@ func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []
 // build ID and its repository's main.
 func (r *previewRun) candidate(b previewBinding) string {
 	id := r.work.build.ID
-	if r.work.build.Origin == hq.PreviewBuildDescribe {
-		id = previewStageCheckID(r.repos)
-	}
 	if b.part.Role == topology.PreviewCaller {
 		return previewCandidateName(id, b.main, b.main)
 	}
 	own, _ := repoOf(r.repos, b.part.Repo)
 	return previewCandidateName(id, own.Main, own.Head)
-}
-
-// previewStageCheckID stands for the build ID in a stage check's candidate
-// names: the revision it checks, every repository's main and head, so an
-// Accept of the same revision finds the candidate without knowing which
-// describe build made it (adopts), and a revision in which another repository
-// joined or moved is built again, its callers wired to what it now holds.
-func previewStageCheckID(repos []hq.BuildRepo) string {
-	sorted := slices.Clone(repos)
-	slices.SortFunc(sorted, func(a, b hq.BuildRepo) int { return strings.Compare(a.Repo, b.Repo) })
-	digest := sha256.New()
-	for _, repo := range sorted {
-		fmt.Fprintf(digest, "%s\x00%s\x00%s\n", repo.Repo, repo.Main, repo.Head)
-	}
-	return "stage check " + hex.EncodeToString(digest.Sum(nil))
 }
 
 // commit is the commit a part's preview is built from: its repository's head
@@ -642,13 +617,11 @@ type previewPart struct {
 	// imported: this run asked for the part's service; it is never imported
 	// again, only read for.
 	imported bool
-	// adopted: the part's candidate is its stage check's (adopt).
-	adopted bool
-	svc     *platform.ServiceStack
-	found   reviewVersion
-	source  reviewReadySource
-	reason  string // why the part waits or failed
-	result  *hq.PreviewBuildPart
+	svc      *platform.ServiceStack
+	found    reviewVersion
+	source   reviewReadySource
+	reason   string // why the part waits or failed
+	result   *hq.PreviewBuildPart
 }
 
 func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
@@ -673,28 +646,14 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 	part.svc, part.result.Service = svc, svc.Name
 	part.source = r.readySource(part)
 	name := r.candidate(part.binding)
-	if part.adopted {
-		name = r.checkedCandidate(part.binding)
-	}
 	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
 	if err != nil {
 		return part.wait(seenNothing, "could not read the preview's candidate")
 	}
-	if found.seen == seenAbsent && part.state == partUnread && r.adopts(part.binding) {
-		// A stop asked just before (the preview pass, or a person) still
-		// shows the service ACTIVE: wait it out and read the status it left,
-		// so a stopped preview is started before its probe (RB-SETTLE).
-		if settled, ready := r.settle(ctx, part, r.reportWaiting); !ready {
-			return settled
-		}
-		if adopted, ok := r.adopt(ctx, part, svc); ok {
-			read, found = adopted.svc, adopted.found
-		}
-	}
-	if found.seen == seenActive && part.state == partUnread && !part.adopted {
+	if found.seen == seenActive && part.state == partUnread {
 		// The candidate is the active version (P5), but the preview pass, a
 		// person or a stop still running may have stopped its service: wait
-		// out its processes and start it, as P3a and P7 do, so the probe
+		// out its processes and start it, as P7 does, so the probe
 		// checks the candidate rather than a stopped service (RB-CURRENT).
 		part.svc = read
 		if waited, ready := r.settle(ctx, part, r.reportWaiting); !ready {
@@ -710,11 +669,6 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil {
 			return part.wait(seenNothing, "could not read the preview's candidate")
 		}
-	}
-	if r.rechecks(part, found) {
-		// An earlier check of the revision, cancelled or failed, left its
-		// candidate under this name: this check builds it again (RB-RECHECK).
-		found = reviewVersion{seen: seenAbsent}
 	}
 	part.svc, part.found = read, found
 	part.result.AppVersionID, part.result.Probe = found.id, nil
@@ -733,86 +687,8 @@ func (r *previewRun) readySource(part *previewPart) reviewReadySource {
 	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
 	return reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
 		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
-		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int), effective: new(string),
+		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int),
 		wire: r.wire}
-}
-
-// rechecks: a stage check's part, before it submits, read the revision's
-// candidate failed, or left neither serving nor building by a cancel, and
-// Zerops created that candidate before HQ queued this build. Every stage check
-// of a revision names its candidate alike, and a change's checks run one after
-// another, so that candidate is an earlier check's, not this one's verdict. One
-// created since is this build's own: a run resumed after a restart reads its
-// parts unread again and must not submit them twice (I11). A time that cannot be
-// read builds again, so an old failure can never stand for every later check.
-func (r *previewRun) rechecks(part *previewPart, found reviewVersion) bool {
-	if r.work.build.Origin != hq.PreviewBuildDescribe || part.state != partUnread {
-		return false
-	}
-	if found.seen != seenFailed && (found.seen != seenInactive || found.status == platform.AppVersionStatusActive) {
-		return false
-	}
-	created, err := time.Parse(time.RFC3339, found.created)
-	queued, queuedErr := time.Parse(time.RFC3339, r.work.build.At)
-	return err != nil || queuedErr != nil || created.Before(queued)
-}
-
-// adopts: an Accept's part the change touches may adopt the candidate the
-// revision's stage check (origin describe) verified for the same main and
-// head instead of building it again; a Rebuild builds again, as it is asked to.
-func (r *previewRun) adopts(b previewBinding) bool {
-	return r.work.build.Origin == hq.PreviewBuildAccept && b.part.Role == topology.PreviewChanged
-}
-
-// checkedCandidate is the name a stage check built b's candidate as, for its
-// repository's main and head.
-func (r *previewRun) checkedCandidate(b previewBinding) string {
-	checked, _ := repoOf(r.repos, b.part.Repo)
-	return previewCandidateName(previewStageCheckID(r.repos), checked.Main, checked.Head)
-}
-
-// checkedAlike: the stage check recorded deploying version as the setup this
-// Accept would deploy, wiring included. Another part's main moving (its port,
-// its address) changes the wiring under the same heads and mains; a setup that
-// cannot be read or a check that recorded none is built again (RB-ADOPTSETUP).
-func (r *previewRun) checkedAlike(ctx context.Context, part *previewPart, serviceID, version string) bool {
-	records, err := ops.ReadPreviewRecords(r.d.stateDir)
-	record, ok := records[serviceID]
-	if err != nil || !ok || record.AppVersionID != version || record.Setup == "" {
-		return false
-	}
-	opened, err := part.source.Open(ctx, r.app+"/"+part.binding.part.Repo, r.checkedCandidate(part.binding))
-	if err != nil {
-		return false
-	}
-	_ = opened.Archive.Close()
-	return *part.source.effective == record.Setup
-}
-
-type previewAdopted struct {
-	svc   *platform.ServiceStack
-	found reviewVersion
-}
-
-// adopt takes the stage check's candidate when it is svc's active
-// version, the service started first where the preview pass stopped it;
-// the run then only probes it (P5).
-func (r *previewRun) adopt(ctx context.Context, part *previewPart, svc *platform.ServiceStack) (previewAdopted, bool) {
-	name := r.checkedCandidate(part.binding)
-	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
-	if err != nil || found.seen != seenActive || !r.checkedAlike(ctx, part, svc.ID, found.id) {
-		return previewAdopted{}, false
-	}
-	if read.Status.Is(platform.ServiceStatusStopped) {
-		if _, started := r.start(ctx, part, read.ID); !started {
-			return previewAdopted{}, false
-		}
-		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil || found.seen != seenActive {
-			return previewAdopted{}, false
-		}
-	}
-	part.adopted = true
-	return previewAdopted{svc: read, found: found}, true
 }
 
 // advance applies observations and leaves building parts for follow.
@@ -866,7 +742,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	}
 	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
-		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && r.public())
+		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http)
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
 		part.imported = true
 		return part.wait(importAsked, "")
@@ -885,13 +761,6 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	}
 	if seen, ready := r.settle(ctx, part, nil); !ready {
 		return seen, nil
-	}
-	if !r.public() && part.svc.SubdomainAccess {
-		// The change's preview link may be shared: an unaccepted revision
-		// never serves on it (RB-PRIVATE).
-		if _, err := r.d.client.DisableSubdomainAccess(ctx, part.svc.ID); err != nil {
-			return part.wait(submitUnasked, "could not close the preview's subdomain before the stage check: "+previewReason(err.Error())), nil
-		}
 	}
 	if part.svc.Status.Is(platform.ServiceStatusStopped) {
 		if seen, started := r.start(ctx, part, part.svc.ID); !started {
@@ -918,7 +787,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
 		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
-		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.binding.part.Calls, Setup: *part.source.effective}
+		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.binding.part.Calls}
 		if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
 			r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
 		}
@@ -989,9 +858,9 @@ func (r *previewRun) settle(ctx context.Context, part *previewPart, waiting func
 	return submitAccepted, true
 }
 
-// reportWaiting reports the part's build started before an Accept waits out
-// its preview's processes, as a submit does before its own wait; check then
-// advances it to the adopted candidate's deploy and health.
+// reportWaiting reports the part's build started before a run waits out the
+// processes of a preview whose candidate is active, as a submit does before
+// its own wait; check then advances it to the candidate's deploy and health.
 func (r *previewRun) reportWaiting(ctx context.Context, part *previewPart) error {
 	return r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted)
 }
@@ -1220,7 +1089,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		r.trees[repo] = *source.tree
 	}
 	port, serves := *source.serves, source.servesHTTP()
-	if serves && r.public() {
+	if serves {
 		if _, err := enablePublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name); err != nil {
 			return reviewUnavailable, "could not enable the preview's subdomain"
 		}
@@ -1235,7 +1104,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 	switch probe.Outcome {
 	case previewOK:
-		if serves && r.public() {
+		if serves {
 			result.Address = r.address(ctx, svc, port)
 		}
 		return previewOK, ""
@@ -1249,11 +1118,6 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		return reviewUnavailable, "the named candidate could not be verified by its health probe"
 	}
 }
-
-// public: the build's candidate may serve on the change's preview link, which
-// people share: an accepted revision's. A stage check (origin describe) builds
-// a revision nobody accepted, probed on its private hostname (RB-PRIVATE).
-func (r *previewRun) public() bool { return r.work.build.Origin != hq.PreviewBuildDescribe }
 
 // address is svc's public address on port, the one the runs value names
 // (ops.SubdomainAddress over the project's subdomain host read once per run).
@@ -1605,9 +1469,6 @@ type reviewReadySource struct {
 	serves *int
 	// wire is the change's wiring of a value of the setup.
 	wire func(string) string
-	// effective is the digest of the setup the opened candidate deploys
-	// with, prepared and wired (checkedAlike).
-	effective *string
 }
 
 // readiness is the HTTP check the candidate's setup deploys with. A source the
@@ -1664,10 +1525,6 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 			_ = opened.Archive.Close()
 			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}
 		}
-	}
-	if s.effective != nil {
-		sum := sha256.Sum256([]byte(s.setup + "\x00" + yaml))
-		*s.effective = hex.EncodeToString(sum[:])
 	}
 	opened.ZeropsYaml = yaml
 	return opened, nil

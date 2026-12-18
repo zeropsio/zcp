@@ -76,8 +76,8 @@ its containers away from the app.
    HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease — and hand it over
    with `zerops_workflow action="describe-change" service="<alias>" handover=true description="…"`,
-   adding `builds="changed"` when this Draft's own commits
-   change how a part builds or boots, as your instructions' "A Draft ends with a
+   stating the parts its commits change as `parts="<part>,…"` (each by its
+   main's preview hostname), as your instructions' "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the
    Draft's previews once the person accepts it, and the repository's CI runs its
    tests on the pull request.
@@ -137,12 +137,12 @@ of the calling part that points at the called part, in its pool setup's
 part's stage hostname (`<stage>`, `http://<stage>:<port>`,
 `${<stage>_hostname}`) for a call from its server, the stage's public
 address (`https://<stage>-${zeropsSubdomainHost}-<port>.<domain>`) for code
-that runs in the browser. zcp wires each such value in the branch's leases,
-the change's previews and its check to the called part's version of the
-change; a call written only in code reaches `main`'s version of that part,
-so a change to it is tried without its callers. A reference to any other
-key of the called part (a secret, a port) keeps reading its main's
-preview's value.
+that runs in the browser. zcp wires each such value in the branch's leases
+and the change's previews to the called part's version of the change; a
+call written only in code reaches `main`'s version of that part, so a
+change to it is tried without its callers. A reference to any other key of
+the called part (a secret, a port) keeps reading its main's preview's
+value.
 
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls

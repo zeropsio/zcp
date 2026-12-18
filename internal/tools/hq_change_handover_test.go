@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -84,7 +86,7 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 	})
 	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count."})
 	edits := rig.written()
-	if failed || len(edits) != 1 || edits[0].Handover || edits[0].Builds != "" ||
+	if failed || len(edits) != 1 || edits[0].Handover || edits[0].Parts != nil ||
 		len(edits[0].ExpectedHeads) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead ||
 		edits[0].Body == nil || *edits[0].Body != "Adds the item count." {
 		t.Fatalf("working note = %s, edits = %+v, want the body pinned to code's pushed head", body, edits)
@@ -162,16 +164,14 @@ func TestDescribeChange_HCHandoverAtMain_PinsOnlyTheReposWithAHead(t *testing.T)
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | ask = &handoverAsk{Heads: heads, Builds: input.Builds, Handover: true} → ask = &handoverAsk{Heads: heads, Handover: true}
 // witness: internal/tools/hq_change_description.go | case r.Handover != nil && repo != hq.RecipeRepo: → case false:
 // witness: internal/hq/changes.go | if edit.Handover && change.Handover == nil { → if false {
 func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, builds, recording, want, code string
+		name, recording, code string
 	}{
-		{name: "code only", recording: "edit.handover", want: "pending"},
-		{name: "builds changed", builds: "changed", recording: "edit.handover-builds", want: "queued"},
+		{name: "acknowledged", recording: "edit.handover"},
 		{name: "unacknowledged", recording: "edit.working", code: platform.ErrAPIError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,14 +179,10 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 				return previewTestAnswer(hqtest.Change(t, tc.recording)), nil
 			})
-			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true}
-			if tc.builds != "" {
-				input["builds"] = tc.builds
-			}
-			body, failed := rig.call(t, input)
+			body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
 			edits := rig.written()
-			if len(edits) != 1 || !edits[0].Handover || edits[0].Builds != tc.builds || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || len(edits[0].ExpectedHeads) != 1 {
-				t.Fatalf("handover sent %+v, want handover at code's pushed head with builds %q", edits, tc.builds)
+			if len(edits) != 1 || !edits[0].Handover || edits[0].Parts != nil || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || len(edits[0].ExpectedHeads) != 1 {
+				t.Fatalf("handover sent %+v, want handover at code's pushed head stating no parts", edits)
 			}
 			if tc.code != "" {
 				if !failed || refusalCode(t, body) != tc.code || !strings.Contains(body, "not handed over") {
@@ -195,13 +191,66 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 				return
 			}
 			var answer changeDescriptionResult
-			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil || string(answer.Handover.BuildCheck) != tc.want {
-				t.Fatalf("handover = %s, want buildCheck %s", body, tc.want)
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil || answer.Handover.Heads["code"] != hqtest.PreviewHead {
+				t.Fatalf("handover = %s, want HQ's acknowledgement at code's head", body)
 			}
-			if !strings.Contains(answer.Message, "handed over at") || strings.Contains(answer.Message, "not handed over") {
-				t.Errorf("handover message = %s, want handed over at the pushed head", answer.Message)
+			if !strings.Contains(answer.Message, "handed over at") || strings.Contains(answer.Message, "not handed over") || strings.Contains(answer.Message, "builds") {
+				t.Errorf("handover message = %s, want handed over at the pushed head and no build promised", answer.Message)
 			}
-			t.Logf("handover %s answered %s", tc.name, answer.Message)
+		})
+	}
+}
+
+// writePartPairs records the pairs of repository code whose main's previews
+// are apistage and webstage.
+func writePartPairs(t *testing.T, stateDir string) {
+	t.Helper()
+	for _, pair := range [][2]string{{"apidev", "apistage"}, {"webdev", "webstage"}} {
+		meta := &workflow.ServiceMeta{Hostname: pair[0], PrimarySetupName: "dev", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"},
+			Stages: []topology.StageRef{{Hostname: pair[1], SetupName: "prod"}}}
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | edit.Handover, edit.Parts = true, ask.Parts → edit.Handover = true
+// witness: internal/tools/hq_change_description.go | 		unknown = append(unknown, name) → 		parts = append(parts, hq.ChangePart{Repo: "code", Part: name})
+// witness: internal/tools/hq_change_description.go | if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) { → if name = strings.TrimSpace(name); name != "" {
+func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, parts string
+		want        []hq.ChangePart
+		refused     bool
+	}{
+		{name: "one part stated", parts: "apistage", want: []hq.ChangePart{{Repo: "code", Part: "apistage"}}},
+		{name: "each stated part once", parts: " webstage, apistage,webstage ", want: []hq.ChangePart{{Repo: "code", Part: "webstage"}, {Repo: "code", Part: "apistage"}}},
+		{name: "none stated", parts: ""},
+		{name: "a part no pair records", parts: "apistage,dbstage", refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+			})
+			writePartPairs(t, rig.d.stateDir)
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true}
+			if tc.parts != "" {
+				input["parts"] = tc.parts
+			}
+			body, failed := rig.call(t, input)
+			edits := rig.written()
+			if tc.refused {
+				if !failed || refusalCode(t, body) != platform.ErrInvalidParameter || len(edits) != 0 ||
+					!strings.Contains(body, "dbstage") || !strings.Contains(body, "apistage, webstage") {
+					t.Errorf("an unrecorded part = %s, edits %+v; want INVALID_PARAMETER before HQ is asked, naming it and the parts it may state", body, edits)
+				}
+				return
+			}
+			if failed || len(edits) != 1 || !slices.Equal(edits[0].Parts, tc.want) {
+				t.Fatalf("handover = %s, edits %+v; want the parts %+v", body, edits, tc.want)
+			}
 		})
 	}
 }
@@ -220,7 +269,7 @@ func TestDescribeChange_HCHandoverDirty_RefusesBeforeHQ(t *testing.T) {
 	rig.srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
 	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
-	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "builds": "changed"})
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
 	if edits := rig.written(); len(edits) != 0 {
 		t.Fatalf("dirty handover sent %+v, want nothing sent", edits)
 	}
@@ -357,17 +406,17 @@ func TestDescribeChange_HCHandoverCopies_RefusesAHandoverMissingARepository(t *t
 	t.Logf("refused: %s", body)
 }
 
-// witness: internal/tools/hq_change_description.go | input.Builds != "" && !input.Handover.Bool() → false
-func TestDescribeChange_HCHandoverArgs_RefusesBuildsOutsideAHandover(t *testing.T) {
+// witness: internal/tools/hq_change_description.go | if strings.TrimSpace(input.Parts) != "" && !input.Handover.Bool() { → if false {
+// witness: internal/tools/workflow.go | 	case input.Parts != "": → 	case false:
+func TestDescribeChange_HCHandoverArgs_RefusesPartsOutsideAHandover(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		input map[string]any
 	}{
-		{"builds without handover", map[string]any{"action": "describe-change", "builds": "changed"}},
-		{"builds other than changed", map[string]any{"action": "describe-change", "handover": true, "builds": "all"}},
+		{"parts without handover", map[string]any{"action": "describe-change", "parts": "apistage"}},
 		{"handover on another action", map[string]any{"action": "list", "handover": true}},
-		{"builds on another action", map[string]any{"action": "list", "builds": "changed"}},
+		{"parts on another action", map[string]any{"action": "list", "parts": "apistage"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

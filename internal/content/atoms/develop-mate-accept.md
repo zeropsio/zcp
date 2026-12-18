@@ -20,19 +20,18 @@ each other and to every other part's main. One Accept checks the parts of all
 the change's repositories together; one Merge then lands its repositories in
 order, a repository whose parts others call first. zcp alone deploys a preview and, in a Mate, a
 stage: each part's stage runs only `main`, which zcp keeps it on. On a pass HQ records a numbered accepted version and Mate shows the
-preview's address. A push past the accepted version leaves its previews
-running; the next Accept builds the newer one.
+preview's address.
 
-When this Draft's own commits change how a part builds or boots (its setup
-in `zerops.yaml`, its `.deployignore`, or its dev server's port or sibling
-wiring), the handover carries `builds="changed"`: HQ answers at once, Mate
-shows the Draft checking, and zcp builds that part into the change's own
-preview the way Accept will and checks its readiness and HTTP root. Do not
-wait for it. Accept waits until the build passes. A failed build calls you the
-way a failed Accept does: fix what it names, verify on the dev server, commit,
-push and hand over again: a failed build runs again only on the next
-handover, and a handover of the same revision builds nothing. Accept of that
-same revision reuses the checked build. A code-only revision is built when it is accepted.
+Nothing builds before Accept: a handover queues no build, and Accept's build
+is the change's one check. At the handover, state the parts this Draft's
+commits change: `parts="<part>,…"`, each by its main's preview hostname
+(`apistage`); Accept builds those, with every part that calls them. Leave it
+out and Accept builds every part of the change's repositories.
+
+A failed Accept calls you: in a dev copy of the Draft's branch, fix what the
+failure names, verify on the dev server, commit, push and hand over. A handover of
+the same revision builds nothing: a cause outside the repository is repaired
+there, then handed over as an empty commit.
 
 **Tests.** A repository's full tests run in its own CI on the change's pull
 request, not in the Draft and not in Accept's build: HQ reads the pull
@@ -51,7 +50,7 @@ too. An asleep preview answers 502: that is sleep, not a failure, and zcp
 alone starts and deploys it.
 
 Mate calls you only when a check failed. Read `zerops_check_log` for the
-failed revision, with `repo` naming the repository whose checks to read. Fix the application in that Draft. Verify it there with the
+failed revision, with `repo` naming the repository whose checks to read. Fix the application in a dev copy of that Draft's branch. Verify it there with the
 original readiness method, path and port. Ask the person before changing the
 readiness check. Follow their deployment instructions. A failed Accept gives
 you no permission to deploy. Commit, push and hand over the repaired Draft. A

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"math"
 	"net/http"
 	"reflect"
@@ -464,11 +465,6 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.Message = prefix + ". " + step.Words() + "."
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
-	case step.Action == workflow.EditChecking && current != nil:
-		r.Message = prefix + ". HQ builds it privately; Mate shows the outcome. End your turn."
-		if r.PreviewBuildState == hq.PreviewBuildQueued || r.PreviewBuildState == hq.PreviewBuildBuilding {
-			r.Message = fmt.Sprintf("%s. Its build was %s at this read. Mate shows its outcome. End your turn.", prefix, r.PreviewBuildState)
-		}
 	case step.Action == workflow.EditAccepting && current != nil:
 		r.Message = prefix + ". Mate shows the current Preview build and merge outcome. End your turn."
 		switch r.PreviewBuildState {
@@ -491,11 +487,11 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	}
 }
 
-// handoverBuild uses a terminal event only for the same Accept or stage
-// check, including when it is in HQ's state answer after the branch read: a
-// build of head in repo.
+// handoverBuild uses a terminal event only for the same Accept, including
+// when it is in HQ's state answer after the branch read: a build of head in
+// repo.
 func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChange) (*hq.PreviewBuild, bool) {
-	if build == nil || build.Heads()[repo] != head || !handoverOrigin(build.Origin) {
+	if build == nil || build.Heads()[repo] != head || build.Origin != hq.PreviewBuildAccept {
 		return nil, false
 	}
 	if (build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding) && heard != nil {
@@ -508,12 +504,6 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 		}
 	}
 	return build, false
-}
-
-// handoverOrigin is whether a build of origin settles a handover: an Accept,
-// or the stage check HQ runs of a described revision.
-func handoverOrigin(origin hq.PreviewBuildOrigin) bool {
-	return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe
 }
 
 func descriptionOutcome(hqc hq.Client, ref changeRef) *hq.MateChange {
@@ -695,7 +685,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		ask = &handoverAsk{Heads: heads, Builds: input.Builds, Handover: true}
+		stated, err := statedParts(stateDir, target.AppID, state, number, heads, input.Parts)
+		if err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true}
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
@@ -739,7 +733,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.Handover = answer.Handover
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
 	var heard *hq.MateChange
-	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditChecking || step.Action == workflow.EditRecipeWaitsSetup) {
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditRecipeWaitsSetup) {
 		heard = descriptionOutcome(hqc, ref)
 	}
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
@@ -749,7 +743,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
 			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
 	}
-	result.Message = shotWords + result.Message + handoverBuildWords(answer.Handover)
+	result.Message = shotWords + result.Message
 	return jsonResult(result), nil, nil
 }
 
@@ -765,22 +759,6 @@ func workingNoteWords(name string, workcopy descriptionCopy, standing hq.ChangeS
 		words += fmt.Sprintf(" %s holds uncommitted work.", workcopy.name)
 	}
 	return words + ` When the requested work is done, commit and push it, then hand over with zerops_workflow action="describe-change" handover=true description="…".`
-}
-
-// handoverBuildWords says what HQ's acknowledgement asked of the build
-// owner; "" when nothing is owed.
-func handoverBuildWords(ack *hq.Handover) string {
-	if ack == nil {
-		return ""
-	}
-	switch ack.BuildCheck {
-	case hq.HandoverBuildQueued:
-		return " HQ builds this revision once, privately, and you are called only if it fails: do not wait for it."
-	case hq.HandoverBuildPending:
-		return " HQ reads whether this revision changes how a part builds and builds it once if so; you are called only if it fails."
-	case hq.HandoverBuildNone:
-	}
-	return ""
 }
 
 // describedPick is the change a describe writes on: the one open-change
@@ -914,13 +892,9 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 	if refusal := describeTitleRefusal(title); refusal != nil {
 		return "", "", refusal
 	}
-	switch {
-	case input.Builds != "" && !input.Handover.Bool():
+	if strings.TrimSpace(input.Parts) != "" && !input.Handover.Bool() {
 		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
-			"builds is said with a handover: a working note asks no build.", `Pass builds="changed" with handover=true once the work is done.`)
-	case input.Builds != "" && input.Builds != hq.BuildsChanged:
-		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("builds=%q is no builds word; the one word is %q.", input.Builds, hq.BuildsChanged), `Pass builds="changed" when this work changed how a part builds or boots, else leave it out.`)
+			"parts is said with a handover: a working note states no parts.", `Pass parts="<part>,…" with handover=true once the work is done.`)
 	}
 	if input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) {
 		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -1184,10 +1158,11 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 }
 
 // handoverAsk is a handover's own members: the complete set of the change's
-// heads as the Mate's copies stand, and the builds word.
+// heads as the Mate's copies stand, and the parts the work changes as the
+// agent states them.
 type handoverAsk struct {
-	Heads  map[string]string
-	Builds string
+	Heads map[string]string
+	Parts []hq.ChangePart
 	// Handover hands the revision over; without it the words are a
 	// working note pinned to Heads.
 	Handover bool
@@ -1277,6 +1252,66 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	return heads, nil
 }
 
+// statedParts are a handover's parts as the agent states them (parts=
+// "<part>,…"): each the hostname of a part's main's preview that a pair of
+// one of the change's repositories records, sent with that pair's
+// repository; nil when it states none, which HQ reads as every part of each
+// repository the change touches. A part no such pair records is refused
+// before HQ is asked, naming the parts it may state.
+func statedParts(stateDir, appID string, state hq.MateState, number int, heads map[string]string, stated string) ([]hq.ChangePart, error) {
+	var names []string
+	for name := range strings.SplitSeq(stated, ",") {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	repos := slices.Collect(maps.Keys(heads))
+	if c, err := state.Change(number); err == nil && c != nil {
+		for _, r := range c.Repos {
+			if !slices.Contains(repos, r.Repo) {
+				repos = append(repos, r.Repo)
+			}
+		}
+	}
+	slices.Sort(repos)
+	metas, err := workflow.ListServiceMetas(stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("read the pairs that record the change's parts: %w", err)
+	}
+	var known []hq.ChangePart
+	for _, repo := range repos {
+		for _, stage := range reviewStages(metas, appID, repo) {
+			known = append(known, hq.ChangePart{Repo: repo, Part: stage.Hostname})
+		}
+	}
+	parts := make([]hq.ChangePart, 0, len(names))
+	var unknown []string
+	for _, name := range names {
+		i := slices.IndexFunc(known, func(p hq.ChangePart) bool { return p.Part == name })
+		if i < 0 {
+			unknown = append(unknown, name)
+			continue
+		}
+		parts = append(parts, known[i])
+	}
+	if len(unknown) == 0 {
+		return parts, nil
+	}
+	may := make([]string, 0, len(known))
+	for _, p := range known {
+		may = append(may, p.Part)
+	}
+	suggestion := "Leave parts out: the handover then names every part of the repositories the change touches."
+	if len(may) > 0 {
+		suggestion = fmt.Sprintf("State only parts of the change's repositories, by their main's preview: %s.", strings.Join(may, ", "))
+	}
+	return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("Nothing was handed over: no pair of the change's repositories records the part %s.", strings.Join(unknown, ", ")), suggestion)
+}
+
 // handoverCopyRefusal refuses a handover from a copy that does not run the
 // commit it would offer: a classic copy holding another branch at another
 // commit, or one with uncommitted work. A handover offers only what the
@@ -1341,7 +1376,7 @@ func descriptionEdit(body, title string, ask *handoverAsk) hq.ChangeEdit {
 	if ask != nil {
 		edit.ExpectedHeads = ask.Heads
 		if ask.Handover {
-			edit.Handover, edit.Builds = true, ask.Builds
+			edit.Handover, edit.Parts = true, ask.Parts
 		}
 	}
 	if title != "" {

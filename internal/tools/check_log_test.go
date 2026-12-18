@@ -388,13 +388,12 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 
 // witness: internal/tools/hq_check_log.go | if part.Phase == reviewPhaseDeploy { → if false {
 // witness: internal/tools/hq_check_log.go | strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials) → strings.Join(lines, "\n"), reasonRedaction, func(s string) string { return s })
-// witness: internal/tools/hq_change_description.go | return origin == hq.PreviewBuildAccept || origin == hq.PreviewBuildDescribe → return origin == hq.PreviewBuildAccept
-// witness: internal/tools/hq_check_log.go | return readinessRepairWords + " " + handoverAgainWords → return readinessRepairWords
-// witness: internal/tools/hq_check_log.go | if build.Origin == hq.PreviewBuildAccept { → if false {
+// witness: internal/tools/hq_check_log.go | return readinessRepairWords + " " + acceptAgainWords → return readinessRepairWords
+// witness: internal/tools/hq_check_log.go | return build != nil && build.Origin == hq.PreviewBuildAccept && build.State == hq.PreviewBuildFailed → return build != nil && build.State == hq.PreviewBuildFailed
 func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	t.Parallel()
 	created := "2026-11-26T20:00:00Z"
-	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Origin: hq.PreviewBuildDescribe, State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
+	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
 		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Outcome: "failed", Phase: "deploy", AppVersionID: "v1", Reason: "deploy failed"},
 	}, Repos: []hq.BuildRepo{{Repo: "code", Head: "head"}}}}
 	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
@@ -405,14 +404,15 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		{Facility: "local0", Tag: "api", Timestamp: "2026-11-26T20:00:05Z", ContainerID: "runtime", Message: "panic: connect https://user:hunter2@db.example refused"},
 	})
 	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
-	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft", "runs again only on your next handover", "make an empty commit"} {
+	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft",
+		"repair in a dev copy of the Draft's branch", "hand over an empty commit", "the person runs this build again"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q lacks %q", got, want)
 		}
 	}
-	checks.PreviewBuild.Origin = hq.PreviewBuildAccept
-	if accepted := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); !strings.Contains(accepted, "commit and hand over") || strings.Contains(accepted, "only on your next handover") || strings.Contains(accepted, "describe the Draft again") {
-		t.Errorf("an Accept's failure says a handover runs it again, though the person's acceptance started it, or asks no commit and handover: %q", accepted)
+	checks.PreviewBuild.Origin = hq.PreviewBuildRebuild
+	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); strings.Contains(rebuilt, "repair in a dev copy") {
+		t.Errorf("a Rebuild's failure asks for a repair of the Draft, though nobody handed it over: %q", rebuilt)
 	}
 	for _, absent := range []string{"build finished", "hunter2"} {
 		if strings.Contains(got, absent) {

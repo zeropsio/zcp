@@ -355,10 +355,8 @@ const (
 const RevisionReady = "ready"
 
 const (
-	DraftWorking   = "working"
-	DraftAccepting = "accepting"
-	// DraftChecking is a described revision whose stage check HQ runs.
-	DraftChecking    = "checking"
+	DraftWorking     = "working"
+	DraftAccepting   = "accepting"
 	DraftReady       = "ready"
 	DraftFailed      = "failed"
 	DraftBlocked     = "blocked"
@@ -515,10 +513,6 @@ type PreviewBuildOrigin string
 const (
 	PreviewBuildAccept  PreviewBuildOrigin = "accept"
 	PreviewBuildRebuild PreviewBuildOrigin = "rebuild"
-	// PreviewBuildDescribe is a handed-over revision's stage check: HQ queues
-	// it when the revision changes a stage definition, never for a working
-	// note; it has no version.
-	PreviewBuildDescribe PreviewBuildOrigin = "describe"
 )
 
 type PreviewBuildState string
@@ -667,39 +661,31 @@ func (c Client) FinishPreviewBuild(ctx context.Context, id string, result Previe
 //
 // Without Handover the edit is a working write: HQ stores the words and the
 // Draft stays working. With Handover the Mate hands the revision over at
-// ExpectedHeads, the complete set of the change's heads, and Builds says
-// that the work changed how a part builds or boots (BuildsChanged).
+// ExpectedHeads, the complete set of the change's heads, and Parts are the
+// parts the work changes as the agent states them, absent when it states
+// none (zeropsio/mate-hq:spec/changes.md, the revision's selection).
 type ChangeEdit struct {
 	Title         *string           `json:"title,omitempty"`
 	Body          *string           `json:"body,omitempty"`
 	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
 	Handover      bool              `json:"handover,omitempty"`
-	Builds        string            `json:"builds,omitempty"`
+	Parts         []ChangePart      `json:"parts,omitempty"`
 }
 
-// BuildsChanged is a handover's word that the work changed how a part builds
-// or boots, so HQ builds the revision once.
-const BuildsChanged = "changed"
+// ChangePart is one part a handover states the work changes: its repository
+// and the hostname of its main's preview.
+type ChangePart struct {
+	Repo string `json:"repo"`
+	Part string `json:"part"`
+}
 
-// Handover is HQ's acknowledgement of a handover: the heads it stands at,
-// when HQ took it, and whether a build of the revision was asked.
+// Handover is HQ's acknowledgement of a handover: the heads it stands at
+// and when HQ took it. A handover queues no build: Accept's build is the
+// revision's one check.
 type Handover struct {
-	Heads      map[string]string  `json:"heads"`
-	At         string             `json:"at"`
-	BuildCheck HandoverBuildCheck `json:"buildCheck"`
+	Heads map[string]string `json:"heads"`
+	At    string            `json:"at"`
 }
-
-// HandoverBuildCheck is what a handover asked of HQ's build owner.
-type HandoverBuildCheck string
-
-const (
-	// HandoverBuildQueued is a build of the handed-over heads asked.
-	HandoverBuildQueued HandoverBuildCheck = "queued"
-	// HandoverBuildNone is nothing owed: nothing changes how a part builds.
-	HandoverBuildNone HandoverBuildCheck = "none"
-	// HandoverBuildPending is HQ still reading the trees to decide.
-	HandoverBuildPending HandoverBuildCheck = "pending"
-)
 
 // ErrHandoverUnacknowledged is an HQ that answered a handover without its
 // acknowledgement: it ignored the member, so nothing was handed over.

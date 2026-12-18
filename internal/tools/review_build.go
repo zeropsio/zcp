@@ -37,12 +37,14 @@ const (
 )
 
 // HQ owns the offline wait of a queued build. A building entry resumes
-// the recorded take. A build covers one or more repositories, each with its
-// queued head; one naming the setup repository is no Preview build.
+// the recorded take. Only Accept and Rebuild build a change's previews; a
+// build of any other origin is never taken. A build covers one or more
+// repositories, each with its queued head; one naming the setup repository
+// is no Preview build.
 func previewAdmission(build hq.PreviewBuild) previewAction {
 	if build.ID == "" || len(build.Repos) == 0 || slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool {
 		return r.Repo == "" || r.Head == "" || !hasPreviewBuilds(r.Repo)
-	}) || !slices.Contains([]hq.PreviewBuildOrigin{hq.PreviewBuildAccept, hq.PreviewBuildRebuild, hq.PreviewBuildDescribe}, build.Origin) {
+	}) || build.Origin != hq.PreviewBuildAccept && build.Origin != hq.PreviewBuildRebuild {
 		return previewIgnore
 	}
 	switch build.State {

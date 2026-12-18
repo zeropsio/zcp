@@ -261,14 +261,14 @@ var retiredPresses = regexp.MustCompile(strings.ReplaceAll(
 
 // contractBreaks are words the change contract rules out wherever an agent
 // reads them (docs/spec-mate.md, change flow): a Draft opened or noted while
-// the work grows, a push that moves the previews, a build the agent runs
-// again (only a handover starts one). mateContractBreaks are ruled
+// the work grows, a build the agent runs again (only the person's
+// acceptance starts one). mateContractBreaks are ruled
 // out in Mate-facing text only (mateFacing), since a classic pair outside a
 // Mate still deploys its stage and runs its tests: a stage deployed from a
 // dev copy and tests run red to green in the agent's turn.
 var (
 	contractBreaks = regexp.MustCompile(strings.ReplaceAll(
-		`(?i)\b(?:as the work grows|something to see and open|stops the previews|retry-build)\b`, " ", `\s+`))
+		`(?i)\b(?:as the work grows|something to see and open|retry-build)\b`, " ", `\s+`))
 	mateContractBreaks = regexp.MustCompile(strings.ReplaceAll(
 		`(?i)(?:targetService="<stage>"|\bits stage from it\b|\bred ?(?:→|->) ?green\b|\bTDD\b)`, " ", `\s+`))
 	mateAtom = regexp.MustCompile(`(?m)^mate: \[in\]$`)
