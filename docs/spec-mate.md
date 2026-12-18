@@ -1551,8 +1551,6 @@ other servers started in its leases are container-local runtime entries.
 | `servers[].healthPath` | optional, default `/`; must start with `/`. The HTTP path a health probe of the server's `port` reads — an API part that answers 404 on `/` names the path it answers on (`TestParseDeclaration_Shapes`). The supervisor counts the server `running` only once a `GET` of it first answered (§2.8a.2 `status`) |
 | `servers[].service` | optional; the hostname of the dev service whose supervisor runs it — in variant B every entry carries it; in a repository whose parts are each a Swarm dev pool it is the part's pool, whose containers' `hostname` is the pool's, and a lease's first declared server names its pool (`TestDevServer_LeaseDeclaresItsPoolAsService`); moving a dev service serving several parts onto one pool per part requires every part's declared servers to name its pool (docs/spec-workflows.md §13 PM-11, PM-12) — from then on the dev service's own supervisor runs none of them. Absent: run by every supervisor reading the file (variant A: the one). Once a pool has a declared Preview server, another undeclared server a lease starts is a runtime entry scoped to that container, not an entry in this file (`TestDevServer_LeaseReadsItsPoolsEntries`) |
 | `previewPortBase` | optional integer, top level; read in a Swarm pool container only (docs/spec-workflows.md §8 DP). The supervisor forwards `previewPortBase + ZEROPS_StableNumber` to the preview server's port, so each lease answers on its own per-port subdomain; while the server is not `running` the port answers the holding page instead (§2.8a.2 *Preview port*). `ZEROPS_StableNumber` starts at 1, so the pool's `run.ports` declares `previewPortBase + 1` through `previewPortBase + maxContainers` with `httpSupport: true`. The seed writes it (§2.8b B-10); otherwise zcp reads it. To a running server the forward passes an HTTP client one request at a time — the client's `Host` and `X-Forwarded-*` headers kept, a reply passed on as the server writes it, a websocket upgraded and then copied as bytes — and is a byte copy for any other protocol, which passes a half-close on: a client that shuts its write side after its request still reads the whole reply, and a connection ends once both directions have, 30 s after the first did, or with the forward. A forward that ends stops listening and cuts its connections — and a dial to the server still under way — at once, and the next forward never waits for it |
-| `siblingEnv` | optional object, top level: an environment variable a part's dev server reads → the pool (`^[a-z0-9]{1,40}$`) whose lease of the same branch it reaches, e.g. `{"HQ_HOST": "hqpool"}`; the app keeps reading its own variable. A name matches `^[A-Za-z_][A-Za-z0-9_]*$` and is never `ZEROPS_*`, `hostname`, `serviceId`, `projectId`, `PATH` or `HOME`; a broken rule makes the file invalid like any other. The supervisor never puts it into any environment: what reaches a server is only the overlay set with `ctl env` (§2.8a.2). zcp reads it, keeps it when it rewrites the file and never writes it: before it starts or reloads a lease's servers it sends the full overlay — each name set to the container hostname of the branch's lease on the named pool, a pool the branch holds no lease on left to the container's own value — to a supervisor whose `version` lists `env` (docs/spec-workflows.md §8 DP-22), and hands every other lease of the branch the recomputed overlay when a lease joins or leaves it (DP-26) (`TestParseDeclaration_SiblingEnv_Shapes`, `TestSupervisor_EnvOverlay_DeclaredSiblingEnvNeverReachesAServer`, `TestDeclareDevServer_KeepsTheSiblingEnv`, `TestDevServer_LeaseSiblingEnv_SendsFullOverlayBeforeStart`) |
-| `siblingPreviewEnv` | optional object, top level: an environment variable a part's dev server reads from a browser → the pool (`^[a-z0-9]{1,40}$`) whose lease of the same branch it reaches, e.g. `{"VITE_HQ_URL": "hqpool"}`; the name rule is `siblingEnv`'s, and a name is never in both, or the file is invalid. Where `siblingEnv` hands a container hostname, which only server-side code resolves, zcp sets each name to that lease's preview URL — `https://`, the pool's subdomain on `previewPortBase` + that lease's container's stable number, as `zerops_dev_server action=status` reports it — resolved at every point it resolves `siblingEnv` and never hand-copied, since the preview port follows the container (docs/spec-workflows.md §8 DP-31). A top-level key of its own, so a supervisor that predates it ignores it; the supervisor never puts it into any environment: zcp sends the value through `ctl env` (§2.8a.2). zcp reads it, keeps it when it rewrites the file and never writes it (`TestParseDeclaration_SiblingPreviewEnv_Shapes`, `TestDeclareDevServer_KeepsTheSiblingPreviewEnv`, `TestDevServer_LeaseSiblingPreviewEnv_HandsTheSiblingsPreviewURL`) |
 | `prepare` | optional string, top level; read in a Swarm pool container only (docs/spec-workflows.md §8 DP-14). After a lease's checkout zcp runs it with `/bin/sh -c` in the repo root, before it starts or reloads the supervisor: the incremental install a branch's own lockfile needs on top of the dependencies the pool's image baked into `/var/www`, e.g. `npm install --prefer-offline`. Its failure leaves the lease held and is reported in the acquire result. The supervisor never runs it; zcp keeps it when it rewrites the file and never writes one (`TestDeclaration_Prepare_ParsesAndRoundTrips`, `TestDeclareDevServer_KeepsTheRepositorysPrepare`) |
 | `servers[].preview` | optional bool; the server the preview forward reaches when more than one server listens (with one listening server, that one) — of the entries a supervisor runs (`service`, above). At most one per supervisor: two entries marked preview make the file invalid when one supervisor would run both — the same `service`, or either naming none — so in a repository whose parts are each a pool, each pool marks its own. The seed marks static parts (§2.8b B-10); otherwise zcp reads it |
 | `servers[].autostart` | optional bool, default `true`; the server's **first** desired state: `autostart ? running : stopped` (§2.8a.2 *Events*). `false` keeps a declared server down until `ctl start` — a repo with many heavy dev servers (five Angular apps) starts only the ones it marks |
@@ -1863,7 +1861,7 @@ verb is idempotent, so the caller asks `status` again.
 | `reload` | same as `SIGHUP` |
 | `logs <name> [--lines N] [--since <cursor>]` | the tail of `logs/<name>.log`. With `--since` (capability `logs-since`): `{name, lines, cursor, dropped}`, the complete lines the log gained after an earlier `--since` answer's `cursor`, the newest `N` of them, `dropped` counting the others among its last 256 KiB; the next read starts at `cursor`, past the last complete line, so a line still being written comes whole later. A cursor of another file — empty, a log rotated away, a new `$HOME` behind the same alias — reads the log from its start (`TestLogSince_LGSince_OnlyCompleteLinesAfterTheCursor`, `TestLogSince_LGOtherFile_ReadFromItsStart`) |
 | `run --name <n> --cwd <d> [--port <p>] [--health-path <path>] -- <command>` / `rm <name>` | add / remove a `runtime` entry. Its command, cwd, port and health path live in `$HOME/.zcp/devsup/state.json`, survive a container restart and disappear with that container. A caller sends `run` or `--health-path` only when capability `run` is listed |
-| `env (--set NAME=VALUE)…` / `env --clear` | replaces the env overlay with exactly the `--set` pairs (`--clear` alone: none) — it never merges, so a full set also drops whatever a previous holder left; neither flag is refused (`status` shows the overlay). A name breaking the `siblingEnv` name rule (§2.8a.1) is refused and changes nothing. The answer — the state, `env` included — comes as soon as the overlay is stored in `state.json`; every server started from then on (boot, `start`, `restart`, `reload`, `run`, a watched change, a retry) gets the service's environment plus the overlay. The live servers whose group started under another overlay are then restarted by the supervisor itself, one at a time a stagger apart, each with `lastRestartReason: "env changed"` — a stop's grace of up to 10 s per server could outlast `ctl`'s 60 s wait. A stopped or crashed server is not started by it, and an identical overlay restarts nothing (`TestCtl_Env_AnswersBeforeTheRestarts`, `TestCtl_Env_ReplacesTheOverlay`, `TestCtl_Env_RejectsReservedAndMalformedKeys`, `TestSupervisor_EnvOverlay_AppliedAtEveryStart`, `TestSupervisor_EnvOverlay_ChangeRestartsRunningServersOnce`, `TestSupervisor_EnvOverlay_SameOverlay_NoRestart`) |
+| `env (--set NAME=VALUE)…` / `env --clear` | replaces the env overlay with exactly the `--set` pairs (`--clear` alone: none) — it never merges, so a full set also drops whatever a previous holder left; neither flag is refused (`status` shows the overlay). A name that does not match `^[A-Za-z_][A-Za-z0-9_]*$`, or is `ZEROPS_*`, `hostname`, `serviceId`, `projectId`, `PATH` or `HOME`, is refused and changes nothing. The answer — the state, `env` included — comes as soon as the overlay is stored in `state.json`; every server started from then on (boot, `start`, `restart`, `reload`, `run`, a watched change, a retry) gets the service's environment plus the overlay. The live servers whose group started under another overlay are then restarted by the supervisor itself, one at a time a stagger apart, each with `lastRestartReason: "env changed"` — a stop's grace of up to 10 s per server could outlast `ctl`'s 60 s wait. A stopped or crashed server is not started by it, and an identical overlay restarts nothing (`TestCtl_Env_AnswersBeforeTheRestarts`, `TestCtl_Env_ReplacesTheOverlay`, `TestCtl_Env_RejectsReservedAndMalformedKeys`, `TestSupervisor_EnvOverlay_AppliedAtEveryStart`, `TestSupervisor_EnvOverlay_ChangeRestartsRunningServersOnce`, `TestSupervisor_EnvOverlay_SameOverlay_NoRestart`) |
 | `version` | `{"version":"vX.Y.Z","formats":[1],"capabilities":["env","activity","hold","logs-since","start-phase","wait","copy-state","copy-servers","run"]}`; `capabilities` names the verbs, flags and answer fields an older supervisor lacks, and the behaviours a client reads off it: `env` the verb, `activity` the preview server's `previewLastConnAt`/`previewOpenConns` in `status`, `hold` the preview port of *Preview port* above, `logs-since` the `logs --since` flag, `start-phase` a starting server's `startPhase` in `status`, `wait` the bounded start wait, `copy-state` the copy state snapshot and transition wait, `copy-servers` the `copy-state --after-servers` flag, and `run` the runtime entry plus its health-path flag. An older `ctl` fails on a verb or flag it does not know, so a caller sends one only when `version` lists it, and reads such a field only then (`TestCtl_VersionNamesCapabilities`, `TestCapabilities_IncludeActivity`) |
 
 Exit codes: `0` done, `2` no supervisor (socket absent or refused), `3` unknown name, `4` invalid
@@ -2561,7 +2559,7 @@ build and `previews`. A build covers one or more repositories of its change, eac
 head (HQ's build `repos`). zcp takes a queued build by ID, supplies, for each of the build's
 repositories, its head and the current `main` the state names (the take's `repos`), and the build's
 complete part set, and builds each part into the change's own preview service of it (§2.8e): a
-part the change touches from its repository's taken head merged onto that repository's `main` (a
+changed part from its repository's taken head merged onto that repository's `main` (a
 head with a history of its own onto `main`'s unwritten root is its own tree, as HQ lands it), a
 caller from its repository's `main` as the state names it at the take. Its finish reports each of
 the build's repositories with its head and, on a pass of an Accept or Rebuild, its built tree. HQ
@@ -2570,13 +2568,13 @@ settles an empty part set in the Take. The setup repository is excluded from Pre
 `TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain`,
 `TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree`.
 
-The part set is `[{repo, part, setup, role, calls?}]`, one entry per part the change touches (`role:
-"changed"`) and per caller (`role: "caller"`, §2.8e *What a change touches*): `repo` the part's
+The part set is `[{repo, part, setup, role, calls?}]`, one entry per affected part (§2.8e *What a
+change affects*): `role` `changed` for a changed part, `caller` for a caller; `repo` the part's
 repository, `part` the hostname of its main's preview, `setup` the setup that stage deploys (its
 recorded setup, else the one its repository's stand-up tier names; Mate's preview variant where the
 stage deploys one, §10.10), and `calls` the other parts of the set it calls, absent when none: those
-whose pool the declaration it is deployed from names in `siblingEnv` or `siblingPreviewEnv`
-(§2.8a.1; `TestPreviewTake_RBCalls_EachPartCallsWhatItsOwnDeclarationNames`). HQ orders the
+its values point at (§2.8e *What a change affects*;
+`TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt`). HQ orders the
 change's repositories by these calls, and merges them in that order
 (`zeropsio/mate-hq:spec/protocol.md`, Merge). Each part is deployed with that setup from a copy of its source's
 zerops.yaml that carries the change's wiring (§2.8e *Wiring*). A run creates every missing service
@@ -2807,10 +2805,10 @@ nor starts a container, acquires or releases a place, writes state or takes a le
 
 In a Mate every part has a **main's preview**, its stage half, which runs only its repository's
 `main`, and every accepted change has **its previews**: a runtime service of the change's own for
-each part it touches and for each caller, running the change's accepted version (a caller: `main`)
-and reaching every other part at its main's preview. Both are built by Zerops's pipeline with the
-setup the stage deploys, as Stage and Production build the same code; only the variables that wire
-parts to each other differ. No preview ever reaches another change's preview. HQ's state says what
+each part it affects, running the change's accepted version (a caller: `main`) and reaching every
+other part at its main's preview. Both are built by Zerops's pipeline with the setup the stage
+deploys, as Stage and Production build the same code; only the values that point at parts differ
+(*Wiring*). No preview ever reaches another change's preview. HQ's state says what
 should exist (each open change's `previews`, `zeropsio/mate-hq:spec/protocol.md`, Preview builds);
 zcp alone creates, deploys, stops, starts and deletes these services and reports what runs (*The
 runs value*); the Mate's clients draw what HQ keeps of that report. A person opens a change's dev
@@ -2847,15 +2845,40 @@ every one, whichever lease it names, waits for none and passes by one already be
 (MR-CHECKLEFT). The Mate's AGENTS.md bounds the agent's own check to one run of about 30 s and never
 the repository's gate, a suite, a build or a deploy (TP-DRAFTCOPY, TP-HANDOVER).
 
-**What a change touches.** A change touches every part of each of its repositories (HQ's change
+**What a change affects.** A change touches every part of each of its repositories (HQ's change
 `repos`; a build's `repos` while a repository of the change has merged): each stage the Mate's pairs
-of those repositories record. A **caller** is a part of a repository of the application the change
-does not touch whose declaration on its repository's `main` (`.zcp/dev-servers.json`, §2.8a.1)
-names, in `siblingEnv` or `siblingPreviewEnv`, the pool of a part the change touches; it comes along
-at its repository's `main`. Only a direct caller comes along. A part calls another when its repository's
-declaration names that part's pool; the same reading orders runs (*The runs value*).
+of those repositories record. Its **changed parts** are the parts its Mate stated at its latest
+handover (HQ's selection, `zeropsio/mate-hq:spec/changes.md`, Preview builds), or every part it
+touches where the Mate stated none; a Draft not yet handed over reads them as the parts whose pools
+the branch's group leases for the agent (`docs/spec-workflows.md` §8 DP-17).
+
+A part's **values** are the `run.envVariables` and `build.envVariables` of each setup its services
+deploy (its pool setup and its stage setup, in the zerops.yaml of the commit its copy runs: the
+change's head in a repository the change touches, its repository's `main` otherwise) and its own
+vault values: the service variables of its main's preview and of its pool as the vault holds them
+(§5.8), never a project variable or a system variable. A value **points at** a part when, whole or
+as one item of a comma-separated list, it is the hostname of the part's main's preview; holds that
+hostname as the host after `://` or after `@`; is a reference `${<host>_<key>}` to that service; or
+is the part's public address, written out (`https://<host>-<subdomain host>-<port>.` and the
+project's domain, the label the project's `zeropsSubdomainHost`) or in the
+`https://<host>-${zeropsSubdomainHost}-<port>.` form, no `-<port>` for port 80, a path or query
+after it kept — `<host>` throughout the hostname of the part's main's preview. A value that names a
+part only inside code is not read, so a link written only there links nothing.
+
+A change's **affected parts** are its changed parts and every part of the application one of whose
+values points at a part already affected, repeated until no part joins: in any repository, touched
+or not, and a link back (an origin or CORS list naming a part) counts like any other, since it is a
+value pointing at that part. An affected part the change does not change is a **caller**: it runs
+its repository's `main` in the change's previews. One function (`ops.AffectedParts`) answers the set for a Draft and for its
+builds alike, from the same values; its `calls` are, for each affected part, the parts of the set its
+values point at, which order the change's runs (*The runs value*) and its repositories at Merge.
+Every part outside the set is shared: the change reaches it at its main's preview.
 `TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild`,
-`TestPreviewParts_RBCallers_OnlyARepositoryTheChangeLeavesAloneCalls`.
+`TestPointsAt_AFForms_EachFormOfAValueNamesItsPart`,
+`TestAffectedParts_AFClosure_APartPointingAtTheSetJoinsUntilNoneDoes`,
+`TestAffectedParts_AFAnyRepository_ACallerOfATouchedRepositoryJoinsAsACaller`,
+`TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart`,
+`TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged`.
 
 **The name.** A change's preview service of a part is named `<part>c<number>`: `<part>` the hostname
 of the part's main's preview without a trailing `stage` (`apistage` → `api`), `<number>` the
@@ -2873,8 +2896,12 @@ change (its number, which names it in its application, HQ's protocol, Changes), 
 (`changed` or `caller`). A `ZCP_*` name is hidden from every vault (C-15). A service whose
 `ZCP_PREVIEW` does not decode is no preview: zcp neither reports nor touches it.
 
-**The service.** zcp imports it with the type of the part's main's preview, one container, its mark
-and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing else is set on it. Shared
+**The service.** zcp imports it with the type of the part's main's preview, one container, its mark,
+its part's own vault values and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing
+else is set on it. The vault values are the service variables of the part's main's preview as the
+vault holds them at the import, each wired (*Wiring*), except a `ZCP_*` name, a system variable and a
+key the deployed setup's `run.envVariables` also names, which the setup's value beats and Zerops
+refuses beside it (`TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired`). Shared
 storage is mounted by the part's own `run.initCommands` (`zsc shared-storage mount`): an import's
 `mount:` is refused. The import's `enableSubdomainAccess` only creates the subdomain's variable;
 zcp enables the subdomain after the service's first deploy, before which Zerops refuses it
@@ -2886,14 +2913,33 @@ part with no HTTP port has no subdomain and no address. (Read live:
 `zcli push --setup <name>` deploys a named setup into a differently named service; a stopped
 service answers 502, and after a start the subdomain answers on its first request.)
 
-**Wiring.** A part's preview is deployed from a copy of its source's zerops.yaml in which only the
-deployed setup's `run.envVariables` change: each variable the source's declaration names in
-`siblingEnv` is set to the hostname, and each it names in `siblingPreviewEnv` to the address, of the
-named pool's part as this change runs it: the change's preview service of that part where the
-change touches it, else that part's main's preview. A variable naming the pool of no part keeps the
-setup's value. The copy lives for the deploy alone; zcp writes nothing into any repository. A value
-in a setup's `run.envVariables` beats a service variable of the same key, and Zerops refuses the
-same key on the service, so wiring rides the copy, never the service.
+**Wiring.** Each place a part runs in has one **table**: for each part it holds there, its hostname
+there and its public address there (none for a part with no HTTP port). A Draft's holds each part the
+branch's group leases: the lease's container hostname and its preview URL (`docs/spec-workflows.md`
+§8 DP-31). A change's previews' holds each affected part: its preview service (*The name*) and that
+service's address (*The service*). Main's previews hold every part as itself, so nothing moves
+there. A group environment's holds each part under the tier's name for it, with its address there
+(§10.10, *What a tier carries*). One function (`ops.Wire`) applies a place's table to every value a
+copy of a part gets there and rewrites each value that points at a part the table holds, in the form
+it was written: a hostname, or the host after `://` or `@`, to the table's hostname; a public address
+to the table's address, its path or query kept; an item of a list alone. A value pointing at a part
+the table does not hold keeps its value and reaches that part's main's preview. In a copy beside main's
+previews (a Draft, a change's previews) only addresses move: a reference `${<host>_<key>}` moves to
+the table's host only where `<key>` is an address of the part (`hostname`, `zeropsSubdomain`, or a
+variable of the part whose own value points at a part), and one to any other value
+(`${apistage_API_TOKEN}`) keeps reading main's preview's, whose secret the copy shares. A group
+environment is a project of its own, so there every reference to a part moves. In a Draft, where a
+container has no service of its own to reference, a moved reference is written as the value it
+resolves to. A Draft's wired values reach its dev servers as its leases' overlays (DP-22); its
+pool's image is never rebuilt. A part's preview is deployed from a copy of its source's zerops.yaml
+whose deployed setup carries its `run.envVariables` and `build.envVariables` wired, and Zerops's
+pipeline builds it, so an address a build bakes in is the preview's; its vault values are wired at
+its import (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
+repository. A value in a setup's `run.envVariables` beats a service variable of the same key, and
+Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.
+`TestWire_WRForms_EachFormMovesToTheTablesPlace`, `TestWire_WRSecret_ACopyKeepsAReferenceToASecret`,
+`TestWire_WREnvironment_AGroupTierMovesEveryReference`, `TestWire_WRBuildList_APreviewBuildsWithItsWiredBuildValues`,
+`TestWire_WRUnheld_APartTheTableLacksKeepsItsValue`.
 
 **Lifecycle.** Each preview service has one state, keyed by its mark. A run of a Preview build
 (§2.8a.6), the preview pass and the sweep (*Sleep and wake*) are its only writers; a read of Zerops
@@ -3098,7 +3144,7 @@ transient), each preview and main's preview keeps its run as the value holds it,
 launch's first value holds nothing of the previous launch's value: what that read cannot tell is
 `unknown`, with no address, no commit and no `failedCommit`. Runs are grouped by `slot` and then by change (a preview
 by its `change`, a copy by `repo` and `branch`, a main's preview by `repo`); within a group a part
-comes before every part it calls (*What a change touches*), else by `host`. So a change's first run
+comes before every part it calls (*What a change affects*), else by `host`. So a change's first run
 is a part none of its others calls: the one a person opens. The key is additive to the status file
 and needs no version gate; a Mate server that does not know a state (`waking`, before previews
 protocol 2) keeps the value it holds until zcp writes one without it.
@@ -5822,8 +5868,10 @@ pair records it, no dev/stage sibling runs beside it (mailpit) — is written as
 tier, its build URL — a runtime's too — bare of any credential and absent when the URL carried one;
 a finished pair the repository pass will still wire, or a dev/stage pair zcp has not adopted, holds
 the recipe back, while a pair no pass will wire (its own remote, an unfinished bootstrap) is left
-out, said; the group environments' values name their own runtimes (`http://appstage:9000` →
-`http://app:9000`). A public address of a service of the Mate's own project written out in a
+out, said; the group environments' values name their own runtimes, rewritten by the one wiring
+function with the tier's table (§2.8e *Wiring*): every value pointing at a part, a value that is a
+part's bare hostname included (`http://appstage:9000` → `http://app:9000`, `appstage` → `app`)
+(`TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart`). A public address of a service of the Mate's own project written out in a
 value (`https://appstage-a012-5173.prg1.zerops.app`, the label the first of the project's
 subdomain host) names that Mate's service from every project a tier makes, and renamed with its
 part a host that exists nowhere. So every tier — the AI Agent tier too, since a project made
@@ -6616,7 +6664,7 @@ still the whole prompt (`TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut
 what it holds and nothing more, while the person reviews it by what it says. So the
 Mate writes it: `zerops_workflow action="describe-change" branch=… description=…` — markdown, at
 most 20000 characters and no NUL, which no text in HQ keeps — sets the body of the open change on that
-branch (`PATCH /api/mate/changes/:n {body}`). Without `handover=true` that write is a working note: pinned by `expectedHeads` to the revision HQ holds, so it never lands on a newer one (`head_moved`), with no event and no build; the Draft stays `working`, or stays offered when the note changed nothing (HC-WORKNOTE, HC-WORKNOTEPIN). `handover=true` ends the Draft: zcp sends `expectedHeads` naming every repository HQ holds a head of the change in (a joined repository whose branch stands at main has none), read from the copies holding its branch, and `parts`, the parts the work changes as the agent states them (`parts=<part>,…`, each the hostname of the part's main's preview, sent as `[{repo, part}]` with the repository of the pair or lease group that holds it; a part no pair of the change's repositories records is refused before HQ is asked, naming the parts it may state), absent when the agent states none, which HQ reads as every part of each repository the change touches: they are the change's changed parts (§2.8e *What a change touches*); it reports a handover only when HQ's answer carries `handover {heads, at}` (HC-HANDOVER, HC-HANDOVERCOPIES, `TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated`). A failed Accept build runs again only after the next handover, of a repair's commit (an empty one when the cause lay outside the repository), since HQ builds a revision once; a failed Accept's repair words ask for a commit and handover or the person's own rerun (KL-DEPLOYLOG). A caller handing over a repair can pass
+branch (`PATCH /api/mate/changes/:n {body}`). Without `handover=true` that write is a working note: pinned by `expectedHeads` to the revision HQ holds, so it never lands on a newer one (`head_moved`), with no event and no build; the Draft stays `working`, or stays offered when the note changed nothing (HC-WORKNOTE, HC-WORKNOTEPIN). `handover=true` ends the Draft: zcp sends `expectedHeads` naming every repository HQ holds a head of the change in (a joined repository whose branch stands at main has none), read from the copies holding its branch, and `parts`, the parts the work changes as the agent states them (`parts=<part>,…`, each the hostname of the part's main's preview, sent as `[{repo, part}]` with the repository of the pair or lease group that holds it; a part no pair of the change's repositories records is refused before HQ is asked, naming the parts it may state), absent when the agent states none, which HQ reads as every part of each repository the change touches: they are the change's changed parts (§2.8e *What a change affects*); it reports a handover only when HQ's answer carries `handover {heads, at}` (HC-HANDOVER, HC-HANDOVERCOPIES, `TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated`). A failed Accept build runs again only after the next handover, of a repair's commit (an empty one when the cause lay outside the repository), since HQ builds a revision once; a failed Accept's repair words ask for a commit and handover or the person's own rerun (KL-DEPLOYLOG). A caller handing over a repair can pass
 `expectedHead=` the full pushed commit. zcp refuses a different checkout head before it keeps or
 writes the description. A branch the classic dev service does not hold is described at its pushed
 head, read from the dev service's origin: one dev service moves between the Mate's Drafts, and
