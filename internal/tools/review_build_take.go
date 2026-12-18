@@ -303,17 +303,24 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 	if at.Head == "" || at.Main == "" {
 		return nil, false, nil
 	}
+	hqc, err := hq.Open(d.httpClient, hqIdentity(d.rt))
+	if err != nil {
+		return nil, false, err
+	}
+	scratch, err := hqc.OpenScratch(ctx, app, at.Repo)
+	if err != nil {
+		return nil, false, err
+	}
+	defer scratch.Close()
+	if err := scratch.FetchCommits(ctx, at.Main, at.Head); err != nil {
+		return nil, false, fmt.Errorf("read %s at %s and %s: %w", at.Repo, shortCommit(at.Main), shortCommit(at.Head), err)
+	}
 	setupAt := func(commit string) (setup ops.ZeropsYmlEntry, held bool, err error) {
-		opened, err := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt)).Open(ctx, app+"/"+at.Repo, commit)
-		var unconfigured *ops.MissingDeployConfigError
-		if errors.As(err, &unconfigured) {
-			return setup, false, nil
+		files, err := readSetupFiles(ctx, scratch, commit)
+		if err != nil || files.zeropsYaml == "" {
+			return setup, false, err
 		}
-		if err != nil {
-			return setup, false, fmt.Errorf("open %s at %s: %w", at.Repo, shortCommit(commit), err)
-		}
-		_ = opened.Archive.Close()
-		doc, err := ops.ParseZeropsYmlContent([]byte(opened.ZeropsYaml), "")
+		doc, err := ops.ParseZeropsYmlContent([]byte(files.zeropsYaml), "")
 		if err != nil {
 			return setup, false, fmt.Errorf("read %s at %s: %w", at.Repo, shortCommit(commit), err)
 		}

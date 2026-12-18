@@ -141,6 +141,14 @@ func (s *Scratch) FetchTip(ctx context.Context, branch string) (head string, fou
 	return head, err == nil, err
 }
 
+// FetchCommits takes only commits, named by their ids, into the scratch —
+// each one's tree, none of its history — for a read of files at commits a
+// build names rather than at a branch's tip.
+func (s *Scratch) FetchCommits(ctx context.Context, commits ...string) error {
+	_, err := s.git(ctx, nil, append([]string{"fetch", "-q", "--no-tags", "--depth=1", s.url}, commits...)...)
+	return err
+}
+
 // Commit is one commit of a scratch's history as a reader of who wrote a
 // file needs it: its author's address and its subject.
 type Commit struct {
