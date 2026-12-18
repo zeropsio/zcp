@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -535,5 +536,47 @@ func TestLeaseCallers_DC11_ACopyTheHandoverCannotReadKeepsItsLastState(t *testin
 	}
 	if len(status.Copies.Leases) != 1 || status.Copies.Leases[0].State != mate.CopyRunning || status.Copies.Leases[0].StateAt != earlier {
 		t.Errorf("the copy after an unanswered read = %+v, want it running as last read", status.Copies.Leases)
+	}
+}
+
+// witness: internal/ops/lease_group.go | 	if err == nil && d.callerAcquire && !slices.ContainsFunc(group, agentCopy) { → 	if false {
+func TestLeaseCallers_DC12_NoCallerIsLeasedOnceTheAgentsCopiesAreGone(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	// The Draft's own copy went (its change accepted) before a pass that
+	// read it reaches the web app's pool.
+	if _, err := ops.LeaseRelease(t.Context(), r.deps, "apipool-1", false); err != nil {
+		t.Fatalf("release the agent's copy: %v", err)
+	}
+
+	_, err := ops.LeaseAcquireCaller(t.Context(), r.deps, "webpool", "", callersBranch)
+	if !errors.Is(err, ops.ErrDraftCopiesGone) {
+		t.Errorf("the caller's acquire = %v, want refused: the branch holds no copy of the agent's", err)
+	}
+	if leases := r.leases(t); len(leases) != 0 {
+		t.Errorf("leases of %s = %v, want none", callersBranch, leases)
+	}
+	if line := r.c.acquire(t.Context(), "webstage", "webpool", callersBranch); !strings.Contains(line, "holds no copy of the agent's any more") {
+		t.Errorf("the pass's line = %q, want it to say why no caller was leased", line)
+	}
+}
+
+// witness: internal/tools/hq_lease_completion.go | 		if drafts[group.branch] { → 		if true {
+func TestLeaseCallers_DC13_CallersOfABranchTheAgentLeftAreReleased(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	// The agent's copy goes, and the caller's copy, in a repository the
+	// change never touched, has no settled branch to end it.
+	if _, err := ops.LeaseRelease(t.Context(), r.deps, "apipool-1", false); err != nil {
+		t.Fatalf("release the agent's copy: %v", err)
+	}
+
+	lines := releaseOrphanCallers(t.Context(), r.deps.StateDir, callersApp, settledRelease(r.deps))
+	if leases := r.leases(t); len(leases) != 0 {
+		t.Errorf("leases of %s = %v, lines %q; want the caller's copy released", callersBranch, leases, lines)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "zcp released webpool-7") {
+		t.Errorf("lines = %q, want one naming the released caller's copy", lines)
 	}
 }

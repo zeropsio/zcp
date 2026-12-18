@@ -113,6 +113,28 @@ func LeaseAcquireCaller(ctx context.Context, d LeaseDeps, pool, repo, branch str
 	return LeaseAcquireGroupChange(ctx, d, []string{pool}, repo, branch)
 }
 
+// ErrDraftCopiesGone refuses a caller's acquire (LeaseAcquireCaller) on a
+// branch whose group holds no copy of the agent's any more: the Draft it
+// would serve was released (accepted, merged or dropped), so a caller's copy
+// would serve nothing and nothing would release it.
+var ErrDraftCopiesGone = errors.New("the branch holds no copy of the agent's any more")
+
+// agentCopy reports whether r is a copy the agent holds: neither zcp's for
+// a caller nor one the Mate holds.
+func agentCopy(r leaseRecord) bool { return !r.Caller && r.HolderID == "" }
+
+// acquireGroupRecords are the records of the branch's group an acquire
+// reads under the group's lock. A caller's copy serves the agent's (DP-44):
+// under that lock, which every release of the branch takes too, a caller's
+// acquire on a branch the agent holds no copy of any more is refused.
+func acquireGroupRecords(d LeaseDeps, key, branch string) ([]leaseRecord, error) {
+	group, err := leaseGroupRecords(d.StateDir, key, branch)
+	if err == nil && d.callerAcquire && !slices.ContainsFunc(group, agentCopy) {
+		return nil, ErrDraftCopiesGone
+	}
+	return group, err
+}
+
 // errReservationStartPassed is the cause of a step before the reservation
 // ended by LeaseDeps.reserveBy rather than by its caller.
 var errReservationStartPassed = errors.New("the latest reservation start passed")
@@ -271,7 +293,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	}
 	defer unlockGroup()
 	defer unlock()
-	group, err := leaseGroupRecords(d.StateDir, groupKey, branch)
+	group, err := acquireGroupRecords(d, groupKey, branch)
 	if err != nil {
 		return LeaseAcquireOutcome{}, err
 	}

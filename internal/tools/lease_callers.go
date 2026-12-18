@@ -262,6 +262,8 @@ func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string) s
 	switch {
 	case errors.As(err, &full):
 		return fmt.Sprintf("%s calls this Draft, but pool %s is full (all-reserved): the Draft reaches %s at its main's preview, and the values pointing at it keep the container's own value.", part, pool, part)
+	case errors.Is(err, ops.ErrDraftCopiesGone):
+		return fmt.Sprintf("%s called this Draft, but branch %s holds no copy of the agent's any more (accepted, merged, dropped or released meanwhile), so zcp leased none for it.", part, branch)
 	case err != nil:
 		return fmt.Sprintf("%s calls this Draft, but zcp could not lease it on pool %s, so the Draft reaches %s at its main's preview: %v", part, pool, part, err)
 	}

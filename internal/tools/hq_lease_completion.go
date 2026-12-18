@@ -129,7 +129,67 @@ func releaseSettledLeases(
 			lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, settlementWords(*answer, head, group, released, err)))
 		}
 	}
+	return append(lines, releaseOrphanCallers(ctx, stateDir, *appID, release)...)
+}
+
+// releaseOrphanCallers releases the copies zcp holds for the callers of a
+// Draft whose branch holds no copy of the agent's any more (DP-44): the
+// Draft's own copies went at its Accept, Merge or Drop, or the agent let
+// them go, so a caller's copy serves nothing, and one in a repository the
+// change never touched has no settled branch of its own to end it. The
+// release is the one nobody pressed, through the unforced guard.
+func releaseOrphanCallers(ctx context.Context, stateDir, app string, release leaseBranchRelease) []string {
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		return nil
+	}
+	drafts := map[string]bool{} // branch → the agent holds a copy of it
+	for _, lease := range leases {
+		if !lease.MateHeld && !lease.Caller && lease.HQ != nil && lease.HQ.AppID == app {
+			drafts[lease.Branch] = true
+		}
+	}
+	var lines []string
+	for _, group := range leaseGroupsOnHQ(stateDir, app) {
+		if drafts[group.branch] {
+			continue
+		}
+		released, err := release(ctx, group.repoURL, group.branch, "", func(held []ops.LeaseTargetInfo) bool {
+			group.leases = held
+			copies, err := readDraftCopies(stateDir, app, group.branch)
+			return err == nil && len(copies.agent) == 0 && !slices.ContainsFunc(held, func(lease ops.LeaseTargetInfo) bool {
+				return !lease.Caller || lease.HQ == nil || lease.HQ.AppID != app
+			})
+		})
+		if errors.Is(err, ops.ErrNoLeaseOfBranch) || err == nil && len(released.Leases) == 0 {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, orphanCallerWords(group, released, err)))
+	}
 	return lines
+}
+
+// orphanCallerWords says what became of the callers' copies of a branch the
+// agent holds no copy of.
+func orphanCallerWords(group leaseGroupOnHQ, released ops.LeaseChange, err error) string {
+	aliases := make([]string, 0, len(group.leases))
+	for _, lease := range group.leases {
+		aliases = append(aliases, lease.Alias)
+	}
+	held := strings.Join(aliases, ", ")
+	if pool, asleep := ops.PoolAsleep(err); asleep {
+		return fmt.Sprintf("the copies %s zcp holds for the callers of branch %q serve no copy of the agent's any more, but stay while pool %s sleeps, and the next acquire from it releases them", held, group.branch, pool)
+	}
+	if err != nil {
+		return fmt.Sprintf("the copies %s zcp holds for the callers of branch %q serve no copy of the agent's any more, but were not released (%v); the next pass tries again", held, group.branch, err)
+	}
+	went := make([]string, 0, len(released.Leases))
+	for _, lease := range released.Leases {
+		if lease.Error == "" {
+			went = append(went, lease.Alias)
+		}
+	}
+	return fmt.Sprintf("branch %q holds no copy of the agent's any more, so zcp released %s, the copies it held for the branch's callers", group.branch, strings.Join(went, ", "))
 }
 
 // releaseAcceptedCopies ends the dev copies of change number once HQ
@@ -154,6 +214,9 @@ func releaseAcceptedCopies(ctx context.Context, stateDir, app string, build hq.P
 		return nil
 	}
 	lines := releaseAcceptedGroups(ctx, stateDir, app, number, takenAt, read, release)
+	// A caller leased while the take's release ran is released once the
+	// Draft's own copies are gone.
+	lines = append(lines, releaseOrphanCallers(ctx, stateDir, app, release)...)
 	if err := ops.FinishAcceptRelease(ctx, stateDir, build.ID); err != nil {
 		lines = append(lines, fmt.Sprintf("the release of change #%d's dev copies was not recorded (%v): a resumed take runs it again for the copies acquired before it was taken", number, err))
 	}
