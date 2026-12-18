@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -305,4 +306,195 @@ func inLineEnding(body string, edit func(string) (string, error)) (string, error
 		return body, err
 	}
 	return strings.ReplaceAll(edited, "\n", "\r\n"), nil
+}
+
+// TierCallerValues names, for each runtime mainBody holds beside the services
+// of added, the vault values its composed entry in composedBody gives it that
+// name one of added — by hostname, `${host_…}` reference or subdomain
+// address — and main's entry lacks: the values a part's callers reach it by,
+// which a tier gaining the part gains with it. A key main's entry already
+// has stays as main has it.
+func TierCallerValues(mainBody, composedBody string, added []string) map[string][]string {
+	if len(added) == 0 {
+		return nil
+	}
+	mainVaults, composedVaults := tierVaults(mainBody), tierVaults(composedBody)
+	out := map[string][]string{}
+	for _, host := range TierHostnames(mainBody) {
+		if slices.Contains(added, host) {
+			continue
+		}
+		for key, value := range composedVaults[host] {
+			if _, kept := mainVaults[host][key]; kept {
+				continue
+			}
+			if slices.ContainsFunc(added, func(part string) bool { return valueNamesHost(vaultText(value), part) }) {
+				out[host] = append(out[host], key)
+			}
+		}
+		slices.Sort(out[host])
+	}
+	maps.DeleteFunc(out, func(_ string, keys []string) bool { return len(keys) == 0 })
+	return out
+}
+
+// tierVaults is each service's vault in a tier file, by hostname.
+func tierVaults(body string) map[string]map[string]any {
+	services, _ := tierServices(body)
+	vaults := map[string]map[string]any{}
+	for _, svc := range services {
+		host, _ := svc["hostname"].(string)
+		if vault, ok := svc["vault"].(map[string]any); ok && host != "" {
+			vaults[host] = vault
+		}
+	}
+	return vaults
+}
+
+// vaultText is a vault entry's value: the string, or a `{value: …}` map's.
+func vaultText(value any) string {
+	if m, ok := value.(map[string]any); ok {
+		value = m["value"]
+	}
+	text, _ := value.(string)
+	return text
+}
+
+// valueNamesHost reports whether value reaches host: its hostname as a whole
+// word, a `${host_…}` reference, or its subdomain address.
+func valueNamesHost(value, host string) bool {
+	if strings.Contains(value, "${"+canonicalRefHost(host)+"_") || strings.Contains(value, host+"-${zeropsSubdomainHost}") {
+		return true
+	}
+	for i := strings.Index(value, host); i >= 0; {
+		end := i + len(host)
+		if (i == 0 || !hostnameRune(rune(value[i-1]))) && (end == len(value) || !hostnameRune(rune(value[end]))) {
+			return true
+		}
+		next := strings.Index(value[i+1:], host)
+		if next < 0 {
+			break
+		}
+		i += next + 1
+	}
+	return false
+}
+
+func hostnameRune(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.'
+}
+
+// AddTierServiceVault returns mainBody with composedBody's vault values keys
+// added to host's entry — into its vault, or as a vault after its last line
+// when it has none. One whose edit would read back as anything but main with
+// those values added to host's vault is refused, never written.
+func AddTierServiceVault(mainBody, composedBody, host string, keys []string) (string, error) {
+	if len(keys) == 0 {
+		return mainBody, nil
+	}
+	edited, err := inLineEnding(mainBody, func(body string) (string, error) {
+		return addTierServiceVault(body, composedBody, host, keys)
+	})
+	if err != nil || edited == mainBody {
+		return edited, err
+	}
+	if !addsVaultOnly(mainBody, edited, composedBody, host, keys) {
+		return mainBody, fmt.Errorf("the edit would change more of %s than its values %s — add them by hand", host, strings.Join(keys, ", "))
+	}
+	return edited, nil
+}
+
+func addTierServiceVault(mainBody, composedBody, host string, keys []string) (string, error) {
+	lines, composed := strings.Split(mainBody, "\n"), strings.Split(composedBody, "\n")
+	start, end := hostEntryRange(lines, host)
+	from, to := hostEntryRange(composed, host)
+	if start < 0 || from < 0 {
+		return mainBody, fmt.Errorf("the tier names no %s as a `- hostname:` item the edit reads", host)
+	}
+	field := indentOf(lines[start]) + 2
+	at, keyIndent, header := end, field+2, []string{strings.Repeat(" ", field) + "vault:"}
+	if vFrom, vTo := fieldBlockRange(lines, start, end, "vault:"); vFrom >= 0 {
+		at, header = vTo, nil
+		if vTo > vFrom+1 {
+			keyIndent = indentOf(lines[vFrom+1])
+		}
+	}
+	cFrom, cTo := fieldBlockRange(composed, from, to, "vault:")
+	if cFrom < 0 {
+		return mainBody, fmt.Errorf("the composed tier gives %s no vault", host)
+	}
+	add := header
+	for _, key := range keys {
+		kFrom := -1
+		for i := cFrom + 1; i < cTo; i++ {
+			if strings.HasPrefix(strings.TrimSpace(composed[i]), key+":") && indentOf(composed[i]) == indentOf(composed[cFrom+1]) {
+				kFrom = i
+				break
+			}
+		}
+		if kFrom < 0 {
+			return mainBody, fmt.Errorf("the composed tier gives %s no value %s", host, key)
+		}
+		kTo := kFrom + 1
+		for kTo < cTo && indentOf(composed[kTo]) > indentOf(composed[kFrom]) {
+			kTo++
+		}
+		add = append(add, reindent(composed[kFrom:kTo], keyIndent-indentOf(composed[kFrom]))...)
+	}
+	out := make([]string, 0, len(lines)+len(add))
+	out = append(out, lines[:at]...)
+	out = append(out, add...)
+	out = append(out, lines[at:]...)
+	return strings.Join(out, "\n"), nil
+}
+
+// fieldBlockRange is the [from, to) lines of the field named name inside the
+// entry [start, end): its line and the lines indented under it, trailing
+// blank and comment lines left out; -1 when the entry has none.
+func fieldBlockRange(lines []string, start, end int, name string) (int, int) {
+	field := indentOf(lines[start]) + 2
+	for i := start + 1; i < end; i++ {
+		if indentOf(lines[i]) != field || strings.TrimSpace(lines[i]) != name {
+			continue
+		}
+		to := i + 1
+		for j := i + 1; j < end; j++ {
+			if strings.TrimSpace(lines[j]) == "" || isComment(lines[j]) {
+				continue
+			}
+			if indentOf(lines[j]) <= field {
+				break
+			}
+			to = j + 1
+		}
+		return i, to
+	}
+	return -1, -1
+}
+
+// addsVaultOnly reports whether edited reads as mainBody with composedBody's
+// values keys added to host's vault and nothing else changed.
+func addsVaultOnly(mainBody, edited, composedBody, host string, keys []string) bool {
+	var before, after map[string]any
+	if yaml.Unmarshal([]byte(mainBody), &before) != nil || yaml.Unmarshal([]byte(edited), &after) != nil {
+		return false
+	}
+	composed := tierVaults(composedBody)[host]
+	was, _ := before["services"].([]any)
+	for _, svc := range was {
+		entry, ok := svc.(map[string]any)
+		if !ok || entry["hostname"] != host {
+			continue
+		}
+		vault, _ := entry["vault"].(map[string]any)
+		vault = maps.Clone(vault)
+		if vault == nil {
+			vault = map[string]any{}
+		}
+		for _, key := range keys {
+			vault[key] = composed[key]
+		}
+		entry["vault"] = vault
+	}
+	return reflect.DeepEqual(before, after)
 }

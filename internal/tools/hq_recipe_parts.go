@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -162,7 +163,10 @@ func recipePartSetup(runtimes []bundle.GroupRuntime, held bundle.HeldRuntime) st
 type recipeServiceTier struct {
 	path, body     string
 	added, removed []string
-	refused        string
+	// wired are the values the tier's other runtimes reach an added part
+	// by, as "<host> <KEY>, <KEY>" (bundle.TierCallerValues).
+	wired   []string
+	refused string
 }
 
 // recipeTiers is what a part's proposal is planned from: this Mate's
@@ -351,6 +355,19 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 			tier.added = append(tier.added, added...)
 			tier.removed = append(tier.removed, removed...)
 		}
+		// The tier's runtimes that call an added part reach it by the values
+		// the composer wires for this tier, or an environment made from it
+		// starts them pointing at nothing.
+		callers := bundle.TierCallerValues(tier.body, file.Body, tier.added)
+		for _, host := range slices.Sorted(maps.Keys(callers)) {
+			edited, err := bundle.AddTierServiceVault(tier.body, file.Body, host, callers[host])
+			if err != nil {
+				refused = append(refused, err.Error())
+				continue
+			}
+			tier.body = edited
+			tier.wired = append(tier.wired, host+" "+strings.Join(callers[host], ", "))
+		}
 		tier.refused = strings.Join(refused, "; ")
 		tiers = append(tiers, tier)
 	}
@@ -435,6 +452,9 @@ func serviceTierEdits(tiers []recipeServiceTier) []string {
 		}
 		if len(tier.removed) > 0 {
 			what = append(what, "removes "+strings.Join(tier.removed, ", "))
+		}
+		if len(tier.wired) > 0 {
+			what = append(what, "gives "+strings.Join(tier.wired, "; "))
 		}
 		if len(what) > 0 {
 			out = append(out, tierTitle(tier.path)+": "+strings.Join(what, ", "))

@@ -2485,8 +2485,11 @@ How zcp does it:
   tier file on `main` where the composer places it: on the AI Agent tier each of its entries (its dev
   pool or dev service, and its stage), on Stage and Small Production the runtime the composer writes
   for it there (none for a part the person marked Mate-only), each after the tier's last runtime,
-  managed services keeping their place. A tier the text edit cannot read is refused and named. A
-  tier's service names its part by its repository and the
+  managed services keeping their place. Each runtime the tier already holds gains with it the vault
+  values its composed entry reaches the part by and its entry on `main` lacks, wired for that tier,
+  so an environment made from the tier starts the part's callers pointing at it; a value the entry
+  has stays as `main` has it (`TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt`).
+  A tier the text edit cannot read is refused and named. A tier's service names its part by its repository and the
   setup a group environment builds for it (`bundle.GroupEnvironmentSetup`, the composer's own rule):
   a stage deploying Mate's preview variant of a setup — which the AI Agent tier keeps, while Stage and
   Small Production build the setup it extends — is that setup's part, so a part gained with a variant
