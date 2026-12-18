@@ -2974,11 +2974,11 @@ wakes nothing.
   to the change's Mate as `wake` (HQ's protocol, *Deliveries and link values*). The server names it
   in the state file (§2.8) and the preview pass works it once (L11): it starts every stopped preview
   service of the change, all at once, writes what runs as soon as the starts are asked (each
-  `waking`), and writes it again when they end. A wake of a change the read does not list open with
-  `previews: "run"` is worked as nothing. A wake's `copy` in the state file names which copy the
-  person woke: `draft` wakes the change's Draft (its branch's dev pools, §2.8f) whatever its
-  `previews`, so the Draft wakes beside a running Preview; `preview` or none wakes what the change's
-  `open` is, as above; a copy zcp does not know is worked as nothing. A wake is a standing fact in the state file:
+  `waking`), and writes it again when they end. A wake wakes what the change's `open` is: its
+  previews while the read lists the change open with `previews: "run"`, its Draft's dev pools
+  (§2.8f) while it lists it with `previews: "stop"`; a wake of a change the read does not list open
+  is worked as nothing. The two never run together: the change's dev copies end at Accept
+  (`docs/spec-workflows.md` §8 DP-34). A wake is a standing fact in the state file:
   every read carries the file's `wake` list as it stood before HQ was asked, and every `wake`
   delivery asks one whole read (the deliveries of one moment share it), so a read older than the
   wake, or one patched with a stale or absent previews word, never works it; an unreadable file
@@ -3026,11 +3026,12 @@ server then advertises `{ "protocol": 4 }`. HQ decides nothing on protocol 4 alo
 ladder counts it on the way to 5 and above, so zcp lists it while a Mate server whose ladder counts
 it may run beside it, and stops once zcp's Mate floor (`MinimumMateVersion`, MD-10) is a server whose
 ladder reads 5 from `previews-handover` beside `previews`, `previews-wake` and `pools-sleep`
-(`TestMateStatus_GLLadder_ListsEveryCapabilityTheFloorsLadderCounts`). zcp lists `previews-draft-wake` too when it
-reads a wake's `copy` (*Sleep and wake*); the server then advertises `{ "protocol": 6 }` while it
-also writes `copy` into each `wake` entry (it advertises 5 with `previews-handover`, 6 only with
-both), and only then does HQ keep an accepted version's previews running across newer work and
-deliver a wake of the Draft copy.
+(`TestMateStatus_GLLadder_ListsEveryCapabilityTheFloorsLadderCounts`). zcp lists
+`previews-draft-wake` too; the server then advertises `{ "protocol": 6 }` (it advertises 5 with
+`previews-handover`, 6 only with both). Like `previews-check`, it names nothing HQ acts on alone: a
+wake carries no copy of its own (*Sleep and wake*), and zcp lists it while a Mate server whose
+ladder counts it may run beside it, until zcp's Mate floor is a server whose ladder reads 7 from
+`stage-hold` beside the capabilities of 5.
 
 **Who reads a change across repositories.** zcp lists `change-numbers` in the same `capabilities`
 when it names a change by its application's number alone (HQ's change routes, the mark, the runs
