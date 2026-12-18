@@ -174,3 +174,24 @@ func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *te
 		}
 	}
 }
+
+// witness: internal/tools/review_build_run.go | } else if stage := r.stages[mark.Part]; stage != nil { → } else if stage := r.stages[mark.Part]; stage == nil {
+func TestPreviewPlace_NPAddedPorts_ANewPartsRowTakesItsBindingsPorts(t *testing.T) {
+	t.Parallel()
+	site := hq.PreviewPart{Repo: "app", Part: "sitestage", Setup: "site", Role: topology.PreviewChanged}
+	// The project runs no main's preview of the new part: its binding stands
+	// in, serving HTTP on 3000 by its setup.
+	added := &platform.ServiceStack{Name: "sitestage", Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}}
+	r := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 4}}, subdomainHost: "1a2b.prg1.zerops.app",
+		set: []hq.PreviewPart{site}, stages: map[string]*platform.ServiceStack{"sitestage": added},
+		view: previewView{previews: []ops.PreviewService{{
+			Service: platform.ServiceStack{Name: "sitestagepr4"}, Mark: topology.PreviewMark{Number: 4, Part: "sitestage", Role: topology.PreviewChanged},
+		}}}}
+
+	_, place := r.place()
+
+	row := place.Rows["sitestage"]
+	if row.Ports[3000] != 3000 || row.Addresses[3000] != ops.BuildSubdomainURL("sitestagepr4", r.subdomainHost, 3000) {
+		t.Errorf("the new part's row = %+v, want its preview's address on the port its setup serves", row)
+	}
+}

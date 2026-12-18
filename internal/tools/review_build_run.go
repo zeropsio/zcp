@@ -265,10 +265,10 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 
 func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
 	parts := make([]previewPart, len(bindings))
-	r.set = make([]hq.PreviewPart, len(bindings))
+	r.set, r.stages = make([]hq.PreviewPart, len(bindings)), map[string]*platform.ServiceStack{}
 	for i := range parts {
 		parts[i] = previewPart{binding: bindings[i], result: &result.Parts[i]}
-		r.set[i] = bindings[i].part
+		r.set[i], r.stages[bindings[i].part.Part] = bindings[i].part, bindings[i].stage
 	}
 	for {
 		if result.Snapshot == nil {
@@ -510,8 +510,11 @@ type previewRun struct {
 	subdomainHost string
 	// view is the run's latest read of the change's preview services.
 	view previewView
-	// set is the run's part set, the parts its previews' table holds.
-	set []hq.PreviewPart
+	// set is the run's part set, the parts its previews' table holds;
+	// stages each one's main's preview as the take bound it, by part — a
+	// part the change adds by what its plan recorded (previewAddedStage).
+	set    []hq.PreviewPart
+	stages map[string]*platform.ServiceStack
 	// settleBound replaces previewSettleBound when set (tests).
 	settleBound time.Duration
 }
@@ -1157,10 +1160,11 @@ func (r *previewRun) address(ctx context.Context, svc *platform.ServiceStack, po
 // place is the change's previews' table (docs/spec-mate.md §2.8e Wiring):
 // each part of the run's set at the change's preview service of it, found by
 // part and role as the run's latest read finds them, with its address there
-// on each HTTP port of its main's preview. A preview of a part the set no
-// longer holds, or holds in another role, is no row: a passing build deletes
-// it. A part whose preview the read lacks is not held either, so a value
-// pointing at it keeps main's preview.
+// on each HTTP port of its main's preview — of the stage its binding stands
+// in, for a part the change adds, which has none yet. A preview of a part the
+// set no longer holds, or holds in another role, is no row: a passing build
+// deletes it. A part whose preview the read lacks is not held either, so a
+// value pointing at it keeps main's preview.
 func (r *previewRun) place() (wiring.Names, wiring.Place) {
 	names := wiring.Names{SubdomainHost: r.subdomainHost}
 	place := wiring.Place{Rows: map[string]wiring.Row{}}
@@ -1177,15 +1181,19 @@ func (r *previewRun) place() (wiring.Names, wiring.Place) {
 			continue
 		}
 		row := wiring.Row{Host: preview.Service.Name, Addresses: map[int]string{}, Ports: map[int]int{}}
+		var ports []platform.Port
 		if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == mark.Part }); i >= 0 {
-			for _, port := range r.view.services[i].Ports {
-				if !ops.IsHTTPPort(port) {
-					continue
-				}
-				row.Ports[port.Port] = port.Port
-				if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" {
-					row.Addresses[port.Port] = address
-				}
+			ports = r.view.services[i].Ports
+		} else if stage := r.stages[mark.Part]; stage != nil {
+			ports = stage.Ports
+		}
+		for _, port := range ports {
+			if !ops.IsHTTPPort(port) {
+				continue
+			}
+			row.Ports[port.Port] = port.Port
+			if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" {
+				row.Addresses[port.Port] = address
 			}
 		}
 		place.Rows[mark.Part] = row
