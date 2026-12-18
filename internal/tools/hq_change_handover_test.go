@@ -458,6 +458,29 @@ func TestDescribeChange_HCHandoverCopies_RefusesAHandoverMissingARepository(t *t
 	t.Logf("refused: %s", body)
 }
 
+// witness: internal/tools/hq_change_description.go | 			return held[repo], true → 			return "", false
+// witness: internal/tools/hq_change_description.go | 		result.Message += " " + recipeBranchHanded(hqc, target.AppID, workcopy.branch, head) → 		_ = head
+func TestDescribeChange_HCHandoverRecipe_PinsTheRecipeBranchAsHQHoldsIt(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+	})
+	// The Draft's new parts carry tier entries zcp wrote on the branch of
+	// the recipe repository, which no copy holds.
+	const tiers = "7a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+	withTiers := strings.Replace(hqtest.DraftState("code"), `"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`,
+		`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"},{"repo":"`+hq.RecipeRepo+`","head":"`+tiers+`"}]`, 1)
+	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(withTiers)
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	edits := rig.written()
+	if failed || len(edits) != 1 || edits[0].ExpectedHeads["code"] != hqtest.PreviewHead || edits[0].ExpectedHeads[hq.RecipeRepo] != tiers {
+		t.Fatalf("handover = %s, edits %+v, want code's head beside the recipe branch's as HQ holds it", body, edits)
+	}
+	if !strings.Contains(body, "git -C group diff origin/main...origin/feature") || !strings.Contains(body, "no copy or lease") {
+		t.Errorf("handover = %s, want it to say how to read the recipe branch, with no lease of it", body)
+	}
+}
+
 // witness: internal/tools/hq_change_description.go | if strings.TrimSpace(input.Parts) != "" && !input.Handover.Bool() { → if false {
 // witness: internal/tools/workflow.go | 	case input.Parts != "": → 	case false:
 func TestDescribeChange_HCHandoverArgs_RefusesPartsOutsideAHandover(t *testing.T) {

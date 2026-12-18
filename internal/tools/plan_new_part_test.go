@@ -345,6 +345,23 @@ func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/pooled_draft.go | 			d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo, hq.RecipeBranchRead(d.tiersURL, d.branch)) → 			d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo, "")
+func TestPlanNewPart_NPTierRead_ThePlanSaysHowToReadTheTierEntries(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	words := lab.birth.draft.words()
+	for _, want := range []string{"origin/main...origin/add-site", "describe-change hands them over", "no copy or lease"} {
+		if !strings.Contains(words, want) {
+			t.Errorf("the plan's Draft words lack %q:\n%s", want, words)
+		}
+	}
+}
+
 // draftPartZeropsYAML is a repository's zerops.yaml holding a new part's
 // setups: site, its stage's, and sitepool, its dev pool's.
 const draftPartZeropsYAML = "zerops:\n  - setup: site\n    build:\n      base: nodejs@22\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: node index.js\n  - setup: sitepool\n    run:\n      base: nodejs@22\n      start: zsc noop\n"

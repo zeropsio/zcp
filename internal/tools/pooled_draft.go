@@ -48,6 +48,9 @@ type planDraft struct {
 	// line per tier, none when the recipe repository was left alone.
 	setups string
 	tiers  []string
+	// tiersURL is the recipe repository's clone URL, which reads the tier
+	// entries; "" when unknown.
+	tiersURL string
 	// tierNote says why a tier carries no entry of the parts, "" when every
 	// tier main holds gains them.
 	tierNote string
@@ -190,6 +193,8 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 			return pooledHQError(fmt.Sprintf("Could not write the parts' tier entries on the branch %s of %s/%s", draft.branch, appID, hq.RecipeRepo), err)
 		}
 		draft.tiers = serviceTierEdits(group.tiers)
+		id := b.d.identity()
+		draft.tiersURL, _ = hq.RepoURLAt(id.Origin, id.OrgID, appID, hq.RecipeRepo)
 	}
 	b.draft = draft
 	return nil
@@ -570,7 +575,8 @@ func (d *planDraft) words() string {
 		fmt.Fprintf(&said, " zcp wrote their setups on %q in %s at %s: bring that commit into a checkout of the branch before your next push there.", d.branch, d.repository, shortCommit(d.setups))
 	}
 	if len(d.tiers) > 0 {
-		fmt.Fprintf(&said, " Their tier entries are on %q in the recipe repository %q, which joined the change (%s); never edit %q for them.", d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo)
+		fmt.Fprintf(&said, " Their tier entries are on %q in the recipe repository %q, which joined the change (%s); never edit %q for them. zcp keeps them, and describe-change hands them over with the parts as HQ holds them, so the recipe repository needs no copy or lease; to read them: %s.",
+			d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo, hq.RecipeBranchRead(d.tiersURL, d.branch))
 	}
 	if d.tierNote != "" {
 		said.WriteString(" " + d.tierNote)

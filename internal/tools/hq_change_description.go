@@ -801,7 +801,18 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if len(callerLines) > 0 {
 		result.Message += " " + strings.Join(callerLines, " ")
 	}
+	if head, ok := ask.Heads[hq.RecipeRepo]; ok {
+		result.Message += " " + recipeBranchHanded(hqc, target.AppID, workcopy.branch, head)
+	}
 	return jsonResult(result), nil, nil
+}
+
+// recipeBranchHanded says a handover pinned branch of the recipe repository
+// at head as HQ holds it, and how the agent reads it.
+func recipeBranchHanded(hqc hq.Client, appID, branch, head string) string {
+	url, _ := hqc.RepoURL(appID, hq.RecipeRepo)
+	return fmt.Sprintf("The recipe repository %q went with it at %s, as HQ holds %q there: zcp wrote and keeps the new parts' tier entries on it, so it needs no copy or lease. To read it: %s.",
+		hq.RecipeRepo, shortCommit(head), branch, hq.RecipeBranchRead(url, branch))
 }
 
 // describeWriteBound bounds describe-change's HQ write and the reads of its
@@ -1306,7 +1317,9 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // repository the change touches, at the head of the Mate's own copy of the
 // branch there — the addressed copy for target's repository. A repository
 // the Mate holds no copy of is refused by name, never filled from HQ's read:
-// the handover states what the Mate's copies hold.
+// the handover states what the Mate's copies hold. The recipe repository is
+// the one exception: a Draft's tier entries there are zcp's own write
+// (pooledBirth), which no copy holds, so its branch is pinned as HQ holds it.
 func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (map[string]string, error) {
 	if refusal := handoverCopyRefusal(addressed, target.Repo); refusal != nil {
 		return nil, refusal
@@ -1326,6 +1339,9 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 		held[target.Repo] = cmp.Or(held[target.Repo], addressed.head)
 	}
 	heads, missing := revisionPins(held, target.Repo, addressed.head, func(repo string) (string, bool) {
+		if repo == hq.RecipeRepo {
+			return held[repo], true
+		}
 		head, clean, found := copyHeadIn(ctx, deps, target.AppID, repo, addressed.branch)
 		if found && !clean {
 			dirty = append(dirty, repo)

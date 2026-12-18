@@ -2,6 +2,7 @@ package hq
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 )
@@ -14,6 +15,17 @@ import (
 // RecipeRepo is an application's recipe repository, beside its services':
 // the name is reserved for it.
 const RecipeRepo = "group"
+
+// RecipeBranchRead is how a Mate's agent reads branch of the recipe
+// repository at url — what it holds and its diff against main — in a clone
+// of its own: no pool holds the recipe repository, so no lease reads it. url
+// "" names the repository alone.
+func RecipeBranchRead(url, branch string) string {
+	if url == "" {
+		return fmt.Sprintf("clone the recipe repository %q and diff origin/main...origin/%s", RecipeRepo, branch)
+	}
+	return fmt.Sprintf("`git -c credential.helper= -c 'credential.helper=!zcp hq git-credential' clone %s %s && git -C %s diff origin/main...origin/%s`", url, RecipeRepo, RecipeRepo, branch)
+}
 
 // RecipeProposalTitle is the exact title of a Mate's recipe proposal of the
 // tiers main lacks, in the person's words: HQ shows a setup change by its

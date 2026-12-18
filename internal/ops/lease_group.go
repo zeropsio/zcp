@@ -241,6 +241,29 @@ func refuseUnlinkedMate(d LeaseDeps) error {
 		"Acquire again once the Mate is linked to HQ.")
 }
 
+// refuseBeforeAnyPool is an acquire's refusals that read no pool: a Mate
+// not linked to HQ, and the recipe repository.
+func refuseBeforeAnyPool(d LeaseDeps, repo, branch string) error {
+	if err := refuseUnlinkedMate(d); err != nil {
+		return err
+	}
+	return refuseRecipeLease(d, repo, branch)
+}
+
+// refuseRecipeLease refuses an acquire of the Mate's recipe repository
+// before any pool is read or woken: a lease is a part's copy and no part
+// lives there, so a lease asked for it only reads it. A Draft's tier entries
+// on its branch are zcp's own, which describe-change hands over as HQ holds
+// them; the refusal names the read.
+func refuseRecipeLease(d LeaseDeps, repo, branch string) error {
+	if _, name, onHQ := hq.RepoOfURL(d.hqAddress(), repo); !onHQ || name != hq.RecipeRepo {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("No lease holds the recipe repository %q: a lease is a part's copy, and no part lives there, so nothing was leased.", hq.RecipeRepo),
+		fmt.Sprintf("A Draft's tier entries on %q are zcp's own, and describe-change hands them over as HQ holds them. To read the branch: %s.", branch, hq.RecipeBranchRead(strings.TrimSpace(repo), branch)))
+}
+
 func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request *LeaseStartRequest) (LeaseAcquireOutcome, error) {
 	callBegun := d.now()
 	branch = cmp.Or(branch, leaseDefaultBranch)
@@ -253,7 +276,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	if err := validateLeaseBranch(branch); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
-	if err := refuseUnlinkedMate(d); err != nil {
+	if err := refuseBeforeAnyPool(d, repo, branch); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
 	// A sleeping pool wakes before anything reaches it (DP-43).
