@@ -752,11 +752,12 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 	}
 	callerLines := handoverCallers(ctx, httpClient, deps, rt, work, target, ask)
-	// The callers and copies it changed stand, so HQ hears the description
-	// even when the call was cancelled meanwhile: the write runs to its own
-	// bound.
+	// The callers and copies it changed stand, so the copies are read and
+	// HQ hears the description even when the call was cancelled meanwhile:
+	// both run to their own bound.
 	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound)
 	defer cancelWrite()
+	reportHandoverCopies(ctx, deps, rt, target, ask)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
@@ -809,10 +810,9 @@ const describeWriteBound = 2 * time.Minute
 
 // handoverCallers readies a handover's Draft before HQ hears it, past every
 // refusal zcp makes itself: the handover's parts decide the Draft's set
-// (DP-44), its callers are leased within a budget, and each copy of the
-// branch is read once its servers settle, so the Draft HQ shows from then
-// on runs every caller at its address. It returns the callers pass's lines;
-// none for a working note.
+// (DP-44) and its callers are leased within a budget (reportHandoverCopies
+// then reads the copies). It returns the callers pass's lines; none for a
+// working note.
 func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, work serverWork, target changeTarget, ask *handoverAsk) []string {
 	if ask == nil || !ask.Handover {
 		return nil
@@ -821,11 +821,16 @@ func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Leas
 	if callers != nil {
 		callers.work = work
 	}
-	lines := callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
-	if rt.MateEnabled {
+	return callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
+}
+
+// reportHandoverCopies reads each copy of a handover's branch once its
+// servers settle, so the Draft HQ shows from then on runs every caller at
+// its address; nothing for a working note or outside a Mate.
+func reportHandoverCopies(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, target changeTarget, ask *handoverAsk) {
+	if ask != nil && ask.Handover && rt.MateEnabled {
 		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
 	}
-	return lines
 }
 
 // workingNoteWords is describe-change's answer to a working note on the

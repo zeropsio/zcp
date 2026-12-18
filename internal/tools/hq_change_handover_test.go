@@ -511,7 +511,7 @@ func TestDescribeChange_HCHandoverCallerLines_AFailedHQWriteKeepsTheCallersLines
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | lines := callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts) → lines := []string(nil)
+// witness: internal/tools/hq_change_description.go | 	return callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts) → 	return nil
 // witness: internal/tools/hq_change_description.go | 		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch) → 		_ = mate.StatusFilePath()
 func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheHandover(t *testing.T) {
 	statusPath := filepath.Join(t.TempDir(), "status.json")
@@ -585,8 +585,10 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 }
 
 // witness: internal/tools/hq_change_description.go | 	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound) → 	ctx, cancelWrite := context.WithTimeout(ctx, describeWriteBound)
+// witness: internal/tools/hq_change_description.go | 	reportHandoverCopies(ctx, deps, rt, target, ask) → 	reportHandoverCopies(func() context.Context { c, cancel := context.WithCancel(ctx); cancel(); return c }(), deps, rt, target, ask)
 func TestDescribeChange_HCHandoverCancelled_HQHearsAHandoverCancelledWhileItsCallersAreLeased(t *testing.T) {
-	t.Setenv(mate.EnvStatusFile, filepath.Join(t.TempDir(), "status.json"))
+	statusPath := filepath.Join(t.TempDir(), "status.json")
+	t.Setenv(mate.EnvStatusFile, statusPath)
 	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
 		if err := req.Context().Err(); err != nil {
 			return nil, err
@@ -601,6 +603,19 @@ func TestDescribeChange_HCHandoverCancelled_HQHearsAHandoverCancelledWhileItsCal
 			t.Fatal(err)
 		}
 	}
+	// The agent's copy, last read starting, runs its server by now.
+	if err := ops.PublishMateLeases(rig.d.stateDir, statusPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := mate.UpdateStatus(statusPath, func(s *mate.Status) {
+		for i := range s.Copies.Leases {
+			s.Copies.Leases[i].State = mate.CopyStarting
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"api","port":3000,"command":"run api","preview":true}]}`)
+	c.StableNumber = 3
 	// The call is cancelled while the callers pass reads the Draft's copy.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -613,11 +628,14 @@ func TestDescribeChange_HCHandoverCancelled_HQHearsAHandoverCancelledWhileItsCal
 		if strings.Contains(command, "for f in zerops.yaml zerops.yml") {
 			cancel()
 		}
-		return draftCheckout{}.checkout(command)
+		if strings.Contains(command, "checkout-head:") || strings.Contains(command, "for f in zerops.yaml zerops.yml") {
+			return draftCheckout{}.checkout(command)
+		}
+		return c.ExecSSH(t.Context(), "apipool-3", command)
 	}
 	stub.mu.Unlock()
 
-	deps := LeaseDepsFor(rig.d.client, rig.d.rt.ProjectID, rig.d.stateDir, nil, nil, rig.d.ssh, rig.d.rt)
+	deps := LeaseDepsFor(rig.d.client, rig.d.rt.ProjectID, rig.d.stateDir, nil, nil, callSSH{rig.d.ssh}, rig.d.rt)
 	result, _, err := handleDescribeChange(ctx, rig.d.httpClient, deps, rig.d.rt, serverWork{},
 		WorkflowInput{Action: actionDescribeChange, Service: "apidev", Branch: "feature", Description: "Adds the item count.", Handover: true})
 	if err != nil || result == nil {
@@ -627,4 +645,21 @@ func TestDescribeChange_HCHandoverCancelled_HQHearsAHandoverCancelledWhileItsCal
 	if result.IsError || !strings.Contains(body, "handed over at") {
 		t.Errorf("cancelled handover = %s, want HQ's acknowledgement all the same", body)
 	}
+	status, err := mate.ReadStatus(statusPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.Copies.Leases) != 1 || status.Copies.Leases[0].State != mate.CopyRunning {
+		t.Errorf("copies after the cancelled handover = %+v, want the agent's read running all the same", status.Copies.Leases)
+	}
+}
+
+// callSSH is ssh that, as a real one, sends nothing for a cancelled call.
+type callSSH struct{ ops.SSHDeployer }
+
+func (s callSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.SSHDeployer.ExecSSH(ctx, host, command)
 }
