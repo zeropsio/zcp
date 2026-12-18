@@ -88,26 +88,13 @@ func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app
 	if c == nil {
 		return nil
 	}
-	passCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handoverCallersBound)
 	done, gaveUp := make(chan []string), make(chan struct{})
-	c.work.run(func() {
-		defer cancel()
-		ended := make(chan struct{})
-		defer close(ended)
-		go func() {
-			select {
-			case <-c.work.stopped:
-				cancel()
-			case <-ended:
-			}
-		}()
+	c.beside(ctx, func(passCtx context.Context) {
 		lines := c.pass(passCtx, app, branch, stated)
 		select {
 		case done <- lines:
 		case <-gaveUp:
-			for _, line := range lines {
-				fmt.Fprintf(os.Stderr, "[zcp] callers of branch %s after its handover: %s\n", branch, line)
-			}
+			logCallersLines(branch, lines)
 		}
 	})
 	timer := time.NewTimer(budget)
@@ -120,6 +107,32 @@ func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app
 	}
 	close(gaveUp)
 	return []string{fmt.Sprintf("Leasing the callers of branch %s took longer than %s, so the handover went on without waiting: each caller zcp is still leasing joins the Draft once its copy runs, and the next handover or push names any it could not lease.", branch, budget)}
+}
+
+// beside runs fn as the server's own work, under a context that ends at
+// handoverCallersBound or once the server stops.
+func (c *draftCallers) beside(ctx context.Context, fn func(context.Context)) {
+	passCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handoverCallersBound)
+	c.work.run(func() {
+		defer cancel()
+		ended := make(chan struct{})
+		defer close(ended)
+		go func() {
+			select {
+			case <-c.work.stopped:
+				cancel()
+			case <-ended:
+			}
+		}()
+		fn(passCtx)
+	})
+}
+
+// logCallersLines writes the lines of a pass no call waits for to the log.
+func logCallersLines(branch string, lines []string) {
+	for _, line := range lines {
+		fmt.Fprintf(os.Stderr, "[zcp] callers of branch %s, beside the call that asked: %s\n", branch, line)
+	}
 }
 
 // draftCopies are the leases of a Draft's branch in its application, the
@@ -153,14 +166,33 @@ func readDraftCopies(stateDir, app, branch string) (draftCopies, error) {
 // the calls the set found for its part, which order the Draft's runs. stated are the parts the Mate stated
 // at its handover, none before: then the parts the agent leases are the
 // changed ones. It returns a line for each copy it leased, released or could
-// not lease; it never fails the call it runs in.
+// not lease; it never fails the call it runs in. Asked for while another pass
+// of the branch runs, it returns at once, saying so, and runs after that one
+// as the server's own work (draftPasses).
 func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq.PartRef) []string {
 	if c == nil || app == "" || branch == "" || branch == hqBase {
 		return nil
 	}
-	// One pass of a branch at a time: one that outlived its handover reads
-	// the set before a newer pass does, and finishes before it reads.
-	defer lockDraftPass(c.lease.StateDir, app, branch)()
+	key := c.lease.StateDir + "\x00" + app + "\x00" + branch
+	if !startDraftPass(key, stated) {
+		return []string{fmt.Sprintf("A callers pass of branch %s is still running (a pool can take minutes to wake), so zcp runs this one once it ends, beside your call: each caller it leases joins the Draft once its copy runs.", branch)}
+	}
+	lines := c.passOnce(ctx, app, branch, stated)
+	if next, ok := endDraftPass(key); ok {
+		c.beside(ctx, func(ctx context.Context) {
+			for asked := true; asked; next, asked = endDraftPass(key) {
+				if ctx.Err() == nil {
+					logCallersLines(branch, c.passOnce(ctx, app, branch, next))
+				}
+			}
+		})
+	}
+	return lines
+}
+
+// passOnce is one pass of the branch, run while it holds its turn
+// (startDraftPass).
+func (c *draftCallers) passOnce(ctx context.Context, app, branch string, stated []hq.PartRef) []string {
 	copies, err := readDraftCopies(c.lease.StateDir, app, branch)
 	if err != nil {
 		return []string{fmt.Sprintf("The callers of branch %s were not read: zcp could not read its lease records (%v).", branch, err)}
@@ -220,15 +252,45 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 	return lines
 }
 
-// draftPasses holds a lock per Draft branch (stateDir, app, branch) its
-// callers passes take one after another.
-var draftPasses sync.Map
+// draftPasses are the Draft branches (stateDir, app, branch) a callers pass
+// runs on, each with the pass asked for meanwhile, nil while none was. One
+// pass of a branch runs at a time, so one that outlived its handover reads
+// the set before a newer pass does and finishes before it reads; a pass
+// asked for meanwhile never waits for it (an agent's acquire would hang on
+// a pool that wakes for minutes) but runs after it, beside the call, with
+// the newest ask's stated parts.
+var draftPasses = struct {
+	sync.Mutex
+	running map[string]*draftPassAsk
+}{running: map[string]*draftPassAsk{}}
 
-func lockDraftPass(stateDir, app, branch string) func() {
-	held, _ := draftPasses.LoadOrStore(stateDir+"\x00"+app+"\x00"+branch, &sync.Mutex{})
-	mu, _ := held.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+type draftPassAsk struct{ stated []hq.PartRef }
+
+// startDraftPass takes key's turn; false while a pass of key runs, which
+// then runs one more with stated once it ends.
+func startDraftPass(key string, stated []hq.PartRef) bool {
+	draftPasses.Lock()
+	defer draftPasses.Unlock()
+	if _, running := draftPasses.running[key]; running {
+		draftPasses.running[key] = &draftPassAsk{stated: stated}
+		return false
+	}
+	draftPasses.running[key] = nil
+	return true
+}
+
+// endDraftPass ends key's turn, or hands it to the pass asked for meanwhile,
+// whose stated parts it returns.
+func endDraftPass(key string) ([]hq.PartRef, bool) {
+	draftPasses.Lock()
+	defer draftPasses.Unlock()
+	ask := draftPasses.running[key]
+	if ask == nil {
+		delete(draftPasses.running, key)
+		return nil, false
+	}
+	draftPasses.running[key] = nil
+	return ask.stated, true
 }
 
 // affected is the Draft's part set out of every part of app's pool pairs,

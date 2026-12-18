@@ -650,3 +650,40 @@ func TestLeaseCallers_DC16_APassThatOutlivedItsHandoverStopsWithTheServer(t *tes
 		t.Errorf("leases after the server stopped = %v, want no caller leased", r.leases(t))
 	}
 }
+
+// witness: internal/tools/lease_callers.go | 	if next, ok := endDraftPass(key); ok { → 	if next, ok := endDraftPass(key); ok && false {
+// witness: internal/tools/lease_callers.go | 	if _, running := draftPasses.running[key]; running { → 	if _, running := draftPasses.running[key]; running && false {
+func TestLeaseCallers_DC17_APassAskedForWhileAnotherRunsNeverWaitsForIt(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	// The web app's pool wakes a container for minutes, past the handover.
+	woken := make(chan struct{})
+	r.mu.Lock()
+	r.held["webpool"] = woken
+	r.mu.Unlock()
+	var beside sync.WaitGroup
+	r.c.work = serverWork{spawn: beside.Go}
+	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
+
+	// A push gives the worker a value reaching the api, and the agent's
+	// call on the branch asks for a pass while the outlived one waits.
+	r.ssh.rewireToolSSH.mu.Lock()
+	r.ssh.containers["apipool-1"].YAML = strings.Replace(callersAPIYaml, "QUEUE: jobs", "QUEUE: jobs\n        API_HOST: apistage", 1)
+	r.ssh.rewireToolSSH.mu.Unlock()
+	answered := make(chan []string, 1)
+	go func() { answered <- r.c.afterPush(t.Context(), "apipool-1") }()
+	select {
+	case lines := <-answered:
+		if len(lines) != 1 || !strings.Contains(lines[0], "still running") {
+			t.Errorf("lines = %q, want one saying the pass runs once the running one ends", lines)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the agent's call waited for the pass that outlived its handover")
+	}
+
+	close(woken)
+	beside.Wait()
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": true}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases once both passes ran = %v, want the web app and the new caller, the worker, leased", r.leases(t))
+	}
+}
