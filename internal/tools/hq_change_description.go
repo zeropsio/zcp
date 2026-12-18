@@ -736,10 +736,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true}
 		// The handover's parts decide the Draft's set (DP-44): its callers
-		// are leased, and each copy of the branch read once its servers
-		// settle, before the change is held and HQ hears the handover, so
-		// the Draft HQ shows from then on runs every caller at its address.
-		callerLines = draftCallersFor(deps, httpClient, rt).pass(ctx, target.AppID, target.Branch, stated)
+		// are leased, within a budget, and each copy of the branch read once
+		// its servers settle, before the change is held and HQ hears the
+		// handover, so the Draft HQ shows from then on runs every caller at
+		// its address.
+		callerLines = draftCallersFor(deps, httpClient, rt).passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, stated)
 		if rt.MateEnabled {
 			reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
 		}

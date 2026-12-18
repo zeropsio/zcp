@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -29,6 +30,9 @@ type draftCallers struct {
 	read  func() hq.MateRead
 	// values reads app's parts' values (newPreviewValues).
 	values func(app string, metas []*workflow.ServiceMeta) *previewValues
+	// spawn runs a pass that outlives the handover waiting on it
+	// (passWithin); tests wait for it.
+	spawn func(func())
 }
 
 // draftCallersFor is the pass over deps in the Mate rt describes; nil outside
@@ -44,7 +48,41 @@ func draftCallersFor(deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Inf
 		values: func(app string, metas []*workflow.ServiceMeta) *previewValues {
 			return newPreviewValues(git, app, metas)
 		},
+		spawn: func(fn func()) { go fn() },
 	}
+}
+
+// handoverCallersBudget bounds how long a handover waits for its callers'
+// leases before HQ hears it: a caller's pool that wakes, or creates a
+// container, can take minutes, and its orchestrator call does not stop for
+// a cancelled call.
+const handoverCallersBudget = 60 * time.Second
+
+// passWithin is pass for a handover, waited for at most budget: past it, or
+// once the call is cancelled, the pass goes on beside the handover, each
+// caller it leases joining the Draft's runs as its copy runs, and its lines
+// go to the log; the line returned says so. The pass's own acquires take
+// the branch group's lock one after another.
+func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, stated []hq.PartRef) []string {
+	if c == nil {
+		return nil
+	}
+	done := make(chan []string, 1)
+	c.spawn(func() { done <- c.pass(context.WithoutCancel(ctx), app, branch, stated) })
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	select {
+	case lines := <-done:
+		return lines
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	c.spawn(func() {
+		for _, line := range <-done {
+			fmt.Fprintf(os.Stderr, "[zcp] callers of branch %s after its handover: %s\n", branch, line)
+		}
+	})
+	return []string{fmt.Sprintf("Leasing the callers of branch %s took longer than %s, so the handover went on without waiting: each caller zcp is still leasing joins the Draft once its copy runs, and the next handover or push names any it could not lease.", branch, budget)}
 }
 
 // draftCopies are the leases of a Draft's branch in its application, the

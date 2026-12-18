@@ -77,8 +77,9 @@ type callersRig struct {
 	deps    ops.LeaseDeps
 	orchs   map[string]*poolOrchestrator
 	ssh     *callersSSH
-	mains   map[string]string // repository → its main's zerops.yaml
-	refused map[string]bool   // pools whose orchestrator is full
+	mains   map[string]string        // repository → its main's zerops.yaml
+	refused map[string]bool          // pools whose orchestrator is full
+	held    map[string]chan struct{} // pools whose acquire answers once closed, or after 5 s
 	mu      sync.Mutex
 }
 
@@ -107,7 +108,7 @@ func (s *callersSSH) ExecSSHBackground(ctx context.Context, host, command string
 func newCallersRig(t *testing.T) *callersRig {
 	t.Helper()
 	stateDir := t.TempDir()
-	r := &callersRig{orchs: map[string]*poolOrchestrator{}, refused: map[string]bool{},
+	r := &callersRig{orchs: map[string]*poolOrchestrator{}, refused: map[string]bool{}, held: map[string]chan struct{}{},
 		mains: map[string]string{"appdev": callersWebYaml, "docs": callersDocsYaml}}
 	containers := map[string]*devservertest.Container{}
 	services := make([]platform.ServiceStack, 0, len(callersParts))
@@ -125,8 +126,14 @@ func newCallersRig(t *testing.T) *callersRig {
 		r.orchs[pool] = o
 		hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			r.mu.Lock()
-			full := r.refused[pool]
+			full, held := r.refused[pool], r.held[pool]
 			r.mu.Unlock()
+			if held != nil && req.URL.Path == "/container/acquire" {
+				select {
+				case <-held:
+				case <-time.After(5 * time.Second):
+				}
+			}
 			if full && req.URL.Path == "/container/acquire" {
 				w.WriteHeader(http.StatusConflict)
 				_, _ = w.Write([]byte(`{"error":{"code":"containerAction","message":"every container is reserved","meta":[{"metadata":{"reason":["all-reserved"],"retryable":["true"]}}]}}`))
@@ -450,5 +457,32 @@ func TestLeaseCallers_DC9_AHandoverReportsEachCopyOfItsDraft(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("the handover reported %v, want %v", got, want)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 	timer := time.NewTimer(budget) → 	timer := time.NewTimer(time.Hour)
+func TestLeaseCallers_DC10_AHandoverWaitsForItsCallersOnlyWithinItsBudget(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	// The web app's pool wakes a container for minutes.
+	woken := make(chan struct{})
+	r.mu.Lock()
+	r.held["webpool"] = woken
+	r.mu.Unlock()
+	var beside sync.WaitGroup
+	r.c.spawn = beside.Go
+
+	lines := r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
+	if len(lines) != 1 || !strings.Contains(lines[0], "took longer than 50ms") || !strings.Contains(lines[0], "joins the Draft once its copy runs") {
+		t.Errorf("lines = %q, want one saying the handover went on while the callers are leased", lines)
+	}
+	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases when the handover went on = %v, want the web app's still on its way", r.leases(t))
+	}
+
+	close(woken)
+	beside.Wait()
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases after the pool woke = %v, want the web app leased as a caller all the same", r.leases(t))
 	}
 }
