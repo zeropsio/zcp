@@ -142,8 +142,8 @@ func TestPreviewTake_LRRebuild_ReleasesNothing(t *testing.T) {
 // and did not finish, for the copies acquired before that run's take was
 // answered, and nothing more: not a release that ran, not one it never
 // recorded, and never a group holding a copy acquired for newer work.
-// witness: internal/ops/accept_release.go | 			takenAt, due = record.TakenAt, !record.Done → 			takenAt, due = record.TakenAt, true
-// witness: internal/ops/accept_release.go | 		case resumed: → 		case false:
+// witness: internal/ops/accept_release.go | 		delete(records, build) → 		_ = records
+// witness: internal/ops/accept_release.go | 		if resumed { → 		if false {
 // witness: internal/tools/hq_lease_completion.go | lease.HQ.Repo != group.repo || lease.AcquiredAfter(takenAt) → lease.HQ.Repo != group.repo
 func TestPreviewTake_LRAcceptOnce_AResumedTakeReleasesOnlyWhatItsFirstRunOwed(t *testing.T) {
 	recorded := func(takenAt string, done bool) func(dir, build string) {
