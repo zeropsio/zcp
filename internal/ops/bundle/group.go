@@ -1666,6 +1666,9 @@ func (plan groupPlan) tierUtilities(policy groupTierPolicy, priorities map[strin
 		}
 		entry, comment := groupUtilityEntry(u, priorities[u.Hostname], source)
 		entry, comment = plan.utilityRelease(policy, u, entry, comment)
+		if policy.released {
+			boundProductionContainers(entry)
+		}
 		ranked = append(ranked, tierEntry{
 			priority: priorities[u.Hostname], comment: comment, entry: entry,
 			owner: fmt.Sprintf("runtime %q", u.Hostname), own: u.Hostname, app: u.Hostname,

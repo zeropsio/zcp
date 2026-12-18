@@ -22,7 +22,7 @@ For something that brings many people at once:
 | A link on a popular site, such as Reddit or Hacker News | 10 new visitors a second and 600 at the same time, however small the app is |
 | TV, a large live stream, a well-known person | Thousands within a minute. Ask how many people will watch. |
 
-The last two don't grow from the app's normal traffic, so a multiple of it says nothing. Scaling can't follow them either: raise `minContainers` and the minimum RAM before the event, load the app with that number of visitors in the Draft, and lower the minimums afterwards. Tell the person what this costs and that they have to say the date in advance.
+The last two don't grow from the app's normal traffic, so a multiple of it says nothing. Scaling can't follow them either, so production needs more containers and RAM before the event. Load the app with that number of visitors in the Draft, then tell the person the date, the minimum containers and the minimum RAM to set on production's service in Zerops, what they cost, and the old values to set back afterwards. Keep this out of production's setup: it's temporary, and a release leaves it alone.
 
 A page is many requests. Open it in the browser and count those that reach the app: the HTML, its own scripts, styles, fonts and pictures, and every call the page makes after it loads, also while it stays open. Files from a CDN or Object Storage don't count, the API calls do. Multiply the pages by that number.
 
@@ -50,13 +50,15 @@ Run the app with the `start` command of its production setup, in the leased cont
 | `maxRam` of PostgreSQL | 4, 8, 16 or 24 GB. Its memory settings grow at these sizes, and only then it restarts, which is a short outage for a single database. RAM between two sizes only caches more data. |
 | `maxDisk` | 10 GB for a runtime that keeps no files. For a database, three times the data you expect in two years, at least 20 GB. |
 | `maxCpu` | As many cores as the app can use at once: 2 for a process that computes in one thread, such as Node.js, and one for each parallel job otherwise. Too few only make it slower. |
-| `maxContainers` | This caps the price. 2 or 3 for a small web app, 1 for a worker that can't share its work. |
+| `maxContainers` | This caps the price. 2 or 3 for a small web app, never 1 to save money. |
 
 When you aren't sure, choose the larger RAM and fewer containers. A high maximum costs nothing until the app uses it, too little RAM restarts the app. A database that fills its disk stops.
 
-Set CPU, RAM and disk with `zerops_scale` on the stage service or the database of this project, then carry them over with `zerops_workflow action="group-recipe" scaling="<hostname>"`. `maxContainers` goes into the environment's `import.yaml` by hand: `zerops_knowledge uri="zerops://playbooks/mate-application"`, *Changing the setup of Stage and production*.
+Set them with `zerops_scale` on the stage service or the database of this project, then carry them over with `zerops_workflow action="group-recipe" scaling="<hostname>"`.
 
-Leave the highly available variants in production's setup as they are. The person chooses between one copy and spare copies when they put the app live.
+Leave `minContainers` and the highly available variants in production's setup as they are. The person chooses between one copy and spare copies when they put the app live.
+
+Production for real customers runs every runtime in at least two containers, so make work safe that must happen only once. Put a job on a schedule into `run.crontab` with `allContainers: false`, which runs it in one container. Let a program that must run all the time but only once, such as a chat bot, take a lock in the database first: the second container waits and takes over when the first one fails.
 
 ## 5. Tell the person the price
 
