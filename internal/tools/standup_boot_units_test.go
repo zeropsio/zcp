@@ -108,45 +108,69 @@ func TestStandup_NPMerged_AMergeOfGroupImportsAndBuildsTheNewPartsStage(t *testi
 	}
 }
 
-// witness: internal/tools/standup_recipe_merged.go | if was != "" && moved != was { → if was != "" && moved == was {
-// witness: internal/tools/standup_recipe_merged.go | if was != "" && moved != was { → if moved != was {
+// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if !first && moved != "" && moved != was && was != "" {
+// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if moved != "" && moved != was {
+// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if !first && moved != "" && moved == was {
 func TestStandup_NPMergeTrigger_AMoveOfTheRecipesMainRunsTheStandup(t *testing.T) {
 	t.Parallel()
+	failed := hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 	at := func(main string) hq.MateRead {
+		if main == "" {
+			// HQ made the recipe repository; no recipe landed on it yet.
+			return hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: hq.RecipeRepo}}})
+		}
 		return hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &main}}})
 	}
-	reads := make(chan hq.MateRead)
-	ran := make(chan string, 8)
-	var main string
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- main })
-	}()
-	for _, step := range []struct {
-		main string
+	type step struct {
+		read hq.MateRead
 		runs bool
+	}
+	for _, tt := range []struct {
+		name  string
+		steps []step
 	}{
-		{"a1", false}, // the service's start: the boot's stand-up covers it
-		{"a1", false}, // a read naming the same main
-		{"b2", true},  // the merge of a change into group
-		{"b2", false},
-		{"c3", true},
+		{"the start's main, then merges", []step{
+			{at("a1"), false}, // the service's start: the boot's stand-up covers it
+			{at("a1"), false},
+			{failed, false},
+			{at("b2"), true}, // the merge of a change into group
+			{at("b2"), false},
+			{at("c3"), true},
+		}},
+		{"no main at the start, then the first recipe", []step{
+			{at(""), false},
+			{at(""), false},
+			{failed, false},
+			{at("a1"), true},
+		}},
+		{"a failed first read", []step{
+			{failed, false},
+			{at("a1"), true}, // the main may have moved while unread
+			{at("a1"), false},
+		}},
 	} {
-		main = step.main
-		reads <- at(step.main)
-		reads <- hq.HeardMateRead(hq.MateFacts{}) // a read naming no recipe main moves nothing
-		select {
-		case got := <-ran:
-			if !step.runs {
-				t.Errorf("main %s: the stand-up ran though the recipe's main did not move", got)
-			}
-		default:
-			if step.runs {
-				t.Errorf("main %s: the recipe's main moved and no stand-up ran", step.main)
+		reads := make(chan hq.MateRead)
+		ran := make(chan struct{}, 8)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- struct{}{} })
+		}()
+		for i, s := range tt.steps {
+			reads <- s.read
+			reads <- failed // handed over only once the step's stand-up returned
+			select {
+			case <-ran:
+				if !s.runs {
+					t.Errorf("%s, read %d: the stand-up ran though the recipe's main did not move", tt.name, i)
+				}
+			default:
+				if s.runs {
+					t.Errorf("%s, read %d: the recipe's main moved and no stand-up ran", tt.name, i)
+				}
 			}
 		}
+		close(reads)
+		<-done
 	}
-	close(reads)
-	<-done
 }
