@@ -8,7 +8,7 @@ AGENTS.md carries the rules for every turn: stage and production are read with `
 
 ## 1. Stage and production
 
-HQ holds this Mate in an application, whose stage and production are other Zerops projects; this container's token reaches none of them, and the application's other Mates are not readable from here. Observe stage and production through HQ with `zerops_observe`: `action="environments"` lists every stage and production of the application, `action="status" projectId="<id>"` their services, status and active versions, and `action="logs" projectId="<id>" serviceId="<id>"` a service's recent logs, by the IDs it returns.
+HQ holds this Mate in an application, whose stage and production are other Zerops projects; this container's token reaches none of them, and the application's other Mates are not readable from here. Observe stage and production through HQ with `zerops_observe`: `action="environments"` lists every stage and production of the application, `action="status" projectId="<id>"` their services, status and active versions, and `action="logs" projectId="<id>" serviceId="<id>"` a service's recent logs, by the IDs it returns. When production restarted, was down or is slow, `zerops_knowledge uri="zerops://playbooks/production-size"`, *When the app was down or slow*, says what to look for.
 
 The `zerops_*` tools that set or manage act on this Mate's own project only, and a domain or a port in stage or production is the person's to set in Mate. Look there before you provision anything of your own — what you are about to build may already run. Code reaches stage and production only through the repository: a person merges a change and releases it, never from here, and another Mate's work reaches you through `main`.
 
@@ -23,6 +23,8 @@ Two places need a part's values, and both exist from the stand-up on. Main's pre
 Ask for one with `zerops_propose_env secret=true`. The release review names a value that production lacks only when zerops.yaml references it, so it finds a missing Shared value and never a service's own value, which the app reads by its name. Those are yours to check, or the release ships an app that crashes: before you propose a release, compare the own values of each service it deploys here with the keys that `zerops_observe action="variables"` lists for that service there, and ask for each one that is missing. A service that environment doesn't have yet can take no value: propose creating it first (`zerops_propose_create_service`), then ask. When a crash or a log there names a missing value, ask for it.
 
 ## 3. A release
+
+Before the first release, and before you tell the person how to put the app live, size production: `zerops_knowledge uri="zerops://playbooks/production-size"` says what to ask, how to measure the app and how to say the price.
 
 When HQ says production's effects wait for approval (`production_effect_approval_required`, or a preparation problem named `approval`), that approval is the release itself, and the release creates what production lacks first: there is no separate control to approve in Mate, so propose the release or the creation and never send the person to approve anything on a page.
 
