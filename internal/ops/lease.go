@@ -1261,6 +1261,29 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, force bo
 	return releaseSingleLease(ctx, d, rec, force, guardLeaseRelease, false)
 }
 
+// LeaseReleaseCaller releases, through the unforced guard, the copy at
+// alias zcp leased for a Draft's caller at acquiredAt, as the callers pass
+// read it (DP-44): one the agent took over since, or one another acquire
+// holds under the alias now, is refused (ErrCallerCopyTaken), before and
+// under the group's lock.
+func LeaseReleaseCaller(ctx context.Context, d LeaseDeps, alias, acquiredAt string) (LeaseView, error) {
+	rec, err := loadLeaseRecord(d.StateDir, alias)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if !rec.Caller || rec.AcquiredAt != acquiredAt {
+		return LeaseView{}, ErrCallerCopyTaken
+	}
+	if err := wakeLeasePools(ctx, d, alias); err != nil {
+		return LeaseView{}, err
+	}
+	change, err := releaseSingleLease(ctx, d, rec, false, guardLeaseRelease, false)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	return change.Leases[0], nil
+}
+
 const mateLeaseReleaseCall = "zcp lease release --lease-id <id> --json"
 
 func (r leaseRecord) releaseCall() string {
@@ -1447,6 +1470,9 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
 	}
 	defer unlockGroup()
+	if callerCopyTaken(d.StateDir, rec) {
+		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, ErrCallerCopyTaken)
+	}
 	var siblings []leaseRecord
 	var rewired []LeaseRewire
 	if d.SSH != nil && !leaseRecordReplaced(d.StateDir, rec) {

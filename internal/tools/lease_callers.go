@@ -121,6 +121,9 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 	if c == nil || app == "" || branch == "" || branch == hqBase {
 		return nil
 	}
+	// One pass of a branch at a time: one that outlived its handover reads
+	// the set before a newer pass does, and finishes before it reads.
+	defer lockDraftPass(c.lease.StateDir, app, branch)()
 	copies, err := readDraftCopies(c.lease.StateDir, app, branch)
 	if err != nil {
 		return []string{fmt.Sprintf("The callers of branch %s were not read: zcp could not read its lease records (%v).", branch, err)}
@@ -178,6 +181,17 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 		lines = append(lines, fmt.Sprintf("zcp could not record which copies of branch %s call which, so its runs keep their host order: %v.", branch, err))
 	}
 	return lines
+}
+
+// draftPasses holds a lock per Draft branch (stateDir, app, branch) its
+// callers passes take one after another.
+var draftPasses sync.Map
+
+func lockDraftPass(stateDir, app, branch string) func() {
+	held, _ := draftPasses.LoadOrStore(stateDir+"\x00"+app+"\x00"+branch, &sync.Mutex{})
+	mu, _ := held.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // affected is the Draft's part set out of every part of app's pool pairs,
@@ -275,9 +289,14 @@ func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string) s
 }
 
 // release returns a caller copy whose part no longer calls the Draft,
-// through the unforced guard: work in it keeps it.
+// through the unforced guard: work in it keeps it, and so does the agent's
+// takeover of it since the pass read it.
 func (c *draftCallers) release(ctx context.Context, lease ops.LeaseTargetInfo, part string) string {
-	if _, err := ops.LeaseRelease(ctx, c.lease, lease.Alias, false); err != nil {
+	_, err := ops.LeaseReleaseCaller(ctx, c.lease, lease.Alias, lease.AcquiredAt)
+	if errors.Is(err, ops.ErrCallerCopyTaken) {
+		return fmt.Sprintf("%s no longer calls this Draft, but its copy %s is not zcp's for it any more (the agent took it over), so zcp left it.", cmp.Or(part, lease.Pool), lease.Alias)
+	}
+	if err != nil {
 		return fmt.Sprintf("%s no longer calls this Draft, but zcp kept its copy %s: %v", cmp.Or(part, lease.Pool), lease.Alias, err)
 	}
 	return fmt.Sprintf("%s no longer calls this Draft: zcp released its copy %s.", cmp.Or(part, lease.Pool), lease.Alias)

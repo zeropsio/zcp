@@ -580,3 +580,48 @@ func TestLeaseCallers_DC13_CallersOfABranchTheAgentLeftAreReleased(t *testing.T)
 		t.Errorf("lines = %q, want one naming the released caller's copy", lines)
 	}
 }
+
+// witness: internal/ops/lease.go | 	if !rec.Caller || rec.AcquiredAt != acquiredAt { → 	if false {
+func TestLeaseCallers_DC14_APassNeverReleasesACopyTheAgentTookOver(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	read, err := readDraftCopies(r.deps.StateDir, callersApp, callersBranch)
+	if err != nil || len(read.callers) != 1 {
+		t.Fatalf("callers read = %+v (%v), want the web app's copy", read.callers, err)
+	}
+	// The agent takes the web app's copy over after the pass read it.
+	if _, err := ops.LeaseAcquireGroupChange(t.Context(), r.deps, []string{"webpool"}, "", callersBranch); err != nil {
+		t.Fatalf("the agent's acquire of the web app: %v", err)
+	}
+
+	line := r.c.release(t.Context(), read.callers[0], "webstage")
+	if want := map[string]bool{"apipool-1": false, "webpool-7": false}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases = %v, line %q; want the agent's copy of the web app kept", r.leases(t), line)
+	}
+	if !strings.Contains(line, "the agent took it over") {
+		t.Errorf("line = %q, want it to say the copy is the agent's now", line)
+	}
+}
+
+// witness: internal/ops/lease_group.go | 	if slices.ContainsFunc(members, func(m *releaseMember) bool { return callerCopyTaken(d.StateDir, m.rec) }) { → 	if false {
+func TestLeaseCallers_DC15_AReleaseThatReadACallersCopyLeavesItOnceTakenOver(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+
+	// The release reads the web app's copy as the caller's; the agent
+	// takes it over before the release holds the group.
+	_, err := ops.LeaseReleaseGroupConfirmed(t.Context(), r.deps, "https://hq.example/git/org-1/"+callersApp+"/appdev", callersBranch, func([]ops.LeaseTargetInfo) bool {
+		if _, err := ops.LeaseAcquireGroupChange(t.Context(), r.deps, []string{"webpool"}, "", callersBranch); err != nil {
+			t.Errorf("the agent's acquire of the web app: %v", err)
+		}
+		return true
+	})
+	if !errors.Is(err, ops.ErrCallerCopyTaken) {
+		t.Errorf("the release = %v, want it refused: the copy it read is the agent's now", err)
+	}
+	if want := map[string]bool{"apipool-1": false, "webpool-7": false}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases = %v, want the agent's copy of the web app kept", r.leases(t))
+	}
+}

@@ -119,9 +119,24 @@ func LeaseAcquireCaller(ctx context.Context, d LeaseDeps, pool, repo, branch str
 // would serve nothing and nothing would release it.
 var ErrDraftCopiesGone = errors.New("the branch holds no copy of the agent's any more")
 
+// ErrCallerCopyTaken refuses a release of a caller's copy (LeaseReleaseCaller,
+// or a group release that read it as one) that is no longer the copy zcp
+// leased for the caller: the agent took it over, or another lease holds it.
+var ErrCallerCopyTaken = errors.New("the copy is no longer the one zcp leased for a caller")
+
 // agentCopy reports whether r is a copy the agent holds: neither zcp's for
 // a caller nor one the Mate holds.
 func agentCopy(r leaseRecord) bool { return !r.Caller && r.HolderID == "" }
+
+// callerCopyTaken reports whether rec, read as zcp's copy for a caller, is
+// no longer that copy: its record now is the agent's, or another acquire's.
+func callerCopyTaken(stateDir string, rec leaseRecord) bool {
+	if !rec.Caller {
+		return false
+	}
+	cur, found, err := readLeaseRecord(stateDir, rec.alias())
+	return err == nil && found && (!cur.Caller || cur.AcquiredAt != rec.AcquiredAt || cur.Lease != rec.Lease)
+}
 
 // acquireGroupRecords are the records of the branch's group an acquire
 // reads under the group's lock. A caller's copy serves the agent's (DP-44):
@@ -1715,6 +1730,11 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 	}
 	defer unlock()
+	// A caller's copy the agent took over after the group was read is the
+	// agent's work now: the release that read it as zcp's changes nothing.
+	if slices.ContainsFunc(members, func(m *releaseMember) bool { return callerCopyTaken(d.StateDir, m.rec) }) {
+		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, ErrCallerCopyTaken))
+	}
 	// A lease can join after the group was read. It is not being released,
 	// so remove the departing members from its overlay before they go.
 	siblings, rewired, err := rewireGroupSurvivors(ctx, d, members)
