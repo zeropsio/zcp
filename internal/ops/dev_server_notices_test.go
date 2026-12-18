@@ -89,12 +89,33 @@ func TestDevServerNotices_DNFraming_APreviewThatRefusesMatesFrameSaysWhatItSends
 	t.Parallel()
 	now := time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC)
 	read := DevServerRead{states: map[string]devsup.ServerState{
-		"web": {Status: devsup.StatusRunning, Desired: devsup.DesiredRunning, PreviewFraming: &devsup.Framing{XFrameOptions: "SAMEORIGIN", At: now}},
+		"web": {Status: devsup.StatusRunning, Desired: devsup.DesiredRunning, PreviewFraming: &devsup.Framing{XFrameOptions: "SAMEORIGIN", Path: "/admin", At: now}},
 	}}
 	got := DevServerNotices("apppool-3", read, noticeOrigins, now)
-	want := "The preview of dev server web on apppool-3 sends `X-Frame-Options: SAMEORIGIN`, so Mate's preview pane cannot show it (\"refused to connect\"); read zerops_knowledge uri=\"zerops://playbooks/preview-pane\"."
+	want := "The preview of dev server web on apppool-3 sends `X-Frame-Options: SAMEORIGIN` on the page `/admin`, so Mate's preview pane cannot show that page (\"refused to connect\"); read zerops_knowledge uri=\"zerops://playbooks/preview-pane\"."
 	if len(got) != 1 || got[0].Line != want {
 		t.Fatalf("notices:\n%s\nwant:\n%s", noticeLines(got), want)
+	}
+}
+
+// TestDevServerNotices_DNPage_ARefusedPageIsNamedNotTheWholeServer: /admin
+// refuses Mate's frame while / frames; the notice names /admin, the page the
+// refusal was seen on, and a record without a path says "a page".
+// witness: internal/ops/dev_server_notices.go | 					page = "the page `" + fr.Path + "`" → 					page = "it"
+func TestDevServerNotices_DNPage_ARefusedPageIsNamedNotTheWholeServer(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ path, want string }{
+		{"/admin", "sends `X-Frame-Options: DENY` on the page `/admin`, so Mate's preview pane cannot show that page"},
+		{"", "sends `X-Frame-Options: DENY` on a page, so Mate's preview pane cannot show that page"},
+	} {
+		read := DevServerRead{states: map[string]devsup.ServerState{
+			"web": {Status: devsup.StatusRunning, Desired: devsup.DesiredRunning, PreviewFraming: &devsup.Framing{XFrameOptions: "DENY", Path: tc.path, At: now}},
+		}}
+		got := DevServerNotices("apppool-3", read, noticeOrigins, now)
+		if len(got) != 1 || !strings.Contains(got[0].Line, tc.want) || strings.Contains(got[0].Line, "show it ") {
+			t.Errorf("path %q: notices:\n%s\nwant a line with %q", tc.path, noticeLines(got), tc.want)
+		}
 	}
 }
 

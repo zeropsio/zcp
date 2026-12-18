@@ -73,6 +73,7 @@ func (f *forward) newHTTPProxy(ctx context.Context) *httpProxy {
 		// the browser reports anywhere else.
 		ModifyResponse: func(res *http.Response) error {
 			if fr, ok := framingOf(res.Header, time.Now().UTC()); ok {
+				fr.Path = res.Request.URL.Path
 				f.seen.framed(fr)
 			}
 			return nil

@@ -26,7 +26,8 @@ type DevServerNotice struct {
 // servers: a server that ended unexpectedly (its exit code or signal), the
 // service's out-of-memory restart of its servers, and a preview page whose
 // framing keeps Mate's preview pane, which frames from origins, from showing
-// it. Events older than DevServerNoticeAge before now are left out.
+// that page, named by its path (a supervisor older than the path says "a
+// page"). Events older than DevServerNoticeAge before now are left out.
 func DevServerNotices(host string, read DevServerRead, origins []string, now time.Time) []DevServerNotice {
 	names := make([]string, 0, len(read.states))
 	for name := range read.states {
@@ -52,9 +53,13 @@ func DevServerNotices(host string, read DevServerRead, origins []string, now tim
 		}
 		if fr := st.PreviewFraming; fr != nil && recent(fr.At) {
 			if sent := FramingRefusal(*fr, origins); sent != "" {
+				page := "a page"
+				if fr.Path != "" {
+					page = "the page `" + fr.Path + "`"
+				}
 				out = append(out, DevServerNotice{
-					Key:  strings.Join([]string{host, name, "framing", sent}, "|"),
-					Line: fmt.Sprintf("The preview of dev server %s on %s sends %s, so Mate's preview pane cannot show it (\"refused to connect\"); read zerops_knowledge uri=\"zerops://playbooks/preview-pane\".", name, host, sent),
+					Key:  strings.Join([]string{host, name, "framing", fr.Path, sent}, "|"),
+					Line: fmt.Sprintf("The preview of dev server %s on %s sends %s on %s, so Mate's preview pane cannot show that page (\"refused to connect\"); read zerops_knowledge uri=\"zerops://playbooks/preview-pane\".", name, host, sent, page),
 					At:   fr.At,
 				})
 			}

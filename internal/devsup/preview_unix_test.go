@@ -845,8 +845,8 @@ func TestForward_PVFraming_AnAnswerThatLimitsFramingIsRecorded(t *testing.T) {
 	if code, _ := k.get("/framed"); code != http.StatusOK {
 		t.Fatalf("the framed page got %d", code)
 	}
-	if fr := seen.readFraming(); fr == nil || fr.XFrameOptions != "DENY" {
-		t.Fatalf("framing = %+v, want X-Frame-Options DENY", fr)
+	if fr := seen.readFraming(); fr == nil || fr.XFrameOptions != "DENY" || fr.Path != "/framed" {
+		t.Fatalf("framing = %+v, want X-Frame-Options DENY on /framed", fr)
 	}
 }
 

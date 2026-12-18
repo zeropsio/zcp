@@ -67,10 +67,13 @@ type Exit struct {
 // framing sent: each X-Frame-Options value, joined, and each
 // Content-Security-Policy frame-ancestors directive's source list, one entry
 // per directive ("" for a directive with no source, which frames nowhere).
-// At is when that answer passed the preview forward.
+// Path is the page the answer was for, as its request named it, without the
+// query: a refusal holds for that page, not for the whole server. At is when
+// that answer passed the preview forward.
 type Framing struct {
 	XFrameOptions  string    `json:"xFrameOptions,omitempty"`
 	FrameAncestors []string  `json:"frameAncestors,omitempty"`
+	Path           string    `json:"path,omitempty"`
 	At             time.Time `json:"at"`
 }
 
