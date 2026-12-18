@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/wiring"
 )
 
@@ -25,21 +26,17 @@ type PartValues struct {
 type Affecting struct {
 	Parts         []PartValues
 	Touched       []string
-	Stated        []PartRef
+	Stated        []hq.PartRef
 	SubdomainHost string
 }
-
-// PartRef names a part by its repository and the hostname of its main's
-// preview.
-type PartRef struct{ Repo, Part string }
 
 // Changed is whether the change changes part: a part of a repository it
 // touches that its Mate stated, or, with none stated there, any part of a
 // touched repository. A stated part of a repository the change does not
 // touch (merged ahead) runs its main.
-func (in Affecting) Changed(part PartRef) bool {
+func (in Affecting) Changed(part hq.PartRef) bool {
 	touched := func(repo string) bool { return slices.Contains(in.Touched, repo) }
-	stated := slices.ContainsFunc(in.Stated, func(s PartRef) bool { return touched(s.Repo) })
+	stated := slices.ContainsFunc(in.Stated, func(s hq.PartRef) bool { return touched(s.Repo) })
 	return touched(part.Repo) && (!stated || slices.Contains(in.Stated, part))
 }
 
@@ -74,7 +71,7 @@ func AffectedParts(in Affecting) []AffectedPart {
 	}
 	affected := map[string]bool{}
 	for _, p := range in.Parts {
-		if in.Changed(PartRef{Repo: p.Repo, Part: p.Part}) {
+		if in.Changed(hq.PartRef{Repo: p.Repo, Part: p.Part}) {
 			affected[p.Part] = true
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/hq"
 )
 
 // shop is an application of three repositories: a storefront calling its
@@ -41,7 +43,7 @@ func TestAffectedParts_AFAnyRepository_ACallerOfATouchedRepositoryJoinsAsACaller
 		{Repo: "web", Part: "storestage", Values: map[string]string{"API_URL": "http://apistage:3000"}},
 		{Repo: "web", Part: "apistage"},
 	}
-	got := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}, Stated: []PartRef{{Repo: "web", Part: "apistage"}}})
+	got := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}, Stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}})
 	want := []AffectedPart{
 		{Repo: "web", Part: "apistage", Changed: true},
 		{Repo: "web", Part: "storestage", Calls: []string{"apistage"}},
@@ -54,7 +56,7 @@ func TestAffectedParts_AFAnyRepository_ACallerOfATouchedRepositoryJoinsAsACaller
 // witness: internal/ops/wiring/wiring.go | found = append(found, n.addresses(value, parts)...) → found = append(found)
 func TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart(t *testing.T) {
 	t.Parallel()
-	got := AffectedParts(Affecting{Parts: shop(), Touched: []string{"web"}, Stated: []PartRef{{Repo: "web", Part: "storestage"}}, SubdomainHost: "a012.prg1.zerops.app"})
+	got := AffectedParts(Affecting{Parts: shop(), Touched: []string{"web"}, Stated: []hq.PartRef{{Repo: "web", Part: "storestage"}}, SubdomainHost: "a012.prg1.zerops.app"})
 	want := []AffectedPart{
 		{Repo: "api", Part: "apistage", Calls: []string{"storestage"}},
 		{Repo: "web", Part: "adminstage", Calls: []string{"apistage"}},
@@ -70,7 +72,7 @@ func TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart(t *te
 func TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged(t *testing.T) {
 	t.Parallel()
 	parts := []PartValues{{Repo: "web", Part: "storestage"}, {Repo: "web", Part: "adminstage"}}
-	got := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}, Stated: []PartRef{{Repo: "web", Part: "adminstage"}}})
+	got := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}, Stated: []hq.PartRef{{Repo: "web", Part: "adminstage"}}})
 	want := []AffectedPart{{Repo: "web", Part: "adminstage", Changed: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("affected = %+v, want %+v", got, want)
@@ -78,7 +80,7 @@ func TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged(t *testing.T) {
 	// A stated part of a repository the change does not touch (merged
 	// ahead) runs its main.
 	ahead := AffectedParts(Affecting{Parts: append(slices.Clone(parts), PartValues{Repo: "api", Part: "apistage"}),
-		Touched: []string{"web"}, Stated: []PartRef{{Repo: "web", Part: "adminstage"}, {Repo: "api", Part: "apistage"}}})
+		Touched: []string{"web"}, Stated: []hq.PartRef{{Repo: "web", Part: "adminstage"}, {Repo: "api", Part: "apistage"}}})
 	if !reflect.DeepEqual(ahead, want) {
 		t.Errorf("with a part of another repository stated = %+v, want %+v", ahead, want)
 	}

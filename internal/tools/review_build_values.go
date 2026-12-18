@@ -158,12 +158,9 @@ func (p *previewValues) ofBody(ctx context.Context, part hq.PreviewPart, body st
 // or one failed read, never holds the change's build. A changed part that
 // cannot be read does.
 func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repos []hq.BuildRepo, stated []hq.PartRef, mainOf func(repo string) string) (out []hq.PreviewPart, unread []string, err error) {
-	in := ops.Affecting{}
+	in := ops.Affecting{Stated: stated}
 	for _, r := range repos {
 		in.Touched = append(in.Touched, r.Repo)
-	}
-	for _, s := range stated {
-		in.Stated = append(in.Stated, ops.PartRef{Repo: s.Repo, Part: s.Part})
 	}
 	byPart := map[string]hq.PreviewPart{}
 	for _, part := range all {
@@ -174,7 +171,7 @@ func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repo
 			switch {
 			case err == nil:
 				values = read
-			case in.Changed(ops.PartRef{Repo: part.Repo, Part: part.Part}):
+			case in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}):
 				return nil, nil, err
 			default:
 				unread = append(unread, fmt.Sprintf("part %s of repository %s is not wired as a caller: its values could not be read (%v)", part.Part, part.Repo, err))

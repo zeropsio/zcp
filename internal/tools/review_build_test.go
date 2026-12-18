@@ -4024,7 +4024,7 @@ func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testi
 	}
 }
 
-// witness: internal/tools/review_build_values.go | case in.Changed(ops.PartRef{Repo: part.Repo, Part: part.Part}): → case true:
+// witness: internal/tools/review_build_values.go | case in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}): → case true:
 // witness: internal/tools/review_build_take.go | if _, covered := build.In(repo); err != nil && !covered { → if _, covered := build.In(repo); false && !covered {
 func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothing(t *testing.T) {
 	t.Parallel()

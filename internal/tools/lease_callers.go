@@ -151,10 +151,7 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 			stated = append(stated, hq.PartRef{Repo: lease.HQ.Repo, Part: part})
 		}
 	}
-	in := ops.Affecting{Touched: slices.Sorted(maps.Keys(checkouts))}
-	for _, s := range stated {
-		in.Stated = append(in.Stated, ops.PartRef{Repo: s.Repo, Part: s.Part})
-	}
+	in := ops.Affecting{Stated: stated, Touched: slices.Sorted(maps.Keys(checkouts))}
 	if changes, err := workflow.ListHQChanges(c.lease.StateDir); err == nil {
 		for _, change := range changes {
 			if change.AppID == app && change.Branch == branch {
