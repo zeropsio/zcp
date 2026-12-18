@@ -79,14 +79,14 @@ func TestLearnChangeLanding_ReadsAMissingChangeByTheStatesWindow(t *testing.T) {
 	}
 }
 
-// TestLearnChangeLanding_ClosedAfterOneRepositoryLanded_SaysWhatIsOnMain: a
+// TestLearnChangeLanding_HCClosedLanded_SaysWhatIsOnMain: a
 // change across two repositories whose Merge landed the first and was refused
 // in the second, then dropped, is said with what of it is on main by each
 // repository's landing (mergedSha) — never "closed without merging" or "none
 // of its work is on main" — and the pass in the landed repository brings main
 // up to date there. A change closed with nothing landed reads as before.
 // witness: internal/tools/hq_change.go | 	landed := hq.LandedRepos(repos) → 	landed := []string(nil)
-func TestLearnChangeLanding_ClosedAfterOneRepositoryLanded_SaysWhatIsOnMain(t *testing.T) {
+func TestLearnChangeLanding_HCClosedLanded_SaysWhatIsOnMain(t *testing.T) {
 	t.Parallel()
 	app := labApp
 	sha := "2222222222222222222222222222222222222222"

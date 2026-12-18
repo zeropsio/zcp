@@ -47,12 +47,12 @@ func TestProductionKnowsMergedWorkThePairHoldsNoRecordOf(t *testing.T) {
 	}
 }
 
-// TestProductionKnowsWorkLandedInAChangeThatClosed: a change whose Merge
+// TestProduction_HCProdLanded_KnowsWorkLandedInAChangeThatClosed: a change whose Merge
 // landed this repository (its mergedSha) and then closed — refused in
 // another of its repositories and dropped — left that work on main, so the
 // guidance reads it as work on main, never as none of the Mate's work there.
 // witness: internal/tools/hq_pair.go | if change.OnMain() || slices.Contains(hq.LandedRepos(change.Repos), repo.Repo) { → if change.OnMain() {
-func TestProductionKnowsWorkLandedInAChangeThatClosed(t *testing.T) {
+func TestProduction_HCProdLanded_KnowsWorkLandedInAChangeThatClosed(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
