@@ -2911,9 +2911,12 @@ change (its number, which names it in its application, HQ's protocol, Changes), 
 **The service.** zcp imports it with the type of the part's main's preview, one container, its mark,
 its part's own vault values and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing
 else is set on it. The vault values are the service variables of the part's main's preview as the
-vault holds them at the import, each wired (*Wiring*), except a `ZCP_*` name, a system variable and a
-key the deployed setup's `run.envVariables` also names, which the setup's value beats and Zerops
-refuses beside it (`TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired`). Shared
+vault holds them, each wired (*Wiring*), except a `ZCP_*` name, a system variable and a key the
+deployed setup's `run.envVariables` also names, which the setup's value beats and Zerops refuses
+beside it. Every build of the preview, not only the one that imports it, applies them again through
+the one wiring function before its deploy, so a vault edit reaches the change's previews at their
+next build (`TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired`,
+`TestPreviewBuild_RBVault_EachBuildAppliesTheVaultsValuesAgain`). Shared
 storage is mounted by the part's own `run.initCommands` (`zsc shared-storage mount`): an import's
 `mount:` is refused. The import's `enableSubdomainAccess` only creates the subdomain's variable;
 zcp enables the subdomain after the service's first deploy, before which Zerops refuses it
@@ -2952,7 +2955,7 @@ resolves to. A Draft's wired values reach its dev servers as its leases' overlay
 pool's image is never rebuilt. A part's preview is deployed from a copy of its source's zerops.yaml
 whose deployed setup carries its `run.envVariables` and `build.envVariables` wired, and Zerops's
 pipeline builds it, so an address a build bakes in is the preview's; its vault values are wired at
-its import (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
+each of its builds (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
 repository. A value in a setup's `run.envVariables` beats a service variable of the same key, and
 Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.
 `TestWire_WRForms_EachFormMovesToTheTablesPlace`, `TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing`,
