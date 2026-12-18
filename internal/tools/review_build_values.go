@@ -148,26 +148,36 @@ func (p *previewValues) ofBody(ctx context.Context, part hq.PreviewPart, body st
 }
 
 // affected is the build's part set out of every part of the application
-// (all): its changed parts — the parts stated, else every part of each
-// repository the build covers (repos) — and every part pointing into the
-// set, each with its role and calls, read where each part's copy runs
-// (mainOf: an uncovered repository's main). A part alone in its application
-// points at no other, so nothing is read for it. A part outside the changed
-// set whose values cannot be read points at nothing, and unread says so in
-// a line naming it: another repository between its merge and its stand-up,
-// or one failed read, never holds the change's build. A changed part that
-// cannot be read does.
+// (all), read where each part's copy runs (mainOf: an uncovered
+// repository's main): affectedBy with the repositories the build covers
+// (repos) as the touched ones.
 func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repos []hq.BuildRepo, stated []hq.PartRef, mainOf func(repo string) string) (out []hq.PreviewPart, unread []string, err error) {
-	in := ops.Affecting{Stated: stated}
+	touched := make([]string, 0, len(repos))
 	for _, r := range repos {
-		in.Touched = append(in.Touched, r.Repo)
+		touched = append(touched, r.Repo)
 	}
+	return p.affectedBy(ctx, all, touched, stated, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
+		return p.read(ctx, part, repos, mainOf)
+	})
+}
+
+// affectedBy is a change's part set out of every part of the application
+// (all), a build's and a Draft's alike: its changed parts
+// (ops.Affecting.Changed over touched and stated) and every part pointing
+// into the set, each with its role and calls, each part's values as read
+// gives them. A part alone in its application points at no other, so
+// nothing is read for it. A part outside the changed set whose values cannot
+// be read points at nothing, and unread says so in a line naming it: another
+// repository between its merge and its stand-up, or one failed read, never
+// holds the change. A changed part that cannot be read does.
+func (p *previewValues) affectedBy(ctx context.Context, all []hq.PreviewPart, touched []string, stated []hq.PartRef, read func(context.Context, hq.PreviewPart) (ops.PartValues, error)) (out []hq.PreviewPart, unread []string, err error) {
+	in := ops.Affecting{Touched: touched, Stated: stated}
 	byPart := map[string]hq.PreviewPart{}
 	for _, part := range all {
 		byPart[part.Part] = part
 		values := ops.PartValues{Repo: part.Repo, Part: part.Part}
 		if len(all) > 1 {
-			read, err := p.read(ctx, part, repos, mainOf)
+			read, err := read(ctx, part)
 			switch {
 			case err == nil:
 				values = read

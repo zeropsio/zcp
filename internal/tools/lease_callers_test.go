@@ -357,3 +357,31 @@ func TestMateRuns_DC7_ACallersCopyRunsAsItsChangesCaller(t *testing.T) {
 		t.Errorf("the agent's copy runs with role %q in change %d, want neither", api.Role, api.Change)
 	}
 }
+
+// witness: internal/tools/lease_callers.go | return "", fmt.Errorf("the main of %s is unknown", repo) → return "", nil
+// witness: internal/tools/review_build_values.go | case in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}): → case true:
+func TestLeaseCallers_DC8_APartOutsideTheDraftThatCannotBeReadPointsAtNothing(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	// HQ holds no main of docs yet, between its merge and its stand-up.
+	r.c.read = func() hq.MateRead {
+		repos := make([]hq.MateRepo, 0, 3)
+		for _, repo := range []string{"api", "appdev"} {
+			head := "main-of-" + repo
+			repos = append(repos, hq.MateRepo{Name: repo, MainHead: &head})
+		}
+		repos = append(repos, hq.MateRepo{Name: "docs"})
+		app := callersApp
+		return hq.HeardMateRead(hq.MateFacts{ProjectID: "proj-1", AppID: &app, Repos: repos})
+	}
+
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases of %s = %v, lines %q; want the web app leased beside a docs part zcp could not read", callersBranch, r.leases(t), lines)
+	}
+	if !slices.ContainsFunc(lines, func(line string) bool {
+		return strings.Contains(line, "docsstage") && strings.Contains(line, "could not be read")
+	}) {
+		t.Errorf("lines = %q, want one naming the docs part it could not read", lines)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -96,9 +97,13 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 	for part, pool := range values.pools {
 		partOf[pool] = part
 	}
-	affected, err := c.affected(ctx, app, branch, values, metas, partOf, copies, stated)
+	affected, unread, err := c.affected(ctx, app, branch, values, metas, partOf, copies, stated)
 	if err != nil {
 		return []string{fmt.Sprintf("The callers of branch %s were not read, so none was leased: %v.", branch, err)}
+	}
+	var lines []string
+	for _, line := range unread {
+		lines = append(lines, strings.ToUpper(line[:1])+line[1:]+", so the Draft reaches it at its main's preview.")
 	}
 	poolOf := map[string]string{}
 	for pool, part := range partOf {
@@ -110,13 +115,12 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 	}
 	wanted := map[string]bool{}
 	calls := map[string][]string{}
-	var lines []string
 	for _, a := range affected {
 		pool, ok := poolOf[a.Part]
 		if ok {
 			calls[pool] = a.Calls
 		}
-		if a.Changed || !ok {
+		if a.Role == topology.PreviewChanged || !ok {
 			continue
 		}
 		wanted[pool] = true
@@ -136,11 +140,16 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 	return lines
 }
 
-// affected is the Draft's affected set out of every part of app's pool
-// pairs: changed are stated, else the parts the agent leases; the touched
+// affected is the Draft's part set out of every part of app's pool pairs,
+// read as a build reads its set (previewValues.affectedBy): the touched
 // repositories are the ones the agent's leases hold the branch in and those
-// zcp's change ledger names for the branch.
-func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, stated []hq.PartRef) ([]ops.AffectedPart, error) {
+// zcp's change ledger names for the branch; stated are the handover's parts,
+// before one the parts the agent leases. Each part's values are its
+// repository's zerops.yaml where its copy runs: the agent's checkout in a
+// repository a lease holds the branch in, else its main in HQ. unread names
+// each part outside the changed set that could not be read and so points at
+// nothing.
+func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, stated []hq.PartRef) (out []hq.PreviewPart, unread []string, err error) {
 	checkouts := map[string]string{} // repository → an agent lease holding the branch there
 	leased := len(stated) == 0
 	for _, lease := range copies.agent {
@@ -151,62 +160,56 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 			stated = append(stated, hq.PartRef{Repo: lease.HQ.Repo, Part: part})
 		}
 	}
-	in := ops.Affecting{Stated: stated, Touched: slices.Sorted(maps.Keys(checkouts))}
+	touched := slices.Sorted(maps.Keys(checkouts))
 	if changes, err := workflow.ListHQChanges(c.lease.StateDir); err == nil {
 		for _, change := range changes {
 			if change.AppID == app && change.Branch == branch {
-				in.Touched = append(in.Touched, change.Repos...)
+				touched = append(touched, change.Repos...)
 			}
 		}
 	}
-	bodies := map[string]string{}
-	var read *hq.MateRead
+	var all []hq.PreviewPart
 	for _, meta := range metas {
-		part, pooled := partOf[meta.Hostname]
-		if !pooled {
-			continue
+		if part, pooled := partOf[meta.Hostname]; pooled {
+			all = append(all, hq.PreviewPart{Repo: meta.HQ.Repo, Part: part, Setup: meta.Stages[0].SetupName})
 		}
-		repo := meta.HQ.Repo
-		body, ok := bodies[repo]
+	}
+	type body struct {
+		text string
+		err  error
+	}
+	bodies := map[string]body{}
+	var read *hq.MateRead
+	return values.affectedBy(ctx, all, touched, stated, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
+		got, ok := bodies[part.Repo]
 		if !ok {
-			var err error
-			if alias, leased := checkouts[repo]; leased {
-				_, body, err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, alias, ops.LeaseWorkDir)
+			if alias, leased := checkouts[part.Repo]; leased {
+				_, got.text, got.err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, alias, ops.LeaseWorkDir)
 			} else {
 				if read == nil {
 					r := c.read()
 					read = &r
 				}
-				body, err = c.mainYaml(ctx, values, *read, repo)
+				got.text, got.err = c.mainYaml(ctx, values, *read, part.Repo)
 			}
-			if err != nil {
-				return nil, err
-			}
-			bodies[repo] = body
+			bodies[part.Repo] = got
 		}
-		setup := ""
-		if len(meta.Stages) > 0 {
-			setup = meta.Stages[0].SetupName
+		if got.err != nil {
+			return ops.PartValues{}, got.err
 		}
-		got, err := values.ofBody(ctx, hq.PreviewPart{Repo: repo, Part: part, Setup: setup}, body)
-		if err != nil {
-			return nil, err
-		}
-		in.Parts = append(in.Parts, got)
-	}
-	in.SubdomainHost = values.subdomainHost
-	return ops.AffectedParts(in), nil
+		return values.ofBody(ctx, part, got.text)
+	})
 }
 
-// mainYaml is the zerops.yaml of repo's main as HQ holds it; none where HQ
-// holds no main of it yet.
+// mainYaml is the zerops.yaml of repo's main as HQ holds it; an error where
+// HQ holds no main of it yet, as a build reads it.
 func (c *draftCallers) mainYaml(ctx context.Context, values *previewValues, read hq.MateRead, repo string) (string, error) {
 	row, err := read.Repo(repo)
 	if err != nil {
 		return "", fmt.Errorf("HQ's main of %s was not read: %w", repo, err)
 	}
 	if row == nil || row.MainHead == nil {
-		return "", nil
+		return "", fmt.Errorf("the main of %s is unknown", repo)
 	}
 	return values.zeropsYaml(ctx, hq.BuildRepo{Repo: repo, Main: *row.MainHead})
 }
