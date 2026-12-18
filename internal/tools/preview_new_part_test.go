@@ -82,13 +82,16 @@ func (f *fakeHQ) pushAppBranch(branch string, files map[string]string) string {
 // Draft #1 on add-site adds the part site (its pool sitepool runs, its
 // stage sitestage does not), and #2 on fix-index changes app's code; and
 // web, whose part webstage calls the site. sitePoolEnv is the new part's
-// pool's own service variables.
+// pool's own service variables, siteRun the run block of its stage setup.
+// bunSiteRun is a dynamic stage setup's run block, serving HTTP on 3000.
+const bunSiteRun = "      base: bun@1.2\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: bun index.js\n"
+
 type newPartPreviewLab struct {
 	appHead, otherHead, webMain string
 	prepare                     func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared
 }
 
-func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar) newPartPreviewLab {
+func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun string) newPartPreviewLab {
 	t.Helper()
 	f := newFakeHQ(t)
 	lab := newHQLabWithHQ(t, f)
@@ -105,7 +108,7 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar) ne
 		"  - hostname: webpool\n    type: swarm@1\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: webpool\n" +
 		"  - hostname: webstage\n    type: nodejs@22\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: web\n"})
 	appHead := f.pushAppBranch("add-site", map[string]string{
-		"zerops.yaml":           "zerops:\n  - setup: sitepool\n    run:\n      start: zcp-devsup run\n  - setup: site\n    run:\n      base: bun@1.2\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: bun index.js\n",
+		"zerops.yaml":           "zerops:\n  - setup: sitepool\n    run:\n      start: zcp-devsup run\n  - setup: site\n    run:\n" + siteRun,
 		".zcp/dev-servers.json": `{"version":1,"previewPortBase":4000}` + "\n",
 	})
 	otherHead := f.pushAppBranch("fix-index", map[string]string{"index.js": "console.log('fixed')\n"})
@@ -164,7 +167,7 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar) ne
 // witness: internal/tools/review_build_take.go | declared.Scheme = "http" → declared.Scheme = "tcp"
 func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartPreviewLab(t, nil)
+	lab := newNewPartPreviewLab(t, nil, bunSiteRun)
 	prepare := func(number int, appHead string) []previewBinding {
 		return lab.prepare(number, []hq.BuildRepo{{Repo: "app", Head: appHead}}).bindings
 	}
@@ -222,7 +225,7 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 	t.Parallel()
 	// The new part's pool names web's stage in a variable of its own: the
 	// part calls web.
-	lab := newNewPartPreviewLab(t, []platform.ServiceEnvVar{{ID: "env-1", Key: "API_URL", Content: "http://webstage:3000"}})
+	lab := newNewPartPreviewLab(t, []platform.ServiceEnvVar{{ID: "env-1", Key: "API_URL", Content: "http://webstage:3000"}}, bunSiteRun)
 
 	// A change of web: the site is no caller of it, as it runs no stage.
 	web := lab.prepare(3, []hq.BuildRepo{{Repo: "web", Head: lab.webMain}})
@@ -243,5 +246,24 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 	i := slices.IndexFunc(own.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
 	if i < 0 || own.bindings[i].part.Role != topology.PreviewChanged {
 		t.Fatalf("the Draft's build = %+v, want the part it adds built as changed", own.bindings)
+	}
+}
+
+// witness: internal/tools/review_build_take.go | if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) { → if false {
+func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *testing.T) {
+	t.Parallel()
+	// Each stage setup declares no port: the runtime serves on the
+	// platform's. One case, so the lab's skip under -short is the case's.
+	for _, base := range []string{"static", "nginx@1.22", "php-nginx@8.4"} {
+		lab := newNewPartPreviewLab(t, nil, "      base: "+base+"\n")
+		prepared := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead}})
+		i := slices.IndexFunc(prepared.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+		if i < 0 {
+			t.Fatalf("%s: the Draft's build = %+v, want the part it adds", base, prepared.bindings)
+		}
+		port, _ := ops.PreferredHTTPPort(prepared.bindings[i].stage.Ports)
+		if port.Port != 80 || !ops.IsHTTPPort(port) || !prepared.bindings[i].http {
+			t.Errorf("%s: the new part's preview = %+v, want it serving HTTP on the platform's port 80", base, prepared.bindings[i].stage)
+		}
 	}
 }

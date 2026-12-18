@@ -346,11 +346,12 @@ func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app 
 // B-10): its setup is on the change's head in its repository (at) and not on
 // main. It stands in by what the plan recorded for the part, never the
 // recipe repository's tiers, which may carry none of it: typed by the
-// setup's run.base, serving on its run.ports, opened to the internet as its
-// pool is. elsewhere: neither main nor the head holds the setup — another
-// Draft adds the part, and this build has none of it. nil for a setup main
-// holds, or a head or main the build does not name: a main's preview the
-// project lacks.
+// setup's run.base, serving on its run.ports — a static, nginx or PHP
+// runtime, which declares none, on the platform's port 80 — opened to the
+// internet as its pool is. elsewhere: neither main nor the head holds the
+// setup — another Draft adds the part, and this build has none of it. nil for
+// a setup main holds, or a head or main the build does not name: a main's
+// preview the project lacks.
 func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.BuildRepo, part hq.PreviewPart, pool *platform.ServiceStack) (stage *platform.ServiceStack, elsewhere bool, err error) {
 	if at.Head == "" || at.Main == "" {
 		return nil, false, nil
@@ -399,6 +400,11 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 			declared.Scheme = "http"
 		}
 		stage.Ports = append(stage.Ports, declared)
+	}
+	// A static, nginx or PHP runtime serves on the platform's port 80
+	// without declaring it.
+	if !slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) && ops.IsImplicitWebServerType(setup.Run.Base) {
+		stage.Ports = append(stage.Ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: "http"})
 	}
 	return stage, false, nil
 }
