@@ -1082,7 +1082,7 @@ func (gf *groupFixture) heldGroup(t *testing.T) {
 func earliestAcquiredFirst(views []LeaseView) bool {
 	return !slices.ContainsFunc(views, func(v LeaseView) bool { return v.AcquiredAt == "" }) &&
 		slices.IsSortedFunc(views, func(a, b LeaseView) int {
-			return cmp.Or(cmp.Compare(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.Alias, b.Alias))
+			return cmp.Or(compareLeaseAcquiredAt(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.Alias, b.Alias))
 		})
 }
 

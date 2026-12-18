@@ -90,7 +90,7 @@ func TestLeasePark_StopRefusedUnknownLease_NeverRemounted(t *testing.T) {
 	pf.swarm.foreign = map[string]bool{}
 	pf.swarm.stopErr = &platform.SwarmError{Status: 400, Code: "containerAction", Reason: platform.SwarmReasonUnknownLease,
 		Message: "no reservation of this container is held by that lease - acquire it again"}
-	swarm := raceStopSwarm{powerSwarm{orderedSwarm{fakeSwarm: pf.swarm, events: &pf.events}}}
+	swarm := raceStopSwarm{powerSwarm{orderedSwarm{fakeSwarm: pf.swarm, events: pf.sink()}}}
 	pf.deps.Swarm = func(string, string) SwarmAPI { return swarm }
 
 	v, err := LeasePark(context.Background(), pf.deps, "devpool-3")

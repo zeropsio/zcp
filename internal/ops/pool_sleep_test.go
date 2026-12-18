@@ -28,7 +28,7 @@ type poolPowerClient struct {
 	ending int
 	// readErr fails each read of svc-pool.
 	readErr error
-	events  *[]string
+	events  eventSink
 }
 
 func (c *poolPowerClient) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
@@ -53,7 +53,7 @@ func (c *poolPowerClient) GetService(ctx context.Context, id string) (*platform.
 func (c *poolPowerClient) StartService(ctx context.Context, id string) (*platform.Process, error) {
 	c.mu.Lock()
 	c.status = "ACTIVE"
-	*c.events = append(*c.events, "service-start")
+	c.events.add("service-start")
 	c.mu.Unlock()
 	return c.Mock.StartService(ctx, id)
 }
@@ -61,7 +61,7 @@ func (c *poolPowerClient) StartService(ctx context.Context, id string) (*platfor
 func (c *poolPowerClient) StopService(ctx context.Context, id string) (*platform.Process, error) {
 	c.mu.Lock()
 	c.status = "STOPPED"
-	*c.events = append(*c.events, "service-stop")
+	c.events.add("service-stop")
 	c.mu.Unlock()
 	return c.Mock.StopService(ctx, id)
 }
@@ -74,7 +74,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 	pf := newParkFixture(t, false)
 	mock := pf.deps.Client.(*platform.Mock)
 	mock.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: platform.ProcessStatusFinished})
-	client := &poolPowerClient{Mock: mock, status: status, events: &pf.events}
+	client := &poolPowerClient{Mock: mock, status: status, events: pf.sink()}
 	pf.deps.Client, pf.deps.MateEnabled, pf.deps.Env = client, true, mateLiveEnv
 	if status == "STOPPED" {
 		delete(pf.mounter.states, "/var/www/devpool-3")
