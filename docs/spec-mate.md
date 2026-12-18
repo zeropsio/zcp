@@ -2860,8 +2860,9 @@ change's head in a repository the change touches, its repository's `main` otherw
 vault values: the service variables of its main's preview and of its pool as the vault holds them
 (§5.8), never a project variable or a system variable. A value **points at** a part when, whole or
 as one item of a comma-separated list, it is the hostname of the part's main's preview; holds that
-hostname as the host after `://` or after `@`; is a reference `${<host>_<key>}` to that service; or
-is the part's public address, written out (`https://<host>-<subdomain host>-<port>.` and the
+hostname as the host after `://` or after `@`; is `<host>:<port>` with no scheme; is a reference
+`${<host>_hostname}` or `${<host>_zeropsSubdomain}` to that service (a reference to any other key, a
+secret or a port, points at nothing and makes no part affected); or is the part's public address, written out (`https://<host>-<subdomain host>-<port>.` and the
 project's domain, the label the project's `zeropsSubdomainHost`) or in the
 `https://<host>-${zeropsSubdomainHost}-<port>.` form, no `-<port>` for port 80, a path or query
 after it kept — `<host>` throughout the hostname of the part's main's preview. A value that names a
@@ -2878,6 +2879,8 @@ values point at, which order the change's runs (*The runs value*) and its reposi
 Every part outside the set is shared: the change reaches it at its main's preview.
 `TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild`,
 `TestPointsAt_AFForms_EachFormOfAValueNamesItsPart`,
+`TestPointsAt_AFHostPort_AHostAndPortWithNoSchemeNamesItsPart`,
+`TestPointsAt_AFReference_OnlyAHostnameOrSubdomainReferencePoints`,
 `TestAffectedParts_AFClosure_APartPointingAtTheSetJoinsUntilNoneDoes`,
 `TestAffectedParts_AFAnyRepository_ACallerOfATouchedRepositoryJoinsAsACaller`,
 `TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart`,
@@ -2930,14 +2933,15 @@ service's address (*The service*). Main's previews hold every part as itself, so
 there. A group environment's holds each part under the tier's name for it, with its address there
 (§10.10, *What a tier carries*). One function (`ops.Wire`) applies a place's table to every value a
 copy of a part gets there and rewrites each value that points at a part the table holds, in the form
-it was written: a hostname, or the host after `://` or `@`, to the table's hostname; a public address
+it was written: a hostname, the host after `://` or `@`, or the host of `<host>:<port>`, to the table's
+hostname; a public address
 to the table's address, its path or query kept; an item of a list alone. A value pointing at a part
 the table does not hold keeps its value and reaches that part's main's preview. In a copy beside main's
-previews (a Draft, a change's previews) only addresses move: a reference `${<host>_<key>}` moves to
-the table's host only where `<key>` is an address of the part (`hostname`, `zeropsSubdomain`, or a
-variable of the part whose own value points at a part), and one to any other value
-(`${apistage_API_TOKEN}`) keeps reading main's preview's, whose secret the copy shares. A group
-environment is a project of its own, so there every reference to a part moves. In a Draft, where a
+previews (a Draft, a change's previews) only addresses move: a reference `${<host>_hostname}` or
+`${<host>_zeropsSubdomain}` moves to the table's host, and one to any other key
+(`${apistage_API_TOKEN}`, a port) moves nothing and keeps reading main's preview's value, whose
+secret the copy shares. A group environment is a project of its own, so there every reference to a
+part moves. In a Draft, where a
 container has no service of its own to reference, a moved reference is written as the value it
 resolves to. A Draft's wired values reach its dev servers as its leases' overlays (DP-22); its
 pool's image is never rebuilt. A part's preview is deployed from a copy of its source's zerops.yaml
@@ -2946,7 +2950,7 @@ pipeline builds it, so an address a build bakes in is the preview's; its vault v
 its import (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
 repository. A value in a setup's `run.envVariables` beats a service variable of the same key, and
 Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.
-`TestWire_WRForms_EachFormMovesToTheTablesPlace`, `TestWire_WRSecret_ACopyKeepsAReferenceToASecret`,
+`TestWire_WRForms_EachFormMovesToTheTablesPlace`, `TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing`,
 `TestWire_WREnvironment_AGroupTierMovesEveryReference`, `TestWire_WRBuildList_APreviewBuildsWithItsWiredBuildValues`,
 `TestWire_WRUnheld_APartTheTableLacksKeepsItsValue`.
 
