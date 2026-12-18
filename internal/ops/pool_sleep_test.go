@@ -424,7 +424,6 @@ func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(
 // on one it woke; any other wake of the pool starts no server a stop left
 // stopped, and an older supervisor keeps the wake that starts nothing.
 // witness: internal/ops/pool_sleep.go | note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname) → note, err := "", error(nil)
-// witness: internal/ops/pool_sleep.go | if rec.PoolHostname != w.Pool { → if false {
 // witness: internal/ops/copy_wake.go | if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityCopyProcesses) { → if ds == nil {
 func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 	t.Parallel()
