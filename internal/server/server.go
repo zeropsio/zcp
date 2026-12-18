@@ -94,13 +94,38 @@ func (s *Server) CallCount() int64 { return s.calls.Load() }
 // started off the startup path — the dev-server keeper's retire, a Mate's
 // recipe pass — and what tool calls started and returned without waiting
 // for: zerops_lease's warm creates and clones (DP-27, DP-32), each bounded by
-// its own deadline, and the recipe pass a call that changed what the recipe
-// reads asked for (tools.RecipeFollower), which Stop drops while it waits.
-// zcp itself never waits for it — a process that ends cuts it short, and
-// status says so — but a caller that tears down what that work reads or
-// writes (the state directory, the HTTP transport) waits first, or stops the
-// server (Stop).
+// its own deadline, the recipe pass a call that changed what the recipe
+// reads asked for (tools.RecipeFollower), which Stop drops while it waits,
+// and a callers pass that outlived its handover (DP-44). Serve's exit waits
+// for it up to exitDrainBound (Run); a caller that tears down what that work
+// reads or writes (the state directory, the HTTP transport) waits first, or
+// stops the server (Stop).
 func (s *Server) WaitBackground() { s.background.Wait() }
+
+// exitDrainBound is how long serve's exit waits for the server's background
+// work once the session ended. A lease caller's reservation in flight runs to
+// its own deadline (ops.LeaseCallTimeout) whatever the pass's context says,
+// then records the lease or hands the container back; the extra minute is for
+// that record. Past it the process exits and what still runs is cut short.
+const exitDrainBound = ops.LeaseCallTimeout + time.Minute
+
+// stopWithin is Stop bounded: it ends New's own background work and waits
+// for everything running off a caller's path, but no longer than bound.
+func (s *Server) stopWithin(bound time.Duration) {
+	if s.stop != nil {
+		s.stop()
+	}
+	drained := make(chan struct{})
+	go func() {
+		s.background.Wait()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(bound):
+		fmt.Fprintf(os.Stderr, "zcp: exiting with background work still running after %s\n", bound)
+	}
+}
 
 // Stop ends New's own background work — its context is cancelled, so a
 // start pass gives up at its next call — and waits for everything running
@@ -656,11 +681,14 @@ func (s *Server) Run(ctx context.Context, mcpStdout io.Writer) error {
 	}
 
 	runErr := s.server.Run(ctx, transport)
-	if !enabled {
-		return runErr
+	if enabled {
+		runErr = errors.Join(runErr, mcpRecorder.Close(mcpCaptureStatus(runErr)))
 	}
-	captureErr := mcpRecorder.Close(mcpCaptureStatus(runErr))
-	return errors.Join(runErr, captureErr)
+	// The session ended (its input closed, or a signal ended ctx): the
+	// server's own work stops, and what is in flight gets to finish and
+	// record before the process exits (exitDrainBound).
+	s.stopWithin(exitDrainBound)
+	return runErr
 }
 
 // mcpTransport builds the stdio transport: stdin in, the supplied writer out.
