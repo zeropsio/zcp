@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +17,9 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -503,5 +508,78 @@ func TestDescribeChange_HCHandoverCallerLines_AFailedHQWriteKeepsTheCallersLines
 	}
 	if !strings.Contains(body, "The callers of branch feature were not read") {
 		t.Errorf("refused handover = %s, want the callers pass's line kept", body)
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | lines := draftCallersFor(deps, httpClient, rt).passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts) → lines := []string(nil)
+// witness: internal/tools/hq_change_description.go | 		reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch) → 		_ = mate.StatusFilePath()
+func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheHandover(t *testing.T) {
+	statusPath := filepath.Join(t.TempDir(), "status.json")
+	t.Setenv(mate.EnvStatusFile, statusPath)
+	var atHandover map[string]mate.CopyState
+	callersRead := false
+	var rig *handoverRig
+	rig = newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPatch {
+			status, err := mate.ReadStatus(statusPath)
+			if err != nil {
+				return nil, err
+			}
+			atHandover = map[string]mate.CopyState{}
+			for _, lease := range status.Copies.Leases {
+				atHandover[lease.Alias] = lease.State
+			}
+			stub := rig.d.ssh.(*leaseStubSSH)
+			stub.mu.Lock()
+			callersRead = slices.ContainsFunc(stub.calls, func(command string) bool { return strings.Contains(command, "for f in zerops.yaml zerops.yml") })
+			stub.mu.Unlock()
+		}
+		return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+	})
+	// The agent's copy of the api on the branch, last read starting, and a
+	// docs part the callers pass reads the copy's values for.
+	writeContractLeaseRecord(t, rig.d.stateDir, "apipool", "svc-apipool", "c-3", 3, "feature", "https://hq.example/git/org-1/app/code", "", &hq.RepoRef{AppID: "app", Repo: "code"})
+	for part, repo := range map[string]string{"api": "code", "docs": "docs"} {
+		meta := &workflow.ServiceMeta{Hostname: part + "pool", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part + "pool"}, Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part + "stage"}}}
+		if err := workflow.WriteServiceMeta(rig.d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ops.PublishMateLeases(rig.d.stateDir, statusPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := mate.UpdateStatus(statusPath, func(s *mate.Status) {
+		for i := range s.Copies.Leases {
+			s.Copies.Leases[i].State = mate.CopyStarting
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"api","port":3000,"command":"run api","preview":true}]}`)
+	c.StableNumber = 3
+	// The checkout answers its reads; the copy's container, its supervisor.
+	stub, ok := rig.d.ssh.(*leaseStubSSH)
+	if !ok {
+		t.Fatalf("rig ssh = %T", rig.d.ssh)
+	}
+	stub.mu.Lock()
+	stub.fn = func(command string) ([]byte, error) {
+		if strings.Contains(command, "checkout-head:") {
+			return draftCheckout{}.checkout(command)
+		}
+		return c.ExecSSH(t.Context(), "apipool-3", command)
+	}
+	stub.mu.Unlock()
+
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	if failed || len(rig.written()) != 1 {
+		t.Fatalf("handover = %s, edits %+v, want it taken", body, rig.written())
+	}
+	if !callersRead {
+		t.Errorf("HQ heard the handover before the callers pass read the Draft's copy")
+	}
+	if want := map[string]mate.CopyState{"apipool-3": mate.CopyRunning}; !maps.Equal(atHandover, want) {
+		t.Errorf("copies when HQ heard the handover = %v, want %v", atHandover, want)
 	}
 }
