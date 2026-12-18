@@ -485,7 +485,7 @@ func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 // while nothing of it is wanted running.
 // witness: internal/ops/copy_wake.go | return []string{preview.Name} → return nil
 // witness: internal/ops/copy_wake.go | return nil // the copy reads stopped whatever runs → continue
-// witness: internal/ops/copy_wake.go | case st.Desired != devsup.DesiredStopped: → case false:
+// witness: internal/ops/copy_wake.go | case st.Desired != devsup.DesiredStopped: → case st.Desired == "":
 // witness: internal/ops/copy_wake.go | if len(auto) > 0 { → if false {
 func TestPoolWake_LPWakeCopyServers_WhatACopyNeedsToReadRunning(t *testing.T) {
 	t.Parallel()
