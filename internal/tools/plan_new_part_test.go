@@ -3,8 +3,10 @@ package tools
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -81,10 +83,10 @@ func composeNewPartTiers(_ context.Context, draft []bundle.GroupRuntime) (draftC
 }
 
 // leaseBranch makes this process's conversation hold a lease of the pool
-// "apipool" on the branch add-site, as an acquire records it.
-func (l *newPartLab) leaseBranch() {
+// "apipool" on branch, as an acquire records it.
+func (l *newPartLab) leaseBranch(branch string) {
 	l.t.Helper()
-	writeLeaseRecordFile(l.t, l.stateDir, "apipool", "svc-pool", "c-abc", 1, "add-site")
+	writeLeaseRecordFile(l.t, l.stateDir, "apipool", "svc-pool", "c-abc", 1, branch)
 	recordLeaseSessions(l.stateDir, []ops.LeaseView{{Alias: "apipool-1", AcquiredAt: "2026-10-23T18:00:00Z"}})
 }
 
@@ -122,7 +124,7 @@ func (l *newPartLab) fileAt(repo, ref, path string) string {
 func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false, true)
-	lab.leaseBranch()
+	lab.leaseBranch("add-site")
 	mainBefore := lab.refHead("app", "refs/heads/main")
 
 	if err := lab.plan(); err != nil {
@@ -182,7 +184,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, false)
-	lab.leaseBranch()
+	lab.leaseBranch("add-site")
 	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
 
 	err := lab.plan()
@@ -201,6 +203,61 @@ func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *t
 	}
 	if change := lab.hq.answeredOpen("app", "add-site"); change != nil || !strings.Contains(refusal.Message, "closed it again") {
 		t.Errorf("the change the plan opened = %+v, refusal %q: want it closed again, and said", change, refusal.Message)
+	}
+}
+
+// witness: internal/tools/pooled_draft.go | if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); err != nil { → if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); false && err != nil {
+func TestPlanNewPart_NPElsewhere_APartAnotherDraftCarriesIsRefused(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the first plan: %v", err)
+	}
+	lab.snapshotMate(t.Context())
+	lab.leaseBranch("other-work")
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "rides on this Mate's change #1") {
+		t.Fatalf("plan = %v, want a refusal naming the Draft that carries the part", err)
+	}
+	for _, repo := range []string{"app", hq.RecipeRepo} {
+		if head := lab.refHead(repo, "refs/heads/other-work"); head != "" {
+			t.Errorf("%s's other-work was written (%s)", repo, head)
+		}
+	}
+	if change := lab.hq.answeredOpen("app", "other-work"); change != nil {
+		t.Errorf("the change the second plan opened is still open: %+v", change)
+	}
+}
+
+// witness: internal/tools/pooled_draft.go | if drafted { → if false {
+func TestPlanNewPart_NPHealed_APlanSentAgainWritesTheHalfItLacked(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	// The first send's tier push never reached HQ.
+	lab.hq.refuseWith(http.StatusServiceUnavailable, "unavailable", "", 1, func(r *http.Request) bool {
+		return strings.Contains(r.URL.Path, "/"+hq.RecipeRepo) && strings.Contains(r.URL.Path, "git-receive-pack")
+	})
+	if err := lab.plan(); err == nil {
+		t.Fatal("the first plan passed though its tier push failed")
+	}
+	if lab.refHead(hq.RecipeRepo, "refs/heads/add-site") != "" {
+		t.Fatal("the tier push the lab refused reached the recipe repository")
+	}
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the plan sent again: %v", err)
+	}
+
+	if body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", hq.RecipeTierPaths[hq.RecipeTierMate]); !strings.Contains(body, "hostname: sitestage") {
+		t.Errorf("the tier entries are still missing after the plan was sent again:\n%s", body)
+	}
+	if n := lab.hq.openCount("app"); n != 1 {
+		t.Errorf("%d changes are open in app, want the one Draft", n)
 	}
 }
 
@@ -256,7 +313,7 @@ func TestPlanNewPart_NPPoolOnly_ADraftsNewPartHasItsPoolAndNoStage(t *testing.T)
 func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
-	lab.leaseBranch()
+	lab.leaseBranch("add-site")
 	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
 
 	if err := lab.plan(); err != nil {
@@ -329,7 +386,7 @@ func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false, true)
-	lab.leaseBranch()
+	lab.leaseBranch("add-site")
 
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -344,5 +401,33 @@ func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t
 	d := lab.birth.draft
 	if d == nil || !strings.Contains(d.words(), "has no tier yet") {
 		t.Fatalf("the answer does not say the recipe carries no tier entry:\n%v", d)
+	}
+}
+
+// witness: internal/tools/pooled_draft.go | if err == nil && joined.Change.Number != draft.number { → if false && err == nil && joined.Change.Number != draft.number {
+func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true, true)
+	lab.leaseBranch("add-site")
+	// A person closes the Draft between its open and the recipe
+	// repository's join: HQ answers the join with a recipe change of its own.
+	var opens atomic.Int32
+	lab.hq.around(func(r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes" && opens.Add(1) == 2 {
+			lab.hq.closeChange("app", 1)
+		}
+	}, nil)
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "no longer open") {
+		t.Fatalf("plan = %v, want a refusal saying the Draft is no longer open", err)
+	}
+	if head := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); head != "" {
+		t.Errorf("the tier entries went on a recipe change of their own (%s)", head)
+	}
+	if n := lab.hq.openCount(hq.RecipeRepo); n != 0 {
+		t.Errorf("%d recipe changes are open, want the one HQ opened closed again", n)
 	}
 }

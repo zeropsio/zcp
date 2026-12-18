@@ -148,11 +148,16 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	}
 	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == ""}
 
-	// Both halves are composed before anything is written: what a person
-	// wrote that a pool cannot run, a recipe that does not compose and a
-	// Mate HQ does not let the recipe repository join refuse the plan with
-	// nothing on either branch, and the change this call opened for them
-	// closed again.
+	// Both halves are composed before anything is written: a part another
+	// open Draft carries, what a person wrote that a pool cannot run, a
+	// recipe that does not compose and a Mate HQ does not let the recipe
+	// repository join refuse the plan with nothing on either branch, and the
+	// change this call opened for them closed again. Each step reads what
+	// the branches hold, so the same plan sent again after a half write
+	// writes the other half.
+	if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); err != nil {
+		return b.undoOpen(ctx, repos, opened, err)
+	}
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
 		return b.undoOpen(ctx, repos, opened, err)
@@ -190,6 +195,46 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	return nil
 }
 
+// ridingElsewhere refuses a part that rides on another open change of the
+// Mate in the repository already: its pool setup, which main (held) lacks,
+// is on that change's branch. Its setups and tier entries are that Draft's,
+// and a second Draft adding it would merge it twice.
+func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full string, held setupFiles, draft *planDraft, parts []pooledPlanPart) error {
+	changes, err := repos.ReadMate(hq.MatePartChanges).Changes(draft.repository)
+	if err != nil {
+		return pooledHQError("Could not read this Mate's changes in "+full, err)
+	}
+	onMain, _ := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
+	for _, c := range changes {
+		if c.State != hq.ChangeOpen || c.Number == draft.number || c.Branch == "" {
+			continue
+		}
+		head, found, err := scratch.FetchTip(ctx, c.Branch)
+		if err != nil {
+			return pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", c.Branch, full), err)
+		}
+		if !found {
+			continue
+		}
+		there, err := readSetupFiles(ctx, scratch, head)
+		if err != nil {
+			return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
+		}
+		doc, err := ops.ParseZeropsYmlContent([]byte(there.zeropsYaml), "")
+		if err != nil {
+			continue
+		}
+		for _, p := range parts {
+			if doc.FindEntry(p.pool) != nil && (onMain == nil || onMain.FindEntry(p.pool) == nil) {
+				return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+					fmt.Sprintf("The part %s rides on this Mate's change #%d (branch %q) already, which carries its setups (refused): a second Draft adding it would add it twice.", p.part, c.Number, c.Branch),
+					fmt.Sprintf("Nothing was written or imported. Work on %s in the conversation of change #%d — acquire a lease of %s on %q — or leave it out of this plan.", p.part, c.Number, p.pool, c.Branch))
+			}
+		}
+	}
+	return nil
+}
+
 // undoOpen is refusal, a plan's refusal before anything was written, after
 // it closed the change this call opened for the parts, which holds nothing;
 // its words say so. A change that was open before keeps all it holds.
@@ -213,11 +258,11 @@ func (b *pooledBirth) undoOpen(ctx context.Context, repos partRepositories, open
 // when that head holds them already, and the zerops file it then holds.
 func (b *pooledBirth) draftSetups(ctx context.Context, scratch *hq.Scratch, full, mainHead, branch string, parts []pooledPlanPart, schemas *schema.Schemas) (files map[string]string, zeropsYAML, base string, err error) {
 	base = mainHead
-	head, found, err := scratch.FetchTip(ctx, branch)
+	head, drafted, err := scratch.FetchTip(ctx, branch)
 	if err != nil {
 		return nil, "", "", pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
 	}
-	if found {
+	if drafted {
 		base = head
 	}
 	held, err := readSetupFiles(ctx, scratch, base)
@@ -410,10 +455,23 @@ func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bu
 // (change-new-parts): below, it answers branch_in_other_repo, and the plan
 // is refused with nothing written.
 func (b *pooledBirth) joinRecipeRepository(ctx context.Context, repos partRepositories, draft *planDraft, title string) error {
-	err := b.d.askHQ(ctx, b.progress, "the recipe repository's join", func(ctx context.Context) error {
-		_, err := repos.OpenChange(ctx, hq.RecipeRepo, title, draft.branch)
+	var joined hq.OpenedChange
+	err := b.d.askHQ(ctx, b.progress, "the recipe repository's join", func(ctx context.Context) (err error) {
+		joined, err = repos.OpenChange(ctx, hq.RecipeRepo, title, draft.branch)
 		return err
 	})
+	if err == nil && joined.Change.Number != draft.number {
+		// The Draft is no longer open on its branch (a person closed it
+		// meanwhile): HQ opened the recipe repository a change of its own,
+		// which would carry the tier entries apart from their code.
+		said := fmt.Sprintf("HQ answered the recipe repository %q's join of change #%d on %q with change #%d of its own: the Draft is no longer open there (refused).", hq.RecipeRepo, draft.number, draft.branch, joined.Change.Number)
+		if joined.Created {
+			if _, err := repos.CloseChange(ctx, joined.Change.Number); ops.SeedCloseDone(err) {
+				said += fmt.Sprintf(" zcp closed change #%d again, empty.", joined.Change.Number)
+			}
+		}
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing, said, "Nothing was written or imported. Send the same plan again: it opens the parts' Draft anew.")
+	}
 	if err == nil {
 		return nil
 	}
