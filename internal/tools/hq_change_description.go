@@ -753,6 +753,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 	}
 	callerLines := handoverCallers(ctx, httpClient, deps, rt, work, target, ask)
+	// The callers and copies it changed stand, so HQ hears the description
+	// even when the call was cancelled meanwhile: the write runs to its own
+	// bound.
+	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound)
+	defer cancelWrite()
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
@@ -798,6 +803,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	return jsonResult(result), nil, nil
 }
+
+// describeWriteBound bounds describe-change's HQ write and the reads of its
+// answer, which run past a cancelled call.
+const describeWriteBound = 2 * time.Minute
 
 // handoverCallers readies a handover's Draft before HQ hears it, past every
 // refusal zcp makes itself: the handover's parts decide the Draft's set

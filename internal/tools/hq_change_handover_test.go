@@ -583,3 +583,48 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 		t.Errorf("copies when HQ heard the handover = %v, want %v", atHandover, want)
 	}
 }
+
+// witness: internal/tools/hq_change_description.go | 	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound) → 	ctx, cancelWrite := context.WithTimeout(ctx, describeWriteBound)
+func TestDescribeChange_HCHandoverCancelled_HQHearsAHandoverCancelledWhileItsCallersAreLeased(t *testing.T) {
+	t.Setenv(mate.EnvStatusFile, filepath.Join(t.TempDir(), "status.json"))
+	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+		if err := req.Context().Err(); err != nil {
+			return nil, err
+		}
+		return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+	})
+	writeContractLeaseRecord(t, rig.d.stateDir, "apipool", "svc-apipool", "c-3", 3, "feature", "https://hq.example/git/org-1/app/code", "", &hq.RepoRef{AppID: "app", Repo: "code"})
+	for part, repo := range map[string]string{"api": "code", "docs": "docs"} {
+		meta := &workflow.ServiceMeta{Hostname: part + "pool", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
+			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part + "pool"}, Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part + "stage"}}}
+		if err := workflow.WriteServiceMeta(rig.d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The call is cancelled while the callers pass reads the Draft's copy.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stub, ok := rig.d.ssh.(*leaseStubSSH)
+	if !ok {
+		t.Fatalf("rig ssh = %T", rig.d.ssh)
+	}
+	stub.mu.Lock()
+	stub.fn = func(command string) ([]byte, error) {
+		if strings.Contains(command, "for f in zerops.yaml zerops.yml") {
+			cancel()
+		}
+		return draftCheckout{}.checkout(command)
+	}
+	stub.mu.Unlock()
+
+	deps := LeaseDepsFor(rig.d.client, rig.d.rt.ProjectID, rig.d.stateDir, nil, nil, rig.d.ssh, rig.d.rt)
+	result, _, err := handleDescribeChange(ctx, rig.d.httpClient, deps, rig.d.rt, serverWork{},
+		WorkflowInput{Action: actionDescribeChange, Service: "apidev", Branch: "feature", Description: "Adds the item count.", Handover: true})
+	if err != nil || result == nil {
+		t.Fatalf("describe = %v, %v", result, err)
+	}
+	body := getTextContent(t, result)
+	if result.IsError || !strings.Contains(body, "handed over at") {
+		t.Errorf("cancelled handover = %s, want HQ's acknowledgement all the same", body)
+	}
+}
