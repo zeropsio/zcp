@@ -2587,9 +2587,10 @@ of its part set before it submits any part, then runs the parts side by side; no
 another, and HQ holds one open build per change. HQ's rechecks after a move of `main` (an origin
 `rebuild` it starts by itself, `zeropsio/mate-hq:spec/protocol.md`, Preview builds) reach the Mate as
 any `build` delivery and are taken like any build, so they need no capability beyond `previews`
-protocol 1. A move of `main` rebuilds an open accepted change only when its application keeps
-Previews on the latest main or a merge of it waits; otherwise the change reads `main-moved` until
-a person updates it. Each Mate takes its rebuilds in turn.
+protocol 1. A move of `main` rebuilds every open accepted change built on the older `main`, on
+today's `main`; Merge waits until that Rebuild passes, and only a recheck a person stopped, or one
+that could not start, leaves the change `main-moved` for a person to update. Each Mate takes its
+rebuilds in turn.
 
 Preview failure reasons sent to HQ redact credentials and known values of the part's and the
 project's secrets from log diagnostics. When either environment read fails, the report carries the
