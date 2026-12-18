@@ -83,3 +83,26 @@ func TestStandupWait_SBNoWait_OnlyForWhatTheImportIsCreating(t *testing.T) {
 		})
 	}
 }
+
+// NP-MERGED — Once the Draft that added a part merged, the stand-up the
+// recipe repository's merge runs imports the part's stage the project lacks
+// and builds it; while the part rides on its Draft, the stand-up of its plan
+// builds its pool alone.
+// witness: internal/tools/standup.go | sp.draft = s.drafts[p.RepoName] → sp.draft = "add-site"
+func TestStandup_NPMerged_AMergeOfGroupImportsAndBuildsTheNewPartsStage(t *testing.T) {
+	t.Parallel()
+	pair := workflow.MateTierPair{DevPool: true, RepoName: "app", Dev: workflow.MateTierRuntime{Hostname: "sitepool"},
+		Stages: []workflow.MateTierRuntime{{Hostname: "sitestage", Setup: "site"}}}
+	live := bootLive(builtService("sitepool"))
+	if got := pooledServicesToImport(pair, live); !slices.Equal(got, []string{"sitestage"}) {
+		t.Errorf("the merged tier imports %v, want the stage the project lacks", got)
+	}
+	merged := standupSource{appID: "app-1"}.pair(pair)
+	if got := merged.bornStages(); len(got) != 1 || got[0].Hostname != "sitestage" {
+		t.Errorf("the stand-up after the merge builds stages %+v, want sitestage", got)
+	}
+	drafted := standupSource{appID: "app-1", drafts: map[string]string{"app": "add-site"}}.pair(pair)
+	if got := drafted.bornStages(); len(got) != 0 {
+		t.Errorf("the plan's stand-up builds stages %+v of a Draft's part, want its pool alone", got)
+	}
+}
