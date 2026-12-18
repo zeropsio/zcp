@@ -221,18 +221,6 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
-// previewPools names each dev pool of app's pairs by its part: the hostname
-// of its first stage, the part's main's preview.
-func previewPools(metas []*workflow.ServiceMeta, app string) map[string]string {
-	pools := map[string]string{}
-	for _, meta := range metas {
-		if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == app && len(meta.Stages) > 0 {
-			pools[meta.Hostname] = meta.Stages[0].Hostname
-		}
-	}
-	return pools
-}
-
 // previewBindings reads each part's main's preview. A caller is built
 // against its repository's main as the state names it now; a part the change
 // touches against the main of its repository the take names (mains, empty

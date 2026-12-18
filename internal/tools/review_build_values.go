@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,18 +30,24 @@ type previewValues struct {
 	// services, the project's list read once.
 	vault    map[string][]platform.ServiceEnvVar
 	services []platform.ServiceStack
-	// pools names each part's pool, every repository's of the application.
-	pools map[string]string
+	// pools names each part's pool, every repository's of the application,
+	// and poolSetups the setup that pool deploys: a pair migrated onto a
+	// pool keeps its dev setup's name (PrimarySetupName).
+	pools, poolSetups map[string]string
 	// subdomainHost is the project's, which a part's address is written with.
 	subdomainHost string
 }
 
 func newPreviewValues(d devGitDeps, app string, metas []*workflow.ServiceMeta) *previewValues {
-	pools := map[string]string{}
-	for pool, part := range previewPools(metas, app) {
-		pools[part] = pool
+	pools, setups := map[string]string{}, map[string]string{}
+	for _, meta := range metas {
+		if meta.DevIsPool() && meta.HQ != nil && meta.HQ.AppID == app && len(meta.Stages) > 0 {
+			part := meta.Stages[0].Hostname
+			pools[part], setups[part] = meta.Hostname, cmp.Or(meta.PrimarySetupName, meta.Hostname)
+		}
 	}
-	return &previewValues{d: d, app: app, yaml: map[hq.BuildRepo]string{}, vault: map[string][]platform.ServiceEnvVar{}, pools: pools}
+	return &previewValues{d: d, app: app, yaml: map[hq.BuildRepo]string{}, vault: map[string][]platform.ServiceEnvVar{},
+		pools: pools, poolSetups: setups}
 }
 
 // zeropsYaml is the zerops.yaml of r's repository at r.Main, with r.Head
@@ -106,7 +113,7 @@ func (p *previewValues) of(ctx context.Context, part hq.PreviewPart, from hq.Bui
 		return values, err
 	}
 	pool := p.pools[part.Part]
-	for _, setup := range []string{part.Setup, pool} {
+	for _, setup := range []string{part.Setup, p.poolSetups[part.Part]} {
 		if setup == "" || body == "" {
 			continue
 		}

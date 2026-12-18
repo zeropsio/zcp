@@ -112,20 +112,23 @@ func TestReviewStages_RBStages_Repository_CoversParts(t *testing.T) {
 // witness: internal/tools/review_build_values.go | part.Role, part.Calls = topology.PreviewCaller, a.Calls → part.Role, part.Calls = topology.PreviewCaller, nil
 // witness: internal/tools/review_build_values.go | values.Values[setup+" build "+name] = value → _, _ = name, value
 // witness: internal/tools/review_build_values.go | values.Values[host+" vault "+row.Key] = row.Content → _ = row
+// witness: internal/tools/review_build_values.go | for _, setup := range []string{part.Setup, p.poolSetups[part.Part]} { → for _, setup := range []string{part.Setup, pool} {
 func TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt(t *testing.T) {
 	t.Parallel()
 	code := hq.BuildRepo{Repo: "code", Head: "head", Main: "main"}
 	other := hq.BuildRepo{Repo: "other", Main: "other-main"}
-	values := &previewValues{
-		yaml: map[hq.BuildRepo]string{
-			code: "zerops: [{setup: api}, {setup: web, run: {envVariables: {API_URL: 'http://apistage:3000'}}}]",
-			// adminstage's build reaches apistage's public address.
-			other: "zerops: [{setup: admin, build: {envVariables: {API: 'https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app'}}}, {setup: docs}, {setup: mail}]",
-		},
-		vault: map[string][]platform.ServiceEnvVar{},
+	// jobsstage's pool, migrated from a pair, deploys the pair's dev setup.
+	jobs := &workflow.ServiceMeta{Hostname: "jobspool", DevPool: &workflow.DevPoolRef{}, PrimarySetupName: "jobsdev",
+		HQ: &workflow.HQRepoRef{AppID: "app", Repo: "other"}, Stages: []topology.StageRef{{Hostname: "jobsstage", SetupName: "jobs"}}}
+	values := newPreviewValues(devGitDeps{}, "app", []*workflow.ServiceMeta{jobs})
+	values.yaml = map[hq.BuildRepo]string{
+		code: "zerops: [{setup: api}, {setup: web, run: {envVariables: {API_URL: 'http://apistage:3000'}}}]",
+		// adminstage's build reaches apistage's public address.
+		other: "zerops: [{setup: admin, build: {envVariables: {API: 'https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app'}}}, {setup: docs}, {setup: mail}, " +
+			"{setup: jobs}, {setup: jobsdev, run: {envVariables: {API: 'apistage:3000'}}}]",
 	}
-	services := make([]platform.ServiceStack, 0, 5)
-	for _, name := range []string{"apistage", "webstage", "adminstage", "docsstage", "mailstage"} {
+	services := make([]platform.ServiceStack, 0, 6)
+	for _, name := range []string{"apistage", "webstage", "adminstage", "docsstage", "mailstage", "jobsstage", "jobspool"} {
 		services = append(services, platform.ServiceStack{ID: name, Name: name, ProjectID: "project"})
 	}
 	values.d = devGitDeps{rt: runtime.Info{ProjectID: "project"}, client: platform.NewMock().
@@ -136,7 +139,8 @@ func TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt(t *testing.T)
 		return hq.PreviewPart{Repo: repo, Part: name, Setup: setup}
 	}
 	all := []hq.PreviewPart{part("code", "apistage", "api"), part("code", "webstage", "web"),
-		part("other", "adminstage", "admin"), part("other", "docsstage", "docs"), part("other", "mailstage", "mail")}
+		part("other", "adminstage", "admin"), part("other", "docsstage", "docs"), part("other", "mailstage", "mail"),
+		part("other", "jobsstage", "jobs")}
 	got, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, func(string) string { return other.Main })
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +154,7 @@ func TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt(t *testing.T)
 		role(all[1], topology.PreviewChanged, "apistage"),
 		role(all[2], topology.PreviewCaller, "apistage"),
 		role(all[3], topology.PreviewCaller, "adminstage"),
+		role(all[5], topology.PreviewCaller, "apistage"),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("part set %+v, want %+v", got, want)
