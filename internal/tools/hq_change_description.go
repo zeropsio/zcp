@@ -20,6 +20,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -735,9 +736,13 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		}
 		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true}
 		// The handover's parts decide the Draft's set (DP-44): its callers
-		// are leased before the change is held and HQ hears the handover, so
-		// the Draft HQ shows from then on runs every caller.
+		// are leased, and each copy of the branch read once its servers
+		// settle, before the change is held and HQ hears the handover, so
+		// the Draft HQ shows from then on runs every caller at its address.
 		callerLines = draftCallersFor(deps, httpClient, rt).pass(ctx, target.AppID, target.Branch, stated)
+		if rt.MateEnabled {
+			reportDraftCopies(ctx, deps, mate.StatusFilePath(), target.AppID, target.Branch)
+		}
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {

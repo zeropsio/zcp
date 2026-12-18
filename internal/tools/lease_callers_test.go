@@ -6,6 +6,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -383,5 +385,70 @@ func TestLeaseCallers_DC8_APartOutsideTheDraftThatCannotBeReadPointsAtNothing(t 
 		return strings.Contains(line, "docsstage") && strings.Contains(line, "could not be read")
 	}) {
 		t.Errorf("lines = %q, want one naming the docs part it could not read", lines)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | for _, lease := range append(copies.agent, copies.callers...) { → for _, lease := range copies.agent {
+// witness: internal/tools/mate_copies.go | states := ops.DevServerStates(ctx, d.Client, d.ProjectID, &ops.DevServerResult{Hostname: info.Alias, Pool: info.Pool, Read: read}) → states := []topology.DevServerState(nil)
+func TestLeaseCallers_DC9_AHandoverReportsEachCopyOfItsDraft(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "status.json")
+	app := &hq.RepoRef{AppID: callersApp, Repo: "app"}
+	// The agent's copy of the api and zcp's copy of the web app, its caller.
+	writeContractLeaseRecord(t, dir, "apipool", "svc-apipool", "c-3", 3, callersBranch, "https://hq.example/git/org-1/app-1/app", "", app)
+	writeContractLeaseRecord(t, dir, "webpool", "svc-webpool", "c-4", 4, callersBranch, "https://hq.example/git/org-1/app-1/app", "", app)
+	caller := filepath.Join(dir, "leases", "webpool-4.json")
+	raw, err := os.ReadFile(caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caller, []byte(strings.Replace(string(raw), "{", `{"caller":true,`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ops.PublishMateLeases(dir, path); err != nil {
+		t.Fatal(err)
+	}
+	// The status file's last read found both copies starting, with no address.
+	earlier := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
+	if err := mate.UpdateStatus(path, func(s *mate.Status) {
+		for i := range s.Copies.Leases {
+			s.Copies.Leases[i].State, s.Copies.Leases[i].StateAt = mate.CopyStarting, earlier
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pool := func(name string) platform.ServiceStack {
+		return platform.ServiceStack{ID: "svc-" + name, Name: name, ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
+			Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", HTTPSupport: true}, {Port: 9004, Protocol: "tcp", HTTPSupport: true}},
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+	}
+	client := platform.NewMock().WithServices([]platform.ServiceStack{pool("apipool"), pool("webpool")}).
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"})
+	containers := map[string]*devservertest.Container{}
+	for alias, number := range map[string]int{"apipool-3": 3, "webpool-4": 4} {
+		c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
+		c.StableNumber = number
+		containers[alias] = c
+	}
+	deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: &rewireToolSSH{containers: containers},
+		Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
+
+	reportDraftCopies(t.Context(), deps, path, callersApp, callersBranch)
+
+	status, err := mate.ReadStatus(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, lease := range status.Copies.Leases {
+		got[lease.Alias] = string(lease.State) + " " + devRunAddress(lease.State, lease.DevServers)
+	}
+	want := map[string]string{
+		"apipool-3": "running https://apipool-abc1-9003.prg1.zerops.app",
+		"webpool-4": "running https://webpool-abc1-9004.prg1.zerops.app",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the handover reported %v, want %v", got, want)
 	}
 }

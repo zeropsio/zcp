@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -273,4 +275,31 @@ func acquiredCallers(ctx context.Context, c *draftCallers, leases []ops.LeaseVie
 		lines = append(lines, c.pass(ctx, lease.HQ.AppID, lease.Branch, nil)...)
 	}
 	return lines
+}
+
+// reportDraftCopies reads every copy of app's Draft on branch that zcp holds,
+// the agent's and its callers', into the Mate's status file at statusPath,
+// each once its servers settle (ops.ReadDevServersSettled, bounded): the runs
+// HQ shows with a handover then carry each copy's state and address from its
+// first report, never a copy still starting at an older read. A copy that
+// does not answer is reported as its read found it.
+func reportDraftCopies(ctx context.Context, d ops.LeaseDeps, statusPath, app, branch string) {
+	copies, err := readDraftCopies(d.StateDir, app, branch)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[zcp] read the copies of branch %s: %v\n", branch, err)
+		return
+	}
+	var reads sync.WaitGroup
+	for _, lease := range append(copies.agent, copies.callers...) {
+		if lease.Parked {
+			continue // a parked copy runs nothing to read
+		}
+		reads.Go(func() {
+			read, readErr := ops.ReadDevServersSettled(ctx, d.SSH, lease.Alias, supervisorRoot(d.StateDir, lease.Alias))
+			if err := reportLeaseCopy(ctx, d, statusPath, lease, read, readErr); err != nil {
+				fmt.Fprintf(os.Stderr, "[zcp] report copy %s: %v\n", lease.Alias, err)
+			}
+		})
+	}
+	reads.Wait()
 }

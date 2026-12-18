@@ -457,23 +457,35 @@ func (o *mateCopyObserver) bootLeases(ctx context.Context, d ops.LeaseDeps) {
 				return
 			}
 			read, readErr := ops.ReadDevServers(ctx, d.SSH, target.Hostname, supervisorRoot(d.StateDir, target.Hostname))
-			if err := ops.ReportMateCopy(ctx, d, o.statusPath, target, read); err != nil {
-				o.log("copy observer cannot read lease state")
+			if err := reportLeaseCopy(ctx, d, o.statusPath, info, read, readErr); err != nil {
+				o.log(fmt.Sprintf("copy observer cannot publish lease %s: %v", target.Hostname, err))
 			}
 			if readErr != nil {
 				return
-			}
-			read.Service = info.Pool
-			result := &ops.DevServerResult{Hostname: info.Alias, Pool: info.Pool, Read: read}
-			states := ops.DevServerStates(ctx, d.Client, d.ProjectID, result)
-			if err := ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, read.ReadAt); err != nil {
-				o.log("copy observer cannot publish lease servers")
 			}
 			if _, _, err := ops.ObserveMateLeaseCheckout(ctx, d.SSH, d.StateDir, o.statusPath, target.Hostname); err != nil {
 				o.log("copy observer cannot read lease checkout")
 			}
 		}()
 	}
+}
+
+// reportLeaseCopy publishes one read of a held lease's supervisor into the
+// Mate's status file: the copy's state, and from a read that answered its dev
+// servers with their addresses. A read that failed (readErr) reports the link
+// lost.
+func reportLeaseCopy(ctx context.Context, d ops.LeaseDeps, statusPath string, info ops.LeaseTargetInfo, read *ops.DevServers, readErr error) error {
+	target := ops.MateCopyTarget{Hostname: info.Alias, Pool: info.Pool, Branch: info.Branch, AcquiredAt: info.AcquiredAt}
+	if readErr != nil {
+		read = nil
+	}
+	reportErr := ops.ReportMateCopy(ctx, d, statusPath, target, read)
+	if read == nil {
+		return reportErr
+	}
+	read.Service = info.Pool
+	states := ops.DevServerStates(ctx, d.Client, d.ProjectID, &ops.DevServerResult{Hostname: info.Alias, Pool: info.Pool, Read: read})
+	return errors.Join(reportErr, ops.StoreMateLeaseServers(d.StateDir, statusPath, info, states, read.ReadAt))
 }
 
 func (o *mateCopyObserver) observe(ctx context.Context) {

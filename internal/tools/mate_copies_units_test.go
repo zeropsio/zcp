@@ -117,7 +117,7 @@ func TestMateCopies_MCBoot_ClassicCopiesStartUnknown(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_copies.go | ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, read.ReadAt) → ops.StoreMateLeaseServers(d.StateDir, o.statusPath, info, states, time.Time{})
+// witness: internal/tools/mate_copies.go | ops.StoreMateLeaseServers(d.StateDir, statusPath, info, states, read.ReadAt) → ops.StoreMateLeaseServers(d.StateDir, statusPath, info, states, time.Time{})
 func TestMateCopies_MCBootLeaseServers_PublishesCurrentServers(t *testing.T) {
 	t.Parallel()
 	const previewURL = "https://devpool-abc1-9003.prg1.zerops.app"
