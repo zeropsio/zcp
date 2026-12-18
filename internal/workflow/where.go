@@ -408,7 +408,7 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
-		return fmt.Sprintf("If asked to repair change #%d at %s, fetch origin and merge origin/main into %q in %s. Resolve, verify and push, then hand it over again: %s. Keep the Accepted version in place", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverCall("", step.Branch, ""))
+		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and its repair is yours with no person to ask: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverCall("", step.Branch, ""))
 	}
 	if step.Action == editRepairRecipeConflict {
 		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverCall("", step.Branch, ""))
