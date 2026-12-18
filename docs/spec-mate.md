@@ -3184,18 +3184,15 @@ launch's first value holds nothing of the previous launch's value: what that rea
 `unknown`, with no address, no commit and no `failedCommit`. Runs are grouped by `slot` and then by the change they
 serve (a preview by its `change`; a copy by the change its branch's group serves in zcp's change
 ledger, `docs/spec-workflows.md` §8 DP-33, else by `repo` and `branch`; a main's preview by `repo`).
-In a change's group the application's front door comes first when it is affected (the part whose
-tier name the Mate state's `frontDoor` names, read from `front-door.yaml`, §10.10); then its other
-**entry parts**: each affected part that serves HTTP (its stage setup's answer,
-`ops.ReviewStageSetup`, §2.8a.6) and that no value of another affected part points at (*What a
-change affects*); then the rest, a part before every part it calls, else by `host`. So a change's
-first run with an address is the one a person opens (HQ's `open`): the app an api change is reached
-through, never the api behind it, and a two-way pair (a storefront and its api naming each other
-through CORS), which has no entry part, opens at the front door; a change none of whose affected
-parts serves HTTP (a worker alone) has none. Main's previews are the Mate's, never a change's
+In a change's group its **entry parts** come first: each run that serves HTTP (its stage setup's
+answer, `ops.ReviewStageSetup`, §2.8a.6) and that no other run of the change calls (*What a change
+affects*); then the rest, a part before every part it calls, else by `host`. So a change's first run
+with an address is the app an api change is reached through, never the api behind it; a change none
+of whose affected parts serves HTTP (a worker alone) has none. zcp reads no front door: HQ puts the
+application's front door first in the change's `open`, so a two-way pair (a storefront and its api
+naming each other), which has no entry part, opens there (`zeropsio/mate-hq:spec/mate-link.md`,
+Runs). Main's previews are the Mate's, never a change's
 (`TestRunsValue_ENEntry_AChangesEntryPartsComeFirst`,
-`TestRunsValue_ENFrontDoor_AnAffectedFrontDoorComesFirst`,
-`TestRunsValue_ENTwoWay_ATwoWayPairOpensAtTheFrontDoor`,
 `TestRunsValue_ENNoEntry_PartsAllPointedAtKeepTheCallsThenHostOrder`,
 `TestRunsValue_ENGroup_ACallersCopyGroupsWithItsChangeAcrossRepositories`). The key is additive to the status file
 and needs no version gate; a Mate server that does not know a state (`waking`, before previews
