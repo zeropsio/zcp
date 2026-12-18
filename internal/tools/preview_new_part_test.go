@@ -88,7 +88,11 @@ const bunSiteRun = "      base: bun@1.2\n      ports:\n        - port: 3000\n   
 
 type newPartPreviewLab struct {
 	appHead, otherHead, webMain string
-	prepare                     func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared
+	appMain                     string
+	client                      *platform.Mock
+	// resume prepares a build HQ already took, as a restarted zcp does.
+	resume  func(build hq.PreviewBuild) (previewPrepared, error)
+	prepare func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared
 }
 
 func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun string) newPartPreviewLab {
@@ -145,16 +149,19 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, si
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newPartPreviewLab{appHead: appHead, otherHead: otherHead, webMain: *head("web"), prepare: func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared {
-		t.Helper()
-		build := hq.PreviewBuild{ID: "build-" + strconv.Itoa(number), Number: number, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
-			Repos: repos, Selection: selection}
-		prepared, err := preparePreviewBuild(t.Context(), d, hqc, previewWork{app: labApp, build: build, read: func() hq.MateRead { return read }})
-		if err != nil {
-			t.Fatalf("prepare build #%d: %v", number, err)
-		}
-		return prepared
-	}}
+	return newPartPreviewLab{appHead: appHead, otherHead: otherHead, webMain: *head("web"), appMain: *head("app"), client: client,
+		resume: func(build hq.PreviewBuild) (previewPrepared, error) {
+			return preparePreviewBuild(t.Context(), d, hqc, previewWork{app: labApp, build: build, read: func() hq.MateRead { return read }})
+		}, prepare: func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared {
+			t.Helper()
+			build := hq.PreviewBuild{ID: "build-" + strconv.Itoa(number), Number: number, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
+				Repos: repos, Selection: selection}
+			prepared, err := preparePreviewBuild(t.Context(), d, hqc, previewWork{app: labApp, build: build, read: func() hq.MateRead { return read }})
+			if err != nil {
+				t.Fatalf("prepare build #%d: %v", number, err)
+			}
+			return prepared
+		}}
 }
 
 // NP-NEW-PART — An Accept of a Draft that adds a part builds the part's
@@ -265,5 +272,38 @@ func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *te
 		if port.Port != 80 || !ops.IsHTTPPort(port) || !prepared.bindings[i].http {
 			t.Errorf("%s: the new part's preview = %+v, want it serving HTTP on the platform's port 80", base, prepared.bindings[i].stage)
 		}
+	}
+}
+
+// witness: internal/tools/review_build_take.go | if added, _, err = previewStandIns(ctx, d, work.app, parts, metas, services, build.Repos); err != nil { → if added, err = nil, nil; err != nil {
+// witness: internal/tools/review_build_take.go | return nil, fmt.Errorf("find the main's preview %s: %w", part.Part, err) → continue
+func TestPreviewTake_NPResumed_ATakenBuildKeepsEveryPartItTook(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartPreviewLab(t, nil, bunSiteRun)
+	taken := hq.PreviewBuild{ID: "build-1", Number: 1, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding,
+		Repos: []hq.BuildRepo{{Repo: "app", Head: lab.appHead, Main: lab.appMain}},
+		Parts: []hq.PreviewBuildPart{
+			{PreviewPart: hq.PreviewPart{Repo: "app", Part: "sitestage", Setup: "site", Role: topology.PreviewChanged}},
+			{PreviewPart: hq.PreviewPart{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller, Calls: []string{"sitestage"}}},
+		}}
+
+	// zcp restarts while HQ holds the build taken: the part the Draft adds
+	// stands in again.
+	resumed, err := lab.resume(taken)
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	i := slices.IndexFunc(resumed.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+	if len(resumed.bindings) != 2 || i < 0 || resumed.bindings[i].stage.ServiceStackTypeInfo.ServiceStackTypeVersionName != "bun@1.2" {
+		t.Fatalf("the resumed build = %+v, want both taken parts, the new one standing in", resumed.bindings)
+	}
+
+	// The caller's stage is deleted while its pool runs: the read fails,
+	// never a build that finishes without a part it took.
+	sitePool := liveRuntime("svc-sitepool", "sitepool", "swarm@1")
+	sitePool.SubdomainAccess = true
+	lab.client.WithServices([]platform.ServiceStack{sitePool, liveRuntime("svc-webpool", "webpool", "swarm@1")})
+	if _, err := lab.resume(taken); err == nil || !strings.Contains(err.Error(), "find the main's preview webstage") {
+		t.Errorf("resume without webstage = %v, want the taken caller's missing preview to fail the read", err)
 	}
 }
