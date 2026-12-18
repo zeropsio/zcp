@@ -19,7 +19,8 @@ type PartValues struct {
 
 // Affecting is what a change's affected set is read from: every part of the
 // application with its values, the repositories the change touches, the
-// parts its Mate stated (none: every part of each touched repository), and
+// parts its Mate stated (none of a touched repository: every part of each
+// touched repository), and
 // the project's subdomain host its parts' addresses are written with.
 type Affecting struct {
 	Parts         []PartValues
@@ -57,9 +58,13 @@ func AffectedParts(in Affecting) []AffectedPart {
 		}
 		points[p.Part] = at
 	}
+	// A stated part counts only in a repository the change touches: one of
+	// a repository merged ahead runs its main.
+	touched := func(p PartValues) bool { return slices.Contains(in.Touched, p.Repo) }
+	stated := slices.ContainsFunc(in.Parts, func(p PartValues) bool { return touched(p) && slices.Contains(in.Stated, p.Part) })
 	affected := map[string]bool{}
 	for _, p := range in.Parts {
-		if len(in.Stated) > 0 && slices.Contains(in.Stated, p.Part) || len(in.Stated) == 0 && slices.Contains(in.Touched, p.Repo) {
+		if touched(p) && (!stated || slices.Contains(in.Stated, p.Part)) {
 			affected[p.Part] = true
 		}
 	}

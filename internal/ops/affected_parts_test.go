@@ -2,6 +2,7 @@ package ops
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -64,7 +65,8 @@ func TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart(t *te
 	}
 }
 
-// witness: internal/ops/affected_parts.go | if len(in.Stated) > 0 && slices.Contains(in.Stated, p.Part) || len(in.Stated) == 0 && slices.Contains(in.Touched, p.Repo) { → if slices.Contains(in.Touched, p.Repo) {
+// witness: internal/ops/affected_parts.go | if touched(p) && (!stated || slices.Contains(in.Stated, p.Part)) { → if touched(p) && (stated || true) {
+// witness: internal/ops/affected_parts.go | if touched(p) && (!stated || slices.Contains(in.Stated, p.Part)) { → if !stated && touched(p) || slices.Contains(in.Stated, p.Part) {
 func TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged(t *testing.T) {
 	t.Parallel()
 	parts := []PartValues{{Repo: "web", Part: "storestage"}, {Repo: "web", Part: "adminstage"}}
@@ -72,6 +74,13 @@ func TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged(t *testing.T) {
 	want := []AffectedPart{{Repo: "web", Part: "adminstage", Changed: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("affected = %+v, want %+v", got, want)
+	}
+	// A stated part of a repository the change does not touch (merged
+	// ahead) runs its main.
+	ahead := AffectedParts(Affecting{Parts: append(slices.Clone(parts), PartValues{Repo: "api", Part: "apistage"}),
+		Touched: []string{"web"}, Stated: []string{"adminstage", "apistage"}})
+	if !reflect.DeepEqual(ahead, want) {
+		t.Errorf("with a part of another repository stated = %+v, want %+v", ahead, want)
 	}
 	every := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}})
 	if len(every) != 2 || !every[0].Changed || !every[1].Changed {
