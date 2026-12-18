@@ -206,7 +206,7 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 // builds with no person's press; once the failed builds ended that Accept, it
 // says the repair waits for the person's. An Acceptance the Draft already had
 // before the handover is no press of the handover's.
-// witness: internal/tools/hq_change_description.go | result.pressed = handoverPressOf(before, answer) → result.pressed = pressedNothing
+// witness: internal/tools/hq_change_description.go | result.pressed = handoverPressOf(before, answer) → result.pressed = handoverPressOf(before, hq.Change{})
 // witness: internal/tools/hq_change_description.go | && (before == nil || draftKind(before.Standing) != hq.DraftAccepting) → && true
 // witness: internal/tools/hq_change_description.go | case r.pressed == pressedAfterFailure && r.Handover != nil: → case false:
 func TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain(t *testing.T) {
