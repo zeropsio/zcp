@@ -521,6 +521,10 @@ func draftSetupsMessage(parts []pooledPlanPart, files map[string]string) string 
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// draftPersonWords is how the agent tells the person of a Draft's new
+// parts: zcp wrote them, so the person applies nothing.
+const draftPersonWords = " Tell the person what the Draft adds in plain words; never hand them a file in this container or a command to run."
+
 // words is what the plan's answer says of the Draft its parts ride on:
 // where zcp wrote them, and what the parts have while it is a Draft.
 func (d *planDraft) words() string {
@@ -540,5 +544,6 @@ func (d *planDraft) words() string {
 		said.WriteString(" " + d.tierNote)
 	}
 	said.WriteString(" Each new part has its pool alone while the change is a Draft: its stage comes when the change merges, and Accept builds its preview.")
+	said.WriteString(draftPersonWords)
 	return said.String()
 }

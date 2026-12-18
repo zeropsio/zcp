@@ -505,3 +505,15 @@ func TestPlanNewPart_NPOnHead_TheSetupsMoveTheDraftsBranchForward(t *testing.T) 
 		t.Error("the setups' commit lacks the pool's setup")
 	}
 }
+
+// witness: internal/tools/pooled_draft.go | said.WriteString(draftPersonWords) → said.WriteString("")
+func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T) {
+	t.Parallel()
+	d := &planDraft{repository: "app", branch: "add-site", number: 3, setups: "1111111111111111111111111111111111111111"}
+	line := pooledPlanStoodLine(mate.HeadlineReady, nil, pooledPartsFromPlan(pooledParts("site")), d)
+	for _, want := range []string{`change #3 on branch "add-site"`, "never hand them a file in this container or a command to run"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the plan's answer lacks %q:\n%s", want, line)
+		}
+	}
+}
