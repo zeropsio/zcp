@@ -407,7 +407,7 @@ func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t
 }
 
 // witness: internal/tools/pooled_draft.go | return tier.path == hq.RecipeTierPaths[hq.RecipeTierMate] && tier.refused != "" → return false
-func TestPlanNewPart_NPAgentTier_AnAgentTierThatRefusesThePartsRefusesThePlan(t *testing.T) {
+func TestPlanNewPart_NPAgentRefused_AnAgentTierThatRefusesThePartsRefusesThePlan(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
 	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
