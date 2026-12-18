@@ -433,6 +433,9 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 	if refused := refusedServiceTiers(tiers); refused != "" {
 		group.note = fmt.Sprintf("A tier zcp could not edit for the parts gains none of them, and the environments made from it get them only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\").%s", refused)
 	}
+	if unwired := unwiredCallerValues(tiers); unwired != "" {
+		group.note = strings.TrimSpace(group.note + unwired)
+	}
 	if len(serviceTierEdits(tiers)) == 0 {
 		gs.Close()
 		if group.note == "" {

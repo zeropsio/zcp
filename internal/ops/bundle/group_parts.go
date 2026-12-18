@@ -351,6 +351,12 @@ func tierVaults(body string) map[string]map[string]any {
 	return vaults
 }
 
+// TierVaultValue is the value a tier file's service host sets key to in its
+// vault, "" when it sets none.
+func TierVaultValue(body, host, key string) string {
+	return vaultText(tierVaults(body)[host][key])
+}
+
 // vaultText is a vault entry's value: the string, or a `{value: …}` map's.
 func vaultText(value any) string {
 	if m, ok := value.(map[string]any); ok {

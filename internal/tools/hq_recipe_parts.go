@@ -164,9 +164,11 @@ type recipeServiceTier struct {
 	path, body     string
 	added, removed []string
 	// wired are the values the tier's other runtimes reach an added part
-	// by, as "<host> <KEY>, <KEY>" (bundle.TierCallerValues).
-	wired   []string
-	refused string
+	// by, as "<host> <KEY>, <KEY>" (bundle.TierCallerValues); unwired the
+	// ones the edit could not write, as "<host>'s vault needs KEY: value",
+	// which never keep the part out.
+	wired, unwired []string
+	refused        string
 }
 
 // recipeTiers is what a part's proposal is planned from: this Mate's
@@ -362,7 +364,9 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 		for _, host := range slices.Sorted(maps.Keys(callers)) {
 			edited, err := bundle.AddTierServiceVault(tier.body, file.Body, host, callers[host])
 			if err != nil {
-				refused = append(refused, err.Error())
+				for _, key := range callers[host] {
+					tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(file.Body, host, key)))
+				}
 				continue
 			}
 			tier.body = edited
@@ -475,6 +479,22 @@ func refusedServiceTiers(tiers []recipeServiceTier) string {
 		return ""
 	}
 	return " Left as main has it: " + strings.Join(out, "; ") + "."
+}
+
+// unwiredCallerValues names, tier by tier, each value a runtime reaches an
+// added part by that zcp could not write into the tier, for a person to add
+// by hand; "" when there is none.
+func unwiredCallerValues(tiers []recipeServiceTier) string {
+	var out []string
+	for _, tier := range tiers {
+		if len(tier.unwired) > 0 {
+			out = append(out, "in "+tierTitle(tier.path)+", "+strings.Join(tier.unwired, "; "))
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return " zcp could not write the values these runtimes reach the added parts by, so they must be added to the tier by hand, or the environments made from it start them pointing at nothing: " + strings.Join(out, "; ") + "."
 }
 
 // recipePartSteer is what the reconcile says when main's tiers do not carry
@@ -609,13 +629,13 @@ func handleGroupRecipeService(
 		if written.pushed {
 			message += fmt.Sprintf(" Change #%d, which proposed it before, now adds nothing.", written.number)
 		}
-		result["message"] = message + refusedServiceTiers(tiers) + recipeEditSteer
+		result["message"] = message + refusedServiceTiers(tiers) + unwiredCallerValues(tiers) + recipeEditSteer
 		return jsonResult(result), nil, nil
 	}
 	result["branch"] = written.branch
 	result["tiers"] = edits
 	message := fmt.Sprintf("Proposed %s to the recipe repository %q as change #%d (%s): %s — every other line of each tier as main has it. %s.%s",
-		what, hq.RecipeRepo, written.number, result["changeUrl"], strings.Join(edits, "; "), recipeLanding, refusedServiceTiers(tiers))
+		what, hq.RecipeRepo, written.number, result["changeUrl"], strings.Join(edits, "; "), recipeLanding, refusedServiceTiers(tiers)+unwiredCallerValues(tiers))
 	if recipeManagedService(comp, host) {
 		message += fmt.Sprintf(" Merging it imports %s into every stage or production environment made from the tiers it changes.", host)
 	}
@@ -705,7 +725,7 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 		return recipeEditedLine(parts.Change, parts.ChangeURL), parts, nil
 	case written.created || written.pushed:
 		return fmt.Sprintf("this Mate's new parts %s are proposed to the tiers on %q of the recipe repository %q as change #%d (%s): %s — every other line of each tier as main has it. %s%s",
-			named, hqBase, hq.RecipeRepo, parts.Change, parts.ChangeURL, strings.Join(serviceTierEdits(tiers), "; "), recipeLanding, strings.TrimSuffix(refusedServiceTiers(tiers), ".")), parts, nil
+			named, hqBase, hq.RecipeRepo, parts.Change, parts.ChangeURL, strings.Join(serviceTierEdits(tiers), "; "), recipeLanding, strings.TrimSuffix(refusedServiceTiers(tiers)+unwiredCallerValues(tiers), ".")), parts, nil
 	}
 	return "", parts, nil
 }

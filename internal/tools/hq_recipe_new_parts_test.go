@@ -334,72 +334,126 @@ func TestRecipeNewPartsSteps_NPStatus_CallThenChangeThenNothing(t *testing.T) {
 	}
 }
 
-// A new part's callers reach it in every tier it goes into: the app, which a
-// tier already holds, gains the vault value its composed entry reaches the
-// new api by, wired for that tier, and keeps every value main gave it — on
-// Stage the api address a person wrote there.
-// witness: internal/tools/hq_recipe_parts.go | callers := bundle.TierCallerValues(tier.body, file.Body, tier.added) → callers := map[string][]string{}
-// witness: internal/ops/bundle/group_parts.go | 			if _, kept := mainVaults[host][key]; kept { → 			if _, kept := mainVaults[host][key]; kept && key == "" {
-func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t *testing.T) {
-	t.Parallel()
-	app := func(host, vault string) string {
-		entry := tierEntry(host, "nodejs@22", shopRepo, "app")
-		if vault != "" {
-			entry += "    vault:\n" + vault
-		}
-		return entry
-	}
+// callersTiers is a shop whose one repository runs an app and, new to the
+// tiers on main, an api the app calls through its vault value API_HOST:
+// Stage on main has the app reach an api address a person wrote, and Small
+// Production's app is production, its entry as main writes it.
+func callersTiers(production string) recipeTiers {
 	const greeting = "      GREETING: hello\n"
 	reach := func(api string) string { return "      API_HOST: http://" + api + ":8080\n" }
 	paths := hq.RecipeTierPaths
-	tiers := recipeTiers{
+	return recipeTiers{
 		composed: []recipe.File{
-			{Path: paths[hq.RecipeTierMate], Body: tierBody("shop-mate", dbEntry, poolEntry("apppool"), app("appstage", reach("apistage")+greeting),
+			{Path: paths[hq.RecipeTierMate], Body: tierBody("shop-mate", dbEntry, poolEntry("apppool"), callerApp("appstage", reach("apistage")+greeting),
 				poolEntry("apipool"), tierEntry("apistage", "nodejs@22", shopRepo, "api"))},
-			{Path: paths[hq.RecipeTierStage], Body: tierBody("shop-stage", dbEntry, app("app", reach("api")+greeting), tierEntry("api", "nodejs@22", shopRepo, "api"))},
-			{Path: paths[hq.RecipeTierProduction], Body: tierBody("shop-production", dbEntry, app("app", reach("api")), tierEntry("api", "nodejs@22", shopRepo, "api"))},
+			{Path: paths[hq.RecipeTierStage], Body: tierBody("shop-stage", dbEntry, callerApp("app", reach("api")+greeting), tierEntry("api", "nodejs@22", shopRepo, "api"))},
+			{Path: paths[hq.RecipeTierProduction], Body: tierBody("shop-production", dbEntry, callerApp("app", reach("api")), tierEntry("api", "nodejs@22", shopRepo, "api"))},
 		},
 		main: map[string]string{
-			paths[hq.RecipeTierMate]:       tierBody("shop-mate", dbEntry, poolEntry("apppool"), app("appstage", greeting)),
-			paths[hq.RecipeTierStage]:      tierBody("shop-stage", dbEntry, app("app", greeting+"      API_HOST: https://api.example.org\n")),
-			paths[hq.RecipeTierProduction]: tierBody("shop-production", dbEntry, app("app", "")),
+			paths[hq.RecipeTierMate]:       tierBody("shop-mate", dbEntry, poolEntry("apppool"), callerApp("appstage", greeting)),
+			paths[hq.RecipeTierStage]:      tierBody("shop-stage", dbEntry, callerApp("app", greeting+"      API_HOST: https://api.example.org\n")),
+			paths[hq.RecipeTierProduction]: tierBody("shop-production", dbEntry, production),
 		},
 		runtimes: []bundle.GroupRuntime{
 			{DevHostname: "apppool", DevPool: true, RepoURL: shopRepo, SetupName: "apppool", Stages: []bundle.GroupStage{{Hostname: "appstage", SetupName: "app"}}},
 			{DevHostname: "apipool", DevPool: true, RepoURL: shopRepo, SetupName: "apipool", Stages: []bundle.GroupStage{{Hostname: "apistage", SetupName: "api"}}},
 		},
 	}
-	parts := tiers.newParts()
-	if len(parts) != 1 || parts[0].host != "apistage" {
-		t.Fatalf("new parts = %+v, want the api's, named by apistage", parts)
+}
+
+// callerApp is the app's entry as the composer writes it, with vault lines.
+func callerApp(host, vault string) string {
+	entry := tierEntry(host, "nodejs@22", shopRepo, "app")
+	if vault != "" {
+		entry += "    vault:\n" + vault
 	}
-	planned := tiers.plan([]recipePart{parts[0].part})
-	want := []string{"0 — AI Agent: adds apipool, apistage, gives appstage API_HOST", "3 — Stage: adds api", "4 — Small Production: adds api, gives app API_HOST"}
-	if got := serviceTierEdits(planned); !slices.Equal(got, want) {
-		t.Errorf("edits = %q, want %q", got, want)
+	return entry
+}
+
+// tierVaultsOf is each app runtime's vault in a tier file, by hostname.
+func tierVaultsOf(t *testing.T, body string) map[string]map[string]string {
+	t.Helper()
+	var doc struct {
+		Services []struct {
+			Hostname string            `yaml:"hostname"`
+			Vault    map[string]string `yaml:"vault"`
+		} `yaml:"services"`
 	}
-	if refused := refusedServiceTiers(planned); refused != "" {
-		t.Errorf("refused:%s", refused)
+	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, body)
 	}
-	wantVault := map[string]map[string]string{
-		paths[hq.RecipeTierMate]:       {"API_HOST": "http://apistage:8080", "GREETING": "hello"},
-		paths[hq.RecipeTierStage]:      {"API_HOST": "https://api.example.org", "GREETING": "hello"},
-		paths[hq.RecipeTierProduction]: {"API_HOST": "http://api:8080"},
+	out := map[string]map[string]string{}
+	for _, svc := range doc.Services {
+		out[svc.Hostname] = svc.Vault
 	}
-	for _, tier := range planned {
-		var doc struct {
-			Services []struct {
-				Hostname string            `yaml:"hostname"`
-				Vault    map[string]string `yaml:"vault"`
-			} `yaml:"services"`
-		}
-		if err := yaml.Unmarshal([]byte(tier.body), &doc); err != nil {
-			t.Fatalf("%s: %v\n%s", tier.path, err, tier.body)
-		}
-		for _, svc := range doc.Services {
-			if strings.HasPrefix(svc.Hostname, "app") && svc.Hostname != "apppool" && !maps.Equal(svc.Vault, wantVault[tier.path]) {
-				t.Errorf("%s: %s's vault = %v, want %v\n%s", tier.path, svc.Hostname, svc.Vault, wantVault[tier.path], tier.body)
+	return out
+}
+
+// A new part's callers reach it in every tier it goes into: the app, which a
+// tier already holds, gains the vault value its composed entry reaches the
+// new api by, wired for that tier, and keeps every value main gave it — on
+// Stage the api address a person wrote there. An app entry the edit cannot
+// splice into never keeps the api out: the tier gains the api, and the answer
+// names the value a person adds by hand.
+// witness: internal/tools/hq_recipe_parts.go | callers := bundle.TierCallerValues(tier.body, file.Body, tier.added) → callers := map[string][]string{}
+// witness: internal/ops/bundle/group_parts.go | 			if _, kept := mainVaults[host][key]; kept { → 			if _, kept := mainVaults[host][key]; kept && key == "" {
+// witness: internal/tools/hq_recipe_parts.go | tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(file.Body, host, key))) → _ = key
+func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t *testing.T) {
+	t.Parallel()
+	const unwired = "in 4 — Small Production, app's vault needs API_HOST: http://api:8080"
+	entry := strings.TrimPrefix(tierEntry("app", "nodejs@22", shopRepo, "app"), "  - hostname: app\n")
+	for _, tc := range []struct {
+		name, production string
+		wantProduction   map[string]string
+		wantEdit         string
+		wantUnwired      bool
+	}{
+		{name: "an entry as the composer writes it", production: callerApp("app", ""),
+			wantProduction: map[string]string{"API_HOST": "http://api:8080"}, wantEdit: "4 — Small Production: adds api, gives app API_HOST"},
+		{name: "a comment after its hostname", production: "  - hostname: app # the landing page\n" + entry,
+			wantEdit: "4 — Small Production: adds api", wantUnwired: true},
+		{name: "its type before its hostname", production: "  - type: nodejs@22\n    hostname: app\n    buildFromGit: " + shopRepo + "\n    zeropsSetup: app\n    priority: 0\n",
+			wantEdit: "4 — Small Production: adds api", wantUnwired: true},
+		{name: "an inline vault", production: tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: {GREETING: hello}\n",
+			wantProduction: map[string]string{"GREETING": "hello"}, wantEdit: "4 — Small Production: adds api", wantUnwired: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tiers := callersTiers(tc.production)
+			parts := tiers.newParts()
+			if len(parts) != 1 || parts[0].host != "apistage" {
+				t.Fatalf("new parts = %+v, want the api's, named by apistage", parts)
 			}
-		}
+			planned := tiers.plan([]recipePart{parts[0].part})
+			want := []string{"0 — AI Agent: adds apipool, apistage, gives appstage API_HOST", "3 — Stage: adds api", tc.wantEdit}
+			if got := serviceTierEdits(planned); !slices.Equal(got, want) {
+				t.Errorf("edits = %q, want %q", got, want)
+			}
+			if refused := refusedServiceTiers(planned); refused != "" {
+				t.Errorf("refused:%s", refused)
+			}
+			if got := unwiredCallerValues(planned); strings.Contains(got, unwired) != tc.wantUnwired {
+				t.Errorf("unwired = %q, want it naming %q: %v", got, unwired, tc.wantUnwired)
+			}
+			paths := hq.RecipeTierPaths
+			wantVault := map[string]map[string]string{
+				paths[hq.RecipeTierMate]:       {"API_HOST": "http://apistage:8080", "GREETING": "hello"},
+				paths[hq.RecipeTierStage]:      {"API_HOST": "https://api.example.org", "GREETING": "hello"},
+				paths[hq.RecipeTierProduction]: tc.wantProduction,
+			}
+			for _, tier := range planned {
+				vaults := tierVaultsOf(t, tier.body)
+				app := "app"
+				if tier.path == paths[hq.RecipeTierMate] {
+					app = "appstage"
+				}
+				if !maps.Equal(vaults[app], wantVault[tier.path]) {
+					t.Errorf("%s: %s's vault = %v, want %v\n%s", tier.path, app, vaults[app], wantVault[tier.path], tier.body)
+				}
+				if api := strings.Replace(app, "app", "api", 1); !slices.Contains(bundle.TierHostnames(tier.body), api) {
+					t.Errorf("%s lacks %s:\n%s", tier.path, api, tier.body)
+				}
+			}
+		})
 	}
 }
