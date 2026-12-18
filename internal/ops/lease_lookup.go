@@ -42,6 +42,12 @@ type LeaseTargetInfo struct {
 	Calls []string
 }
 
+// AcquiredAfter reports whether the lease's acquire answered after at (RFC
+// 3339, UTC); a record that keeps no time is no later.
+func (l LeaseTargetInfo) AcquiredAfter(at string) bool {
+	return l.AcquiredAt != "" && compareLeaseAcquiredAt(l.AcquiredAt, at) > 0
+}
+
 // targetInfo is the record as a lease target: never the lease.
 func (r leaseRecord) targetInfo() LeaseTargetInfo {
 	return LeaseTargetInfo{

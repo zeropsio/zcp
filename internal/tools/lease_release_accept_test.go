@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
@@ -33,6 +34,34 @@ func acceptTakeRig(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]
 // pool <repository>pool.
 func acceptTakeRigWith(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]string, callers []string) ([]string, []string) {
 	t.Helper()
+	dir, deps := acceptCopies(t, files, callers)
+	state, build := acceptBuildState(t, origin)
+	hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+	})
+	d := previewTestDeps(t)
+	d.stateDir, d.release = dir, settledRelease(deps)
+	var mu sync.Mutex
+	var lines []string
+	work := previewTestWork(state, build)
+	work.log = func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, line)
+	}
+	if err := executePreviewBuild(t.Context(), d, hqc, work, previewPrepared{}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return leaseRecordsLeft(t, dir), lines
+}
+
+// acceptCopies is the rig's state directory with its three leases and a
+// caller's copy in each repository of callers, acquired at
+// 2026-10-25T10:00:00Z, and the real lease operations over them.
+func acceptCopies(t *testing.T, files map[string]string, callers []string) (string, ops.LeaseDeps) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("ZCP_MATE_ENABLED", "1")
 	t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
@@ -56,32 +85,20 @@ func acceptTakeRigWith(t *testing.T, origin hq.PreviewBuildOrigin, files map[str
 	}
 	deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: dir, SSH: &guardSSH{files: files},
 		Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
+	return dir, deps
+}
 
+// acceptBuildState is HQ's state of the rig's change with its queued build
+// of origin.
+func acceptBuildState(t *testing.T, origin hq.PreviewBuildOrigin) (previewStateFixture, hq.PreviewBuild) {
+	t.Helper()
 	state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
 	app := "app-1"
 	state.Mate.AppID, state.Mate.Changes[0].Branch = &app, "feature"
 	build := state.Mate.PreviewBuilds[0]
 	build.Origin = origin
 	state.Mate.PreviewBuilds[0] = build
-	hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-		return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
-	})
-	d := previewTestDeps(t)
-	d.stateDir, d.release = dir, settledRelease(deps)
-	var mu sync.Mutex
-	var lines []string
-	work := previewTestWork(state, build)
-	work.log = func(line string) {
-		mu.Lock()
-		defer mu.Unlock()
-		lines = append(lines, line)
-	}
-	if err := executePreviewBuild(t.Context(), d, hqc, work, previewPrepared{}); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	return leaseRecordsLeft(t, dir), lines
+	return state, build
 }
 
 // non-parallel: a release publishes through the process environment.
@@ -117,6 +134,57 @@ func TestPreviewTake_LRRebuild_ReleasesNothing(t *testing.T) {
 	held, lines := acceptTakeRig(t, hq.PreviewBuildRebuild, nil)
 	if !slices.Equal(held, []string{"apipool-1", "apipool-2", "webpool-1"}) || len(lines) != 0 {
 		t.Fatalf("held after a Rebuild's take = %v, lines %q; want every copy kept and nothing said", held, lines)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
+// A take resumed after a restart runs the release its earlier run started
+// and did not finish, for the copies acquired before that run's take was
+// answered, and nothing more: not a release that ran, not one it never
+// recorded, and never a group holding a copy acquired for newer work.
+// witness: internal/ops/accept_release.go | 			takenAt, due = record.TakenAt, !record.Done → 			takenAt, due = record.TakenAt, true
+// witness: internal/ops/accept_release.go | 		case resumed: → 		case false:
+// witness: internal/tools/hq_lease_completion.go | lease.HQ.Repo != group.repo || lease.AcquiredAfter(takenAt) → lease.HQ.Repo != group.repo
+func TestPreviewTake_LRAcceptOnce_AResumedTakeReleasesOnlyWhatItsFirstRunOwed(t *testing.T) {
+	recorded := func(takenAt string, done bool) func(dir, build string) {
+		return func(dir, build string) {
+			at, err := time.Parse(time.RFC3339, takenAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ops.AcceptReleaseDue(t.Context(), dir, build, false, at); err != nil {
+				t.Fatal(err)
+			}
+			if done {
+				if err := ops.FinishAcceptRelease(t.Context(), dir, build); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	all := []string{"apipool-1", "apipool-2", "webpool-1"}
+	for _, tc := range []struct {
+		name string
+		seed func(dir, build string)
+		want []string
+	}{
+		{name: "the release ran", seed: recorded("2026-10-25T11:00:00Z", true), want: all},
+		{name: "the release never recorded", want: all},
+		{name: "the release did not finish", seed: recorded("2026-10-25T11:00:00Z", false), want: []string{"apipool-2"}},
+		{name: "the copies acquired after the take", seed: recorded("2026-10-25T09:00:00Z", false), want: all},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, deps := acceptCopies(t, nil, nil)
+			state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+			build.State = hq.PreviewBuildBuilding
+			if tc.seed != nil {
+				tc.seed(dir, build.ID)
+			}
+			lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, previewTestWork(state, build).read(), settledRelease(deps))
+			if held := leaseRecordsLeft(t, dir); !slices.Equal(held, tc.want) {
+				t.Errorf("held after a resumed take = %v, lines %q; want %v", held, lines, tc.want)
+			}
+		})
 	}
 }
 

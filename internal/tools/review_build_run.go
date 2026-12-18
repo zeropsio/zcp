@@ -167,7 +167,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		read, released := work.read(), make(chan struct{})
 		go func() {
 			defer close(released)
-			for _, line := range releaseAcceptedCopies(ctx, d.stateDir, work.app, build.Number, read, d.release) {
+			for _, line := range releaseAcceptedCopies(ctx, d.stateDir, work.app, build, build.State != hq.PreviewBuildQueued, read, d.release) {
 				if work.log != nil {
 					work.log("Preview build " + build.ID + ": " + line)
 				}
