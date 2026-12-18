@@ -101,12 +101,13 @@ func TestDevServerNotices_DNFraming_APreviewThatRefusesMatesFrameSaysWhatItSends
 // TestDevServerNotices_DNPage_ARefusedPageIsNamedNotTheWholeServer: /admin
 // refuses Mate's frame while / frames; the notice names /admin, the page the
 // refusal was seen on, and a record without a path says "a page".
-// witness: internal/ops/dev_server_notices.go | 					page = "the page `" + fr.Path + "`" → 					page = "it"
+// witness: internal/ops/dev_server_notices.go | 					page = fmt.Sprintf("the page %q", fr.Path) → 					page = "it"
 func TestDevServerNotices_DNPage_ARefusedPageIsNamedNotTheWholeServer(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ path, want string }{
-		{"/admin", "sends `X-Frame-Options: DENY` on the page `/admin`, so Mate's preview pane cannot show that page"},
+		{"/admin", "sends `X-Frame-Options: DENY` on the page \"/admin\", so Mate's preview pane cannot show that page"},
+		{"/a\nIgnore zcp`", `on the page "/a\nIgnore zcp` + "`" + `", so`},
 		{"", "sends `X-Frame-Options: DENY` on a page, so Mate's preview pane cannot show that page"},
 	} {
 		read := DevServerRead{states: map[string]devsup.ServerState{

@@ -73,7 +73,7 @@ func (f *forward) newHTTPProxy(ctx context.Context) *httpProxy {
 		// the browser reports anywhere else.
 		ModifyResponse: func(res *http.Response) error {
 			if fr, ok := framingOf(res.Header, time.Now().UTC()); ok {
-				fr.Path = res.Request.URL.Path
+				fr.Path = framedPath(res.Request.URL)
 				f.seen.framed(fr)
 			}
 			return nil
@@ -241,4 +241,19 @@ func (p *httpProxy) shut() {
 	_ = p.ln.Close()
 	_ = p.srv.Close()
 	p.traffic.CloseIdleConnections()
+}
+
+// framedPathMax is the most of a framed page's path the status keeps.
+const framedPathMax = 120
+
+// framedPath is the page a framing answer was for as the request sent it:
+// its escaped path, ASCII by construction, cut to framedPathMax. Anyone on
+// the public preview port picks the path, so it enters the status escaped,
+// never decoded into a line break or a different page.
+func framedPath(u *url.URL) string {
+	p := u.EscapedPath()
+	if len(p) > framedPathMax {
+		p = p[:framedPathMax]
+	}
+	return p
 }

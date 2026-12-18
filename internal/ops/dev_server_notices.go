@@ -55,7 +55,7 @@ func DevServerNotices(host string, read DevServerRead, origins []string, now tim
 			if sent := FramingRefusal(*fr, origins); sent != "" {
 				page := "a page"
 				if fr.Path != "" {
-					page = "the page `" + fr.Path + "`"
+					page = fmt.Sprintf("the page %q", fr.Path)
 				}
 				out = append(out, DevServerNotice{
 					Key:  strings.Join([]string{host, name, "framing", fr.Path, sent}, "|"),

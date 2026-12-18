@@ -848,6 +848,14 @@ func TestForward_PVFraming_AnAnswerThatLimitsFramingIsRecorded(t *testing.T) {
 	if fr := seen.readFraming(); fr == nil || fr.XFrameOptions != "DENY" || fr.Path != "/framed" {
 		t.Fatalf("framing = %+v, want X-Frame-Options DENY on /framed", fr)
 	}
+	// The path is kept as the request sent it, escaped: the public port's
+	// caller picks it, and decoded it could name another page or break a line.
+	if code, _ := k.get("/fr%61med"); code != http.StatusOK {
+		t.Fatalf("the escaped framed page got %d", code)
+	}
+	if fr := seen.readFraming(); fr == nil || fr.Path != "/fr%61med" {
+		t.Fatalf("framing = %+v, want the escaped path /fr%%61med", fr)
+	}
 }
 
 // TestForward_AKeptConnectionCountsOnlyWhileARequestIsForwarded: a balancer
