@@ -419,30 +419,35 @@ func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(
 	}
 }
 
-// LP-WAKECOPY — A Draft's wake on a running pool starts the dev servers its
-// copy needs to read running when a stop left it asleep (copyServersToWake):
-// a worker-only copy's stopped worker; an older supervisor keeps the wake that
-// starts nothing.
-// witness: internal/ops/pool_sleep.go | v.Note = joinNotes(v.Note, wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname)) → v.Note = joinNotes(v.Note)
+// LP-WAKECOPY — A Draft's wake starts the dev servers its copy needs to read
+// running when a stop left it asleep (copyServersToWake), on a running pool and
+// on one it woke; any other wake of the pool starts no server a stop left
+// stopped, and an older supervisor keeps the wake that starts nothing.
+// witness: internal/ops/pool_sleep.go | note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname) → note, err := "", error(nil)
+// witness: internal/ops/pool_sleep.go | if rec.PoolHostname != w.Pool { → if false {
 // witness: internal/ops/copy_wake.go | if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityCopyProcesses) { → if ds == nil {
 func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		old     bool
-		desired devsup.Desired
-		want    devsup.Desired
+		name  string
+		pool  string
+		draft bool
+		old   bool
+		other bool
+		want  devsup.Desired
 	}{
-		{"a stopped worker starts", false, devsup.DesiredStopped, devsup.DesiredRunning},
-		{"an older supervisor starts nothing", true, devsup.DesiredStopped, devsup.DesiredStopped},
+		{"a Draft's wake on a running pool", "ACTIVE", true, false, false, devsup.DesiredRunning},
+		{"a Draft's wake on a sleeping pool", "STOPPED", true, false, false, devsup.DesiredRunning},
+		{"another Draft's wake on its pool", "ACTIVE", true, false, true, devsup.DesiredStopped},
+		{"a use's wake of the sleeping pool", "STOPPED", false, false, false, devsup.DesiredStopped},
+		{"an older supervisor", "ACTIVE", true, true, false, devsup.DesiredStopped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pf, _ := newPoolSleepFixture(t, "ACTIVE")
-			delete(pf.mounter.states, "/var/www/devpool-3")
+			pf, _ := newPoolSleepFixture(t, tc.pool)
 			pf.ssh.c.Running = true
 			pf.ssh.c.Declaration = `{"version":1,"servers":[{"name":"worker","command":"node worker.js"}]}`
-			pf.ssh.c.Servers = map[string]*devsup.ServerState{"worker": {Source: devsup.SourceDeclared, Desired: tc.desired, Status: devsup.StatusStopped}}
+			pf.ssh.c.Servers = map[string]*devsup.ServerState{"worker": {Source: devsup.SourceDeclared, Desired: devsup.DesiredStopped, Status: devsup.StatusStopped}}
 			if tc.old {
 				pf.ssh.c.Capabilities = slices.DeleteFunc(slices.Clone(devsup.Capabilities), func(c string) bool { return c == devsup.CapabilityCopyProcesses })
 			}
@@ -454,15 +459,23 @@ func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 			if err := writeLeaseRecord(pf.stateDir, records[0]); err != nil {
 				t.Fatal(err)
 			}
+			branch := "feat-x"
+			if tc.other {
+				branch = "feat-y"
+			}
 			var woken []PoolWake
 			synctest.Test(t, func(t *testing.T) {
-				woken, err = WakeDraftPools(context.Background(), pf.deps, "app-1", "feat-x")
+				if tc.draft {
+					woken, err = WakeDraftPools(context.Background(), pf.deps, "app-1", branch)
+				} else {
+					woken = WakePools(context.Background(), pf.deps, []string{testPoolHost})
+				}
 			})
-			if err != nil || len(woken) != 1 || woken[0].Err != nil {
+			if err != nil || (!tc.other && (len(woken) != 1 || woken[0].Err != nil)) {
 				t.Fatalf("the wake answered %+v (%v); want devpool woken", woken, err)
 			}
 			if got := pf.ssh.c.Servers["worker"].Desired; got != tc.want {
-				t.Errorf("worker desired %s after the wake, want %s (note %q)", got, tc.want, woken[0].Note)
+				t.Errorf("worker desired %s after the wake, want %s (%+v)", got, tc.want, woken)
 			}
 		})
 	}

@@ -1416,7 +1416,8 @@ type CopySnapshot struct {
 // (ProcessesStatus) when none of them has a port, so no address can exist
 // for a preview flag to move; else stopped. A server the supervisor knows only
 // from its saved state (no command while the declaration cannot be read)
-// counts for none.
+// counts for none. ops.copyServersToWake reads the same servers to start
+// on a press: keep the two together.
 func (s *Supervisor) copyStatusLocked() Status {
 	transition := func(sv *server) Status {
 		f := sv.facts()

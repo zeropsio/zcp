@@ -13,7 +13,10 @@ import (
 // supervisor derives (docs/spec-mate.md §2.8a copy state): its stopped
 // preview server; with no preview server and no ported one, its declared
 // processes when none is wanted running — those that start by themselves,
-// else all of them. None for a supervisor without copy-processes (it keeps
+// else all of them, since a copy of manual servers alone would otherwise
+// never read running after a press. It reads the servers the supervisor
+// runs as devsup.copyStatusLocked does (RunnableForService): keep the two
+// together. None for a supervisor without copy-processes (it keeps
 // today's wake) and none while the copy is wanted running already: an agent's
 // or a person's stop leaves a copy asleep, and the press is the person's
 // asking it awake.
@@ -32,7 +35,8 @@ func copyServersToWake(ds *DevServers) []string {
 		return nil
 	}
 	var auto, all []string
-	for _, s := range ds.Servers() {
+	runnable, _ := ds.Declared.RunnableForService(ds.Service, true)
+	for _, s := range runnable {
 		st, ok := declared(s.Name)
 		switch {
 		case s.Port != 0:
@@ -54,29 +58,28 @@ func copyServersToWake(ds *DevServers) []string {
 }
 
 // wakeCopyServers starts on alias, a lease of pool a press brought back, the
-// servers its copy needs to read running (copyServersToWake), and says what
-// it did ("" when nothing). A start that fails is said, not retried: the
-// card shows the copy asleep still, and its next press starts it again.
-func wakeCopyServers(ctx context.Context, d LeaseDeps, alias, pool string) string {
-	ds, err := ReadDevServers(ctx, d.SSH, alias, "")
-	if err != nil {
-		return ""
+// servers its copy needs to read running (copyServersToWake): note says what
+// it started, err which start failed, so the wake reads not started and the
+// preview pass works it again. A copy zcp cannot read starts nothing.
+func wakeCopyServers(ctx context.Context, d LeaseDeps, alias, pool string) (note string, err error) {
+	var names []string
+	if ds, rerr := ReadDevServers(ctx, d.SSH, alias, ""); rerr == nil {
+		ds.Service = pool
+		names = copyServersToWake(ds)
 	}
-	ds.Service = pool
 	var started, failed []string
-	for _, name := range copyServersToWake(ds) {
+	for _, name := range names {
 		if _, err := supervisorCtl(ctx, d.SSH, alias, "start", name); err != nil {
 			failed = append(failed, fmt.Sprintf("%s (%v)", name, err))
 			continue
 		}
 		started = append(started, name)
 	}
-	var notes []string
 	if len(started) > 0 {
-		notes = append(notes, "the wake started its stopped dev server "+strings.Join(started, ", "))
+		note = alias + ": the wake started its stopped dev server " + strings.Join(started, ", ")
 	}
 	if len(failed) > 0 {
-		notes = append(notes, "the wake could not start its dev server "+strings.Join(failed, ", "))
+		err = fmt.Errorf("%s: the wake could not start its dev server %s", alias, strings.Join(failed, ", "))
 	}
-	return joinNotes(notes...)
+	return note, err
 }

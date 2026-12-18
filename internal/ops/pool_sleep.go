@@ -207,7 +207,7 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 			pools = append(pools, rec.PoolHostname)
 		}
 	}
-	return wakeEach(ctx, d, pools, func(pool string) []leaseRecord {
+	woken := wakeEach(ctx, d, pools, func(pool string) []leaseRecord {
 		var on []leaseRecord
 		for _, rec := range group {
 			if rec.PoolHostname == pool {
@@ -215,7 +215,33 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 			}
 		}
 		return on
-	}), nil
+	})
+	// The press asks this Draft awake, and only this Draft: each of its
+	// leases on a pool that woke has the dev servers its copy needs started
+	// when a stop left them all stopped (wakeCopyServers). A pool's wake for
+	// any other use restores leases and starts no server a stop left stopped.
+	if d.SSH != nil {
+		for i, w := range woken {
+			if w.Err != nil {
+				continue
+			}
+			var failed []string
+			for _, rec := range group {
+				if rec.PoolHostname != w.Pool {
+					continue
+				}
+				note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname)
+				woken[i].Note = joinNotes(woken[i].Note, note)
+				if err != nil {
+					failed = append(failed, err.Error())
+				}
+			}
+			if len(failed) > 0 {
+				woken[i].Err = errors.New(strings.Join(failed, "; "))
+			}
+		}
+	}
+	return woken, nil
 }
 
 // wakeEach wakes each of pools at once (wakePool), restoring on a running
@@ -360,21 +386,8 @@ func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack,
 // each of its containers, so after it the lease runs again. On a pool that ran
 // already, the orchestrator says whether the lease's own container runs: a
 // parked one is started first, as an unpark does, since the press asks for the
-// Draft awake; a running one is restored in place. A brought-back lease
-// whose copy an agent's or a person's stop left asleep has its dev servers
-// started (wakeCopyServers): the press asks the Draft awake, and a running
-// pool alone leaves its card asleep.
+// Draft awake; a running one is restored in place.
 func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted bool) (LeaseView, error) {
-	v, err := bringBackLease(ctx, d, rp, rec, restarted)
-	if err == nil && d.SSH != nil && v.State == LeaseStateHeld && !v.supervisorDown {
-		v.Note = joinNotes(v.Note, wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname))
-	}
-	return v, err
-}
-
-// bringBackLease is restoreLease's container half: started, mounted and
-// supervised again.
-func bringBackLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted bool) (LeaseView, error) {
 	if restarted {
 		return unparkStarted(ctx, d, rp, rec, true, false, nil)
 	}
