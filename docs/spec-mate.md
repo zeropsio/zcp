@@ -3150,10 +3150,18 @@ transient), each preview and main's preview keeps its run as the value holds it,
 `asleep` or `waking` its state and address; a service whose versions are unread keeps the value's
 `running` or `failed`; an enabled subdomain whose address is unread keeps the value's address. A
 launch's first value holds nothing of the previous launch's value: what that read cannot tell is
-`unknown`, with no address, no commit and no `failedCommit`. Runs are grouped by `slot` and then by change (a preview
-by its `change`, a copy by `repo` and `branch`, a main's preview by `repo`); within a group a part
-comes before every part it calls (*What a change affects*), else by `host`. So a change's first run
-is a part none of its others calls: the one a person opens. The key is additive to the status file
+`unknown`, with no address, no commit and no `failedCommit`. Runs are grouped by `slot` and then by the change they
+serve (a preview by its `change`; a copy by the change its branch's group serves in zcp's change
+ledger, `docs/spec-workflows.md` §8 DP-33, else by `repo` and `branch`; a main's preview by `repo`).
+In a change's group its **entry parts** come first: each affected part that serves HTTP (its stage
+setup's answer, `ops.ReviewStageSetup`, §2.8a.6) and that no value of another affected part points
+at (*What a change affects*); then the rest. Within each, a part comes before every part it calls,
+else by `host`. So a change's first run with an address is the one a person opens (HQ's `open`):
+the app an api change is reached through, never the api behind it; a change none of whose affected
+parts serves HTTP (a worker alone) has none. Main's previews are the Mate's, never a change's
+(`TestRunsValue_ENEntry_AChangesEntryPartsComeFirst`,
+`TestRunsValue_ENNoEntry_PartsAllPointedAtKeepTheCallsThenHostOrder`,
+`TestRunsValue_ENGroup_ACallersCopyGroupsWithItsChangeAcrossRepositories`). The key is additive to the status file
 and needs no version gate; a Mate server that does not know a state (`waking`, before previews
 protocol 2) keeps the value it holds until zcp writes one without it.
 
