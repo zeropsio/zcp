@@ -162,6 +162,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 		}
 		params.Root = supervisorRoot(stateDir, input.Hostname)
 		params.StateDir = stateDir
+		params.PoolParts = poolParts(stateDir)
 		params.LogCursors = logCursors
 		result, err := ops.ExecuteDevServer(ctx, ssh, client, projectID, params)
 		var noSup *ops.NoSupervisorError

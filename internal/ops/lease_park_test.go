@@ -353,11 +353,11 @@ func TestLeasePark_AlreadyStopped_RecordsWithoutAStop(t *testing.T) {
 // container with its lease, records it running, waits for its ssh, mounts it,
 // then makes sure its supervisor runs — started only in a reset container,
 // whose run.start does not run again; a container never reset ran its
-// run.start at the start — and hands it the branch's sibling overlay from
-// zcp's records either way.
+// run.start at the start — and hands it the branch's overlay from its values
+// and zcp's records either way.
 func TestLeaseUnpark_StartsWaitsForSSHMountsAndSupervises(t *testing.T) {
 	t.Parallel()
-	const decl = `{"version":1,"siblingEnv":{"API_HOST":"webpool"},"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
+	const decl = `{"version":1,"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
 	for _, tt := range []struct {
 		name       string
 		runStart   bool
@@ -372,6 +372,8 @@ func TestLeaseUnpark_StartsWaitsForSSHMountsAndSupervises(t *testing.T) {
 			// The branch's lease on webpool, whose container the overlay names.
 			recordLeaseAt(t, pf.stateDir, "webpool", "svc-web", 5, "feat-x", testRepo, parkNow.Add(-47*time.Hour))
 			pf.ssh.c.Declaration = decl
+			pf.ssh.c.YAMLFile, pf.ssh.c.YAML = "zerops.yaml", "zerops:\n  - setup: devpool\n    run:\n      envVariables:\n        API_HOST: webstage\n"
+			pf.deps.PoolParts = func() map[string]string { return map[string]string{"devpool": "devstage", "webpool": "webstage"} }
 			if tt.runStart {
 				pf.ssh.c.Running = true
 				pf.ssh.c.Env = map[string]string{"API_HOST": "node-id-1.runtime.webpool.zerops"} // kept from before the park
@@ -391,7 +393,7 @@ func TestLeaseUnpark_StartsWaitsForSSHMountsAndSupervises(t *testing.T) {
 				t.Errorf("supervisors started = %d, want %d", pf.ssh.c.SupervisorStarts, tt.wantStarts)
 			}
 			if got := pf.ssh.c.Overlay()["API_HOST"]; got != "node-id-5.runtime.webpool.zerops" {
-				t.Errorf("overlay API_HOST = %q, want the branch's webpool lease node-id-5.runtime.webpool.zerops", got)
+				t.Errorf("overlay API_HOST = %q, want the branch's webpool lease node-id-5.runtime.webpool.zerops (note %q)", got, v.Note)
 			}
 			if pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive {
 				t.Error("/var/www/devpool-3 is not mounted")

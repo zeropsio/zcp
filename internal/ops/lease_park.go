@@ -359,15 +359,15 @@ func waitStartedLease(ctx context.Context, d LeaseDeps, alias string) error {
 
 // superviseUnparked makes sure the supervisor of an unparked lease runs —
 // started only when none answers (a container never reset ran its run.start
-// at the start; a reset one did not) — and hands it the branch's sibling
-// overlay, computed from the checkout's declaration and zcp's records as an
-// acquire's checkout computes it, under the group's lock
+// at the start; a reset one did not) — and hands it the branch's overlay,
+// computed from its values and zcp's records as an acquire's checkout
+// computes it, under the group's lock
 // (sendCheckoutOverlay): the group may have changed while the lease was
 // parked. A declaration zcp cannot read sends no overlay, so the supervisor
 // keeps the one it kept in its state. It answers a note, "" when all went
 // well; nothing in it fails the unpark.
 func superviseUnparked(ctx context.Context, d LeaseDeps, alias string, v *LeaseView) string {
-	read, note := readLeaseCheckout(ctx, d.SSH, alias, "so zcp sent its supervisor no sibling overlay (it keeps the one it had)")
+	read, note := readLeaseCheckout(ctx, d.SSH, alias, "so zcp sent its supervisor no overlay (it keeps the one it had)")
 	r, err := ensureLeaseSupervisor(ctx, d.SSH, alias)
 	v.SupervisorVersion = r.version
 	// A pool whose image carries no supervisor is no dev pool: nothing of it
@@ -383,7 +383,7 @@ func superviseUnparked(ctx context.Context, d LeaseDeps, alias string, v *LeaseV
 			refused = overlayRefusedNote(alias, env, envErr)
 		}
 	default:
-		_, _, wireNote = checkoutOverlay(d.StateDir, alias, read, d.previewURLs(ctx))
+		wireNote = checkoutOverlayNote(ctx, d, alias, read)
 	}
 	return joinNotes(note, wireNote, leaseSupervisorNote(alias, r, err), refused, d.supervisorCurrencyNote(alias, r.version))
 }

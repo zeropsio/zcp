@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -99,21 +98,6 @@ type Declaration struct {
 	// preview server's port (PreviewServer): a dev pool's containers each get
 	// a public port of their own. Absent: no forward.
 	PreviewPortBase int `json:"previewPortBase,omitempty"`
-	// SiblingEnv maps an environment variable a part's dev server reads to
-	// the pool whose lease of the same branch it reaches. zcp reads it and
-	// hands the servers that lease's container hostname through `ctl env`;
-	// the supervisor validates it with the rest of the file and never puts it
-	// into any environment itself.
-	SiblingEnv map[string]string `json:"siblingEnv,omitempty"`
-	// SiblingPreviewEnv maps an environment variable a part's dev server
-	// reads to the pool whose lease of the same branch it reaches from a
-	// browser: zcp hands the servers that lease's preview URL through `ctl
-	// env`, as it hands SiblingEnv's container hostnames, which only
-	// server-side code can resolve. It is a top-level key of its own, so a
-	// supervisor that predates it ignores it; it follows SiblingEnv's rules
-	// and never names a variable SiblingEnv names. The supervisor never puts
-	// it into any environment itself.
-	SiblingPreviewEnv map[string]string `json:"siblingPreviewEnv,omitempty"`
 	// Prepare, when set, is the shell command a dev pool's lease runs in the
 	// repo root after its checkout and before the supervisor starts or
 	// reloads (docs/spec-mate.md §2.8a.1): what a branch's own lockfile needs
@@ -234,34 +218,17 @@ var serverName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // reservedEnv are names the container's own value must reach every server
-// with: the overlay and siblingEnv never set them, nor any ZEROPS_ name.
+// with: the overlay never sets them, nor any ZEROPS_ name.
 var reservedEnv = []string{"hostname", "serviceId", "projectId", "PATH", "HOME"}
 
-// envNameError says why name cannot be set for the servers, nil when it can.
-func envNameError(name string) error {
+// OverlayNameError says why name cannot be set for the servers by the
+// overlay, nil when it can.
+func OverlayNameError(name string) error {
 	switch {
 	case !envName.MatchString(name):
 		return fmt.Errorf("%q is not an environment variable name (%s)", name, envName)
 	case strings.HasPrefix(name, "ZEROPS_"), slices.Contains(reservedEnv, name):
 		return fmt.Errorf("%q is reserved: the container's own value reaches every server (reserved: ZEROPS_*, %s)", name, strings.Join(reservedEnv, ", "))
-	}
-	return nil
-}
-
-// siblingPool is a pool's service hostname, as siblingEnv names it.
-var siblingPool = regexp.MustCompile(`^[a-z0-9]{1,40}$`)
-
-// checkSiblingVars checks the variables a sibling map (key: siblingEnv or
-// siblingPreviewEnv) names: each a name the servers can be given, each naming
-// a pool's hostname.
-func checkSiblingVars(key string, vars map[string]string) error {
-	for _, name := range slices.Sorted(maps.Keys(vars)) {
-		if err := envNameError(name); err != nil {
-			return fmt.Errorf("%s %w", key, err)
-		}
-		if pool := vars[name]; !siblingPool.MatchString(pool) {
-			return fmt.Errorf("%s %q: %q is not a pool hostname (%s)", key, name, pool, siblingPool)
-		}
 	}
 	return nil
 }
@@ -293,17 +260,6 @@ func ParseDeclaration(b []byte) (Declaration, error) {
 	}
 	if d.PreviewPortBase < 0 || d.PreviewPortBase > 65535 {
 		return Declaration{}, fmt.Errorf("%s: previewPortBase %d is out of range", DeclarationPath, d.PreviewPortBase)
-	}
-	if err := checkSiblingVars("siblingEnv", d.SiblingEnv); err != nil {
-		return Declaration{}, fmt.Errorf("%s: %w", DeclarationPath, err)
-	}
-	if err := checkSiblingVars("siblingPreviewEnv", d.SiblingPreviewEnv); err != nil {
-		return Declaration{}, fmt.Errorf("%s: %w", DeclarationPath, err)
-	}
-	for _, name := range slices.Sorted(maps.Keys(d.SiblingPreviewEnv)) {
-		if _, both := d.SiblingEnv[name]; both {
-			return Declaration{}, fmt.Errorf("%s: %q is in both siblingEnv and siblingPreviewEnv: a variable gets one value, a container hostname or a preview URL", DeclarationPath, name)
-		}
 	}
 	// Names, ports and the preview are one per supervisor: two entries clash
 	// only when one supervisor runs both (SharesSupervisor), so two parts of

@@ -1,5 +1,5 @@
 // Tests for: tools/lease.go — zerops_lease hands every other lease of a
-// branch the sibling overlay recomputed when a lease joins or leaves the
+// branch the overlay recomputed when a lease joins or leaves the
 // branch, and names each in the result's rewired; status marks wiring that
 // names a container no lease of the branch holds (docs/spec-workflows.md §8
 // "Dev pools (DP)").
@@ -16,12 +16,48 @@ import (
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// rewireToolDeclaration has each part reach the other's lease of the branch
-// and runs one server.
+// rewireToolDeclaration runs one server.
 func rewireToolDeclaration(server, port string) string {
-	return `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool","WEB_HOST":"webpool"},"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+	return `{"version":1,"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+}
+
+// rewireToolYAML is each leased checkout's zerops.yaml: both pools' setups
+// reach both parts by hostname.
+const rewireToolYAML = `zerops:
+  - setup: hqpool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+  - setup: webpool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+`
+
+// rewireToolContainer is a leased container running decl, its checkout
+// holding rewireToolYAML.
+func rewireToolContainer(decl string) *devservertest.Container {
+	c := devservertest.NewSupervised(decl)
+	c.YAML = rewireToolYAML
+	return c
+}
+
+// writeRewirePools records hqpool and webpool as the dev pools of the parts
+// hqstage and webstage, which is how zcp knows each pool's part.
+func writeRewirePools(t *testing.T, stateDir string) {
+	t.Helper()
+	for pool, stage := range map[string]string{"hqpool": "hqstage", "webpool": "webstage"} {
+		meta := &workflow.ServiceMeta{Hostname: pool, DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + pool}, Stages: []topology.StageRef{{Hostname: stage}}}
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // rewireToolSSH is the group server's leased containers, each running
@@ -64,7 +100,7 @@ func (s *rewireToolSSH) ExecSSHBackground(ctx context.Context, host, command str
 }
 
 func newRewireToolSSH() (*rewireToolSSH, *devservertest.Container, *devservertest.Container) {
-	hq, web := devservertest.NewSupervised(rewireToolDeclaration("api", "8080")), devservertest.NewSupervised(rewireToolDeclaration("web", "3000"))
+	hq, web := rewireToolContainer(rewireToolDeclaration("api", "8080")), rewireToolContainer(rewireToolDeclaration("web", "3000"))
 	return &rewireToolSSH{containers: map[string]*devservertest.Container{"hqpool-3": hq, "webpool-7": web}}, hq, web
 }
 
@@ -75,7 +111,8 @@ func newRewireToolSSH() (*rewireToolSSH, *devservertest.Container, *devservertes
 func TestLeaseTool_Release_RewiresTheBranchsOtherLeases(t *testing.T) {
 	t.Parallel()
 	ssh, _, web := newRewireToolSSH()
-	srv, orchs, _ := groupLeaseServerSSH(t, ssh)
+	srv, orchs, stateDir := groupLeaseServerSSH(t, ssh)
+	writeRewirePools(t, stateDir)
 	acquireFeatX(t, srv)
 
 	res := callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "lease": "hqpool-3"})
@@ -97,7 +134,7 @@ func TestLeaseTool_Release_RewiresTheBranchsOtherLeases(t *testing.T) {
 	}
 	r := got.Rewired[0]
 	want := map[string]string{"WEB_HOST": "node-id-7.runtime.webpool.zerops"}
-	if r.SiblingEnv == nil || !maps.Equal(r.SiblingEnv.Set, want) || !slices.Equal(r.Restarted, []string{"web"}) {
+	if r.Reaches == nil || !slices.Equal(r.Reaches.Set["WEB_HOST"], []ops.PartReach{{Part: "webstage", At: want["WEB_HOST"]}}) || len(r.Reaches.Set) != 1 || !slices.Equal(r.Restarted, []string{"web"}) {
 		t.Errorf("rewire = %+v, want %v and web restarted", r, want)
 	}
 	if !strings.Contains(text, `"ms":`) {
@@ -113,7 +150,8 @@ func TestLeaseTool_Release_RewiresTheBranchsOtherLeases(t *testing.T) {
 func TestLeaseTool_Acquire_JoiningGroup_NamesTheRewire(t *testing.T) {
 	t.Parallel()
 	ssh, hq, _ := newRewireToolSSH()
-	srv, _, _ := groupLeaseServerSSH(t, ssh)
+	srv, _, stateDir := groupLeaseServerSSH(t, ssh)
+	writeRewirePools(t, stateDir)
 	for _, pool := range []string{"hqpool", "webpool"} {
 		res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": pool, "repo": leaseTestRepo, "branch": "feat-x"})
 		text := getTextContent(t, res)
@@ -143,7 +181,8 @@ func TestLeaseTool_Acquire_JoiningGroup_NamesTheRewire(t *testing.T) {
 func TestLeaseTool_Release_RewireFailed_NextActionsNameTheCall(t *testing.T) {
 	t.Parallel()
 	ssh, _, web := newRewireToolSSH()
-	srv, _, _ := groupLeaseServerSSH(t, ssh)
+	srv, _, stateDir := groupLeaseServerSSH(t, ssh)
+	writeRewirePools(t, stateDir)
 	acquireFeatX(t, srv)
 	web.EnvRefusal = "env: the state directory is read-only"
 
@@ -170,7 +209,8 @@ func TestLeaseTool_Release_RewireFailed_NextActionsNameTheCall(t *testing.T) {
 func TestLeaseTool_Status_StaleWiring_Named(t *testing.T) {
 	t.Parallel()
 	ssh, _, web := newRewireToolSSH()
-	srv, orchs, _ := groupLeaseServerSSH(t, ssh)
+	srv, orchs, stateDir := groupLeaseServerSSH(t, ssh)
+	writeRewirePools(t, stateDir)
 	acquireFeatX(t, srv)
 	before := web.Sent()
 	orchs["hqpool"].mu.Lock()

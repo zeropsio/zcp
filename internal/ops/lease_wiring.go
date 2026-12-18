@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
@@ -18,19 +19,16 @@ import (
 
 // A branch that spans several app parts holds one lease per part's pool
 // (DP-17), and each part's dev servers reach the same branch's sibling
-// workspaces by container hostname (docs/spec-workflows.md §8 DP-22). The
-// repository's declaration names, in siblingEnv, the variable a part's servers
-// read and the pool it reaches. A dev server is the supervisor's child, never
-// zcp's, so zcp hands the value to the supervisor as its env overlay
-// (`zcp-devsup ctl env`, docs/spec-mate.md §2.8a.2), which puts it into the
-// exec env of every server it starts. zcp sends the full overlay — empty
+// workspaces by container hostname (docs/spec-workflows.md §8 DP-22), or from
+// a browser by preview URL (DP-31): which of a lease's values reach another
+// part, and what they read, is the one wiring function's answer with the
+// Draft's table (lease_overlay.go). zcp sends the full overlay — empty
 // included, which also drops whatever a previous holder of the container left
 // — before it starts or reloads a lease's servers: a dev-server start or
 // restart, and an acquire's supervisor step (a reset took the supervisor's
-// state with it, so nothing carries over). A pool the branch holds no lease
-// on is left out, so the variable keeps the container's own value (the part's
-// stage). `ctl env` is a capability: an older supervisor's ctl fails on the
-// verb, so zcp sends it only when `ctl version` lists env.
+// state with it, so nothing carries over). `ctl env` is a capability: an
+// older supervisor's ctl fails on the verb, so zcp sends it only when `ctl
+// version` lists env.
 //
 // A released container goes to the pool's next acquirer under the same
 // hostname, so a sibling still wired to it would reach someone else's
@@ -43,43 +41,6 @@ import (
 // again, never a refusal: another lease's health must not strand a container.
 // A lease that ends outside zcp is not chased; status names the wiring that
 // still points at its container (wiring: stale) and changes nothing.
-
-// LeaseSiblingEnv is the env overlay of a lease's dev servers: each variable
-// the declaration's siblingEnv names, set to the container hostname of the
-// branch's lease on the pool it names, and each variable its
-// siblingPreviewEnv names, set to that lease's preview URL. A variable is left
-// to the container's own env when the branch holds no lease on its pool, or
-// when zcp cannot build that lease's preview URL.
-type LeaseSiblingEnv struct {
-	// Set is the overlay: variable → container hostname or preview URL.
-	Set map[string]string `json:"set,omitempty"`
-	// LeftToContainerEnv are the variables the overlay does not set, sorted.
-	LeftToContainerEnv []string `json:"leftToContainerEnv,omitempty"`
-	// pools is every variable the declaration names → the pool it reaches;
-	// preview marks siblingPreviewEnv's; why says, for a preview variable
-	// left out although the branch leases its pool, why zcp could not build
-	// the URL; branch is the lease's.
-	pools   map[string]string
-	preview map[string]bool
-	why     map[string]string
-	branch  string
-}
-
-// siblingWiring is what a declaration asks a lease's servers to be handed:
-// container hostnames (siblingEnv), preview URLs (siblingPreviewEnv), and the
-// preview port base those URLs are on.
-type siblingWiring struct {
-	hosts, previews map[string]string
-	previewBase     int
-}
-
-// siblingWiringOf is d's sibling wiring; none for no declaration.
-func siblingWiringOf(d *devsup.Declaration) siblingWiring {
-	if d == nil {
-		return siblingWiring{}
-	}
-	return siblingWiring{hosts: d.SiblingEnv, previews: d.SiblingPreviewEnv, previewBase: d.PreviewPortBase}
-}
 
 // previewURLFunc is the public address of a pool's preview port as
 // zerops_dev_server status reports a lease's (https, the pool's subdomain on
@@ -99,127 +60,87 @@ func leasePreviewURLs(ctx context.Context, client platform.Client, projectID str
 	}
 }
 
-// previewURLs is leasePreviewURLs over d's API client.
-func (d LeaseDeps) previewURLs(ctx context.Context) previewURLFunc {
-	return leasePreviewURLs(ctx, d.Client, d.ProjectID)
-}
-
-// leaseSiblingEnv is lease's overlay from the declaration's sibling wiring and
-// zcp's records of the lease's group (leaseGroupWithout) — never the orchestrator. A
-// variable naming the lease's own pool gets its own container or preview URL.
-func leaseSiblingEnv(stateDir string, lease LeaseTargetInfo, w siblingWiring, previewURL previewURLFunc) (LeaseSiblingEnv, error) {
-	return leaseSiblingEnvWithout(stateDir, lease, w, previewURL, nil)
-}
-
-// leaseSiblingEnvWithout is leaseSiblingEnv once the leases in leaving
-// (aliases) have left the group. A preview URL is the address of
-// previewPortBase + the sibling container's stable number, which its record
-// keeps from its checkout, at its pool's subdomain (previewURL): the port
-// follows the container, so it moves when the part joins again on another
-// one, and is resolved here every time, never copied.
-func leaseSiblingEnvWithout(stateDir string, lease LeaseTargetInfo, w siblingWiring, previewURL previewURLFunc, leaving map[string]bool) (LeaseSiblingEnv, error) {
-	env := LeaseSiblingEnv{Set: map[string]string{}, pools: map[string]string{}, preview: map[string]bool{}, why: map[string]string{},
-		branch: cmp.Or(lease.Branch, leaseDefaultBranch)}
-	if len(w.hosts) == 0 && len(w.previews) == 0 {
-		return env, nil
+// leaseReach is lease's overlay (DP-22): values, its own values
+// (overlayReads.leaseValues), wired by the Draft's table of its group as
+// zcp's records hold it (leaseGroupWithout, less the aliases in leaving) —
+// never the orchestrator. own is the declaration of the lease's checkout as
+// the caller read it, nil to read it. A value naming no part (no part's
+// hostname is in it) reads nothing more.
+func (o overlayReads) leaseReach(ctx context.Context, lease LeaseTargetInfo, values map[string]string, own *devsup.Declaration, leaving map[string]bool) (LeaseReach, error) {
+	branch := cmp.Or(lease.Branch, leaseDefaultBranch)
+	empty := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
+	var parts map[string]string
+	if o.poolParts != nil {
+		parts = o.poolParts()
 	}
-	group, err := leaseGroupWithout(stateDir, lease.Alias, leaving)
+	if !namesAPart(values, parts) {
+		return empty, nil
+	}
+	group, err := leaseGroupWithout(o.stateDir, lease.Alias, leaving)
 	if err != nil {
-		return LeaseSiblingEnv{}, fmt.Errorf("read the group of lease %s: %w", lease.Alias, err)
+		return LeaseReach{}, fmt.Errorf("read the group of lease %s: %w", lease.Alias, err)
 	}
-	members := make(map[string]LeaseTargetInfo, len(group))
-	for _, m := range group {
-		members[m.Pool] = m
+	known := map[string]*devsup.Declaration{}
+	if own != nil {
+		known[lease.Alias] = own
 	}
-	for name, pool := range w.hosts {
-		env.pools[name] = pool
-		if m, ok := members[pool]; ok {
-			env.Set[name] = m.ContainerHostname
-		}
-	}
-	for name, pool := range w.previews {
-		env.pools[name], env.preview[name] = pool, true
-		m, ok := members[pool]
-		if !ok {
-			continue
-		}
-		if url, why := siblingPreviewURL(m, w.previewBase, previewURL); url != "" {
-			env.Set[name] = url
-		} else {
-			env.why[name] = why
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(env.pools)) {
-		if _, set := env.Set[name]; !set {
-			env.LeftToContainerEnv = append(env.LeftToContainerEnv, name)
-		}
-	}
-	return env, nil
+	o.poolParts = func() map[string]string { return parts }
+	return o.readDraftTable(ctx, group, known).reach(values, branch), nil
 }
 
-// siblingPreviewURL is the preview URL of the lease m, or why zcp cannot build
-// it: the declaration names no previewPortBase, m's record predates keeping
-// its container's stable number, or its pool serves no HTTP address on that
-// port.
-func siblingPreviewURL(m LeaseTargetInfo, previewBase int, previewURL previewURLFunc) (string, string) {
-	switch {
-	case previewBase == 0:
-		return "", "the declaration names no previewPortBase, so no lease has a preview port"
-	case m.StableNumber == 0:
-		return "", fmt.Sprintf("zcp's record of %s was written before it kept its container's stable number, which the preview port follows; a lease acquired from now on carries it", m.Alias)
-	}
-	port := previewBase + m.StableNumber
-	if previewURL != nil {
-		if url := previewURL(m.Pool, port); url != "" {
-			return url, ""
+// namesAPart reports whether one of values holds the hostname of a part, as
+// itself or as a reference spells it: every way a value points at a part does.
+func namesAPart(values, parts map[string]string) bool {
+	for _, value := range values {
+		for _, part := range parts {
+			if strings.Contains(value, part) || strings.Contains(value, strings.ReplaceAll(part, "-", "_")) {
+				return true
+			}
 		}
 	}
-	return "", fmt.Sprintf("pool %s serves no HTTP address on %s's preview port %d (a port of the pool's run.ports with httpSupport)", m.Pool, m.Alias, port)
+	return false
 }
 
 // ctlArgs is the `zcp-devsup ctl` argv that replaces the supervisor's overlay
-// with exactly Set: every pair, or --clear when it is empty.
-func (w LeaseSiblingEnv) ctlArgs() []string {
-	if len(w.Set) == 0 {
+// with exactly the reach's: every pair, or --clear when it is empty.
+func (r LeaseReach) ctlArgs() []string {
+	if len(r.overlay) == 0 {
 		return []string{devsup.CapabilityEnv, "--clear"}
 	}
 	args := []string{devsup.CapabilityEnv}
-	for _, name := range slices.Sorted(maps.Keys(w.Set)) {
-		args = append(args, "--set", name+"="+w.Set[name])
+	for _, name := range slices.Sorted(maps.Keys(r.overlay)) {
+		args = append(args, "--set", name+"="+r.overlay[name])
 	}
 	return args
 }
 
 // names lists the variables the overlay sets.
-func (w LeaseSiblingEnv) names() string {
-	return strings.Join(slices.Sorted(maps.Keys(w.Set)), ", ")
+func (r LeaseReach) names() string {
+	return strings.Join(slices.Sorted(maps.Keys(r.overlay)), ", ")
 }
 
-// sentence says what alias's dev servers start with, "" when the
-// declaration names no sibling variable.
-func (w LeaseSiblingEnv) sentence(alias string) string {
-	if len(w.pools) == 0 {
+// sentence says what alias's dev servers start with, "" when none of its
+// values points at a part. It names parts and where they are reached, never
+// a value.
+func (r LeaseReach) sentence(alias string) string {
+	if !r.reported() {
 		return ""
 	}
 	var set, left []string
-	for _, name := range slices.Sorted(maps.Keys(w.Set)) {
-		whose := fmt.Sprintf("branch %s's lease on %s", w.branch, w.pools[name])
-		if w.preview[name] {
-			whose = "the preview URL of " + whose
+	for _, name := range slices.Sorted(maps.Keys(r.Set)) {
+		var reached []string
+		for _, p := range r.Set[name] {
+			reached = append(reached, p.Part+" at "+p.At)
 		}
-		set = append(set, fmt.Sprintf("%s=%s (%s)", name, w.Set[name], whose))
+		set = append(set, fmt.Sprintf("%s reaching %s", name, strings.Join(reached, " and ")))
 	}
-	for _, name := range w.LeftToContainerEnv {
-		why := fmt.Sprintf("branch %s holds no lease on %s", w.branch, w.pools[name])
-		if w.why[name] != "" {
-			why = w.why[name]
-		}
-		left = append(left, fmt.Sprintf("%s keeps the container's own value (%s)", name, why))
+	for _, name := range r.LeftToContainerEnv {
+		left = append(left, fmt.Sprintf("%s keeps the container's own value (%s)", name, r.why[name]))
 	}
 	if len(set) == 0 {
 		return "Dev servers on " + alias + ": " + strings.Join(left, ", ") + "."
 	}
-	out := "Dev servers on " + alias + " get " + strings.Join(set, ", ")
+	out := "Dev servers on " + alias + " get branch " + r.branch + "'s " + strings.Join(set, ", ")
 	if len(left) > 0 {
 		out += "; " + strings.Join(left, ", ")
 	}
@@ -233,7 +154,7 @@ func olderSupervisorRecovery(lease LeaseTargetInfo) string {
 
 // olderSupervisorText names a supervisor without the env capability and the
 // variables it cannot set.
-func olderSupervisorText(lease LeaseTargetInfo, v SupervisorVersion, w LeaseSiblingEnv) string {
+func olderSupervisorText(lease LeaseTargetInfo, v SupervisorVersion, w LeaseReach) string {
 	return fmt.Sprintf("lease %s (a container of pool %s) runs zcp-devsup %s, whose `ctl version` does not list env, so it cannot set %s for its dev servers",
 		lease.Alias, lease.Pool, cmp.Or(v.Version, "of unknown version"), w.names())
 }
@@ -244,7 +165,10 @@ const overlayRestartBudget = time.Duration(maxDevServerWait) * time.Second
 
 // leaseWiring is what wiring a lease's servers before a start did.
 type leaseWiring struct {
-	env LeaseSiblingEnv
+	env LeaseReach
+	// note says why zcp sent no overlay (the lease's values could not be
+	// read), "" when it sent one.
+	note string
 	// changed: the overlay sent differs from the one the supervisor held.
 	changed bool
 	// restarted names the servers the supervisor restarted under the new
@@ -255,19 +179,25 @@ type leaseWiring struct {
 }
 
 // wireLeaseServers hands a lease's supervisor its overlay before a start or
-// reload of its servers. The overlay comes from the declaration zcp read; a
-// supervisor whose `ctl version` does not list env never gets it — a start
-// whose overlay is not empty is refused there with the way to a newer one,
-// an empty one starts as before. The overlay is computed from zcp's records
-// and sent under the group's lock (lockLeaseGroup), so no release of a sibling
-// drops it in between (DP-26); the lock is held for the records' read and the
-// one `ctl env` exchange (devsupCtlTimeout), never for the wait. A changed
-// overlay has the supervisor restart its running servers after its answer,
-// one at a time, so zcp reads its status until each has been restarted: a
-// start of a server still running under the old overlay would probe the
-// process about to be restarted.
-func wireLeaseServers(ctx context.Context, ssh SSHDeployer, previewURL previewURLFunc, p DevServerParams, ds *DevServers) (leaseWiring, error) {
+// reload of its servers. The overlay is the lease's own values wired by the
+// Draft's table (leaseReach); a supervisor whose `ctl version` does not list
+// env never gets it — a start whose overlay is not empty is refused there
+// with the way to a newer one, an empty one starts as before. Values that
+// cannot be read send nothing: the servers keep the overlay they had, and the
+// start says so. The overlay is computed from zcp's records and sent under the
+// group's lock (lockLeaseGroup), so no release of a sibling drops it in
+// between (DP-26); the lock is held for the records' read and the one `ctl
+// env` exchange (devsupCtlTimeout), never for the wait. A changed overlay has
+// the supervisor restart its running servers after its answer, one at a time,
+// so zcp reads its status until each has been restarted: a start of a server
+// still running under the old overlay would probe the process about to be
+// restarted.
+func wireLeaseServers(ctx context.Context, o overlayReads, p DevServerParams, ds *DevServers) (leaseWiring, error) {
 	lease := *p.lease
+	values, err := o.leaseValues(ctx, lease.Alias, lease.Pool, lease.PoolServiceID)
+	if err != nil {
+		return leaseWiring{note: fmt.Sprintf("zcp could not read %s's values (%v), so its servers keep the overlay they had.", lease.Alias, err)}, nil
+	}
 	var before devsup.State
 	w, err := func() (leaseWiring, error) {
 		unlock, err := lockLeaseTargetGroup(ctx, p.StateDir, lease)
@@ -275,12 +205,16 @@ func wireLeaseServers(ctx context.Context, ssh SSHDeployer, previewURL previewUR
 			return leaseWiring{}, err
 		}
 		defer unlock()
-		env, err := leaseSiblingEnv(p.StateDir, lease, siblingWiringOf(&ds.Declared), previewURL)
+		var own *devsup.Declaration
+		if ds.DeclarationErr == nil {
+			own = &ds.Declared
+		}
+		env, err := o.leaseReach(ctx, lease, values, own, nil)
 		if err != nil {
 			return leaseWiring{}, err
 		}
 		if !ds.Supervisor.Supports(devsup.CapabilityEnv) {
-			if len(env.Set) > 0 {
+			if len(env.overlay) > 0 {
 				return leaseWiring{}, platform.NewPlatformError(platform.ErrPreflightFailed,
 					"Not starting dev servers on "+p.Hostname+": "+olderSupervisorText(lease, ds.Supervisor, env)+" — they would read the container's own values instead.",
 					olderSupervisorRecovery(lease))
@@ -288,13 +222,13 @@ func wireLeaseServers(ctx context.Context, ssh SSHDeployer, previewURL previewUR
 			return leaseWiring{env: env}, nil
 		}
 		var w leaseWiring
-		before, w, err = sendLeaseOverlay(ctx, ssh, p.Hostname, ds, env)
+		before, w, err = sendLeaseOverlay(ctx, o.ssh, p.Hostname, ds, env)
 		return w, err
 	}()
 	if err != nil || !w.changed {
 		return w, err
 	}
-	return awaitLeaseOverlay(ctx, ssh, p.Hostname, ds, before, w)
+	return awaitLeaseOverlay(ctx, o.ssh, p.Hostname, ds, before, w)
 }
 
 // applyLeaseOverlay hands hostname's supervisor env as its overlay. A changed
@@ -302,7 +236,7 @@ func wireLeaseServers(ctx context.Context, ssh SSHDeployer, previewURL previewUR
 // one at a time, so zcp reads its status until each has been restarted
 // (awaitOverlayRestarts); the wiring names those restarted and those still to
 // be. ds takes the supervisor's last answer.
-func applyLeaseOverlay(ctx context.Context, ssh SSHDeployer, hostname string, ds *DevServers, env LeaseSiblingEnv) (leaseWiring, error) {
+func applyLeaseOverlay(ctx context.Context, ssh SSHDeployer, hostname string, ds *DevServers, env LeaseReach) (leaseWiring, error) {
 	before, w, err := sendLeaseOverlay(ctx, ssh, hostname, ds, env)
 	if err != nil || !w.changed {
 		return w, err
@@ -313,14 +247,14 @@ func applyLeaseOverlay(ctx context.Context, ssh SSHDeployer, hostname string, ds
 // sendLeaseOverlay sends env to hostname's supervisor as its overlay (`ctl
 // env`, one exchange): before is its state as zcp last read it, and the wiring
 // says whether the overlay changed. ds takes the supervisor's answer.
-func sendLeaseOverlay(ctx context.Context, ssh SSHDeployer, hostname string, ds *DevServers, env LeaseSiblingEnv) (devsup.State, leaseWiring, error) {
+func sendLeaseOverlay(ctx context.Context, ssh SSHDeployer, hostname string, ds *DevServers, env LeaseReach) (devsup.State, leaseWiring, error) {
 	before := ds.State
 	st, err := supervisorCtl(ctx, ssh, hostname, env.ctlArgs()...)
 	if err != nil {
 		return devsup.State{}, leaseWiring{}, err
 	}
 	ds.observe(st)
-	return before, leaseWiring{env: env, changed: !maps.Equal(before.Env, env.Set)}, nil
+	return before, leaseWiring{env: env, changed: !maps.Equal(before.Env, env.overlay)}, nil
 }
 
 // awaitLeaseOverlay waits, once sendLeaseOverlay changed hostname's overlay
@@ -343,16 +277,19 @@ func awaitLeaseOverlay(ctx context.Context, ssh SSHDeployer, hostname string, ds
 	return w, nil
 }
 
-// apply reports the wiring in a start's result: the overlay when the
-// declaration names sibling variables, and the servers whose restart under it
-// zcp did not see.
+// apply reports the wiring in a start's result: what the servers reach when
+// one of the lease's values points at a part, why zcp sent nothing, and the
+// servers whose restart under it zcp did not see.
 func (w leaseWiring) apply(result *DevServerResult) {
-	if len(w.env.pools) > 0 {
+	if w.env.reported() {
 		env := w.env
-		result.SiblingEnv = &env
+		result.Reaches = &env
 	}
 	if s := w.env.sentence(result.Hostname); s != "" {
 		result.Message += " " + s
+	}
+	if w.note != "" {
+		result.Message += " " + w.note
 	}
 	if len(w.pending) > 0 {
 		result.Message += fmt.Sprintf(" The supervisor had not yet restarted %s under the new overlay. %s",
@@ -401,47 +338,57 @@ func awaitOverlayRestarts(ctx context.Context, ssh SSHDeployer, hostname string,
 	}
 }
 
-// checkoutOverlay is the overlay an acquire's supervisor step sends after the
-// checkout: env, the `ctl env` argv (nil: none), and a note when the
-// supervisor cannot take a non-empty one. A pool whose image carries no
-// zcp-devsup gets nothing (the supervisor step names it); nothing here fails
-// the acquire.
-func checkoutOverlay(stateDir, alias string, read leaseCheckoutRead, previewURL previewURLFunc) (LeaseSiblingEnv, []string, string) {
-	rec, err := loadLeaseRecord(stateDir, alias)
+// checkoutOverlay is the overlay an acquire's supervisor step or an unpark
+// sends after the checkout: env, the `ctl env` argv (nil: none), and a note
+// when the lease's values cannot be read or the supervisor cannot take a
+// non-empty overlay. values are the lease's own values, read before the
+// group's lock (nil with valuesErr when they could not be). A pool whose
+// image carries no zcp-devsup gets nothing (the supervisor step names it);
+// nothing here fails the acquire.
+func (o overlayReads) checkoutOverlay(ctx context.Context, alias string, read leaseCheckoutRead, values map[string]string, valuesErr error) (LeaseReach, []string, string) {
+	rec, err := loadLeaseRecord(o.stateDir, alias)
 	if err != nil {
-		return LeaseSiblingEnv{}, nil, fmt.Sprintf("zcp could not read its record of %s, so it set no sibling overlay for its dev servers (%v)", alias, err)
+		return LeaseReach{}, nil, fmt.Sprintf("zcp could not read its record of %s, so it set no overlay for its dev servers (%v)", alias, err)
+	}
+	if valuesErr != nil {
+		return LeaseReach{}, nil, fmt.Sprintf("zcp could not read %s's values (%v), so it set no overlay for its dev servers", alias, valuesErr)
 	}
 	lease := rec.targetInfo()
-	env, err := leaseSiblingEnv(stateDir, lease, siblingWiringOf(read.declaration), previewURL)
+	env, err := o.leaseReach(ctx, lease, values, read.declaration, nil)
 	if err != nil {
-		return LeaseSiblingEnv{}, nil, fmt.Sprintf("zcp set no sibling overlay for the dev servers: %v", err)
+		return LeaseReach{}, nil, fmt.Sprintf("zcp set no overlay for the dev servers: %v", err)
 	}
 	switch {
 	case read.supervisor.Supports(devsup.CapabilityEnv):
 		return env, env.ctlArgs(), ""
-	case len(env.Set) > 0 && read.supervisor.Version != "":
+	case len(env.overlay) > 0 && read.supervisor.Version != "":
 		return env, nil, olderSupervisorText(lease, read.supervisor, env) + "; they read the container's own values. " + olderSupervisorRecovery(lease)
 	}
 	return env, nil, ""
 }
 
 // sendCheckoutOverlay hands the supervisor of the lease behind alias, which
-// answers, its sibling overlay as an acquire's checkout or an unpark computes
-// it (checkoutOverlay): computed from zcp's records and sent under the group's
-// lock (lockLeaseGroup), so no release of a sibling drops it in between
-// (DP-26). The lock is held for the records' read and the one `ctl env`
-// exchange (devsupCtlTimeout), never for the supervisor's start. It answers
-// the overlay, whether it was sent, checkoutOverlay's note and the
-// supervisor's refusal.
-func sendCheckoutOverlay(ctx context.Context, d LeaseDeps, alias string, read leaseCheckoutRead) (env LeaseSiblingEnv, sent bool, note string, refused error) {
-	if rec, err := loadLeaseRecord(d.StateDir, alias); err == nil {
+// answers, its overlay as an acquire's checkout or an unpark computes it
+// (checkoutOverlay): its values read first, then computed from zcp's records
+// and sent under the group's lock (lockLeaseGroup), so no release of a
+// sibling drops it in between (DP-26). The lock is held for the records' read
+// and the one `ctl env` exchange (devsupCtlTimeout), never for the
+// supervisor's start. It answers the overlay, whether it was sent,
+// checkoutOverlay's note and the supervisor's refusal.
+func sendCheckoutOverlay(ctx context.Context, d LeaseDeps, alias string, read leaseCheckoutRead) (env LeaseReach, sent bool, note string, refused error) {
+	o := d.overlayReads()
+	rec, recErr := loadLeaseRecord(d.StateDir, alias)
+	var values map[string]string
+	var valuesErr error
+	if recErr == nil {
+		values, valuesErr = o.leaseValues(ctx, alias, rec.PoolHostname, rec.PoolServiceID)
 		unlock, err := lockRecordGroup(ctx, d.StateDir, rec)
 		if err != nil {
-			return LeaseSiblingEnv{}, false, fmt.Sprintf("zcp set no sibling overlay for the dev servers: %v", err), nil
+			return LeaseReach{}, false, fmt.Sprintf("zcp set no overlay for the dev servers: %v", err), nil
 		}
 		defer unlock()
 	}
-	env, args, note := checkoutOverlay(d.StateDir, alias, read, d.previewURLs(ctx))
+	env, args, note := o.checkoutOverlay(ctx, alias, read, values, valuesErr)
 	if args == nil {
 		return env, false, note, nil
 	}
@@ -451,12 +398,25 @@ func sendCheckoutOverlay(ctx context.Context, d LeaseDeps, alias string, read le
 	return env, true, note, nil
 }
 
+// checkoutOverlayNote is checkoutOverlay's note alone, for a lease whose
+// supervisor does not run, so nothing is sent.
+func checkoutOverlayNote(ctx context.Context, d LeaseDeps, alias string, read leaseCheckoutRead) string {
+	o := d.overlayReads()
+	rec, err := loadLeaseRecord(d.StateDir, alias)
+	var values map[string]string
+	if err == nil {
+		values, err = o.leaseValues(ctx, alias, rec.PoolHostname, rec.PoolServiceID)
+	}
+	_, _, note := o.checkoutOverlay(ctx, alias, read, values, err)
+	return note
+}
+
 // overlayRefusedNote is what an acquire says when the supervisor refused the
 // overlay its step sent.
-func overlayRefusedNote(alias string, env LeaseSiblingEnv, err error) string {
-	what := "the cleared sibling overlay"
-	if len(env.Set) > 0 {
-		what = "the sibling overlay (" + env.names() + ")"
+func overlayRefusedNote(alias string, env LeaseReach, err error) string {
+	what := "the cleared overlay"
+	if len(env.overlay) > 0 {
+		what = "the overlay (" + env.names() + ")"
 	}
 	return fmt.Sprintf("the dev-server supervisor refused %s (%v), so its servers start without it; zerops_dev_server action=start hostname=%q sends it again", what, err, alias)
 }
@@ -469,19 +429,19 @@ type LeaseChange struct {
 	Rewired []LeaseRewire
 }
 
-// LeaseRewire is what handing one lease the sibling overlay recomputed for a
-// change of its group did (DP-26): the overlay — present when its declaration
-// names siblingEnv — the servers its supervisor restarted under it during the
-// call, read back by the status reads that wait for them, those it had not yet
-// restarted, and how long it took. A lease zcp could not rewire carries a
-// note saying why and the call that sends the overlay again.
+// LeaseRewire is what handing one lease the overlay recomputed for a change of
+// its group did (DP-26): what its servers reach — present when one of its
+// values points at a part — the servers its supervisor restarted under it
+// during the call, read back by the status reads that wait for them, those it
+// had not yet restarted, and how long it took. A lease zcp could not rewire
+// carries a note saying why and the call that sends the overlay again.
 type LeaseRewire struct {
-	Alias      string           `json:"alias"`
-	SiblingEnv *LeaseSiblingEnv `json:"siblingEnv,omitempty"`
-	Restarted  []string         `json:"restarted,omitempty"`
-	Pending    []string         `json:"pending,omitempty"`
-	Note       string           `json:"note,omitempty"`
-	Millis     int64            `json:"ms"`
+	Alias     string      `json:"alias"`
+	Reaches   *LeaseReach `json:"reaches,omitempty"`
+	Restarted []string    `json:"restarted,omitempty"`
+	Pending   []string    `json:"pending,omitempty"`
+	Note      string      `json:"note,omitempty"`
+	Millis    int64       `json:"ms"`
 	// changed: the supervisor took an overlay other than the one it held.
 	changed bool
 }
@@ -496,8 +456,10 @@ type LeaseRewire struct {
 // overlay the others get, since its hostname now names someone else's
 // workspace; one the orchestrator does not answer about is sent nothing and
 // is a note, while it stays in the others' overlay (it may still be this
-// lease's). A lease whose image carries no zcp-devsup runs no dev server and
-// is left out. Nothing here fails the caller.
+// lease's). The members are one group, so the Draft's table is read once for
+// all of them, with the declarations their own reads found. A lease whose
+// image carries no zcp-devsup runs no dev server and is left out. Nothing
+// here fails the caller.
 func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leaving map[string]bool, why string) []LeaseRewire {
 	type outcome struct {
 		r    LeaseRewire
@@ -519,6 +481,35 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 			without[members[i].alias()] = true
 		}
 	}
+	o := d.overlayReads()
+	reads := make([]rewireRead, len(members))
+	wired := func(i int) bool {
+		v := verdicts[i]
+		return !v.own.lost() && v.own != leaseUnverified && !parkedContainer(v.container)
+	}
+	runMembers(idx, func(i int) {
+		if wired(i) {
+			reads[i] = o.readRewire(ctx, members[i])
+		}
+	})
+	table := sync.OnceValues(func() (draftTable, error) {
+		var first string
+		known := map[string]*devsup.Declaration{}
+		for i, r := range reads {
+			if !wired(i) || r.dsErr != nil {
+				continue
+			}
+			first = cmp.Or(first, members[i].alias())
+			if r.ds.DeclarationErr == nil {
+				known[members[i].alias()] = &r.ds.Declared
+			}
+		}
+		group, err := leaseGroupWithout(d.StateDir, first, without)
+		if err != nil {
+			return draftTable{}, err
+		}
+		return o.readDraftTable(ctx, group, known), nil
+	})
 	runMembers(idx, func(i int) {
 		rec, v, alias := members[i], verdicts[i], members[i].alias()
 		switch {
@@ -531,7 +522,7 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 			// overlay the records then give (DP-28).
 			outcomes[i].r, outcomes[i].kept = LeaseRewire{Alias: alias, Note: fmt.Sprintf("%s is parked, so zcp sent it no overlay %s; %s sends it the branch's overlay as it then stands", alias, why, LeaseUnparkCall(alias))}, true
 		default:
-			outcomes[i].r, outcomes[i].kept = rewireLease(ctx, d.SSH, d.StateDir, d.previewURLs(ctx), rec, without, why)
+			outcomes[i].r, outcomes[i].kept = rewireLease(ctx, o, rec, reads[i], table, without, why)
 		}
 	})
 	var out []LeaseRewire
@@ -543,19 +534,38 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 	return out
 }
 
+// rewireRead is what a rewire reads of one lease before it computes its
+// overlay: its dev servers and its own values.
+type rewireRead struct {
+	ds        *DevServers
+	dsErr     error
+	values    map[string]string
+	valuesErr error
+}
+
+// readRewire reads rec's dev servers and its own values, at once.
+func (o overlayReads) readRewire(ctx context.Context, rec leaseRecord) rewireRead {
+	var r rewireRead
+	var wg sync.WaitGroup
+	wg.Go(func() { r.ds, r.dsErr = ReadDevServers(ctx, o.ssh, rec.alias(), "") })
+	wg.Go(func() { r.values, r.valuesErr = o.leaseValues(ctx, rec.alias(), rec.PoolHostname, rec.PoolServiceID) })
+	wg.Wait()
+	return r
+}
+
 // rewireLease hands one lease the overlay its group will have once the leases
-// in leaving have left: read its dev servers, compute the overlay from its
-// declaration and zcp's records, and send it when it differs from the one its
-// supervisor holds (applyLeaseOverlay, which waits for the restarts). A
-// declaration that cannot be read keeps only the variables still naming a
-// container of the group, so no server is left wired to one that left. kept is
-// false for a lease without zcp-devsup.
-func rewireLease(ctx context.Context, ssh SSHDeployer, stateDir string, previewURL previewURLFunc, rec leaseRecord, leaving map[string]bool, why string) (r LeaseRewire, kept bool) {
+// in leaving have left: its values wired by the group's table (table, read
+// once for the group), sent when it differs from the one its supervisor holds
+// (applyLeaseOverlay, which waits for the restarts). Values that cannot be
+// read keep only the overlay's entries still naming a container, or the
+// preview URL of a pool, of the group, so no server is left wired to one that
+// left. kept is false for a lease without zcp-devsup.
+func rewireLease(ctx context.Context, o overlayReads, rec leaseRecord, read rewireRead, table func() (draftTable, error), leaving map[string]bool, why string) (r LeaseRewire, kept bool) {
 	start := time.Now()
 	alias := rec.alias()
 	r = LeaseRewire{Alias: alias}
 	defer func() { r.Millis = time.Since(start).Milliseconds() }()
-	ds, err := ReadDevServers(ctx, ssh, alias, "")
+	ds, err := read.ds, read.dsErr
 	var noSup *NoSupervisorError
 	var unresponsive *SupervisorUnresponsiveError
 	switch {
@@ -573,37 +583,46 @@ func rewireLease(ctx context.Context, ssh SSHDeployer, stateDir string, previewU
 	}
 	ds.Service = rec.PoolHostname
 	live := liveServers(ds.State)
-	var env LeaseSiblingEnv
-	if ds.DeclarationErr != nil {
-		records, err := readLeaseRecords(stateDir)
+	branch := recordBranch(rec)
+	env := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
+	var parts map[string]string
+	if o.poolParts != nil {
+		parts = o.poolParts()
+	}
+	switch {
+	case read.valuesErr != nil:
+		records, err := readLeaseRecords(o.stateDir)
 		if err != nil {
 			r.Note = fmt.Sprintf("zcp could not read its records, so it sent %s no overlay %s (%v); %s sends it again", alias, why, err, resendCall(alias, live))
 			return r, true
 		}
 		reach := groupContainers(rec, records, leaving)
-		env = LeaseSiblingEnv{Set: map[string]string{}}
 		for name, value := range ds.State.Env {
-			if reach.holds(value) {
-				env.Set[name] = value
+			if reach.keeps(value) {
+				env.overlay[name] = value
 			}
 		}
-		r.Note = fmt.Sprintf("the %s on %s cannot be read (%v), so zcp only dropped from its overlay the variables naming a container, or the preview URL of a pool, no lease of the branch holds then", devsup.DeclarationPath, alias, ds.DeclarationErr)
-	} else if env, err = leaseSiblingEnvWithout(stateDir, rec.targetInfo(), siblingWiringOf(&ds.Declared), previewURL, leaving); err != nil {
-		r.Note = fmt.Sprintf("zcp sent %s no overlay %s: %v; %s sends it again", alias, why, err, resendCall(alias, live))
-		return r, true
+		r.Note = fmt.Sprintf("zcp could not read %s's values (%v), so it only dropped from its overlay the variables naming a container, or the preview URL of a pool, no lease of the branch holds then", alias, read.valuesErr)
+	case namesAPart(read.values, parts):
+		t, err := table()
+		if err != nil {
+			r.Note = fmt.Sprintf("zcp sent %s no overlay %s: %v; %s sends it again", alias, why, err, resendCall(alias, live))
+			return r, true
+		}
+		env = t.reach(read.values, branch)
 	}
-	if len(env.pools) > 0 {
+	if env.reported() {
 		e := env
-		r.SiblingEnv = &e
+		r.Reaches = &e
 	}
-	if maps.Equal(ds.State.Env, env.Set) {
+	if maps.Equal(ds.State.Env, env.overlay) {
 		return r, true
 	}
 	if !ds.Supervisor.Supports(devsup.CapabilityEnv) {
 		r.Note = joinNotes(r.Note, olderSupervisorText(rec.targetInfo(), ds.Supervisor, env)+"; they read the container's own values. "+olderSupervisorRecovery(rec.targetInfo()))
 		return r, true
 	}
-	w, err := applyLeaseOverlay(ctx, ssh, alias, ds, env)
+	w, err := applyLeaseOverlay(ctx, o.ssh, alias, ds, env)
 	if err != nil {
 		r.Note = joinNotes(r.Note, fmt.Sprintf("the dev-server supervisor on %s refused the overlay %s (%s), so its servers keep the one they had; %s sends it again", alias, why, sshFailureText(err), resendCall(alias, live)))
 		return r, true
@@ -763,41 +782,43 @@ func overlayOf(part string) *leaseOverlay {
 }
 
 // groupReach is what the leases of a group (DP-17) are reached by: their
-// containers' hostnames, and their pools, which a preview URL names.
+// containers' hostnames, and their pools, which a preview URL names; pools
+// are every pool zcp holds a record of, so an address of another service is
+// never read as a preview URL.
 type groupReach struct {
-	containers, pools map[string]bool
+	containers, pools, known map[string]bool
 }
 
-// holds reports whether an overlay value still names a lease of the group: a
-// preview URL its pool's lease, any other value a container of the group.
-func (g groupReach) holds(value string) bool {
-	if pool, ok := previewURLPool(value); ok {
-		return g.pools[pool]
+// offending is the first container hostname, or pool of a preview URL, value
+// names that no lease of the group holds; "" for neither when every one it
+// names is the group's.
+func (g groupReach) offending(value string) (container, pool string) {
+	for _, host := range containerHostnameIn.FindAllString(value, -1) {
+		if !g.containers[host] {
+			return host, ""
+		}
 	}
-	return g.containers[value]
+	for _, m := range previewURLIn.FindAllStringSubmatch(value, -1) {
+		if g.known[m[1]] && !g.pools[m[1]] {
+			return "", m[1]
+		}
+	}
+	return "", ""
 }
 
-// previewURLPool is the pool a preview URL zcp hands out names — the first
-// label of its host is `<pool>-<project prefix>-<port>`, and a pool's hostname
-// holds no dash — false for a value that is no https URL.
-func previewURLPool(value string) (string, bool) {
-	rest, ok := strings.CutPrefix(value, httpsScheme+"://")
-	if !ok {
-		return "", false
-	}
-	host, _, _ := strings.Cut(rest, "/")
-	label, _, _ := strings.Cut(host, ".")
-	pool, _, found := strings.Cut(label, "-")
-	if !found || pool == "" {
-		return "", false
-	}
-	return pool, true
+// keeps reports whether an overlay value names only leases of the group.
+func (g groupReach) keeps(value string) bool {
+	container, pool := g.offending(value)
+	return container == "" && pool == ""
 }
 
 // groupContainers is what the leases of rec's group (DP-17) among records —
 // rec's own always — are reached by, leaving out the aliases in gone.
 func groupContainers(rec leaseRecord, records []leaseRecord, gone map[string]bool) groupReach {
-	reach := groupReach{containers: map[string]bool{rec.ContainerHostname: true}, pools: map[string]bool{rec.PoolHostname: true}}
+	reach := groupReach{containers: map[string]bool{rec.ContainerHostname: true}, pools: map[string]bool{rec.PoolHostname: true}, known: map[string]bool{rec.PoolHostname: true}}
+	for _, r := range records {
+		reach.known[r.PoolHostname] = true
+	}
 	repo := recordRepo(rec)
 	if repo == "" {
 		return reach
@@ -815,8 +836,8 @@ func groupContainers(rec leaseRecord, records []leaseRecord, gone map[string]boo
 // staleWiring says, "" when nothing is stale, that rec's live servers run with
 // an overlay naming a container, or the preview URL of a pool, that no lease
 // of its group holds — its group among records, less the aliases in lost —
-// each variable with what it names and whose it was, and the call that sends
-// the branch's overlay again.
+// each variable with what it names and whose it was (never its value), and
+// the call that sends the branch's overlay again.
 func staleWiring(rec leaseRecord, o leaseOverlay, records []leaseRecord, lost map[string]bool) string {
 	if len(o.live) == 0 {
 		return ""
@@ -828,11 +849,11 @@ func staleWiring(rec leaseRecord, o leaseOverlay, records []leaseRecord, lost ma
 	}
 	var stale []string
 	for _, name := range slices.Sorted(maps.Keys(o.env)) {
-		value := o.env[name]
-		if reach.holds(value) {
+		container, pool := reach.offending(o.env[name])
+		if container == "" && pool == "" {
 			continue
 		}
-		stale = append(stale, fmt.Sprintf("%s=%s (%s)", name, value, staleWhose(rec, value, records, owners, lost)))
+		stale = append(stale, fmt.Sprintf("%s (%s)", name, staleWhose(rec, container, pool, records, owners, lost)))
 	}
 	if len(stale) == 0 {
 		return ""
@@ -841,11 +862,11 @@ func staleWiring(rec leaseRecord, o leaseOverlay, records []leaseRecord, lost ma
 		strings.Join(o.live, ", "), strings.Join(stale, ", "), recordBranch(rec), resendCall(rec.alias(), o.live))
 }
 
-// staleWhose says whose the container, or the preview, a stale overlay value
-// names was: a lease of rec's group lost by this status's word, a lease of
-// another branch or repository, or none zcp holds.
-func staleWhose(rec leaseRecord, value string, records []leaseRecord, owners map[string]leaseRecord, lost map[string]bool) string {
-	if pool, ok := previewURLPool(value); ok {
+// staleWhose says whose the container, or the preview of pool, a stale
+// overlay value names was: a lease of rec's group lost by this status's word,
+// a lease of another branch or repository, or none zcp holds.
+func staleWhose(rec leaseRecord, container, pool string, records []leaseRecord, owners map[string]leaseRecord, lost map[string]bool) string {
+	if pool != "" {
 		for _, r := range records {
 			if r.PoolHostname == pool && lost[r.alias()] && recordBranch(r) == recordBranch(rec) && topology.SameRepoURL(recordRepo(r), recordRepo(rec)) {
 				return r.alias() + "'s preview URL, whose lease is lost"
@@ -853,10 +874,10 @@ func staleWhose(rec leaseRecord, value string, records []leaseRecord, owners map
 		}
 		return fmt.Sprintf("a preview URL of pool %s, where branch %s holds no lease now", pool, recordBranch(rec))
 	}
-	owner, ok := owners[value]
+	owner, ok := owners[container]
 	switch {
 	case !ok:
-		return "a container zcp holds no lease of"
+		return container + ", a container zcp holds no lease of"
 	case lost[owner.alias()]:
 		return owner.alias() + "'s container, whose lease is lost"
 	case recordBranch(owner) != recordBranch(rec):

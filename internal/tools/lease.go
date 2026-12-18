@@ -181,6 +181,7 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 func leaseDeps(client platform.Client, projectID, stateDir string, swarm ops.SwarmFactory, mounter ops.Mounter, ssh ops.SSHDeployer) ops.LeaseDeps {
 	deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, Swarm: swarm, SSH: ssh,
 		PoolRepository: poolRepository(stateDir),
+		PoolParts:      poolParts(stateDir),
 		Warm:           &ops.LeaseWarm{Target: ops.LeaseWarmTarget}}
 	if mounter != nil {
 		deps.Host = ops.NewLeaseHost(mounter)
@@ -201,6 +202,26 @@ func poolRepository(stateDir string) func(pool string) (string, bool) {
 			return "", false
 		}
 		return m.RemoteURL, hqPairWired(m)
+	}
+}
+
+// poolParts answers which part each dev pool serves, from zcp's pairs: a pool
+// pair's dev half → the hostname of its stage, its part's main's preview. A
+// Draft's overlay is wired by it (docs/spec-mate.md §2.8e Wiring); pairs that
+// cannot be read answer none.
+func poolParts(stateDir string) ops.PoolPartsFunc {
+	return func() map[string]string {
+		metas, err := workflow.ListServiceMetas(stateDir)
+		if err != nil {
+			return nil
+		}
+		parts := map[string]string{}
+		for _, meta := range metas {
+			if meta != nil && meta.DevIsPool() && len(meta.Stages) > 0 && meta.Stages[0].Hostname != "" {
+				parts[meta.Hostname] = meta.Stages[0].Hostname
+			}
+		}
+		return parts
 	}
 }
 

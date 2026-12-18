@@ -129,12 +129,12 @@ type DevServerResult struct {
 	// public address; set only for a lease, and only while the pool's
 	// subdomain is on.
 	PreviewURL string `json:"previewUrl,omitempty"`
-	// SiblingEnv is, for a start or restart on a lease whose declaration
-	// names siblingEnv, the overlay zcp set on its supervisor before it: each
-	// variable set to the container hostname of the branch's lease on the
-	// pool it names, and each left to the container's own env
-	// (docs/spec-workflows.md §8 DP-22).
-	SiblingEnv *LeaseSiblingEnv `json:"siblingEnv,omitempty"`
+	// Reaches is, for a start or restart on a lease one of whose values
+	// points at a part, what the overlay zcp set on its supervisor before it
+	// reaches: each variable's parts and the container hostnames and preview
+	// URLs it reaches them at, never a value, and each left to the
+	// container's own env (docs/spec-workflows.md §8 DP-22).
+	Reaches *LeaseReach `json:"reaches,omitempty"`
 	// Wiring is LeaseWiringStale on a status of a lease whose servers run with
 	// an overlay naming a container no lease of its group holds by zcp's
 	// records; the message says which and the call that fixes it (DP-26).
@@ -274,6 +274,9 @@ type DevServerParams struct {
 	// LogCursors is where this zcp's previous status of each server read its
 	// log to; nil reads every status as the first.
 	LogCursors *DevServerLogCursors
+	// PoolParts answers which part each dev pool serves, which a lease's
+	// overlay is wired by (DP-22); nil answers none.
+	PoolParts PoolPartsFunc
 	// lease is the lease Hostname names, resolved by ExecuteDevServer.
 	lease *LeaseTargetInfo
 	// previewPortBase and draftAddress are the declaration and public address
@@ -1045,11 +1048,13 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 	if runtimeEntry && !ds.Supervisor.Supports(devsup.CapabilityRun) {
 		return nil, leaseRuntimeUnsupported(*p.lease, ds.Supervisor)
 	}
-	// A lease's servers get the branch's sibling hostnames through the
-	// supervisor's overlay before anything starts or reloads them (DP-22).
+	// A lease's servers get their values wired to the branch's leases
+	// through the supervisor's overlay before anything starts or reloads
+	// them (DP-22).
 	var wiring *leaseWiring
 	if p.lease != nil {
-		w, err := wireLeaseServers(ctx, ssh, leasePreviewURLs(ctx, client, projectID), p, ds)
+		o := overlayReads{ssh: ssh, client: client, projectID: projectID, stateDir: p.StateDir, poolParts: p.PoolParts}
+		w, err := wireLeaseServers(ctx, o, p, ds)
 		if err != nil {
 			return nil, err
 		}

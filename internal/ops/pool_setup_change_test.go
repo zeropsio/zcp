@@ -82,7 +82,7 @@ func TestPoolSetupChange_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T
 		t.Fatalf("a pool setup lacking the supervisor: err = %v, want a refusal naming docspool", err)
 	}
 
-	declaration := `{"version": 1, "siblingEnv": {"API_HOST": "apipool"}, "servers": [{"name": "docs", "command": "yarn start", "service": "docspool"}]}`
+	declaration := `{"version": 1, "prepare": "yarn install --prefer-offline", "servers": [{"name": "docs", "command": "yarn start", "service": "docspool"}]}`
 	files, err := SetupFiles([]PoolPart{docsPart}, seedCatalog(), "zerops.yml", personZeropsYml, declaration)
 	if err != nil {
 		t.Fatalf("SetupFiles: %v", err)
@@ -91,7 +91,7 @@ func TestPoolSetupChange_PTSetupKeeps_APersonsSetupIsNeverRewritten(t *testing.T
 	if err := json.Unmarshal([]byte(files[devsup.DeclarationPath]), &got); err != nil {
 		t.Fatalf("the declaration does not parse: %v", err)
 	}
-	for _, key := range []string{"siblingEnv", "servers", "previewPortBase"} {
+	for _, key := range []string{"prepare", "servers", "previewPortBase"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("the declaration lacks %q:\n%s", key, files[devsup.DeclarationPath])
 		}

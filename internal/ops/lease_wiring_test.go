@@ -1,7 +1,7 @@
 // Tests for: ops/lease_wiring.go, the acquire path of lease_prepare.go — a
 // part's dev servers reach the same branch's sibling workspaces by container
-// hostname: zcp hands the supervisor the overlay the declaration's siblingEnv
-// names (`zcp-devsup ctl env`) before it starts or reloads a lease's servers,
+// hostname: zcp hands the supervisor the overlay its values wired to the
+// branch's leases make (`zcp-devsup ctl env`) before it starts or reloads a lease's servers,
 // only when the supervisor lists the env capability (docs/spec-workflows.md §8
 // "Dev pools (DP)", docs/spec-mate.md §2.8a.1, §2.8a.2).
 package ops
@@ -79,12 +79,18 @@ func TestAwaitOverlayRestarts_WaitsForEachServerTheChangeRestarts(t *testing.T) 
 const wiringVersion = `{"version":"v9.400.0","formats":[1],"capabilities":["env"]}`
 
 // wiringAcquireHandler answers a group acquire's commands: the checkout (a new
-// branch, cut from groupBase), the checked-out declaration with the
-// supervisor's version (version "" for a container without zcp-devsup) and
-// the supervisor step.
-func wiringAcquireHandler(version, decl, ensure string) func(host, command string) ([]byte, error) {
+// branch, cut from groupBase), the checked-out declaration (no server) with
+// the supervisor's version (version "" for a container without zcp-devsup),
+// the checked-out zerops.yaml (yaml, "" for none) and the supervisor step.
+func wiringAcquireHandler(version, yaml, ensure string) func(host, command string) ([]byte, error) {
+	const decl = `{"version":1,"servers":[]}`
 	return func(_, command string) ([]byte, error) {
 		switch {
+		case strings.Contains(command, "@@zcp-file"):
+			if yaml == "" {
+				return []byte("@@zcp-file -\n"), nil
+			}
+			return []byte("@@zcp-file zerops.yaml\n" + yaml), nil
 		case strings.Contains(command, "fetch -q --prune origin"):
 			return leaseCheckoutAnswer(command, "@@zcp-lease base "+groupBase+"\n"), nil
 		case strings.Contains(command, "@@zcp-devsup declaration"):
@@ -116,9 +122,6 @@ func supervisorStep(t *testing.T, s *leaseSSH, host string) string {
 	return ""
 }
 
-// groupSiblingDeclaration has each part reach the other's lease of the branch.
-const groupSiblingDeclaration = `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool","WEB_HOST":"webpool"},"servers":[]}`
-
 // TestLeaseAcquire_SiblingEnv_SentWithTheSupervisorStep: an acquire's
 // supervisor step hands each lease its group's overlay as a call of its own
 // after the supervisor is ensured — before the reload of one that answered
@@ -132,7 +135,7 @@ func TestLeaseAcquire_SiblingEnv_SentWithTheSupervisorStep(t *testing.T) {
 	const overlay = "zcp-devsup ctl 'env' '--set' 'HQ_HOST=node-id-3.runtime.hqpool.zerops' '--set' 'WEB_HOST=node-id-7.runtime.webpool.zerops' --json"
 	tests := []struct {
 		name      string
-		decl      string
+		yaml      string
 		ensure    string
 		envAnswer string
 		wantEnv   string
@@ -141,17 +144,17 @@ func TestLeaseAcquire_SiblingEnv_SentWithTheSupervisorStep(t *testing.T) {
 		wantNote  []string
 	}{
 		{
-			name: "every member gets the group's overlay, then the reload", decl: groupSiblingDeclaration,
+			name: "every member gets the group's overlay, then the reload", yaml: rewireYAML,
 			ensure: "@@zcp-devsup check 0\n", envAnswer: ctlTook, wantEnv: overlay,
 			wantOrder: []string{"zcp-devsup run", overlay, "zcp-devsup ctl 'reload'"},
 		},
 		{
-			name: "no siblingEnv: the empty overlay replaces a previous holder's, after the start", decl: `{"version":1,"servers":[]}`,
+			name:   "no value points at a part: the empty overlay replaces a previous holder's, after the start",
 			ensure: "@@zcp-devsup check 2\n@@zcp-devsup started 0\n", envAnswer: ctlTook, wantEnv: "zcp-devsup ctl 'env' '--clear' --json",
 			wantOrder: []string{"zcp-devsup run", "zcp-devsup ctl 'env' '--clear' --json"},
 		},
 		{
-			name: "a refused overlay is a note, never a failed acquire, and the reload still goes", decl: groupSiblingDeclaration,
+			name: "a refused overlay is a note, never a failed acquire, and the reload still goes", yaml: rewireYAML,
 			ensure: "@@zcp-devsup check 0\n", envAnswer: "{\"code\":1,\"error\":\"env: the state directory is read-only\"}\n@@zcp-devsup ctl 1\n",
 			wantEnv: overlay, wantOrder: []string{"zcp-devsup run", overlay, "zcp-devsup ctl 'reload'"},
 			wantNote: []string{"the state directory is read-only", "HQ_HOST", "zerops_dev_server"},
@@ -161,7 +164,8 @@ func TestLeaseAcquire_SiblingEnv_SentWithTheSupervisorStep(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			gf := newGroupFixture(t)
-			acquire := wiringAcquireHandler(wiringVersion, tt.decl, tt.ensure)
+			gf.deps.PoolParts = rewireParts
+			acquire := wiringAcquireHandler(wiringVersion, tt.yaml, tt.ensure)
 			gf.ssh.setHandler(func(host, command string) ([]byte, error) {
 				if strings.Contains(command, "zcp-devsup ctl 'env'") {
 					return []byte(tt.envAnswer), nil
@@ -218,18 +222,19 @@ func TestLeaseAcquire_SiblingEnv_SupervisorWithoutEnvCapability_NotedNotSent(t *
 	t.Parallel()
 	tests := []struct {
 		name     string
-		decl     string
+		yaml     string
 		wantNote []string
 	}{
-		{name: "a non-empty overlay: the note says what is missing and how to get it", decl: groupSiblingDeclaration,
+		{name: "a non-empty overlay: the note says what is missing and how to get it", yaml: rewireYAML,
 			wantNote: []string{"v9.200.0", "HQ_HOST", "env", "zerops_lease action=release", "acquire the branch again"}},
-		{name: "an empty overlay: nothing to say", decl: `{"version":1,"servers":[]}`},
+		{name: "an empty overlay: nothing to say"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			gf := newGroupFixture(t)
-			gf.ssh.setHandler(wiringAcquireHandler(`{"version":"v9.200.0","formats":[1]}`, tt.decl, "@@zcp-devsup check 0\n"))
+			gf.deps.PoolParts = rewireParts
+			gf.ssh.setHandler(wiringAcquireHandler(`{"version":"v9.200.0","formats":[1]}`, tt.yaml, "@@zcp-devsup check 0\n"))
 
 			views, err := LeaseAcquireGroup(context.Background(), gf.deps, []string{groupHQPool, groupWebPool}, testRepo, "feat")
 			if err != nil {

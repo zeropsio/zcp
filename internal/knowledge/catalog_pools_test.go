@@ -161,9 +161,10 @@ var docsLink = regexp.MustCompile("`zerops_knowledge uri=\"(zerops://docs/[^\"]+
 // across several parts (spec-workflows.md §8 DP-17, DP-22…DP-24, DP-26,
 // DP-30, DP-31): the acquire of every part's pool in one call, with each
 // lease's dev servers as the acquire left them and the status call for one
-// still starting, the sibling wiring with its fallback to the part's stage,
-// siblingPreviewEnv for a browser — the sibling's preview URL, resolved again
-// at every join or leave and never hand-copied — the 0.0.0.0 bind, each
+// still starting, the wiring of the values that point at a part with its
+// fallback to the part's stage, a public address wired to the lease's preview
+// URL, resolved again at every join or leave and never hand-copied — the
+// 0.0.0.0 bind, each
 // part's own servers in a shared declaration, commit-then-sync with its
 // outcomes and only runtime entries named to restart, since a declared server
 // reloads by itself, the branch's release and the rewire with the
@@ -181,8 +182,8 @@ func TestThemes_PoolsAndBox_DevPool_MultiPart_FactsPresent(t *testing.T) {
 		"action=acquire pools=[", "reused: true",
 		"`devServers`", "`starting` while it still compiles", "the preview server's `url`",
 		`zerops_dev_server action=status hostname="<alias>" name="<server>"`,
-		`"siblingEnv"`, "node-id-<n>.runtime.<pool>.zerops", "leftToContainerEnv", "stage", "0.0.0.0",
-		"`siblingPreviewEnv`", `{"VITE_HQ_URL": "hqpool"}`, "resolved again whenever a lease of the branch joins or leaves", "never copy it by hand",
+		"node-id-<n>.runtime.<pool>.zerops", "leftToContainerEnv", "stage", "0.0.0.0",
+		"resolved again whenever a lease of the branch joins or leaves", "never copy it by hand",
 		`"service"`, "unique across the whole file",
 		"action=sync lease=", "up-to-date", "fast-forwarded", "has-own-commits", "local-changes-in-the-way",
 		"on-another-branch", "unreachable", "unwatchedServers",

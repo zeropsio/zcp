@@ -1,15 +1,17 @@
 // Tests for: tools/lease.go — zerops_lease action=acquire carries, per lease it
-// took, the dev servers zcp left there and the sibling values they were
-// handed, and nextActions names the status call for a server still starting
+// took, the dev servers zcp left there and where the overlay they were handed
+// reaches, and nextActions names the status call for a server still starting
 // (docs/spec-workflows.md §8 "Dev pools (DP)").
 package tools
 
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -17,7 +19,8 @@ import (
 
 // TestLeaseTool_Acquire_CarriesEachLeasesDevServers: a group acquire's result
 // names, per lease, each dev server with its status as the acquire left it
-// and the sibling values its servers run with — never a lease string — and
+// and the part each overlay value reaches, and where — never a lease
+// string or a value — and
 // nextActions names zerops_dev_server action=status for the server whose port
 // did not answer yet.
 func TestLeaseTool_Acquire_CarriesEachLeasesDevServers(t *testing.T) {
@@ -27,7 +30,8 @@ func TestLeaseTool_Acquire_CarriesEachLeasesDevServers(t *testing.T) {
 	// still compiling its first answer when the acquire ends.
 	web.Running, web.Servers = false, nil
 	web.Settle = map[string]int{"web": 100}
-	srv, orchs, _ := groupLeaseServerSSH(t, ssh)
+	srv, orchs, stateDir := groupLeaseServerSSH(t, ssh)
+	writeRewirePools(t, stateDir)
 
 	res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pools": []string{"hqpool", "webpool"}, "repo": leaseTestRepo, "branch": "feat-x"})
 	text := getTextContent(t, res)
@@ -46,9 +50,9 @@ func TestLeaseTool_Acquire_CarriesEachLeasesDevServers(t *testing.T) {
 				Name   string `json:"name"`
 				Status string `json:"status"`
 			} `json:"devServers"`
-			SiblingEnv *struct {
-				Set map[string]string `json:"set"`
-			} `json:"siblingEnv"`
+			Reaches *struct {
+				Set map[string][]ops.PartReach `json:"set"`
+			} `json:"reaches"`
 		} `json:"leases"`
 		NextActions string `json:"nextActions"`
 	}
@@ -56,7 +60,10 @@ func TestLeaseTool_Acquire_CarriesEachLeasesDevServers(t *testing.T) {
 		t.Fatalf("result is not JSON: %v\n%s", err, text)
 	}
 	want := map[string]string{"hqpool-3": "api running", "webpool-7": "web starting"}
-	siblings := map[string]string{"HQ_HOST": "node-id-3.runtime.hqpool.zerops", "WEB_HOST": "node-id-7.runtime.webpool.zerops"}
+	reaches := map[string][]ops.PartReach{
+		"HQ_HOST":  {{Part: "hqstage", At: "node-id-3.runtime.hqpool.zerops"}},
+		"WEB_HOST": {{Part: "webstage", At: "node-id-7.runtime.webpool.zerops"}},
+	}
 	if len(got.Leases) != 2 {
 		t.Fatalf("leases = %+v, want hqpool-3 and webpool-7", got.Leases)
 	}
@@ -64,8 +71,8 @@ func TestLeaseTool_Acquire_CarriesEachLeasesDevServers(t *testing.T) {
 		if len(l.DevServers) != 1 || l.DevServers[0].Name+" "+l.DevServers[0].Status != want[l.Alias] {
 			t.Errorf("%s devServers = %+v, want %s", l.Alias, l.DevServers, want[l.Alias])
 		}
-		if l.SiblingEnv == nil || !maps.Equal(l.SiblingEnv.Set, siblings) {
-			t.Errorf("%s siblingEnv = %+v, want %v", l.Alias, l.SiblingEnv, siblings)
+		if l.Reaches == nil || !maps.EqualFunc(l.Reaches.Set, reaches, slices.Equal) {
+			t.Errorf("%s reaches = %+v, want %v", l.Alias, l.Reaches, reaches)
 		}
 	}
 	if !strings.Contains(got.NextActions, `zerops_dev_server action=status hostname="webpool-7" name="web"`) {

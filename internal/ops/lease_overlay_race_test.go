@@ -104,7 +104,7 @@ func TestDevServerStart_SiblingReleasedMeanwhile_NeverWiredToIt(t *testing.T) {
 		race := newSiblingReleaseRace(rf, rf.ssh)
 
 		if _, err := ExecuteDevServer(context.Background(), race, rf.deps.Client, "p1",
-			DevServerParams{Action: "start", Hostname: ownWebAlias, Name: "web", StateDir: rf.stateDir}); err != nil {
+			DevServerParams{Action: "start", Hostname: ownWebAlias, Name: "web", StateDir: rf.stateDir, PoolParts: rewireParts}); err != nil {
 			t.Fatalf("start: %v", err)
 		}
 		race.settle(t)

@@ -88,7 +88,7 @@ func EnsureMatePreview(ctx context.Context, d ops.LeaseDeps, httpClient ops.HTTP
 		} else {
 			result, err = ops.ExecuteDevServer(ctx, d.SSH, d.Client, d.ProjectID, ops.DevServerParams{
 				Action: "start", Hostname: host, Name: server.Name, Root: root, StateDir: d.StateDir,
-				WaitSeconds: int(devsup.ListenWait / time.Second),
+				PoolParts: poolParts(d.StateDir), WaitSeconds: int(devsup.ListenWait / time.Second),
 			})
 			if err == nil && !result.Running && result.Reason == string(devsup.StatusStarting) && result.Read != nil && result.Read.Supervisor.Supports(devsup.CapabilityWait) {
 				if _, reason = previewCopy(ctx, d, req, host, root); reason != "" {

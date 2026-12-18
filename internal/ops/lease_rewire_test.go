@@ -26,10 +26,36 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// rewireDeclaration has each part reach the other's lease of the branch and
-// runs one server, named after the part, without a watch.
+// rewireDeclaration runs one server, named after the part, without a watch.
 func rewireDeclaration(server string, port string) string {
-	return `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool","WEB_HOST":"webpool"},"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+	return `{"version":1,"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+}
+
+// rewireYAML has each part's pool setup reach both parts by host.
+const rewireYAML = `zerops:
+  - setup: hqpool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+  - setup: webpool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+`
+
+// rewireParts is the parts the group fixture's pools serve.
+func rewireParts() map[string]string {
+	return map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage"}
+}
+
+// rewireContainer is a leased container running decl, its checkout holding
+// rewireYAML.
+func rewireContainer(decl string) *devservertest.Container {
+	c := devservertest.NewSupervised(decl)
+	c.YAML = rewireYAML
+	return c
 }
 
 // The hostnames of the containers the group fixture's orchestrators hand out
@@ -120,9 +146,10 @@ func newRewireFixture(t *testing.T) *rewireFixture {
 	gf := newGroupFixture(t)
 	rf := &rewireFixture{
 		groupFixture: gf,
-		hq:           devservertest.NewSupervised(rewireDeclaration("api", "8080")),
-		web:          devservertest.NewSupervised(rewireDeclaration("web", "3000")),
+		hq:           rewireContainer(rewireDeclaration("api", "8080")),
+		web:          rewireContainer(rewireDeclaration("web", "3000")),
 	}
+	gf.deps.PoolParts = rewireParts
 	rf.ssh = &rewireSSH{containers: map[string]*devservertest.Container{"hqpool-3": rf.hq, "webpool-7": rf.web}, unreachable: map[string]error{}}
 	gf.deps.SSH = rf.ssh
 	return rf
@@ -210,7 +237,7 @@ func TestLeaseAcquire_JoiningGroupRewiresMembers(t *testing.T) {
 				t.Fatalf("rewired = %+v, want hqpool-3 only (webpool-7 got its overlay in its own supervisor step)", change.Rewired)
 			}
 			r := rewireOf(t, change.Rewired, "hqpool-3")
-			if r.SiblingEnv == nil || !maps.Equal(r.SiblingEnv.Set, want) || !slices.Equal(r.Restarted, []string{"api"}) || r.Note != "" || r.Millis < 0 {
+			if r.Reaches == nil || !maps.Equal(r.Reaches.overlay, want) || !slices.Equal(r.Restarted, []string{"api"}) || r.Note != "" || r.Millis < 0 {
 				t.Errorf("rewire = %+v, want the overlay %v, api restarted, no note", r, want)
 			}
 			if got := rf.web.Overlay(); !maps.Equal(got, want) {
@@ -279,8 +306,8 @@ func TestLeaseRelease_RewiresSiblingsBeforeRelease(t *testing.T) {
 				t.Fatalf("leases = %+v, want hqpool-3 released", change.Leases)
 			}
 			r := rewireOf(t, change.Rewired, "webpool-7")
-			if r.SiblingEnv == nil || !maps.Equal(r.SiblingEnv.Set, want) || !slices.Equal(r.SiblingEnv.LeftToContainerEnv, []string{"HQ_HOST"}) {
-				t.Errorf("rewire siblingEnv = %+v, want %v with HQ_HOST left to the container's env", r.SiblingEnv, want)
+			if r.Reaches == nil || !maps.Equal(r.Reaches.overlay, want) || !slices.Equal(r.Reaches.LeftToContainerEnv, []string{"HQ_HOST"}) {
+				t.Errorf("rewire reaches = %+v, want %v with HQ_HOST left to the container's env", r.Reaches, want)
 			}
 			if !slices.Equal(r.Restarted, []string{"web"}) || r.Note != "" {
 				t.Errorf("rewire = %+v, want web restarted and no note", r)
@@ -370,8 +397,17 @@ func TestLeaseReleaseGroup_PartialFailure_DoesNotRestoreReleasedSibling(t *testi
 	t.Parallel()
 	rf := newRewireFixture(t)
 	late := newPoolOrch("latepool", "svc-late", 9)
-	lateSupervisor := devservertest.NewSupervised(rewireDeclaration("worker", "4242"))
+	lateSupervisor := rewireContainer(rewireDeclaration("worker", "4242"))
+	lateSupervisor.YAML += `  - setup: latepool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+`
 	rf.ssh.containers["latepool-9"] = lateSupervisor
+	rf.deps.PoolParts = func() map[string]string {
+		return map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage", "latepool": "latestage"}
+	}
 	rf.deps.Client = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{poolService("svc-hq", groupHQPool), poolService("svc-web", groupWebPool), poolService("svc-late", "latepool")}).
@@ -671,14 +707,14 @@ func TestLeaseStatus_StaleWiring_NamedNotFixed(t *testing.T) {
 }
 
 // TestLeaseRelease_SiblingDeclarationUnreadable_DropsOnlyTheLeavingContainer:
-// a sibling whose declaration cannot be read still never stays wired to the
+// a sibling whose values cannot be read still never stays wired to the
 // container that leaves: zcp keeps the variables naming a container of the
 // group and drops the rest, and says why.
 func TestLeaseRelease_SiblingDeclarationUnreadable_DropsOnlyTheLeavingContainer(t *testing.T) {
 	t.Parallel()
 	rf := newRewireFixture(t)
 	rf.acquire(t, groupHQPool, groupWebPool)
-	rf.web.Declaration = `{"version":1,"servers":[{"name":"web","port":3000}]}` // an edit broke it
+	rf.web.YAML = "zerops: [ unclosed" // an edit broke it
 
 	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true)
 	if err != nil {
@@ -687,8 +723,8 @@ func TestLeaseRelease_SiblingDeclarationUnreadable_DropsOnlyTheLeavingContainer(
 	if got, want := rf.web.Overlay(), map[string]string{"WEB_HOST": rewireWebHost}; !maps.Equal(got, want) {
 		t.Errorf("webpool-7's overlay = %v, want %v: only hqpool-3's container dropped", got, want)
 	}
-	if r := rewireOf(t, change.Rewired, "webpool-7"); !strings.Contains(r.Note, "cannot be read") || !strings.Contains(r.Note, "webpool-7") {
-		t.Errorf("rewire note %q should say webpool-7's declaration cannot be read", r.Note)
+	if r := rewireOf(t, change.Rewired, "webpool-7"); !strings.Contains(r.Note, "could not read webpool-7's values") {
+		t.Errorf("rewire note %q should say webpool-7's values cannot be read", r.Note)
 	}
 }
 

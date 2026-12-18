@@ -1,0 +1,335 @@
+package ops
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+	"gopkg.in/yaml.v3"
+)
+
+// A Draft runs whole beside main's previews: each of its leases' dev servers
+// gets its own values with every one that points at a part the branch's group
+// leases rewritten by the one wiring function (wiring.Names.Wire) with the
+// Draft's table (docs/spec-mate.md §2.8e Wiring; docs/spec-workflows.md §8
+// DP-22, DP-31). A dev server is the supervisor's child, so the wired values
+// reach it as the supervisor's env overlay (`zcp-devsup ctl env`); a value
+// pointing at no part the group leases is left out of it and keeps the
+// container's own value, which reaches main's preview.
+
+// PoolPartsFunc answers which part each dev pool serves: pool hostname → the
+// hostname of its part's main's preview, for every pool zcp's pairs record.
+// The Draft's table keys its rows by part; nil answers none.
+type PoolPartsFunc func() map[string]string
+
+// LeaseReach is what a lease's dev servers reach through the overlay zcp hands
+// their supervisor: each variable set, with the parts it reaches and where,
+// and the variables pointing at a part that keep the container's own value.
+// It never carries a value, which may hold a credential.
+type LeaseReach struct {
+	// Set is each variable the overlay sets → the parts it reaches and the
+	// container hostname or preview URL it reaches each at.
+	Set map[string][]PartReach `json:"set,omitempty"`
+	// LeftToContainerEnv are the variables pointing at a part that the
+	// overlay leaves to the container's own value, sorted.
+	LeftToContainerEnv []string `json:"leftToContainerEnv,omitempty"`
+	// overlay is what `ctl env` sets: variable → wired value; why says, for
+	// each variable left, why; branch is the lease's.
+	overlay map[string]string
+	why     map[string]string
+	branch  string
+}
+
+// PartReach is one part a variable reaches, by the hostname of its main's
+// preview, and the container hostname or preview URL it reaches it at.
+type PartReach struct {
+	Part string `json:"part"`
+	At   string `json:"at"`
+}
+
+// reported says whether any of the lease's values points at a part, so its
+// reach belongs in a result.
+func (r LeaseReach) reported() bool { return len(r.Set)+len(r.LeftToContainerEnv) > 0 }
+
+// overlayReads is what computing a lease's overlay reads beyond zcp's
+// records: its checkout over ssh, its pool's variables, the project's services
+// and the parts each pool serves.
+type overlayReads struct {
+	ssh       SSHDeployer
+	client    platform.Client
+	projectID string
+	stateDir  string
+	poolParts PoolPartsFunc
+}
+
+// overlayReads is d's.
+func (d LeaseDeps) overlayReads() overlayReads {
+	return overlayReads{ssh: d.SSH, client: d.Client, projectID: d.ProjectID, stateDir: d.StateDir, poolParts: d.PoolParts}
+}
+
+// leaseValues is a lease's own values (DP-22): its pool setup's build and run
+// lists in the zerops.yaml its checkout holds now, and its pool's own service
+// variables, each name once as the container's servers read it — a run value
+// beats a service variable of the same name, and either beats a build value.
+// A masked, system or ZCP_ variable is none. A checkout whose zerops.yaml or
+// pool whose variables cannot be read is an error.
+func (o overlayReads) leaseValues(ctx context.Context, alias, pool, poolServiceID string) (map[string]string, error) {
+	values := map[string]string{}
+	_, body, err := ReadRepoConfigFile(ctx, o.ssh, alias, LeaseWorkDir)
+	if err != nil {
+		return nil, err
+	}
+	run, build, err := poolSetupLists(body, pool)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(values, build)
+	if o.client != nil && poolServiceID != "" {
+		rows, err := FetchServiceUserEnvs(ctx, o.client, poolServiceID)
+		if err != nil {
+			return nil, fmt.Errorf("read the variables of pool %s: %w", pool, err)
+		}
+		for _, row := range rows {
+			if !row.IsSystem() && !row.Masked && !strings.HasPrefix(row.Key, "ZCP_") {
+				values[row.Key] = row.Content
+			}
+		}
+	}
+	maps.Copy(values, run)
+	return values, nil
+}
+
+// poolSetupLists is the run and build lists of the setup named after the pool
+// in body, a zerops.yaml; none when body is empty or holds no such setup. A
+// body that does not parse is an error.
+func poolSetupLists(body, pool string) (run, build map[string]string, err error) {
+	if strings.TrimSpace(body) == "" {
+		return nil, nil, nil
+	}
+	var probe previewZerops
+	if err := yaml.Unmarshal([]byte(body), &probe); err != nil {
+		return nil, nil, fmt.Errorf("read the checked-out zerops.yaml: %w", err)
+	}
+	if !slices.ContainsFunc(probe.Zerops, func(entry map[string]any) bool { return entry["setup"] == pool }) {
+		return nil, nil, nil
+	}
+	return SetupLists(body, pool)
+}
+
+// draftFacts is what the Draft's table is built from beside the group's
+// records: the part each pool serves, the HTTP ports of each part's stage, the
+// project's subdomain host its addresses are written with, each member's
+// checked-out declaration by alias (absent: unread) and its preview URL.
+type draftFacts struct {
+	parts         map[string]string
+	stagePorts    map[string][]int
+	subdomainHost string
+	declarations  map[string]*devsup.Declaration
+	previewURL    previewURLFunc
+}
+
+// draftTable is the Draft's table for one group (docs/spec-mate.md §2.8e
+// Wiring): each part a member leases, at the member's container hostname, its
+// preview URL on each HTTP port of the part's stage and the port its Preview
+// server answers each on; every other part as itself, so a reference to its
+// address resolves in the copy. why names, for a leased part with no address,
+// why zcp could not build it.
+type draftTable struct {
+	names  wiring.Names
+	place  wiring.Place
+	leased map[string]bool
+	why    map[string]string
+}
+
+// draftTableOf builds the Draft's table of group from f.
+func draftTableOf(group []LeaseTargetInfo, f draftFacts) draftTable {
+	t := draftTable{
+		names:  wiring.Names{SubdomainHost: f.subdomainHost},
+		place:  wiring.Place{Rows: map[string]wiring.Row{}, Resolve: true},
+		leased: map[string]bool{},
+		why:    map[string]string{},
+	}
+	for _, part := range f.parts {
+		if !slices.Contains(t.names.Parts, part) {
+			t.names.Parts = append(t.names.Parts, part)
+			t.place.Rows[part] = wiring.Row{Host: part}
+		}
+	}
+	slices.Sort(t.names.Parts)
+	for _, m := range group {
+		part, ok := f.parts[m.Pool]
+		if !ok {
+			continue
+		}
+		row := wiring.Row{Host: m.ContainerHostname, Addresses: map[int]string{}, Ports: map[int]int{}}
+		decl := f.declarations[m.Alias]
+		url, why := memberPreviewURL(m, decl, f.previewURL)
+		for _, port := range f.stagePorts[part] {
+			if url != "" {
+				row.Addresses[port] = url
+			}
+			if decl != nil {
+				if preview, ok := decl.PreviewForPool(m.Pool); ok && preview.Port != 0 {
+					row.Ports[port] = preview.Port
+				}
+			}
+		}
+		if url == "" {
+			t.why[part] = why
+		}
+		t.place.Rows[part], t.leased[part] = row, true
+	}
+	return t
+}
+
+// memberPreviewURL is the preview URL of the lease m — previewPortBase of its
+// own checkout's declaration + its container's stable number, at its pool's
+// subdomain — or why zcp cannot build it.
+func memberPreviewURL(m LeaseTargetInfo, decl *devsup.Declaration, previewURL previewURLFunc) (string, string) {
+	switch {
+	case decl == nil:
+		return "", fmt.Sprintf("zcp could not read the declaration of %s's checkout, which names its preview port base", m.Alias)
+	case decl.PreviewPortBase == 0:
+		return "", fmt.Sprintf("the declaration of %s's checkout names no previewPortBase, so it has no preview port", m.Alias)
+	case m.StableNumber == 0:
+		return "", fmt.Sprintf("zcp's record of %s was written before it kept its container's stable number, which the preview port follows; a lease acquired from now on carries it", m.Alias)
+	}
+	port := decl.PreviewPortBase + m.StableNumber
+	if previewURL != nil {
+		if url := previewURL(m.Pool, port); url != "" {
+			return url, ""
+		}
+	}
+	return "", fmt.Sprintf("pool %s serves no HTTP address on %s's preview port %d (a port of the pool's run.ports with httpSupport)", m.Pool, m.Alias, port)
+}
+
+// subdomainHostRef is the project's subdomain host as a value references it.
+const subdomainHostRef = "zeropsSubdomainHost"
+
+// reach is values as lease's dev servers get them by t: each value pointing at
+// a part the group leases, wired (wiring.Names.Wire), with every reference
+// left in it resolved as the container would; a value pointing only at parts
+// the group does not lease, at one whose address zcp cannot build, or holding
+// a reference only the platform resolves keeps the container's own value.
+func (t draftTable) reach(values map[string]string, branch string) LeaseReach {
+	r := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
+	prefix, _, _ := strings.Cut(t.names.SubdomainHost, ".")
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if devsup.OverlayNameError(name) != nil {
+			continue
+		}
+		value := values[name]
+		parts := t.names.PointsAt(value)
+		if len(parts) == 0 {
+			continue
+		}
+		var leased []string
+		for _, part := range parts {
+			if t.leased[part] {
+				leased = append(leased, part)
+			}
+		}
+		wired := t.names.Wire(value, t.place)
+		if prefix != "" {
+			wired = strings.ReplaceAll(wired, "${"+subdomainHostRef+"}", prefix)
+		}
+		var why string
+		switch still := slices.DeleteFunc(t.names.PointsAt(wired), func(part string) bool { return !t.leased[part] }); {
+		case len(leased) == 0:
+			why = fmt.Sprintf("branch %s holds no lease of %s", branch, strings.Join(parts, ", "))
+		case len(still) > 0:
+			why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
+		case len(topology.FindEnvRefs(wired)) > 0:
+			why = fmt.Sprintf("it also reads %s, which only the platform resolves", topology.FindEnvRefs(wired)[0].Raw)
+		}
+		if why != "" {
+			r.LeftToContainerEnv = append(r.LeftToContainerEnv, name)
+			r.why[name] = why
+			continue
+		}
+		r.overlay[name] = wired
+		for _, part := range leased {
+			row := t.place.Rows[part]
+			for _, at := range append([]string{row.Host}, slices.Sorted(maps.Values(row.Addresses))...) {
+				if strings.Contains(wired, at) && !slices.Contains(r.Set[name], PartReach{Part: part, At: at}) {
+					r.Set[name] = append(r.Set[name], PartReach{Part: part, At: at})
+				}
+			}
+		}
+	}
+	return r
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// readDraftTable builds the Draft's table of group, reading what zcp's records
+// do not hold: the parts each pool serves, the project's services (each
+// part's stage HTTP ports) and subdomain host, each member's preview URL and
+// the declaration of each member's checkout not in known (by alias), all
+// members at once. Reads that fail leave what they would give out.
+func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInfo, known map[string]*devsup.Declaration) draftTable {
+	f := draftFacts{stagePorts: map[string][]int{}, declarations: map[string]*devsup.Declaration{}}
+	if o.poolParts != nil {
+		f.parts = o.poolParts()
+	}
+	if len(f.parts) == 0 {
+		return draftTableOf(group, f)
+	}
+	if o.client != nil {
+		if services, err := o.client.ListServices(ctx, o.projectID); err == nil {
+			for _, svc := range services {
+				for _, port := range svc.Ports {
+					if IsHTTPPort(port) {
+						f.stagePorts[svc.Name] = append(f.stagePorts[svc.Name], port.Port)
+					}
+				}
+			}
+		}
+		if project, err := o.client.GetProject(ctx, o.projectID); err == nil && project != nil {
+			f.subdomainHost = project.SubdomainHost
+		}
+		f.previewURL = leasePreviewURLs(ctx, o.client, o.projectID)
+	}
+	var unread []LeaseTargetInfo
+	for _, m := range group {
+		if decl, ok := known[m.Alias]; ok {
+			f.declarations[m.Alias] = decl
+		} else if _, leased := f.parts[m.Pool]; leased && o.ssh != nil {
+			unread = append(unread, m)
+		}
+	}
+	read := make([]*devsup.Declaration, len(unread))
+	idx := make([]int, len(unread))
+	for i := range idx {
+		idx[i] = i
+	}
+	runMembers(idx, func(i int) {
+		r, _ := readLeaseCheckout(ctx, o.ssh, unread[i].Alias, "")
+		read[i] = r.declaration
+	})
+	for i, m := range unread {
+		if read[i] != nil {
+			f.declarations[m.Alias] = read[i]
+		}
+	}
+	return draftTableOf(group, f)
+}
+
+// containerHostnameIn finds a pool container's hostname in a value.
+var containerHostnameIn = regexp.MustCompile(`node-id-[0-9]+\.runtime\.[a-z0-9]+\.zerops`)
+
+// previewURLIn finds the first label of each https address in a value, which
+// for a lease's preview URL starts `<pool>-`.
+var previewURLIn = regexp.MustCompile(`https://([a-z0-9]+)-`)

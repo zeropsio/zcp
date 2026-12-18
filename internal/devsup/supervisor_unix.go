@@ -1199,10 +1199,10 @@ func (s *Supervisor) restartOneForEnv() bool {
 }
 
 // checkOverlay refuses an overlay that would set a name the container's own
-// value must reach (envNameError) or a value exec cannot carry.
+// value must reach (OverlayNameError) or a value exec cannot carry.
 func checkOverlay(env map[string]string) error {
 	for _, name := range slices.Sorted(maps.Keys(env)) {
-		if err := envNameError(name); err != nil {
+		if err := OverlayNameError(name); err != nil {
 			return fmt.Errorf("env: %w", err)
 		}
 		if strings.ContainsRune(env[name], 0) {

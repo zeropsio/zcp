@@ -1,6 +1,6 @@
-// Tests for: ops/lease_wiring.go — siblingPreviewEnv hands a part's dev
-// servers the preview URL of the branch's lease on another pool, the address a
-// browser reaches it on, resolved wherever the hostname form is: at a lease's
+// Tests for: ops/lease_overlay.go — a value naming another part's public
+// address hands a part's dev servers the preview URL of the branch's lease on
+// that part's pool, the address a browser reaches it on, resolved wherever the hostname form is: at a lease's
 // start, in an acquire's supervisor step and at every rewire. The preview port
 // follows the container's stable number (it moved from -8001 to -8002 when a
 // part joined again on another container), so it is resolved from zcp's
@@ -9,7 +9,6 @@ package ops
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -64,16 +62,38 @@ func siblingPreviewClient(hqNoHTTP bool) *platform.Mock {
 	}
 	return platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "test", SubdomainHost: previewSubdomainHost}).
-		WithServices([]platform.ServiceStack{hq, previewPoolService("svc-web", "webpool"), previewPoolService("svc-api", "apipool")})
+		WithServices(append([]platform.ServiceStack{hq, previewPoolService("svc-web", "webpool"), previewPoolService("svc-api", "apipool")}, previewStages()...))
 }
 
-// siblingPreviewDeclaration declares web and the variables its servers read:
-// hq's container hostname (the form a server-side call takes), hq's preview
-// URL, its own, and the api's (a pool feat-x holds no lease on).
-func siblingPreviewDeclaration(base string) string {
-	return `{"version":1,` + base + `"siblingEnv":{"HQ_HOST":"hqpool"},"siblingPreviewEnv":{"HQ_URL":"hqpool","SELF_URL":"webpool","API_URL":"apipool"},` +
-		`"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
+// previewStages are the parts' stages, each serving HTTP on 3000.
+func previewStages() []platform.ServiceStack {
+	stages := []string{"hqstage", "webstage", "apistage"}
+	out := make([]platform.ServiceStack, 0, len(stages))
+	for _, stage := range stages {
+		out = append(out, platform.ServiceStack{ID: "stage-" + stage, Name: stage, ProjectID: "p1",
+			Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", HTTPSupport: true}},
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}})
+	}
+	return out
 }
+
+// siblingPreviewDeclaration declares web.
+func siblingPreviewDeclaration(base string) string {
+	return `{"version":1,` + base + `"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
+}
+
+// siblingPreviewYAML has web's servers read hq's container hostname (the form
+// a server-side call takes), hq's public address, its own, and the api's (a
+// part feat-x holds no lease of).
+const siblingPreviewYAML = `zerops:
+  - setup: webpool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        HQ_URL: https://hqstage-${zeropsSubdomainHost}-3000.prg1.zerops.app
+        SELF_URL: https://webstage-${zeropsSubdomainHost}-3000.prg1.zerops.app
+        API_URL: https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app
+`
 
 // TestDevServer_LeaseSiblingPreviewEnv_HandsTheSiblingsPreviewURL: a web part
 // that reaches HQ from the page needs HQ's preview URL, not its container
@@ -100,7 +120,7 @@ func TestDevServer_LeaseSiblingPreviewEnv_HandsTheSiblingsPreviewURL(t *testing.
 		{
 			name: "resolved", base: `"previewPortBase":8000,`, hqStable: 2, webStbl: 1,
 			wantSet:  map[string]string{"HQ_HOST": hqHost, "HQ_URL": hqURL, "SELF_URL": selfURL},
-			wantLeft: []string{"API_URL"}, wantText: []string{"HQ_URL=" + hqURL, "SELF_URL=" + selfURL, "API_URL", "apipool"},
+			wantLeft: []string{"API_URL"}, wantText: []string{"HQ_URL reaching hqstage at " + hqURL, "SELF_URL reaching webstage at " + selfURL, "API_URL", "apistage"},
 		},
 		{
 			name: "a record written before zcp kept the stable number", base: `"previewPortBase":8000,`, webStbl: 1,
@@ -122,16 +142,17 @@ func TestDevServer_LeaseSiblingPreviewEnv_HandsTheSiblingsPreviewURL(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := devservertest.NewSupervised(siblingPreviewDeclaration(tt.base))
+			c.YAML = siblingPreviewYAML
 			result, err := ExecuteDevServer(context.Background(), c, siblingPreviewClient(tt.hqNoHTTP), "p1",
-				DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: previewWiringState(t, tt.hqStable, tt.webStbl)})
+				DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: previewWiringState(t, tt.hqStable, tt.webStbl), PoolParts: overlayParts})
 			if err != nil {
 				t.Fatalf("start: %v", err)
 			}
 			if !maps.Equal(c.Env, tt.wantSet) {
 				t.Errorf("the supervisor's overlay = %v, want %v", c.Env, tt.wantSet)
 			}
-			if result.SiblingEnv == nil || !maps.Equal(result.SiblingEnv.Set, tt.wantSet) || !slices.Equal(result.SiblingEnv.LeftToContainerEnv, tt.wantLeft) {
-				t.Errorf("siblingEnv = %+v, want set %v and %v left to the container's env", result.SiblingEnv, tt.wantSet, tt.wantLeft)
+			if result.Reaches == nil || !slices.Equal(slices.Sorted(maps.Keys(result.Reaches.Set)), slices.Sorted(maps.Keys(tt.wantSet))) || !slices.Equal(result.Reaches.LeftToContainerEnv, tt.wantLeft) {
+				t.Errorf("reaches = %+v, want %v set and %v left to the container's env", result.Reaches, slices.Sorted(maps.Keys(tt.wantSet)), tt.wantLeft)
 			}
 			for _, want := range tt.wantText {
 				if !strings.Contains(result.Message, want) {
@@ -145,11 +166,32 @@ func TestDevServer_LeaseSiblingPreviewEnv_HandsTheSiblingsPreviewURL(t *testing.
 	}
 }
 
-// previewRewireDeclaration has each part reach the other's lease by container
-// hostname and by preview URL.
+// previewRewireDeclaration runs one server with the pools' preview base.
 func previewRewireDeclaration(server, port string) string {
-	return `{"version":1,"previewPortBase":8000,"siblingEnv":{"HQ_HOST":"hqpool","WEB_HOST":"webpool"},"siblingPreviewEnv":{"HQ_URL":"hqpool","WEB_URL":"webpool"},` +
-		`"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+	return `{"version":1,"previewPortBase":8000,"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+}
+
+// previewRewireYAML has each part reach the other's lease by host and by
+// public address.
+const previewRewireYAML = `zerops:
+  - setup: hqpool
+    run:
+      envVariables: &reach
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+        HQ_URL: https://hqstage-${zeropsSubdomainHost}-3000.prg1.zerops.app
+        WEB_URL: https://webstage-${zeropsSubdomainHost}-3000.prg1.zerops.app
+  - setup: webpool
+    run:
+      envVariables: *reach
+`
+
+// previewRewireContainer is a leased container running server, its checkout
+// holding previewRewireYAML.
+func previewRewireContainer(server, port string) *devservertest.Container {
+	c := devservertest.NewSupervised(previewRewireDeclaration(server, port))
+	c.YAML = previewRewireYAML
+	return c
 }
 
 // newPreviewRewireFixture is the rewire fixture over the preview pools, each
@@ -158,9 +200,9 @@ func previewRewireDeclaration(server, port string) string {
 func newPreviewRewireFixture(t *testing.T) *rewireFixture {
 	t.Helper()
 	rf := newRewireFixture(t)
-	rf.deps.Client = previewMock()
-	rf.hq = devservertest.NewSupervised(previewRewireDeclaration("api", "8080"))
-	rf.web = devservertest.NewSupervised(previewRewireDeclaration("web", "3000"))
+	rf.deps.Client = previewMock().WithServices(append([]platform.ServiceStack{previewPoolService("svc-hq", groupHQPool), previewPoolService("svc-web", groupWebPool)}, previewStages()...))
+	rf.hq = previewRewireContainer("api", "8080")
+	rf.web = previewRewireContainer("web", "3000")
 	rf.ssh.containers = map[string]*devservertest.Container{"hqpool-3": rf.hq, "webpool-7": rf.web}
 	rf.ssh.slots = map[string]int{"hqpool-3": 1, "webpool-7": 2}
 	return rf
@@ -196,13 +238,13 @@ func TestLeaseAcquire_SiblingPreviewEnv_FollowsTheSiblingsContainer(t *testing.T
 		t.Errorf("webpool-7's overlay after hqpool-3 left = %v, want %v", got, without)
 	}
 	r := rewireOf(t, change.Rewired, "webpool-7")
-	if r.SiblingEnv == nil || !slices.Equal(r.SiblingEnv.LeftToContainerEnv, []string{"HQ_HOST", "HQ_URL"}) || !slices.Equal(r.Restarted, []string{"web"}) {
+	if r.Reaches == nil || !slices.Equal(r.Reaches.LeftToContainerEnv, []string{"HQ_HOST", "HQ_URL"}) || !slices.Equal(r.Restarted, []string{"web"}) {
 		t.Errorf("rewire = %+v, want HQ_HOST and HQ_URL left to the container's env and web restarted", r)
 	}
 
 	// hq joins again on the pool's next container, #4, in slot 2.
 	rf.ssh.mu.Lock()
-	rf.ssh.containers["hqpool-4"] = devservertest.NewSupervised(previewRewireDeclaration("api", "8080"))
+	rf.ssh.containers["hqpool-4"] = previewRewireContainer("api", "8080")
 	rf.ssh.slots["hqpool-4"] = 2
 	rf.ssh.mu.Unlock()
 	change = rf.acquire(t, groupHQPool)
@@ -210,7 +252,7 @@ func TestLeaseAcquire_SiblingPreviewEnv_FollowsTheSiblingsContainer(t *testing.T
 	if got := rf.web.Overlay(); !maps.Equal(got, moved) {
 		t.Errorf("webpool-7's overlay after hq joined again = %v, want %v", got, moved)
 	}
-	if r := rewireOf(t, change.Rewired, "webpool-7"); r.SiblingEnv == nil || !maps.Equal(r.SiblingEnv.Set, moved) || !slices.Equal(r.Restarted, []string{"web"}) {
+	if r := rewireOf(t, change.Rewired, "webpool-7"); r.Reaches == nil || !maps.Equal(r.Reaches.overlay, moved) || !slices.Equal(r.Restarted, []string{"web"}) {
 		t.Errorf("rewire = %+v, want %v and web restarted", r, moved)
 	}
 	if n, _ := rf.web.Restarts("web"); n != before+2 {
@@ -219,14 +261,14 @@ func TestLeaseAcquire_SiblingPreviewEnv_FollowsTheSiblingsContainer(t *testing.T
 }
 
 // TestLeaseRelease_SiblingDeclarationUnreadable_KeepsThePreviewURLsOfTheGroup:
-// a sibling whose declaration cannot be read keeps the preview URLs of pools
+// a sibling whose values cannot be read keeps the preview URLs of pools
 // the group still holds a lease on, as it keeps their container hostnames,
 // and drops the ones of the lease that leaves.
 func TestLeaseRelease_SiblingDeclarationUnreadable_KeepsThePreviewURLsOfTheGroup(t *testing.T) {
 	t.Parallel()
 	rf := newPreviewRewireFixture(t)
 	rf.acquire(t, groupHQPool, groupWebPool)
-	rf.web.Declaration = `{"version":1,"servers":[{"name":"web","port":3000}]}` // an edit broke it
+	rf.web.YAML = "zerops: [ unclosed" // an edit broke it
 
 	if _, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true); err != nil {
 		t.Fatalf("release: %v", err)
@@ -234,24 +276,5 @@ func TestLeaseRelease_SiblingDeclarationUnreadable_KeepsThePreviewURLsOfTheGroup
 	want := map[string]string{"WEB_HOST": rewireWebHost, "WEB_URL": "https://webpool-abc1-8002.prg1.zerops.app"}
 	if got := rf.web.Overlay(); !maps.Equal(got, want) {
 		t.Errorf("webpool-7's overlay = %v, want %v: only hqpool-3's values dropped", got, want)
-	}
-}
-
-// TestDeclareDevServer_KeepsTheSiblingPreviewEnv: a lease's start that adds a
-// server rewrites the declaration and keeps the repository's
-// siblingPreviewEnv as it keeps siblingEnv: zcp reads both and writes neither.
-func TestDeclareDevServer_KeepsTheSiblingPreviewEnv(t *testing.T) {
-	t.Parallel()
-	d, err := devsup.ParseDeclaration([]byte(siblingPreviewDeclaration(`"previewPortBase":8000,`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, changed := DeclareDevServer(d, devsup.Server{Name: "admin", Port: 4200, Command: "pnpm admin"})
-	out, err := json.Marshal(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `"siblingPreviewEnv":{"API_URL":"apipool","HQ_URL":"hqpool","SELF_URL":"webpool"}`; !changed || !strings.Contains(string(out), want) {
-		t.Errorf("declared = %s (changed %v), want the repository's %s kept", out, changed, want)
 	}
 }

@@ -131,22 +131,24 @@ whoever works on the other branches before running it — branches whose
 migrations conflict break each other. No lease gets a database or schema of
 its own.
 
-**A part that calls another.** Every call from one part to another is
-declared in the calling repository's `.zcp/dev-servers.json` on `main`:
-`"siblingEnv": {"<VAR>": "<pool>"}` for a call from its server,
-`"siblingPreviewEnv": {"<VAR>": "<pool>"}` for code that runs in the
-browser, `<pool>` the called part's dev pool. The declaration points the
-branch's leases, a change's previews and its check at the called part's
-version of the change; a call wired only through an env value reaches
-`main`'s version of that part, so a change to it is tried without its
-callers. A part already calling another through an env value gets the
-declaration too, and the env value stays as the fallback (item 2 below). A
-`siblingEnv` variable holds a bare hostname: code reading a whole URL there
-gets a host variable of its own.
+**A part that calls another.** A call from one part to another is a value
+of the calling part that points at the called part, in its pool setup's
+`run.envVariables` or `build.envVariables` or in its vault: the called
+part's stage hostname (`<stage>`, `http://<stage>:<port>`,
+`${<stage>_hostname}`) for a call from its server, the stage's public
+address (`https://<stage>-${zeropsSubdomainHost}-<port>.<domain>`) for code
+that runs in the browser. zcp wires each such value in the branch's leases,
+the change's previews and its check to the called part's version of the
+change; a call written only in code reaches `main`'s version of that part,
+so a change to it is tried without its callers. A reference to any other
+key of the called part (a secret, a port) keeps reading its main's
+preview's value.
 
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls
-stays unleased.
+stays unleased. A part whose values point at a part the change edits is a
+caller: zcp leases it on the same branch itself and runs its servers, so
+the Draft runs whole; leave those leases to zcp.
 
 1. `zerops_lease action=acquire pools=["<pool>","<pool>"] repo="<https clone url>" branch="<branch>"`
    leases one container per pool, or none. A part added later joins with
@@ -154,17 +156,14 @@ stays unleased.
    `reused: true`. An acquire takes one repository: for parts in several
    repositories, acquire each repository's pools with the same branch, and
    the leases are one group.
-2. A declared call gives each server started in a lease a `siblingEnv`
-   `<VAR>` = the hostname of the branch's lease on that pool, for
-   server-side `http://${<VAR>}:<port>` calls. A browser cannot resolve it:
-   a `siblingPreviewEnv` `<VAR>` is that lease's preview URL (`https://`),
-   resolved again whenever a lease of the branch joins or leaves — never
-   copy it by hand. A name is in one of the
-   two, never both. Without such a lease `<VAR>` keeps its own env value:
-   set it in the calling part's pool env to the called part's stage
-   hostname (a browser variable to the stage's public URL), and run the
-   called part's dev server on its stage's port. Bind
-   servers a sibling calls to `0.0.0.0`: a loopback-only one serves its
+2. Each server started in a lease runs with every value pointing at a part
+   the branch leases wired to that lease: a hostname to its container
+   hostname, the stage's port beside it to the port of its Preview server,
+   the public address to its preview URL — resolved again whenever a lease
+   of the branch joins or leaves; never copy one by hand. `reaches` in the
+   result names each part reached and where. A value pointing at a part the
+   branch does not lease keeps its own value, that part's main's preview.
+   Bind servers a sibling calls to `0.0.0.0`: a loopback-only one serves its
    preview, never a sibling. In a declaration several parts share, give each
    entry `"service": "<its pool>"`, or every part's lease runs it.
 3. Each lease is a full checkout running its own part's servers. Commit in

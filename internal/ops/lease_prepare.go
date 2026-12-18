@@ -54,7 +54,7 @@ type LeasePrepare struct {
 
 // afterLeaseCheckout runs what follows a successful checkout: the
 // repository's prepare command, then the supervisor's start when none
-// answers, the servers' sibling overlay when the supervisor takes it
+// answers, the servers' overlay when the supervisor takes it
 // (sendCheckoutOverlay, under the group's lock), and — for a supervisor that
 // answered before the checkout, run.start's in a container the platform just
 // created, which booted on an empty /var/www — a reload after that overlay,
@@ -84,8 +84,8 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 		switch {
 		case envErr != nil:
 			refused = overlayRefusedNote(alias, env, envErr)
-		case sent && len(env.pools) > 0:
-			v.SiblingEnv = &env
+		case sent && env.reported():
+			v.Reaches = &env
 		}
 		if r.outcome == leaseSupervisorRunning {
 			if _, rerr := supervisorCtl(ctx, d.SSH, alias, "reload"); rerr != nil {
@@ -93,7 +93,7 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 			}
 		}
 	} else {
-		_, _, wireNote = checkoutOverlay(d.StateDir, alias, read, d.previewURLs(ctx))
+		wireNote = checkoutOverlayNote(ctx, d, alias, read)
 	}
 	if v.Timings != nil {
 		v.Timings.SupervisorMs = d.sinceMs(supervisorBegun)

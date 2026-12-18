@@ -426,6 +426,7 @@ func leaseSyncMemberCommand(branch string) string {
 		`if [ "$c" -ne 0 ]; then printf '%s\n' "$m"; ` + mark("blocked $c") + `; exit 0; fi`,
 		"track",
 		"if ! " + read + ` diff --quiet "$h" "$t" -- ` + q(devsup.DeclarationPath) + "; then " + mark("declaration") + "; fi",
+		"if ! " + read + ` diff --quiet "$h" "$t" -- zerops.yaml zerops.yml; then ` + mark("values") + "; fi",
 		mark("to $t"),
 	}, "\n")
 }
@@ -470,8 +471,15 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, bra
 		m.Outcome, m.To = LeaseSyncFastForwarded, a.marks["to"]
 		var fresh map[string]bool
 		var declared, unwatched string
+		var changed []string
 		if hasMark(a, "declaration") {
-			m.Reloaded, fresh, declared = takeMemberDeclaration(ctx, d, m.Alias, m.Pool)
+			changed = append(changed, devsup.DeclarationPath)
+		}
+		if hasMark(a, "values") {
+			changed = append(changed, "zerops.yaml")
+		}
+		if len(changed) > 0 {
+			m.Reloaded, fresh, declared = takeMemberDeclaration(ctx, d, m.Alias, m.Pool, changed)
 		}
 		m.UnwatchedServers, unwatched = unwatchedServers(ctx, d.SSH, m.Alias, fresh)
 		m.Note = joinNotes(declared, unwatched)
@@ -616,16 +624,17 @@ func keepsCodeItStartedWith(st devsup.ServerState) bool {
 }
 
 // takeMemberDeclaration has a lease's supervisor take the
-// .zcp/dev-servers.json its fast-forward just changed, as an acquire's has it
-// take the checkout's (DP-13): the sibling overlay first, when it changed
-// (DP-22, waiting for the restarts it sets off), then a reload, which starts
+// .zcp/dev-servers.json or the values (its zerops.yaml) its fast-forward just
+// changed (changed names which), as an acquire's has it take the checkout's
+// (DP-13): the overlay first, when it changed (DP-22, waiting for the
+// restarts it sets off), then a reload, which starts
 // an added server, stops a removed one and restarts a changed one. It answers
 // whether the supervisor reloaded, the servers that started or restarted on
 // the new code, and a note saying what changed or why the supervisor did not
 // take it, with the call that makes it. A lease without zcp-devsup has
 // nothing to take; a declaration that cannot be read is never reloaded.
-func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string) (bool, map[string]bool, string) {
-	what := "the fast-forward changed " + devsup.DeclarationPath
+func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string, changed []string) (bool, map[string]bool, string) {
+	what := "the fast-forward changed " + strings.Join(changed, " and ")
 	rec, err := loadLeaseRecord(d.StateDir, alias)
 	if err != nil {
 		return false, nil, fmt.Sprintf("%s, but zcp could not read its record of %s (%v), so its supervisor runs the old one until a start: zerops_dev_server action=start hostname=%q name=<server>", what, alias, err, alias)
@@ -650,22 +659,28 @@ func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string)
 	// The overlay is computed from zcp's records and sent under the group's
 	// lock, so no release of a sibling drops it in between (DP-26); the wait
 	// for the restarts it sets off runs after the lock is let go.
-	env, w, sent, err := func() (LeaseSiblingEnv, leaseWiring, bool, error) {
+	o := d.overlayReads()
+	values, valuesErr := o.leaseValues(ctx, alias, pool, rec.PoolServiceID)
+	env, w, sent, err := func() (LeaseReach, leaseWiring, bool, error) {
+		if valuesErr != nil {
+			did = append(did, fmt.Sprintf("sent no overlay (its values cannot be read: %v)", valuesErr))
+			return LeaseReach{}, leaseWiring{}, false, nil
+		}
 		unlock, err := lockRecordGroup(ctx, d.StateDir, rec)
 		if err != nil {
-			did = append(did, fmt.Sprintf("sent no sibling overlay (%v)", err))
-			return LeaseSiblingEnv{}, leaseWiring{}, false, nil
+			did = append(did, fmt.Sprintf("sent no overlay (%v)", err))
+			return LeaseReach{}, leaseWiring{}, false, nil
 		}
 		defer unlock()
-		env, err := leaseSiblingEnv(d.StateDir, lease, siblingWiringOf(&ds.Declared), d.previewURLs(ctx))
+		env, err := o.leaseReach(ctx, lease, values, &ds.Declared, nil)
 		switch {
 		case err != nil:
-			did = append(did, fmt.Sprintf("sent no sibling overlay (%v)", err))
+			did = append(did, fmt.Sprintf("sent no overlay (%v)", err))
 			return env, leaseWiring{}, false, nil
-		case maps.Equal(ds.State.Env, env.Set):
+		case maps.Equal(ds.State.Env, env.overlay):
 			return env, leaseWiring{}, false, nil
 		case !ds.Supervisor.Supports(devsup.CapabilityEnv):
-			did = append(did, "sent no sibling overlay: "+olderSupervisorText(lease, ds.Supervisor, env)+". "+olderSupervisorRecovery(lease))
+			did = append(did, "sent no overlay: "+olderSupervisorText(lease, ds.Supervisor, env)+". "+olderSupervisorRecovery(lease))
 			return env, leaseWiring{}, false, nil
 		}
 		_, w, err := sendLeaseOverlay(ctx, d.SSH, alias, ds, env)
@@ -677,11 +692,11 @@ func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string)
 	switch {
 	case !sent:
 	case err != nil:
-		did = append(did, fmt.Sprintf("the supervisor refused the sibling overlay (%s)", sshFailureText(err)))
-	case len(env.Set) == 0:
-		did = append(did, "cleared the sibling overlay")
+		did = append(did, fmt.Sprintf("the supervisor refused the overlay (%s)", sshFailureText(err)))
+	case len(env.overlay) == 0:
+		did = append(did, "cleared the overlay")
 	default:
-		did = append(did, "sent the sibling overlay ("+env.names()+")")
+		did = append(did, "sent the overlay ("+env.names()+")")
 	}
 	st, err := supervisorCtl(ctx, d.SSH, alias, "reload")
 	if err != nil {

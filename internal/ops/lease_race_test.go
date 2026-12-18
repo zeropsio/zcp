@@ -151,9 +151,17 @@ func TestLeaseAcquire_RecordTakenDuringTheCheckout_NeverWrittenOver(t *testing.T
 	}
 }
 
-// raceWorkerDeclaration is the third part's: it reaches the hqpool and the
-// webpool lease of its branch.
-const raceWorkerDeclaration = `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool","WEB_HOST":"webpool"},"servers":[{"name":"worker","port":9000,"command":"run worker"}]}`
+// raceWorkerDeclaration is the third part's server.
+const raceWorkerDeclaration = `{"version":1,"servers":[{"name":"worker","port":9000,"command":"run worker"}]}`
+
+// raceWorkerYAML has the third part reach the hqpool and the webpool lease of
+// its branch.
+const raceWorkerYAML = rewireYAML + `  - setup: apipool
+    run:
+      envVariables:
+        HQ_HOST: hqstage
+        WEB_HOST: webstage
+`
 
 // newRewireTrio is the rewire fixture with a third pool, apipool, whose
 // container #5 runs zcp-devsup with raceWorkerDeclaration (worker); release
@@ -181,6 +189,10 @@ func newRewireTrio(t *testing.T, hqRelease func()) (*rewireFixture, *devserverte
 	}
 	rf.deps.Swarm = func(baseURL, _ string) SwarmAPI { return orchs[baseURL] }
 	worker := devservertest.NewSupervised(raceWorkerDeclaration)
+	worker.YAML = raceWorkerYAML
+	rf.deps.PoolParts = func() map[string]string {
+		return map[string]string{groupHQPool: "hqstage", groupWebPool: "webstage", "apipool": "apistage"}
+	}
 	rf.ssh.mu.Lock()
 	rf.ssh.containers["apipool-5"] = worker
 	rf.ssh.mu.Unlock()

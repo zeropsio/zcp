@@ -1,4 +1,4 @@
-# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`, `pool_sleep.go`)
+# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_overlay.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`, `pool_sleep.go`)
 
 - LP-HQ-REPO — A lease answers its recorded HQ application and repository after an address move. The release's move at zcp's start places an older lease only when its saved remote names a repository on the current HQ. Breaks: the Mate loses the change for its held copy after HQ moves.
 - LP-UNLINKED — In a Mate an acquire while zcp names no HQ address is refused before any pool is read or woken, saying the Mate is not linked to HQ yet; outside a Mate it goes on. Breaks: a lease is taken with no HQ placement and its change cannot be described.
@@ -32,6 +32,8 @@
 - LP-MAIN — No lease is ever acquired on the repository's default branch; any other branch is accepted.
 - LP-GROUP-APP — Leases of two repositories of one application on one branch are one group: each lease's dev servers are wired to the other's container. Breaks: a part on the branch calls its own stage, or nothing, instead of the sibling in the application's other repository.
 - LP-GROUP-APPS — Leases of two applications on one branch are two groups: neither lease's dev servers are wired to the other's container. Breaks: a part's dev servers reach another application's workspace.
+- WR-VALUES — A lease's overlay is each of its values pointing at a part its branch leases, wired in the form it was written: a host, a host and its stage port, a hostname reference and a public address move to that lease's container, Preview server port and preview URL; a value pointing at no part is not set. Breaks: a Draft's app calls main's api, or the api on its stage port where the lease's dev server listens elsewhere. (Wiring)
+- WR-LEFTKEY — A value that points at a part the branch does not lease, or that still reads a reference only the platform resolves (a secret or a port of a part), is left to the container's own value and named, never set with a literal reference. Breaks: a dev server reads `${apistage_PORT}` as text and cannot connect.
 - LP-DUP-POOL — A group acquire that names one pool twice is refused before any lock: a group holds one lease per pool.
 - LP-PREVIEW-RAISE — A dev pool asked for more containers than its preview ports cover gets a shortfall naming each container past the block and its port; asked for exactly the block's count, none.
 - LP-NO-RAISE — The same maxContainers again, or a lower one, is no raise; a higher one is.

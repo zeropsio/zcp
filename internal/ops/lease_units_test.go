@@ -444,7 +444,6 @@ func TestLease_LPGroupApp_TwoRepositoriesOfOneApplication_WiredToEachOther(t *te
 	stateDir := t.TempDir()
 	web := writeAppLease(t, stateDir, "webpool", 1, "app-1", "web")
 	api := writeAppLease(t, stateDir, "apipool", 2, "app-1", "api")
-	wiring := siblingWiring{hosts: map[string]string{"WEB_HOST": "webpool", "API_HOST": "apipool"}}
 	for _, row := range []struct {
 		lease LeaseTargetInfo
 		name  string
@@ -453,11 +452,8 @@ func TestLease_LPGroupApp_TwoRepositoriesOfOneApplication_WiredToEachOther(t *te
 		{lease: web, name: "API_HOST", want: api.ContainerHostname},
 		{lease: api, name: "WEB_HOST", want: web.ContainerHostname},
 	} {
-		env, err := leaseSiblingEnv(stateDir, row.lease, wiring, nil)
-		if err != nil {
-			t.Fatalf("%s: %v", row.lease.Alias, err)
-		}
-		if got := env.Set[row.name]; got != row.want {
+		env := groupOverlay(t, stateDir, row.lease, map[string]string{"WEB_HOST": "webstage", "API_HOST": "apistage"})
+		if got := env.overlay[row.name]; got != row.want {
 			t.Errorf("%s: %s = %q, want the sibling's container %q", row.lease.Alias, row.name, got, row.want)
 		}
 	}
@@ -471,11 +467,20 @@ func TestLease_LPGroupApps_TwoApplicationsOnOneBranch_NotWired(t *testing.T) {
 	stateDir := t.TempDir()
 	web := writeAppLease(t, stateDir, "webpool", 1, "app-1", "web")
 	writeAppLease(t, stateDir, "apipool", 2, "app-2", "api")
-	env, err := leaseSiblingEnv(stateDir, web, siblingWiring{hosts: map[string]string{"API_HOST": "apipool"}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, set := env.Set["API_HOST"]; set {
+	env := groupOverlay(t, stateDir, web, map[string]string{"API_HOST": "apistage"})
+	if got, set := env.overlay["API_HOST"]; set {
 		t.Errorf("API_HOST = %q, want unset: the lease of apipool is another application's", got)
 	}
+}
+
+// groupOverlay is lease's overlay of values by the Draft's table of its group
+// as zcp's records in stateDir hold it, webpool and apipool serving webstage
+// and apistage.
+func groupOverlay(t *testing.T, stateDir string, lease LeaseTargetInfo, values map[string]string) LeaseReach {
+	t.Helper()
+	group, err := leaseGroupWithout(stateDir, lease.Alias, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", lease.Alias, err)
+	}
+	return draftTableOf(group, draftFacts{parts: map[string]string{"webpool": "webstage", "apipool": "apistage"}}).reach(values, "feat")
 }

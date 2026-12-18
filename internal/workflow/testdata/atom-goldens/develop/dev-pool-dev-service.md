@@ -138,20 +138,21 @@ stays unleased.
    leases one container per pool, or none. A part added later joins with
    `pool="<pool>"` and the same branch; one already held answers
    `reused: true`.
-2. `"siblingEnv": {"<VAR>": "<pool>"}` in `.zcp/dev-servers.json` gives each
-   server started in a lease `<VAR>` = the hostname of the branch's lease on
-   that pool, for server-side `http://${<VAR>}:<port>` calls. A browser
-   cannot resolve it: for code that runs in the browser, write
-   `"siblingPreviewEnv": {"<VAR>": "<pool>"}` instead, and `<VAR>` is that
-   lease's preview URL (`https://`), resolved again whenever a lease of the
-   branch joins or leaves — never copy it by hand. A name is in one of the
-   two, never both. Without such a lease `<VAR>` keeps its own env value:
-   set it in the calling part's pool env to the called part's stage
-   hostname (a browser variable to the stage's public URL), and run the
-   called part's dev server on its stage's port. Bind
-   servers a sibling calls to `0.0.0.0`: a loopback-only one serves its
-   preview, never a sibling. In a declaration several parts share, give each
-   entry `"service": "<its pool>"`, or every part's lease runs it.
+2. A call from one part to another is a value of the calling part that
+   points at the called part, in its pool setup's `run.envVariables` or
+   `build.envVariables` or in its pool's variables: the called part's stage
+   hostname (`<stage>`, `http://<stage>:<port>`, `${<stage>_hostname}`), or
+   the stage's public address for code that runs in the browser. Each server
+   started in a lease runs with every such value pointing at a part the
+   branch leases wired to that lease: a hostname to its container hostname,
+   the stage's port beside it to the port of its Preview server, the public
+   address to its preview URL — resolved again whenever a lease of the
+   branch joins or leaves; never copy one by hand. `reaches` in the result
+   names each part reached and where. A value pointing at a part the branch
+   does not lease keeps its own value. Bind servers a sibling calls to
+   `0.0.0.0`: a loopback-only one serves its preview, never a sibling. In a
+   declaration several parts share, give each entry
+   `"service": "<its pool>"`, or every part's lease runs it.
 3. Each lease is a full checkout running its own part's servers. Commit in
    one lease, then `zerops_lease action=sync lease="<alias>"` pushes the
    branch and fast-forwards the other leases (uncommitted files refuse it).

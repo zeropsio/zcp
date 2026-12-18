@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -770,10 +769,9 @@ func WriteDevDeclaration(ctx context.Context, ssh SSHDeployer, hostname, root st
 // same name runs the same thing for the same service and health path, that
 // entry replaced otherwise, s appended when none has its name. changed says
 // whether the file needs writing. The repository's own top-level keys —
-// previewPortBase, siblingEnv, prepare — are kept as they are.
+// previewPortBase, prepare — are kept as they are.
 func DeclareDevServer(d devsup.Declaration, s devsup.Server) (devsup.Declaration, bool) {
-	out := devsup.Declaration{Version: d.Version, PreviewPortBase: d.PreviewPortBase, SiblingEnv: maps.Clone(d.SiblingEnv),
-		SiblingPreviewEnv: maps.Clone(d.SiblingPreviewEnv), Prepare: d.Prepare, Servers: slices.Clone(d.Servers)}
+	out := devsup.Declaration{Version: d.Version, PreviewPortBase: d.PreviewPortBase, Prepare: d.Prepare, Servers: slices.Clone(d.Servers)}
 	if out.Version == 0 {
 		out.Version = devsupFormat
 	}

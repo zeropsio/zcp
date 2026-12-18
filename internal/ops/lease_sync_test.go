@@ -760,15 +760,15 @@ func TestLeaseSync_ReportsEachStepsMilliseconds(t *testing.T) {
 }
 
 // syncDevsupRemote is a syncRemote whose leases in containers run zcp-devsup:
-// their supervisor's commands go to the container, every git command to the
-// script.
+// their supervisor's commands and the read of their zerops.yaml go to the
+// container, every git command to the script.
 type syncDevsupRemote struct {
 	*syncRemote
 	containers map[string]*devservertest.Container
 }
 
 func (r syncDevsupRemote) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
-	if c, ok := r.containers[host]; ok && strings.Contains(command, "@@zcp-devsup") {
+	if c, ok := r.containers[host]; ok && (strings.Contains(command, "@@zcp-devsup") || strings.Contains(command, "@@zcp-file")) {
 		return c.ExecSSH(ctx, host, command)
 	}
 	return r.syncRemote.ExecSSH(ctx, host, command)
@@ -781,7 +781,7 @@ func (r syncDevsupRemote) ExecSSHBackground(ctx context.Context, host, command s
 // TestLeaseSync_FastForwardChangedDeclaration_SendsOverlayThenReloads: a
 // fast-forward is zcp's own change to a lease's checkout, as an acquire's
 // checkout is, so when it changes .zcp/dev-servers.json zcp has the lease's
-// supervisor take it in the same call — the sibling overlay first, when it
+// supervisor take it in the same call — the overlay first, when it
 // changed, then a reload, which starts an added server — and says so. The
 // servers that started or restarted on the new code are not named as keeping
 // the old one; a declaration the fast-forward left alone reloads nothing, and
@@ -792,13 +792,15 @@ func TestLeaseSync_FastForwardChangedDeclaration_SendsOverlayThenReloads(t *test
 	tests := []struct {
 		name          string
 		decl          string
-		changed       bool // the fast-forward changed the declaration
+		yaml          string // the checkout's zerops.yaml, "" for none naming a part
+		changed       bool   // the fast-forward changed the declaration
 		wantEnv       map[string]string
 		wantReloaded  bool
 		wantUnwatched []string
 		wantNote      []string
 	}{
-		{name: "siblingEnv and a server added", decl: `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool"},` + servers, changed: true,
+		{name: "a value pointing at hq and a server added", decl: `{"version":1,` + servers, changed: true,
+			yaml:    "zerops:\n  - setup: webpool\n    run:\n      envVariables:\n        HQ_HOST: hqstage\n",
 			wantEnv: map[string]string{"HQ_HOST": nodeHostnameOf(groupHQPool, 3)}, wantReloaded: true, wantNote: []string{".zcp/dev-servers.json", "HQ_HOST", "admin"}},
 		// web has no watch: its command's own watcher reloads it, so it is
 		// never named as keeping the old code.
@@ -815,6 +817,10 @@ func TestLeaseSync_FastForwardChangedDeclaration_SendsOverlayThenReloads(t *test
 			t.Parallel()
 			gf, remote := newSyncFixture(t, syncBranch)
 			c := devservertest.NewSupervised(tt.decl)
+			if tt.yaml != "" {
+				c.YAML = tt.yaml
+			}
+			gf.deps.PoolParts = rewireParts
 			delete(c.Servers, "admin") // the supervisor still runs the declaration from before the fast-forward
 			if c.Servers["web"] == nil {
 				c.Servers["web"] = &devsup.ServerState{Source: devsup.SourceDeclared, Desired: devsup.DesiredRunning, Status: devsup.StatusRunning, Pid: 801}

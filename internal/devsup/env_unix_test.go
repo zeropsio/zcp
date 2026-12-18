@@ -269,24 +269,6 @@ func TestSupervisor_EnvOverlay_SurvivesRestart(t *testing.T) {
 	}
 }
 
-// siblingEnv is zcp's to read: the supervisor never puts it into a server's
-// environment — only an overlay set through ctl env does.
-func TestSupervisor_EnvOverlay_DeclaredSiblingEnvNeverReachesAServer(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	web := freePort(t)
-	r.writeDeclaration(`{"version":1,"siblingEnv":{"HQ_HOST":"hqpool"},"servers":[{"name":"web","port":` +
-		strconv.Itoa(web) + `,"command":` + strconv.Quote(r.envServer("web", web).Command) + `}]}`)
-	s := r.supervisor()
-	s.Boot()
-
-	eventually(t, "web to listen", func() bool { return listening(web) })
-	startedWith(t, r.state, "web", "env HQ_HOST unset")
-	if st := s.State(); st.Declaration.Error != "" || len(st.Env) != 0 {
-		t.Fatalf("declaration %+v env %v", st.Declaration, st.Env)
-	}
-}
-
 func TestSupervisor_EnvOverlay_RejectsReservedAndMalformedKeys(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)

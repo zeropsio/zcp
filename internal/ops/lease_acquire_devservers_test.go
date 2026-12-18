@@ -21,7 +21,7 @@ import (
 // acquirePreviewDeclaration is rewireDeclaration with each lease's preview on
 // 8000 + its container's stable number.
 func acquirePreviewDeclaration(server, port string) string {
-	return `{"version":1,"previewPortBase":8000,"siblingEnv":{"HQ_HOST":"hqpool","WEB_HOST":"webpool"},"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
+	return `{"version":1,"previewPortBase":8000,"servers":[{"name":"` + server + `","port":` + port + `,"command":"run ` + server + `"}]}`
 }
 
 // previewSubdomainHost is the project's subdomain host the preview URLs are
@@ -59,10 +59,28 @@ type acquiredView struct {
 		URL    string `json:"url"`
 		Status string `json:"status"`
 	} `json:"devServers"`
-	SiblingEnv *struct {
-		Set                map[string]string `json:"set"`
-		LeftToContainerEnv []string          `json:"leftToContainerEnv"`
-	} `json:"siblingEnv"`
+	Reaches *struct {
+		Set map[string][]struct {
+			Part string `json:"part"`
+			At   string `json:"at"`
+		} `json:"set"`
+		LeftToContainerEnv []string `json:"leftToContainerEnv"`
+	} `json:"reaches"`
+}
+
+// reachedAt is each variable a view's overlay sets → where it reaches its
+// first part; nil for no overlay.
+func (v acquiredView) reachedAt() map[string]string {
+	if v.Reaches == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for name, parts := range v.Reaches.Set {
+		if len(parts) > 0 {
+			out[name] = parts[0].At
+		}
+	}
+	return out
 }
 
 // acquiredViews reads views as their JSON says, by alias.
@@ -144,8 +162,8 @@ func TestLeaseAcquire_ResultCarriesEachDevServerAsTheAcquireLeftIt(t *testing.T)
 			t.Parallel()
 			rf := newRewireFixture(t)
 			rf.deps.Client = previewMock()
-			rf.hq = devservertest.NewSupervised(acquirePreviewDeclaration("api", "8080"))
-			rf.web = devservertest.NewSupervised(acquirePreviewDeclaration("web", "3000"))
+			rf.hq = rewireContainer(acquirePreviewDeclaration("api", "8080"))
+			rf.web = rewireContainer(acquirePreviewDeclaration("web", "3000"))
 			rf.hq.StableNumber, rf.web.StableNumber = 1, 2
 			// webpool-7 is a reused container, which runs no supervisor until
 			// zcp starts one, and web is still compiling its first answer then.
@@ -171,17 +189,17 @@ func TestLeaseAcquire_ResultCarriesEachDevServerAsTheAcquireLeftIt(t *testing.T)
 				if got := v.DevServers[0]; got.Name != want.server || got.Status != want.status || got.URL != want.url || got.Port != want.port {
 					t.Errorf("%s dev server = %+v, want %s %s on :%d at %s", alias, got, want.server, want.status, want.port, want.url)
 				}
-				if v.SiblingEnv == nil || !maps.Equal(v.SiblingEnv.Set, siblings) {
-					t.Errorf("%s siblingEnv = %+v, want %v", alias, v.SiblingEnv, siblings)
+				if got := v.reachedAt(); !maps.Equal(got, siblings) {
+					t.Errorf("%s reaches = %v, want %v", alias, got, siblings)
 				}
 			}
 			for _, alias := range tt.wantReused {
-				if v := views[alias]; !v.Reused || v.DevServers != nil || v.SiblingEnv != nil {
+				if v := views[alias]; !v.Reused || v.DevServers != nil || v.Reaches != nil {
 					t.Errorf("%s = %+v, want reused with no dev servers read", alias, v)
 				}
 			}
 			if tt.noDevsup {
-				if v := views["hqpool-3"]; v.DevServers != nil || v.SiblingEnv != nil || !strings.Contains(v.Note, "not a dev pool") {
+				if v := views["hqpool-3"]; v.DevServers != nil || v.Reaches != nil || !strings.Contains(v.Note, "not a dev pool") {
 					t.Errorf("hqpool-3 = %+v, want no dev servers and the note that the pool is not a dev pool", v)
 				}
 			}
@@ -217,7 +235,7 @@ func TestLeaseAcquire_DevServerNotAnsweringYet_NamedForTheStatusCall(t *testing.
 	if !maps.Equal(got, want) {
 		t.Errorf("devServers = %v, want %v", got, want)
 	}
-	if v.SiblingEnv != nil {
-		t.Errorf("siblingEnv = %+v, want none: the declaration names no sibling variable", v.SiblingEnv)
+	if v.Reaches != nil {
+		t.Errorf("reaches = %+v, want none: no value points at a part", v.Reaches)
 	}
 }

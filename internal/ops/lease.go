@@ -85,6 +85,10 @@ type LeaseDeps struct {
 	// pool's ServiceMeta, its one store: the clone URL ("" for none) and
 	// whether it is recorded wired in the Mate's HQ. nil reads none.
 	PoolRepository func(pool string) (repo string, onHQ bool)
+	// PoolParts answers which part each dev pool serves, which the Draft's
+	// table keys each lease's row by (DP-22). nil answers none: no value is
+	// wired.
+	PoolParts PoolPartsFunc
 	// HQGit runs zcp's own git against the Mate's HQ in a leased container —
 	// the checkout's fetch, the release guard's, a sync's push and
 	// fast-forwards — and in a warm one, its clone (DP-32), as relayed
@@ -311,11 +315,12 @@ type LeaseView struct {
 	// Draft forward. nil on every other view and for a pool whose
 	// declaration names no previewPortBase.
 	Draft *LeaseDraft `json:"draft,omitempty"`
-	// SiblingEnv is the sibling overlay the acquire handed the supervisor of
-	// a lease it took (DP-22): the values its servers run with, hostnames and
-	// URLs, never a secret. nil when the declaration names no sibling
-	// variable or the supervisor did not take the overlay (the note says why).
-	SiblingEnv *LeaseSiblingEnv `json:"siblingEnv,omitempty"`
+	// Reaches is what the overlay the acquire handed the supervisor of a
+	// lease it took reaches (DP-22, DP-30): each variable's parts and the
+	// container hostnames and preview URLs it reaches them at, never a
+	// value. nil when none of the lease's values points at a part or the
+	// supervisor did not take the overlay (the note says why).
+	Reaches *LeaseReach `json:"reaches,omitempty"`
 	// Timings is how long each step of the acquire that reserved this lease
 	// took (DP-5); nil on every other view, on a lease returned reused, and
 	// on a held lease the acquire only finished the checkout of.
@@ -1015,7 +1020,7 @@ type leaseRecord struct {
 	AcquiredAt string `json:"acquiredAt"`
 	// StableNumber is the container's ZEROPS_StableNumber as its checkout
 	// read it in the container: the lease's preview port is previewPortBase +
-	// it, so a sibling's preview URL is built from it (siblingPreviewEnv).
+	// it, so a sibling's preview URL is built from it (DP-31).
 	// The platform reuses the slot after deletions, so it can differ from
 	// the container number; 0 when the session had none, or in an older
 	// record.

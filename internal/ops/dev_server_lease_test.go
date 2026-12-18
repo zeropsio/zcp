@@ -296,12 +296,28 @@ func wiringState(t *testing.T) string {
 	return dir
 }
 
-// siblingDeclaration declares web (:3000) and the variables web's servers read:
-// hq's host (the branch leases hqpool), the api's (it does not) and its own.
-const siblingDeclaration = `{"version":1,"siblingEnv":{"HQ_HOST":"hqpool","API_HOST":"apipool","SELF_HOST":"webpool"},` +
-	`"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
+// siblingDeclaration declares web (:3000).
+const siblingDeclaration = `{"version":1,"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`
 
-// wantWebOverlay is the overlay webpool-3's servers get from siblingDeclaration.
+// onlyAPIYAML has web's servers read only the api's host, a part the branch
+// does not lease.
+const onlyAPIYAML = `zerops:
+  - setup: webpool
+    run:
+      envVariables:
+        API_HOST: apistage
+`
+
+// wiredContainer is a lease running siblingDeclaration whose checkout's
+// zerops.yaml (overlayYAML) has web's servers read hq's host (the branch
+// leases hqpool), the api's (it does not) and its own.
+func wiredContainer() *devservertest.Container {
+	c := devservertest.NewSupervised(siblingDeclaration)
+	c.YAML = overlayYAML
+	return c
+}
+
+// wantWebOverlay is the overlay webpool-3's servers get from overlayYAML.
 var wantWebOverlay = map[string]string{"HQ_HOST": "node-id-7.runtime.hqpool.zerops", "SELF_HOST": "node-id-3.runtime.webpool.zerops"}
 
 // firstSent is the index of the first command containing every part, -1 when none.
@@ -334,11 +350,12 @@ func TestDevServer_LeaseSiblingEnv_SendsFullOverlayBeforeStart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := devservertest.NewSupervised(siblingDeclaration)
+			c := wiredContainer()
 			p := tt.params
 			p.Hostname, p.StateDir = "webpool-3", wiringState(t)
 
-			result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1", p)
+			p.PoolParts = overlayParts
+			result, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1", p)
 			if err != nil {
 				t.Fatalf("%s: %v", p.Action, err)
 			}
@@ -370,8 +387,8 @@ func TestDevServer_LeaseSiblingEnv_SendsFullOverlayBeforeStart(t *testing.T) {
 			if !maps.Equal(c.Env, wantWebOverlay) {
 				t.Errorf("the supervisor's overlay = %v, want %v", c.Env, wantWebOverlay)
 			}
-			if result.SiblingEnv == nil || !maps.Equal(result.SiblingEnv.Set, wantWebOverlay) || !slices.Equal(result.SiblingEnv.LeftToContainerEnv, []string{"API_HOST"}) {
-				t.Errorf("siblingEnv = %+v, want set %v and API_HOST left to the container's env", result.SiblingEnv, wantWebOverlay)
+			if result.Reaches == nil || !slices.Equal(slices.Sorted(maps.Keys(result.Reaches.Set)), []string{"HQ_HOST", "SELF_HOST"}) || !slices.Equal(result.Reaches.LeftToContainerEnv, []string{"API_HOST"}) {
+				t.Errorf("reaches = %+v, want HQ_HOST and SELF_HOST set and API_HOST left to the container's env", result.Reaches)
 			}
 			if !result.Running {
 				t.Errorf("result = %+v, want the server running", result)
@@ -384,9 +401,9 @@ func TestDevServer_LeaseSiblingEnv_PoolNotHeld_LeftToContainerEnv(t *testing.T) 
 	t.Parallel()
 	// apipool is leased, but on another branch: it is no member of feat-x's
 	// group, so API_HOST keeps the container's own value (the part's stage).
-	c := devservertest.NewSupervised(siblingDeclaration)
-	result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-		DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t)})
+	c := wiredContainer()
+	result, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1",
+		DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t), PoolParts: overlayParts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,10 +413,10 @@ func TestDevServer_LeaseSiblingEnv_PoolNotHeld_LeftToContainerEnv(t *testing.T) 
 	if strings.Contains(strings.Join(c.Sent(), "\n"), "apipool") {
 		t.Errorf("a command names apipool: %v", c.Sent())
 	}
-	if result.SiblingEnv == nil || !slices.Equal(result.SiblingEnv.LeftToContainerEnv, []string{"API_HOST"}) {
-		t.Fatalf("siblingEnv = %+v, want API_HOST left to the container's env", result.SiblingEnv)
+	if result.Reaches == nil || !slices.Equal(result.Reaches.LeftToContainerEnv, []string{"API_HOST"}) {
+		t.Fatalf("reaches = %+v, want API_HOST left to the container's env", result.Reaches)
 	}
-	for _, want := range []string{"API_HOST", "apipool", "container's own", "HQ_HOST=node-id-7.runtime.hqpool.zerops", "feat-x"} {
+	for _, want := range []string{"API_HOST", "apistage", "container's own", "HQ_HOST reaching hqstage at node-id-7.runtime.hqpool.zerops", "feat-x"} {
 		if !strings.Contains(result.Message, want) {
 			t.Errorf("message %q lacks %q", result.Message, want)
 		}
@@ -410,20 +427,21 @@ func TestDevServer_LeaseEmptyOverlay_StillSentToReplaceAPreviousHolders(t *testi
 	t.Parallel()
 	tests := []struct {
 		name string
-		decl string
+		yaml string
 	}{
-		{name: "no siblingEnv declared", decl: previewDeclaration},
-		{name: "siblingEnv names only pools the branch does not lease", decl: `{"version":1,"siblingEnv":{"API_HOST":"apipool"},"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`},
+		{name: "no value points at a part", yaml: devservertest.SupervisedYAML},
+		{name: "values point only at parts the branch does not lease", yaml: onlyAPIYAML},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := devservertest.NewSupervised(tt.decl)
+			c := devservertest.NewSupervised(previewDeclaration)
+			c.YAML = tt.yaml
 			// What the container's previous holder left on its supervisor.
 			c.Env = map[string]string{"HQ_HOST": "node-id-9.runtime.hqpool.zerops"}
 
-			if _, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-				DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t)}); err != nil {
+			if _, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1",
+				DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t), PoolParts: overlayParts}); err != nil {
 				t.Fatal(err)
 			}
 			cmds := c.Sent()
@@ -442,20 +460,21 @@ func TestDevServer_SupervisorWithoutEnvCapability_NotSentEnv(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
-		decl     string
+		yaml     string
 		wantLeft []string
 	}{
-		{name: "no siblingEnv declared", decl: previewDeclaration},
-		{name: "siblingEnv names only pools the branch does not lease", decl: `{"version":1,"siblingEnv":{"API_HOST":"apipool"},"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`, wantLeft: []string{"API_HOST"}},
+		{name: "no value points at a part", yaml: devservertest.SupervisedYAML},
+		{name: "values point only at parts the branch does not lease", yaml: onlyAPIYAML, wantLeft: []string{"API_HOST"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := devservertest.NewSupervised(tt.decl)
+			c := devservertest.NewSupervised(previewDeclaration)
+			c.YAML = tt.yaml
 			c.Capabilities = nil // a pool image pinning a zcp-devsup older than `ctl env`
 
-			result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-				DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t)})
+			result, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1",
+				DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t), PoolParts: overlayParts})
 			if err != nil {
 				t.Fatalf("an empty overlay starts as before on an older supervisor: %v", err)
 			}
@@ -465,8 +484,8 @@ func TestDevServer_SupervisorWithoutEnvCapability_NotSentEnv(t *testing.T) {
 			if !result.Running {
 				t.Errorf("result = %+v, want web running", result)
 			}
-			if len(tt.wantLeft) > 0 && (result.SiblingEnv == nil || !slices.Equal(result.SiblingEnv.LeftToContainerEnv, tt.wantLeft)) {
-				t.Errorf("siblingEnv = %+v, want %v left to the container's env", result.SiblingEnv, tt.wantLeft)
+			if len(tt.wantLeft) > 0 && (result.Reaches == nil || !slices.Equal(result.Reaches.LeftToContainerEnv, tt.wantLeft)) {
+				t.Errorf("reaches = %+v, want %v left to the container's env", result.Reaches, tt.wantLeft)
 			}
 		})
 	}
@@ -477,11 +496,11 @@ func TestDevServer_SupervisorWithoutEnvCapability_NonEmptyOverlay_RefusedWithRec
 	for _, action := range []string{"start", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
-			c := devservertest.NewSupervised(siblingDeclaration)
+			c := wiredContainer()
 			c.Capabilities = nil
 
-			_, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-				DevServerParams{Action: action, Hostname: "webpool-3", Name: "web", StateDir: wiringState(t)})
+			_, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1",
+				DevServerParams{Action: action, Hostname: "webpool-3", Name: "web", StateDir: wiringState(t), PoolParts: overlayParts})
 			var pe *platform.PlatformError
 			if !errors.As(err, &pe) {
 				t.Fatalf("err = %v, want a refusal", err)
@@ -509,11 +528,11 @@ func TestDevServer_LeaseSiblingEnv_ChangedOverlay_ReadsStatusBeforeStart(t *test
 	t.Parallel()
 	// web runs under the overlay a previous start set; the new one restarts it
 	// in the supervisor's own goroutine, after the env answer.
-	c := devservertest.NewSupervised(siblingDeclaration)
+	c := wiredContainer()
 	c.Env = map[string]string{"HQ_HOST": "node-id-9.runtime.hqpool.zerops"}
 
-	result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-		DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t)})
+	result, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1",
+		DevServerParams{Action: "start", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t), PoolParts: overlayParts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,15 +558,16 @@ func TestDevServer_LeaseSiblingEnv_ChangedOverlay_ReadsStatusBeforeStart(t *test
 
 func TestDevServer_DevServiceNotALease_NoEnvCall(t *testing.T) {
 	t.Parallel()
-	// A dev service's declaration may carry siblingEnv (a repository shared
-	// with pools): zcp sends an overlay only to a lease's supervisor.
-	c := devservertest.NewSupervised(`{"version":1,"siblingEnv":{"HQ_HOST":"hqpool"},"servers":[{"name":"appdev","port":3000,"command":"pnpm dev"}]}`)
-	result := runDevServer(t, c, DevServerParams{Action: "start", Hostname: "appdev", StateDir: wiringState(t)})
+	// A dev service's values may point at a part (a repository shared with
+	// pools): zcp sends an overlay only to a lease's supervisor.
+	c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"pnpm dev"}]}`)
+	c.YAML = overlayYAML
+	result := runDevServer(t, c, DevServerParams{Action: "start", Hostname: "appdev", StateDir: wiringState(t), PoolParts: overlayParts})
 	if n := sentWith(c, "zcp-devsup ctl 'env'"); n != 0 {
 		t.Errorf("ctl env sent to a dev service: %v", c.Sent())
 	}
-	if result.SiblingEnv != nil || len(c.Env) != 0 {
-		t.Errorf("siblingEnv = %+v, overlay %v; want none on a dev service", result.SiblingEnv, c.Env)
+	if result.Reaches != nil || len(c.Env) != 0 {
+		t.Errorf("reaches = %+v, overlay %v; want none on a dev service", result.Reaches, c.Env)
 	}
 }
 
@@ -615,22 +635,6 @@ func TestDevServer_LeaseReadsItsPoolsEntries(t *testing.T) {
 	}
 }
 
-func TestDeclareDevServer_KeepsTheSiblingEnv(t *testing.T) {
-	t.Parallel()
-	d, err := devsup.ParseDeclaration([]byte(siblingDeclaration))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, changed := DeclareDevServer(d, devsup.Server{Name: "admin", Port: 4200, Command: "pnpm admin"})
-	if !changed || !maps.Equal(got.SiblingEnv, d.SiblingEnv) {
-		t.Errorf("declared = %+v (changed %v), want the repository's siblingEnv %v kept", got, changed, d.SiblingEnv)
-	}
-	got.SiblingEnv["HQ_HOST"] = "elsewhere"
-	if d.SiblingEnv["HQ_HOST"] != "hqpool" {
-		t.Error("the rewritten declaration shares its siblingEnv map with the one read")
-	}
-}
-
 // TestDevServerStatus_StaleWiring_Named: a status of a lease whose servers run
 // with an overlay naming a container no lease of its group holds — one whose
 // lease zcp released while this lease could not be reached, or another
@@ -653,14 +657,14 @@ func TestDevServerStatus_StaleWiring_Named(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := devservertest.NewSupervised(siblingDeclaration)
+			c := wiredContainer()
 			c.Env = tt.env
 			if tt.stopped {
 				c.Servers["web"].Status, c.Servers["web"].Desired = devsup.StatusStopped, devsup.DesiredStopped
 			}
 
-			result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-				DevServerParams{Action: "status", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t)})
+			result, err := ExecuteDevServer(context.Background(), c, overlayClient(), "p1",
+				DevServerParams{Action: "status", Hostname: "webpool-3", Name: "web", StateDir: wiringState(t), PoolParts: overlayParts})
 			if err != nil {
 				t.Fatal(err)
 			}
