@@ -16,7 +16,7 @@ Git signs in to HQ as the user `mate` with this Mate's own credential: nobody mi
 
 Bring `main` up to date with `zcp git <host> checkout main && zcp git <host> fetch origin && zcp git <host> merge --ff-only origin/main`. A `main` that will not fast-forward holds commits that never landed: keep them with `zcp git <host> branch <name>`, then `zcp git <host> reset --keep origin/main` — unless `origin/main` holds only HQ's initial commit, when that `main` is the repository's first history: keep it as it is and cut your branch from it; merged, its change becomes `main`.
 
-Merge `main` into a draft's branch only when told it no longer merges cleanly: `zcp git <host> fetch origin && zcp git <host> merge origin/main`. Behind `main` alone asks nothing: a person updates an accepted change.
+Merge `main` into a draft's branch only when the person asks after HQ judged it in conflict with `main` (Mate's card offers them that ask): `zcp git <host> fetch origin && zcp git <host> merge origin/main`. Behind `main` alone asks nothing: a person updates an accepted change.
 
 ## 3. Changes
 

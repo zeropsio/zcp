@@ -861,3 +861,28 @@ func TestChangesPass_HCPassLedger_OpenAfterTheStateReadStaysKept(t *testing.T) {
 		t.Errorf("the pass forgot the change opened after its read:\n%s", report)
 	}
 }
+
+// TestHQChangeStanding_HCClashAsked_WaitsForThePersonsAsk: a conflict with main
+// is HQ's judgement and the card's ask to the person; the agent is told how to
+// merge main in once asked, never to do it now.
+// witness: internal/tools/hq_change.go | do nothing about it until they ask. When they ask: %s, merge → merge it now: %s, merge
+func TestHQChangeStanding_HCClashAsked_WaitsForThePersonsAsk(t *testing.T) {
+	t.Parallel()
+	yes := true
+	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "conflict"}
+	for name, leases := range map[string][]string{"its dev service": nil, "a lease": {"hqpool-4"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			words := standingWords("change #6", "badge", conflict, workflow.HQChangeTold{}, appsdevRoute(t), leases, gitHubBranch{})
+			for _, want := range []string{"no longer merges cleanly", "do nothing about it until they ask", "When they ask:", "merge origin/main", `action="describe-change" handover=true branch="badge"`} {
+				if !strings.Contains(words, want) {
+					t.Errorf("words %q lack %q", words, want)
+				}
+			}
+			ask := strings.Index(words, "When they ask:")
+			if merge := strings.Index(words, "merge origin/main"); merge < ask {
+				t.Errorf("words %q name the merge before the person's ask", words)
+			}
+		})
+	}
+}
