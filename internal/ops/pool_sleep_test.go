@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -424,6 +425,7 @@ func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(
 // on one it woke; any other wake of the pool starts no server a stop left
 // stopped, and an older supervisor keeps the wake that starts nothing.
 // witness: internal/ops/pool_sleep.go | note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname) → note, err := "", error(nil)
+// witness: internal/ops/pool_sleep.go | mine := onPool(w.Pool) → mine, _ := poolRecords(d.StateDir, w.Pool)
 // witness: internal/ops/copy_wake.go | if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityCopyProcesses) { → if ds == nil {
 func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 	t.Parallel()
@@ -521,5 +523,48 @@ func TestPoolWake_LPWakeCopyServers_WhatACopyNeedsToReadRunning(t *testing.T) {
 				t.Errorf("copyServersToWake = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// LP-WAKECOPY — A Draft's wake of a sleeping pool brings back every lease on
+// it but starts the stopped servers of that Draft's copies only: another
+// Draft's worker an agent stopped stays stopped.
+// witness: internal/ops/pool_sleep.go | mine := onPool(w.Pool) → mine, _ := poolRecords(d.StateDir, w.Pool)
+func TestPoolWake_LPWakeCopy_AnotherDraftsStoppedWorkerStaysStopped(t *testing.T) {
+	t.Parallel()
+	pf, _ := newPoolSleepFixture(t, "STOPPED")
+	recordLeaseAt(t, pf.stateDir, testPoolHost, "svc-pool", 4, "feat-y", testRepo, parkNow.Add(-24*time.Hour))
+	pf.swarm.containers = append(pf.swarm.containers, reservedContainer("c-4", 4))
+	worker := func() *devservertest.Container {
+		return &devservertest.Container{
+			Installed: true, Running: true, SupervisorVersion: "v9.504.0", Formats: []int{1}, Capabilities: slices.Clone(devsup.Capabilities),
+			Declaration: `{"version":1,"servers":[{"name":"worker","command":"node worker.js"}]}`,
+			Servers:     map[string]*devsup.ServerState{"worker": {Source: devsup.SourceDeclared, Desired: devsup.DesiredStopped, Status: devsup.StatusStopped}},
+		}
+	}
+	mine, other := worker(), worker()
+	pf.ssh.byHost = map[string]*devservertest.Container{"devpool-3": mine, "devpool-4": other}
+	records, err := readLeaseRecords(pf.stateDir)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("records %v: %v", records, err)
+	}
+	for _, rec := range records {
+		rec.HQ = &hq.RepoRef{AppID: "app-1", Repo: "web"}
+		if err := writeLeaseRecord(pf.stateDir, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var woken []PoolWake
+	synctest.Test(t, func(t *testing.T) {
+		woken, err = WakeDraftPools(context.Background(), pf.deps, "app-1", "feat-x")
+	})
+	if err != nil || len(woken) != 1 || woken[0].Err != nil {
+		t.Fatalf("the wake answered %+v (%v); want devpool woken", woken, err)
+	}
+	if got := mine.Servers["worker"].Desired; got != devsup.DesiredRunning {
+		t.Errorf("feat-x's worker desired %s, want running: the press asks its Draft awake", got)
+	}
+	if got := other.Servers["worker"].Desired; got != devsup.DesiredStopped {
+		t.Errorf("feat-y's worker desired %s, want stopped: another Draft's wake starts none of its servers", got)
 	}
 }

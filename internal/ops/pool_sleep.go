@@ -207,7 +207,7 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 			pools = append(pools, rec.PoolHostname)
 		}
 	}
-	woken := wakeEach(ctx, d, pools, func(pool string) []leaseRecord {
+	onPool := func(pool string) []leaseRecord {
 		var on []leaseRecord
 		for _, rec := range group {
 			if rec.PoolHostname == pool {
@@ -215,7 +215,8 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 			}
 		}
 		return on
-	})
+	}
+	woken := wakeEach(ctx, d, pools, onPool)
 	// The press asks this Draft awake, and only this Draft: each of its
 	// leases on a pool that woke has the dev servers its copy needs started
 	// when a stop left them all stopped (wakeCopyServers). A pool's wake for
@@ -226,10 +227,8 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 				continue
 			}
 			var failed []string
-			for _, rec := range group {
-				if rec.PoolHostname != w.Pool {
-					continue
-				}
+			mine := onPool(w.Pool)
+			for _, rec := range mine {
 				note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname)
 				woken[i].Note = joinNotes(woken[i].Note, note)
 				if err != nil {

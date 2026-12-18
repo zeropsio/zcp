@@ -42,8 +42,10 @@ func (p powerSwarm) Start(ctx context.Context, id, lease string) (platform.Swarm
 // the supervisor's ensure — the fake dev container answers. It records each
 // kind of command it answered in events.
 type parkSSH struct {
-	mu        sync.Mutex
-	c         *devservertest.Container
+	mu sync.Mutex
+	c  *devservertest.Container
+	// byHost answers a host's commands in place of c: a lease of its own.
+	byHost    map[string]*devservertest.Container
 	events    *[]string
 	unready   int
 	porcelain string
@@ -76,8 +78,12 @@ func (s *parkSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, er
 	case strings.Contains(command, "@@zcp-devsup check"):
 		*s.events = append(*s.events, "supervisor")
 	}
+	c := s.c
+	if own := s.byHost[host]; own != nil {
+		c = own
+	}
 	s.mu.Unlock()
-	return s.c.ExecSSH(ctx, host, command)
+	return c.ExecSSH(ctx, host, command)
 }
 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
