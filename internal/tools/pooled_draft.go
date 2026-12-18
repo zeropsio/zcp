@@ -48,6 +48,9 @@ type planDraft struct {
 	// line per tier, none when the recipe repository was left alone.
 	setups string
 	tiers  []string
+	// tierNote says why a tier carries no entry of the parts, "" when every
+	// tier main holds gains them.
+	tierNote string
 }
 
 // draftComposition is the application's recipe composed with a plan's new
@@ -153,10 +156,12 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	if err != nil {
 		return err
 	}
-	group, tiered, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, parts, zeropsYAML)
+	group, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, parts, zeropsYAML)
 	if err != nil {
 		return err
 	}
+	draft.tierNote = group.note
+	tiered := group.scratch != nil
 	if tiered {
 		defer group.scratch.Close()
 		if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil {
@@ -242,49 +247,51 @@ func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []p
 // draftTiers is what the parts' tier entries write in the recipe
 // repository: each tier file its main holds with the parts' entries added,
 // over the head of the Draft's branch there where it has one (base), in a
-// scratch of the recipe repository; hosts names the parts by their stages.
+// scratch of the recipe repository (nil when nothing is written); hosts
+// names the parts by their stages; note says why a tier gains none of them.
 type draftTiers struct {
 	scratch *hq.Scratch
 	base    string
 	tiers   []recipeServiceTier
 	hosts   []string
+	note    string
 }
 
-// draftTierEdits composes the parts' tier entries (tiered false when the
-// recipe repository has no tier on main to carry them, or its tiers carry
-// them already): the recipe composed with the parts beside the Mate's own
-// runtimes, the parts' entries added to each tier file as a part's proposal
-// adds them (recipeTiers.plan). A recipe that does not compose refuses the
-// plan before anything is written.
-func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories, appID, repository, branch string, parts []pooledPlanPart, zeropsYAML string) (group draftTiers, tiered bool, err error) {
+// draftTierEdits composes the parts' tier entries: the recipe composed with
+// the parts beside the Mate's own runtimes, the parts' entries added to each
+// tier file as a part's proposal adds them (recipeTiers.plan). The Draft
+// carries the setups alone, and the note says so, where the recipe
+// repository has no tier on main — its first proposal composes the parts
+// from main once the Draft merges — or its tiers carry them already; a tier
+// the plan refuses to edit is left as main has it and named. A recipe that
+// does not compose refuses the plan before anything is written.
+func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories, appID, repository, branch string, parts []pooledPlanPart, zeropsYAML string) (draftTiers, error) {
 	full := appID + "/" + hq.RecipeRepo
 	gs, err := repos.OpenScratch(ctx, appID, hq.RecipeRepo)
 	if err != nil {
-		return draftTiers{}, false, pooledHQError("Could not open "+full+" in HQ", err)
+		return draftTiers{}, pooledHQError("Could not open "+full+" in HQ", err)
 	}
 	main, found, err := gs.FetchTip(ctx, hqBase)
 	if err != nil {
 		gs.Close()
-		return draftTiers{}, false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
+		return draftTiers{}, pooledHQError("Could not read "+full+"'s "+hqBase, err)
 	}
 	paths := []string{}
 	if found {
 		if paths, err = gs.Paths(ctx, main); err != nil {
 			gs.Close()
-			return draftTiers{}, false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
+			return draftTiers{}, pooledHQError("Could not read "+full+"'s "+hqBase, err)
 		}
 	}
 	if !slices.ContainsFunc(paths, func(path string) bool { return slices.Contains(recipeTierPathList(), path) }) {
-		// No tier on main to carry the parts: the recipe's first proposal,
-		// composed once main declares their setups, carries them.
 		gs.Close()
-		return draftTiers{}, false, nil
+		return draftTiers{note: fmt.Sprintf("The recipe repository %q has no tier yet, so the Draft carries the parts' setups alone: once it merges, the recipe's first proposal composes the parts from main.", hq.RecipeRepo)}, nil
 	}
 	id := b.d.identity()
 	repoURL, err := hq.RepoURLAt(id.Origin, id.OrgID, appID, repository)
 	if err != nil {
 		gs.Close()
-		return draftTiers{}, false, platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("Could not name %s/%s in HQ: %v.", appID, repository, err), "Nothing was written or imported.")
+		return draftTiers{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("Could not name %s/%s in HQ: %v.", appID, repository, err), "Nothing was written or imported.")
 	}
 	runtimes := make([]bundle.GroupRuntime, 0, len(parts))
 	for _, p := range parts {
@@ -293,7 +300,7 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 	composed, err := b.composeRecipe(ctx, runtimes)
 	if err != nil {
 		gs.Close()
-		return draftTiers{}, false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		return draftTiers{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The parts' tier entries for the recipe repository %q do not compose (refused): %v.", hq.RecipeRepo, err),
 			"Nothing was written or imported. Fix what this names, then send the same plan again.")
 	}
@@ -301,7 +308,7 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 	head, onBranch, err := gs.FetchTip(ctx, branch)
 	if err != nil {
 		gs.Close()
-		return draftTiers{}, false, pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
+		return draftTiers{}, pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
 	}
 	if onBranch {
 		base = head
@@ -311,7 +318,7 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 		body, held, err := gs.File(ctx, base, file.Path)
 		if err != nil {
 			gs.Close()
-			return draftTiers{}, false, pooledHQError(fmt.Sprintf("Could not read %q of %s", file.Path, full), err)
+			return draftTiers{}, pooledHQError(fmt.Sprintf("Could not read %q of %s", file.Path, full), err)
 		}
 		if held {
 			t.main[file.Path] = body
@@ -323,18 +330,26 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 		part, ok := t.partOf(p.stage)
 		if !ok {
 			gs.Close()
-			return draftTiers{}, false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			return draftTiers{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("The recipe composes no tier entry for %s (refused), so the Draft would carry its setups without it.", p.stage),
 				"Nothing was written or imported. Send the same plan again; if it stays, tell the person the recipe leaves "+p.part+" out.")
 		}
 		hosts, named = append(hosts, p.stage), append(named, part)
 	}
 	tiers := t.plan(named)
+	group := draftTiers{base: base, tiers: tiers, hosts: hosts}
+	if refused := refusedServiceTiers(tiers); refused != "" {
+		group.note = fmt.Sprintf("A tier zcp could not edit for the parts gains none of them, and the environments made from it get them only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\").%s", refused)
+	}
 	if len(serviceTierEdits(tiers)) == 0 {
 		gs.Close()
-		return draftTiers{}, false, nil
+		if group.note == "" {
+			group.note = fmt.Sprintf("The recipe repository %q's tiers carry the parts already.", hq.RecipeRepo)
+		}
+		return group, nil
 	}
-	return draftTiers{scratch: gs, base: base, tiers: tiers, hosts: hosts}, true, nil
+	group.scratch = gs
+	return group, nil
 }
 
 // recipeTierPathList is the recipe repository's tier files.
@@ -444,6 +459,9 @@ func (d *planDraft) words() string {
 	}
 	if len(d.tiers) > 0 {
 		fmt.Fprintf(&said, " Their tier entries are on %q in the recipe repository %q, which joined the change (%s); never edit %q for them.", d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo)
+	}
+	if d.tierNote != "" {
+		said.WriteString(" " + d.tierNote)
 	}
 	said.WriteString(" Each new part has its pool alone while the change is a Draft: its stage comes when the change merges, and Accept builds its preview.")
 	return said.String()

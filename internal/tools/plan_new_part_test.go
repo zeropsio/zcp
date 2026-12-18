@@ -81,10 +81,10 @@ func composeNewPartTiers(_ context.Context, draft []bundle.GroupRuntime) (draftC
 }
 
 // leaseBranch makes this process's conversation hold a lease of the pool
-// "apipool" on branch, as an acquire records it.
-func (l *newPartLab) leaseBranch(branch string) {
+// "apipool" on the branch add-site, as an acquire records it.
+func (l *newPartLab) leaseBranch() {
 	l.t.Helper()
-	writeLeaseRecordFile(l.t, l.stateDir, "apipool", "svc-pool", "c-abc", 1, branch)
+	writeLeaseRecordFile(l.t, l.stateDir, "apipool", "svc-pool", "c-abc", 1, "add-site")
 	recordLeaseSessions(l.stateDir, []ops.LeaseView{{Alias: "apipool-1", AcquiredAt: "2026-10-23T18:00:00Z"}})
 }
 
@@ -122,7 +122,7 @@ func (l *newPartLab) fileAt(repo, ref, path string) string {
 func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false, true)
-	lab.leaseBranch("add-site")
+	lab.leaseBranch()
 	mainBefore := lab.refHead("app", "refs/heads/main")
 
 	if err := lab.plan(); err != nil {
@@ -181,7 +181,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, false)
-	lab.leaseBranch("add-site")
+	lab.leaseBranch()
 	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
 
 	err := lab.plan()
@@ -252,7 +252,7 @@ func TestPlanNewPart_NPPoolOnly_ADraftsNewPartHasItsPoolAndNoStage(t *testing.T)
 func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
-	lab.leaseBranch("add-site")
+	lab.leaseBranch()
 	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
 
 	if err := lab.plan(); err != nil {
@@ -318,5 +318,27 @@ func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatalf("no tier carries the part: %+v", layout.Tiers)
+	}
+}
+
+// witness: internal/tools/pooled_draft.go | draft.tierNote = group.note → draft.tierNote = ""
+func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false, true)
+	lab.leaseBranch()
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	if head := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); head != "" {
+		t.Errorf("the recipe repository's add-site was written (%s) though it has no tier", head)
+	}
+	if change := lab.hq.answeredOpen("app", "add-site"); change == nil || len(change.Joined) != 0 {
+		t.Errorf("the Draft = %+v, want it in app alone", change)
+	}
+	d := lab.birth.draft
+	if d == nil || !strings.Contains(d.words(), "has no tier yet") {
+		t.Fatalf("the answer does not say the recipe carries no tier entry:\n%v", d)
 	}
 }
