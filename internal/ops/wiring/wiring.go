@@ -319,14 +319,18 @@ func (p Place) wire(value string, o occurrence, row Row, written string) string 
 		}
 		return row.Host + ":" + port(o.port)
 	case kindReference:
+		// Beside main's previews an address reference is written as the
+		// table's address: the copy's own subdomain variable exists only once
+		// its subdomain is on, after its first deploy, while a sibling's
+		// build may bake the value in before.
+		if o.key == keySubdomain && !p.Environment {
+			if address := row.address(); address != "" {
+				return o.ref.Modify(address)
+			}
+		}
 		if p.Resolve {
-			switch o.key {
-			case keyHostname:
+			if o.key == keyHostname {
 				return o.ref.Modify(row.Host) + beside
-			case keySubdomain:
-				if address := row.address(); address != "" {
-					return o.ref.Modify(address)
-				}
 			}
 			return written
 		}

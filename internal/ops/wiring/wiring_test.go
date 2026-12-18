@@ -98,6 +98,7 @@ var previews = Place{Rows: map[string]Row{
 // witness: internal/ops/wiring/wiring.go | case kindHostPort: → case -1:
 // witness: internal/ops/wiring/wiring.go | if address := row.Addresses[o.port]; address != "" { → if address := row.Addresses[o.port]; false {
 // witness: internal/ops/wiring/wiring.go | return "${" + refHost(row.Host) + "_" + o.key + o.ref.Raw[2+len(o.ref.Name):] + beside → return written
+// witness: internal/ops/wiring/wiring.go | if o.key == keySubdomain && !p.Environment { → if o.key == keySubdomain && p.Resolve {
 func TestWire_WRForms_EachFormMovesToTheTablesPlace(t *testing.T) {
 	t.Parallel()
 	tests := []struct{ value, want string }{
@@ -108,7 +109,7 @@ func TestWire_WRForms_EachFormMovesToTheTablesPlace(t *testing.T) {
 		{"https://apistage-a012-3000.prg1.zerops.app/admin?x=1", "https://apic15-a012-3000.prg1.zerops.app/admin?x=1"},
 		{"https://appstage-a012.prg1.zerops.app,https://example.com", "https://appc15-a012.prg1.zerops.app,https://example.com"},
 		{"http://${apistage_hostname}:3000", "http://${apic15_hostname}:3000"},
-		{"${appstage_zeropsSubdomain|lower}", "${appc15_zeropsSubdomain|lower}"},
+		{"${appstage_zeropsSubdomain}", "https://appc15-a012.prg1.zerops.app"},
 	}
 	for _, tt := range tests {
 		if got := names.Wire(tt.value, previews); got != tt.want {

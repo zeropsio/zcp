@@ -2960,8 +2960,10 @@ to the table's address, its path or query kept; an item of a list alone. A port 
 host (`http://apistage:8080`, `apistage:8080`) that is one of the part's stage HTTP ports becomes the
 table's port for it; any other port is kept. A value pointing at a part
 the table does not hold keeps its value and reaches that part's main's preview. In a copy beside main's
-previews (a Draft, a change's previews) only addresses move: a reference `${<host>_hostname}` or
-`${<host>_zeropsSubdomain}` moves to the table's host, and one to any other key
+previews (a Draft, a change's previews) only addresses move: a reference `${<host>_hostname}` moves to
+the table's host, a reference `${<host>_zeropsSubdomain}` is written as the table's address itself
+(the copy's own subdomain variable exists only after its first deploy, while a sibling's build may
+bake the value in before), and one to any other key
 (`${apistage_API_TOKEN}`, a port) moves nothing and keeps reading main's preview's value, whose
 secret the copy shares. A group environment is a project of its own, so there every reference to a
 part moves. In a Draft, where a
