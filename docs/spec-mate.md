@@ -2950,7 +2950,7 @@ branch's group leases: the lease's container hostname and its preview URL (`docs
 §8 DP-31). A change's previews' holds each affected part: its preview service (*The name*) and that
 service's address (*The service*). Main's previews hold every part as itself, so nothing moves
 there. A group environment's holds each part under the tier's name for it, with its address there
-(§10.10, *What a tier carries*). One function (`ops.Wire`) applies a place's table to every value a
+(§10.10, *What a tier carries*). One function (`wiring.Names.Wire`, package `internal/ops/wiring`, since `ops/bundle` cannot import `ops`) applies a place's table to every value a
 copy of a part gets there and rewrites each value that points at a part the table holds, in the form
 it was written: a hostname, the host after `://` or `@`, or the host of `<host>:<port>`, to the table's
 hostname; a public address
