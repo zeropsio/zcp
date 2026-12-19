@@ -107,9 +107,9 @@ func Import(
 			"Check YAML syntax",
 		)
 	}
-	if err := refuseRedacted(doc); err != nil {
-		return nil, err
-	}
+	// Read before markServiceSecrets moves envSecrets into vault, so each
+	// key is named where the person wrote it.
+	redacted := RedactedValues(doc)
 
 	// Process project: block if present — K12 in the validation-plumbing
 	// plan, extended by Fix B1. Whitelist policy: only `envVariables` is
@@ -187,6 +187,9 @@ func Import(
 	}
 
 	warnings := serviceEnvVariablesWarnings(doc)
+	if notice := redactedImportWarning(redacted); notice != "" {
+		warnings = append(warnings, notice)
+	}
 
 	// B10: surface the destructive blast radius of override=true. Replacing
 	// a service stack tears down its container, deployed code, env vars,

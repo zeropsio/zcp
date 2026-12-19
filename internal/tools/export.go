@@ -17,7 +17,7 @@ type ExportInput struct {
 func RegisterExport(srv *mcp.Server, client platform.Client, projectID string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_export",
-		Description: "Export project or service configuration as import YAML. Returns the platform export YAML plus discovered service metadata (mode, scaling, status). Sensitive values come back REDACTED: the result names each one (redacted, or a comment above a service's YAML), and each must be set again before the YAML is imported. Use without service parameter to export the entire project.",
+		Description: "Export the project, or one service, as import YAML plus discovered service metadata (mode, scaling, status). Sensitive values come back REDACTED, not real: the result names each one, which must be set (real or generated) for the app to use it. Omit service to export the whole project.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:          "Export project/service configuration",
 			ReadOnlyHint:   true,

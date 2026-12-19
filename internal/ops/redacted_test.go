@@ -2,7 +2,6 @@ package ops
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -28,28 +27,44 @@ services:
       OLD_TOKEN: REDACTED
 `
 
-// witness: internal/ops/import.go | if err := refuseRedacted(doc); err != nil { → if err := refuseRedacted(doc); false && err != nil {
-func TestImport_IMRedacted_AMaskedValueIsRefusedBeforeAnythingIsApplied(t *testing.T) {
+// witness: internal/ops/import.go | if notice := redactedImportWarning(redacted); notice != "" { → if notice := redactedImportWarning(redacted); false && notice != "" {
+func TestImport_IMRedacted_AnImportWithMaskedValuesGoesThroughAndNamesThem(t *testing.T) {
 	t.Parallel()
 	mock := importMock()
-	_, err := Import(context.Background(), mock, "proj-1", redactedExport, "", false, "")
-	var pe *platform.PlatformError
-	if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidImportYml {
-		t.Fatalf("want %s, got %v", platform.ErrInvalidImportYml, err)
+	result, err := Import(context.Background(), mock, "proj-1", strings.Replace(redactedExport, "  name: shop\n", "", 1), "", false, "")
+	if err != nil {
+		t.Fatalf("Import: %v", err)
 	}
-	for _, key := range []string{"project.vault.APP_KEY", "services[api].vault.JWT_SECRET", "services[api].envSecrets.OLD_TOKEN"} {
-		if !strings.Contains(pe.Message, key) {
-			t.Errorf("message names %s: %s", key, pe.Message)
+	if mock.CapturedImportYAML == "" || len(mock.CapturedProjectEnvCreations) == 0 {
+		t.Fatalf("the import goes through, project block included: %q %v", mock.CapturedImportYAML, mock.CapturedProjectEnvCreations)
+	}
+	var notice string
+	for _, w := range result.Warnings {
+		if strings.Contains(w, "REDACTED") {
+			notice = w
 		}
 	}
-	if strings.Contains(pe.Message, "REGION") || strings.Contains(pe.Message, "PORT_NAME") {
-		t.Errorf("a real value is not named: %s", pe.Message)
+	for _, key := range []string{"project.vault.APP_KEY", "services[api].vault.JWT_SECRET", "services[api].envSecrets.OLD_TOKEN"} {
+		if !strings.Contains(notice, key) {
+			t.Errorf("warning names %s: %q", key, notice)
+		}
 	}
-	if !strings.Contains(pe.Suggestion, "generateRandomString") {
-		t.Errorf("suggestion says what to do: %s", pe.Suggestion)
+	if strings.Contains(notice, "REGION") || strings.Contains(notice, "PORT_NAME") {
+		t.Errorf("a real value is not named: %s", notice)
 	}
-	if mock.CapturedImportYAML != "" || len(mock.CapturedProjectEnvCreations) != 0 {
-		t.Errorf("nothing is imported, not even the project block: %q %v", mock.CapturedImportYAML, mock.CapturedProjectEnvCreations)
+	if !strings.Contains(notice, "not the real value") || !strings.Contains(notice, "generateRandomString") {
+		t.Errorf("warning says what REDACTED is and what to do: %s", notice)
+	}
+
+	clean := importMock()
+	result, err = Import(context.Background(), clean, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", false, "")
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	for _, w := range result.Warnings {
+		if strings.Contains(w, "REDACTED") {
+			t.Errorf("an import without masks warns of none: %s", w)
+		}
 	}
 }
 
