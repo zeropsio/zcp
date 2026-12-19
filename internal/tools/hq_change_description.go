@@ -743,8 +743,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
+	var checked string // what the hand-over's zerops.yaml checks say (HC-ZEROPSCHECK)
 	if input.Handover.Bool() {
-		heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
+		var heads map[string]string
+		heads, checked, err = handoverHeads(ctx, deps, state, number, target, workcopy)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -819,7 +821,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if len(callerLines) > 0 {
 		result.Message += " " + strings.Join(callerLines, " ")
 	}
-	result.Message += removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
+	result.Message += checked + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	return jsonResult(result), nil, nil
 }
 
@@ -873,17 +875,89 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 }
 
 // handoverConfigRefusal refuses handing over the branch the copy holds while
-// its zerops.yaml declares a key as a reference to itself (HC-SELFSHADOW).
-// A copy holding another branch, or a file not read, refuses nothing: the
-// Accept build reads the file.
-func handoverConfigRefusal(ctx context.Context, ssh ops.SSHDeployer, held descriptionCopy) error {
-	if ssh == nil || held.checkout != "" {
-		return nil
+// its zerops.yaml declares a key as a reference to itself (HC-SELFSHADOW) or
+// fails the checks a deploy of a main's preview of repo runs
+// (HC-ZEROPSCHECK); said is what those checks say without refusing, "" for
+// nothing. A copy holding another branch, or a file not read, refuses nothing:
+// the Accept build reads the file.
+func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, held descriptionCopy) (said string, refusal error) {
+	if deps.SSH == nil || held.checkout != "" {
+		return "", nil
 	}
-	if file, body, err := ops.ReadRepoConfigFile(ctx, ssh, held.name, held.root); err == nil {
-		return handoverShadowRefusal(file, body)
+	file, body, err := ops.ReadRepoConfigFile(ctx, deps.SSH, held.name, held.root)
+	if err != nil || file == "" {
+		return "", nil //nolint:nilerr // a file not read refuses nothing; the Accept build reads it
 	}
-	return nil
+	if refusal := handoverShadowRefusal(file, body); refusal != nil {
+		return "", refusal
+	}
+	return handoverDeployChecks(ctx, deps, appID, repo, file, body)
+}
+
+// handoverZeropsBound bounds the hand-over's wait on Zerops's check of its
+// zerops.yaml, the 10 s a Zerops answer is given; past it the Draft is handed
+// over unchecked.
+const handoverZeropsBound = 10 * time.Second
+
+// handoverDeployChecks runs on body, the zerops.yaml kept as file, the checks
+// a deploy runs (ops.ValidateZeropsYmlContent, then Zerops's own validation)
+// for each main's preview of repo whose setup its pair records: what Zerops
+// refuses, or the local check fails, refuses the hand-over in their words; the
+// local check's warnings and a Zerops that does not answer are said. A part
+// the change adds has no main's preview yet and an unrecorded setup is no
+// hostname-shaped guess: the Accept build checks both.
+func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string) (string, error) {
+	if deps.Client == nil {
+		return "", nil
+	}
+	metas, err := workflow.ListServiceMetas(deps.StateDir)
+	if err != nil {
+		return "", nil // no pair read checks nothing; the Accept build checks the file
+	}
+	var stages []topology.StageRef
+	for _, stage := range reviewStages(metas, appID, repo) {
+		if stage.SetupName != "" {
+			stages = append(stages, stage)
+		}
+	}
+	if len(stages) == 0 {
+		return "", nil
+	}
+	check, cancel := context.WithTimeout(ctx, handoverZeropsBound)
+	defer cancel()
+	unchecked := func(what string, err error) string {
+		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the Accept build meets it.",
+			what, maskReviewLogCredentials(platform.WordsOf(err)), file)
+	}
+	services, err := ops.ListProjectServices(check, deps.Client, deps.ProjectID)
+	if err != nil {
+		return unchecked("which services the project runs", err), nil
+	}
+	var said []string
+	for _, stage := range stages {
+		target, err := ops.FindService(services, stage.Hostname)
+		if err != nil {
+			continue
+		}
+		warnings, err := ops.ValidateZeropsYmlContent([]byte(body), file, stage.SetupName, target.ServiceStackTypeInfo.ServiceStackTypeVersionName, ops.DeployClassCross)
+		if err == nil {
+			err = ops.ValidatePreDeployContent(check, deps.Client, target, stage.SetupName, body)
+		}
+		var pe *platform.PlatformError
+		refused := platform.ClassOf(err) == platform.ClassRefused || errors.As(err, &pe) && pe.Code == platform.ErrInvalidZeropsYml
+		if err != nil && !refused {
+			return strings.Join(said, "") + unchecked("its check of setup "+stage.SetupName, err), nil
+		}
+		if err != nil {
+			return "", platform.NewPlatformError(platform.ErrInvalidZeropsYml,
+				fmt.Sprintf("Not handed over: %s on this branch fails the check a deploy of %s (setup %s) runs: %s", file, stage.Hostname, stage.SetupName, platform.WordsOf(err)),
+				"Fix "+file+" as the check says, then commit, push and hand over again.")
+		}
+		if len(warnings) > 0 {
+			said = append(said, fmt.Sprintf(" %s, setup %s: %s.", file, stage.SetupName, strings.Join(warnings, "; ")))
+		}
+	}
+	return strings.Join(said, ""), nil
 }
 
 // handoverShadowRefusal is the refusal of a hand-over whose zerops.yaml, body
@@ -1412,16 +1486,17 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // the handover states what the Mate's copies hold. The recipe repository is
 // the one exception: a Draft's tier entries there are zcp's own write
 // (pooledBirth), which no copy holds, so its branch is pinned as HQ holds it.
-func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (map[string]string, error) {
+func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (heads map[string]string, checked string, err error) {
 	if refusal := handoverCopyRefusal(addressed, target.Repo); refusal != nil {
-		return nil, refusal
+		return nil, "", refusal
 	}
-	if refusal := handoverConfigRefusal(ctx, deps.SSH, addressed); refusal != nil {
-		return nil, refusal
+	checked, refusal := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, addressed)
+	if refusal != nil {
+		return nil, "", refusal
 	}
 	c, err := state.Change(number)
 	if err != nil {
-		return nil, hqUnread("which repositories the change touches", err)
+		return nil, "", hqUnread("which repositories the change touches", err)
 	}
 	var held map[string]string
 	if c != nil {
@@ -1445,14 +1520,14 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	})
 	if len(dirty) > 0 {
 		slices.Sort(dirty)
-		return nil, uncommittedHandover(fmt.Sprintf("the copy of %q in %s holds uncommitted work", addressed.branch, strings.Join(dirty, ", ")))
+		return nil, "", uncommittedHandover(fmt.Sprintf("the copy of %q in %s holds uncommitted work", addressed.branch, strings.Join(dirty, ", ")))
 	}
 	if len(missing) > 0 {
-		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		return nil, "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was handed over: this Mate holds no readable copy of %q in %s, which the change touches.", addressed.branch, strings.Join(missing, ", ")),
 			fmt.Sprintf("zerops_lease action=acquire branch=%q in that repository's pool, check that the work there is committed and pushed, then hand over again.", addressed.branch))
 	}
-	return heads, nil
+	return heads, checked, nil
 }
 
 // statedParts are a handover's parts as the agent states them (parts=
