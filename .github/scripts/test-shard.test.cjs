@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { shard, partitionErrors, relative, LINK_S, UNKNOWN_S } = require('./test-shard.cjs');
+const { shard, partitionErrors, relative, weightsOf, LINK_S, UNKNOWN_S } = require('./test-shard.cjs');
 
 const weights = { 'internal/tools': 66, 'internal/ops': 53, 'cmd/zcp': 38, 'internal/update': 26, a: 3, b: 2, c: 1 };
 const pkgs = [...Object.keys(weights), 'new/pkg'];
@@ -40,6 +40,13 @@ test('a package in no shard, in two or not listed is named', () => {
 
 test('go list paths become paths under the module', () => {
   assert.deepEqual(relative(['m/x', 'm', 'm/x/y'], 'm'), ['./x', '.', './x/y']);
+});
+
+test('weights are each package\'s median elapsed over the runs given', () => {
+  const ev = (pkg, s, test) => JSON.stringify({ Action: 'pass', Package: pkg, Test: test, Elapsed: s });
+  const run = (a, b) => [ev('m/x', a), ev('m/x', 99, 'TestY'), ev('m/z', b), 'ok m/x'].join('\n');
+  assert.deepEqual(weightsOf([run(1, 4), run(3, 4), run(10, 4)], 'm'), { x: 3, z: 4 });
+  assert.deepEqual(weightsOf([run(1, 4), run(2, 4)], 'm'), { x: 1.5, z: 4 });
 });
 
 test('the weights file holds a number per package', () => {

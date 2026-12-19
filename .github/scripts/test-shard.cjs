@@ -2,14 +2,18 @@
 // heaviest package goes to the shard with the least load so far (longest
 // processing time first), so the shards end near each other. Each shard lists
 // its packages heaviest first, since go test starts test binaries in the order
-// it lists them. Weights are seconds per package from go-test-json artifacts
-// (test-weights.json, the median of recent main runs); a package without one is
-// new or has no tests. A stale weight only unbalances the shards: which
+// it lists them. Weights are seconds per package from the go-test-json
+// artifacts of sharded Tests runs (test-weights.json); a package without one
+// is new or has no tests. A runner's packages share its CPUs, so equal sums
+// end near each other. A stale weight only unbalances the shards: which
 // packages run is go list's answer, never the weights'.
 //
 // CLI: go list ./... | node .github/scripts/test-shard.cjs <shards> <shard>
 // prints the packages of shard <shard> (1-based) as ./relative paths, after
 // checking that every listed package is in exactly one shard.
+// node .github/scripts/test-shard.cjs weights <go-test.json>... prints the
+// weights file: each package's median elapsed seconds over the runs given
+// (all shards of each run).
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -63,7 +67,33 @@ function relative(importPaths, module) {
   return importPaths.map((p) => (p === module ? '.' : p.startsWith(module + '/') ? './' + p.slice(module.length + 1) : p));
 }
 
-if (require.main === module) {
+// weightsOf reads go test -json streams and answers each package's median
+// elapsed seconds, rounded to tenths, keyed by its path under the module.
+function weightsOf(streams, module) {
+  const seen = {};
+  for (const text of streams) {
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('{')) continue;
+      const e = JSON.parse(line);
+      if (e.Test || !e.Package || !['pass', 'fail', 'skip'].includes(e.Action)) continue;
+      (seen[relative([e.Package], module)[0].replace(/^\.\//, '')] ??= []).push(e.Elapsed ?? 0);
+    }
+  }
+  const out = {};
+  for (const p of Object.keys(seen).sort()) {
+    const v = seen[p].sort((a, b) => a - b);
+    const m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+    out[p] = Math.round(m * 10) / 10;
+  }
+  return out;
+}
+
+if (require.main === module && process.argv[2] === 'weights') {
+  const root = path.join(__dirname, '../..');
+  const module = /^module\s+(\S+)/m.exec(fs.readFileSync(path.join(root, 'go.mod'), 'utf8'))[1];
+  const streams = process.argv.slice(3).map((f) => fs.readFileSync(f, 'utf8'));
+  process.stdout.write(JSON.stringify(weightsOf(streams, module), null, 1) + '\n');
+} else if (require.main === module) {
   const [n, i] = process.argv.slice(2).map(Number);
   const root = path.join(__dirname, '../..');
   const module = /^module\s+(\S+)/m.exec(fs.readFileSync(path.join(root, 'go.mod'), 'utf8'))[1];
@@ -76,4 +106,4 @@ if (require.main === module) {
   process.stdout.write(mine.join(' ') + '\n');
 }
 
-module.exports = { shard, shards, partitionErrors, relative, LINK_S, UNKNOWN_S };
+module.exports = { shard, shards, partitionErrors, relative, weightsOf, LINK_S, UNKNOWN_S };
