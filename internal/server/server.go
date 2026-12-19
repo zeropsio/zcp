@@ -630,7 +630,8 @@ func (s *Server) registerTools() {
 	boxFactory := ops.NewBoxFactory(&http.Client{Timeout: ops.BoxCallTimeout})
 	tools.RegisterImportSteered(s.server, s.client, projectID, wfEngine, stateDir, recipeProbe, s.rtInfo, recipeSteer, tools.WithBoxSetup(boxFactory))
 	tools.RegisterBox(s.server, s.client, projectID, boxFactory)
-	tools.RegisterDelete(s.server, s.client, projectID, stateDir, s.mounter, s.rtInfo)
+	tools.RegisterDelete(s.server, s.client, projectID, stateDir, s.mounter, s.rtInfo,
+		tools.NewTakenOutPart(s.client, httpClient, s.rtInfo, stateDir))
 	tools.RegisterSubdomain(s.server, s.client, httpClient, projectID, stateDir, s.rtInfo)
 	tools.RegisterMount(s.server, s.client, projectID, s.mounter, s.rtInfo, stateDir, wfEngine, recipeProbe,
 		tools.WithPoolOrchestratorsForMount(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))

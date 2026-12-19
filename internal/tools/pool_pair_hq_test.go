@@ -395,7 +395,7 @@ func TestGroupRecipeInputs_PoolDevHalf_CarriedAsThePartsDevPool(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), poolPairProject(), "p1", "acme", mountRoot, testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil)
+	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), poolPairProject(), "p1", "acme", mountRoot, testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil, nil)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v (warnings %v)", err, warnings)
 	}
@@ -502,7 +502,7 @@ func TestGroupRecipeInputs_PoolDevHalf_EveryPoolKeyingAPairIsCarried(t *testing.
 				t.Fatal(err)
 			}
 
-			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), tt.mock(), "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil)
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), tt.mock(), "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil, nil)
 			if err != nil {
 				t.Fatalf("composeGroupRecipeInputs: %v (warnings %v)", err, warnings)
 			}
@@ -559,7 +559,7 @@ func TestGroupRecipeInputs_SplitPoolPairs_EveryPartItsPoolAndStage(t *testing.T)
 		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).
 		WithServicesDirect(services).WithServices(services)
 
-	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), mock, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil)
+	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), mock, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil, nil)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v (warnings %v)", err, warnings)
 	}
@@ -632,7 +632,7 @@ func TestGroupRecipeInputs_ZeropsYAMLFromHQ(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), mock, "p1", "acme", mountRoot, testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), mock, "p1", "acme", mountRoot, testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, nil)
 			if err != nil {
 				t.Fatalf("composeGroupRecipeInputs: %v (warnings %v)", err, warnings)
 			}
@@ -673,7 +673,7 @@ func TestGroupRecipePass_NPDraftPart_NeverProposesADraftsNewPartOnItsOwn(t *test
 			// The Draft's part runs its pool alone: its stage comes with the merge.
 			alone := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
 			project := poolPairProject().WithServicesDirect(alone).WithServices(alone)
-			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, nil)
 			carried := err == nil && slices.ContainsFunc(inputs.Runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == testPool })
 			if carried != tt.carried {
 				t.Fatalf("the pool carried = %v (err %v, warnings %v), want %v", carried, err, warnings, tt.carried)
@@ -711,13 +711,73 @@ func TestGroupRecipePass_NPTakenOut_APartMainDroppedIsNeverProposedBack(t *testi
 			// the part out merged, and the Mate has not deleted them.
 			running := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-appstage", "appstage", "nodejs@22"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
 			project := poolPairProject().WithServicesDirect(running).WithServices(running)
-			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, productionApp{})
 			carried := err == nil && slices.ContainsFunc(inputs.Runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == testPool })
 			if carried != tt.carried {
 				t.Fatalf("the pool carried = %v (err %v, warnings %v), want %v", carried, err, warnings, tt.carried)
 			}
 			if !tt.carried && (!warningsHave(warnings, testPool+" is left out") || !warningsHave(warnings, "taken out of the app") || !warningsHave(warnings, "zerops_delete")) {
 				t.Errorf("warnings %v do not say the part was taken out and its leftovers are the Mate's to delete", warnings)
+			}
+		})
+	}
+}
+
+// productionApp is HQ's observation of an application as a case gives it:
+// the environments it lists, production's services, and a read that fails.
+type productionApp struct {
+	envs     []ops.AppEnvironment
+	services []platform.ServiceStack
+	err      error
+}
+
+func (a productionApp) Environments(context.Context) (ops.AppEnvironments, error) {
+	return ops.AppEnvironments{List: a.envs}, a.err
+}
+
+func (a productionApp) Services(context.Context, string) ([]platform.ServiceStack, error) {
+	return a.services, nil
+}
+
+func (a productionApp) VariableKeys(context.Context, string, string) ([]string, error) {
+	return nil, errors.New("no variables are read here")
+}
+
+// witness: internal/tools/hq_recipe_taken_out.go | case svc.Status.Is(platform.ServiceStatusStopped, → case svc.Status.Is(platform.ServiceStatusActive,
+func TestGroupRecipePass_NPTakenOutProd_SaysWhatProductionRunsOfThePart(t *testing.T) {
+	t.Parallel()
+	production := []ops.AppEnvironment{{ProjectID: "P_STAGE", Name: "stage", Kind: ops.AppEnvironmentStage}, {ProjectID: "P_PROD", Name: "production", Kind: ops.AppEnvironmentProduction}}
+	withApp := func(status string) []platform.ServiceStack {
+		return []platform.ServiceStack{{ID: "S_API", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}, {ID: "S_APP", Name: "app", Status: platform.ReadServiceStatus(status)}}
+	}
+	for _, tt := range []struct {
+		name string
+		app  productionApp
+		want string
+	}{
+		{name: "not released yet", app: productionApp{envs: production, services: withApp("ACTIVE")}, want: `production still runs "app" (ACTIVE): no release has taken the part out yet, and the next release`},
+		{name: "a release stopped it", app: productionApp{envs: production, services: withApp("STOPPED")}, want: `production's "app" is stopped (STOPPED): a release took the part out, and it stays there stopped until the person deletes it from production's page`},
+		{name: "the person deleted it", app: productionApp{envs: production, services: withApp("ACTIVE")[:1]}, want: `production runs no "app": the part is gone from it`},
+		{name: "no production yet", app: productionApp{envs: production[:1]}, want: "HQ lists no production of the application, so the part runs in none"},
+		{name: "production unread", app: productionApp{err: errors.New("observation_unavailable")}, want: "Production was not read (observation_unavailable), so nothing is known of the part there"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			writeHQWiredPairMeta(t, stateDir)
+			keyOnPool(t, stateDir)
+			metas, err := workflow.ListServiceMetas(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			readMain := func(context.Context, string) (recipeMainSetup, error) {
+				return recipeMainSetup{ZeropsYAML: "zerops:\n  - setup: other\n    run:\n      start: node .\n"}, nil
+			}
+			running := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-appstage", "appstage", "nodejs@22"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
+			project := poolPairProject().WithServicesDirect(running).WithServices(running)
+			_, warnings, _ := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, tt.app)
+			if !warningsHave(warnings, "taken out of the app") || !warningsHave(warnings, tt.want) {
+				t.Errorf("warnings %q do not say %q of the part taken out", warnings, tt.want)
 			}
 		})
 	}

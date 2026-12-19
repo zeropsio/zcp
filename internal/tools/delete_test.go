@@ -26,7 +26,7 @@ func TestDeleteTool_Confirmed(t *testing.T) {
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -53,7 +53,7 @@ func TestDeleteTool_EmptyHostname(t *testing.T) {
 	mock := platform.NewMock()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "",
@@ -89,7 +89,7 @@ func TestDeleteTool_CleansUpServiceMeta(t *testing.T) {
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -114,7 +114,7 @@ func TestDeleteTool_NoStateDir_StillSucceeds(t *testing.T) {
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -137,7 +137,7 @@ func TestDeleteTool_UnmountsOnSuccess(t *testing.T) {
 	mounter.states["/var/www/api"] = platform.MountStateActive
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", mounter, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", mounter, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -165,7 +165,7 @@ func TestDeleteTool_UnmountOrphanUnit(t *testing.T) {
 	mounter.units["api"] = true // Orphan unit, no FUSE mount.
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", mounter, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", mounter, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -195,7 +195,7 @@ func TestDeleteTool_NilMounter_NoUnmount(t *testing.T) {
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{}) // nil mounter = local dev
+	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{}, nil) // nil mounter = local dev
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -219,7 +219,7 @@ func TestDeleteTool_UnmountError_StillSucceeds(t *testing.T) {
 	mounter.mountErr = errors.New("unmount failed") // mountErr used by Mount, but we need unmount to fail
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", "", mounter, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", mounter, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -252,7 +252,7 @@ func TestDeleteTool_SelfDelete_Blocked(t *testing.T) {
 		InContainer: true,
 		ServiceName: "zcp",
 		ServiceID:   "svc-1",
-	})
+	}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "zcp",
@@ -278,7 +278,7 @@ func TestDeleteTool_SelfDelete_CaseInsensitive(t *testing.T) {
 	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{
 		InContainer: true,
 		ServiceName: "zcp",
-	})
+	}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "ZCP",
@@ -301,7 +301,7 @@ func TestDeleteTool_SelfDelete_LocalDev_Allowed(t *testing.T) {
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	// InContainer=false: guard should not activate even if hostname matches.
-	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "zcp",
@@ -323,7 +323,7 @@ func TestDeleteTool_OtherService_InContainer_Allowed(t *testing.T) {
 	RegisterDelete(srv, mock, "proj-1", "", nil, runtime.Info{
 		InContainer: true,
 		ServiceName: "zcp",
-	})
+	}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{
 		"serviceHostname": "api",
@@ -380,7 +380,7 @@ func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *test
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: tt.delete}}).
 				WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{})
+			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 
 			result := callTool(t, srv, "zerops_delete", map[string]any{"serviceHostname": tt.delete, "consent": tt.delete})
 			text := getTextContent(t, result)
@@ -432,7 +432,7 @@ func TestRemovingAPartDeletesItsPreviewOnlyAfterExplicitConsent(t *testing.T) {
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "webstage"}, {ID: "svc-2", Name: "apistage"}}).
 				WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{})
+			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 
 			args := map[string]any{"serviceHostname": "webstage"}
 			if tt.consent != "" {
@@ -481,7 +481,7 @@ func TestDeleteTool_RemovesTheServicesHQState(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev"}}).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{})
+	RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 
 	result := callTool(t, srv, "zerops_delete", map[string]any{"serviceHostname": "appdev", "consent": "appdev"})
 	if result.IsError {

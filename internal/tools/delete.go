@@ -27,12 +27,17 @@ type deleteResponse struct {
 	Process  *platform.Process `json:"process,omitempty"`
 	TimedOut bool              `json:"timedOut,omitempty"`
 	Warning  string            `json:"warning,omitempty"`
+	// Production is what production runs of the part a deleted dev copy
+	// belonged to, once main took that part out of the app (TakenOutPart).
+	Production string `json:"production,omitempty"`
 }
 
 // RegisterDelete registers the zerops_delete tool.
 // stateDir is the workflow state directory; empty string disables service meta cleanup.
 // mounter, when non-nil, enables best-effort SSHFS unmount of the deleted service.
-func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, stateDir string, mounter ops.Mounter, rtInfo runtime.Info) {
+// takenOut, when non-nil, says what production runs of a part main took out
+// of the app once a dev copy of it is deleted (TakenOutPart).
+func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, stateDir string, mounter ops.Mounter, rtInfo runtime.Info, takenOut TakenOutPart) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_delete",
 		Description: "Delete a service. This is destructive and permanent. " +
@@ -85,6 +90,14 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			)), nil, nil
 		}
 
+		// What production runs of a part main took out is read while the
+		// pair's record and its stages still stand, and said once the
+		// delete is done.
+		var production string
+		if takenOut != nil {
+			production = takenOut(ctx, input.ServiceHostname)
+		}
+
 		// Unmount SSHFS before delete so the service still exists for a clean
 		// unmount. A failure does not stop the delete; the result says so.
 		var unmountWarning string
@@ -116,6 +129,9 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		// delete as confirmed (the ServiceMeta cleanup above is also skipped
 		// on timeout, so the local state intentionally still references it).
 		resp := deleteResponse{Process: finalProc, TimedOut: timedOut, Warning: unmountWarning}
+		if ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
+			resp.Production = production
+		}
 		if timedOut {
 			resp.Warning = joinSentences("delete did not confirm within the poll window — verify with zerops_discover; the service may still be deleting.", unmountWarning)
 		}

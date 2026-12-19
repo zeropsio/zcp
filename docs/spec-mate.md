@@ -5543,7 +5543,13 @@ A part a merged change took out — a pool-keyed pair whose stage still runs whi
 zerops file, declares none of its stages' setups — is left out the same way and never proposed back:
 that change carried its tier entries' removal (§2.8b B-10), and the pass tells the agent the pool and
 stages are the Mate's own leftovers, deleted with the person's consent
-(`TestGroupRecipePass_NPTakenOut_APartMainDroppedIsNeverProposedBack`).
+(`TestGroupRecipePass_NPTakenOut_APartMainDroppedIsNeverProposedBack`), with what production runs of
+the part, read through HQ's observation (`environments`, then production's `status`) under the name
+the group environments give its stage: still running — no release took it out yet, and the next one
+stops it; stopped — a release took it out, and the person deletes it from production's page, which no
+Mate does; not run — gone; no production listed — none; a production not read is said unread, never
+guessed. A `zerops_delete` of the part's pool or stage, while its stage still runs, answers the same
+once done (`TestGroupRecipePass_NPTakenOutProd_SaysWhatProductionRunsOfThePart`).
 A proposal is the Mate's own change in `group`, titled
 exactly "Set up the app's environments" with no description (the client knows that proposal by this
 title): HQ shows a setup change by its own title,

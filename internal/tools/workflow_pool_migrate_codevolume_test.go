@@ -809,7 +809,7 @@ func TestDeleteTool_RetireRecord_VariantB_DevServiceAndVolumeRefused(t *testing.
 			}
 			mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-api", Name: "apidev"}, {ID: "svc-vol", Name: "vol"}})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{})
+			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 			result := callTool(t, srv, "zerops_delete", map[string]any{"serviceHostname": host, "consent": host})
 			text := getTextContent(t, result)
 			if !result.IsError || !strings.Contains(text, `action=\"retire\"`) || !strings.Contains(text, `service=\"appdev\"`) {

@@ -209,7 +209,9 @@ func TestMateRuns_MRKeptWrite_RefusedBeforeActing(t *testing.T) {
 				RegisterSubdomain(srv, client, okHTTP, "proj-1", "", mate)
 			}, wantCode: platform.ErrInvalidUsage},
 		{name: "delete", tool: "zerops_delete", args: map[string]any{"serviceHostname": "appc1", "consent": "appc1"},
-			register: func(srv *mcp.Server, client *platform.Mock) { RegisterDelete(srv, client, "proj-1", "", nil, mate) }, wantCode: platform.ErrInvalidUsage},
+			register: func(srv *mcp.Server, client *platform.Mock) {
+				RegisterDelete(srv, client, "proj-1", "", nil, mate, nil)
+			}, wantCode: platform.ErrInvalidUsage},
 		{name: "its vault", tool: "zerops_env", args: map[string]any{"action": "set", "serviceHostname": "appc1", "variables": []string{"A=1"}, "skipRestart": true},
 			register: func(srv *mcp.Server, client *platform.Mock) { RegisterEnv(srv, client, "proj-1", "zcp", WithAskCard()) }, wantCode: platform.ErrInvalidUsage},
 		{name: "the Shared vault", tool: "zerops_env", args: map[string]any{"action": "set", "project": true, "serviceHostname": "appc1", "variables": []string{"A=1"}, "skipRestart": true},

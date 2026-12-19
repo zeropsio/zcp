@@ -1524,7 +1524,7 @@ func TestDeleteTool_RetireRecord_PointsAtRetire(t *testing.T) {
 				WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev"}}).
 				WithProcess(&platform.Process{ID: "proc-delete-svc-dev", Status: platform.ProcessStatusFinished})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{})
+			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 			result := callTool(t, srv, "zerops_delete", map[string]any{"serviceHostname": "appdev", "consent": "appdev"})
 			text := getTextContent(t, result)
 			if tt.refused {

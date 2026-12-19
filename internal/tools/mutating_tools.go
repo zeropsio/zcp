@@ -49,7 +49,7 @@ func mutatingToolRegistrySnapshot() *mcp.Server {
 	RegisterProcess(srv, client, projectID)
 	RegisterManage(srv, client, projectID, rt)
 	RegisterScale(srv, client, projectID, rt, nil)
-	RegisterDelete(srv, client, projectID, "", mounter, rt)
+	RegisterDelete(srv, client, projectID, "", mounter, rt, nil)
 	RegisterSubdomain(srv, client, nil, projectID, "", rt)
 	RegisterEnv(srv, client, projectID, "")
 	RegisterImport(srv, client, projectID, nil, "", nil, rt)

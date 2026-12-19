@@ -581,7 +581,8 @@ func composeGroupRecipePass(
 	}
 	var outcome recipeOutcome
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
-		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir))
+		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir),
+		observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt})
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
 	if err != nil {
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
