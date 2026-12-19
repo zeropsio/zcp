@@ -27,9 +27,6 @@ type deleteResponse struct {
 	Process  *platform.Process `json:"process,omitempty"`
 	TimedOut bool              `json:"timedOut,omitempty"`
 	Warning  string            `json:"warning,omitempty"`
-	// Recipe names the call that proposes a deleted part's removal from the
-	// group recipe's tiers (hq_recipe_parts.go).
-	Recipe string `json:"recipe,omitempty"`
 }
 
 // RegisterDelete registers the zerops_delete tool.
@@ -105,9 +102,8 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
 
 		// Best-effort: clean up service meta after successful delete+poll.
-		var recipe string
 		if stateDir != "" && ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
-			recipe = forgetStageOfSeveral(stateDir, input.ServiceHostname)
+			forgetStageOfSeveral(stateDir, input.ServiceHostname)
 			if delErr := workflow.DeleteServiceMeta(stateDir, input.ServiceHostname); delErr != nil {
 				fmt.Fprintf(os.Stderr, "zcp: delete service meta %s: %v\n", input.ServiceHostname, delErr)
 			}
@@ -119,7 +115,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		// Surface a poll timeout so the agent doesn't read a still-running
 		// delete as confirmed (the ServiceMeta cleanup above is also skipped
 		// on timeout, so the local state intentionally still references it).
-		resp := deleteResponse{Process: finalProc, TimedOut: timedOut, Recipe: recipe, Warning: unmountWarning}
+		resp := deleteResponse{Process: finalProc, TimedOut: timedOut, Warning: unmountWarning}
 		if timedOut {
 			resp.Warning = joinSentences("delete did not confirm within the poll window — verify with zerops_discover; the service may still be deleting.", unmountWarning)
 		}
@@ -132,25 +128,19 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 }
 
 // forgetStageOfSeveral takes a deleted stage out of its pair when the pair
-// has others: the pair stays, one part fewer (spec-mate §2.8a.4). It returns
-// the sentence naming the call that proposes the part's removal from the
-// group recipe's tiers when the pair builds from HQ, "" otherwise. A pair's
-// only stage is left as it always was.
-func forgetStageOfSeveral(stateDir, hostname string) string {
+// has others: the pair stays, one part fewer (spec-mate §2.8a.4). A pair's
+// only stage is left as it always was. Whether the group recipe's tiers still
+// carry the part is the recipe pass's to say (recipePartSteer): status names
+// the call while they do, and nothing once a change took it out.
+func forgetStageOfSeveral(stateDir, hostname string) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil || meta == nil || meta.Hostname == hostname || len(meta.Stages) < 2 {
-		return ""
+		return
 	}
 	if err := workflow.UpdateServiceMeta(stateDir, meta.Hostname, func(m *workflow.ServiceMeta) error {
 		m.Stages = slices.DeleteFunc(m.Stages, func(s topology.StageRef) bool { return s.Hostname == hostname })
 		return nil
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: forget stage %s of %s: %v\n", hostname, meta.Hostname, err)
-		return ""
 	}
-	if !hqPairWired(meta) {
-		return ""
-	}
-	return fmt.Sprintf("%s was a part of the pair %q, and the group recipe's tiers on main may still carry it: call zerops_workflow action=\"group-recipe\" service=%q to propose its removal as the Mate's recipe change.",
-		hostname, meta.Hostname, hostname)
 }

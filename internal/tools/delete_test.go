@@ -340,23 +340,23 @@ var _ ops.Mounter = (*stubMounter)(nil)
 
 // Deleting one preview of a pair of several leaves the pair: the stage
 // leaves its Stages, the pair's meta and its other stages stay, and the
-// answer names the call that proposes the part's removal from the group
-// recipe's tiers. A pair's only stage keeps today's answer.
-func TestDeleteTool_StageOfSeveral_LeavesThePairAndNamesTheRecipeCall(t *testing.T) {
+// answer names no recipe call: the recipe pass names it while the tiers still
+// carry the part. A pair's only stage keeps today's answer.
+//
+// witness: internal/tools/delete.go | TimedOut: timedOut, Warning: unmountWarning} → TimedOut: timedOut, Warning: "call group-recipe"}
+func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
 		stages     []topology.StageRef
 		delete     string
 		wantStages []string
-		wantSteer  bool
 	}{
 		{
 			name:       "one stage of three",
 			stages:     []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "apistage", SetupName: "api"}, {Hostname: "workerstage", SetupName: "worker"}},
 			delete:     "workerstage",
 			wantStages: []string{"webstage", "apistage"},
-			wantSteer:  true,
 		},
 		{
 			name:       "the only stage",
@@ -394,12 +394,8 @@ func TestDeleteTool_StageOfSeveral_LeavesThePairAndNamesTheRecipeCall(t *testing
 			if hosts := got.StageHostnames(); !slices.Equal(hosts, tt.wantStages) {
 				t.Errorf("stages = %v, want %v", hosts, tt.wantStages)
 			}
-			steer := `action=\"group-recipe\" service=\"` + tt.delete + `\"`
-			if strings.Contains(text, steer) != tt.wantSteer {
-				t.Errorf("answer %s: carries the recipe call %v, want %v", text, !tt.wantSteer, tt.wantSteer)
-			}
-			if tt.wantSteer && (!strings.Contains(text, "as the Mate's recipe change") || strings.Contains(text, "the person reviews")) {
-				t.Errorf("answer %s: the recipe call does not name the Mate's recipe change", text)
+			if strings.Contains(text, "group-recipe") {
+				t.Errorf("answer %s: names a recipe call the tiers may no longer need", text)
 			}
 		})
 	}

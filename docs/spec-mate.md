@@ -2520,8 +2520,9 @@ How zcp does it:
   so nothing is said or proposed.
 - Removal. `zerops_delete` deletes a service only with the person's explicit consent: a call
   whose `consent` does not name the service is refused (`CONSENT_REQUIRED`) and deletes nothing,
-  so the agent asks first. With it, a stage of a pair with several leaves `Stages[]` and its
-  answer's `recipe` names the call; a pair's only stage keeps today's behaviour.
+  so the agent asks first. With it, a stage of a pair with several leaves `Stages[]`; a pair's
+  only stage keeps today's behaviour. The answer names no recipe call: status names it while the
+  tiers still carry the part, and nothing once a merged change took it out.
 - Managed service. A managed service the Mate's project runs and a tier on `main` lacks takes the same
   call, for any app, one part or several: `service=<host>` adds the composer's entry, that tier's
   policy applied (Small Production's HA variant where the type has one), to each tier file on
@@ -2547,7 +2548,7 @@ zcp `TestBuildGroupRecipe_OnePart_ComposesAsBeforeStages`, `TestBuildGroupRecipe
 `TestBuildGroupRecipe_PartHostnames_HeldByTheTier`, `TestBuildGroupRecipe_PoolKeyedMonorepo_PoolAndStagePerPart`,
 `TestBuildGroupRecipe_Polyglot_EachRuntimeFromItsOwnPart`, `TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier`, `TestTierService_AddOrRemove_OnlyThatService`,
 `TestGroupRecipeService_OnePart_ProposesNoTierEdit`, `TestGroupRecipeService_AddThenRemovePart_OnlyThatService`,
-`TestDeleteTool_StageOfSeveral_LeavesThePairAndNamesTheRecipeCall`, `TestTierService_AddInRank_ManagedFirst`,
+`TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall`, `TestTierService_AddInRank_ManagedFirst`,
 `TestGroupRecipeService_ManagedAdded_ProposedIntoEveryTierLackingIt`,
 `TestGroupRecipeService_ManagedAlreadyInATier_LeavesThatTier`,
 `TestGroupRecipeService_DatabaseAndCache_EachProposedInTurn`,
