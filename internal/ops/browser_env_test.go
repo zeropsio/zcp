@@ -776,7 +776,9 @@ func TestBrowserBatch_EnvPlaceholder_AValueOverTheLengthLimitIsRefused(t *testin
 // handed back, and the result says so. The steps still say what ran.
 // witness: internal/ops/browser_env.go | if u.redactor.spent { → if false {
 func TestBrowserBatch_EnvPlaceholder_ASearchThatCannotFinishWithholdsTheText(t *testing.T) {
-	lowerRedactBudget(t)
+	if testing.Short() {
+		t.Skip("spends the whole search bound, a second or two")
+	}
 	// A value of one repeated character against megabytes of that character
 	// keeps a reading alive for every place it could have begun.
 	value := strings.Repeat("a", 4000)
@@ -984,7 +986,9 @@ func TestBrowserBatch_EnvPlaceholder_ACutKeepsNoUnfinishedEscapeOfAValuesFirstCh
 // they came, before they were withheld.
 // witness: internal/ops/browser.go | recycle = recycle || answer.endBrowser →
 func TestBrowserBatch_EnvPlaceholder_AWithheldAnswerStillEndsAWedgedBrowser(t *testing.T) {
-	lowerRedactBudget(t)
+	if testing.Short() {
+		t.Skip("spends the whole search bound, a second or two")
+	}
 	value := strings.Repeat("a", 4000)
 	runner := &pageRunner{answer: func(cmd []string) (any, string) {
 		switch cmd[0] {
@@ -1030,15 +1034,4 @@ func TestBrowserBatch_EnvPlaceholder_AFirstCharacterWithAnyLeadingZerosIsFound(t
 			}
 		})
 	}
-}
-
-// lowerRedactBudget makes the search's bound a hundredth of the real one for
-// one test, which spends it whole: the bound runs out the same way after a
-// hundredth of the work (a second or two, seven or eight under -race). The
-// test runs alone (no t.Parallel), so no other search reads the bound meanwhile.
-func lowerRedactBudget(t *testing.T) {
-	t.Helper()
-	was := valueRedactBudget
-	valueRedactBudget = was / 100
-	t.Cleanup(func() { valueRedactBudget = was })
 }
