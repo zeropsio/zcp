@@ -267,6 +267,11 @@ func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) 
 			if tc.after == "" && (len(got) != 3 || !got[2].Success) {
 				t.Errorf("steps = %+v, want the caller's wait walked on the app", got)
 			}
+			mu.Lock()
+			defer mu.Unlock()
+			if holds != appAt {
+				t.Errorf("the hold's wait read the page %d times, want %d: an unread page is no answer of the app's", holds, appAt)
+			}
 		})
 	}
 }
