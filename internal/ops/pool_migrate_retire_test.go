@@ -28,10 +28,11 @@ func TestPoolMigrateEnvReferences_NamesEveryReferenceButTheDevsOwn(t *testing.T)
 		WithServiceEnv("svc-worker", []platform.ServiceEnvVar{{Key: "SECRET", Content: platform.MaskedEnvValue, Sensitive: true}}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "APP", Content: "${appstage_hostname}"}, {Key: "API_TOKEN", Content: platform.MaskedEnvValue, Sensitive: true}})
 
-	refs, unread, err := PoolMigrateEnvReferences(context.Background(), mock, "proj-1", "appdev", services, PoolMigrateReferenceSkip{})
+	byHost, unread, err := PoolMigrateEnvReferencesTo(context.Background(), mock, "proj-1", []string{"appdev"}, services, PoolMigrateReferenceSkip{})
 	if err != nil {
-		t.Fatalf("PoolMigrateEnvReferences: %v", err)
+		t.Fatalf("PoolMigrateEnvReferencesTo: %v", err)
 	}
+	refs := byHost["appdev"]
 	if want := []string{"appstage API", "project DEV_URL"}; !slices.Equal(refs, want) {
 		t.Errorf("references = %q, want %q (the dev's own env and a longer hostname are not references to it)", refs, want)
 	}

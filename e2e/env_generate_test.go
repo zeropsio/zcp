@@ -8,10 +8,8 @@
 // the .env generator must recursively resolve the inner sibling refs against
 // db's own env vars, producing a fully-resolved URL with no ${...} placeholders.
 //
-// This test was missing from the e2e suite — the closest sibling
-// (TestE2E_LocalDeploy_EnvVarBridge) only exercises FormatEnvFile (multi-service
-// dump shape), not the EnvGenerateDotenv recursive path that local agents
-// actually call via zerops_env action="generate-dotenv".
+// It covers the EnvGenerateDotenv recursive path that local agents call via
+// zerops_env action="generate-dotenv".
 //
 // Architecture: bypasses MCP + workflow lifecycle entirely. Provisions
 // services via direct platform.Client.ImportServices, then calls

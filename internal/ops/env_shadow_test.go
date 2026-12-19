@@ -276,21 +276,6 @@ func TestDetectLayeredShadows(t *testing.T) {
 	}
 }
 
-// TestEffectiveEnv_LayeredShadows_Delegates confirms the convenience method
-// on *EffectiveEnv routes its three layers through DetectLayeredShadows.
-func TestEffectiveEnv_LayeredShadows_Delegates(t *testing.T) {
-	t.Parallel()
-	eff := &EffectiveEnv{
-		Hostname:  "api",
-		Project:   []EffectiveEnvVar{{Key: "LOG_LEVEL", Value: "debug", Layer: EnvLayerProject}},
-		YamlBaked: []EffectiveEnvVar{{Key: "LOG_LEVEL", Value: "info", Layer: EnvLayerYamlBaked}},
-	}
-	got := eff.LayeredShadows()
-	if len(got) != 1 || got[0].Key != "LOG_LEVEL" || got[0].WinningLayer != EnvLayerYamlBaked || got[0].Hostname != "api" {
-		t.Fatalf("LayeredShadows() = %+v; want one yaml-baked shadow of LOG_LEVEL on api", got)
-	}
-}
-
 // assertShadows compares two []LayeredShadow as a set keyed by Key (keys are
 // unique per service in these cases). LayeredShadow is a comparable struct.
 func assertShadows(t *testing.T, got, want []LayeredShadow) {

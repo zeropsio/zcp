@@ -129,13 +129,6 @@ func DetectLayeredShadows(hostname string, lower, service, yamlBaked []Effective
 	return out
 }
 
-// LayeredShadows reports the cross-layer shadows within this assembled
-// effective env (project values overridden by a higher layer). Convenience
-// wrapper over DetectLayeredShadows.
-func (e *EffectiveEnv) LayeredShadows() []LayeredShadow {
-	return DetectLayeredShadows(e.Hostname, e.Project, e.Service, e.YamlBaked)
-}
-
 func indexEnvByKey(vars []EffectiveEnvVar) map[string]EffectiveEnvVar {
 	m := make(map[string]EffectiveEnvVar, len(vars))
 	for _, v := range vars {

@@ -86,14 +86,9 @@ func (g groupRanking) reads(a, b string) bool {
 	return false
 }
 
-// groupPriorities ranks every app by the runtimes that reference it, and says
-// where the ranking had to compromise: a reference cycle, a chain too deep.
-func groupPriorities(apps []groupApp, projectEnvs []ProjectEnvVar) (map[string]int, []string) {
-	ranking, warnings := rankGroupApps(apps, projectEnvs)
-	return ranking.priorities, warnings
-}
-
-// rankGroupApps is groupPriorities with the reads the ranks come from.
+// rankGroupApps ranks every app by the runtimes that reference it, with the
+// reads the ranks come from, and says where the ranking had to compromise: a
+// reference cycle, a chain too deep.
 func rankGroupApps(apps []groupApp, projectEnvs []ProjectEnvVar) (groupRanking, []string) {
 	sorted := append([]groupApp(nil), apps...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].key < sorted[j].key })

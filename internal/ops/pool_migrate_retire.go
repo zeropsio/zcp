@@ -9,20 +9,6 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// PoolMigrateEnvReferences names every env variable that references the dev
-// service — `${<dev>_...}` in its value — the project's ("project KEY") and
-// each service's but the dev's own ("<service> KEY"): a reference to a deleted
-// service stays its literal text once its reader restarts, so the retire
-// refuses while one remains. A value the platform withholds from zcp's token
-// cannot be read for one; unread names those.
-func PoolMigrateEnvReferences(ctx context.Context, client platform.Client, projectID, dev string, services []platform.ServiceStack, skip PoolMigrateReferenceSkip) (refs, unread []string, err error) {
-	byHost, unread, err := PoolMigrateEnvReferencesTo(ctx, client, projectID, []string{dev}, services, skip)
-	if err != nil {
-		return nil, nil, err
-	}
-	return byHost[dev], unread, nil
-}
-
 // PoolMigrateReferenceSkip is what the reference check leaves out because zcp
 // itself holds or wrote it, never a reference to the dev: the env of the
 // services named — the zcp service's own (its API key, its editor password,
@@ -38,11 +24,15 @@ type PoolMigrateReferenceSkip struct {
 // zcpOwnedEnvPrefix is zcp's and the Mate's own env namespace.
 const zcpOwnedEnvPrefix = "ZCP_"
 
-// PoolMigrateEnvReferencesTo is PoolMigrateEnvReferences for every service a
-// retire deletes — a variant-B pair's dev services and its code volume — in
-// one read of the project's env and each other service's: by retired
-// hostname, the variables that reference it. The retired services' own env
-// is never read: it goes with them; nor is what skip leaves out.
+// PoolMigrateEnvReferencesTo names, by retired hostname, every env variable
+// that references a service a retire deletes — a variant-B pair's dev services
+// and its code volume — as `${<host>_...}` in its value: the project's
+// ("project KEY") and each other service's ("<service> KEY"), in one read. A
+// reference to a deleted service stays its literal text once its reader
+// restarts, so the retire refuses while one remains. A value the platform
+// withholds from zcp's token cannot be read for one; unread names those. The
+// retired services' own env is never read: it goes with them; nor is what
+// skip leaves out.
 func PoolMigrateEnvReferencesTo(ctx context.Context, client platform.Client, projectID string, retired []string, services []platform.ServiceStack, skip PoolMigrateReferenceSkip) (map[string][]string, []string, error) {
 	named := strings.Join(retired, ", ")
 	refs := map[string][]string{}
