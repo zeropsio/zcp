@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,6 +30,9 @@ type Scratch struct {
 	dir string
 	url string
 	env []string
+	// run runs its git: the client's Doer when that is a GitRunner, else git
+	// as a process.
+	run GitRunner
 
 	// files holds what File read at an object id: what an id names never
 	// changes, and one pass reads the same tier file at the same commit from
@@ -112,6 +116,9 @@ func (c Client) OpenScratch(ctx context.Context, appID, repo string) (*Scratch, 
 		return nil, fmt.Errorf("scratch repository: %w", err)
 	}
 	s := &Scratch{dir: dir, url: repoURL, env: c.gitEnv()}
+	if run, ok := c.call.http.(GitRunner); ok {
+		s.run = run
+	}
 	if _, err := s.git(ctx, nil, "init", "--bare", "-q"); err != nil {
 		s.Close()
 		return nil, err
@@ -456,11 +463,11 @@ func (s *Scratch) hashBlobs(ctx context.Context, paths []string, files map[strin
 // IsAncestor reports whether ancestor is rev or one of its ancestors.
 func (s *Scratch) IsAncestor(ctx context.Context, ancestor, rev string) (bool, error) {
 	_, err := s.git(ctx, nil, "merge-base", "--is-ancestor", ancestor, rev)
-	var exit *exec.ExitError
+	code, exited := gitExitCode(err)
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.As(err, &exit) && exit.ExitCode() == 1:
+	case exited && code == 1:
 		return false, nil
 	}
 	return false, err
@@ -473,8 +480,7 @@ func (s *Scratch) MergeBase(ctx context.Context, a, b string) (string, error) {
 		return unborn, nil
 	}
 	base, err := s.git(ctx, nil, "merge-base", a, b)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+	if code, exited := gitExitCode(err); exited && code == 1 {
 		return unborn, nil
 	}
 	return base, err
@@ -536,22 +542,53 @@ func (s *Scratch) gitEnv(ctx context.Context, env []string, stdin *strings.Reade
 
 // gitRaw is gitEnv answering git's output as it wrote it.
 func (s *Scratch) gitRaw(ctx context.Context, env []string, stdin *strings.Reader, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = s.dir
-	cmd.Env = env
-	if stdin != nil {
-		cmd.Stdin = stdin
+	run := s.run
+	if run == nil {
+		run = processGit{}
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		said := strings.TrimSpace(stderr.String())
+	var in io.Reader
+	if stdin != nil {
+		in = stdin
+	}
+	stdout, stderr, err := run.RunGit(ctx, s.dir, env, in, args)
+	if err != nil {
+		said := strings.TrimSpace(string(stderr))
 		if strings.Contains(said, "couldn't find remote ref") {
 			return "", errNoSuchRef
 		}
 		return "", &gitError{args: args[0], said: said, err: err}
 	}
-	return stdout.String(), nil
+	return string(stdout), nil
+}
+
+// GitRunner runs git with args in dir under env, stdin its input, and
+// answers what it wrote; a non-zero exit is an error with ExitCode. A Doer
+// that is one runs a scratch's git: a test answers it from a recording.
+type GitRunner interface {
+	RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error)
+}
+
+// processGit runs git as a process.
+type processGit struct{}
+
+func (processGit) RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdin = stdin
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	return out.Bytes(), errOut.Bytes(), err //nolint:wrapcheck // the caller says which git failed
+}
+
+// gitExitCode is the status git exited with, and whether err is one.
+func gitExitCode(err error) (int, bool) {
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), true
+	}
+	return 0, false
 }
 
 // gitError is git refusing or failing, in its own words.

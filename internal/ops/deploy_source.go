@@ -61,7 +61,7 @@ type CommitSource struct {
 // and the organisation is id's.
 func NewHQDeploySource(httpClient hq.Doer, id hq.Identity) DeploySource {
 	project, err := hq.OpenProject(httpClient, id)
-	return hqDeploySource{project: project, opened: err, id: id}
+	return hqDeploySource{project: project, opened: err, id: id, run: gitRunnerOf(httpClient)}
 }
 
 type hqDeploySource struct {
@@ -69,6 +69,24 @@ type hqDeploySource struct {
 	project hq.ProjectClient
 	opened  error
 	id      hq.Identity
+	// run runs the scratch's git: the Doer when it is an hq.GitRunner.
+	run hq.GitRunner
+}
+
+// gitRunnerOf is httpClient as the runner of a scratch's git, nil (git as a
+// process) when it is none.
+func gitRunnerOf(httpClient hq.Doer) hq.GitRunner {
+	run, _ := httpClient.(hq.GitRunner)
+	return run
+}
+
+// gitExit is the status git exited with, and whether err is one.
+func gitExit(err error) (int, bool) {
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), true
+	}
+	return 0, false
 }
 
 // scratchPrefix names a deploy source's scratch directory by the process
@@ -93,7 +111,7 @@ func (s hqDeploySource) Open(ctx context.Context, repository, commit string) (Co
 	if err != nil {
 		return CommitSource{}, &deployError{class: platform.ClassFailed, step: "deploy source", err: err}
 	}
-	g := sourceGit{dir: dir, env: append(s.project.GitEnv(), "LC_ALL=C"), key: s.id.Key}
+	g := sourceGit{dir: dir, env: append(s.project.GitEnv(), "LC_ALL=C"), key: s.id.Key, runner: s.run}
 	opened, err := g.open(ctx, repoURL, commit)
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -127,7 +145,7 @@ func (e *MissingDeployConfigError) Class() platform.ErrorClass { return platform
 // commit in HQ. Open repeats the deterministic merge after a restart.
 func NewHQPreviewDeploySource(httpClient hq.Doer, id hq.Identity, main, head string) DeploySource {
 	project, err := hq.OpenProject(httpClient, id)
-	return reviewDeploySource{hqDeploySource: hqDeploySource{project: project, opened: err, id: id}, main: main, head: head}
+	return reviewDeploySource{hqDeploySource: hqDeploySource{project: project, opened: err, id: id, run: gitRunnerOf(httpClient)}, main: main, head: head}
 }
 
 type reviewDeploySource struct {
@@ -152,7 +170,7 @@ func (s reviewDeploySource) Open(ctx context.Context, repository, _ string) (Com
 	if err != nil {
 		return CommitSource{}, fmt.Errorf("review source scratch: %w", err)
 	}
-	g := sourceGit{dir: dir, env: append(s.project.GitEnv(), "LC_ALL=C"), key: s.id.Key}
+	g := sourceGit{dir: dir, env: append(s.project.GitEnv(), "LC_ALL=C"), key: s.id.Key, runner: s.run}
 	opened, err := g.openMerge(ctx, repoURL, s.main, s.head)
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -168,17 +186,13 @@ func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, er
 		return tree, err
 	}
 	args := []string{"merge-tree", "--write-tree", "--name-only", "-z", main, head}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = g.dir, g.env, gitWaitDelay
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	stdout, stderr, err := g.git(ctx, nil, args)
+	if err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("merge stopped: %w", ctx.Err())
 		}
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			fields := strings.Split(stdout.String(), "\x00")
+		if code, exited := gitExit(err); exited && code == 1 {
+			fields := strings.Split(string(stdout), "\x00")
 			var paths []string
 			for _, path := range fields[1:] {
 				if path == "" {
@@ -188,9 +202,9 @@ func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, er
 			}
 			return "", &MergeConflictError{Paths: paths}
 		}
-		return "", g.failure(args, stderr.String(), err)
+		return "", g.failure(args, string(stderr), err)
 	}
-	return strings.TrimSpace(strings.TrimRight(stdout.String(), "\x00")), nil
+	return strings.TrimSpace(strings.TrimRight(string(stdout), "\x00")), nil
 }
 
 // joined is HQ's rule for a head that shares no history with main (mate-hq
@@ -203,11 +217,11 @@ func (g sourceGit) joined(ctx context.Context, main, head string) (string, bool,
 		return "", false, err
 	}
 	_, err = g.run(ctx, nil, "merge-base", main, head)
-	var exit *exec.ExitError
+	code, exited := gitExit(err)
 	switch {
 	case err == nil:
 		return "", false, nil
-	case errors.As(err, &exit) && exit.ExitCode() == 1:
+	case exited && code == 1:
 		tree, err := g.run(ctx, nil, "rev-parse", head+"^{tree}")
 		return strings.TrimSpace(tree), true, err
 	default:
@@ -270,6 +284,21 @@ type sourceGit struct {
 	dir string
 	env []string
 	key string
+	// runner runs its git; nil runs git as a process.
+	runner hq.GitRunner
+}
+
+// git runs git with args in the scratch, stdin its input.
+func (g sourceGit) git(ctx context.Context, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
+	if g.runner != nil {
+		return g.runner.RunGit(ctx, g.dir, g.env, stdin, args) //nolint:wrapcheck // failure classes git's words
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.WaitDelay = g.dir, g.env, stdin, gitWaitDelay
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	return out.Bytes(), errOut.Bytes(), err //nolint:wrapcheck // failure classes git's words
 }
 
 // deployIgnore is the root file whose lines, in gitignore syntax, leave
@@ -367,15 +396,14 @@ func (g sourceGit) deployTree(ctx context.Context, commit, empty string) (string
 	}
 	ignored, err := g.run(ctx, strings.NewReader(paths), "--work-tree="+empty, "-c", "core.excludesFile="+excludes,
 		"-c", "core.ignoreCase=true", "check-ignore", "--no-index", "--stdin", "-z")
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+	if code, exited := gitExit(err); exited && code == 1 {
 		return commit, nil // no path matched
 	}
 	if err != nil {
 		return "", err
 	}
 	index := filepath.Join(g.dir, "deploy-index")
-	withIndex := sourceGit{dir: g.dir, env: append(append([]string(nil), g.env...), "GIT_INDEX_FILE="+index), key: g.key}
+	withIndex := sourceGit{dir: g.dir, env: append(append([]string(nil), g.env...), "GIT_INDEX_FILE="+index), key: g.key, runner: g.runner}
 	if _, err := withIndex.run(ctx, nil, "read-tree", commit); err != nil {
 		return "", err
 	}
@@ -389,17 +417,14 @@ func (g sourceGit) deployTree(ctx context.Context, commit, empty string) (string
 // run is git in the scratch with its output; a failure is git's words,
 // the key cut out.
 func (g sourceGit) run(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.WaitDelay = g.dir, g.env, stdin, gitWaitDelay
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	stdout, stderr, err := g.git(ctx, stdin, args)
+	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err() // the caller's stop, no failure of git's
 		}
-		return "", g.failure(args, stderr.String(), err)
+		return "", g.failure(args, string(stderr), err)
 	}
-	return stdout.String(), nil
+	return string(stdout), nil
 }
 
 // failure is a git step that did not run through, classed: a fetch HQ
@@ -422,8 +447,7 @@ func (g sourceGit) failure(args []string, said string, err error) error {
 	if step == "git fetch" {
 		class = fetchClass(said)
 	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
+	if _, exited := gitExit(err); !exited {
 		// git did not run (no process could start): not the source's answer.
 		class = platform.ClassUnreachable
 		said = strings.TrimSpace(said + " " + err.Error())
@@ -450,6 +474,9 @@ func fetchClass(said string) platform.ErrorClass {
 // its stream: the archive's end is git's exit, so a failed archive never
 // reads as a whole one; Close stops git and removes the scratch.
 func (g sourceGit) archive(ctx context.Context, tree, empty string) (io.ReadCloser, error) {
+	if g.runner != nil {
+		return g.archiveRun(ctx, tree, empty)
+	}
 	cmd := exec.CommandContext(ctx, "git", "-c", "core.bare=false", "-c", "tar.umask=0022",
 		"archive", "--worktree-attributes", "--format=tar.gz", tree)
 	cmd.Dir, cmd.WaitDelay = g.dir, gitWaitDelay
@@ -504,6 +531,35 @@ func (a *archiveStream) Close() error {
 	_ = a.cmd.Process.Kill()
 	_ = a.wait()
 	if err := os.RemoveAll(a.git.dir); err != nil {
+		return fmt.Errorf("remove deploy source scratch: %w", err)
+	}
+	return nil
+}
+
+// archiveRun is archive through the scratch's runner: the archive whole, or
+// git's failure.
+func (g sourceGit) archiveRun(ctx context.Context, tree, empty string) (io.ReadCloser, error) {
+	runner := g
+	runner.env = append(append([]string(nil), g.env...), "GIT_DIR="+g.dir, "GIT_WORK_TREE="+empty, "GIT_INDEX_FILE="+filepath.Join(empty, "index"))
+	args := []string{"-c", "core.bare=false", "-c", "tar.umask=0022", "archive", "--worktree-attributes", "--format=tar.gz", tree}
+	stdout, stderr, err := runner.git(ctx, nil, args)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, g.failure([]string{"archive"}, string(stderr), err)
+	}
+	return &archiveBuffer{Reader: bytes.NewReader(stdout), dir: g.dir}, nil
+}
+
+// archiveBuffer is an archive read whole; Close removes the scratch.
+type archiveBuffer struct {
+	*bytes.Reader
+	dir string
+}
+
+func (a *archiveBuffer) Close() error {
+	if err := os.RemoveAll(a.dir); err != nil {
 		return fmt.Errorf("remove deploy source scratch: %w", err)
 	}
 	return nil
