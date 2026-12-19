@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // G504: the fakes serve git's own http-backend through CGI, in a test
 	"net/http/httptest"
@@ -1141,36 +1140,6 @@ func buildRelayTemplate() (string, relayHistory, error) {
 		}
 	}
 	return bare, h, nil
-}
-
-// copyTree copies the directory src to dst, which must not exist: its
-// directories, regular files and their modes.
-func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.MkdirAll(target, info.Mode().Perm())
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%s is no regular file", path)
-		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, body, info.Mode().Perm())
-	})
 }
 
 // checkout is the dev service's checkout of url: a `--filter=blob:none`

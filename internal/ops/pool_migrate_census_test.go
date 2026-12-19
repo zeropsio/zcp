@@ -153,8 +153,17 @@ func censusCleanRepo(t *testing.T, base string) string {
 // ignored files.
 func censusFixture(t *testing.T) (base, root string) {
 	t.Helper()
-	base = censusBase(t)
-	root = censusCleanRepo(t, base)
+	base, _ = templateBase(t, "census", func(t *testing.T, base string) []string {
+		t.Helper()
+		censusFixtureIn(t, base)
+		return nil
+	})
+	return base, filepath.Join(base, "www")
+}
+
+func censusFixtureIn(t *testing.T, base string) {
+	t.Helper()
+	root := censusCleanRepo(t, base)
 	g := func(args ...string) { t.Helper(); censusGit(t, root, args...) }
 	file := func(name string) string { return filepath.Join(root, name) }
 
@@ -240,7 +249,6 @@ func censusFixture(t *testing.T) (base, root string) {
 	censusWrite(t, file("debug.log"), "ignored\n")
 	censusWrite(t, file("node_modules/pkg/index.js"), "x\n")
 	censusWrite(t, file("node_modules/pkg/.env.example"), "y\n")
-	return base, root
 }
 
 func readCensus(t *testing.T, root string) (*PoolMigrateCensus, *censusLocalSSH) {

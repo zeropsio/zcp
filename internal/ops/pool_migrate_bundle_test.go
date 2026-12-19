@@ -145,8 +145,13 @@ func bundleGitOut(t *testing.T, dir string, args ...string) string {
 // main checkout and the commits only a reflog reaches.
 func bundleFixture(t *testing.T) (base, root string, reflogOnly []string) {
 	t.Helper()
-	base = censusBase(t)
-	root = censusCleanRepo(t, base)
+	base, reflogOnly = templateBase(t, "bundle", bundleFixtureIn)
+	return base, filepath.Join(base, "www"), reflogOnly
+}
+
+func bundleFixtureIn(t *testing.T, base string) (reflogOnly []string) {
+	t.Helper()
+	root := censusCleanRepo(t, base)
 	g := func(args ...string) { t.Helper(); censusGit(t, root, args...) }
 	file := func(name string) string { return filepath.Join(root, name) }
 
@@ -226,7 +231,7 @@ func bundleFixture(t *testing.T) (base, root string, reflogOnly []string) {
 	censusGit(t, vendor, "init", "-q", "-b", "main")
 	censusGit(t, vendor, "add", "-A")
 	censusGit(t, vendor, "commit", "-q", "-m", "vendored")
-	return base, root, reflogOnly
+	return reflogOnly
 }
 
 // buildBundle bundles root into <out>/dev.bundle, the scratch directory on
