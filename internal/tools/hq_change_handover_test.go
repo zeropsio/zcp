@@ -751,3 +751,17 @@ func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.
 		})
 	}
 }
+
+// Added work handed over while a build of the change is queued or running is
+// refused by HQ with nothing changed: the agent waits for the build's end.
+// witness: internal/tools/hq_change_description.go | refused.Reason == reasonBuildOpen { → refused.Reason == "" {
+func TestDescribeChange_HCScope_AddedWorkWaitsForTheOpenBuild(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+		return taskOpenAnswer(http.StatusConflict, hqtest.Change(t, "edit.scope-build-open")), nil
+	})
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "handoverScope": hq.ScopeAdded})
+	if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "build build-1 is queued") || !strings.Contains(body, "Wait for that build") {
+		t.Fatalf("added work during a build = %s; want PREREQUISITE_MISSING saying to wait for the build", body)
+	}
+}

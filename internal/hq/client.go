@@ -27,6 +27,8 @@ type RefusedError struct {
 	State  string
 	// Item is the index of the Try item a 400 names (reason try_setup and kin).
 	Item *int
+	// BuildID is the open build a 409 build_open names.
+	BuildID string
 }
 
 func (r *RefusedError) Error() string {
@@ -264,7 +266,7 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			return retryAfter(resp.Header.Get("Retry-After")), &UnavailableError{Code: refusal.Code, Reason: refusal.Reason}
 		}
-		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, State: refusal.State, Item: refusal.Item}
+		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return 0, fmt.Errorf("hq %s: malformed answer: %w", path, err)
@@ -303,5 +305,6 @@ type refusalBody struct {
 	Reason string `json:"reason"`
 	State  string `json:"state"`
 	// Item is the index of the Try item HQ refuses (reason try_*).
-	Item *int `json:"item"`
+	Item    *int   `json:"item"`
+	BuildID string `json:"buildId"`
 }

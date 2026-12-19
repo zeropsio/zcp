@@ -883,6 +883,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	return jsonResult(result), nil, nil
 }
 
+// reasonBuildOpen is HQ's refusal of added work while a build runs.
+const reasonBuildOpen = "build_open"
+
 // mergeWishEndedWords is what a handover of added work says first when the
 // Draft was set to merge: HQ ended that wish (HC-SCOPE); "" otherwise.
 func mergeWishEndedWords(scope string, before *hq.MateChange, number int) string {
@@ -1283,6 +1286,13 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
 		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words()) + callers
 		return jsonResult(result)
+	}
+	// HQ takes no added work while a build of the change is queued or
+	// running; it changed nothing (HC-SCOPE).
+	if errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == reasonBuildOpen {
+		return convertError(causedError(err, platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("HQ did not take the added work of %s while its build %s is queued or running; nothing changed.", name, cmp.Or(refused.BuildID, "(unnamed)"))+callers,
+			"Wait for that build's end, then call describe-change again with the same input."), WithRecoveryStatus())
 	}
 	var gone *picturesGoneError
 	if errors.As(err, &gone) {

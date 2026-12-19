@@ -174,7 +174,7 @@
           "heads": {
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
-          "text": "0fc98dacd09fa3714340f48ee7e0acfbc08192a2a887169c6cb4277ddff9e271",
+          "text": "a90ec5956eeac39a2dc1bb9acfd9143ea5aadc975c6323388ea4eb82d398733c",
           "try": [],
           "state": "working",
           "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -742,6 +742,15 @@
       "at": "2026-11-28T12:00:00Z",
       "repo": "code",
       "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "edit.scope-build-open": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 409,
+      "body": {
+        "buildId": "build-1",
+        "code": "conflict",
+        "reason": "build_open"
+      }
     },
     "take.main-moved": {
       "route": "POST /api/mate/preview-builds/{buildId}/take",

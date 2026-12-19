@@ -1489,7 +1489,8 @@ The agent places new work with `place: {grouping, needs, work}` instead: `groupi
 place beside an open Draft of this Mate refuses before anything is reserved. `same-draft` answers
 `placed: {into, branch, setToMerge}` and reserves nothing new: the work goes on #N's branch and is
 handed over with `handoverScope: "added"`, which ends a merge wish the Draft holds (an Accept the
-failed build kept); a repair of that Draft's own work is `"repair"`. `unrelated` starts from main.
+failed build kept); a repair of that Draft's own work is `"repair"`. HQ refuses added work with `409 build_open` while
+a build of the change is queued or running, and zcp tells the agent to wait for its end. `unrelated` starts from main.
 `needs: change:<N>` starts on #N's Accepted version only while HQ's `startPlace` is `accepted` and
 the candidate is not `newerThanAccepted`; otherwise it answers `placed: {waitsFor, branch}`,
 acquires nothing and the agent tells the person to accept #N first. `separate` beside an open
