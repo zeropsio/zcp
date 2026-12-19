@@ -42,7 +42,7 @@ func TestListPublicHTTPRoutings_MapsListAndIgnoresTotalCount_ReturnsRoutings(t *
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestListPublicHTTPRoutings_APIError_WrapsPlatformError(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}

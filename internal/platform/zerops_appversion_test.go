@@ -101,7 +101,7 @@ func TestListServiceAppVersions_MapsListNewestFirst(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestRedeployAppVersion_SendsYamlAndSetup_ReturnsProcess(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}

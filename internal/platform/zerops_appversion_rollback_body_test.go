@@ -39,7 +39,7 @@ func TestRedeployAppVersion_EmptyFields_SendNull(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			z, err := NewZeropsClient("fake-token", srv.URL)
+			z, err := newServerClient(srv)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)
 			}

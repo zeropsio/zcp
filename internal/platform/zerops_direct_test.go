@@ -64,7 +64,7 @@ func TestGetProjectProcessesDirect_ErrorCodeWithoutPublicMeta_FailReasonCarriesC
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestGetProcess_ErrorCodeFoldsIntoFailReason(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			t.Cleanup(srv.Close)
-			z, err := NewZeropsClient("fake-token", srv.URL)
+			z, err := newServerClient(srv)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)
 			}
@@ -194,7 +194,7 @@ func TestGetProcess_NotFound_IsAPlatformError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"code":"processNotFound","message":"process not found"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}

@@ -52,7 +52,7 @@ func TestCreateServiceEnvVar_SendsSensitiveInBody(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			z, err := NewZeropsClient("fake-token", srv.URL)
+			z, err := newServerClient(srv)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)
 			}
@@ -104,7 +104,7 @@ func TestCreateServiceEnvVar_DuplicateKey_PreservesAPICode(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestUserDataWrite_MalformedResponses_ArePlatformErrorsWithoutBody(t *testin
 			}))
 			t.Cleanup(srv.Close)
 
-			z, err := NewZeropsClient("fake-token", srv.URL)
+			z, err := newServerClient(srv)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)
 			}
@@ -202,7 +202,7 @@ func TestCreateServiceEnvVar_RefusalEchoingTheValue_SurfacesWithoutIt(t *testing
 			`"meta":[{"code":"invalidContent","error":"content ` + secret + ` rejected","metadata":{"content":["` + secret + `"]}}]}}`))
 	}))
 	t.Cleanup(srv.Close)
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestEnvReads_CarryWhenEachRowLastChanged(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}

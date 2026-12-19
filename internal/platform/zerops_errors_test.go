@@ -582,7 +582,7 @@ func TestIsTransient_GatewayAnswers(t *testing.T) {
 					_, _ = w.Write([]byte(a.body))
 				}))
 				t.Cleanup(srv.Close)
-				z, err := NewZeropsClient("fake-token", srv.URL)
+				z, err := newServerClient(srv)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -64,7 +64,7 @@ func TestErrorClass_E16_AWriteWhoseAnswerWasLostIsUncertainNeverResent(t *testin
 			srv.Start()
 			t.Cleanup(srv.Close)
 			t.Cleanup(stop)
-			z, err := NewZeropsClient("fake-token", srv.URL)
+			z, err := newServerClient(srv)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)
 			}

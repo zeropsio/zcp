@@ -98,7 +98,7 @@ func TestCreateServiceEnvVar_RefusalEchoingTheEncodedBody_SurfacesWithoutIt(t *t
 					`"meta":[{"code":"invalidContent","error":"x","metadata":{"body":["{\"content\":\"` + echoed + `\"}"]}}]}}`))
 			}))
 			t.Cleanup(srv.Close)
-			z, err := NewZeropsClient("fake-token", srv.URL)
+			z, err := newServerClient(srv)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)
 			}

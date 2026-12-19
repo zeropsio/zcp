@@ -37,7 +37,7 @@ func newScopedMintTestServer(t *testing.T, handler func(w http.ResponseWriter, r
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}

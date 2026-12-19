@@ -199,7 +199,7 @@ func TestGetTokenID_ColdCacheFetchesAndCaches(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestGetTokenID_FailureNotCached(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -287,7 +287,7 @@ func newDelegationTestServer(t *testing.T, clientID, tokenID string, handler fun
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
@@ -406,7 +406,7 @@ func newMintTestServer(t *testing.T, handler func(w http.ResponseWriter, r *http
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := NewZeropsClient("fake-token", srv.URL)
+	z, err := newServerClient(srv)
 	if err != nil {
 		t.Fatalf("NewZeropsClient: %v", err)
 	}
