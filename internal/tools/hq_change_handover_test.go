@@ -459,7 +459,7 @@ func TestDescribeChange_HCHandoverCopies_RefusesAHandoverMissingARepository(t *t
 }
 
 // witness: internal/tools/hq_change_description.go | 			return held[repo], true → 			return "", false
-// witness: internal/tools/hq_change_description.go | 		result.Message += " " + recipeBranchHanded(hqc, target.AppID, workcopy.branch, head) → 		_ = head
+// witness: internal/tools/hq_change_description.go | 	head, ok := heads[hq.RecipeRepo] → 	head, ok := heads[""]
 func TestDescribeChange_HCHandoverRecipe_PinsTheRecipeBranchAsHQHoldsIt(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {

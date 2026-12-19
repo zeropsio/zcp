@@ -379,7 +379,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 			return hq.OpenedChange{}, "", notABranchName(branch)
 		case reasonTooManyOpen:
 			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state, time.Now())
-		case "mate_needs_update":
+		case reasonMateNeedsUpdate:
 			// HQ serves change writes only to a Mate whose server and zcp both name a change by
 			// its application's number (docs/spec-mate.md §2.8e Who names changes by number).
 			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrAPIError,
@@ -621,6 +621,10 @@ const reasonTooManyOpen = "too_many_open"
 // reasonBranchInOtherRepo is HQ's reason for an open that would make the
 // recipe repository and a code repository share a change.
 const reasonBranchInOtherRepo = "branch_in_other_repo"
+
+// reasonMateNeedsUpdate is HQ's refusal of a change route this Mate's
+// changes protocol does not reach.
+const reasonMateNeedsUpdate = "mate_needs_update"
 
 // reasonBaseOneRepo is HQ's reason for an open that would make a change
 // built on another change's Accepted version span a second repository.

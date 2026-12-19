@@ -758,6 +758,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound)
 	defer cancelWrite()
 	reportHandoverCopies(ctx, deps, rt, target, ask)
+	removal, err := handoverRemoval(ctx, hqc, stateDir, target, state, number, workcopy.branch, ask)
+	if err != nil {
+		return convertError(err, WithRecoveryStatus()), nil, nil
+	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
@@ -793,25 +797,60 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
-	if !workcopy.servesDraft() {
-		result.Message = fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
-			workcopy.name, workcopy.checkout, workcopy.branch, workflow.ShortEditHead(workcopy.head)) + result.Message
-	}
-	result.Message = shotWords + result.Message
+	result.Message = shotWords + workcopy.describedWords() + result.Message
 	if len(callerLines) > 0 {
 		result.Message += " " + strings.Join(callerLines, " ")
 	}
-	if head, ok := ask.Heads[hq.RecipeRepo]; ok {
-		result.Message += " " + recipeBranchHanded(hqc, target.AppID, workcopy.branch, head)
-	}
+	result.Message += removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	return jsonResult(result), nil, nil
 }
 
+// describedWords is what a description's answer says first of the copy it
+// was written from: where the copy holds another branch than the Draft's,
+// that the words describe the Draft's pushed head; "" where it serves it.
+func (c descriptionCopy) describedWords() string {
+	if c.servesDraft() {
+		return ""
+	}
+	return fmt.Sprintf("%s holds %q, so these words describe %q at its pushed head %s. ",
+		c.name, c.checkout, c.branch, workflow.ShortEditHead(c.head))
+}
+
+// handoverRemoval is, for a hand-over (ask) of change number on branch, the
+// removal of the parts it takes out from the tiers (carryDroppedParts), its
+// head pinned in ask and its line ready to append; none for a working note
+// or a change of the recipe repository.
+func handoverRemoval(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk) (draftRemoval, error) {
+	if !ask.Handover || target.Repo == hq.RecipeRepo {
+		return draftRemoval{}, nil
+	}
+	title := ""
+	if c, err := state.Change(number); err == nil && c != nil && c.Title != nil {
+		title = *c.Title
+	}
+	removal, err := carryDroppedParts(ctx, hqc, stateDir, target.AppID, number, title, branch, ask.Heads)
+	if err != nil {
+		return draftRemoval{}, err
+	}
+	if removal.head != "" {
+		ask.Heads[hq.RecipeRepo] = removal.head
+	}
+	if removal.line != "" {
+		removal.line = " " + removal.line
+	}
+	return removal, nil
+}
+
 // recipeBranchHanded says a handover pinned branch of the recipe repository
-// at head as HQ holds it, and how the agent reads it.
-func recipeBranchHanded(hqc hq.Client, appID, branch, head string) string {
+// at its head in heads as HQ holds it, and how the agent reads it; "" for a
+// handover without the recipe repository.
+func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]string) string {
+	head, ok := heads[hq.RecipeRepo]
+	if !ok {
+		return ""
+	}
 	url, _ := hqc.RepoURL(appID, hq.RecipeRepo)
-	return fmt.Sprintf("The recipe repository %q went with it at %s, as HQ holds %q there: zcp wrote and keeps the new parts' tier entries on it, so it needs no copy or lease. To read it: %s.",
+	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there: zcp wrote and keeps on it the tier entries of the parts the change adds or takes out, so it needs no copy or lease. To read it: %s.",
 		hq.RecipeRepo, shortCommit(head), branch, hq.RecipeBranchRead(url, branch))
 }
 

@@ -138,9 +138,9 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 
 // mergeDraftTiers merges main of app's recipe repository into branch and
 // pushes the merge: each tier main holds, with every service the branch's
-// tier added since the two parted added to it as the branch writes it. A
-// person's edits on main stay as they are; a service main lists already
-// keeps main's entry. It answers the merge's commit and the titles of the
+// tier added since the two parted added to it as the branch writes it, and
+// every one it removed since removed. A person's edits on main stay as they
+// are; a service main lists already keeps main's entry. It answers the merge's commit and the titles of the
 // tiers main holds and the branch does not, which gain nothing.
 func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (commit string, gained []string, err error) {
 	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
@@ -192,6 +192,15 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 				return "", nil, fmt.Errorf("%s: %w", tierTitle(path), err)
 			}
 		}
+		// A service the Draft removed, a part it takes out, stays removed.
+		for _, host := range bundle.TierHostnames(before) {
+			if slices.Contains(bundle.TierHostnames(drafted), host) || !bundle.TierListsService(edited, host) {
+				continue
+			}
+			if edited, err = bundle.RemoveTierService(edited, host); err != nil {
+				return "", nil, fmt.Errorf("%s: %w", tierTitle(path), err)
+			}
+		}
 		if edited != body {
 			files[path] = edited
 		}
@@ -201,7 +210,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 		return "", nil, err
 	}
 	commit, err = scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
-		Message: fmt.Sprintf("Merge %s into %s, keeping the new parts' tier entries\n", hqBase, branch),
+		Message: fmt.Sprintf("Merge %s into %s, keeping the Draft's tier edits\n", hqBase, branch),
 		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
 	if err != nil {
 		return "", nil, err

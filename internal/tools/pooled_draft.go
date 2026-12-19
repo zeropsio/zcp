@@ -539,7 +539,7 @@ func (b *pooledBirth) joinRecipeRepository(ctx context.Context, repos partReposi
 		return nil
 	}
 	var refused *hq.RefusedError
-	if errors.As(err, &refused) && (refused.Reason == reasonBranchInOtherRepo || refused.Reason == "mate_needs_update") {
+	if errors.As(err, &refused) && (refused.Reason == reasonBranchInOtherRepo || refused.Reason == reasonMateNeedsUpdate) {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("HQ does not let the recipe repository %q join change #%d on %q (refused, %s): this Mate's server has not said it reads a change that adds parts, so the parts' tier entries cannot ride on their Draft.", hq.RecipeRepo, draft.number, draft.branch, refused.Reason),
 			"Nothing was written or imported. Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Send the same plan again after it.")
