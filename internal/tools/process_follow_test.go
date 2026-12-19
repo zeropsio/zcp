@@ -12,7 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/tools/import.go | 	case len(unseen) > 0: → 	case false:
+// witness: internal/tools/import.go | 	case len(unseen) > 0 || len(unread) > 0: → 	case false:
 func TestImportTool_PFImport_AProcessNotSeenToEndIsNamed(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().

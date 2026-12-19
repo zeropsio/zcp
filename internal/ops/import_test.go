@@ -508,7 +508,7 @@ func TestImport_DeletingServiceConflict_Timeout(t *testing.T) {
 	})
 }
 
-// witness: internal/ops/import.go | if _, err := FollowProcess(ctx, client, p.ID, nil); err != nil { → if err := error(nil); err != nil {
+// witness: internal/ops/import.go | _, err := FollowProcess(ctx, client, p.ID, nil) → err := error(nil)
 // witness: internal/ops/import.go | return stillDeleting(slices.Sorted(maps.Values(first)), err) → return nil
 func TestImport_IMDeleting_TheDeletionsProcessIsFollowedByItsID(t *testing.T) {
 	t.Parallel()

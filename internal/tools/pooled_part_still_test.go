@@ -34,7 +34,7 @@ func TestPooledPlan_PPStill_ADependencyStillCreatingIsNamedNotFailed(t *testing.
 // A dependency seen to end FAILED is the answer even when another is still
 // being created: a confirmed failure is never hidden behind "nothing failed".
 // witness: internal/tools/pooled_part.go | 		if err == nil && waited.TimedOut { → 		if waited.TimedOut {
-func TestPooledPlan_PPStill_AFailedDependencyIsSaidBesideOneStillCreating(t *testing.T) {
+func TestPooledPlan_PPStillFailed_AFailedDependencyIsSaidBesideOneStillCreating(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		client := platform.NewMock().WithPushes(make(chan struct{})).
