@@ -90,18 +90,19 @@ const handoverCallersBudget = 60 * time.Second
 // back), and the next pass leases what is left.
 const handoverCallersBound = 10 * time.Minute
 
-// passWithin is pass for a handover, waited for at most budget: past it, or
+// passWithin is pass for a handover stating stated (none: every part of the
+// repositories the change touches), waited for at most budget: past it, or
 // once the call is cancelled, the pass goes on beside the handover as the
 // server's own work, within handoverCallersBound, each caller it leases
 // joining the Draft's runs as its copy runs, and its lines go to the log;
 // the line returned says so.
-func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, handover *handoverAsk) []string {
+func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, stated []hq.PartRef) []string {
 	if c == nil {
 		return nil
 	}
 	done, gaveUp := make(chan []string), make(chan struct{})
 	c.beside(ctx, func(passCtx context.Context) {
-		lines := c.pass(passCtx, app, branch, handover)
+		lines := c.pass(passCtx, app, branch, &handoverAsk{Parts: stated, Handover: true})
 		select {
 		case done <- lines:
 		case <-gaveUp:

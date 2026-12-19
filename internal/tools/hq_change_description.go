@@ -871,7 +871,7 @@ func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Leas
 	if callers != nil {
 		callers.work = work
 	}
-	return callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask)
+	return callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
 }
 
 // reportHandoverCopies reads each copy of a handover's branch once its

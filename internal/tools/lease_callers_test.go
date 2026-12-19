@@ -71,6 +71,10 @@ const (
 `
 )
 
+// callersAPIStated is a handover stating the api alone, the part the
+// agent's lease runs.
+var callersAPIStated = []hq.PartRef{{Repo: "api", Part: "apistage"}}
+
 // callersRig runs the callers pass over real lease operations against a
 // fake orchestrator per pool and a container per alias; the agent holds
 // apipool-1 on branch feature.
@@ -245,7 +249,7 @@ func TestLeaseCallers_DCChanged_AHandoverLeasesEachChangedPartForTheAgent(t *tes
 
 	// Stating the api alone, the worker beside it in the repository is no
 	// part of the Draft: it stays at its main's preview.
-	r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true, Parts: []hq.PartRef{{Repo: "api", Part: "apistage"}}})
+	r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true, Parts: callersAPIStated})
 	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
 		t.Fatalf("leases after a handover stating the api = %v, want the api's copy and its caller's, no worker", r.leases(t))
 	}
@@ -525,7 +529,7 @@ func TestLeaseCallers_DC10_AHandoverWaitsForItsCallersOnlyWithinItsBudget(t *tes
 	var beside sync.WaitGroup
 	r.c.work = serverWork{spawn: beside.Go}
 
-	lines := r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
+	lines := r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, callersAPIStated)
 	if len(lines) != 1 || !strings.Contains(lines[0], "took longer than 50ms") || !strings.Contains(lines[0], "joins the Draft once its copy runs") {
 		t.Errorf("lines = %q, want one saying the handover went on while the callers are leased", lines)
 	}
@@ -679,7 +683,7 @@ func TestLeaseCallers_DC16_APassThatOutlivedItsHandoverStopsWithTheServer(t *tes
 
 	// The server stops while the pass reads, past the handover's wait.
 	close(stopped)
-	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
+	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, callersAPIStated)
 	close(reading)
 	beside.Wait()
 	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
@@ -699,7 +703,7 @@ func TestLeaseCallers_DC17_APassAskedForWhileAnotherRunsNeverWaitsForIt(t *testi
 	r.mu.Unlock()
 	var beside sync.WaitGroup
 	r.c.work = serverWork{spawn: beside.Go}
-	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, nil)
+	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, callersAPIStated)
 
 	// A push gives the worker a value reaching the api, and the agent's
 	// call on the branch asks for a pass while the outlived one waits.
