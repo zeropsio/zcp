@@ -134,6 +134,8 @@ func scanForHandlerState(roots []string) ([]handlerStateViolation, error) {
 // map[K]V`); initialized vars (regex, lookup tables, interface
 // assertions, literals) are allowed because they don't accumulate
 // per-call state.
+//
+// witness: internal/tools/env.go | var platformReadKeys = map[string]bool{"sshIsolation": true} → var platformReadKeys map[string]bool
 func TestNoCrossCallHandlerState(t *testing.T) {
 	t.Parallel()
 
