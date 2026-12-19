@@ -144,7 +144,11 @@ func mapAPIError(apiErr apiError.Error, entityType string) error {
 	case http.StatusUnauthorized:
 		return withAPICode(NewPlatformError(ErrAuthTokenExpired, msg, "Check token validity"), errCode, meta)
 	case http.StatusForbidden:
-		return withAPICode(NewPlatformError(ErrPermissionDenied, msg, "Check token permissions"), errCode, meta)
+		suggestion := "Check token permissions"
+		if advice, ok := apiCodeAdvice[errCode]; ok {
+			suggestion = advice
+		}
+		return withAPICode(NewPlatformError(ErrPermissionDenied, msg, suggestion), errCode, meta)
 	case http.StatusNotFound:
 		switch entityType {
 		case "process":
@@ -177,7 +181,12 @@ func mapAPIError(apiErr apiError.Error, entityType string) error {
 	// atom redundant; the response is now self-evident at the moment of
 	// failure.
 	suggestion := "Check the request parameters"
+	advice, advised := apiCodeAdvice[errCode]
 	switch {
+	case advised && len(meta) > 0:
+		suggestion = advice + ". " + formatAPIMetaActionable(meta)
+	case advised:
+		suggestion = advice
 	case len(meta) > 0:
 		suggestion = formatAPIMetaActionable(meta)
 	case errCode != "":
