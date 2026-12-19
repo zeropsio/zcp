@@ -138,6 +138,11 @@ var labBlobsDir = regexp.MustCompile(`blobs-\d+`)
 // labDeployDir is a deploy source's scratch, named by zcp's pid.
 var labDeployDir = regexp.MustCompile(`zcp-deploy-\d+-\d+`)
 
+// labLocalScratches name the scratch directories zcp makes under this
+// machine's temporary directory, which a recording names as @TMP@: only
+// those, so a remote path such as the relay's /tmp/zcp-relay- stays as it is.
+var labLocalScratches = []string{"zcp-hq-", "zcp-deploy-"}
+
 var labNonce = regexp.MustCompile(`ZCPCRED-([0-9a-f]{16}) `)
 
 func newLabGit(t *testing.T) *labGit {
@@ -289,7 +294,9 @@ func (g *labGit) norm(s string, nonce string) string {
 		g.mu.Unlock()
 		return n
 	})
-	s = strings.ReplaceAll(s, strings.TrimSuffix(os.TempDir(), "/")+"/", "@TMP@/")
+	for _, local := range labLocalScratches {
+		s = strings.ReplaceAll(s, strings.TrimSuffix(os.TempDir(), "/")+"/"+local, "@TMP@/"+local)
+	}
 	s = labScratchDir.ReplaceAllString(s, "zcp-hq-@")
 	s = labDeployDir.ReplaceAllString(s, "zcp-deploy-@")
 	return labBlobsDir.ReplaceAllString(s, "blobs-@")
@@ -347,7 +354,10 @@ func (g *labGit) denorm(b []byte, nonce string) []byte {
 		}
 		g.mu.Unlock()
 	}
-	return []byte(strings.ReplaceAll(s, "@TMP@/", strings.TrimSuffix(os.TempDir(), "/")+"/"))
+	for _, local := range labLocalScratches {
+		s = strings.ReplaceAll(s, "@TMP@/"+local, strings.TrimSuffix(os.TempDir(), "/")+"/"+local)
+	}
+	return []byte(s)
 }
 
 // labKeyEnv are the environment entries a process's answer may depend on.
