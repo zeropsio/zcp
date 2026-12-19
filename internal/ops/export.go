@@ -177,8 +177,13 @@ func FetchServiceProfile(ctx context.Context, client platform.Client, serviceID 
 
 // ExportResult contains the export output for a project.
 type ExportResult struct {
-	// ExportYAML is the raw YAML from the platform export API (re-importable).
+	// ExportYAML is the raw YAML from the platform export API. It re-imports
+	// only once each Redacted value is set again.
 	ExportYAML string `json:"exportYaml"`
+	// Redacted names each value the platform masked (RedactedValues), and
+	// RedactedNotice says what to do with them; both absent when none is.
+	Redacted       []string `json:"redacted,omitempty"`
+	RedactedNotice string   `json:"redactedNotice,omitempty"`
 	// Services lists each service with its discovered state.
 	Services []ExportedService `json:"services"`
 	// ProjectName is the project name from discovery.
@@ -226,6 +231,12 @@ func ExportProject(
 		ProjectName: discoverResult.Project.Name,
 		ProjectID:   projectID,
 	}
+	redacted, err := exportRedacted(exportYAML)
+	if err != nil {
+		return nil, err
+	}
+	result.Redacted = redacted
+	result.RedactedNotice = RedactedNotice(redacted)
 
 	// Step 3: Build service list from discovered data.
 	result.Services = make([]ExportedService, 0, len(discoverResult.Services))
@@ -245,6 +256,15 @@ func ExportProject(
 	return result, nil
 }
 
+// exportRedacted reads the platform's export YAML for its masked values.
+func exportRedacted(exportYAML string) ([]string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(exportYAML), &doc); err != nil {
+		return nil, fmt.Errorf("read the platform's export YAML: %w", err)
+	}
+	return RedactedValues(doc), nil
+}
+
 // ExportService retrieves the export YAML for a single service.
 func ExportService(
 	ctx context.Context,
@@ -260,11 +280,18 @@ func ExportService(
 	if err != nil {
 		return "", err
 	}
-	yaml, err := client.GetServiceStackExport(ctx, svc.ID)
+	exportYAML, err := client.GetServiceStackExport(ctx, svc.ID)
 	if err != nil {
 		return "", fmt.Errorf("export service %s: %w", hostname, err)
 	}
-	return yaml, nil
+	redacted, err := exportRedacted(exportYAML)
+	if err != nil {
+		return "", err
+	}
+	if notice := RedactedNotice(redacted); notice != "" {
+		return "# " + notice + "\n" + exportYAML, nil
+	}
+	return exportYAML, nil
 }
 
 // RuntimeServices returns the app-runtime services from an export result:

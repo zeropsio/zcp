@@ -78,7 +78,7 @@ type Client interface {
 	// system entry such as envIsolation), which may be updated, never added.
 	UpdateProjectEnv(ctx context.Context, envID, key, content string, sensitive bool) (*Process, error)
 
-	// Export (returns re-importable YAML)
+	// Export (returns import YAML; sensitive values come back REDACTED)
 	GetProjectExport(ctx context.Context, projectID string) (string, error)
 	GetServiceStackExport(ctx context.Context, serviceID string) (string, error)
 

@@ -107,6 +107,9 @@ func Import(
 			"Check YAML syntax",
 		)
 	}
+	if err := refuseRedacted(doc); err != nil {
+		return nil, err
+	}
 
 	// Process project: block if present — K12 in the validation-plumbing
 	// plan, extended by Fix B1. Whitelist policy: only `envVariables` is
