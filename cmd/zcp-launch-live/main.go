@@ -195,11 +195,7 @@ func run() error {
 	}
 	log.Printf("CREATED -- projectID=%s name=%q", result.ProjectID, result.ProjectName)
 	for _, s := range result.ServiceStacks {
-		errStr := ""
-		if s.Error != nil {
-			errStr = " ERROR=" + s.Error.Message
-		}
-		log.Printf("  service: id=%s name=%s%s", s.ID, s.Name, errStr)
+		log.Printf("  service: id=%s name=%s", s.ID, s.Name)
 	}
 
 	// 7. Verify shape via result.ServiceStacks (returned by

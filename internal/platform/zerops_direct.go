@@ -52,28 +52,6 @@ func (z *ZeropsClient) ListServicesDirect(ctx context.Context, projectID string)
 	return services, nil
 }
 
-// processErrorCode is the platform process DTO's `error` subfield — the
-// FAILURE reason for processes where it lives ONLY there, not in
-// PublicMeta (docs/spec-workflows.md §8 O3; live-verified 2026-09-13: a
-// redundant enable-subdomain-access request ends FAILED with
-// publicMeta: null and error: {"code":"noSubdomainPorts", "message":"no
-// http ports found for subdomain support"}). The pinned SDK's typed
-// output.Process has no `error` field, so its normal decode silently
-// drops it.
-type processErrorCode struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// processRawErrors mirrors just enough of the process list JSON shape to
-// recover each entry's `error` subfield by index (same order as
-// output.ProcessList.List, decoded from the same response body).
-type processRawErrors struct {
-	List []struct {
-		Error *processErrorCode `json:"error"`
-	} `json:"list"`
-}
-
 // directProcessErrorResponse decodes the platform's {"error": {...}}
 // envelope on a non-2xx direct process-list read.
 type directProcessErrorResponse struct {
@@ -87,15 +65,10 @@ type directProcessErrorResponse struct {
 // (ops.ProjectActivity) filters to live + sorts newest-first. Used for live
 // in-flight detection where the ES search lags writes.
 //
-// Hand-rolled on the SDK's authorized transport (sdkBase.Get), not the
-// generated GetProjectProcess handler: the handler's typed decode discards
-// the response body after mapping into output.ProcessList, so there is no
-// way to recover the `error` subfield afterward. This reads the raw body
-// once and decodes it twice — once into output.ProcessList (the fields
-// mapProcess already knows), once into processRawErrors (the extra field
-// the SDK type lacks) — and folds error.code (+": "+message) into
-// Process.FailReason wherever the PublicMeta path (mapProcess) yielded
-// none.
+// Read through directGet, not the generated GetProjectProcess handler: the
+// handler turns a gateway's non-JSON 5xx page into a bare error, where
+// directGet keeps it the platform's side. Each process's `error` comes in
+// the SDK's own output.Process and mapProcess folds it.
 func (z *ZeropsClient) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]Process, error) {
 	raw, err := z.directGet(ctx, fmt.Sprintf("/api/rest/public/project/%s/process?limit=%d", projectID, directListLimit), "process")
 	if err != nil {
@@ -109,16 +82,9 @@ func (z *ZeropsClient) GetProjectProcessesDirect(ctx context.Context, projectID 
 			"Retry; if it persists the platform API changed — report it"), err)
 	}
 
-	var rawErrs processRawErrors
-	_ = json.Unmarshal(raw, &rawErrs) // best-effort: an absent/malformed error subfield leaves FailReason as PublicMeta gives it
-
 	processes := make([]Process, 0, len(out.List))
-	for i, p := range out.List {
-		proc := mapProcess(p)
-		if i < len(rawErrs.List) {
-			foldProcessError(&proc, rawErrs.List[i].Error)
-		}
-		processes = append(processes, proc)
+	for _, p := range out.List {
+		processes = append(processes, mapProcess(p))
 	}
 	return processes, nil
 }
@@ -147,17 +113,4 @@ func (z *ZeropsClient) directGet(ctx context.Context, u, entity string) ([]byte,
 		return nil, mapSDKError(apiErrResp.Error, entity)
 	}
 	return raw, nil
-}
-
-// foldProcessError puts a process DTO's `error` (code, then ": " and its
-// message) into FailReason wherever the PublicMeta path left none.
-func foldProcessError(proc *Process, e *processErrorCode) {
-	if proc.FailReason != nil || e == nil || e.Code == "" {
-		return
-	}
-	fr := e.Code
-	if e.Message != "" {
-		fr += ": " + e.Message
-	}
-	proc.FailReason = &fr
 }

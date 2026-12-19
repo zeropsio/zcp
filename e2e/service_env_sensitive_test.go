@@ -144,7 +144,9 @@ func TestE2E_ServiceEnv_SensitiveRoundTrip(t *testing.T) {
 	if !probe.Sensitive {
 		t.Error("Sensitive = false, want true — ZCP writes every service-scope var sensitive:true")
 	}
-	if probe.Content != "v1" {
+	// The platform answers a sensitive value REDACTED to a token that may not
+	// read it (the Mate's token does), which FetchServiceEnv reads as Masked.
+	if !probe.Masked && probe.Content != "v1" {
 		t.Error("Content mismatch after write (value intentionally not logged)")
 	}
 

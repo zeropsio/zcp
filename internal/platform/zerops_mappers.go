@@ -9,6 +9,10 @@ import (
 	"github.com/zeropsio/zerops-go/types/enum"
 )
 
+// processErrorBuildCanceled is the error code of a build process cancelled
+// while it ran, which Zerops ends FAILED.
+const processErrorBuildCanceled = "buildCanceled"
+
 // statusCancelled is the API status string for cancelled operations.
 const statusCancelled = "CANCELLED"
 
@@ -84,6 +88,27 @@ func mapProcess(p output.Process) Process {
 				failReason = &s
 			}
 		}
+	}
+
+	// The process's own error (zerops-go v1.0.31 decodes it; until then
+	// GetProcess and GetProjectProcessesDirect decoded it by hand): its code,
+	// then ": " and its message, wherever publicMeta gave no reason. Some
+	// failures carry their reason only there (an enable-subdomain-access with
+	// no http port ends FAILED with publicMeta null and error noSubdomainPorts).
+	if failReason == nil && p.Error != nil {
+		if code := p.Error.Code.Native(); code != "" {
+			fr := code
+			if msg := p.Error.Message.Native(); msg != "" {
+				fr += ": " + msg
+			}
+			failReason = &fr
+		}
+	}
+	// A build cancelled while it runs ends FAILED with error buildCanceled
+	// (CANCELING left the process status in zerops-go v1.0.31): it is a
+	// cancellation, not a failure, so it reads as CANCELED.
+	if status == ProcessStatusFailed && p.Error != nil && p.Error.Code.Native() == processErrorBuildCanceled {
+		status = ProcessStatusCanceled
 	}
 
 	// Embedded appVersion digest — the build/deploy PHASE of a stack.build

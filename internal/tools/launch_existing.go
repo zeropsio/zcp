@@ -400,9 +400,6 @@ func executeExistingProjectMutation(
 		for _, p := range svc.Processes {
 			entry.ProcessIDs = append(entry.ProcessIDs, p.ID)
 		}
-		if svc.Error != nil {
-			entry.ImportError = svc.Error.Message
-		}
 		importedServices = append(importedServices, entry)
 	}
 	state.ImportedServices = importedServices
@@ -417,8 +414,8 @@ func executeExistingProjectMutation(
 	_ = writeLaunchState(stateDir, state) // pre-finalize snapshot for resume
 
 	// Shared post-import tail (LAUNCH-2): the existing-project path used to
-	// set Launched + audit success unconditionally — even with a per-service
-	// ImportError — and never polled the build/start processes. Route through
+	// set Launched + audit success unconditionally and never polled the
+	// build/start processes. Route through
 	// the same finalize helper the new-project path uses. `target` (the
 	// existing-project-scoped client) satisfies both ops.ProcessGetter and
 	// pipelineIntegrationReader.
@@ -442,9 +439,6 @@ func executeExistingProjectMutation(
 			Result:            "failure",
 			ErrorMessage:      state.LastError,
 		})
-		if outcome == launchFinalizeImportError {
-			return launchOrphanProjectResponse(state, input.ExistingProjectID)
-		}
 		return launchFirstDeployFailedResponse(state, input.ExistingProjectID)
 	}
 

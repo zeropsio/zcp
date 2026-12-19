@@ -1184,15 +1184,11 @@ func executeLaunchMutation(
 		for _, p := range s.Processes {
 			entry.ProcessIDs = append(entry.ProcessIDs, p.ID)
 		}
-		if s.Error != nil {
-			entry.ImportError = s.Error.Code + ": " + s.Error.Message
-		}
 		state.ImportedServices = append(state.ImportedServices, entry)
 	}
 	_ = writeLaunchState(stateDir, state) // pre-finalize snapshot for resume
 
-	// Shared post-import tail: per-service error detect → poll → pipeline
-	// check. Same helper the existing-project path uses (LAUNCH-2 parity).
+	// Shared post-import tail: poll → pipeline check. Same helper the existing-project path uses (LAUNCH-2 parity).
 	outcome := finalizeImportedRuntimes(ctx, admin, admin, state, pipelineCheckInputs{
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
@@ -1215,8 +1211,6 @@ func executeLaunchMutation(
 	})
 
 	switch outcome {
-	case launchFinalizeImportError:
-		return launchOrphanProjectResponse(state, result.ProjectID), nil, nil
 	case launchFinalizePollFailed:
 		_ = corpus // launchFirstDeployFailedResponse is corpus-independent
 		return launchFirstDeployFailedResponse(state, result.ProjectID), nil, nil
@@ -1310,17 +1304,15 @@ func isProcessSuccess(proc *platform.Process) bool {
 type launchFinalizeOutcome int
 
 const (
-	launchFinalizeLaunched    launchFinalizeOutcome = iota // all services imported + deployed
-	launchFinalizeImportError                              // a per-service ImportError → orphaned project
-	launchFinalizePollFailed                               // import OK but a build/start process failed
+	launchFinalizeLaunched   launchFinalizeOutcome = iota // all services imported + deployed
+	launchFinalizePollFailed                              // import OK but a build/start process failed
 )
 
 // finalizeImportedRuntimes runs the post-import tail shared by the new-
 // and existing-project mutation paths. LAUNCH-2: the existing-project
-// path used to skip this entirely — set Launched + audit success even on
-// a per-service ImportError, and never poll the build/start processes.
-// It detects per-service import errors, polls every imported process to
-// terminal, and (on success) runs the per-runtime pipeline-config check.
+// path used to skip this entirely — set Launched + audit success and never
+// poll the build/start processes. It polls every imported process to
+// terminal (a refused service ends its import process FAILED), and (on success) runs the per-runtime pipeline-config check.
 // Mutates state.Status / state.LastError / state.PipelineConfigurations;
 // the caller persists state, writes the audit entry (Result derived from
 // the outcome), and selects the response.
@@ -1331,13 +1323,6 @@ func finalizeImportedRuntimes(
 	state *launchState,
 	pipelineInputs pipelineCheckInputs,
 ) launchFinalizeOutcome {
-	for _, e := range state.ImportedServices {
-		if e.ImportError != "" {
-			state.Status = topology.LaunchStatusFailed
-			state.LastError = "one or more service stacks reported import errors"
-			return launchFinalizeImportError
-		}
-	}
 	state.Status = topology.LaunchStatusLaunching
 	if err := pollImportedServices(ctx, prober, state); err != nil {
 		state.Status = topology.LaunchStatusFailed
@@ -1556,13 +1541,8 @@ type launchProductionResponse struct {
 	// succeeded. The agent SHOULD apply `suggestedTargetName` and
 	// `promotionHeadline` rather than ask the user when populated.
 	SourceContext *launchSourceContext `json:"sourceContext,omitempty"`
-	// ImportedServices surfaces the per-service create+import outcomes
-	// when CreateAndImportProject succeeded at the project level but
-	// one or more services reported a per-service error. Without this,
-	// the orphan-project blocker is actionable only via "inspect state
-	// file" guidance — agents can't read state files directly. Each
-	// entry's ImportError captures the API code + message + per-field
-	// detail so the agent sees exactly which service rejected and why.
+	// ImportedServices lists each imported service with its process IDs, so
+	// the agent sees which services a failed first deploy left behind.
 	ImportedServices []importedServiceEntry `json:"importedServices,omitempty"`
 	// Warnings surfaces non-fatal launch-time advisories from bundle
 	// composition (e.g. a promoted managed dep no runtime references via

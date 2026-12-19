@@ -78,9 +78,6 @@ func TestE2E_EnvGenerateDotenv_RecursiveConnectionString(t *testing.T) {
 	}
 	t.Logf("  Imported %d services", len(importResult.ServiceStacks))
 	for _, s := range importResult.ServiceStacks {
-		if s.Error != nil {
-			t.Fatalf("import error for %s: %s (%s)", s.Name, s.Error.Message, s.Error.Code)
-		}
 		t.Logf("    %s id=%s processes=%d", s.Name, s.ID, len(s.Processes))
 	}
 
@@ -208,14 +205,8 @@ func TestE2E_EnvGenerateDotenv_FlatVsRecursiveTogether(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
-	importResult, err := h.client.ImportServices(ctx, h.projectID, importYAML)
-	if err != nil {
+	if _, err := h.client.ImportServices(ctx, h.projectID, importYAML); err != nil {
 		t.Fatalf("ImportServices: %v", err)
-	}
-	for _, s := range importResult.ServiceStacks {
-		if s.Error != nil {
-			t.Fatalf("import error for %s: %s (%s)", s.Name, s.Error.Message, s.Error.Code)
-		}
 	}
 	if err := waitForServiceActive(ctx, h.client, h.projectID, dbHost, 180*time.Second); err != nil {
 		t.Fatalf("db not active: %v", err)

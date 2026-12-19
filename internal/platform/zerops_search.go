@@ -102,11 +102,9 @@ func (z *ZeropsClient) DeleteService(ctx context.Context, serviceID string) (*Pr
 // ---------------------------------------------------------------------------
 
 // GetProcess reads one process by id — the read every process poll ends on.
-// Hand-rolled on the SDK's authorized transport for the same reason as
-// GetProjectProcessesDirect: the typed decode drops the DTO's `error`
-// subfield, which is where a failed import's reason lives when PublicMeta
-// carries none, so the model reading zerops_import's results was told FAILED
-// and nothing else.
+// Read through directGet for the same reason as GetProjectProcessesDirect.
+// A failed import's reason often lives only in the process's `error`, which
+// mapProcess folds into FailReason.
 func (z *ZeropsClient) GetProcess(ctx context.Context, processID string) (*Process, error) {
 	raw, err := z.directGet(ctx, "/api/rest/public/process/"+url.PathEscape(processID), "process")
 	if err != nil {
@@ -118,12 +116,7 @@ func (z *ZeropsClient) GetProcess(ctx context.Context, processID string) (*Proce
 			"process: malformed response",
 			"Retry; if it persists the platform API changed — report it"), err)
 	}
-	var rawErr struct {
-		Error *processErrorCode `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &rawErr) // best-effort, as in GetProjectProcessesDirect
 	proc := mapProcess(out)
-	foldProcessError(&proc, rawErr.Error)
 	return &proc, nil
 }
 

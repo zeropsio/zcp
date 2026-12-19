@@ -143,10 +143,13 @@ func mapAPIError(apiErr apiError.Error, entityType string) error {
 		}
 		return withAPICode(NewPlatformError(ErrPermissionDenied, msg, suggestion), errCode, meta)
 	case http.StatusNotFound:
-		switch entityType {
-		case "process":
+		if entityType == "process" {
 			return withAPICode(NewPlatformError(ErrProcessNotFound, msg, "Check process ID"), errCode, meta)
-		default:
+		}
+		// A 404 that names fields is a refused input, not a missing service:
+		// an import of type nodejs@99 answers serviceStackTypeNotFound with
+		// the field serviceStackTypeVersion, which the 4xx path below spells out.
+		if len(meta) == 0 {
 			return withAPICode(NewPlatformError(ErrServiceNotFound, msg, "Check service hostname"), errCode, meta)
 		}
 	case http.StatusTooManyRequests:

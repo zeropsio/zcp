@@ -62,7 +62,8 @@ func TestE2E_Discover_MetaFields(t *testing.T) {
 	for _, svc := range result.Services {
 		switch svc.AdoptionState {
 		case ops.AdoptionAdoptable, ops.AdoptionAdopted, ops.AdoptionResumable,
-			ops.AdoptionManagedDep, ops.AdoptionZCPSelf, ops.AdoptionBootstrapping:
+			ops.AdoptionManagedDep, ops.AdoptionZCPSelf, ops.AdoptionBootstrapping,
+			ops.AdoptionPool, ops.AdoptionSandbox:
 			// expected
 		default:
 			t.Errorf("service %q: unexpected adoptionState %q (empty or unknown)",

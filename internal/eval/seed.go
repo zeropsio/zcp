@@ -115,9 +115,6 @@ func SeedImported(ctx context.Context, client platform.Client, projectID, fixtur
 	}
 
 	for _, stack := range result.ServiceStacks {
-		if stack.Error != nil {
-			return fmt.Errorf("import %s failed: %s", stack.Name, stack.Error.Message)
-		}
 		for _, proc := range stack.Processes {
 			if err := pollProcess(ctx, client, proc.ID); err != nil {
 				return fmt.Errorf("wait for %s: %w", stack.Name, err)
@@ -153,9 +150,6 @@ func SeedBuilding(ctx context.Context, client platform.Client, projectID, fixtur
 
 	var buildProc string
 	for _, stack := range result.ServiceStacks {
-		if stack.Error != nil {
-			return fmt.Errorf("import %s failed: %s", stack.Name, stack.Error.Message)
-		}
 		for _, proc := range stack.Processes {
 			if proc.ActionName == actionStackBuild && buildProc == "" {
 				buildProc = proc.ID
@@ -241,9 +235,6 @@ func SeedSettled(ctx context.Context, client platform.Client, projectID, fixture
 		return fmt.Errorf("import services: %w", err)
 	}
 	for _, stack := range result.ServiceStacks {
-		if stack.Error != nil {
-			return fmt.Errorf("import %s failed: %s", stack.Name, stack.Error.Message)
-		}
 		for _, proc := range stack.Processes {
 			if err := pollProcessSettled(ctx, client, proc.ID); err != nil {
 				return fmt.Errorf("wait for %s: %w", stack.Name, err)

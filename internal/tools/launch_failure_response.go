@@ -251,34 +251,3 @@ func launchFirstDeployFailedResponse(state *launchState, projectID string) *mcp.
 		}},
 	})
 }
-
-// launchOrphanProjectResponse builds the failure response for the
-// "project created, one or more services rejected" case. Pre-F5 this
-// emitted just a blocker pointing at the state file ("inspect
-// imported-services") — agents can't read state files directly. Now
-// the response carries state.ImportedServices inline so each per-service
-// ImportError (code + message) is visible to the agent at decision time.
-func launchOrphanProjectResponse(state *launchState, projectID string) *mcp.CallToolResult {
-	failingNames := make([]string, 0, len(state.ImportedServices))
-	for _, svc := range state.ImportedServices {
-		if svc.ImportError != "" {
-			failingNames = append(failingNames, svc.Name)
-		}
-	}
-	failed := strings.Join(failingNames, ", ")
-	message := fmt.Sprintf("Target project %s created but services failed import: %s. Inspect per-service ImportError on importedServices in this response; delete the project via Zerops dashboard or retry with corrected inputs.", projectID, failed)
-	return jsonResult(launchProductionResponse{
-		Workflow:            workflowLaunchProduction,
-		Status:              topology.LaunchStatusFailed,
-		Phase:               workflow.PhaseLaunchProductionActive,
-		Guidance:            message,
-		ProductionProjectID: projectID,
-		ImportedServices:    state.ImportedServices,
-		Blockers: []topology.Blocker{{
-			ID:       "orphan-project",
-			Severity: topology.BlockerSeverityBlock,
-			Category: topology.BlockerCategoryOrphan,
-			Message:  message,
-		}},
-	})
-}

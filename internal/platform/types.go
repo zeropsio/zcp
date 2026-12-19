@@ -487,30 +487,11 @@ type ImportResult struct {
 
 // ImportedServiceStack represents one imported service.
 type ImportedServiceStack struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Processes carry a stack's failure: the import answer has no per-stack
+	// error (zerops-go v1.0.21 dropped it; none on a live import, 2026-12-19).
 	Processes []Process `json:"processes,omitempty"`
-	// Error is never set from the platform: the import answer carries no
-	// per-stack error (zerops-go v1.0.21 dropped it; none on a live import,
-	// 2026-12-19). A stack's failure arrives on its process. Kept for the
-	// callers and fakes that read it; removing it is a follow-up.
-	Error *APIError `json:"error,omitempty"`
-}
-
-// APIError represents an error from the Zerops API.
-//
-// Meta mirrors the server's `error.meta[]` array — same shape as the
-// top-level APIMeta plumbed through PlatformError — so per-service failures
-// on the import endpoint also carry field-level detail to the LLM instead
-// of collapsing to "Invalid parameter provided." See APIMetaItem in errors.go.
-type APIError struct {
-	Code    string        `json:"code"`
-	Message string        `json:"message"`
-	Meta    []APIMetaItem `json:"meta,omitempty"`
-}
-
-func (e *APIError) Error() string {
-	return e.Message
 }
 
 // LogAccess carries the signed log-backend URL. Auth rides inside the URL

@@ -160,10 +160,6 @@ type importedServiceEntry struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
 	ProcessIDs []string `json:"processIDs,omitempty"`
-	// ImportError, if non-empty, indicates this service's import had a
-	// per-service error (still part of the same ImportResult — the API
-	// returns per-service errors alongside successful entries).
-	ImportError string `json:"importError,omitempty"`
 }
 
 // launchStateDir is the subdirectory under stateDir where launch state

@@ -226,16 +226,7 @@ func Import(
 	}
 
 	var processes []ImportProcessOutput
-	var serviceErrors []ServiceImportError
 	for _, ss := range result.ServiceStacks {
-		if ss.Error != nil {
-			serviceErrors = append(serviceErrors, ServiceImportError{
-				Service: ss.Name,
-				Code:    ss.Error.Code,
-				Message: ss.Error.Message,
-				Meta:    ss.Error.Meta,
-			})
-		}
 		for _, p := range ss.Processes {
 			processes = append(processes, ImportProcessOutput{
 				ProcessID:  p.ID,
@@ -252,7 +243,6 @@ func Import(
 		ProjectID:      result.ProjectID,
 		ProjectName:    result.ProjectName,
 		Processes:      processes,
-		ServiceErrors:  serviceErrors,
 		Warnings:       warnings,
 		ProjectEnvsSet: projectEnvsSet,
 	}
@@ -275,7 +265,6 @@ func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID
 		pool, _ := entry["hostname"].(string)
 		typ, _ := entry["type"].(string)
 		if pool == "" || !topology.IsPoolType(typ) ||
-			slices.ContainsFunc(out.ServiceErrors, func(e ServiceImportError) bool { return e.Service == pool }) ||
 			!slices.ContainsFunc(out.Processes, func(p ImportProcessOutput) bool { return p.Service == pool }) {
 			continue
 		}

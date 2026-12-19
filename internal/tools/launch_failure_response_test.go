@@ -272,53 +272,6 @@ func TestFormatPlatformErrorForAudit_GenericErrorVerbatim(t *testing.T) {
 	}
 }
 
-// TestLaunchOrphanProjectResponse_SurfacesPerServiceImportErrors pins
-// the surface that pre-F5 forced agents to read state files (which
-// they can't): when CreateAndImportProject succeeds at the project
-// level but one or more services reject, the response carries every
-// failing service's ImportError inline so the agent sees what
-// rejected and why.
-func TestLaunchOrphanProjectResponse_SurfacesPerServiceImportErrors(t *testing.T) {
-	t.Parallel()
-
-	state := &launchState{
-		LaunchID:          "abc",
-		SourceProjectID:   "src",
-		TargetProjectName: "myapp-prod",
-		ImportedServices: []importedServiceEntry{
-			{ID: "svc-app", Name: "app"},
-			{ID: "svc-db", Name: "db", ImportError: "projectImportMissingParameter: Mandatory parameter is missing"},
-			{ID: "svc-redis", Name: "redis", ImportError: "yamlInvalidReference: unknown ${db_hostname} reference"},
-		},
-	}
-	result := launchOrphanProjectResponse(state, "target-prj-id")
-	body := extractText(result)
-	resp := decodeLaunchResp(t, []byte(body))
-
-	if resp.Status != "failed" {
-		t.Fatalf("status: got %q want failed", resp.Status)
-	}
-	// Failing service names must appear in the human-readable message.
-	if !strings.Contains(resp.Guidance, "db") || !strings.Contains(resp.Guidance, "redis") {
-		t.Errorf("guidance must name failing services: %q", resp.Guidance)
-	}
-	// Inline ImportedServices must include the per-service ImportError
-	// strings so the agent has actionable detail without state-file IO.
-	if len(resp.ImportedServices) != 3 {
-		t.Fatalf("expected 3 imported services in response, got %d", len(resp.ImportedServices))
-	}
-	foundDBError := false
-	for _, svc := range resp.ImportedServices {
-		if svc.Name == "db" && strings.Contains(svc.ImportError, "Mandatory parameter is missing") {
-			foundDBError = true
-			break
-		}
-	}
-	if !foundDBError {
-		t.Errorf("db service ImportError not preserved in response: %+v", resp.ImportedServices)
-	}
-}
-
 // TestLaunchFirstDeployFailedResponse_EmbedsRetryGuidance pins the
 // surface promoted from plans/backlog/launch-first-deploy-failed-recovery-hint.md:
 // when the target project is created and services import successfully

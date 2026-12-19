@@ -20,6 +20,8 @@ import (
 // test enforces. Lint exception for maintainability index is
 // warranted.
 //
+// witness: internal/platform/zerops_errors.go | if len(meta) == 0 { → if true {
+//
 //nolint:maintidx // broad-coverage table is the point
 func TestMapAPIError(t *testing.T) {
 	t.Parallel()
@@ -60,6 +62,18 @@ func TestMapAPIError(t *testing.T) {
 			entityType:  "service",
 			wantCode:    ErrServiceNotFound,
 			wantAPICode: "serviceNotFound",
+		},
+		{
+			// Live on env-4: an import of type nodejs@99 answers 404
+			// serviceStackTypeNotFound naming the field (E13).
+			name: "404_NamesFields_IsARefusedInput",
+			apiErr: apiError.Error{HttpStatusCode: http.StatusNotFound, ErrorCode: "serviceStackTypeNotFound", Message: "Service stack type not found.",
+				Meta: []any{map[string]any{"code": "serviceStackTypeNotFound", "error": "Service stack type not found.", "metadata": map[string]any{"serviceStackTypeVersion": []any{"nodejs@99"}}}}},
+			entityType:       "service",
+			wantCode:         ErrAPIError,
+			wantAPICode:      "serviceStackTypeNotFound",
+			wantSuggContains: "serviceStackTypeVersion",
+			wantAPIMeta:      []APIMetaItem{{Code: "serviceStackTypeNotFound", Error: "Service stack type not found.", Metadata: map[string][]string{"serviceStackTypeVersion": {"nodejs@99"}}}},
 		},
 		{
 			name:        "429_RateLimited",

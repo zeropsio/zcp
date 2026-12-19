@@ -129,16 +129,22 @@ func cancelRunningBuild(ctx context.Context, client platform.Client, p *platform
 	if err := client.CancelAppVersionBuild(ctx, version.ID); err != nil {
 		return nil, fmt.Errorf("cancel build for app version %s: %w", version.ID, err)
 	}
-	status := p.Status
+	// Only what is known: Zerops accepted the request, and the process as read
+	// right after it. A running build has been seen to go on to FINISHED after
+	// an accepted cancel, so this never says it stops.
+	status, phase := p.Status, version.Status
 	if current, err := client.GetProcess(ctx, p.ID); err == nil {
 		status = current.Status
+		if current.AppVersion != nil {
+			phase = current.AppVersion.Status
+		}
 	}
 	return &ProcessCancelResult{
 		ProcessID:    p.ID,
 		Status:       status,
 		AppVersionID: version.ID,
-		Phase:        version.Status,
-		Message:      "Build cancellation requested. Use " + wait + " to confirm the process has ended.",
+		Phase:        phase,
+		Message:      fmt.Sprintf("Zerops accepted the build cancel request; read right after it, the process is %s and app version %s is %s. Use %s to see how the process ends.", status, version.ID, phase, wait),
 	}, nil
 }
 

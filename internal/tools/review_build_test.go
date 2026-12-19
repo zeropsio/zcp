@@ -1443,10 +1443,8 @@ type previewProject struct {
 	// which the project lists only once revealed.
 	lost     bool
 	withheld []platform.ServiceStack
-	// refuse is Zerops's refusal of every import; perPart refuses each
-	// service in an answered import.
+	// refuse is Zerops's refusal of every import.
 	refuse  error
-	perPart *platform.APIError
 	imports []previewImport
 	// deleted are the IDs of the services deleted.
 	deleted []string
@@ -1526,10 +1524,7 @@ func (p *previewProject) ImportServices(ctx context.Context, projectID, content 
 	for _, svc := range doc.Services {
 		p.record("import " + svc.Hostname)
 		id := "id-" + svc.Hostname
-		result.ServiceStacks = append(result.ServiceStacks, platform.ImportedServiceStack{ID: id, Name: svc.Hostname, Error: p.perPart})
-		if p.perPart != nil {
-			continue
-		}
+		result.ServiceStacks = append(result.ServiceStacks, platform.ImportedServiceStack{ID: id, Name: svc.Hostname})
 		made := platform.ServiceStack{ID: id, Name: svc.Hostname, ProjectID: projectID,
 			Status: platform.ReadServiceStatus("READY_TO_DEPLOY"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: svc.Type}}
 		if p.lost {
@@ -3629,7 +3624,6 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 		marks    map[string][]platform.ServiceEnvVar
 		lost     bool
 		refuse   error
-		perPart  *platform.APIError
 		want     string // the preview's hostname, "" when the part fails in deploy
 	}{
 		{name: "the change has no preview of the part", want: "apic7"},
@@ -3639,7 +3633,6 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 		{name: "the import's answer is lost", lost: true, want: "apic7"},
 		{name: "no name is free", services: full},
 		{name: "Zerops refuses the import", refuse: &platform.PlatformError{Code: platform.ErrAPIError, APICode: "serviceStackNameUnavailable", Message: "refused"}},
-		{name: "Zerops refuses the part in its answer", perPart: &platform.APIError{Code: "serviceStackNameUnavailable", Message: "refused"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3649,7 +3642,7 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 			for id, mark := range tc.marks {
 				mock.WithServiceEnv(id, mark)
 			}
-			project := &previewProject{Mock: mock, lost: tc.lost, refuse: tc.refuse, perPart: tc.perPart}
+			project := &previewProject{Mock: mock, lost: tc.lost, refuse: tc.refuse}
 			d.client = project
 			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				_, reply := previewAnswerProgress(t, req)

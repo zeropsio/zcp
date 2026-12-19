@@ -356,7 +356,7 @@ func TestLaunchExistingProject_ImportError_ReportsFailed(t *testing.T) {
 			ProjectID:   "expected-target-id",
 			ProjectName: "existing-prod-project",
 			ServiceStacks: []platform.ImportedServiceStack{
-				{ID: "svc-imported-app", Name: "app", Error: &platform.APIError{Code: "buildFailed", Message: "build step failed"}},
+				{ID: "svc-imported-app", Name: "app", Processes: []platform.Process{{ID: "proc-imported-app", ActionName: "serviceStackImport", Status: platform.ProcessStatusFailed}}},
 			},
 		})
 	defer setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) {

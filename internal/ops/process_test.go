@@ -3,6 +3,7 @@ package ops
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -282,5 +283,30 @@ func TestCancelProcess_ErrorPropagation(t *testing.T) {
 				t.Errorf("Code = %q, want %q", pe.Code, tt.wantErr)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/process.go | phase = current.AppVersion.Status → phase = version.Status
+// witness: internal/ops/process.go | Message:      fmt.Sprintf("Zerops accepted the build cancel request; read right after it, the process is %s and app version %s is %s. Use %s to see how the process ends.", status, version.ID, phase, wait), → Message:      "Build cancellation requested.",
+func TestCancelProcess_BWCancel_ARunningBuildSaysOnlyWhatIsKnown(t *testing.T) {
+	t.Parallel()
+	mock := platform.NewMock().WithProcess(&platform.Process{
+		ID: "proc-b", ActionName: actionStackBuild, Status: platform.ProcessStatusRunning,
+		AppVersion: &platform.ProcessAppVersion{ID: "av-1", Status: platform.BuildStatusBuilding},
+	})
+	got, err := CancelProcess(t.Context(), mock, "proc-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != platform.ProcessStatusRunning || got.Phase != platform.BuildStatusBuilding {
+		t.Errorf("status %s phase %s, want the read-back RUNNING and BUILDING", got.Status, got.Phase)
+	}
+	for _, want := range []string{"accepted the build cancel request", "RUNNING", "BUILDING", "how the process ends"} {
+		if !strings.Contains(got.Message, want) {
+			t.Errorf("message %q lacks %q", got.Message, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(got.Message), "cancellation requested") {
+		t.Errorf("message %q says the build is being cancelled", got.Message)
 	}
 }

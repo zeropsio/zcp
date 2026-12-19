@@ -60,9 +60,6 @@ func importInflightProbeYAML(t *testing.T, h *e2eHarness, ctx context.Context, h
 		t.Fatalf("import %s: %v", hostname, err)
 	}
 	for _, ss := range res.ServiceStacks {
-		if ss.Error != nil {
-			t.Fatalf("import %s service error: %s — %s", hostname, ss.Error.Code, ss.Error.Message)
-		}
 		if ss.Name == hostname {
 			return ss.ID
 		}

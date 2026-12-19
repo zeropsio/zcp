@@ -102,7 +102,10 @@ func TestGetProjectProcessesDirect_ErrorCodeWithoutPublicMeta_FailReasonCarriesC
 // TestGetProcess_ErrorCodeFoldsIntoFailReason: the by-id read every poll ends
 // on (ops.PollProcess, behind zerops_import's results) carries a failed
 // process's `error` the same way the project list does — the model reading an
-// import that failed was told FAILED and nothing else.
+// import that failed was told FAILED and nothing else. A build cancelled while
+// it ran ends FAILED with error buildCanceled and reads as CANCELED.
+// witness: internal/platform/zerops_mappers.go | status = ProcessStatusCanceled → status = ProcessStatusFailed
+// witness: internal/platform/zerops_mappers.go | if failReason == nil && p.Error != nil { → if false && p.Error != nil {
 func TestGetProcess_ErrorCodeFoldsIntoFailReason(t *testing.T) {
 	t.Parallel()
 
@@ -132,6 +135,14 @@ func TestGetProcess_ErrorCodeFoldsIntoFailReason(t *testing.T) {
 			body:           `{"id":"proc-1","status":"FAILED","actionName":"stack.build","publicMeta":{"failReason":"publicMeta failure"},"error":{"code":"other","message":"ignored"}}`,
 			wantStatus:     "FAILED",
 			wantFailReason: "publicMeta failure",
+		},
+		{
+			// zerops-go v1.0.31 dropped CANCELING: a build cancelled while it
+			// ran ends FAILED with error buildCanceled (audit finding 3).
+			name:           "build cancelled while it ran",
+			body:           `{"id":"proc-1","status":"FAILED","actionName":"stack.build","publicMeta":null,"error":{"code":"buildCanceled","message":"build canceled"}}`,
+			wantStatus:     "CANCELED",
+			wantFailReason: "buildCanceled: build canceled",
 		},
 		{
 			name:       "finished process, no reason",
