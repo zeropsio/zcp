@@ -342,22 +342,6 @@ func TestBrowserPage_BPPaint_AWalkDoesNotWaitForLoad(t *testing.T) {
 	}
 }
 
-// A fault the observer kept whole (up to a MiB) reaches the note cut.
-// witness: internal/ops/browser_warm.go | 		fault = string(r[:browserFaultNoteMax]) + "…" → 		fault = string(r)
-func TestBrowserPage_BPFailed_AFaultNoteIsCut(t *testing.T) {
-	t.Parallel()
-	note := browserFaultNote(strings.Repeat("é", 30000))
-	if !strings.HasPrefix(note, browserPageFaultNote) {
-		t.Errorf("note %.80q lacks its lead", note)
-	}
-	if n := len([]rune(note)); n > browserFaultNoteMax+len([]rune(browserPageFaultNote))+1 {
-		t.Errorf("note holds %d characters, want at most %d of the fault", n, browserFaultNoteMax)
-	}
-	if got := browserFaultNote("short"); got != browserPageFaultNote+"short" {
-		t.Errorf("a short fault = %q", got)
-	}
-}
-
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
 // witness: internal/ops/browser_warm.go | 				step.Note = joinBrowserNote(step.Note, browserFaultNote(fault)) → 				step.Note = ""
 func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.T) {

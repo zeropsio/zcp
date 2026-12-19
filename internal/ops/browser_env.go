@@ -197,7 +197,7 @@ type browserTakenBack struct {
 // browser must end is read from what came before that.
 func (u browserEnvUse) takeBack(stdout, stderr string, truncated bool, runErr error) (browserTakenBack, error) {
 	if u.redactor == nil {
-		return browserTakenBack{stdout: stdout, stderr: stderr}, runErr
+		return browserTakenBack{stdout: cutBrowserNotes(stdout), stderr: stderr}, runErr
 	}
 	var unanswered *browserStepUnansweredError
 	if errors.As(runErr, &unanswered) && unanswered.step < len(u.written) {
@@ -228,7 +228,7 @@ func (u browserEnvUse) takeBack(stdout, stderr string, truncated bool, runErr er
 		}
 		step.Result = u.redactor.json(step.Result)
 		// A note can carry the page's own words (the fault it threw).
-		step.Note = u.redactor.text(step.Note)
+		step.Note = u.note(step.Note)
 		if step.Error != nil {
 			text := u.redactor.text(*step.Error)
 			step.Error = &text
@@ -248,6 +248,49 @@ func (u browserEnvUse) takeBack(stdout, stderr string, truncated bool, runErr er
 		return withheld, runErr
 	}
 	return browserTakenBack{stdout: string(redacted), stderr: stderr}, runErr
+}
+
+// browserNoteMax bounds a step's note as the agent reads it: the observer
+// keeps up to a MiB of a thrown error, which no reply should carry whole.
+const browserNoteMax = 2000
+
+// note is a step's note as the agent reads it: redacted first, then cut, so
+// no cut of zcp's runs through a value. A value the observer's 1 MiB cap went
+// through lies past the cut, which drops it.
+func (u browserEnvUse) note(note string) string {
+	return cutBrowserNote(u.redactor.text(note))
+}
+
+// cutBrowserNote cuts a note to browserNoteMax characters.
+func cutBrowserNote(note string) string {
+	if r := []rune(note); len(r) > browserNoteMax {
+		return string(r[:browserNoteMax]) + "…"
+	}
+	return note
+}
+
+// cutBrowserNotes cuts the notes of a walk's answer that has no value to
+// redact; an answer that is not the walk's steps, or has no note to cut, is
+// left as it came.
+func cutBrowserNotes(stdout string) string {
+	var steps []BrowserStepResult
+	if json.Unmarshal([]byte(stdout), &steps) != nil {
+		return stdout
+	}
+	cut := false
+	for i := range steps {
+		if short := cutBrowserNote(steps[i].Note); short != steps[i].Note {
+			steps[i].Note, cut = short, true
+		}
+	}
+	if !cut {
+		return stdout
+	}
+	out, err := json.Marshal(steps)
+	if err != nil {
+		return stdout
+	}
+	return string(out)
 }
 
 // withheldSteps are a walk's steps with nothing of the browser side left in

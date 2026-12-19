@@ -1335,7 +1335,7 @@ func OverrideBrowserCallLogForTest(fn func(string)) func() {
 // browserCallRecord is what one call spent where: its wait for the browser,
 // how it got one and why, the RAM it found and the grant, its walk and the
 // hand-back. Bytes are -1 where the container's memory could not be read and
-// a ceiling is 0 where it is unbounded.
+// 1<<62 where the ceiling is unbounded.
 type browserCallRecord struct {
 	Call, Isolation                         string
 	Queued, Acquire, Grant, Walk, Release   time.Duration

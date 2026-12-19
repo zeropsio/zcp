@@ -81,7 +81,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 	h, err := newBrowserHost()
 	if err != nil {
 		unlock()
-		return BrowserTurn{}, err
+		return BrowserTurn{Queue: queue}, err
 	}
 	// stateDir is where the call's browser keeps the sign-in, "" when the
 	// call keeps none (docs/spec-mate.md §2.6c).
@@ -96,7 +96,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 	warm, state, err := readWarmBrowser(ctx)
 	if err != nil {
 		unlock()
-		return BrowserTurn{}, err
+		return BrowserTurn{Queue: queue}, err
 	}
 	reused := warm.reusable(isolation, budget)
 	// A browser busy since the last call is waited out a few seconds: closing

@@ -925,16 +925,9 @@ func withoutLifecycle(data json.RawMessage) json.RawMessage {
 // or a script.
 const browserPageFaultNote = "earlier in this call a page failed: "
 
-// browserFaultNoteMax bounds the fault a note carries: the observer keeps up
-// to a MiB of a thrown error, which no reply should carry whole.
-const browserFaultNoteMax = 2000
-
 // browserFaultNote is the note of a failed caller step for the fault the
-// page's observer recorded, cut to browserFaultNoteMax characters.
+// page's observer recorded, whole: takeBack redacts it, then cuts it.
 func browserFaultNote(fault string) string {
-	if r := []rune(fault); len(r) > browserFaultNoteMax {
-		fault = string(r[:browserFaultNoteMax]) + "…"
-	}
 	return browserPageFaultNote + fault
 }
 

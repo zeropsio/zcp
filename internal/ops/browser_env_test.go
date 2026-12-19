@@ -223,7 +223,7 @@ func TestBrowserBatch_EnvPlaceholder_RefusedBeforeTheBrowserOpens(t *testing.T) 
 
 // A step's note carries the page's own words (the fault it threw), so a
 // value that came back in it is its placeholder again.
-// witness: internal/ops/browser_env.go | 		step.Note = u.redactor.text(step.Note) →
+// witness: internal/ops/browser_env.go | 		step.Note = u.note(step.Note) →
 func TestBrowserBatch_EnvPlaceholder_AStepsNoteKeepsThePlaceholder(t *testing.T) {
 	written := [][]string{{"fill", "#password", "{{env:TEST_PASSWORD}}"}, {"wait", "--text", "Welcome"}}
 	run, use, err := substituteBrowserEnv(written, fenEnvStore(t), false)
@@ -246,6 +246,64 @@ func TestBrowserBatch_EnvPlaceholder_AStepsNoteKeepsThePlaceholder(t *testing.T)
 	if strings.Contains(got[1].Note, fenPassword) || !strings.Contains(got[1].Note, "{{env:TEST_PASSWORD}}") {
 		t.Errorf("note = %q, want the placeholder instead of the value", got[1].Note)
 	}
+}
+
+// A note is redacted before it is cut: a value the 2,000-character cut or
+// the observer's 1 MiB cap goes through leaves no part of it, and a call
+// without a placeholder has its long note cut too.
+// witness: internal/ops/browser_env.go | 	return cutBrowserNote(u.redactor.text(note)) → 	return u.redactor.text(cutBrowserNote(note))
+// witness: internal/ops/browser_env.go | 		return browserTakenBack{stdout: cutBrowserNotes(stdout), stderr: stderr}, runErr → 		return browserTakenBack{stdout: stdout, stderr: stderr}, runErr
+func TestBrowserBatch_EnvPlaceholder_ANoteIsRedactedBeforeItIsCut(t *testing.T) {
+	written := [][]string{{"fill", "#password", "{{env:TEST_PASSWORD}}"}, {"wait", "--text", "Welcome"}}
+	run, use, err := substituteBrowserEnv(written, fenEnvStore(t), false)
+	if err != nil {
+		t.Fatalf("substitute: %v", err)
+	}
+	lead := len([]rune(browserPageFaultNote))
+	for _, tc := range []struct {
+		name  string
+		fault string
+	}{
+		{"across the 2,000-character cut", strings.Repeat("x", browserNoteMax-lead-5) + fenPassword},
+		{"across the observer's cap", capUTF8(strings.Repeat("x", browserOutputCap-len(browserPageFaultNote)-8)+fenPassword, browserOutputCap)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := []BrowserStepResult{{Command: run[0], Success: true}, {Command: run[1], Note: browserFaultNote(tc.fault)}}
+			stdout, err := json.Marshal(steps)
+			if err != nil {
+				t.Fatalf("encode: %v", err)
+			}
+			back, err := use.takeBack(string(stdout), "", false, nil)
+			if err != nil {
+				t.Fatalf("takeBack: %v", err)
+			}
+			var got []BrowserStepResult
+			if err := json.Unmarshal([]byte(back.stdout), &got); err != nil || len(got) != 2 {
+				t.Fatalf("steps back: %v", err)
+			}
+			if strings.Contains(got[1].Note, fenPassword[:4]) {
+				t.Errorf("note ends %q: a part of the value is left", got[1].Note[max(0, len(got[1].Note)-40):])
+			}
+			if n := len([]rune(got[1].Note)); n > browserNoteMax+1 {
+				t.Errorf("note holds %d characters, want at most %d", n, browserNoteMax+1)
+			}
+		})
+	}
+	t.Run("no placeholder", func(t *testing.T) {
+		steps := []BrowserStepResult{{Command: []string{"wait", "x"}, Note: browserFaultNote(strings.Repeat("é", 30000))}}
+		stdout, err := json.Marshal(steps)
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		back, _ := browserEnvUse{}.takeBack(string(stdout), "", false, nil)
+		var got []BrowserStepResult
+		if err := json.Unmarshal([]byte(back.stdout), &got); err != nil || len(got) != 1 {
+			t.Fatalf("steps back: %v", err)
+		}
+		if n := len([]rune(got[0].Note)); n > browserNoteMax+1 || !strings.HasPrefix(got[0].Note, browserPageFaultNote) {
+			t.Errorf("note holds %d characters (lead %v), want at most %d", n, strings.HasPrefix(got[0].Note, browserPageFaultNote), browserNoteMax+1)
+		}
+	})
 }
 
 // The result never holds a substituted value: each command comes back as it
