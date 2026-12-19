@@ -388,6 +388,18 @@ flag off means
 `zcp init` is the reconciler for all of it, and it converges **both** directions: turning the flag
 off and restarting is a supported operation, not a state zcp only knows how to enter.
 
+### 2.0a The context a Mate's agent is sent
+
+A Mate's container (`InContainer` and `MateEnabled`) sends its agent a shorter tool surface than a standalone
+zcp; every other runtime keeps its bytes.
+
+- zerops_workflow keeps every field's name, type and validation, because the SDK refuses an unknown field before
+  the handler that explains the refusal. The fields only launch-production, prod-ops, confirm-production,
+  git-push-setup, build-integration and the release and pool-env outside a Mate read get one line saying where
+  they apply, and the clauses of the kept fields that offer those actions go (`workflow_input_trim.go`, WD-TRIM).
+- zerops_record_fact and zerops_workspace_manifest are not listed: they serve recipe authoring, and nothing else
+  reads what they write (CT-LIST).
+
 ### 2.1 The jobs — zcp's prepare and configure, the loader's versions
 
 zcp has two small jobs for the Mate; which zcp and Mate run is the release loader's, and each decision

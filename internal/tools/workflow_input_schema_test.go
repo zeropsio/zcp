@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // TestWorkflowInputSchema_FlexBoolPublished pins B4: the zerops_workflow
@@ -14,7 +16,7 @@ import (
 // token-delegation spec §4.1 (plans/archive/token-delegation-implementation-spec-2026-07-10.md).
 func TestWorkflowInputSchema_FlexBoolPublished(t *testing.T) {
 	t.Parallel()
-	s := workflowInputSchema()
+	s := workflowInputSchema(runtime.Info{})
 	if s == nil {
 		t.Fatal("workflowInputSchema returned nil — jsonschema.For[WorkflowInput] failed")
 	}
@@ -43,7 +45,7 @@ func TestWorkflowInputSchema_FlexBoolPublished(t *testing.T) {
 // presentation here is curated (validation set ≠ presentation set).
 func TestWorkflowInputSchema_CloseModePresentsAutoManualOnly(t *testing.T) {
 	t.Parallel()
-	s := workflowInputSchema()
+	s := workflowInputSchema(runtime.Info{})
 	if s == nil {
 		t.Fatal("workflowInputSchema returned nil")
 	}
@@ -67,7 +69,7 @@ func TestWorkflowInputSchema_CloseModePresentsAutoManualOnly(t *testing.T) {
 // reads them instead of guessing.
 func TestWorkflowInputSchema_PublicAccessListsAllowedValues(t *testing.T) {
 	t.Parallel()
-	s := workflowInputSchema()
+	s := workflowInputSchema(runtime.Info{})
 	if s == nil {
 		t.Fatal("workflowInputSchema returned nil")
 	}
@@ -116,7 +118,7 @@ func TestWorkflowInputSchema_PublicAccessListsAllowedValues(t *testing.T) {
 // the pool hostname it may override.
 func TestWorkflowInputSchema_PoolMigrateNamed(t *testing.T) {
 	t.Parallel()
-	s := workflowInputSchema()
+	s := workflowInputSchema(runtime.Info{})
 	if s == nil {
 		t.Fatal("workflowInputSchema returned nil")
 	}
@@ -141,7 +143,7 @@ func TestWorkflowInputSchema_PoolMigrateNamed(t *testing.T) {
 // FlexBool.
 func TestWorkflowInputSchema_PoolEnvNamed(t *testing.T) {
 	t.Parallel()
-	s := workflowInputSchema()
+	s := workflowInputSchema(runtime.Info{})
 	if s == nil {
 		t.Fatal("workflowInputSchema returned nil")
 	}

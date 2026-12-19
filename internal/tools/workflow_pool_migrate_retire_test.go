@@ -1630,7 +1630,7 @@ func TestPoolMigrateRetire_Dispatch_ReachesTheRetire(t *testing.T) {
 
 func TestWorkflowInputSchema_RetireNamed(t *testing.T) {
 	t.Parallel()
-	s := workflowInputSchema()
+	s := workflowInputSchema(runtime.Info{})
 	for prop, want := range map[string]string{"action": "retire", "force": "action=retire", "confirmDestructive": `action=\"retire\"`} {
 		p := s.Properties[prop]
 		if p == nil {

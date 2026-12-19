@@ -3,11 +3,13 @@
 package tools
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -189,4 +191,93 @@ func TestPushRefusal_WDLeasePush_StageRuleOnlyInMate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// WD-TRIM — A Mate's container publishes a zerops_workflow schema that
+// accepts exactly what the full one accepts, with one line for each field
+// only refused actions read and without the clauses that offer them; every
+// other runtime publishes the full schema's bytes.
+// witness: internal/tools/workflow_input_trim.go | if s == nil || !rt.InContainer || !rt.MateEnabled { → if s == nil || !rt.InContainer {
+func TestWorkflowInputSchema_WDTRIM_SameContractShorterText(t *testing.T) {
+	t.Parallel() // each call builds its own schema
+	full := marshalSchema(t, workflowInputSchema(runtime.Info{}))
+	trimmed := runtime.Info{InContainer: true, MateEnabled: true}
+	for _, rt := range []runtime.Info{
+		{},
+		{InContainer: true},
+		{MateEnabled: true},
+	} {
+		if got := marshalSchema(t, workflowInputSchema(rt)); got != full {
+			t.Errorf("%+v: schema differs from the full one", rt)
+		}
+	}
+	s := workflowInputSchema(trimmed)
+	got := marshalSchema(t, s)
+	if withoutDescriptions(t, got) != withoutDescriptions(t, full) {
+		t.Error("the trimmed schema accepts something else than the full one")
+	}
+	for key, line := range mateTrimmedFields {
+		prop := s.Properties[key]
+		if prop == nil {
+			t.Errorf("field %q is not published", key)
+			continue
+		}
+		if prop.Description != line {
+			t.Errorf("field %q describes %q, want %q", key, prop.Description, line)
+		}
+	}
+	for _, c := range mateTrimmedClauses {
+		if strings.Contains(s.Properties[c.field].Description, c.old) {
+			t.Errorf("field %q keeps %q", c.field, c.old)
+		}
+	}
+	for _, lacks := range []string{"remoteUrl + gitToken", "tag + push user-confirmed releaseVersion", "run action=git-push-setup"} {
+		if strings.Contains(got, lacks) {
+			t.Errorf("trimmed schema holds %q", lacks)
+		}
+	}
+	if saved := len(full) - len(got); saved < 5000 {
+		t.Errorf("trimmed schema saves %d chars of %d, want at least 5000", saved, len(full))
+	}
+}
+
+func marshalSchema(t *testing.T, s *jsonschema.Schema) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal schema: %v", err)
+	}
+	return string(b)
+}
+
+// withoutDescriptions is the schema's JSON with every description string
+// removed (a property named description is an object and stays).
+func withoutDescriptions(t *testing.T, js string) string {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(js), &v); err != nil {
+		t.Fatalf("unmarshal schema: %v", err)
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch n := v.(type) {
+		case map[string]any:
+			if _, ok := n["description"].(string); ok {
+				delete(n, "description")
+			}
+			for _, c := range n {
+				walk(c)
+			}
+		case []any:
+			for _, c := range n {
+				walk(c)
+			}
+		}
+	}
+	walk(v)
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal schema: %v", err)
+	}
+	return string(b)
 }

@@ -346,7 +346,7 @@ type LaunchPromotableInput struct {
 // hand-authoring) keeps the ~30 other fields' descriptions in sync with their
 // struct tags. On the practically-impossible inference error we fall back to
 // nil (inference); TestWorkflowInputSchema_FlexBoolPublished pins success.
-func workflowInputSchema() *jsonschema.Schema {
+func workflowInputSchema(rt runtime.Info) *jsonschema.Schema {
 	s, err := jsonschema.For[WorkflowInput](nil)
 	if err != nil || s == nil {
 		return nil
@@ -360,6 +360,7 @@ func workflowInputSchema() *jsonschema.Schema {
 	// volume (docs/spec-mate.md §2.8a.4a), so it is not published, and a plan
 	// still carrying it is refused by the schema, naming the field.
 	unpublishProperty(s, "codeVolume")
+	trimForMate(s, rt)
 	return s
 }
 
@@ -530,7 +531,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 			IdempotentHint: false,
 			OpenWorldHint:  boolPtr(false),
 		},
-		InputSchema: workflowInputSchema(),
+		InputSchema: workflowInputSchema(rt),
 	}, namingRepoConfigFile(engine, func(ctx context.Context, req *mcp.CallToolRequest, input WorkflowInput) (*mcp.CallToolResult, any, error) {
 		if input.Action != actionDescribeChange {
 			if refusal := describeOnlyRefusal(input); refusal != nil {

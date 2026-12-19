@@ -987,3 +987,59 @@ func TestServer_ObserveStandalone_ConfiguredProfileStillRequiresCredential(t *te
 		t.Fatalf("native project read changed after observe removal: %v", err)
 	}
 }
+
+// CT-LIST — A Mate's container lists neither zerops_record_fact nor
+// zerops_workspace_manifest; every other runtime lists both.
+// witness: internal/server/server.go | if rt := s.rtInfo; rt.InContainer && rt.MateEnabled { → if rt := s.rtInfo; rt.InContainer {
+func TestServer_CTLIST_MateListsNoV2FactTools(t *testing.T) {
+	// Non-parallel: t.Chdir rebases the state dir server.New derives.
+	t.Chdir(t.TempDir())
+	tests := []struct {
+		name string
+		rt   runtime.Info
+		want bool
+	}{
+		{name: "a Mate's container", rt: runtime.Info{InContainer: true, ServiceID: "s1", MateEnabled: true}},
+		{name: "a container without Mate", rt: runtime.Info{InContainer: true, ServiceID: "s1"}, want: true},
+		{name: "local with Mate enabled", rt: runtime.Info{MateEnabled: true}, want: true},
+		{name: "local", rt: runtime.Info{}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "test"}).WithServices(nil)
+			store, err := knowledge.GetEmbeddedStore()
+			if err != nil {
+				t.Fatalf("knowledge store: %v", err)
+			}
+			srv := New(context.Background(), mock, &auth.Info{ProjectID: "p1", Key: func() string { return "test" }, APIHost: "localhost"},
+				store, platform.NewMockLogFetcher(), nopStandupSSH{}, nil, tt.rt, nil)
+			t.Cleanup(srv.Stop) // what New starts in a Mate writes the state dir
+			ctx := context.Background()
+			st, ct := mcp.NewInMemoryTransports()
+			if _, err := srv.MCPServer().Connect(ctx, st, nil); err != nil {
+				t.Fatalf("server connect: %v", err)
+			}
+			session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0.1"}, nil).Connect(ctx, ct, nil)
+			if err != nil {
+				t.Fatalf("client connect: %v", err)
+			}
+			defer session.Close()
+			result, err := session.ListTools(ctx, &mcp.ListToolsParams{})
+			if err != nil {
+				t.Fatalf("list tools: %v", err)
+			}
+			listed := map[string]bool{}
+			for _, tool := range result.Tools {
+				listed[tool.Name] = true
+			}
+			for _, name := range []string{"zerops_record_fact", "zerops_workspace_manifest"} {
+				if listed[name] != tt.want {
+					t.Errorf("%s listed = %v, want %v", name, listed[name], tt.want)
+				}
+			}
+			if !listed["zerops_workflow"] {
+				t.Error("zerops_workflow is not listed")
+			}
+		})
+	}
+}
