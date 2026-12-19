@@ -13,6 +13,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 const staleAgents = "# My own notes\n\n<!-- ZCP:BEGIN -->\nDescribe each pushed revision.\n<!-- ZCP:END -->\n\nKept below.\n"
@@ -131,7 +132,7 @@ func TestRefreshAgentsAtWork_WaCommitted_CandidateWritesNothing(t *testing.T) {
 func TestWaitCommitted_WaSame_OtherBinaryIsNot(t *testing.T) {
 	t.Parallel()
 	other := filepath.Join(t.TempDir(), "zcp")
-	if err := os.WriteFile(other, []byte("x"), 0o755); err != nil {
+	if err := testexec.WriteFile(other, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)

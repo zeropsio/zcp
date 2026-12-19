@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // zcpSeedMain makes the pair's `main` zcp's seed — one parentless commit of
@@ -209,7 +211,7 @@ func TestMainSync_AMainThatMovesMidSwitchKeepsTheCheckoutOnIt(t *testing.T) {
 		"  person=$(GIT_AUTHOR_NAME=p GIT_AUTHOR_EMAIL=p@example.invalid GIT_COMMITTER_NAME=p GIT_COMMITTER_EMAIL=p@example.invalid " +
 		realGit + " commit-tree \"$4^{tree}\" -p \"$4\" -m \"the person's commit\") && " + realGit + " update-ref refs/heads/main \"$person\"\n" +
 		"fi\nexec " + realGit + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

@@ -17,7 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/testexec"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -69,7 +72,7 @@ func stubMac(t *testing.T, stdout, stderr string, code int, hold bool) (ran, rea
 		script += "printf x > \"$(dirname \"$0\")/ready\"\nexec cat \"$(dirname \"$0\")/hold\"\n"
 	}
 	script += "cat '" + out + "'\ncat '" + errOut + "' >&2\nexit " + strconv.Itoa(code) + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "mac"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "mac"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":/usr/bin:/bin")

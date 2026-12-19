@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestOnce_DevVersion_Skips(t *testing.T) {
@@ -75,7 +77,7 @@ func TestOnce_UpdateAvailable_AppliesWithoutShutdown(t *testing.T) {
 	dir := t.TempDir()
 	binaryPath := filepath.Join(dir, "zcp")
 	// The installed zcp answers its version: the update reads it again under the lock.
-	if err := os.WriteFile(binaryPath, []byte("#!/bin/sh\necho 'zcp 0.1.0 (test)'\n"), 0o755); err != nil {
+	if err := testexec.WriteFile(binaryPath, []byte("#!/bin/sh\necho 'zcp 0.1.0 (test)'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -123,7 +125,7 @@ func TestOnce_NotWritable_Skips(t *testing.T) {
 
 	dir := t.TempDir()
 	binaryPath := filepath.Join(dir, "zcp")
-	if err := os.WriteFile(binaryPath, []byte("old"), 0o755); err != nil {
+	if err := testexec.WriteFile(binaryPath, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(dir, 0o555); err != nil {
@@ -161,7 +163,7 @@ func TestOnce_ContextCancelled_NoUpdate(t *testing.T) {
 
 	dir := t.TempDir()
 	binaryPath := filepath.Join(dir, "zcp")
-	if err := os.WriteFile(binaryPath, []byte("old"), 0o755); err != nil {
+	if err := testexec.WriteFile(binaryPath, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

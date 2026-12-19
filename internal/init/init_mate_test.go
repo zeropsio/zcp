@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/testexec"
+
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -79,7 +81,7 @@ func (r *mateRig) installBundle(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatalf("mkdir bundle: %v", err)
 	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho '  --base-path  Public path prefix'\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(bin, []byte("#!/bin/sh\necho '  --base-path  Public path prefix'\n"), 0o700); err != nil {
 		t.Fatalf("write fake mate: %v", err)
 	}
 	current := filepath.Join(r.home, ".zcp", "mate", "current")

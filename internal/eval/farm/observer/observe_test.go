@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // obsCanonicalModelAnswer is a valid observer answer referencing step 5 of
@@ -59,7 +61,7 @@ func obsWriteCannedClaude(t *testing.T, dir, resultText string) string {
 	}
 	path := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat > /dev/null\nprintf '%s' " + obsShellQuote(string(out)) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -151,7 +153,7 @@ func obsWriteClaudeIsError(t *testing.T, dir, resultText string, exitCode int) s
 	}
 	path := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat > /dev/null\nprintf '%s' " + obsShellQuote(string(out)) + "\nexit " + strconv.Itoa(exitCode) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -259,7 +261,7 @@ func TestObserve_ErrorKind_Credential_EmptyToken(t *testing.T) {
 func TestObserve_ErrorKind_Timeout(t *testing.T) {
 	tmp := t.TempDir()
 	claudePath := filepath.Join(tmp, "claude")
-	if err := os.WriteFile(claudePath, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(claudePath, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -281,7 +283,7 @@ func TestObserve_ErrorKind_Timeout(t *testing.T) {
 func TestObserve_ErrorKind_Killed(t *testing.T) {
 	tmp := t.TempDir()
 	claudePath := filepath.Join(tmp, "claude")
-	if err := os.WriteFile(claudePath, []byte("#!/bin/sh\nkill -TERM $$\nsleep 5\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(claudePath, []byte("#!/bin/sh\nkill -TERM $$\nsleep 5\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 

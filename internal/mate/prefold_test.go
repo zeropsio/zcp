@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // fakePrefoldBin lays down a staged version whose entry point runs script.
@@ -24,7 +25,7 @@ func fakePrefoldBin(t *testing.T, version, script string) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(bin), err)
 	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+	if err := testexec.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
 		t.Fatalf("write bin: %v", err)
 	}
 }

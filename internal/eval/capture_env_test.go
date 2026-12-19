@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/capture"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestRunnerCaptureMCPConfig_UsesCurrentExecutableAndStrictSingleZeropsServer(t *testing.T) {
@@ -50,7 +51,7 @@ func TestRunnerUserSimulator_CaptureDisabledPreservesInheritedHome(t *testing.T)
 	binaryDir := t.TempDir()
 	observedPath := filepath.Join(t.TempDir(), "home.txt")
 	script := "#!/bin/sh\nprintf '%s' \"$HOME\" > \"$OBSERVED_HOME_PATH\"\nprintf '%s\\n' '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}'\n"
-	if err := os.WriteFile(filepath.Join(binaryDir, "claude"), []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(filepath.Join(binaryDir, "claude"), []byte(script), 0o700); err != nil {
 		t.Fatalf("write fake claude: %v", err)
 	}
 	parentHome := filepath.Join(t.TempDir(), "parent-home")

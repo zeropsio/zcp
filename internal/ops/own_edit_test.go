@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops/origintest"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // ownEditShell runs zcp's container commands on this machine with /var/www
@@ -76,8 +77,10 @@ func TestCommitOwnEdit_CommitsOnlyZcpsFilesOnTheWorkBranchAsZcp(t *testing.T) {
 	}
 	hook := func(body string) {
 		t.Helper()
-		write(".git/hooks/pre-commit", "#!/bin/sh\n"+body)
-		if err := os.Chmod(filepath.Join(root, ".git/hooks/pre-commit"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, ".git/hooks"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := testexec.WriteFile(filepath.Join(root, ".git/hooks/pre-commit"), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -172,7 +175,7 @@ func TestCommitOwnEdit_CommitChecksPastTheBudgetCommitNothing(t *testing.T) {
 	// running, then delivers its timeout and reports the exact requested bound.
 	stub := "#!/bin/sh\nbound=$1\nshift\n\"$@\" &\npid=$!\nprintf '%s %s\\n' \"$bound\" \"$pid\" > " + shellQuote(receipt) +
 		"\nread expiry < " + shellQuote(expire) + "\nkill \"$pid\" 2>/dev/null || :\nprintf killed > " + shellQuote(killed) + "\nwait \"$pid\" 2>/dev/null || :\nexit 124\n"
-	if err := os.WriteFile(filepath.Join(bin, "timeout"), []byte(stub), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "timeout"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	origintest.Git(t, root, "init", "-q", "-b", "feat-x")
@@ -183,7 +186,7 @@ func TestCommitOwnEdit_CommitChecksPastTheBudgetCommitNothing(t *testing.T) {
 	origintest.Git(t, root, "commit", "-q", "-m", "app")
 	first := origintest.Git(t, root, "rev-parse", "HEAD")
 	hook := "#!/bin/sh\nprintf '%s\\n' \"$$\" > " + shellQuote(hookStarted) + "\nread release < " + shellQuote(hold) + "\n"
-	if err := os.WriteFile(filepath.Join(root, ".git/hooks/pre-commit"), []byte(hook), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(root, ".git/hooks/pre-commit"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "zerops.yaml"), []byte("zerops:\n  - setup: dev\n    run:\n      start: zcp-devsup run\n"), 0o644); err != nil {

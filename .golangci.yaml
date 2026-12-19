@@ -110,6 +110,9 @@ linters:
             - "**/internal/platform/**/*.go"
           allow:
             - github.com/zeropsio/zcp/internal/platform
+            # testexec is stdlib-only test support (TX-ONEWRITER); only
+            # platform's _test.go files import it (architecture_test.go).
+            - github.com/zeropsio/zcp/internal/testexec
           deny:
             - pkg: github.com/zeropsio/zcp/internal
               desc: "platform/ is layer 1; no internal/ imports allowed"

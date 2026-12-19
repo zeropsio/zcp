@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // gnuStatPath is a PATH entry that makes `stat` GNU coreutils' — the
@@ -227,7 +229,7 @@ func withFakeSupervisor(t *testing.T, pathEntry string, statusExit int) string {
 		"status) echo '" + fakeSupervisorStatus + "'; exit " + strconv.Itoa(statusExit) + " ;;\n" +
 		"*) exit 1 ;;\n" +
 		"esac\n"
-	if err := os.WriteFile(filepath.Join(dir, "zcp-devsup"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "zcp-devsup"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if pathEntry == "" {

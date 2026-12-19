@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/capture"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestSpawnClaudeResume_Retrospective_TextOnlyArgs pins the D18 argv
@@ -32,7 +33,7 @@ func TestSpawnClaudeResume_Retrospective_TextOnlyArgs(t *testing.T) {
 	argvFile := filepath.Join(dir, "argv.txt")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argvFile + "\n" +
 		`printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"sess-x"}'` + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)

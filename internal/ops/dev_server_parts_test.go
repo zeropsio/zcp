@@ -22,6 +22,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestDevServer_ARestartOrStatusWithoutHealthPath_ProbesThePathTheStartDeclared(t *testing.T) {
@@ -123,7 +124,7 @@ func newLocalCurl(t *testing.T, c *devservertest.Container, responseSeconds, sta
 	clock := shellQuote(filepath.Join(bin, "clock"))
 	write := func(name, script string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		if err := testexec.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

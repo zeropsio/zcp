@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // stubDevsupScript stands in for zcp-devsup: `ctl status` exits $STUB_STATUS
@@ -124,7 +125,7 @@ func newDevsupHarness(t *testing.T, shell string, installed bool, extraEnv ...st
 		if err := syscall.Mkfifo(filepath.Join(h.stubDir, "hold"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(h.stubDir, "zcp-devsup"), []byte(stubDevsupScript), 0o755); err != nil {
+		if err := testexec.WriteFile(filepath.Join(h.stubDir, "zcp-devsup"), []byte(stubDevsupScript), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		path = append([]string{h.stubDir}, path...)

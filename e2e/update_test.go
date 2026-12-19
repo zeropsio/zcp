@@ -26,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestE2E_AsyncUpdate(t *testing.T) {
@@ -73,10 +75,7 @@ func TestE2E_AsyncUpdate(t *testing.T) {
 	// Copy "old" binary to a temp exec path.
 	dir := t.TempDir()
 	execPath := filepath.Join(dir, "zcp")
-	copyFile(t, oldBinary, execPath)
-	if err := os.Chmod(execPath, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	copyExecutable(t, oldBinary, execPath)
 
 	// Start the "old" binary as a subprocess.
 	// MCP server starts immediately. The background goroutine:
@@ -185,10 +184,7 @@ func TestE2E_AsyncUpdate_NoUpdate(t *testing.T) {
 
 	dir := t.TempDir()
 	execPath := filepath.Join(dir, "zcp")
-	copyFile(t, binary, execPath)
-	if err := os.Chmod(execPath, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	copyExecutable(t, binary, execPath)
 
 	originalBytes, err := os.ReadFile(execPath)
 	if err != nil {
@@ -279,22 +275,14 @@ func buildBinaryWithVersion(t *testing.T, srcDir, version string) string {
 	return out
 }
 
-// copyFile copies src to dst.
-func copyFile(t *testing.T, src, dst string) {
+// copyExecutable copies the binary at src to dst as an executable.
+func copyExecutable(t *testing.T, src, dst string) {
 	t.Helper()
-	in, err := os.Open(src)
+	data, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer in.Close()
-
-	out, err := os.Create(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-
-	if _, err := io.Copy(out, in); err != nil {
+	if err := testexec.WriteFile(dst, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

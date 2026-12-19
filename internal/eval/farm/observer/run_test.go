@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // writeFakeClaude writes an executable "claude" script at dir/claude and
@@ -22,7 +24,7 @@ func writeFakeClaude(t *testing.T, dir, envFile, cwdFile, stdinFile, resultJSON 
 		"pwd > " + cwdFile + "\n" +
 		"cat > " + stdinFile + "\n" +
 		"printf '%s' " + shellQuote(resultJSON) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -174,7 +176,7 @@ func TestRunObserver_TimeoutYieldsErrorStatus(t *testing.T) {
 	path := filepath.Join(dir, "claude")
 	// Never exits on its own within the test's timeout.
 	script := "#!/bin/sh\nsleep 30\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	cfg := RunConfig{
@@ -231,7 +233,7 @@ func writeFakeClaudeExit(t *testing.T, dir, resultJSON string, exitCode int) str
 		"cat > /dev/null\n" +
 		"printf '%s' " + shellQuote(resultJSON) + "\n" +
 		"exit " + strconv.Itoa(exitCode) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // censusLocalSSH runs each command in a local shell, as ssh hands it to the
@@ -707,7 +708,7 @@ func TestPoolMigrateCensus_OldGitWithoutWorktreeListZ_LinkedWorktreesNoCensus(t 
 	}
 	shim := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = worktree ]; then for a in \"$@\"; do if [ \"$a\" = -z ]; then echo \"error: unknown switch \\`z'\" >&2; exit 129; fi; done; fi\nexec " + realGit + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(shim, "git"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(shim, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

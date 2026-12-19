@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestBuildGitWritePushProbeCommand_Shape pins the load-bearing properties of
@@ -100,7 +102,7 @@ func TestGitAuthProbeCommands_TokenFromStdinOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitStub := "#!/bin/sh\ncase \" $* \" in *' push '*|*' fetch '*) printf 'GOT[%s]\\n' \"$GIT_TOKEN\" >> ../got;; esac\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(stub, "git"), []byte(gitStub), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(stub, "git"), []byte(gitStub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, cmd := range map[string]string{

@@ -13,6 +13,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/init/adapters"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func stubOpenCodeLookPathFound(_ string) (string, error) { return "/usr/local/bin/opencode", nil }
@@ -137,7 +138,7 @@ func TestOpenCode_Validate_ProbesResolvedBinary(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(installer), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(installer, []byte("#!/bin/sh\n"), 0o755); err != nil {
+				if err := testexec.WriteFile(installer, []byte("#!/bin/sh\n"), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}

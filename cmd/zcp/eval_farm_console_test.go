@@ -2,10 +2,11 @@ package main
 
 import (
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestFarmConsole_RefusesWithoutConsoleToken pins docs/spec-eval-farm.md
@@ -86,7 +87,7 @@ func TestNewConsoleHTTPServer_HasTimeouts(t *testing.T) {
 func TestConsole_RelativeClaudeFlagResolvedAtStartup(t *testing.T) {
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "fakeclaude")
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(scriptPath, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatalf("write fake claude: %v", err)
 	}
 

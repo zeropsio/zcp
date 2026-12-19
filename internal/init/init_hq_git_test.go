@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // INIT-HQ-GIT — A Mate's configuration gives its own git config the helper
@@ -28,7 +30,7 @@ func TestWriteHQGitHelper_InitHQGit_CloneOutsideTheDevCopyAnswered(t *testing.T)
 		t.Fatal(err)
 	}
 	fake := "#!/bin/sh\ncat >/dev/null\necho username=mate\necho password=the-mates-key\n"
-	if err := os.WriteFile(filepath.Join(bin, "zcp"), []byte(fake), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "zcp"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

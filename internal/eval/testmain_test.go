@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestMain removes the per-test-binary shared directory of fake
@@ -65,7 +67,7 @@ func sharedFakeExecutable(t *testing.T, body string) string {
 		return path
 	}
 	path := filepath.Join(dir, "fake-"+key[:16])
-	if err := os.WriteFile(path, []byte(body), 0o500); err != nil {
+	if err := testexec.WriteFile(path, []byte(body), 0o500); err != nil {
 		t.Fatalf("write shared fake executable: %v", err)
 	}
 	if sharedTest.fake == nil {

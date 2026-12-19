@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // A cwd in a folder of host's mount names that folder of the service; the
@@ -79,7 +81,7 @@ func writeFakeSudo(t *testing.T, bin, argsFile string, exit int) {
 	t.Helper()
 	body := "#!/bin/sh\nfor a; do printf '%s\\n' \"$a\"; done > " + ShellQuote(argsFile) +
 		"\necho 'sudo: a password is required'\necho 'sudo: a password is required' >&2\nexit " + strconv.Itoa(exit) + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte(body), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "sudo"), []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

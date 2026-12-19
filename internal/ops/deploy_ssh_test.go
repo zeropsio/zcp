@@ -17,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 type sshCall struct {
@@ -1395,13 +1396,13 @@ func TestBuildSSHCommand_RunsTheCrewSaveBeforeThePush(t *testing.T) {
 			mustRunGit(t, dir, env, "init", "-q", "-b", "main")
 			mustRunGit(t, dir, env, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "seed")
 			if tt.save != "" {
-				if err := os.WriteFile(filepath.Join(dir, ".git", "t3-crew-save"), []byte("#!/bin/sh\ncd \"$(dirname \"$0\")/..\" || exit 1\n"+tt.save), 0o755); err != nil {
+				if err := testexec.WriteFile(filepath.Join(dir, ".git", "t3-crew-save"), []byte("#!/bin/sh\ncd \"$(dirname \"$0\")/..\" || exit 1\n"+tt.save), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
 			// zcli records whether the save had run when the push started.
 			fake := "#!/bin/sh\nif [ -e saved ]; then echo after-save > pushed; else echo pushed > pushed; fi\n"
-			if err := os.WriteFile(filepath.Join(bin, "zcli"), []byte(fake), 0o755); err != nil {
+			if err := testexec.WriteFile(filepath.Join(bin, "zcli"), []byte(fake), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			env = append(env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -1501,7 +1502,7 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 			env := isolatedGitEnv(t)
 			mustRunGit(t, dir, env, "init", "-q", "-b", "main")
 			mustRunGit(t, dir, env, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "seed")
-			if err := os.WriteFile(filepath.Join(bin, "zcli"), []byte("#!/bin/sh\n"+tt.zcli), 0o755); err != nil {
+			if err := testexec.WriteFile(filepath.Join(bin, "zcli"), []byte("#!/bin/sh\n"+tt.zcli), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			env = append(env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -1568,7 +1569,7 @@ func newPushRig(t *testing.T, zcli string) *pushRig {
 	env := isolatedGitEnv(t)
 	mustRunGit(t, dir, env, "init", "-q", "-b", "main")
 	mustRunGit(t, dir, env, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "seed")
-	if err := os.WriteFile(filepath.Join(bin, "zcli"), []byte("#!/bin/sh\n"+zcli), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "zcli"), []byte("#!/bin/sh\n"+zcli), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	r := &pushRig{

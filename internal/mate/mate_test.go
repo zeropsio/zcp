@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestServeArgv: the supervised command carries no flag whose support
@@ -453,7 +454,7 @@ func TestLoadLiveEnv(t *testing.T) {
 
 func writeFakeBin(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(body), 0o700); err != nil {
 		t.Fatalf("write fake binary: %v", err)
 	}
 }

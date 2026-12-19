@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // pushKey is a key no other test uses, so a process list never matches
@@ -190,10 +191,10 @@ func TestPushCommands_KeyInAPrivateName_OnlyZcliSeesIt(t *testing.T) {
 			seen := t.TempDir()
 			r := newPushRig(t, "env > \"$SEEN/zcli\"\necho 'Deploying service'\n")
 			bin, _, _ := strings.Cut(strings.TrimPrefix(r.env[len(r.env)-1], "PATH="), string(os.PathListSeparator))
-			if err := os.WriteFile(filepath.Join(bin, "mv"), []byte("#!/bin/sh\nenv > \"$SEEN/mv\"\nexec "+shellQuote(realMv)+" \"$@\"\n"), 0o755); err != nil {
+			if err := testexec.WriteFile(filepath.Join(bin, "mv"), []byte("#!/bin/sh\nenv > \"$SEEN/mv\"\nexec "+shellQuote(realMv)+" \"$@\"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(r.dir, ".git", "t3-crew-save"), []byte("#!/bin/sh\nenv > \"$SEEN/save\"\n"), 0o755); err != nil {
+			if err := testexec.WriteFile(filepath.Join(r.dir, ".git", "t3-crew-save"), []byte("#!/bin/sh\nenv > \"$SEEN/save\"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			r.env = append(r.env, "SEEN="+seen, "ZEROPS_TOKEN="+containerToken)

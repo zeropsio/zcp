@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // fakeCurl serves the file of $CURL_SRC named by the URL's last segment (exit 22 when it lacks one) and
@@ -43,14 +45,14 @@ func installFrom(t *testing.T, src string) (string, []string) {
 	t.Helper()
 	bin, home := t.TempDir(), t.TempDir()
 	asked := filepath.Join(bin, "asked")
-	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(fakeCurl), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "curl"), []byte(fakeCurl), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "zstd"), []byte(fakeZstd), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "zstd"), []byte(fakeZstd), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// a non-root id: as root install.sh writes /usr/local/bin/zcp, the developer's own
-	if err := os.WriteFile(filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 1000\n"), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "id"), []byte("#!/bin/sh\necho 1000\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

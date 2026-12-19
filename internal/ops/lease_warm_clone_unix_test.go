@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // setsidStub stands in for setsid on a machine without one (macOS): it runs
@@ -68,7 +70,7 @@ func newWarmCloneBox(t *testing.T, shell string) *warmCloneBox {
 		if _, err := exec.LookPath("perl"); err != nil {
 			t.Skip("neither setsid nor perl is installed")
 		}
-		if err := os.WriteFile(filepath.Join(b.stubs, "setsid"), []byte(setsidStub), 0o755); err != nil {
+		if err := testexec.WriteFile(filepath.Join(b.stubs, "setsid"), []byte(setsidStub), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,7 +85,7 @@ func heldGit(t *testing.T) string {
 		t.Skip("git is not installed")
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(strings.ReplaceAll(heldGitStub, "REALGIT", shellQuote(gitPath))), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "git"), []byte(strings.ReplaceAll(heldGitStub, "REALGIT", shellQuote(gitPath))), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -237,7 +239,7 @@ if [ "$1" = -n ] && [ "$2" = LOCKFD ] && [ -n "$WARM_CHECKOUT_BLOCKED" ]; then
 fi
 exec REALFLOCK "$@"
 `
-	if err := os.WriteFile(filepath.Join(b.stubs, "flock"), []byte(strings.NewReplacer("REALFLOCK", shellQuote(flock), "LOCKFD", leaseCheckoutLockFD).Replace(script)), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(b.stubs, "flock"), []byte(strings.NewReplacer("REALFLOCK", shellQuote(flock), "LOCKFD", leaseCheckoutLockFD).Replace(script)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

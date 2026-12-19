@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // This file drives the real eval/farm/wrapper.sh (POSIX sh) against a real
@@ -238,10 +240,10 @@ func newWrapperHarness(t *testing.T) *wrapperHarness {
 	tmp := t.TempDir()
 	evaluatorPath := filepath.Join(tmp, "evaluator-src")
 	candidatePath := filepath.Join(tmp, "candidate-src")
-	if err := os.WriteFile(evaluatorPath, []byte(stubEvaluatorScript), 0o755); err != nil {
+	if err := testexec.WriteFile(evaluatorPath, []byte(stubEvaluatorScript), 0o755); err != nil {
 		t.Fatalf("write evaluator stub: %v", err)
 	}
-	if err := os.WriteFile(candidatePath, []byte(candidateStubScript), 0o755); err != nil {
+	if err := testexec.WriteFile(candidatePath, []byte(candidateStubScript), 0o755); err != nil {
 		t.Fatalf("write candidate stub: %v", err)
 	}
 
@@ -885,7 +887,7 @@ func TestWrapper_RedactionFailure_BlocksEvidenceAndCompletion(t *testing.T) {
 		"-pi) exit 97 ;;\n" +
 		"*) exec " + shQuote(realPerl) + " \"$@\" ;;\n" +
 		"esac\n"
-	if err := os.WriteFile(perlStub, []byte(stub), 0o755); err != nil {
+	if err := testexec.WriteFile(perlStub, []byte(stub), 0o755); err != nil {
 		t.Fatalf("write failing perl stub: %v", err)
 	}
 

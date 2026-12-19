@@ -42,7 +42,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/testexec"
+
 	"github.com/fsnotify/fsnotify"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 )
@@ -1161,19 +1164,9 @@ func writePreCommitHook(t *testing.T, checkout, body string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeExecFile(path, []byte("#!/bin/sh\n"+body)); err != nil {
+	if err := testexec.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// writeExecFile writes an executable a parallel test then runs. It holds
-// syscall.ForkLock while the file is open for writing, so no child forked
-// meanwhile inherits that descriptor; one that did keeps the file busy and
-// its exec fails with ETXTBSY ("Text file busy", CI run 50506480946).
-func writeExecFile(path string, data []byte) error {
-	syscall.ForkLock.Lock()
-	defer syscall.ForkLock.Unlock()
-	return os.WriteFile(path, data, 0o755)
 }
 
 func readFile(t *testing.T, path string) string {
@@ -1693,7 +1686,7 @@ func TestBrokeredGit_Relay_ConcurrentHelpers_SerialisedByLock(t *testing.T) {
 			})
 			stub := t.TempDir()
 			body := "#!/bin/sh\n" + ShellQuote(realMkdir) + " \"$@\" 2>/dev/null; rc=$?\ncase \"$*\" in *zcp-relay-*) [ $rc -eq 0 ] || echo held >> " + ShellQuote(held) + ";; esac\nexit $rc\n"
-			if err := writeExecFile(filepath.Join(stub, "mkdir"), []byte(body)); err != nil {
+			if err := testexec.WriteFile(filepath.Join(stub, "mkdir"), []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			writePreCommitHook(t, checkout, "git show "+h.first+":app.txt > "+ShellQuote(one)+" &\ngit show "+h.second+":lib.txt > "+ShellQuote(two)+" &\nwait\n")
@@ -2091,7 +2084,7 @@ func TestBrokeredGit_Relay_HelperText_SurvivesBothQuotingLayers(t *testing.T) {
 func shellRunsFromPath(t *testing.T, sh []string, name string) bool {
 	t.Helper()
 	stub, tmp := t.TempDir(), t.TempDir()
-	if err := writeExecFile(filepath.Join(stub, name), []byte("#!/bin/sh\necho zcp-stub-ran\n")); err != nil {
+	if err := testexec.WriteFile(filepath.Join(stub, name), []byte("#!/bin/sh\necho zcp-stub-ran\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), sh[0], append(slices.Clone(sh[1:]), "-c", name+" </dev/null")...) //nolint:gosec // a fixed probe in the shell under test
@@ -2167,7 +2160,7 @@ func TestBrokeredGit_Relay_StdinStagingFails_SaysSoInOneLine(t *testing.T) {
 					url, _ := l.repo(t, false, "org/app-1/appdev")
 					checkout := l.checkout(t, url)
 					stub := t.TempDir()
-					if err := writeExecFile(filepath.Join(stub, "mktemp"), []byte("#!/bin/sh\nexit 1\n")); err != nil {
+					if err := testexec.WriteFile(filepath.Join(stub, "mktemp"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 						t.Fatal(err)
 					}
 					parsed, err := ParseBrokeredGitArgs([]string{"commit", "--allow-empty", "-F", "-"})
@@ -2219,7 +2212,7 @@ func TestBrokeredGit_Relay_StdinStep_FallsBackToDdWithoutHeadC(t *testing.T) {
 			stub := t.TempDir()
 			refused := filepath.Join(t.TempDir(), "head-c-refused")
 			body := "#!/bin/sh\nfor a; do case \"$a\" in -c*) echo refused >> " + ShellQuote(refused) + "; echo 'head: illegal option -- c' >&2; exit 1;; esac; done\nexec " + ShellQuote(realHead) + " \"$@\"\n"
-			if err := writeExecFile(filepath.Join(stub, "head"), []byte(body)); err != nil {
+			if err := testexec.WriteFile(filepath.Join(stub, "head"), []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			var payload strings.Builder
@@ -3312,7 +3305,7 @@ func TestBrokeredGit_Access_PushInsideNonPushCall_GetsReadAndFails(t *testing.T)
 			l, _, checkout, relay := accessLab(t)
 			result := filepath.Join(t.TempDir(), "auto-push")
 			hook := filepath.Join(checkout, ".git", "hooks", "post-commit")
-			if err := writeExecFile(hook, []byte("#!/bin/sh\ngit push origin HEAD:refs/heads/auto > "+ShellQuote(result)+" 2>&1; echo \"rc=$?\" >> "+ShellQuote(result)+"\n")); err != nil {
+			if err := testexec.WriteFile(hook, []byte("#!/bin/sh\ngit push origin HEAD:refs/heads/auto > "+ShellQuote(result)+" 2>&1; echo \"rc=$?\" >> "+ShellQuote(result)+"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			l.run(t, sh, checkout, relay, "", "commit", "--allow-empty", "-m", "x").mustSucceed(t, "commit")
@@ -3645,7 +3638,7 @@ func TestBrokeredGit_Relay_LockBoundIsClockTimed(t *testing.T) {
 			stub := t.TempDir()
 			count := filepath.Join(t.TempDir(), "date-calls")
 			date := "#!/bin/sh\nn=$(cat " + ShellQuote(count) + " 2>/dev/null || echo 0)\nn=$((n + 1))\necho $n > " + ShellQuote(count) + "\ncase $n in 1) echo 1000;; 2) echo 1089;; *) echo 1091;; esac\n"
-			if err := writeExecFile(filepath.Join(stub, "date"), []byte(date)); err != nil {
+			if err := testexec.WriteFile(filepath.Join(stub, "date"), []byte(date), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			env := []string{"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH"), "LC_ALL=C"}

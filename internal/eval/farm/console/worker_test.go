@@ -15,6 +15,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/eval/farm"
 	"github.com/zeropsio/zcp/internal/eval/farm/observer"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // wkCallTimeout bounds how long a test waits for an expected (or absent)
@@ -560,7 +561,7 @@ func wkWriteEnvDumpingClaude(t *testing.T, dir, dumpFile string) string {
 	}
 	path := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat > /dev/null\nenv > " + wkShellQuote(dumpFile) + "\nprintf '%s' " + wkShellQuote(string(out)) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path

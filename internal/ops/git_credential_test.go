@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestGitCredentialHelper_Shape pins the inline credential helper that
@@ -345,7 +347,7 @@ func TestPersistedCredentialHelper_ByShellAndHost(t *testing.T) {
 func fakeZcpPath(t *testing.T, script string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "zcp"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "zcp"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return dir + ":" + os.Getenv("PATH")

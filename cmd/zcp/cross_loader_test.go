@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/testexec"
 	"github.com/zeropsio/zcp/internal/update"
 )
 
@@ -17,7 +18,7 @@ func seedOldStores(t *testing.T) update.Store {
 	t.Setenv("HOME", t.TempDir())
 	store := update.StoreAt(t.TempDir())
 	src := filepath.Join(t.TempDir(), "zcp")
-	if err := os.WriteFile(src, []byte("zcp 9.427.0"), 0o755); err != nil {
+	if err := testexec.WriteFile(src, []byte("zcp 9.427.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Place("9.427.0", src); err != nil {
@@ -154,7 +155,7 @@ func TestOldUpdater_LcrossContract_MateWithoutOneRefused(t *testing.T) {
 func TestOldUpdater_LcrossSelf_OtherLastGoodRefused(t *testing.T) {
 	store := seedOldStores(t)
 	other := filepath.Join(t.TempDir(), "zcp")
-	if err := os.WriteFile(other, []byte("zcp 9.430.0"), 0o755); err != nil {
+	if err := testexec.WriteFile(other, []byte("zcp 9.430.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := oldUpdater(store, time.Now(), other); err == nil || !strings.Contains(err.Error(), "not this zcp") {

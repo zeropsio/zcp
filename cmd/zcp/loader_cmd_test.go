@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // witness: cmd/zcp/loader_cmd.go | a.values["--request"] → a.values["--id"]
@@ -75,7 +76,7 @@ func writeDevZCP(t *testing.T, version string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "zcp-dev")
 	script := "#!/bin/sh\necho 'zcp " + version + " (abc123, today)'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin

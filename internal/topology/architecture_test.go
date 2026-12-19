@@ -47,6 +47,14 @@ func TestArchitectureLayering(t *testing.T) {
 			reason: "platform/ is layer 1; no internal/ imports allowed",
 		},
 		{
+			name:    "testexec-stdlib-only",
+			rootDir: "testexec",
+			deny: []string{
+				"github.com/zeropsio/zcp/internal/",
+			},
+			reason: "testexec is the one writer of a test's executables, imported by test files of every layer; imports stdlib only",
+		},
+		{
 			name:    "wire-stdlib-only",
 			rootDir: "telemetry/wire",
 			deny: []string{
@@ -147,6 +155,11 @@ func (r layerRule) check(t *testing.T) {
 		for _, imp := range f.Imports {
 			ipath := strings.Trim(imp.Path.Value, `"`)
 			if ipath == ownRoot || strings.HasPrefix(ipath, ownRoot+"/") {
+				continue
+			}
+			// A test file writes its executables through testexec
+			// (TX-ONEWRITER), which itself imports stdlib only.
+			if ipath == "github.com/zeropsio/zcp/internal/testexec" && strings.HasSuffix(path, "_test.go") {
 				continue
 			}
 			for _, denied := range r.deny {

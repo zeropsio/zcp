@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // rigShells are the shells a measurement test runs the push in: bash, and dash
@@ -33,7 +34,7 @@ func rigShells() []string {
 func rigTool(t *testing.T, r *pushRig, name, body string) {
 	t.Helper()
 	bin, _, _ := strings.Cut(strings.TrimPrefix(r.env[len(r.env)-1], "PATH="), string(os.PathListSeparator))
-	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

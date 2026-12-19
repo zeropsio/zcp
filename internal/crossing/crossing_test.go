@@ -15,6 +15,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/release"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func entry(asset string, body []byte) release.Asset {
@@ -328,7 +329,7 @@ func TestCross_CrossRelink_LocalBinOnlyLastGoodKept(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(home, ".local/bin/zcp"), []byte("old zcp"), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(home, ".local/bin/zcp"), []byte("old zcp"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("versions/9.427.0", filepath.Join(home, ".zcp/zcp/last-good")); err != nil {

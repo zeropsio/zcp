@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/capture"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // This file exercises zcp's own main() in a real child process (run via
@@ -949,7 +950,7 @@ func copyExecutableFile(t *testing.T, src, dst string) {
 	if err != nil {
 		t.Fatalf("read %s: %v", src, err)
 	}
-	if err := os.WriteFile(dst, data, 0o700); err != nil {
+	if err := testexec.WriteFile(dst, data, 0o700); err != nil {
 		t.Fatalf("write %s: %v", dst, err)
 	}
 }

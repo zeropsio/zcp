@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/testexec"
 	"github.com/zeropsio/zcp/internal/update"
 )
 
@@ -18,7 +19,7 @@ func TestStore_IPStore_LinkRecordRequests(t *testing.T) {
 	home := t.TempDir()
 	s := update.StoreAt(home)
 	bin := filepath.Join(t.TempDir(), "zcp")
-	if err := os.WriteFile(bin, []byte("v1"), 0o755); err != nil {
+	if err := testexec.WriteFile(bin, []byte("v1"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if s.Crossed() {

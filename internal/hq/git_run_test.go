@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestRunGit_ConfigOutputDoesNotExposeTheProjectKey(t *testing.T) {
@@ -277,7 +279,7 @@ func TestRunGit_CancellationLetsGitCleanUp(t *testing.T) {
 	// non-parallel: PATH selects the test's Git process.
 	dir := t.TempDir()
 	script := "#!/bin/sh\ntrap 'echo cleaned; exit 0' TERM\necho ready\necho padding\nread input\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0700); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "git"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

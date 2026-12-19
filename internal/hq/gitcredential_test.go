@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // git asks the helper with the remote's protocol and host; only the HQ this
@@ -191,7 +193,7 @@ func TestGitHubHelperConfig_OnlyZcpAnswersGitHub(t *testing.T) {
 		}
 	}
 	fakeZcp := "#!/bin/sh\ncat >/dev/null\necho username=x-access-token\necho password=minted\n"
-	if err := os.WriteFile(filepath.Join(bin, "zcp"), []byte(fakeZcp), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "zcp"), []byte(fakeZcp), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	persons := "[credential]\n\thelper = \"!f() { echo username=person; echo password=persons-token; }; f\"\n"

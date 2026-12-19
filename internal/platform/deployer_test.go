@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestSSHArgs_HostKeyOptions(t *testing.T) {
@@ -123,7 +125,7 @@ func TestSSHArgsBg(t *testing.T) {
 // non-parallel: t.Setenv puts a fake ssh first on PATH.
 func TestExecSSH_StoppedByItsContext_SaysWhy(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexec sleep 10\n"), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexec sleep 10\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -149,7 +151,7 @@ func TestSystemSSHDeployer_StreamSSH_StdoutOnly(t *testing.T) {
 	// The fake ssh records its argv, then runs the remote command (its last
 	// argument) in a local shell.
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\nfor last; do :; done\nexec sh -c \"$last\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -226,7 +228,7 @@ func TestExecSSHStdin_WritesTheSessionInput_NeverTheArgv(t *testing.T) {
 	// The fake runs its last argument in sh with its own stdin, as sshd runs
 	// the command, and records its argv.
 	fake := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$SSH_ARGV\"\nfor a; do cmd=$a; done\nexec sh -c \"$cmd\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -261,7 +263,7 @@ func TestExecSSHStdio_StreamsBothWaysAndReturnsExitCode(t *testing.T) {
 	// The fake records its argv one per line, then runs its last argument in
 	// sh with its own stdio, as sshd runs the command.
 	fake := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SSH_ARGV\"\nfor a; do cmd=$a; done\nexec sh -c \"$cmd\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -338,7 +340,7 @@ func TestExecSSHStdio_StreamsBothWaysAndReturnsExitCode(t *testing.T) {
 func TestExecSSHStdinWithin_TakesItsOwnCeiling(t *testing.T) {
 	bin := t.TempDir()
 	fake := "#!/bin/sh\nfor a; do cmd=$a; done\nexec sh -c \"$cmd\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

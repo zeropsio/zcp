@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // writeFakePackage lays down what a completed `npm install --prefix dir`
@@ -38,7 +39,7 @@ func writeFakePackage(t *testing.T, dir, version string, withBin bool) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(bin), err)
 	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho fake mate\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(bin, []byte("#!/bin/sh\necho fake mate\n"), 0o700); err != nil {
 		t.Fatalf("write bin: %v", err)
 	}
 }

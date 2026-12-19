@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/testexec"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -958,7 +959,7 @@ func (f *fakeHQ) initRepo(ctx context.Context, app, name string) string {
 		"grep -qxF \"own $repo $ref\" \"$FAKE_HQ_REFS\" && continue\n" +
 		"grep -qxF \"closed $repo $ref\" \"$FAKE_HQ_REFS\" && { echo \"change_closed: $ref is a change no longer open\" >&2; exit 1; }\n" +
 		"echo \"unknown_change: no change binds $ref\" >&2; exit 1;;\nesac\ndone\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(dir, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
 	f.repos[app+"/"+name] = true

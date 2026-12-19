@@ -16,6 +16,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/service"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestStart_UnknownService(t *testing.T) {
@@ -49,7 +50,7 @@ func TestStart_KnownService_ArgsCorrect(t *testing.T) {
 	// them. Keep the launch contract covered even without nginx in CI.
 	binDir := t.TempDir()
 	for _, name := range []string{"nginx", "code-server"} {
-		if err := os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		if err := testexec.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 			t.Fatalf("seed %s executable: %v", name, err)
 		}
 	}
@@ -226,7 +227,7 @@ func installFakeMateBundle(t *testing.T) string {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatalf("mkdir bundle: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, mate.BinName), []byte("#!/bin/sh\n: > '"+filepath.Join(home, "help-ran")+"'\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(filepath.Join(binDir, mate.BinName), []byte("#!/bin/sh\n: > '"+filepath.Join(home, "help-ran")+"'\n"), 0o700); err != nil {
 		t.Fatalf("write fake mate: %v", err)
 	}
 	pkgDir := filepath.Join(filepath.Dir(binDir), mate.PackageName)
@@ -610,7 +611,7 @@ func stageVersion(t *testing.T, version string) {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho "+version+"\n"), 0o700); err != nil {
+	if err := testexec.WriteFile(bin, []byte("#!/bin/sh\necho "+version+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 }

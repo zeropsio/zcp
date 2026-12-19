@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/eval/farm/observer"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // copyDir recursively copies src to dst (test fixture setup only).
@@ -84,7 +85,7 @@ func writeCannedClaude(t *testing.T, dir, resultText string) string {
 	}
 	path := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat > /dev/null\nprintf '%s' " + shellQuoteObserve(string(out)) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -110,7 +111,7 @@ func writeCannedClaudeCapturingStdin(t *testing.T, dir, resultText, stdinFile st
 	}
 	path := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ncat > " + stdinFile + "\nprintf '%s' " + shellQuoteObserve(string(out)) + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := testexec.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path

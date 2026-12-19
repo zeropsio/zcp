@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestMain runs zcp's main() when this binary is started with a zcp command
@@ -73,7 +75,7 @@ func sharedFakeExecutable(t *testing.T, body string) string {
 		return path
 	}
 	path := filepath.Join(dir, "fake-"+key[:16])
-	if err := os.WriteFile(path, []byte(body), 0o500); err != nil {
+	if err := testexec.WriteFile(path, []byte(body), 0o500); err != nil {
 		t.Fatalf("write shared fake executable: %v", err)
 	}
 	if sharedTest.fake == nil {

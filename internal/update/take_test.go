@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/testexec"
+
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/zeropsio/zcp/internal/release"
@@ -77,7 +79,7 @@ func (r *takeRelease) serve(t *testing.T) *Checker {
 func target(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "zcp")
-	if err := os.WriteFile(p, []byte("old zcp"), 0o755); err != nil {
+	if err := testexec.WriteFile(p, []byte("old zcp"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p

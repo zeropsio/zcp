@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // runInstallScript runs the repository's install.sh under root, with a curl that only records it ran.
@@ -16,7 +18,7 @@ func runInstallScript(t *testing.T, root string) (string, bool) {
 	bin := t.TempDir()
 	ran := filepath.Join(bin, "curl-ran")
 	fake := "#!/bin/sh\ntouch " + ran + "\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(fake), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "curl"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// A script that goes on past its guard retries the download; the bound ends it as a failure, not a hang.
