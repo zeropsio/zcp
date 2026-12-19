@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -22,11 +23,19 @@ type TryPage struct {
 	Caption string `json:"caption,omitempty" jsonschema:"What a person reads on the press, a few words (Mortgage calculator); needed when two pages would read alike."`
 }
 
-// tryRefusal refuses a Try no card could open: a setup, key, path, port or
-// caption outside the page file's rules (links.Validate), an item naming
-// both a page and a path or neither, a port without a path, or two items a
-// person could not tell apart. Nil when each can be carried.
-func tryRefusal(try []TryPage) *platform.PlatformError {
+// repoIdentity is HQ's rule for a repository identity: a letter or digit,
+// then up to 127 letters, digits, _ or -. HQ refuses a whole edit whose Try
+// names another, so zcp refuses it first.
+var repoIdentity = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+
+// tryRefusal refuses a Try no card could open: a repository outside HQ's
+// identity rule, a setup, key, path, port or caption outside the page file's
+// rules (links.Validate), an item naming both a page and a path or neither,
+// a port without a path, or two items a person could not tell apart, each in
+// its repository (repo, the described one, where the agent left it out). A
+// declared page reads by its own label, so only a path needs a caption to
+// differ. Nil when each can be carried; it runs before HQ is asked anything.
+func tryRefusal(try []TryPage, repo string) *platform.PlatformError {
 	seen := map[string]bool{}
 	for i, t := range try {
 		key, path := strings.TrimSpace(t.Page), strings.TrimSpace(t.Path)
@@ -35,7 +44,13 @@ func tryRefusal(try []TryPage) *platform.PlatformError {
 				fmt.Sprintf("try[%d]: %s.", i, what),
 				`Name a declared page, try=[{"setup":"web","page":"admin"}], or a path for this result, try=[{"setup":"web","path":"/hypoteka","caption":"Mortgage calculator"}].`)
 		}
+		in := strings.TrimSpace(t.Repo)
+		if in == "" {
+			in = repo
+		}
 		switch {
+		case !repoIdentity.MatchString(in):
+			return refuse(fmt.Sprintf("repo %q is no repository identity: a letter or digit, then letters, digits, _ or -", t.Repo))
 		case (key == "") == (path == ""):
 			return refuse("give the page's key or a path, one of them")
 		case t.Port != 0 && path == "":
@@ -50,7 +65,10 @@ func tryRefusal(try []TryPage) *platform.PlatformError {
 		if err := links.Validate(line); err != nil {
 			return refuse(err.Error())
 		}
-		reads := strings.TrimSpace(t.Repo) + "/" + line.Service + "|" + line.Label
+		reads := in + "/" + line.Service + "|" + line.Label
+		if line.Label == "" && key != "" {
+			reads += "|page:" + key
+		}
 		if seen[reads] {
 			return refuse("it reads like an earlier item on the same service; give each a caption of its own")
 		}
@@ -75,9 +93,6 @@ func tryItems(try []TryPage, repo string) []hq.TryItem {
 	return items
 }
 
-// tryWords is what describe's answer says of the result's Try as HQ answered
-// it: from an HQ that keeps no Try, that the card opens the services' usual
-// pages; else the pages it opens, ending with this description.
 // tryAnswer is the Try HQ answered it keeps in the description's revision
 // and words, the words saying so after them.
 func tryAnswer(answer hq.Change, sent []hq.TryItem, words string) ([]hq.TryItem, string) {
@@ -91,6 +106,9 @@ func tryAnswer(answer hq.Change, sent []hq.TryItem, words string) ([]hq.TryItem,
 	return *held, words + tryWords(held, sent)
 }
 
+// tryWords is what describe's answer says of the result's Try as HQ answered
+// it: from an HQ that keeps no Try, that the card opens the services' usual
+// pages; else the pages it opens, ending with this description.
 func tryWords(held *[]hq.TryItem, sent []hq.TryItem) string {
 	switch {
 	case held == nil && len(sent) > 0:

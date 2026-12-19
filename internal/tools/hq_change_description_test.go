@@ -12,7 +12,6 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -514,7 +513,7 @@ func TestDescribeChange(t *testing.T) {
 				kept.Head = lab.git("rev-parse", "HEAD")
 				want = &kept
 			}
-			if (got == nil) != (want == nil) || got != nil && !reflect.DeepEqual(*got, *want) {
+			if (got == nil) != (want == nil) || got != nil && *got != *want {
 				t.Errorf("kept = %+v, want %+v", got, want)
 			}
 			switch {

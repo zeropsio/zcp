@@ -163,6 +163,16 @@ type descriptionCopy struct {
 // servesDraft is whether the copy's dev servers run the described head: it
 // holds the described branch, or its working tree is that branch's pushed
 // head whatever branch it is on.
+// pages is the copy's pages line when it serves the Draft; a working note on
+// a branch the service no longer runs names none, the checkout serving
+// another Draft.
+func (c descriptionCopy) pages(ctx context.Context, ssh ops.SSHDeployer, stateDir string, rt runtime.Info) string {
+	if !c.servesDraft() {
+		return ""
+	}
+	return deployPages(ctx, ssh, stateDir, rt, c.name)
+}
+
 func (c descriptionCopy) servesDraft() bool {
 	return c.checkout == "" || c.atPushed
 }
@@ -698,17 +708,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return convertError(inputRefusal, WithRecoveryStatus()), nil, nil
 	}
 	target, err := resolveChangeTarget(stateDir, changeAsk{Service: input.Service, Branch: input.Branch, Verb: changeVerbDescribe})
-	var workcopy descriptionCopy
-	if err == nil {
-		workcopy, err = describedCopy(ctx, deps, target, input, openedCopy)
-	}
-	if err != nil {
-		// No copy of zcp's holds the setup repository's own edit, pushed
-		// from the agent's shell: a describe of it is no Draft refusal.
-		if answer, aimed := setupHandoverOnRefusal(stateDir, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, describedSetupChange); aimed {
-			return answer, nil, nil
-		}
-		return convertError(err, WithRecoveryStatus()), nil, nil
+	workcopy, refused := describedTarget(ctx, deps, hqc, target, err, input, openedCopy)
+	if refused != nil {
+		return refused, nil, nil
 	}
 	target.Branch = workcopy.branch
 	service, parts := changeService(stateDir, target, input.Service, target.Branch)
@@ -808,7 +810,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	try := tryItems(input.Try, ref.Repo)
-	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head, try)
+	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
 	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, ask, try)
@@ -826,7 +828,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
-		Pages:          deployPages(ctx, ssh, stateDir, rt, workcopy.name),
+		Pages:          workcopy.pages(ctx, ssh, stateDir, rt),
 	}
 	result.Try, shotWords = tryAnswer(answer, try, shotWords)
 	if !ask.Handover {
@@ -1079,6 +1081,29 @@ func describedPick(target changeTarget, fresh *hq.MateState, kept []workflow.HQC
 
 // describedCopy is the copy a describe reads, as opened or read now, at the
 // head the caller expects.
+// describedTarget is the copy of the change a describe addresses (target,
+// resolved unless err), else the answer refusing it: a Try no card opens,
+// checked in the target's repository before HQ is asked anything, or no copy
+// to describe.
+func describedTarget(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, target changeTarget, err error, input WorkflowInput, openedCopy *descriptionCopy) (descriptionCopy, *mcp.CallToolResult) {
+	var workcopy descriptionCopy
+	if err == nil {
+		if refusal := tryRefusal(input.Try, target.Repo); refusal != nil {
+			return workcopy, convertError(refusal, WithRecoveryStatus())
+		}
+		workcopy, err = describedCopy(ctx, deps, target, input, openedCopy)
+	}
+	if err != nil {
+		// No copy of zcp's holds the setup repository's own edit, pushed
+		// from the agent's shell: a describe of it is no Draft refusal.
+		if answer, aimed := setupHandoverOnRefusal(deps.StateDir, input, func() hq.MateRead { return hqc.ReadMate(hq.MatePartChanges) }, describedSetupChange); aimed {
+			return workcopy, answer
+		}
+		return workcopy, convertError(err, WithRecoveryStatus())
+	}
+	return workcopy, nil
+}
+
 func describedCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, input WorkflowInput, openedCopy *descriptionCopy) (descriptionCopy, error) {
 	workcopy := descriptionCopy{}
 	if openedCopy != nil {
@@ -1195,9 +1220,6 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 	if input.ExpectedHead != "" && !topology.IsCommitRef(input.ExpectedHead) {
 		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
 			"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Pass the commit you pushed for this draft.")
-	}
-	if refusal := tryRefusal(input.Try); refusal != nil {
-		return "", "", refusal
 	}
 	return text, title, nil
 }
@@ -1427,11 +1449,8 @@ const noRepositoryYet = `A pair gets its repository once this Mate is in an appl
 // keepChangeDescription keeps the words — and the title given with them —
 // with the change they were written for in the ledger, recording the change
 // on its branch when the ledger did not keep it yet.
-func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string, try []hq.TryItem) error {
+func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string) error {
 	kept := &workflow.ChangeDescription{Text: text, Title: title, Change: ref.Number, Head: head}
-	if len(try) > 0 {
-		kept.Try = try
-	}
 	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
 			c.Repos, c.Branch, c.Title, c.Source = []string{ref.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState

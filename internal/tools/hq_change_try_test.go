@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
 )
 
 // describeWithTry describes the Draft with try, HQ answering the edit with
@@ -148,8 +150,12 @@ func TestDescribe_HCTryAnswer_AnHQKeepingNoTrySaysSo(t *testing.T) {
 // witness: internal/tools/hq_change_try.go | 		case (key == "") == (path == ""): → 		case key == "" && path == "":
 // witness: internal/tools/hq_change_try.go | 		if seen[reads] { → 		if false {
 // witness: internal/tools/workflow.go | 	case len(input.Try) > 0 && → 	case false &&
+// witness: internal/tools/hq_change_try.go | 		case !repoIdentity.MatchString(in): → 		case false:
+// witness: internal/tools/hq_change_try.go | 			in = repo → 			in = ""
+// witness: internal/tools/hq_change_try.go | 			reads += "|page:" + key → 			reads += ""
+// witness: internal/tools/hq_change_open.go | 	if refusal := tryRefusal(input.Try, target.Repo); refusal != nil { → 	if refusal := tryRefusal(nil, target.Repo); refusal != nil {
 func TestDescribe_HCTryShape_RefusesATryNoCardOpens(t *testing.T) {
-	t.Parallel()
+	// non-parallel: open-change's openHQ reads the live identity before the supplied link.
 	for _, tc := range []struct {
 		name string
 		try  []TryPage
@@ -166,8 +172,12 @@ func TestDescribe_HCTryShape_RefusesATryNoCardOpens(t *testing.T) {
 		{"another origin", []TryPage{{Setup: "web", Path: "//evil.example/x"}}, true},
 		{"no setup", []TryPage{{Path: "/"}}, true},
 		{"two that read alike", []TryPage{{Setup: "web", Path: "/a"}, {Setup: "web", Path: "/c"}}, true},
+		{"two declared pages, each by its label", []TryPage{{Setup: "web", Page: "admin"}, {Setup: "web", Page: "orders"}}, false},
+		{"the described repository named and left out", []TryPage{{Setup: "web", Path: "/a"}, {Repo: "code", Setup: "web", Path: "/c"}}, true},
+		{"another repository's service", []TryPage{{Setup: "web", Path: "/a"}, {Repo: "shop", Setup: "web", Path: "/c"}}, false},
+		{"no repository identity", []TryPage{{Repo: "owner/shop", Setup: "web", Page: "admin"}}, true},
 	} {
-		if got := tryRefusal(tc.try); (got != nil) != tc.bad {
+		if got := tryRefusal(tc.try, "code"); (got != nil) != tc.bad {
 			t.Errorf("%s: refusal = %v, want refused: %t", tc.name, got, tc.bad)
 		}
 	}
@@ -179,5 +189,16 @@ func TestDescribe_HCTryShape_RefusesATryNoCardOpens(t *testing.T) {
 	}
 	if got := describeOnlyRefusal(WorkflowInput{Action: "open-change", Description: "Adds a page.", Try: []TryPage{{Setup: "web", Path: "/"}}}); got != nil {
 		t.Errorf("try on open-change with a description was refused: %v", got)
+	}
+	// open-change refuses it before HQ opens a Draft the words never reach.
+	stateDir, rt := openTaskState(t, openTaskRepo, "")
+	doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("open-change with a Try no card opens sent %s %s", req.Method, req.URL.Path)
+		return nil, errors.New("unexpected request to HQ")
+	})
+	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir, SSH: &stubSSH{}}, rt, serverWork{},
+		WorkflowInput{Service: "devpool-3", Title: "The work", Description: "Adds a page.", Try: []TryPage{{Setup: "web", Page: "admin", Path: "/app"}}})
+	if err != nil || res == nil || !res.IsError || !strings.Contains(resultText(t, res), "try[0]") {
+		t.Errorf("open-change with page and path = %v, %v, want the try refused", res, err)
 	}
 }
