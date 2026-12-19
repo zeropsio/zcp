@@ -151,7 +151,6 @@ func TestBrowserBatch_HandsTheCallToTheBrowsersTurn(t *testing.T) {
 	// Not parallel: overrides the package's browser runner and scale.
 	runner := &callRunner{}
 	defer OverrideBrowserRunnerForTest(runner)()
-	defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 	call := BrowserCall{ID: "toolu_03", Client: "claude-code"}
 
 	if _, err := BrowserBatch(t.Context(), BrowserBatchInput{URL: "https://appdev.example.invalid", Call: call}); err != nil {

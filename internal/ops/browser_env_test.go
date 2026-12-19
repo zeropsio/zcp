@@ -78,7 +78,6 @@ func (w *walkRunner) Run(ctx context.Context, stdin string, _ time.Duration, cal
 func signInWith(t *testing.T, runner browserRunner, values map[string]string, written [][]string) *BrowserBatchResult {
 	t.Helper()
 	defer OverrideBrowserRunnerForTest(runner)()
-	defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 	result, err := BrowserBatch(t.Context(), BrowserBatchInput{
 		URL: "https://appdev.example.invalid/sign-in", EnvStorePath: envStoreOf(t, values), InMate: true, Commands: written,
 	})
@@ -144,7 +143,6 @@ func (p *pageRunner) Run(_ context.Context, stdin string, _ time.Duration, _ []b
 func TestBrowserBatch_EnvPlaceholder_ReachesThePageAsTheValue(t *testing.T) {
 	runner := &pageRunner{}
 	defer OverrideBrowserRunnerForTest(runner)()
-	defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 
 	_, err := BrowserBatch(t.Context(), BrowserBatchInput{
 		URL:          "https://appdev.example.invalid/sign-in",
@@ -193,7 +191,6 @@ func TestBrowserBatch_EnvPlaceholder_RefusedBeforeTheBrowserOpens(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &pageRunner{}
 			defer OverrideBrowserRunnerForTest(runner)()
-			defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 			store := tt.store
 			if store == "" {
 				store = fenEnvStore(t)
@@ -308,7 +305,6 @@ func TestBrowserBatch_EnvPlaceholder_TheResultKeepsThePlaceholder(t *testing.T) 
 		return nil, ""
 	}}
 	defer OverrideBrowserRunnerForTest(runner)()
-	defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 
 	written := [][]string{
 		{"fill", "#email", "{{env:TEST_EMAIL}}"},
@@ -650,12 +646,10 @@ func TestBrowserBatch_EnvPlaceholder_AMissingKeyIsWordedByWhereZcpRuns(t *testin
 	for _, inMate := range []bool{true, false} {
 		runner := &pageRunner{}
 		restoreRunner := OverrideBrowserRunnerForTest(runner)
-		restoreScale := OverrideBrowserScaleForTest(func(context.Context) error { return nil })
 		_, err := BrowserBatch(t.Context(), BrowserBatchInput{
 			URL: "https://appdev.example.invalid/sign-in", EnvStorePath: fenEnvStore(t), InMate: inMate,
 			Commands: [][]string{{"fill", "#key", "{{env:SIGNING_KEY}}"}},
 		})
-		restoreScale()
 		restoreRunner()
 		var refusal *platform.PlatformError
 		if !errors.As(err, &refusal) {
@@ -738,7 +732,6 @@ func TestBrowserBatch_EnvPlaceholder_InJavaScriptOutsideAQuotedStringIsRefused(t
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &pageRunner{}
 			defer OverrideBrowserRunnerForTest(runner)()
-			defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 			_, err := BrowserBatch(t.Context(), BrowserBatchInput{
 				URL: "https://appdev.example.invalid/sign-in", EnvStorePath: fenEnvStore(t), InMate: true, Commands: [][]string{tt.command},
 			})
@@ -818,13 +811,11 @@ func TestBrowserBatch_EnvPlaceholder_AValueOverTheLengthLimitIsRefused(t *testin
 	}{{length: 4096}, {length: 4097, refused: true}} {
 		runner := &pageRunner{}
 		restoreRunner := OverrideBrowserRunnerForTest(runner)
-		restoreScale := OverrideBrowserScaleForTest(func(context.Context) error { return nil })
 		value := strings.Repeat("k3y-", tt.length/4+1)[:tt.length]
 		_, err := BrowserBatch(t.Context(), BrowserBatchInput{
 			URL: "https://appdev.example.invalid/sign-in", EnvStorePath: envStoreOf(t, map[string]string{"TEST_KEY": value}), InMate: true,
 			Commands: [][]string{{"fill", "#key", "{{env:TEST_KEY}}"}},
 		})
-		restoreScale()
 		restoreRunner()
 		if (err != nil) != tt.refused || (tt.refused && runner.lastStdin != "") {
 			t.Errorf("a value of %d bytes: refused = %v (ran %v), want %v before the browser", tt.length, err != nil, runner.lastStdin != "", tt.refused)
@@ -976,7 +967,6 @@ func TestBrowserBatch_EnvPlaceholder_JavaScriptIsReadPastAgentBrowsersGlobalFlag
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &pageRunner{}
 			defer OverrideBrowserRunnerForTest(runner)()
-			defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 			_, err := BrowserBatch(t.Context(), BrowserBatchInput{
 				URL: "https://appdev.example.invalid/sign-in", EnvStorePath: envStoreOf(t, map[string]string{"TEST_PASSWORD": password}), InMate: true,
 				Commands: [][]string{tt.command},
@@ -1021,7 +1011,6 @@ func TestBrowserBatch_EnvPlaceholder_AfterAComment_APageReadsIsRefusedInCode(t *
 		t.Run(tt.name, func(t *testing.T) {
 			runner := &pageRunner{}
 			defer OverrideBrowserRunnerForTest(runner)()
-			defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 			_, err := BrowserBatch(t.Context(), BrowserBatchInput{
 				URL: "https://appdev.example.invalid/sign-in", EnvStorePath: fenEnvStore(t), InMate: true, Commands: [][]string{{"eval", tt.source}},
 			})

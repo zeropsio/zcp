@@ -448,76 +448,16 @@ const (
 	browserScreenshotMaxHeight = 8000
 )
 
-const (
-	// browserScaleDelta is added to CURRENT container usage (relative "+"
-	// form), so the granted headroom is independent of baseline load.
-	// browserScaleWindow is zsc's minimum (10m); the boost auto-reverts when
-	// idle or after the window, so we never leave the container scaled up.
-	browserScaleDelta  = "+2GiB"
-	browserScaleWindow = "10m"
-	// browserScaleExecTimeout bounds the zsc call so a hung CLI never blocks
-	// the browser longer than necessary.
-	browserScaleExecTimeout = 15 * time.Second
-	// browserHeadroomTargetBytes is the free-RAM floor (ceiling − current) we
-	// want before launching Chrome. ~1.2 GiB comfortably covers a page render
-	// on top of the agent container's ~1.8 GiB baseline.
-	browserHeadroomTargetBytes = 1288490188 // 1.2 GiB
-	// browserScaleSettle bounds the wait for the grant to land — zsc returns
-	// after REQUESTING the scale, and "up to 10 seconds for resources to be
-	// assigned" (zsc scale --help).
-	browserScaleSettle = 11 * time.Second
-)
-
-// browserScale grants the Chrome renderer RAM headroom before launch.
-// agent-browser/Chrome spikes 300-700 MB; on a tightly-provisioned agent
-// container (default 2 GiB, ~90% baseline from code-server + the agent + the
-// MCP server) that spike thrashes the cgroup ceiling and every CDP command
-// times out (open/snapshot hang while daemon-level commands still respond —
-// the wedge users hit). `zsc scale ram` grants RAM live (no restart —
-// verified) and auto-reverts, so we boost right before the batch and let it
-// lapse. Best-effort + injectable: a scale failure (zsc absent, maxRam
-// ceiling) never blocks the browser; agent-browser proceeds and degrades
-// exactly as before.
-var browserScale = defaultBrowserScale
-
-// defaultBrowserScale boosts container RAM via `zsc scale ram +2GiB 10m` when
-// free headroom is below target, then waits for the grant to land so Chrome
-// has room before it launches. No-op outside a ZCP container (no zsc on PATH)
-// or when headroom is already sufficient (a prior boost still active, or an
-// idle container). Returns the zsc error for the caller to LOG — never to act
-// on; the browser runs regardless.
-func defaultBrowserScale(ctx context.Context) error {
-	if _, err := exec.LookPath("zsc"); err != nil {
-		return nil // not a ZCP container — nothing to scale
-	}
-	if free, ok := containerFreeRAMBytes(); ok && free >= browserHeadroomTargetBytes {
-		return nil // already enough headroom (idle, or a prior boost still active)
-	}
-	cctx, cancel := context.WithTimeout(ctx, browserScaleExecTimeout)
-	defer cancel()
-	if err := exec.CommandContext(cctx, "zsc", "scale", "ram", browserScaleDelta, browserScaleWindow).Run(); err != nil {
-		return fmt.Errorf("zsc scale ram: %w", err)
-	}
-	// zsc returns after REQUESTING the grant; it lands within ~10s. Poll the
-	// cgroup ceiling so the headroom is live before Chrome launches.
-	deadline := time.Now().Add(browserScaleSettle)
-	for time.Now().Before(deadline) {
-		if free, ok := containerFreeRAMBytes(); ok && free >= browserHeadroomTargetBytes {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-	return nil
-}
-
 // containerMemoryMax reads the container's cgroup-v2 memory ceiling: limit 0
 // when unbounded, ok=false when unreadable (not a Linux container).
 func containerMemoryMax() (limit int64, ok bool) {
-	raw, err := os.ReadFile("/sys/fs/cgroup/memory.max")
+	return readCgroupLimit("memory.max")
+}
+
+// readCgroupLimit reads one cgroup-v2 memory limit file: 0 when "max"
+// (unbounded), ok=false when unreadable.
+func readCgroupLimit(name string) (limit int64, ok bool) {
+	raw, err := os.ReadFile("/sys/fs/cgroup/" + name)
 	if err != nil {
 		return 0, false
 	}
@@ -532,37 +472,40 @@ func containerMemoryMax() (limit int64, ok bool) {
 	return limit, true
 }
 
-// containerFreeRAMBytes returns free bytes (cgroup-v2 memory.max − .current),
-// ok=false when unreadable (not a Linux container) or unbounded. Best-effort:
-// callers proceed on !ok.
+// containerFreeRAMBytes returns the bytes the container can still take
+// before the kernel brakes it, ok=false when unreadable (not a Linux
+// container). Best-effort: callers proceed on !ok.
 func containerFreeRAMBytes() (int64, bool) {
-	maxB, ok := containerMemoryMax()
-	if !ok {
-		return 0, false
-	}
-	if maxB == 0 { // unbounded ceiling — effectively unlimited headroom
-		return 1 << 62, true
-	}
+	high, okHigh := readCgroupLimit("memory.high")
+	maxB, okMax := readCgroupLimit("memory.max")
 	curRaw, err := os.ReadFile("/sys/fs/cgroup/memory.current")
+	if !okHigh || !okMax || err != nil {
+		return 0, false
+	}
+	cur, err := strconv.ParseInt(strings.TrimSpace(string(curRaw)), 10, 64)
 	if err != nil {
 		return 0, false
 	}
-	curB, err := strconv.ParseInt(strings.TrimSpace(string(curRaw)), 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	if curB >= maxB {
-		return 0, true
-	}
-	return maxB - curB, true
+	return freeBelowBrake(high, maxB, cur), true
 }
 
-// OverrideBrowserScaleForTest swaps the RAM pre-scaler and returns a restore
-// func. Tests use this to assert the invocation without shelling out to zsc.
-func OverrideBrowserScaleForTest(fn func(context.Context) error) func() {
-	old := browserScale
-	browserScale = fn
-	return func() { browserScale = old }
+// freeBelowBrake is what the container can take before its brake: Zerops
+// sets memory.high to the grant minus the reserve (minFreeRam) at every
+// grant change, and above it every process in the container stalls, so the
+// brake is memory.high, memory.max while high is unbounded, and 1<<62 when
+// both are. Limits are 0 for unbounded.
+func freeBelowBrake(high, maxB, current int64) int64 {
+	brake := high
+	if brake == 0 || (maxB != 0 && maxB < brake) {
+		brake = maxB
+	}
+	if brake == 0 {
+		return 1 << 62
+	}
+	if current >= brake {
+		return 0
+	}
+	return brake - current
 }
 
 // cdpWedgeSignals are per-step error substrings that indicate Chrome
@@ -674,18 +617,6 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	release, fresh, note := turn.Release, turn.Fresh, turn.Note
 	record.Fresh = fresh
 	record.FreeBefore, record.CeilingBefore = readBrowserRAM()
-
-	// Grant the Chrome renderer RAM headroom before the page loads — on a
-	// tightly provisioned agent container the 300-700 MB spike otherwise
-	// thrashes the cgroup ceiling and every CDP command times out.
-	// Best-effort + auto-reverting (see browserScale); a scale failure never
-	// blocks the browser, it just degrades to the pre-fix behaviour.
-	grantStart := time.Now()
-	if err := browserScale(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "zerops_browser: RAM pre-scale failed (continuing): %v\n", err)
-	}
-	record.Grant = time.Since(grantStart)
-	_, record.CeilingAfter = readBrowserRAM()
 
 	start := time.Now()
 	stdout, stderr, truncated, runErr := browserRun.Run(ctx, string(stdinBytes), timeout, caller)
@@ -1335,16 +1266,15 @@ func OverrideBrowserCallLogForTest(fn func(string)) func() {
 }
 
 // browserCallRecord is what one call spent where: its wait for the browser,
-// how it got one and why, the RAM it found and the grant, its walk and the
-// hand-back. Bytes are -1 where the container's memory could not be read and
+// how it got one and why, the RAM it found, its walk and the hand-back. Bytes are -1 where the container's memory could not be read and
 // 1<<62 where the ceiling is unbounded.
 type browserCallRecord struct {
-	Call, Isolation                         string
-	Queued, Acquire, Grant, Walk, Release   time.Duration
-	Behind, Steps, FailedSteps              int
-	Fresh                                   bool
-	Why, HandBack, Failed                   string
-	FreeBefore, CeilingBefore, CeilingAfter int64
+	Call, Isolation                string
+	Queued, Acquire, Walk, Release time.Duration
+	Behind, Steps, FailedSteps     int
+	Fresh                          bool
+	Why, HandBack, Failed          string
+	FreeBefore, CeilingBefore      int64
 }
 
 // line is the record as one key=value line.
@@ -1370,13 +1300,13 @@ func (r browserCallRecord) line() string {
 	if r.Failed != "" {
 		return line
 	}
-	return line + fmt.Sprintf(" freeBefore=%s ceiling=%s grantMs=%d grant=%s walkMs=%d steps=%d failedSteps=%d handBack=%s releaseMs=%d",
-		browserBytes(r.FreeBefore), browserBytes(r.CeilingBefore), ms(r.Grant), browserGrantBytes(r.CeilingBefore, r.CeilingAfter),
+	return line + fmt.Sprintf(" freeBefore=%s ceiling=%s walkMs=%d steps=%d failedSteps=%d handBack=%s releaseMs=%d",
+		browserBytes(r.FreeBefore), browserBytes(r.CeilingBefore),
 		ms(r.Walk), r.Steps, r.FailedSteps, r.HandBack, ms(r.Release))
 }
 
-// readBrowserRAM is the container's free memory and ceiling as the RAM grant
-// reads them, -1 each where unreadable.
+// readBrowserRAM is the container's free memory below its brake and its
+// ceiling (memory.max, the grant), -1 each where unreadable.
 func readBrowserRAM() (free, ceiling int64) {
 	free, ceiling = -1, -1
 	if f, ok := containerFreeRAMBytes(); ok {
@@ -1403,26 +1333,13 @@ func browserBytes(b int64) string {
 	return strconv.FormatInt(b>>20, 10) + "MiB"
 }
 
-// The words of a call line for an unbounded ceiling and a grant that raised
-// nothing.
+// The words of a call line for an unbounded ceiling, unread memory and a
+// stopped browser.
 const (
 	browserRAMUnbounded    = "max"
-	browserGrantNone       = "none"
 	browserRAMUnread       = "unknown"
 	browserHandBackStopped = "stopped"
 )
-
-// browserGrantBytes is how far the ceiling rose around the grant: "none"
-// when it did not, "unknown" when either read failed.
-func browserGrantBytes(before, after int64) string {
-	switch {
-	case before < 0 || after < 0:
-		return browserRAMUnread
-	case before == 0 || after <= before:
-		return browserGrantNone
-	}
-	return "+" + strconv.FormatInt((after-before)>>20, 10) + "MiB"
-}
 
 // browserHandBack words how the call left the browser.
 func browserHandBack(reuse bool, isolation string, err error) string {

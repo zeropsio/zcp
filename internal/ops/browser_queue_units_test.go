@@ -84,21 +84,34 @@ func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testi
 // witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, isolation, err) → 	record.HandBack = ""
 // witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why → 	record.Queued, record.Behind, record.Why = 0, 0, ""
 // witness: internal/ops/browser.go | 	case b >= 1<<62: → 	case b == 0 || b >= 1<<62:
-// witness: internal/ops/browser.go | 	case before == 0 || after <= before: → 	case before == 0:
+// witness: internal/ops/browser.go | 	brake := high → 	brake := maxB
+// witness: internal/ops/browser.go | 	if brake == 0 || (maxB != 0 && maxB < brake) { → 	if brake == 0 {
 func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.T) {
 	line := browserCallRecord{
 		Call: "toolu_1", Isolation: BrowserIsolationTab, Queued: 3 * time.Second, Behind: 1, Acquire: 5500 * time.Millisecond,
-		Fresh: true, Why: "no browser was running", FreeBefore: 930 << 20, CeilingBefore: 2048 << 20, CeilingAfter: 4096 << 20,
-		Grant: 4 * time.Second, Walk: 9 * time.Second, Steps: 7, FailedSteps: 1, HandBack: "warm", Release: 200 * time.Millisecond,
+		Fresh: true, Why: "no browser was running", FreeBefore: 930 << 20, CeilingBefore: 2048 << 20,
+		Walk: 9 * time.Second, Steps: 7, FailedSteps: 1, HandBack: "warm", Release: 200 * time.Millisecond,
 	}.line()
 	for _, want := range []string{"call=toolu_1", "isolation=tab", "queuedMs=3000", "behind=1", "acquireMs=5500", `acquire=fresh "no browser was running"`,
-		"freeBefore=930MiB", "ceiling=2048MiB", "grantMs=4000", "grant=+2048MiB", "walkMs=9000", "steps=7", "failedSteps=1", "handBack=warm", "releaseMs=200"} {
+		"freeBefore=930MiB", "ceiling=2048MiB", "walkMs=9000", "steps=7", "failedSteps=1", "handBack=warm", "releaseMs=200"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line %q lacks %q", line, want)
 		}
 	}
-	if got := browserGrantBytes(2048<<20, 2048<<20); got != "none" {
-		t.Errorf("grant on an unchanged ceiling = %q, want none", got)
+	const mib = 1 << 20
+	for _, tc := range []struct {
+		name                string
+		high, maxB, current int64
+		want                int64
+	}{
+		{name: "below the brake, not the ceiling", high: 1024 * mib, maxB: 2048 * mib, current: 800 * mib, want: 224 * mib},
+		{name: "over the brake", high: 1024 * mib, maxB: 2048 * mib, current: 1100 * mib, want: 0},
+		{name: "no brake before the first grant change", high: 0, maxB: 2048 * mib, current: 800 * mib, want: 1248 * mib},
+		{name: "unbounded", high: 0, maxB: 0, current: 800 * mib, want: 1 << 62},
+	} {
+		if got := freeBelowBrake(tc.high, tc.maxB, tc.current); got != tc.want {
+			t.Errorf("%s: free = %d MiB, want %d MiB", tc.name, got/mib, tc.want/mib)
+		}
 	}
 	if got := browserBytes(-1); got != "unknown" {
 		t.Errorf("unread bytes = %q, want unknown", got)

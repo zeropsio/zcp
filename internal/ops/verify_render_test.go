@@ -199,7 +199,6 @@ func TestRenderHTTPRoot_AKeptSignInNote_KeepsTheRenderAndIsPassedOn(t *testing.T
 	url := "https://probe.example.com/"
 	fake := &fakeBrowserRunner{runStdout: makeRenderStdout(t, url, "Hello from the page", nil), fresh: true, note: note}
 	defer OverrideBrowserRunnerForTest(fake)()
-	defer OverrideBrowserScaleForTest(func(context.Context) error { return nil })()
 
 	body, _, kept := renderHTTPRoot(context.Background(), url)
 	if body != "Hello from the page" || kept != note {

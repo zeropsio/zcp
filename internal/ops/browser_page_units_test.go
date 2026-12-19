@@ -346,7 +346,6 @@ func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 	t.Run("refused command", func(t *testing.T) {
 		b := &tabsBrowser{tabs: []string{"t1"}, active: "t1"}
 		t.Cleanup(OverrideBrowserRunnerForTest(&walkRunner{exec: b.run}))
-		t.Cleanup(OverrideBrowserScaleForTest(func(context.Context) error { return nil }))
 		result, err := BrowserBatch(t.Context(), BrowserBatchInput{URL: "https://example.invalid/", Commands: [][]string{{"open", "https://other.invalid/"}, {"get", "title"}}})
 		if err != nil {
 			t.Fatalf("batch: %v", err)
