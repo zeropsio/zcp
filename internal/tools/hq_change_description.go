@@ -806,7 +806,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true}
+		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true, Scope: input.HandoverScope}
+	}
+	if input.Combine != nil && ask != nil {
+		combine := slices.Clone(input.Combine)
+		ask.Combine = &combine
 	}
 	release, refusal := holdChangeToDescribe(ctx, stateDir, target, pick)
 	if refusal != nil {
@@ -875,7 +879,17 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// callerLines after one space each, none when there are none.
 	result.Message = shotWords + workcopy.describedWords() + result.Message + strings.Join(append([]string{""}, callerLines...), " ")
 	result.Message += checked + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
+	result.Message = mergeWishEndedWords(ask.Scope, before, number) + result.Message
 	return jsonResult(result), nil, nil
+}
+
+// mergeWishEndedWords is what a handover of added work says first when the
+// Draft was set to merge: HQ ended that wish (HC-SCOPE); "" otherwise.
+func mergeWishEndedWords(scope string, before *hq.MateChange, number int) string {
+	if scope != hq.ScopeAdded || before == nil || !ops.DraftSetToMerge(*before) {
+		return ""
+	}
+	return fmt.Sprintf("This added work ended #%d's merge wish: it waits for the person to judge it again, so say so in one sentence. ", number)
 }
 
 // describedWords is what a description's answer says first of the copy it
@@ -1244,6 +1258,9 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 	if refusal := describeTitleRefusal(title); refusal != nil {
 		return "", "", refusal
 	}
+	if refusal := describeScopeRefusal(input); refusal != nil {
+		return "", "", refusal
+	}
 	if strings.TrimSpace(input.Parts) != "" && !input.Handover.Bool() {
 		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
 			"parts is said with a handover: a working note states no parts.", `Pass parts="<part>,…" with handover=true once the work is done.`)
@@ -1540,6 +1557,10 @@ type handoverAsk struct {
 	// Handover hands the revision over; without it the words are a
 	// working note pinned to Heads.
 	Handover bool
+	// Scope and Combine are the handover's scope and the change's declared
+	// combination (hq.ChangeEdit); nil Combine leaves HQ's as it is.
+	Scope   string
+	Combine *[]int
 }
 
 // noteAsk pins a working note on change number to the revision as HQ holds
@@ -1752,6 +1773,20 @@ func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch str
 	return "", false, false
 }
 
+// describeScopeRefusal refuses a scope HQ does not take, or one said
+// without a handover.
+func describeScopeRefusal(input WorkflowInput) *platform.PlatformError {
+	switch {
+	case input.HandoverScope != "" && input.HandoverScope != hq.ScopeAdded && input.HandoverScope != hq.ScopeRepair:
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"handoverScope is added or repair.", `Pass handoverScope="added" for work the person never accepted, handoverScope="repair" for a repair.`)
+	case input.HandoverScope != "" && !input.Handover.Bool():
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"handoverScope is said with a handover.", `Pass handoverScope with handover=true once the work is done.`)
+	}
+	return nil
+}
+
 // descriptionEdit is the words as HQ takes them: a working note, or with ask
 // the handover bound to its heads.
 func descriptionEdit(body, title string, ask *handoverAsk) hq.ChangeEdit {
@@ -1760,7 +1795,9 @@ func descriptionEdit(body, title string, ask *handoverAsk) hq.ChangeEdit {
 		edit.ExpectedHeads = ask.Heads
 		if ask.Handover {
 			edit.Handover, edit.Parts = true, ask.Parts
+			edit.Scope = ask.Scope
 		}
+		edit.Combine = ask.Combine
 	}
 	if title != "" {
 		edit.Title = &title

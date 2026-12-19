@@ -215,6 +215,10 @@ type Change struct {
 	Verdict          string            `json:"verdict,omitempty"`
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
+	// Combines answers the change's declared combination: the open changes
+	// of its Mate it builds on together (zeropsio/mate-hq:spec/changes.md,
+	// Declaring a combination); absent when it declares none.
+	Combines []int `json:"combines,omitempty"`
 }
 
 // In is what c is in repo, and whether c touches it.
@@ -430,19 +434,21 @@ func (c Client) OpenChange(ctx context.Context, repo, title, branch string) (Ope
 // OpenChangeWithTask names the task on the opening write. HQ validates
 // the task and owns the link, including when the write reuses an open change.
 func (c Client) OpenChangeWithTask(ctx context.Context, repo, title, branch, task string) (OpenedChange, error) {
-	return c.OpenChangeWithLease(ctx, repo, title, branch, task, nil)
+	return c.OpenChangeWithLease(ctx, repo, title, branch, task, nil, nil)
 }
 
-// OpenChangeWithLease declares the accepted version a new leased branch was cut from.
-func (c Client) OpenChangeWithLease(ctx context.Context, repo, title, branch, task string, base *topology.ChangeVersion) (OpenedChange, error) {
+// OpenChangeWithLease declares the accepted version a new leased branch was
+// cut from and the Mate's open changes it combines (none: nil).
+func (c Client) OpenChangeWithLease(ctx context.Context, repo, title, branch, task string, base *topology.ChangeVersion, combine []int) (OpenedChange, error) {
 	var opened OpenedChange
 	body := struct {
-		Repo   string                  `json:"repo"`
-		Title  string                  `json:"title"`
-		Branch string                  `json:"branch,omitempty"`
-		Task   string                  `json:"task,omitempty"`
-		Base   *topology.ChangeVersion `json:"base,omitempty"`
-	}{repo, title, branch, task, base}
+		Repo    string                  `json:"repo"`
+		Title   string                  `json:"title"`
+		Branch  string                  `json:"branch,omitempty"`
+		Task    string                  `json:"task,omitempty"`
+		Base    *topology.ChangeVersion `json:"base,omitempty"`
+		Combine []int                   `json:"combine,omitempty"`
+	}{repo, title, branch, task, base, combine}
 	err := c.call.json(ctx, http.MethodPost, "/api/mate/changes", c.authorization(), body, &opened)
 	return opened, err
 }
@@ -696,7 +702,29 @@ type ChangeEdit struct {
 	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
 	Handover      bool              `json:"handover,omitempty"`
 	Parts         []PartRef         `json:"parts,omitempty"`
+	// Scope says what a handover brings beside the person's Accept:
+	// ScopeAdded is work the person never Accepted (it ends a kept Accept),
+	// ScopeRepair a repair of a failed Accept; "" sends none.
+	Scope string `json:"scope,omitempty"`
+	// Combine declares the Mate's open changes this one combines; nil
+	// leaves HQ's declaration as it is, an empty list clears it.
+	Combine *[]int `json:"combine,omitempty"`
 }
+
+// The handover scopes HQ takes (ChangeEdit.Scope).
+const (
+	ScopeAdded  = "added"
+	ScopeRepair = "repair"
+)
+
+// The start places HQ names for an own open change (MateChange.StartPlace)
+// and its new-Draft admission (MateFacts.NewDraft).
+const (
+	StartPlaceAccepted        = "accepted"
+	StartPlaceAcceptFirst     = "accept_first"
+	StartPlaceMultiRepository = "multi_repository"
+	NewDraftAdmitted          = "admitted"
+)
 
 // Handover is HQ's acknowledgement of a handover: the heads it stands at
 // and when HQ took it. A handover queues no build: Accept's build is the

@@ -130,9 +130,11 @@ func HoldHQLeaseOpening(ctx context.Context, stateDir, remote, appID, repo, bran
 
 // LeaseOpening is the task of an addressed lease and the accepted base of its branch.
 type LeaseOpening struct {
-	Task  string
-	Base  *topology.ChangeVersion
-	group []leaseRecord
+	Task string
+	Base *topology.ChangeVersion
+	// Combine is the open changes the branch was cut to carry as one Draft.
+	Combine []int
+	group   []leaseRecord
 }
 
 // ReadLeaseOpening reads under the branch's opening lock. A branch alone can
@@ -155,6 +157,9 @@ func ReadLeaseOpening(stateDir, appID, repo, branch, alias string) (LeaseOpening
 			if r.Start != nil && r.Start.Base != nil {
 				opening.Base = r.Start.Base
 			}
+			if r.Start != nil && len(r.Start.Combine) > 0 {
+				opening.Combine = r.Start.Combine
+			}
 		}
 		if r.Task == "" || (alias != "" && r.alias() != alias) {
 			continue
@@ -164,6 +169,17 @@ func ReadLeaseOpening(stateDir, appID, repo, branch, alias string) (LeaseOpening
 				fmt.Sprintf("Leases of %q hold different tasks.", branch), "Pass the alias of the lease holding this work as service.")
 		}
 		opening.Task = r.Task
+	}
+	if opening.Base == nil && opening.Combine == nil {
+		// Its leases released (or none ever cut it here), the branch's
+		// placement is the one kept past them (LP-PLACE-KEPT).
+		kept, found, err := readLeasePlacement(stateDir, appID, repo, branch)
+		if err != nil {
+			return LeaseOpening{}, err
+		}
+		if found {
+			opening.Base, opening.Combine = kept.Base, kept.Combine
+		}
 	}
 	return opening, nil
 }

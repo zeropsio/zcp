@@ -217,11 +217,19 @@ type LeaseStartOffer struct {
 	Repo       string
 	Candidates []hq.StartCandidate
 	Ask        *LeaseStartAsk
+	// Places are the card's rows for a placed ask (decidePlace); Into and
+	// Wait answer a placement that starts no branch: the work goes into an
+	// open Draft, or waits for the person's Accept of the Draft it needs.
+	Places []LeaseStartPlace
+	Into   *LeaseStartInto
+	Wait   *LeaseStartWait
 }
 
 type LeaseAcquireOutcome struct {
 	LeaseChange
 	Offer *LeaseStartOffer
+	// Placed is the placement's one sentence for the person (decidePlace).
+	Placed string
 }
 
 // LeaseAcquireStart is LeaseAcquireGroupChange with from, the branch a branch
@@ -411,6 +419,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	unlock()
 	unlockGroup()
 	rewired := finishLeaseAcquire(ctx, d, groupKey, branch, fresh, callBegun)
+	keepLeasePlacement(d.StateDir, placement, branch, fresh)
 	views := make([]LeaseView, 0, len(members))
 	for _, m := range members {
 		if m.held != nil {
@@ -422,7 +431,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		}
 		views = append(views, m.view)
 	}
-	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}}, nil
+	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}, Placed: decision.Said}, nil
 }
 
 // reuseGroupLeases puts completed copies in held and returns the members
@@ -515,7 +524,7 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 		return leaseStartDecision{}, nil, leaseStartUnavailable("HQ Git did not answer for the repository.")
 	}
 	if head != "" {
-		return leaseStartDecision{}, nil, nil
+		return placeOnPushedBranch(source, branch, app, repo, request)
 	}
 	read, candidates, preference, err := readLeaseStartState(source, app, repo)
 	if err != nil {
@@ -531,6 +540,11 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 					"Several Accepted versions name that commit.", "Pass base with the change and version the person chose.")
 			}
 			request.Base = &topology.ChangeVersion{Number: c.Number, Version: c.AcceptedVersion}
+		}
+	}
+	if request.Place != nil || (request.Base == nil && request.Ask == nil && request.Combine == nil) {
+		if decision, offer, placed, err := placeNewBranch(read, candidates, preference, repo, from, request); placed || err != nil {
+			return decision, offer, err
 		}
 	}
 	var own []hq.MateChange

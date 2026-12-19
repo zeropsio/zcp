@@ -144,6 +144,154 @@
         "change": null
       }
     },
+    "open.combine-not-own": {
+      "route": "POST /api/mate/changes",
+      "status": 409,
+      "body": {
+        "code": "conflict",
+        "reason": "combine_not_own"
+      }
+    },
+    "edit.combine": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": {
+            "kind": "working"
+          },
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": "mate",
+          "move": "describe"
+        },
+        "open": null,
+        "authorUserId": "alice",
+        "revision": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "text": "0fc98dacd09fa3714340f48ee7e0acfbc08192a2a887169c6cb4277ddff9e271",
+          "try": [],
+          "state": "working",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "versions": [],
+        "appId": "app",
+        "number": 7,
+        "mateProjectId": "project",
+        "branch": "feature",
+        "title": "Work",
+        "body": "",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": false,
+        "comments": 0,
+        "combines": [
+          8
+        ],
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
+      }
+    },
+    "edit.combine-none": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": {
+            "kind": "working"
+          },
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": "mate",
+          "move": "describe"
+        },
+        "open": null,
+        "authorUserId": "alice",
+        "revision": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "text": "0fc98dacd09fa3714340f48ee7e0acfbc08192a2a887169c6cb4277ddff9e271",
+          "try": [],
+          "state": "working",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "versions": [],
+        "appId": "app",
+        "number": 7,
+        "mateProjectId": "project",
+        "branch": "feature",
+        "title": "Work",
+        "body": "",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": false,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
+      }
+    },
+    "edit.scope-invalid": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 400,
+      "body": {
+        "code": "invalid"
+      }
+    },
     "edit.working": {
       "route": "PATCH /api/mate/changes/{n}",
       "status": 200,
@@ -508,6 +656,7 @@
         },
         "change": null
       },
+      "startPlace": "accept_first",
       "state": "open",
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -574,6 +723,7 @@
         },
         "change": null
       },
+      "startPlace": "accept_first",
       "state": "open",
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -681,6 +831,7 @@
         },
         "change": null
       },
+      "startPlace": "accept_first",
       "state": "open",
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -757,6 +908,7 @@
       "may": [],
       "mergeability": "unknown",
       "mergedSha": null,
+      "newerThanAccepted": false,
       "next": null,
       "number": 7,
       "previewBuild": {
@@ -796,6 +948,7 @@
         "draft": null,
         "change": null
       },
+      "startPlace": "accepted",
       "state": "open",
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -814,6 +967,7 @@
       "mergeability": "unknown",
       "mergedSha": null,
       "mirrorDivergedSince": "2026-11-28T12:00:00Z",
+      "newerThanAccepted": false,
       "next": {
         "who": null,
         "move": "wait-github"
@@ -871,6 +1025,7 @@
           "reason": "diverged"
         }
       },
+      "startPlace": "accepted",
       "state": "open",
       "title": "Work",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -1278,6 +1433,7 @@
         },
         "change": null
       },
+      "startPlace": "multi_repository",
       "state": "open",
       "title": "Both",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -1483,6 +1639,7 @@
         },
         "change": null
       },
+      "startPlace": "multi_repository",
       "state": "open",
       "title": "Both",
       "updatedAt": "2026-11-28T12:00:00Z"
@@ -1525,6 +1682,7 @@
           "with": 8
         }
       },
+      "startPlace": "accept_first",
       "state": "open",
       "title": "Production for the shop: adds the api part",
       "unbuilt": [
@@ -1993,6 +2151,7 @@
         "draft": null,
         "change": null
       },
+      "startPlace": "accept_first",
       "state": "open",
       "title": "Setup",
       "updatedAt": "2026-11-28T12:00:00Z",

@@ -188,6 +188,8 @@ func handleOpenChange(
 		}, err)
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
+	// HQ holds the branch's placement in the change now.
+	_ = ops.ForgetLeasePlacement(stateDir, target.AppID, target.Repo, branch)
 	number := opened.Change.Number
 	result.PullRequest, result.Created = number, opened.Created
 	result.PullRequestURL = hqc.ChangeURL(target.AppID, number)
@@ -338,7 +340,7 @@ func openDescriptionResult(opened changeOpenResult, described *mcp.CallToolResul
 func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState) (hq.OpenedChange, string, error) {
 	branch := target.Branch
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base)
+	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base, opening.Combine)
 	cancel()
 	if err == nil || openBaseRefusal(err) != "" {
 		return opened, "", err
@@ -370,6 +372,12 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 				fmt.Sprintf("Nothing was opened in %q. A change built on another change's Accepted version stays in its one repository, so the change on %q cannot span %q too.", target.Repo, branch, target.Repo),
 				"Push this work to a branch of its own under another name and open a draft on it, or start the branch from main so its change can span several repositories.")
 			refusal.APICode = reasonBaseOneRepo
+			return hq.OpenedChange{}, "", refusal
+		case reasonCombineNotOwn:
+			refusal := platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("Nothing was opened in %q. The branch was cut to combine %s, and HQ answers that one of them is no longer an open change of this Mate.", target.Repo, numberList(opening.Combine)),
+				"Tell the person which change merged or closed meanwhile, and acquire a new branch with a new place.")
+			refusal.APICode = reasonCombineNotOwn
 			return hq.OpenedChange{}, "", refusal
 		case "protected_ref":
 			return hq.OpenedChange{}, "", branchNotOwn(branch)
@@ -613,6 +621,19 @@ func handedElsewhere(handed []hq.MateChange, repo string) string {
 		named = append(named, fmt.Sprintf("%s on %q", mateChangeName(h), h.Branch))
 	}
 	return fmt.Sprintf(" Handed to this Mate from a Mate that is gone, %s in %q stays open too, its work on its own branch.", strings.Join(named, " and "), repo)
+}
+
+// reasonCombineNotOwn is HQ's refusal of a declared combination naming a
+// change that is not an open change of this Mate.
+const reasonCombineNotOwn = "combine_not_own"
+
+// numberList names changes as #3 and #5.
+func numberList(numbers []int) string {
+	named := make([]string, 0, len(numbers))
+	for _, n := range numbers {
+		named = append(named, fmt.Sprintf("#%d", n))
+	}
+	return strings.Join(named, " and ")
 }
 
 // reasonTooManyOpen is HQ's reason for an open past its limit.

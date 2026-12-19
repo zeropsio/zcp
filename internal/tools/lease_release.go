@@ -40,7 +40,7 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 	if rt.MateEnabled {
 		if deps.StartSource.State == nil {
 			deps.StartSource = ops.LeaseStartSource{
-				State: func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartStartCandidates) },
+				State: func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartStartCandidates, hq.MatePartChanges) },
 				Ref: func(ctx context.Context, remote, ref string) (string, error) {
 					return ops.ReadLeaseStartRef(ctx, hqIdentity(rt), remote, ref)
 				},

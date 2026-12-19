@@ -690,3 +690,64 @@ func (s callSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, err
 	}
 	return s.SSHDeployer.ExecSSH(ctx, host, command)
 }
+
+// A handover states its scope: added work is sent as scope added and, on a
+// Draft set to merge, the answer says the merge wish ended; a repair is sent
+// as repair; a scope off a handover or of another word is refused before HQ
+// is asked. The declared combination is sent as stated.
+// witness: internal/tools/hq_change_description.go | edit.Scope = ask.Scope → edit.Scope = ""
+// witness: internal/tools/hq_change_description.go | if scope != hq.ScopeAdded || before == nil || !ops.DraftSetToMerge(*before) { → if true {
+func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.T) {
+	t.Parallel()
+	const accepting = `{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + hqtest.PreviewMain + `"}],"changes":[{"number":7,"repos":[{"repo":"code","head":"` + hqtest.PreviewHead + `"}],"branch":"feature","state":"open","previewBuild":null,"standing":{"draft":{"kind":"accepting"},"change":null}}],"previewBuilds":[]}`
+	for _, tc := range []struct {
+		name, scope, state string
+		handover           bool
+		combine            []int
+		refused, ended     bool
+	}{
+		{name: "added", scope: hq.ScopeAdded, handover: true},
+		{name: "added on a Draft set to merge", scope: hq.ScopeAdded, handover: true, state: accepting, ended: true},
+		{name: "repair on a Draft set to merge", scope: hq.ScopeRepair, handover: true, state: accepting},
+		{name: "combination", handover: true, combine: []int{4}},
+		{name: "scope without a handover", scope: hq.ScopeAdded, refused: true},
+		{name: "another word", scope: "more", handover: true, refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+			})
+			if tc.state != "" {
+				rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(tc.state)
+			}
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": tc.handover}
+			if tc.scope != "" {
+				input["handoverScope"] = tc.scope
+			}
+			if tc.combine != nil {
+				input["combine"] = tc.combine
+			}
+			body, failed := rig.call(t, input)
+			edits := rig.written()
+			if tc.refused {
+				if !failed || refusalCode(t, body) != platform.ErrInvalidParameter || len(edits) != 0 {
+					t.Fatalf("scope %q handover %v = %s, edits %+v; want INVALID_PARAMETER before HQ", tc.scope, tc.handover, body, edits)
+				}
+				return
+			}
+			if failed || len(edits) != 1 || edits[0].Scope != tc.scope {
+				t.Fatalf("handover = %s, edits %+v; want scope %q sent", body, edits, tc.scope)
+			}
+			if tc.combine != nil && (edits[0].Combine == nil || !slices.Equal(*edits[0].Combine, tc.combine)) {
+				t.Fatalf("combine sent %v, want %v", edits[0].Combine, tc.combine)
+			}
+			if tc.combine == nil && edits[0].Combine != nil {
+				t.Fatalf("combine sent %v undeclared", *edits[0].Combine)
+			}
+			if got := strings.Contains(body, "ended #7's merge wish"); got != tc.ended {
+				t.Fatalf("handover = %s; merge wish ended said %v, want %v", body, got, tc.ended)
+			}
+		})
+	}
+}

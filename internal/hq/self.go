@@ -31,6 +31,10 @@ type MateFacts struct {
 	// StartCandidates is keyed by repository name, newest acceptance first.
 	StartCandidates map[string][]StartCandidate `json:"startCandidates"`
 	NewWorkStart    string                      `json:"newWorkStart"`
+	// NewDraft is whether HQ admits a new Draft of this Mate now:
+	// NewDraftAdmitted, "mate_has_no_owner" or "too_many_open"; "" from
+	// an older HQ and for a Mate in no application.
+	NewDraft string `json:"newDraft,omitempty"`
 	// PreviewBuilds is the actionable list, oldest first, in HQ's answer.
 	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
@@ -82,6 +86,10 @@ type StartCandidate struct {
 	AcceptedAt      string  `json:"acceptedAt"`
 	Own             bool    `json:"own"`
 	MergesByItself  bool    `json:"mergesByItself"`
+	// NewerThanAccepted is a candidate whose Draft has a handed-over
+	// revision past its Accepted version: building on the version misses
+	// that newer work (absent from an older HQ, read false).
+	NewerThanAccepted bool `json:"newerThanAccepted,omitempty"`
 }
 
 // ReleaseOffer is the release a Mate may ask its person for
@@ -260,6 +268,13 @@ type MateChange struct {
 	// change, whether Core still judges it, it waits for a setup, its Mate
 	// repairs it, or a person merges it.
 	Next *ChangeNext `json:"next"`
+	// NewerThanAccepted, StartPlace and Combines are HQ's placement facts of
+	// an own open change: a handed-over revision past the Accepted version,
+	// where work needing this change can start (StartPlace*), and the open
+	// changes its Mate declared it combines (absent from an older HQ).
+	NewerThanAccepted bool   `json:"newerThanAccepted,omitempty"`
+	StartPlace        string `json:"startPlace,omitempty"`
+	Combines          []int  `json:"combines,omitempty"`
 	// Problems and RecipeValidation are HQ's findings for this head, absent
 	// from an older HQ. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`

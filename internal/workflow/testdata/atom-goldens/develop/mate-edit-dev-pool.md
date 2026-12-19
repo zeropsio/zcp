@@ -29,14 +29,18 @@ its containers away from the app.
 1. `zerops_lease action=acquire pool="<pool>" branch="<branch>"`
    leases a clean container with no expiry. It writes the alias
    `<pool>-<number>` (SSH), mounts the leased container at `/var/www/<alias>` and
-   checks the branch out there. When the person names a starting base, pass `base`
-   with `main` or the chosen `change` and `version`. If acquire returns
-   `candidates.start`, use their choice when known, or call acquire with `ask`.
-   Set `work` to the new work's name in a few words. If a listed change touches
-   the same files, use its number as `likely` with `reason: same-files`. For
-   unrelated work, use `likely: main` with `reason: nothing-in-common`: the
-   lease then starts from main and nobody is asked.
-   On `requested.start`, say one sentence and end your turn.
+   checks the branch out there. For new work pass `place`: `grouping`
+   `same-draft:<N>` when the person judges it with your open Draft #N,
+   `separate` for a Draft of its own, `unrelated` for nothing in common;
+   `needs` `change:<N>` when it needs #N's code, else `none`; `work`, its
+   name in a few words. Say the answer's `placed` sentence. On `placed.into`,
+   work on that branch and hand over with `handoverScope: added` (a fix of
+   that Draft's own work is `repair`). On `placed.waitsFor`, say to accept
+   #N first and end your turn. When the person names a starting base, pass
+   `base` with `main` or the chosen `change` and `version` instead. On
+   `candidates.start` with no Draft open, call acquire with `ask`, `work`,
+   `likely` (a change's number or `main`) and `reason` (`same-files` or
+   `nothing-in-common`). On `requested.start`, say one sentence and end your turn.
    For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
    those `change` and `version` values in `base`; the version can be newer than
    the one listed. To put this Mate's open drafts or changes together, pass their

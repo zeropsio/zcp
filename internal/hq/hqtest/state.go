@@ -68,7 +68,7 @@ func matePartsAnswer(mate, requested string) string {
 		"inventoryBranches": {"inventoryBranches"},
 		"problems":          {"problems"},
 		"chief":             {"chief"},
-		"startCandidates":   {"startCandidates", "newWorkStart"},
+		"startCandidates":   {"startCandidates", "newWorkStart", "newDraft"},
 	}
 	for part, names := range partFields {
 		if asked[part] {

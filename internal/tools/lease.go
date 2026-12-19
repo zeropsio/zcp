@@ -43,6 +43,7 @@ type LeaseInput struct {
 	Base    json.RawMessage     `json:"base,omitempty"`
 	Ask     *leaseStartAskInput `json:"ask,omitempty"`
 	Combine []int               `json:"combine,omitempty"`
+	Place   *leasePlaceInput    `json:"place,omitempty"`
 	Repo    string              `json:"repo,omitempty"`
 	Lease   string              `json:"lease,omitempty"`
 	Force   *FlexBool           `json:"force,omitempty"`
@@ -52,6 +53,14 @@ type leaseStartAskInput struct {
 	Likely json.RawMessage `json:"likely"`
 	Reason string          `json:"reason"`
 	Work   string          `json:"work"`
+}
+
+// leasePlaceInput is the agent's placement of new work: grouping
+// same-draft:N, separate or unrelated; needs none or change:N.
+type leasePlaceInput struct {
+	Grouping string `json:"grouping"`
+	Needs    string `json:"needs"`
+	Work     string `json:"work"`
 }
 
 // leaseStartWorkMax bounds the new work's name a start question shows.
@@ -76,9 +85,14 @@ func leaseInputSchema() *jsonschema.Schema {
 			"work":   {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
 		}, "likely", "reason", "work"),
 		"combine": {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "acquire: combine these open changes of this Mate on a new branch from main."},
-		"repo":    {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
-		"lease":   {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
-		"force":   flexBoolSchema("release: discard unpushed commits and uncommitted files (default false: refused while any exist)."),
+		"place": objectSchema(map[string]*jsonschema.Schema{
+			"grouping": {Type: "string", Description: "same-draft:N when the person judges the work together with open Draft N, separate for a Draft of its own, unrelated when it shares nothing with any open Draft."},
+			"needs":    {Type: "string", Description: "change:N when the work needs code of change N, else none."},
+			"work":     {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
+		}, "grouping", "needs", "work"),
+		"repo":  {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
+		"lease": {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
+		"force": flexBoolSchema("release: discard unpushed commits and uncommitted files (default false: refused while any exist)."),
 	}, "action")
 }
 
@@ -90,8 +104,8 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 	}
 	switch {
 	case len(input.Base) != 0:
-		if input.Ask != nil || input.Combine != nil {
-			return refuse("Choose one of base, ask or combine.")
+		if input.Ask != nil || input.Combine != nil || input.Place != nil {
+			return refuse("Choose one of base, place, ask or combine.")
 		}
 		request.Base = &topology.ChangeVersion{}
 		if string(input.Base) != `"main"` {
@@ -104,6 +118,15 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 			}
 			request.Base.Number, request.Base.Version = base.Change, base.Version
 		}
+	case input.Place != nil:
+		if input.Ask != nil || input.Combine != nil {
+			return refuse("Choose one of base, place, ask or combine.")
+		}
+		place, refusal := leasePlaceOf(*input.Place)
+		if refusal != "" {
+			return refuse(refusal)
+		}
+		request.Place = &place
 	case input.Ask != nil:
 		if input.Combine != nil {
 			return refuse("Choose one of base, ask or combine.")
@@ -128,6 +151,43 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 	return request, nil
 }
 
+// leasePlaceNeedsNone is a place's needs for work that needs no change.
+const leasePlaceNeedsNone = "none"
+
+// leasePlaceOf reads the agent's placement (LP-PLACE-INPUT); refusal is the
+// words refusing one it cannot read, "" for none.
+func leasePlaceOf(in leasePlaceInput) (place ops.LeasePlace, refusal string) {
+	place = ops.LeasePlace{Work: strings.TrimSpace(in.Work)}
+	numberOf := func(s, prefix string) (int, bool) {
+		rest, ok := strings.CutPrefix(s, prefix)
+		n, err := strconv.Atoi(rest)
+		return n, ok && err == nil && n > 0
+	}
+	switch g := strings.TrimSpace(in.Grouping); g {
+	case ops.PlaceSeparate, ops.PlaceUnrelated:
+		place.Grouping = g
+	default:
+		n, ok := numberOf(g, ops.PlaceSameDraft+":")
+		if !ok {
+			return place, "Place grouping is same-draft:N, separate or unrelated."
+		}
+		place.Grouping, place.Into = ops.PlaceSameDraft, n
+	}
+	switch needs := strings.TrimSpace(in.Needs); needs {
+	case leasePlaceNeedsNone:
+	default:
+		n, ok := numberOf(needs, "change:")
+		if !ok {
+			return place, "Place needs is none or change:N."
+		}
+		place.Needs = n
+	}
+	if n := utf8.RuneCountInString(place.Work); n == 0 || n > leaseStartWorkMax || strings.ContainsAny(place.Work, "\r\n") {
+		return place, "Place needs work: the new work's name in a few words, on one line."
+	}
+	return place, ""
+}
+
 type leaseStartCandidate struct {
 	Number       int     `json:"number"`
 	Version      int     `json:"version"`
@@ -142,6 +202,12 @@ type leaseStartChoices struct {
 }
 
 func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
+	switch {
+	case offer.Into != nil:
+		return leaseIntoAnswer(*offer.Into)
+	case offer.Wait != nil:
+		return leaseWaitAnswer(*offer.Wait)
+	}
 	choices := leaseStartChoices{Repo: offer.Repo, Candidates: make([]leaseStartCandidate, 0, len(offer.Candidates))}
 	for _, c := range offer.Candidates {
 		choices.Candidates = append(choices.Candidates, leaseStartCandidate{
@@ -165,10 +231,54 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 		Candidates []leaseStartCandidate `json:"candidates"`
 		Likely     json.RawMessage       `json:"likely"`
 		Reason     string                `json:"reason"`
+		// Why and Places are the placed card's (LP-PLACE-ANSWERS): an older
+		// card draws the candidates and main alone.
+		Why    string            `json:"why,omitempty"`
+		Places []leaseStartPlace `json:"places,omitempty"`
 	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason}
+	if len(offer.Places) > 0 {
+		question.Why = ops.StartSameFiles
+		for _, p := range offer.Places {
+			question.Places = append(question.Places, leaseStartPlace{Place: p.Place, Change: p.Change, Version: p.Version, Without: p.Without})
+		}
+	}
 	return jsonResult(map[string]any{
 		"requested":   map[string]any{"start": question},
-		"nextActions": `Say one sentence that you asked where to start in the card, then end your turn. When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`,
+		"nextActions": `Say one sentence that you asked where to start in the card, then end your turn. When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed. For into:<number>, acquire with place grouping="same-draft:<number>".`,
+	})
+}
+
+// leaseStartPlace is one row of the placed card, as z3 draws it.
+type leaseStartPlace struct {
+	Place   string `json:"place"`
+	Change  int    `json:"change,omitempty"`
+	Version int    `json:"version,omitempty"`
+	Without []int  `json:"without,omitempty"`
+}
+
+// leaseIntoAnswer places work into an open Draft of this Mate: it goes on
+// that Draft's branch, and its handover says it is added work
+// (LP-PLACE-ANSWERS).
+func leaseIntoAnswer(into ops.LeaseStartInto) *mcp.CallToolResult {
+	return jsonResult(map[string]any{
+		"placed": map[string]any{"into": into.Number, "branch": into.Branch, "setToMerge": into.SetToMerge},
+		"nextActions": fmt.Sprintf("Say to the person: %s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".",
+			ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number),
+	})
+}
+
+// leaseWaitAnswer is new work that needs a Draft's work no Accepted version
+// holds yet: it starts on the Draft once the person accepts it
+// (LP-PLACE-ANSWERS).
+func leaseWaitAnswer(wait ops.LeaseStartWait) *mcp.CallToolResult {
+	why := fmt.Sprintf("#%d is not accepted yet", wait.Number)
+	if wait.Newer {
+		why = fmt.Sprintf("#%d's newest work is not in its Accepted version", wait.Number)
+	}
+	return jsonResult(map[string]any{
+		"placed": map[string]any{"waitsFor": wait.Number, "branch": wait.Branch},
+		"nextActions": fmt.Sprintf("Nothing was acquired: this work needs #%d's code and %s. Finish #%d and hand it over first if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on %q). Then tell the person in one sentence: accept #%d first, and this work starts as its own Draft on it; or it can go into #%d instead. End your turn. Once #%d is accepted, acquire again with the same place.",
+			wait.Number, why, wait.Number, wait.Branch, wait.Number, wait.Number, wait.Number),
 	})
 }
 
@@ -240,7 +350,9 @@ type leaseToolResult struct {
 	Warm []ops.LeasePoolWarm `json:"warm,omitempty"`
 	// PoolNotices are what a status says of a pool as a whole: one zcp
 	// leases from whose maxContainers runs past its preview ports (PS-17a).
-	PoolNotices []ops.LeasePoolNotice   `json:"poolNotices,omitempty"`
+	PoolNotices []ops.LeasePoolNotice `json:"poolNotices,omitempty"`
+	// Placed is the placement's one sentence for the person (LP-PLACE-ANSWERS).
+	Placed      string                  `json:"placed,omitempty"`
 	NextActions string                  `json:"nextActions,omitempty"`
 	Envelope    *workflow.StateEnvelope `json:"envelope,omitempty"`
 	// Pages are, inside a Mate, the pages line of each lease's part as its
@@ -372,7 +484,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 	next := joinNext(leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
-		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired,
+		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
 		// Stamp the dev servers this acquire read into the envelope (DP-30).
 		NextActions: next, Envelope: envelope(ctx, change.Leases...),
 		Pages: leasePages(ctx, deps, rt, viewAliases(change.Leases)...),

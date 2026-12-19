@@ -15,6 +15,7 @@ type LeaseStartRequest struct {
 	Base    *topology.ChangeVersion
 	Ask     *LeaseStartAsk
 	Combine []int
+	Place   *LeasePlace
 }
 
 // The agent's reasons for its likely base: the new work touches the files of
@@ -43,6 +44,8 @@ type leaseStartDecision struct {
 	Head  string
 	Merge []leaseStartHead
 	Ask   bool
+	// Said is the placement's one sentence to the agent (decidePlace).
+	Said string
 }
 
 func decideStart(candidates []hq.StartCandidate, setting string, request LeaseStartRequest, repo string, own []hq.MateChange) (leaseStartDecision, error) {
@@ -126,6 +129,7 @@ func decideCombine(candidates []hq.StartCandidate, numbers []int, repo string, o
 		}
 	}
 	decision.Start.Without = slices.DeleteFunc(decision.Start.Without, func(n int) bool { return slices.Contains(numbers, n) })
+	decision.Start.Combine = slices.Compact(slices.Sorted(slices.Values(numbers)))
 	return decision, nil
 }
 

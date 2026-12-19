@@ -48,7 +48,7 @@ func matePartOfFact(fact string) (MatePart, bool) {
 		return MatePartProblems, true
 	case "chief":
 		return MatePartChief, true
-	case "startCandidates", "newWorkStart":
+	case "startCandidates", "newWorkStart", "newDraft":
 		return MatePartStartCandidates, true
 	default:
 		return "", false
@@ -245,6 +245,12 @@ func (s MateState) StartCandidates(repo string) ([]StartCandidate, error) {
 
 func (s MateState) NewWorkStart() (string, error) {
 	return factOf(s, "newWorkStart", s.facts.NewWorkStart)
+}
+
+// NewDraft is HQ's admission of a new Draft (MateFacts.NewDraft); "" when
+// HQ sent none (an older HQ, a Mate in no application).
+func (s MateState) NewDraft() (string, error) {
+	return factOf(s, "newDraft", s.facts.NewDraft)
 }
 
 // PreviewBuilds is the actionable list, oldest first.

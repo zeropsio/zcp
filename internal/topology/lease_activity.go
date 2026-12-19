@@ -11,6 +11,9 @@ type ChangeVersion struct {
 type LeaseStart struct {
 	Base    *ChangeVersion `json:"base,omitempty"`
 	Without []int          `json:"without"`
+	// Combine is the open changes of the Mate the branch was cut to carry
+	// as one Draft, declared at its open (absent: none).
+	Combine []int `json:"combine,omitempty"`
 }
 
 // LeaseActivity is what zcp observed of a held dev-pool lease: the facts an

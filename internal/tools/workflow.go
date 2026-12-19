@@ -90,9 +90,12 @@ type WorkflowInput struct {
 	// Shoot is the pages of the Draft describe-change pictures itself
 	// (hq_change_shoot.go).
 	// Handover and Parts are describe-change's handover (hq.ChangeEdit).
-	Handover FlexBool    `json:"handover,omitempty" jsonschema:"For describe-change: true hands the Draft over at the heads your copies stand on, once the requested work is committed and pushed; then Mate offers it to the person. Without it the description is a working note and the Draft stays working."`
-	Parts    string      `json:"parts,omitempty"    jsonschema:"For describe-change with handover=true: the parts this work changes, comma-separated, each by its main's preview hostname (apistage,webstage). The person's acceptance builds them, with every part that calls them. Leave it out to name every part of the change's repositories."`
-	Shoot    []DraftShot `json:"shoot,omitempty"    jsonschema:"describe-change only (open-change refuses it: open the change, then describe it with shoot): pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption, waitFor?}; zcp waits for each page's load and in-frame images and for waitFor's text when given, and for a dev server still starting when no copy's runs; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
+	Handover FlexBool `json:"handover,omitempty" jsonschema:"For describe-change: true hands the Draft over at the heads your copies stand on, once the requested work is committed and pushed; then Mate offers it to the person. Without it the description is a working note and the Draft stays working."`
+	Parts    string   `json:"parts,omitempty"    jsonschema:"For describe-change with handover=true: the parts this work changes, comma-separated, each by its main's preview hostname (apistage,webstage). The person's acceptance builds them, with every part that calls them. Leave it out to name every part of the change's repositories."`
+	// Scope and Combine are describe-change's placement (hq.ChangeEdit).
+	HandoverScope string      `json:"handoverScope,omitempty" jsonschema:"For describe-change with handover=true: added when the handover brings work the person never accepted into a Draft (it ends a merge wish the Draft kept, so the person accepts again), repair when it repairs the Draft's failed build or clash. Leave it out for the Draft's own requested work."`
+	Combine       []int       `json:"combine,omitempty"       jsonschema:"For describe-change: the numbers of this Mate's open changes this change carries as one Draft with it, as HQ answers a hand merge (keep it as one Draft); [] declares none."`
+	Shoot         []DraftShot `json:"shoot,omitempty"         jsonschema:"describe-change only (open-change refuses it: open the change, then describe it with shoot): pages of the Draft for zcp to picture with its own browser where the Draft's copy serves it, at most 4, each {path, caption, waitFor?}; zcp waits for each page's load and in-frame images and for waitFor's text when given, and for a dev server still starting when no copy's runs; each picture is appended to the description as ![caption](shot-N). A page that does not answer refuses the describe, naming it and why."`
 
 	// Repository is the HQ repository every part of a Mate's plan shares
 	// (docs/spec-mate.md §2.8b B-9): one plan, one repository.
@@ -486,6 +489,9 @@ func describeOnlyRefusal(input WorkflowInput) *platform.PlatformError {
 	case input.Parts != "":
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"parts is for describe-change with handover=true.", `Pass parts="<part>,…" with the handover.`)
+	case input.HandoverScope != "" || input.Combine != nil:
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"handoverScope and combine are for describe-change.", `Open the change, then describe it with handoverScope or combine.`)
 	}
 	return nil
 }

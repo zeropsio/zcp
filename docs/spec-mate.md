@@ -1483,6 +1483,23 @@ answered, which can be newer than the one offered. The agent calls acquire with 
 `base`; a version that no longer holds is refused with `base_moved`. `work` is additive: a
 Mate server that does not read it shows the question without it.
 
+The agent places new work with `place: {grouping, needs, work}` instead: `grouping` is
+`same-draft:<N>` (work the person judges with this Mate's open Draft #N), `separate` or
+`unrelated`, `needs` is `none` or `change:<N>` (work that needs #N's code). A new branch with no
+place beside an open Draft of this Mate refuses before anything is reserved. `same-draft` answers
+`placed: {into, branch, setToMerge}` and reserves nothing new: the work goes on #N's branch and is
+handed over with `handoverScope: "added"`, which ends a merge wish the Draft holds (an Accept the
+failed build kept); a repair of that Draft's own work is `"repair"`. `unrelated` starts from main.
+`needs: change:<N>` starts on #N's Accepted version only while HQ's `startPlace` is `accepted` and
+the candidate is not `newerThanAccepted`; otherwise it answers `placed: {waitsFor, branch}`,
+acquires nothing and the agent tells the person to accept #N first. `separate` beside an open
+Draft asks the person: `requested.start` also carries `why: "same-files"` and `places`
+(`{place: into|on|main, change, version, without}`), and an `into:<N>` answer is acquired with
+`grouping: same-draft:<N>`. A place that opens a new Draft refuses when HQ's `newDraft` is not
+`admitted`. Each start answers its one sentence as `placed`. A `combine` is sent to HQ at the open
+as `combine`, and a placement kept past the branch's leases is read back at its open (zcp
+`internal/ops/lease_place.go`).
+
 `zcp preview` opens a Draft. From zcp 9.298.0, it accepts
 `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` for a lease or
 `zcp preview --service <hostname> --branch <branch> --json` for a classic dev half. The identity is

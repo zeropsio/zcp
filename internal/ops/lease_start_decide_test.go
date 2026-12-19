@@ -214,7 +214,7 @@ func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *tes
 				assertStartNothingHeld(t, gf)
 				return
 			}
-			if err != nil || len(got.Leases) != 1 || !reflect.DeepEqual(got.Leases[0].Start, &topology.LeaseStart{Without: []int{5, 9}}) {
+			if err != nil || len(got.Leases) != 1 || !reflect.DeepEqual(got.Leases[0].Start, &topology.LeaseStart{Without: []int{5, 9}, Combine: []int{1, 2, 3, 4}}) {
 				t.Fatalf("combined acquire = %+v, %v", got, err)
 			}
 			cmds := gf.ssh.checkouts()
