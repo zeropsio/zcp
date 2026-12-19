@@ -381,7 +381,9 @@
       "route": "PATCH /api/mate/changes/{n}",
       "status": 400,
       "body": {
-        "code": "invalid"
+        "code": "invalid",
+        "item": 0,
+        "reason": "try_path"
       }
     },
     "edit.try-none": {

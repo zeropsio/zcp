@@ -2,9 +2,13 @@ package hq
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -191,5 +195,50 @@ func drop(tree any, path []string) {
 	items, _ := object[key].([]any)
 	for _, item := range items {
 		drop(item, path[1:])
+	}
+}
+
+// RA-REFUSED-TRY — HQ's recorded refusal of an edit's Try (changes.json
+// edit.try-invalid) reaches zcp's client as a RefusedError carrying the
+// reason and the refused item's index, read from HQ's own bytes.
+// witness: internal/hq/client.go | State: refusal.State, Item: refusal.Item} → State: refusal.State}
+func TestRecordedAnswers_RARefusedTry_ReadsTheItemHQNames(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("hqtest/recordings/changes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recording struct {
+		Answers map[string]struct {
+			Route  string          `json:"route"`
+			Status int             `json:"status"`
+			Body   json.RawMessage `json:"body"`
+		} `json:"answers"`
+	}
+	if err := json.Unmarshal(data, &recording); err != nil {
+		t.Fatal(err)
+	}
+	answer, ok := recording.Answers["edit.try-invalid"]
+	if !ok || answer.Route != "PATCH /api/mate/changes/{n}" {
+		t.Fatalf("HQ's recording holds no edit.try-invalid of PATCH /api/mate/changes/{n}: %+v", answer)
+	}
+	var want struct {
+		Reason string `json:"reason"`
+		Item   *int   `json:"item"`
+	}
+	if err := json.Unmarshal(answer.Body, &want); err != nil || want.Item == nil || !strings.HasPrefix(want.Reason, "try_") {
+		t.Fatalf("recorded refusal %s names no try item: %v", answer.Body, err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(answer.Status)
+		_, _ = w.Write(answer.Body)
+	}))
+	t.Cleanup(srv.Close)
+	body := "Adds a list."
+	_, err = keyedClient(t, srv).EditChange(context.Background(), 3, ChangeEdit{Body: &body})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Status != answer.Status || refused.Reason != want.Reason || refused.Item == nil || *refused.Item != *want.Item {
+		t.Fatalf("err = %v (%+v), want HQ's %d %s naming item %d", err, refused, answer.Status, want.Reason, *want.Item)
 	}
 }
