@@ -438,22 +438,23 @@ func TestLeaseCheckout_CredentialNeverInCommand(t *testing.T) {
 	}
 }
 
-func TestLeaseCheckout_EmptyBranch_IsMain(t *testing.T) {
+// witness: internal/ops/lease_group.go | 	if branch == "" { → 	if branch == "-" {
+func TestLeaseCheckout_EmptyBranch_IsRefused(t *testing.T) {
 	t.Parallel()
 	fx := newLeaseFixture(t)
 	ssh := &leaseSSH{}
 	fx.deps.SSH = ssh
 	fx.swarm.acquired = acquiredAs(3)
 
-	// An acquire that names no branch is an acquire of main, which no lease
-	// holds: it is refused before anything is acquired or checked out.
+	// An acquire that names no branch is refused for branch before anything
+	// is acquired or checked out.
 	_, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, testRepo, "")
 	var pe *platform.PlatformError
-	if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || !strings.Contains(pe.Message, "main") {
-		t.Fatalf("err = %v, want the refusal of a lease of main", err)
+	if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || !strings.Contains(pe.Message, "needs branch") {
+		t.Fatalf("err = %v, want the refusal that asks for branch", err)
 	}
 	if len(fx.swarm.acquireReqs) != 0 {
-		t.Errorf("acquired %d container(s) for a lease of main", len(fx.swarm.acquireReqs))
+		t.Errorf("acquired %d container(s) for an acquire without branch", len(fx.swarm.acquireReqs))
 	}
 	if cmds := ssh.checkouts(); len(cmds) != 0 {
 		t.Errorf("checkouts = %v, want none", cmds)

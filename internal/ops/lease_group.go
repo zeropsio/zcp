@@ -282,7 +282,6 @@ func refuseRecipeLease(d LeaseDeps, repo, branch string) error {
 
 func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request *LeaseStartRequest) (LeaseAcquireOutcome, error) {
 	callBegun := d.now()
-	branch = cmp.Or(branch, leaseDefaultBranch)
 	if err := refuseMainLease(branch); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
@@ -1376,10 +1375,16 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 	runMembers(fresh[1:], func(m *groupMember) { checkout(m, base) })
 }
 
-// refuseMainLease refuses an acquire of the repository's default branch
-// (leaseDefaultBranch): no lease holds main — work happens on a branch of the
-// agent's own, and the stage gets main through the end-of-work check.
+// refuseMainLease refuses an acquire that names no branch, and one of the
+// repository's default branch (leaseDefaultBranch): no lease holds main —
+// work happens on a branch of the agent's own, which base, from, ask or
+// combine only start, and the stage gets main through the end-of-work check.
 func refuseMainLease(branch string) error {
+	if branch == "" {
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"An acquire needs branch, the branch of your own the lease holds: nothing was acquired",
+			fmt.Sprintf("Pass branch=<new branch>; base, from, ask and combine only say where it starts, %s when none does. The stage is deployed from %s through the end-of-work check, never through a lease", leaseDefaultBranch, leaseDefaultBranch))
+	}
 	if branch != leaseDefaultBranch {
 		return nil
 	}

@@ -171,12 +171,18 @@ func assertBranchRefused(t *testing.T, name string, canRelease bool, err error) 
 }
 
 // LP-MAIN — No lease is ever acquired on the repository's default branch; any
-// other branch is accepted.
+// other branch is accepted, and an acquire naming none is refused for branch
+// itself — a customer's acquire with base=main and no branch was told no lease
+// holds main (2026-12-13), when base only says where branch starts.
 // witness: internal/ops/lease_group.go | if branch != leaseDefaultBranch { → if branch == leaseDefaultBranch {
 func TestLease_LPMain_DefaultBranch_Refused(t *testing.T) {
 	t.Parallel()
 	if err := refuseMainLease("main"); err == nil {
 		t.Errorf("refuseMainLease(main) = nil, want a refusal")
+	}
+	var pe *platform.PlatformError
+	if err := refuseMainLease(""); !errors.As(err, &pe) || !strings.Contains(pe.Message, "needs branch") || !strings.Contains(pe.Suggestion, "branch=<new branch>") {
+		t.Errorf("refuseMainLease(\"\") = %v, want the refusal that asks for branch", err)
 	}
 	if err := refuseMainLease("feature"); err != nil {
 		t.Errorf("refuseMainLease(feature) = %v, want nil", err)

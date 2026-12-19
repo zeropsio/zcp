@@ -29,7 +29,7 @@
 - LP-UNVERIFIED — A renew the orchestrator did not answer (any error that is not unknown-lease or container-not-found) is unverified: neither ours nor lost, so nothing reaches the container and its record stays.
 - LP-DIRTY-BRANCH — Releasing a branch whose one lease holds uncommitted files or unpushed commits refuses the whole branch and releases none.
 - LP-UNCHECKED-BRANCH — Releasing a branch where one lease could not be checked for unsaved work refuses the whole branch.
-- LP-MAIN — No lease is ever acquired on the repository's default branch; any other branch is accepted.
+- LP-MAIN — No lease is ever acquired on the repository's default branch; any other branch is accepted, and an acquire that names no branch is refused asking for one, since base, from, ask and combine only say where it starts.
 - LP-GROUP-APP — Leases of two repositories of one application on one branch are one group: each lease's dev servers are wired to the other's container. Breaks: a part on the branch calls its own stage, or nothing, instead of the sibling in the application's other repository.
 - LP-GROUP-APPS — Leases of two applications on one branch are two groups: neither lease's dev servers are wired to the other's container. Breaks: a part's dev servers reach another application's workspace.
 - WR-VALUES — A lease's overlay is each of its values pointing at a part its branch leases, wired in the form it was written: a host, a host and its stage port, a hostname reference and a public address move to that lease's container, Preview server port and preview URL; a value pointing at no part is not set. Breaks: a Draft's app calls main's api, or the api on its stage port where the lease's dev server listens elsewhere. (Wiring)
