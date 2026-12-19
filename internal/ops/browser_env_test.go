@@ -221,6 +221,33 @@ func TestBrowserBatch_EnvPlaceholder_RefusedBeforeTheBrowserOpens(t *testing.T) 
 	}
 }
 
+// A step's note carries the page's own words (the fault it threw), so a
+// value that came back in it is its placeholder again.
+// witness: internal/ops/browser_env.go | 		step.Note = u.redactor.text(step.Note) →
+func TestBrowserBatch_EnvPlaceholder_AStepsNoteKeepsThePlaceholder(t *testing.T) {
+	written := [][]string{{"fill", "#password", "{{env:TEST_PASSWORD}}"}, {"wait", "--text", "Welcome"}}
+	run, use, err := substituteBrowserEnv(written, fenEnvStore(t), false)
+	if err != nil {
+		t.Fatalf("substitute: %v", err)
+	}
+	steps := []BrowserStepResult{{Command: run[0], Success: true}, {Command: run[1], Note: browserFaultNote("uncaught page error: Error: wrong password " + fenPassword)}}
+	stdout, err := json.Marshal(steps)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	back, err := use.takeBack(string(stdout), "", false, nil)
+	if err != nil {
+		t.Fatalf("takeBack: %v", err)
+	}
+	var got []BrowserStepResult
+	if err := json.Unmarshal([]byte(back.stdout), &got); err != nil || len(got) != 2 {
+		t.Fatalf("steps back %q: %v", back.stdout, err)
+	}
+	if strings.Contains(got[1].Note, fenPassword) || !strings.Contains(got[1].Note, "{{env:TEST_PASSWORD}}") {
+		t.Errorf("note = %q, want the placeholder instead of the value", got[1].Note)
+	}
+}
+
 // The result never holds a substituted value: each command comes back as it
 // was written, and a value that came back from the page — in a step's
 // result, an eval's value, an error, the console, a failed request's URL —

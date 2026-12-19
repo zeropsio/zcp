@@ -664,13 +664,15 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	acquireStart := time.Now()
 	turn, err := browserRun.Acquire(withBrowserCall(ctx, input.Call), isolation)
 	record.Acquire = time.Since(acquireStart)
+	// A failed acquire still says how long it queued and why it started fresh.
+	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why
 	if err != nil {
 		record.Failed = err.Error()
 		browserCallLog(record.line())
 		return nil, fmt.Errorf("acquire browser: %w", err)
 	}
 	release, fresh, note := turn.Release, turn.Fresh, turn.Note
-	record.Queued, record.Behind, record.Fresh, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), fresh, turn.Why
+	record.Fresh = fresh
 	record.FreeBefore, record.CeilingBefore = readBrowserRAM()
 
 	// Grant the Chrome renderer RAM headroom before the page loads — on a
@@ -1351,6 +1353,8 @@ func (r browserCallRecord) line() string {
 	}
 	acquire := "reused"
 	switch {
+	case r.Failed != "" && r.Why != "":
+		acquire = "failed " + strconv.Quote(r.Failed) + " fresh " + strconv.Quote(r.Why)
 	case r.Failed != "":
 		acquire = "failed " + strconv.Quote(r.Failed)
 	case r.Fresh && r.Why != "":
@@ -1378,17 +1382,20 @@ func readBrowserRAM() (free, ceiling int64) {
 	}
 	if c, ok := containerMemoryMax(); ok {
 		ceiling = c
+		if c == 0 { // unbounded
+			ceiling = 1 << 62
+		}
 	}
 	return free, ceiling
 }
 
 // browserBytes words a byte count in MiB: "unknown" when unread, "max" for an
-// unbounded ceiling (or its free memory).
+// unbounded ceiling (or its free memory); 0 is memory used up.
 func browserBytes(b int64) string {
 	switch {
 	case b < 0:
 		return "unknown"
-	case b == 0 || b >= 1<<62:
+	case b >= 1<<62:
 		return browserRAMUnbounded
 	}
 	return strconv.FormatInt(b>>20, 10) + "MiB"

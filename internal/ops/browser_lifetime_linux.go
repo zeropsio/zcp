@@ -72,7 +72,7 @@ func (h browserHost) step(ctx context.Context, args []string) (string, string, e
 func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (BrowserTurn, error) {
 	unlock, queue, err := waitBrowserLock(ctx, browserLockPath, browserCallPath)
 	if err != nil {
-		return BrowserTurn{}, err
+		return BrowserTurn{Queue: queue}, err
 	}
 	// The call's turn starts here; a call that died in its own leaves its
 	// file behind, which names nobody now.
@@ -159,7 +159,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 		defer cancel()
 		err = errors.Join(err, stopBrowser(rctx))
 		unlock()
-		return BrowserTurn{}, err
+		return BrowserTurn{Queue: queue, Why: why}, err
 	}
 	// Published only now the call has its tab; withdrawn once its tabs
 	// closed or the browser stopped, before the next call can take the lock.

@@ -227,6 +227,8 @@ func (u browserEnvUse) takeBack(stdout, stderr string, truncated bool, runErr er
 			}
 		}
 		step.Result = u.redactor.json(step.Result)
+		// A note can carry the page's own words (the fault it threw).
+		step.Note = u.redactor.text(step.Note)
 		if step.Error != nil {
 			text := u.redactor.text(*step.Error)
 			step.Error = &text

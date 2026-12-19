@@ -939,7 +939,7 @@ a heavy page keeps Chrome busy for seconds after a call (4.7 s of CPU in the 6 s
 three.js example on a Mate, 2026-11-22, then nothing), and without the wait every call
 that followed within that time relaunched Chrome and restored the sign-in; a browser
 whose use in one window falls to a tenth of a CPU is kept, one still above it at 4 s is
-recycled. Otherwise it starts a fresh one. Every call writes one line to the container's
+recycled. Otherwise it starts a fresh one. Every call that asks for the browser writes one line to the container's
 system log as `zcp-browser`: its wait for the browser, the browser reused or started fresh
 and why, the free memory and ceiling before the RAM grant and the grant, its walk and how it
 left the browser, so a slow call or a relaunch is readable from outside the agent's session. Each step is its own `agent-browser --json`

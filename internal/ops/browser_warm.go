@@ -424,7 +424,7 @@ func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec
 		skipReason = "not run: an earlier caller step failed"
 		if w.page.session != nil {
 			if fault := w.page.session.failure(); fault != "" {
-				step.Note = joinBrowserNote(step.Note, browserPageFaultNote+fault)
+				step.Note = joinBrowserNote(step.Note, browserFaultNote(fault))
 			}
 		}
 	}
@@ -923,7 +923,20 @@ func withoutLifecycle(data json.RawMessage) json.RawMessage {
 // browserPageFaultNote leads the note of a caller's failed step on a page
 // that had already thrown an uncaught error or answered 5xx for its document
 // or a script.
-const browserPageFaultNote = "the page had failed before this step: "
+const browserPageFaultNote = "earlier in this call a page failed: "
+
+// browserFaultNoteMax bounds the fault a note carries: the observer keeps up
+// to a MiB of a thrown error, which no reply should carry whole.
+const browserFaultNoteMax = 2000
+
+// browserFaultNote is the note of a failed caller step for the fault the
+// page's observer recorded, cut to browserFaultNoteMax characters.
+func browserFaultNote(fault string) string {
+	if r := []rune(fault); len(r) > browserFaultNoteMax {
+		fault = string(r[:browserFaultNoteMax]) + "…"
+	}
+	return browserPageFaultNote + fault
+}
 
 // joinBrowserNote adds note to a step's existing note.
 func joinBrowserNote(existing, note string) string {

@@ -25,7 +25,7 @@ func (*queueRunner) LookPath() (string, error) { return "/fake/agent-browser", n
 
 func (q *queueRunner) Acquire(context.Context, string) (BrowserTurn, error) {
 	if q.err != nil {
-		return BrowserTurn{}, q.err
+		return BrowserTurn{Queue: q.queue, Why: q.why}, q.err
 	}
 	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Fresh: q.fresh, Why: q.why, Queue: q.queue}, nil
 }
@@ -82,7 +82,8 @@ func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testi
 }
 
 // witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, isolation, err) → 	record.HandBack = ""
-// witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Fresh, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), fresh, turn.Why → 	record.Queued, record.Behind, record.Fresh, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), fresh, ""
+// witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why → 	record.Queued, record.Behind, record.Why = 0, 0, ""
+// witness: internal/ops/browser.go | 	case b >= 1<<62: → 	case b == 0 || b >= 1<<62:
 // witness: internal/ops/browser.go | 	case before == 0 || after <= before: → 	case before == 0:
 func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.T) {
 	line := browserCallRecord{
@@ -102,6 +103,9 @@ func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.
 	if got := browserBytes(-1); got != "unknown" {
 		t.Errorf("unread bytes = %q, want unknown", got)
 	}
+	if got := browserBytes(0); got != "0MiB" {
+		t.Errorf("used-up memory = %q, want 0MiB", got)
+	}
 
 	for _, tc := range []struct {
 		name   string
@@ -111,7 +115,10 @@ func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.
 		{"fresh", &queueRunner{queue: BrowserQueue{Waited: 2 * time.Second, Behind: []string{"toolu_0"}}, fresh: true, why: "it idled 21m0s, past its idle exit"},
 			[]string{"call=toolu_2", "queuedMs=2000", "behind=1", `acquire=fresh "it idled 21m0s, past its idle exit"`, "handBack=warm", "steps=0"}},
 		{"reused", &queueRunner{}, []string{"call=toolu_2", "queuedMs=0", "acquire=reused", "handBack=warm"}},
-		{"acquire failed", &queueRunner{err: errors.New("browser lock: busy")}, []string{"call=toolu_2", `acquire=failed "browser lock: busy"`}},
+		{"acquire failed", &queueRunner{err: errors.New("browser lock: busy"), queue: BrowserQueue{Waited: 4 * time.Second, Behind: []string{"toolu_0"}}},
+			[]string{"call=toolu_2", "queuedMs=4000", "behind=1", `acquire=failed "browser lock: busy"`}},
+		{"fresh start failed", &queueRunner{err: errors.New("chrome did not start"), why: "no browser was running"},
+			[]string{`acquire=failed "chrome did not start" fresh "no browser was running"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var lines []string
