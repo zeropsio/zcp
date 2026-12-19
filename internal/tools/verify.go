@@ -2,13 +2,13 @@ package tools
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -62,12 +62,7 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 		}
 		r.AddCheck(ops.PoolOrchestratorCheck(ctx, ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, Swarm: cfg.swarm}, r.Hostname))
 	}
-	httpClient := &http.Client{
-		Timeout: 15 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-		},
-	}
+	httpClient := httpc.Within(15 * time.Second)
 	var probeHTTP ops.HTTPDoer = httpClient
 	if cfg.probeHTTP != nil {
 		probeHTTP = cfg.probeHTTP

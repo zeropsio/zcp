@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // The warm browser: one transient systemd service holds agent-browser's
@@ -913,7 +914,7 @@ func httpPageProbe(ctx context.Context, url string) (int, time.Duration, error) 
 	if err != nil {
 		return 0, 0, fmt.Errorf("probe page: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpc.ByContext().Do(req)
 	if err != nil {
 		return 0, 0, fmt.Errorf("probe page: %w", err)
 	}

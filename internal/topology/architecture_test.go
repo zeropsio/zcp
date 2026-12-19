@@ -63,6 +63,14 @@ func TestArchitectureLayering(t *testing.T) {
 			reason: "testexec is the one writer of a test's executables, imported by test files of every layer; imports stdlib only",
 		},
 		{
+			name:    "httpc-stdlib-only",
+			rootDir: "httpc",
+			deny: []string{
+				"github.com/zeropsio/zcp/internal/",
+			},
+			reason: "httpc builds every HTTP client of production code in every layer (HC-OWNER); imports stdlib only",
+		},
+		{
 			name:    "testhttp-stdlib-only",
 			rootDir: "testhttp",
 			deny: []string{
@@ -177,6 +185,11 @@ func (r layerRule) check(t *testing.T) {
 			// (TX-ONEWRITER) and talks HTTP through testhttp (TH-OWNER),
 			// each of which imports stdlib only.
 			if testSupport[ipath] && strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			// Every layer's HTTP client is httpc's (HC-OWNER), which
+			// imports stdlib only.
+			if ipath == "github.com/zeropsio/zcp/internal/httpc" {
 				continue
 			}
 			for _, denied := range r.deny {

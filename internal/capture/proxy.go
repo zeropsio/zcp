@@ -78,7 +78,7 @@ func StartProxy(ctx context.Context, cfg ProxyConfig) (*ProxyServer, error) {
 		listener: listener,
 		upstream: upstream,
 		recorder: cfg.Recorder,
-		client: &http.Client{
+		client: &http.Client{ // httpc:own a recording proxy: its own transport, compression off so it records the bytes as sent
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

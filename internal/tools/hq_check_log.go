@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -35,9 +36,6 @@ type CheckLogInput struct {
 func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, platformClient platform.Client, logFetcher platform.LogFetcher, projectID string) {
 	if !rt.InContainer || !rt.MateEnabled {
 		return
-	}
-	if httpClient == nil {
-		httpClient = http.DefaultClient
 	}
 	if _, ok := openHQ(httpClient, rt); !ok {
 		return

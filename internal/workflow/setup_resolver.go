@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -226,7 +227,7 @@ var DefaultArchiveFetcher ArchiveFetcher = func(ctx context.Context, url string)
 	if err != nil {
 		return "", fmt.Errorf("archive fetch: new request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpc.ByContext().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("archive fetch: %w", err)
 	}

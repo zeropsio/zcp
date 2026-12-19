@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"path"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -397,7 +397,7 @@ func (g *whereGatherer) startEditReads(ctx context.Context, workcopy whereEvent)
 		g.send(ctx, whereEvent{kind: "ref", host: workcopy.host, ref: &ref, err: err})
 	}()
 	go func() {
-		client, ok := openHQ(http.DefaultClient, g.rt)
+		client, ok := openHQ(httpc.ByContext(), g.rt)
 		if !ok {
 			g.send(ctx, whereEvent{kind: "hq", host: workcopy.host, err: errors.New("HQ was not read")})
 			return

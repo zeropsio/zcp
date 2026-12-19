@@ -3,9 +3,9 @@ package tools
 import (
 	"context"
 	"errors"
-	"net/http"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -50,7 +50,7 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 		// project key over the session, as it answers a wired dev service's;
 		// the pool stores no HQ credential. An ssh that runs no relayed
 		// session leaves that git unanswered, and its checkout says so.
-		if relayed, err := hqRelayed(deps.SSH, &http.Client{Timeout: hqCallTimeout}, rt); err == nil {
+		if relayed, err := hqRelayed(deps.SSH, httpc.Within(hqCallTimeout), rt); err == nil {
 			deps.HQGit = relayed
 		}
 		if rt.InContainer && deps.SettleEnded == nil {

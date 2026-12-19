@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // TestSinkClient_OwnTransport_NotTheProcessDefault: the sink client's
@@ -26,12 +28,8 @@ import (
 func TestSinkClient_OwnTransport_NotTheProcessDefault(t *testing.T) {
 	t.Parallel()
 	client := NewSinkClient(Config{URL: "https://s3.example", Bucket: "zcp-farm", Key: "key", Secret: "secret"})
-	if client.client.Transport == nil || client.client.Transport == http.DefaultTransport { // testhttp:shared asserts the sink is off the default
-		t.Fatalf("sink HTTP client shares the process's default transport: %v", client.client.Transport)
-	}
-	other := NewSinkClient(Config{URL: "https://s3.example", Bucket: "zcp-farm", Key: "key", Secret: "secret"})
-	if other.client.Transport == client.client.Transport {
-		t.Error("two sink clients share one transport")
+	if client.client.Transport != httpc.ByContext().Transport {
+		t.Fatalf("sink HTTP client is not on zcp's own transport (HC-OWNER): %v", client.client.Transport)
 	}
 }
 
@@ -44,9 +42,6 @@ func TestSinkClient_DefaultTransportAndReadsAreBounded(t *testing.T) {
 	defer srv.Close()
 
 	client := NewSinkClient(Config{URL: srv.URL, Bucket: "zcp-farm", Key: "key", Secret: "secret"})
-	if client.client == http.DefaultClient { // testhttp:shared asserts the sink is off the default
-		t.Fatal("sink HTTP client is the process's default client")
-	}
 	if got := sinkRequestDeadline(0); got != sinkRequestTimeout {
 		t.Errorf("sinkRequestDeadline(0) = %s, want %s", got, sinkRequestTimeout)
 	}

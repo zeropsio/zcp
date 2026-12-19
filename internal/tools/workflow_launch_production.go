@@ -2,10 +2,8 @@ package tools
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -148,15 +146,7 @@ func handleLaunchProduction(
 		), WithRecoveryStatus()), nil, nil
 	}
 	// The server's own client, threaded in: hqLaunchProductionRefusal needs
-	// one to freshen a recorded change's outcome. Nil only in a
-	// caller that registered no client at all (workflow_bootstrap.go's
-	// handleBootstrapComplete has the same fallback and the same reason).
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout:   15 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}},
-		}
-	}
+	// one to freshen a recorded change's outcome.
 	// A Mate's production belongs to its application, never to this workflow
 	// (hq_pair.go). Refuses unconditionally, ahead of scope/state/mutation
 	// — nothing below has a case for an application's production either.

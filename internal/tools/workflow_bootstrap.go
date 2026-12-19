@@ -2,16 +2,14 @@ package tools
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -59,14 +57,7 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 	// The server's own client, threaded in: the step checker (below) and the
 	// repository reconciles both need one, and a handler that built a second
 	// client of its own could never be pointed at anything else — which is
-	// what left the A1 call site without a test of its own. Nil only in a
-	// caller that registered no client at all.
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout:   15 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}},
-		}
-	}
+	// what left the A1 call site without a test of its own.
 	// Structured plan routing for the "discover" step. route=adopt and route=recipe
 	// both DERIVE the plan (the agent authors nothing): adopt from live discovery,
 	// recipe from the matched recipe's import YAML. An empty/omitted plan derives;

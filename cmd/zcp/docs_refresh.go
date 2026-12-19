@@ -1,12 +1,12 @@
 package main
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/server"
 )
@@ -27,7 +27,7 @@ func startDocsRefresh(store *knowledge.Store) {
 		BaseURL:   knowledge.DocsBaseURL,
 		UserAgent: "zcp/" + server.Version,
 		CacheDir:  cacheDir,
-		Client:    &http.Client{Timeout: docsRefreshTimeout},
+		Client:    httpc.Within(docsRefreshTimeout),
 		Log:       os.Stderr,
 	}, docsRefreshWait, docsRefreshTimeout)
 }

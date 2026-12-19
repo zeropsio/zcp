@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -67,9 +68,7 @@ func TestServerStop_StartPassRunning_WaitsForIt(t *testing.T) {
 			var askOnce, releaseOnce sync.Once
 			letGo := func() { releaseOnce.Do(func() { close(release) }) }
 			t.Cleanup(letGo)
-			orig := http.DefaultTransport                                                                           // testhttp:shared HQ's calls in the server use the default transport
-			http.DefaultTransport = heldHQ{asked: func() { askOnce.Do(func() { close(asked) }) }, release: release} // testhttp:shared HQ's calls in the server use the default transport
-			t.Cleanup(func() { http.DefaultTransport = orig })                                                      // testhttp:shared HQ's calls in the server use the default transport
+			t.Cleanup(httpc.SwapForTest(heldHQ{asked: func() { askOnce.Do(func() { close(asked) }) }, release: release}))
 			store, err := knowledge.GetEmbeddedStore()
 			if err != nil {
 				t.Fatalf("knowledge store: %v", err)

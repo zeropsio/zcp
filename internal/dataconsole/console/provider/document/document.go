@@ -83,13 +83,17 @@ type Provider struct {
 	vector bool // true only for qdrant: every point read embeds a raw vector[] the SPA must collapse (UI-AUD-03)
 }
 
+// docTransport is the providers' own transport: console/ imports no zcp
+// core, so it keeps one beside httpc's, off the process's shared default.
+var docTransport = http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // httpc:own console/ imports no zcp core (boundary_test.go)
+
 // New builds the provider for the configured engine.
 func New(cfg Config) (*Provider, error) {
 	if cfg.BaseURL == "" {
 		return nil, fmt.Errorf("doc: %w: missing base url", provider.ErrInvalid)
 	}
 	base := strings.TrimRight(cfg.BaseURL, "/")
-	client := &http.Client{Timeout: reqTimeout}
+	client := &http.Client{Timeout: reqTimeout, Transport: docTransport}
 
 	var eng engine
 	readOnly := cfg.ReadOnly

@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -216,7 +216,7 @@ func bindLiveLeaseTask(ctx context.Context, id, task string) (ops.LeaseTaskResul
 		return ops.LeaseTaskResult{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"zcp lease task runs inside the Mate's zcp container.", "")
 	}
-	return tools.BindLeaseTask(ctx, runtime.ContainerStateDir, rt, &http.Client{}, id, task)
+	return tools.BindLeaseTask(ctx, runtime.ContainerStateDir, rt, httpc.ByContext(), id, task)
 }
 
 // runLeaseWarmClone is `zcp lease warm-clone`: the process that holds the
@@ -316,6 +316,6 @@ func resolveLiveLeaseDeps(ctx context.Context) (ops.LeaseDeps, error) {
 		return ops.LeaseDeps{}, fmt.Errorf("build the platform client: %w", err)
 	}
 	stateDir := runtime.ContainerStateDir
-	swarm := ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})
+	swarm := ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))
 	return tools.LeaseDepsFor(client, rt.ProjectID, stateDir, swarm, platform.NewSystemMounter(), platform.NewSystemSSHDeployer(), rt), nil
 }

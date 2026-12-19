@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -283,7 +283,7 @@ func editScopeEnvelope(ctx context.Context, client platform.Client, stateDir, pr
 	if !rt.MateEnabled || len(scope) == 0 {
 		return workflow.StateEnvelope{}, false
 	}
-	if _, linked := openHQ(http.DefaultClient, rt); !linked {
+	if _, linked := openHQ(httpc.ByContext(), rt); !linked {
 		return workflow.StateEnvelope{}, false
 	}
 	options := leaseEnvelopeOptions(client, projectID, stateDir, rt, leaseStatusTimeout, workflow.WithEditPhase())

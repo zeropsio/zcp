@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -107,7 +107,7 @@ type standupDeps struct {
 
 // poolWarmer is the top-up over the lease tool's own dependencies.
 func poolWarmer(client platform.Client, projectID, stateDir string, mounter ops.Mounter, ssh ops.SSHDeployer, rt runtime.Info) func(ctx context.Context, pool string) {
-	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), mounter, ssh, rt)
+	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout)), mounter, ssh, rt)
 	return func(ctx context.Context, pool string) { ops.LeaseWarmPool(ctx, deps, pool) }
 }
 

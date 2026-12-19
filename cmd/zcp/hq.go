@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -40,7 +40,7 @@ func defaultHQService(context.Context) (hqService, string, error) {
 	lookup := mate.LiveLookup(mate.LiveEnvStorePath)
 	id := mate.HQIdentity(lookup)
 	if !runtime.DetectFrom(lookup).MateEnabled {
-		httpClient := &http.Client{Timeout: hqCallTimeout}
+		httpClient := httpc.Within(hqCallTimeout)
 		client, err := hq.OpenProject(httpClient, id)
 		if err != nil {
 			return nil, id.Origin, fmt.Errorf("open HQ status: %w", err)

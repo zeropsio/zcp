@@ -11,7 +11,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -21,8 +20,10 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -1223,7 +1224,7 @@ const envelopeLeaseTimeout = 3 * time.Second
 // (DP-3). A held lease whose alias or mount is missing on host reads
 // `unmounted`, as action=status reports it (DP-2).
 func leaseReader(client platform.Client, projectID, stateDir string, host ops.LeaseHost, timeout time.Duration) workflow.LeaseReader {
-	return leaseReaderWith(client, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: timeout}), host, timeout)
+	return leaseReaderWith(client, projectID, stateDir, ops.NewSwarmFactory(httpc.Within(timeout)), host, timeout)
 }
 
 // leaseReaderWith is leaseReader over a given orchestrator factory and time

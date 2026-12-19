@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"log"
-	"net/http"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -19,7 +19,7 @@ import (
 func watchKeyRefusal(client *platform.ZeropsClient, identity func() hq.Identity, tell func(string)) {
 	rechecker := &hq.KeyRechecker{
 		Open: func() (hq.Client, error) {
-			opened, err := hq.Open(&http.Client{Timeout: hqCallTimeout}, identity())
+			opened, err := hq.Open(httpc.Within(hqCallTimeout), identity())
 			return opened.Once(), err
 		},
 		Now:  time.Now,

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -260,7 +261,7 @@ func defaultRawGitYamlFetcher(ctx context.Context, rawURL string) (string, error
 	if err != nil {
 		return "", fmt.Errorf("raw git fetch: new request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpc.ByContext().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("raw git fetch: %w", err)
 	}
@@ -320,7 +321,7 @@ func defaultArchiveYamlFetcher(ctx context.Context, url string) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("archive fetch: new request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpc.ByContext().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("archive fetch: %w", err)
 	}

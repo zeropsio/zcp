@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -130,7 +130,7 @@ func runGit(args []string) int {
 		stateDir:   brokeredGitStateDir(),
 		ssh:        platform.NewSystemSSHDeployer(),
 		hqIdentity: func() hq.Identity { return mate.HQIdentity(lookup) },
-		hqHTTP:     &http.Client{},
+		hqHTTP:     httpc.ByContext(),
 		leaseDeps:  resolveInitLeaseDeps,
 		stdin:      os.Stdin,
 		stdout:     os.Stdout,
@@ -151,7 +151,7 @@ func mateDraftCallers(rt runtime.Info) func(context.Context, string) []string {
 		if err != nil {
 			return []string{"the Draft's callers were not read: " + err.Error()}
 		}
-		return tools.DraftCallersAfterPush(ctx, deps, &http.Client{}, rt, host)
+		return tools.DraftCallersAfterPush(ctx, deps, httpc.ByContext(), rt, host)
 	}
 }
 

@@ -48,6 +48,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // Stream is one subscription a watcher holds, by the name its pushes carry
@@ -260,7 +262,7 @@ func withDefaults(cfg Config) Config {
 		cfg.MaxBackoff = 30 * time.Second
 	}
 	if cfg.httpClient == nil {
-		cfg.httpClient = &http.Client{Timeout: requestBound}
+		cfg.httpClient = httpc.Within(requestBound)
 	}
 	if cfg.log == nil {
 		cfg.log = journalLine

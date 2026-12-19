@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // Resilience settings for all sync HTTP calls against the Zerops API.
@@ -25,8 +27,8 @@ var (
 )
 
 // syncHTTPClient is a package-level client with a per-request timeout. Go's
-// http.DefaultClient has no timeout — a stalled connection hangs indefinitely.
-var syncHTTPClient = &http.Client{Timeout: httpRequestTimeout}
+// httpc.ByContext() has no timeout — a stalled connection hangs indefinitely.
+var syncHTTPClient = httpc.Within(httpRequestTimeout)
 
 // httpStatusError carries a non-2xx status so the retry layer can decide
 // whether to retry (5xx yes, 4xx no) and callers can inspect the body.

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/telemetry/wire"
 )
 
@@ -101,7 +102,7 @@ func newClient(cfg Config, stderr io.Writer, spoolDir string) *Client {
 	}
 	c.queue = make(chan wire.Event, queueCapacity)
 	c.storm = newStormGuard(time.Now())
-	c.httpClient = &http.Client{Timeout: sendTimeout}
+	c.httpClient = httpc.Within(sendTimeout)
 	c.closeCh = make(chan context.Context, 1)
 	c.doneCh = make(chan struct{})
 

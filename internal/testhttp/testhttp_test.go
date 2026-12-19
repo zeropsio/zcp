@@ -56,7 +56,7 @@ func TestScan_THOwner_NoShortTestTalksToATestServerOnTheSharedTransport(t *testi
 				}
 				return nil
 			}
-			if !strings.HasSuffix(path, "_test.go") || filepath.Dir(path) == filepath.Join(root, "internal", "testhttp") {
+			if !strings.HasSuffix(path, "_test.go") || filepath.Dir(path) == filepath.Join(root, "internal", "testhttp") || filepath.Dir(path) == filepath.Join(root, "internal", "httpc") {
 				return nil
 			}
 			body, err := os.ReadFile(path)

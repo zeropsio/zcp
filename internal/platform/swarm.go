@@ -151,9 +151,6 @@ type SwarmClient struct {
 
 // NewSwarmClient builds a client for the orchestrator at baseURL.
 func NewSwarmClient(baseURL, token string, hc *http.Client) *SwarmClient {
-	if hc == nil {
-		hc = http.DefaultClient
-	}
 	return &SwarmClient{baseURL: strings.TrimRight(baseURL, "/"), token: token, http: hc}
 }
 

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // GitHubPATEnvVar names the environment variable carrying the GitHub
@@ -43,7 +45,7 @@ func ResetGitHubRepo(ctx context.Context, repoURL, token string) error {
 	if err != nil {
 		return err
 	}
-	c := &githubResetClient{base: githubAPIBaseURL, owner: owner, repo: repo, token: token, hc: http.DefaultClient}
+	c := &githubResetClient{base: githubAPIBaseURL, owner: owner, repo: repo, token: token, hc: httpc.ByContext()}
 	return c.reset(ctx)
 }
 

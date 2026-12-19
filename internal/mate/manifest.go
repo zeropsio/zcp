@@ -262,9 +262,6 @@ func fetchManifest(ctx context.Context, client *http.Client, url, githubToken st
 
 // fetchBody reads one small JSON file from url within timeout.
 func fetchBody(ctx context.Context, client *http.Client, url, githubToken string, timeout time.Duration) ([]byte, error) {
-	if client == nil {
-		client = http.DefaultClient
-	}
 	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 

@@ -286,9 +286,6 @@ type BoxClient struct {
 // NewBoxClient builds a client that reaches its Box with the accesses mint
 // hands out.
 func NewBoxClient(mint BoxMinter, hc *http.Client) *BoxClient {
-	if hc == nil {
-		hc = http.DefaultClient
-	}
 	return &BoxClient{mint: mint, http: hc}
 }
 

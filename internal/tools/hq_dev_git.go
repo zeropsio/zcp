@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -96,11 +96,11 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 		key, orgID, said string
 		client           platform.Client
 	)
-	httpClient := &http.Client{Timeout: hqCallTimeout}
+	httpClient := httpc.Within(hqCallTimeout)
 	logFetcher := platform.NewLogFetcher()
 	sshDeployer := platform.NewSystemSSHDeployer()
 	mounter := platform.NewSystemMounter()
-	swarm := ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})
+	swarm := ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))
 	stateDir := runtime.ContainerStateDir
 	return func(ctx context.Context) (devGitDeps, bool) {
 		mu.Lock()

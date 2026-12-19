@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // DefaultCacheTTL is the default time-to-live for cached schemas. Kept short
@@ -239,7 +241,7 @@ func fetchURL(ctx context.Context, url string) ([]byte, error) {
 		return nil, err
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpc.ByContext().Do(req)
 	if err != nil {
 		return nil, err
 	}

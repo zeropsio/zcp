@@ -6,12 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os/exec"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // RunGit runs the caller's Git command in its current directory, passing
@@ -23,7 +24,7 @@ func RunGit(ctx context.Context, id Identity, args []string, stdin io.Reader, st
 	safeErr := &gitSecretWriter{dst: stderr, secret: []byte(id.Key)}
 	defer safeOut.flush()
 	defer safeErr.flush()
-	project, err := OpenProject(http.DefaultClient, id)
+	project, err := OpenProject(httpc.ByContext(), id)
 	if err != nil {
 		_, _ = fmt.Fprintf(safeErr, "zcp hq git: %v\n", err)
 		return 1

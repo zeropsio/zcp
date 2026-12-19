@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // GitHubAdminPATEnvVar names the environment variable carrying the
@@ -24,14 +26,14 @@ const GitHubAdminPATEnvVar = "ZCP_E2E_GITHUB_PAT_ADMIN"
 // (no .git suffix, taken from the response's own html_url). See
 // githubResetClient.createRepo for the request shape.
 func CreateGitHubRepo(ctx context.Context, owner, name, token string) (string, error) {
-	c := &githubResetClient{base: githubAPIBaseURL, owner: owner, repo: name, token: token, hc: http.DefaultClient}
+	c := &githubResetClient{base: githubAPIBaseURL, owner: owner, repo: name, token: token, hc: httpc.ByContext()}
 	return c.createRepo(ctx)
 }
 
 // DeleteGitHubRepo deletes owner/name — CreateGitHubRepo's cleanup half,
 // called once the run is over in every verification mode.
 func DeleteGitHubRepo(ctx context.Context, owner, name, token string) error {
-	c := &githubResetClient{base: githubAPIBaseURL, owner: owner, repo: name, token: token, hc: http.DefaultClient}
+	c := &githubResetClient{base: githubAPIBaseURL, owner: owner, repo: name, token: token, hc: httpc.ByContext()}
 	return c.deleteRepo(ctx)
 }
 
@@ -48,7 +50,7 @@ type GitHubRepoSummary struct {
 // (docs/spec-eval-farm.md §3.6 sibling to the project GC, FM-67's
 // gitRepoCreate).
 func ListGitHubRepos(ctx context.Context, token string) ([]GitHubRepoSummary, error) {
-	c := &githubResetClient{base: githubAPIBaseURL, token: token, hc: http.DefaultClient}
+	c := &githubResetClient{base: githubAPIBaseURL, token: token, hc: httpc.ByContext()}
 	return c.listRepos(ctx)
 }
 

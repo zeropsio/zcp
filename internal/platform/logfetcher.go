@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // mapSeverityToNumeric converts severity label to syslog numeric value.
@@ -84,9 +86,7 @@ type ZeropsLogFetcher struct {
 // NewLogFetcher creates a LogFetcher with a default HTTP client.
 func NewLogFetcher() *ZeropsLogFetcher {
 	return &ZeropsLogFetcher{
-		httpClient: &http.Client{
-			Timeout: DefaultAPITimeout,
-		},
+		httpClient: httpc.Within(DefaultAPITimeout),
 	}
 }
 

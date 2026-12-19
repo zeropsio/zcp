@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 const updateLoopback = "http://127.0.0.1:3773/api/mate/update/"
@@ -56,7 +58,8 @@ func UpdateRequest(ctx context.Context, path string, body []byte, out *UpdateRea
 		return fmt.Errorf("update request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	client := httpc.ByContext()
+	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("update %s: %w", path, err)
@@ -181,7 +184,7 @@ func OpenCommitted(ctx context.Context) error {
 		return fmt.Errorf("update request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpc.ByContext().Do(req)
 	if err != nil {
 		return fmt.Errorf("update cancel: %w", err)
 	}

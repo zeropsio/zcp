@@ -7,13 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -114,9 +114,7 @@ func TestNew_RecipeFollower_OnlyInAMate(t *testing.T) {
 			// Non-parallel: t.Chdir (the state dir) and a swap of
 			// http.DefaultTransport (no HQ answers the start pass).
 			t.Chdir(t.TempDir())
-			orig := http.DefaultTransport                                              // testhttp:shared HQ's calls in the server use the default transport
-			http.DefaultTransport = heldHQ{asked: func() {}, release: closedChannel()} // testhttp:shared HQ's calls in the server use the default transport
-			t.Cleanup(func() { http.DefaultTransport = orig })                         // testhttp:shared HQ's calls in the server use the default transport
+			t.Cleanup(httpc.SwapForTest(heldHQ{asked: func() {}, release: closedChannel()}))
 			store, err := knowledge.GetEmbeddedStore()
 			if err != nil {
 				t.Fatalf("knowledge store: %v", err)

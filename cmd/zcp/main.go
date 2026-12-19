@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -61,7 +61,7 @@ func run(args []string) int {
 		return runHQGit(args[2:])
 	}
 	if isHQGitCredential(args) {
-		return runHQGitCredential(args[2:], os.Stdin, os.Stdout, os.Stderr, mate.HQIdentity(mate.LiveLookup(mate.LiveEnvStorePath)), &http.Client{})
+		return runHQGitCredential(args[2:], os.Stdin, os.Stdout, os.Stderr, mate.HQIdentity(mate.LiveLookup(mate.LiveEnvStorePath)), httpc.ByContext())
 	}
 	if isGit(args) {
 		return runGit(args[1:])
@@ -605,7 +605,7 @@ func runOrgServer(mcpStdout io.Writer, tel telemetry.Emitter, id hq.Identity, rt
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	org, err := hq.Open(&http.Client{Timeout: hqCallTimeout}, id)
+	org, err := hq.Open(httpc.Within(hqCallTimeout), id)
 	if err != nil {
 		return nil, fmt.Errorf("org mode: %w", err)
 	}

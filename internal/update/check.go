@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 const (
@@ -56,7 +58,7 @@ func NewChecker(currentVersion string) *Checker {
 		CurrentVersion: currentVersion,
 		ReleasesURL:    defaultReleasesURL,
 		RecordDir:      defaultRecordDir(),
-		HTTPClient:     &http.Client{Timeout: checkTimeout},
+		HTTPClient:     httpc.Within(checkTimeout),
 	}
 	if base := os.Getenv("ZCP_UPDATE_URL"); base != "" {
 		c.ReleasesURL = base

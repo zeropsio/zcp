@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -37,9 +38,6 @@ type mateMessageSent struct {
 func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 	if !rt.InContainer || !rt.MateEnabled {
 		return
-	}
-	if httpClient == nil {
-		httpClient = http.DefaultClient
 	}
 	if _, ok := openHQ(httpClient, rt); !ok {
 		return

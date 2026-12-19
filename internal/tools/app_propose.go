@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/google/uuid"
@@ -97,9 +96,6 @@ func appEnvRestartNote(raw json.RawMessage) string {
 func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, rt runtime.Info) {
 	if !rt.InContainer || !rt.MateEnabled {
 		return
-	}
-	if httpClient == nil {
-		httpClient = http.DefaultClient
 	}
 	src := observedApp{doer: httpClient, projectID: projectID, rt: rt}
 

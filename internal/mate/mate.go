@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
@@ -556,7 +557,7 @@ func StageRelease(ctx context.Context, release Manifest, replace Replacing) erro
 		return fmt.Errorf("clear partial %s: %w", versionDir, err)
 	}
 
-	if err := InstallRelease(ctx, http.DefaultClient, release.URL, release.SHA256, versionDir); err != nil {
+	if err := InstallRelease(ctx, httpc.ByContext(), release.URL, release.SHA256, versionDir); err != nil {
 		_ = os.RemoveAll(versionDir)
 		return err
 	}

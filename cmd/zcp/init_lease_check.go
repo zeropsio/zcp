@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/httpc"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -72,7 +72,7 @@ func resolveInitLeaseDeps(ctx context.Context) (ops.LeaseDeps, error) {
 	return ops.LeaseDeps{
 		Client:    client,
 		ProjectID: info.ProjectID,
-		Swarm:     ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}),
+		Swarm:     ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout)),
 	}, nil
 }
 

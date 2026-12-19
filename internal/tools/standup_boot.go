@@ -3,10 +3,10 @@ package tools
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -63,7 +63,7 @@ func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPa
 		return nil
 	}
 	rt.OrgID = orgID
-	httpClient := &http.Client{Timeout: hqCallTimeout}
+	httpClient := httpc.Within(hqCallTimeout)
 	d := standupDeps{
 		batch: batchDeployer{
 			client: client, httpClient: httpClient, projectID: rt.ProjectID,

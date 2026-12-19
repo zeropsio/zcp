@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -80,9 +81,6 @@ const boardListMax = 100
 // board. installed reads the installed Mate's version, which says whether it
 // draws that card (mate.CarriesBoard, mate.CarriesBoardPlan).
 func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, installed func() string) {
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_board_propose",
 		Description: "Propose a task for your application's board: unasked work found outside every open change — another part or repository, an unrelated bug — or work the person asks to put there. Steps building on each other: one plan with needs. List the board first (zerops_board_list). Mate shows a card; Put on board writes it. Other asked work: do it now.",

@@ -316,9 +316,6 @@ func ProbeStage(ctx context.Context, client platform.Client, doer HTTPDoer, serv
 		copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		doer = &copyClient
 	}
-	if doer == nil {
-		doer = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	}
 	var probeErr error
 	for range 3 {
 		attempt, stop := context.WithTimeout(requestCtx, 5*time.Second)

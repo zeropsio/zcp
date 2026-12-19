@@ -15,6 +15,10 @@ import (
 
 const documentHTTPTimeout = 20 * time.Second
 
+// seedClient is the seeder's own client, bounded by each request's context:
+// console/ imports no zcp core, so it keeps a transport beside httpc's.
+var seedClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()} //nolint:forcetypeassert // httpc:own console/ imports no zcp core (boundary_test.go)
+
 // seedElastic indexes a few product/article documents into namespace-
 // derived indices and forces a refresh so they are immediately searchable
 // (elasticsearch documents are not visible to reads until the next refresh
@@ -300,7 +304,7 @@ func httpDo(ctx context.Context, method, u string, body []byte, hdr func(*http.R
 	if hdr != nil {
 		hdr(r)
 	}
-	resp, err := http.DefaultClient.Do(r)
+	resp, err := seedClient.Do(r)
 	if err != nil {
 		return nil, fmt.Errorf("do: %w", err)
 	}

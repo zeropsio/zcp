@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/capture"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -110,7 +110,7 @@ func NewRunner(config RunnerConfig, store *knowledge.Store, client platform.Clie
 		projectID: projectID,
 		// 10s is enough for a single GET against a freshly-deployed subdomain;
 		// the scenario-level timeout already bounds the full run.
-		httpDoer:      &http.Client{Timeout: 10 * time.Second},
+		httpDoer:      httpc.Within(10 * time.Second),
 		gitRepoReset:  resetScenarioGitRepo,
 		gitRepoCreate: createScenarioGitRepo,
 		gitRepoDelete: deleteScenarioGitRepo,

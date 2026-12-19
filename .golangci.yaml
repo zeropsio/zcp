@@ -114,6 +114,7 @@ linters:
             # platform's _test.go files import it (architecture_test.go).
             - github.com/zeropsio/zcp/internal/testexec
             - github.com/zeropsio/zcp/internal/testhttp # test-only: a test's HTTP client (TH-OWNER), standard library only
+            - github.com/zeropsio/zcp/internal/httpc # every production HTTP client (HC-OWNER), standard library only
           deny:
             - pkg: github.com/zeropsio/zcp/internal
               desc: "platform/ is layer 1; no internal/ imports allowed"
@@ -208,6 +209,7 @@ linters:
             - github.com/zeropsio/zcp/internal/ingest
             - github.com/zeropsio/zcp/internal/telemetry/wire
             - github.com/zeropsio/zcp/internal/testhttp # test-only: a test's HTTP client (TH-OWNER), standard library only
+            - github.com/zeropsio/zcp/internal/httpc # every production HTTP client (HC-OWNER), standard library only
             - github.com/ClickHouse/clickhouse-go/v2
             - github.com/google/uuid
         devsup-allowlist:
@@ -297,6 +299,7 @@ linters:
             - github.com/zeropsio/zcp/internal/captureinspector
             - github.com/zeropsio/zcp/internal/capture
             - github.com/zeropsio/zcp/internal/testhttp # test-only: a test's HTTP client (TH-OWNER), standard library only
+            - github.com/zeropsio/zcp/internal/httpc # every production HTTP client (HC-OWNER), standard library only
         core-not-eval:
           # Eval boundary, direction 1: the eval subsystem (behavioral
           # verdicts, the farm controller, observer, console — ~32k lines,
@@ -355,6 +358,7 @@ linters:
             - $gostd
             - github.com/zeropsio/zcp/internal/dataconsole/console
             - github.com/zeropsio/zcp/internal/testhttp # test-only: a test's HTTP client (TH-OWNER), standard library only
+            - github.com/zeropsio/zcp/internal/httpc # every production HTTP client (HC-OWNER), standard library only
             - github.com/minio/minio-go
             - github.com/jackc/pgx
             - github.com/go-sql-driver/mysql

@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -30,7 +30,7 @@ func leaseBranchReleaseFor(client platform.Client, projectID, stateDir string, m
 	if client == nil || stateDir == "" || !rt.InContainer || !rt.MateEnabled {
 		return nil
 	}
-	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), mounter, ssh, rt)
+	deps := LeaseDepsFor(client, projectID, stateDir, ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout)), mounter, ssh, rt)
 	return settledRelease(deps)
 }
 

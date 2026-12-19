@@ -3,12 +3,13 @@ package tools
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -45,7 +46,7 @@ type editBriefingContent struct {
 
 func readEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom) (editBriefingContent, error) {
 	deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: ssh,
-		Swarm: ops.NewSwarmFactory(&http.Client{Timeout: leaseStatusTimeout}), Host: envelopeLeaseHost(rt)}
+		Swarm: ops.NewSwarmFactory(httpc.Within(leaseStatusTimeout)), Host: envelopeLeaseHost(rt)}
 	g := newWhereGatherer(deps, rt, nil, time.Now(), nil)
 	var facts workflow.WhereFacts
 	read := false
@@ -196,7 +197,7 @@ func statusEditBriefing(ctx context.Context, client platform.Client, projectID, 
 	if !rt.MateEnabled {
 		return editBriefingContent{}, false, nil
 	}
-	if _, linked := openHQ(http.DefaultClient, rt); !linked {
+	if _, linked := openHQ(httpc.ByContext(), rt); !linked {
 		return editBriefingContent{}, false, nil
 	}
 	var scope []string

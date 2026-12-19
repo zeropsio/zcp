@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 )
 
@@ -117,9 +118,9 @@ func TestMateUpdate_HelpOrUnknownFlag_ChangesNothing(t *testing.T) {
 			launched := filepath.Join(t.TempDir(), "sudo-ran")
 			writeFakeBin(t, filepath.Join(bin, "sudo"), "#!/bin/sh\necho \"$@\" > '"+launched+"'\n")
 			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-			old := http.DefaultTransport                                              // testhttp:shared mate's release reads use the defaults
-			http.DefaultTransport = capabilityTransport{tc.status, tc.body, nil, old} // testhttp:shared mate's release reads use the defaults
-			t.Cleanup(func() { http.DefaultTransport = old })                         // testhttp:shared mate's release reads use the defaults
+			t.Cleanup(httpc.WrapForTest(func(old http.RoundTripper) http.RoundTripper {
+				return capabilityTransport{tc.status, tc.body, nil, old}
+			}))
 
 			stdout, _ := captureOutput(t, func() {
 				if code := runMateCmd(tc.args); code != tc.wantCode {

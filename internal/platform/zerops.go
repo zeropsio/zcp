@@ -13,6 +13,8 @@ import (
 	"github.com/zeropsio/zerops-go/sdkBase"
 	"github.com/zeropsio/zerops-go/types"
 	"github.com/zeropsio/zerops-go/types/uuid"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // Compile-time interface check.
@@ -61,7 +63,7 @@ type ZeropsClient struct {
 // "https://" (no host), and every subsequent request fails with
 // `http: no Host in request URL`.
 func NewKeyedZeropsClient(key func() string, apiHost string) (*ZeropsClient, error) {
-	return NewKeyedZeropsClientOn(key, apiHost, &http.Client{Timeout: DefaultAPITimeout}), nil
+	return NewKeyedZeropsClientOn(key, apiHost, httpc.Within(DefaultAPITimeout)), nil
 }
 
 // NewKeyedZeropsClientOn is NewKeyedZeropsClient on a given HTTP client: a
@@ -91,7 +93,7 @@ func NewProjectClient(ctx context.Context, token, apiHost, projectID string) (*Z
 
 // NewKeyedProjectClient is NewProjectClient under a key read at each request.
 func NewKeyedProjectClient(ctx context.Context, key func() string, apiHost, projectID string) (*ZeropsClient, error) {
-	return NewKeyedProjectClientOn(ctx, key, apiHost, projectID, &http.Client{Timeout: DefaultAPITimeout})
+	return NewKeyedProjectClientOn(ctx, key, apiHost, projectID, httpc.Within(DefaultAPITimeout))
 }
 
 // NewKeyedProjectClientOn is NewKeyedProjectClient on a given HTTP client.
@@ -110,10 +112,7 @@ func NewKeyedProjectClientOn(ctx context.Context, key func() string, apiHost, pr
 func newZeropsClientOn(key func() string, endpoint string, httpClient *http.Client) *ZeropsClient {
 	host := strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
 	z := &ZeropsClient{key: key, apiHost: strings.TrimSuffix(host, "/")}
-	base := httpClient.Transport
-	if base == nil {
-		base = http.DefaultTransport
-	}
+	base := httpClient.Transport // the client's own: httpc's in production, the test server's in a test (HC-OWNER)
 	keyed := *httpClient
 	z.base = base
 	keyed.Transport = keyTransport{base: base, key: key, hook: &z.keyRefused}

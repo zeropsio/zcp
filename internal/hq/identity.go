@@ -9,8 +9,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 const (
@@ -79,7 +80,7 @@ func IdentityFrom(getenv func(string) string, declared func() string) Identity {
 	if id.Origin == "" {
 		id.Origin = strings.TrimRight(strings.TrimSpace(declared()), "/")
 	}
-	id.State = NewHQMateStateSource(http.DefaultClient, id, MateStatePath())
+	id.State = NewHQMateStateSource(httpc.ByContext(), id, MateStatePath())
 	return id
 }
 

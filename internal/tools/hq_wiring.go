@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -20,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -94,7 +94,7 @@ func hqIdentity(rt runtime.Info) hq.Identity {
 		if rt.HQ.StatePath != "" {
 			path = rt.HQ.StatePath
 		}
-		var doer hq.Doer = http.DefaultClient
+		var doer hq.Doer = httpc.ByContext()
 		if rt.HQ.HTTP != nil {
 			doer = rt.HQ.HTTP
 		}

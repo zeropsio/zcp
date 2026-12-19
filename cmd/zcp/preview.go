@@ -4,12 +4,12 @@ import (
 	"context"
 	"flag"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -45,7 +45,7 @@ func runPreviewCmd(args []string) int {
 	if err != nil {
 		return fail("could not connect to the draft's project")
 	}
-	answer := tools.EnsureMatePreview(ctx, d, &http.Client{Timeout: ops.LeaseCallTimeout}, req)
+	answer := tools.EnsureMatePreview(ctx, d, httpc.Within(ops.LeaseCallTimeout), req)
 	whereJSON(answer)
 	if answer.Status != "running" {
 		return 1

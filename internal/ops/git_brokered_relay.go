@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -1426,9 +1425,6 @@ func openRelayPipes(stdout io.Writer, nonce string) (relayPipes, error) {
 // what such a process writes to stdout after git ended is dropped. The
 // caller refuses what CheckRelayedGitArgs refuses first.
 func RunBrokeredGitRelayed(ctx context.Context, ssh SSHStdioRunner, host, dir string, args BrokeredGitArgs, relay BrokeredGitRelay, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	if relay.HTTPClient == nil {
-		relay.HTTPClient = &http.Client{}
-	}
 	forward := BrokeredGitReadsStdin(args)
 	var payload []byte
 	if forward {

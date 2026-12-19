@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -259,7 +259,7 @@ func readMateStatus(zcpVersion string, local bool) mateStatusResult {
 	if !local {
 		// A failed read is recorded beside the last good one, which
 		// LastReadRelease then names.
-		_, _ = mate.DesiredRelease(ctx, http.DefaultClient)
+		_, _ = mate.DesiredRelease(ctx, httpc.ByContext())
 	}
 	read, good := mate.LastReadRelease()
 	if good {

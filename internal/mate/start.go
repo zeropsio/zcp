@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/update"
 )
 
@@ -107,7 +107,7 @@ func switchToVersionToRun(logf func(format string, args ...any)) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	defer cancel()
-	release, err := DesiredRelease(ctx, http.DefaultClient)
+	release, err := DesiredRelease(ctx, httpc.ByContext())
 	if err != nil {
 		logf("release list: %v", err)
 	}

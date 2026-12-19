@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/httpc"
 )
 
 // ErrObjectExists reports that a conditional create lost its race. Callers
@@ -116,17 +118,7 @@ type SinkClient struct {
 // one up at that moment, and the transport never retries a PUT, so a
 // conditional create would read as ambiguous.
 func NewSinkClient(cfg Config) *SinkClient {
-	return &SinkClient{cfg: cfg, client: &http.Client{Transport: ownTransport()}, now: time.Now}
-}
-
-// ownTransport is a transport of the sink's own with the default transport's
-// settings — a fresh one with the environment's proxy when something replaced
-// the default with another kind.
-func ownTransport() http.RoundTripper {
-	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		return base.Clone()
-	}
-	return &http.Transport{Proxy: http.ProxyFromEnvironment}
+	return &SinkClient{cfg: cfg, client: httpc.ByContext(), now: time.Now}
 }
 
 // objectURL returns the path-style URL for key ("" for the bucket root,

@@ -17,11 +17,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/authoring/port"
 	"github.com/zeropsio/zcp/internal/authoring/recipe"
 	"github.com/zeropsio/zcp/internal/capture"
 	"github.com/zeropsio/zcp/internal/content"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -217,7 +219,7 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	// changes what the recipe reads (tools.RecipeFollower): the pass runs off
 	// the call's path, as the server's background work under its own
 	// context, which Stop ends; its line goes to the log.
-	if follower := tools.NewRecipeFollower(background, client, &http.Client{Timeout: 15 * time.Second}, rtInfo, stateDir, s.background.Go, func(line string) {
+	if follower := tools.NewRecipeFollower(background, client, httpc.Within(15*time.Second), rtInfo, stateDir, s.background.Go, func(line string) {
 		fmt.Fprintf(os.Stderr, "zcp: the group's recipe: %s\n", line)
 	}, s.schemaCache); follower != nil {
 		s.recipeFollower = follower
@@ -248,7 +250,7 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	// work (Stop); its line goes to the log.
 	if rtInfo.InContainer && rtInfo.MateEnabled {
 		s.background.Go(func() {
-			if line := tools.GroupRecipeAtStart(background, client, &http.Client{Timeout: 15 * time.Second}, rtInfo, stateDir, s.schemaCache); line != "" {
+			if line := tools.GroupRecipeAtStart(background, client, httpc.Within(15*time.Second), rtInfo, stateDir, s.schemaCache); line != "" {
 				fmt.Fprintf(os.Stderr, "zcp: the group's recipe: %s\n", line)
 			}
 		})
@@ -416,7 +418,7 @@ func NewOrg(_ context.Context, org ops.OrgSource, store knowledge.Provider, rtIn
 	}
 	// The Chief is one of its person's Mates too: it lists and asks the
 	// others as a project's Mate does.
-	tools.RegisterMateMessages(srv, &http.Client{Timeout: 15 * time.Second}, rtInfo)
+	tools.RegisterMateMessages(srv, httpc.Within(15*time.Second), rtInfo)
 	return s
 }
 
@@ -530,7 +532,7 @@ func (s *Server) registerTools() {
 	// request-level timeouts on top. Constructed before workflow registration
 	// so action="record-deploy" can plumb it through to maybeAutoEnableSubdomain
 	// (deploy-decomp Phase 7).
-	httpClient := &http.Client{Timeout: 15 * time.Second}
+	httpClient := httpc.Within(15 * time.Second)
 
 	// The zcp-devsup a dev setup installs (docs/spec-mate.md §2.8a.2): the
 	// newest published release's asset unless ZCP_DEVSUP_URL names a build.
@@ -553,7 +555,7 @@ func (s *Server) registerTools() {
 
 	// Read-only tools
 	tools.RegisterWorkflow(s.server, s.client, httpClient, projectID, schemaCache, wfEngine, s.logFetcher, stateDir, s.rtInfo.ServiceName, s.mounter, s.sshDeployer, s.rtInfo, s.authInfo.APIHost,
-		tools.WithPoolOrchestratorsForWorkflow(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})),
+		tools.WithPoolOrchestratorsForWorkflow(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))),
 		tools.WithDevsupForWorkflow(devsup),
 		tools.WithStandupForWorkflow(standup),
 		tools.WithServerWorkForWorkflow(s.stopped, s.background.Go))
@@ -565,7 +567,7 @@ func (s *Server) registerTools() {
 	tools.RegisterEvents(s.server, s.client, s.logFetcher, projectID)
 	tools.RegisterProcess(s.server, s.client, projectID)
 	tools.RegisterVerify(s.server, s.client, s.logFetcher, projectID, stateDir, s.rtInfo, s.sshDeployer,
-		tools.WithPoolOrchestrators(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
+		tools.WithPoolOrchestrators(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))
 	tools.RegisterPreprocess(s.server)
 
 	// Mutating tools — deploy registration routes by environment.
@@ -575,13 +577,13 @@ func (s *Server) registerTools() {
 	// before any bootstrap workflow runs. Nil outside authoring mode.
 	if s.sshDeployer != nil {
 		tools.RegisterDeploySSH(s.server, s.client, httpClient, projectID, s.sshDeployer, s.authInfo, s.logFetcher, s.rtInfo, stateDir, wfEngine, recipeProbe, devsup,
-			tools.WithPoolOrchestratorsForDeploy(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
+			tools.WithPoolOrchestratorsForDeploy(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))
 		// v8.94: batch-deploy keeps multi-target parallelism server-side
 		// so the MCP STDIO channel isn't saturated (v23 "Not connected"
 		// failure class). SSH-only — local deploys don't face the same
 		// parallelism problem.
 		tools.RegisterDeployBatch(s.server, s.client, httpClient, projectID, s.sshDeployer, s.authInfo, s.logFetcher, s.rtInfo, stateDir, wfEngine, recipeProbe, devsup,
-			tools.WithPoolOrchestratorsForDeploy(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
+			tools.WithPoolOrchestratorsForDeploy(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))
 		// dev_server depends on the SSH deployer — it drives the dev
 		// servers' supervisor on target containers. Skipped in local-only
 		// mode where SSH to Zerops siblings is not available.
@@ -589,7 +591,7 @@ func (s *Server) registerTools() {
 			Client: s.client, HTTPClient: httpClient, ProjectID: projectID, SSH: s.sshDeployer, StateDir: stateDir,
 			AuthInfo: s.authInfo, LogFetcher: s.logFetcher, RtInfo: s.rtInfo,
 			Devsup: devsup,
-			Swarm:  ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}),
+			Swarm:  ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout)),
 		})
 		if standup != nil {
 			tools.RegisterStandup(s.server, standup)
@@ -607,7 +609,7 @@ func (s *Server) registerTools() {
 	// leases included: scale reads the pool's orchestrator first
 	// (docs/spec-workflows.md §8 PS-7).
 	tools.RegisterScale(s.server, s.client, projectID, s.rtInfo, recipeSteer,
-		tools.WithPoolOrchestratorsForScale(stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
+		tools.WithPoolOrchestratorsForScale(stateDir, ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))
 	// A Mate puts its organization's AI key in the Shared vault for an app
 	// (zerops_env action=ai-key, docs/spec-mate.md §5.8): Mate-gated like every
 	// Mate effect (§2.0), its key asked of HQ under the project key. A Mate's
@@ -627,14 +629,14 @@ func (s *Server) registerTools() {
 	// reads it, through zproxy with zcp's own Zerops token
 	// (docs/spec-workflows.md §8 PS-11..PS-14). A call outwaits one 30 s
 	// operation long-poll.
-	boxFactory := ops.NewBoxFactory(&http.Client{Timeout: ops.BoxCallTimeout})
+	boxFactory := ops.NewBoxFactory(httpc.Within(ops.BoxCallTimeout))
 	tools.RegisterImportSteered(s.server, s.client, projectID, wfEngine, stateDir, recipeProbe, s.rtInfo, recipeSteer, tools.WithBoxSetup(boxFactory))
 	tools.RegisterBox(s.server, s.client, projectID, boxFactory)
 	tools.RegisterDelete(s.server, s.client, projectID, stateDir, s.mounter, s.rtInfo,
 		tools.NewTakenOutPart(s.client, httpClient, s.rtInfo, stateDir))
 	tools.RegisterSubdomain(s.server, s.client, httpClient, projectID, stateDir, s.rtInfo)
 	tools.RegisterMount(s.server, s.client, projectID, s.mounter, s.rtInfo, stateDir, wfEngine, recipeProbe,
-		tools.WithPoolOrchestratorsForMount(ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout})))
+		tools.WithPoolOrchestratorsForMount(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))
 	// A dev pool's container is leased through its orchestrator, which answers
 	// only inside the project (docs/spec-workflows.md §8 DP-3/DP-5): the tool
 	// is offered in a container only. A start or a reset-release restarts the
@@ -642,7 +644,7 @@ func (s *Server) registerTools() {
 	// Inside a Mate status reads the Mate's state from HQ for each lease group's change (docs/spec-mate.md §10.10).
 	if s.rtInfo.InContainer {
 		leaseOpts := []tools.LeaseOption{tools.WithLeaseBackground(s.stopped, s.background.Go)}
-		tools.RegisterLease(s.server, s.client, httpClient, projectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), s.mounter, s.sshDeployer, s.rtInfo,
+		tools.RegisterLease(s.server, s.client, httpClient, projectID, stateDir, ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout)), s.mounter, s.sshDeployer, s.rtInfo,
 			leaseOpts...)
 	}
 
