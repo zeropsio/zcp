@@ -49,6 +49,9 @@ type ZeropsClient struct {
 
 	// keyRefused hears Zerops refusing the key (OnKeyRefused).
 	keyRefused keyRefusalHook
+	// base is the transport under the key: the upload, which no request
+	// timeout may cut, goes on it too.
+	base http.RoundTripper
 }
 
 // NewKeyedZeropsClient creates a ZeropsClient that asks key for the key on
@@ -58,7 +61,18 @@ type ZeropsClient struct {
 // "https://" (no host), and every subsequent request fails with
 // `http: no Host in request URL`.
 func NewKeyedZeropsClient(key func() string, apiHost string) (*ZeropsClient, error) {
-	return newZeropsClientOn(key, resolveEndpoint(apiHost), &http.Client{Timeout: DefaultAPITimeout}), nil
+	return NewKeyedZeropsClientOn(key, apiHost, &http.Client{Timeout: DefaultAPITimeout}), nil
+}
+
+// NewKeyedZeropsClientOn is NewKeyedZeropsClient on a given HTTP client: a
+// test's, on its server's own transport (internal/testhttp).
+func NewKeyedZeropsClientOn(key func() string, apiHost string, httpClient *http.Client) *ZeropsClient {
+	return newZeropsClientOn(key, resolveEndpoint(apiHost), httpClient)
+}
+
+// NewZeropsClientOn is NewZeropsClient on a given HTTP client.
+func NewZeropsClientOn(token, apiHost string, httpClient *http.Client) *ZeropsClient {
+	return NewKeyedZeropsClientOn(func() string { return token }, apiHost, httpClient)
 }
 
 // NewZeropsClient is NewKeyedZeropsClient for a caller that holds its own
@@ -77,10 +91,12 @@ func NewProjectClient(ctx context.Context, token, apiHost, projectID string) (*Z
 
 // NewKeyedProjectClient is NewProjectClient under a key read at each request.
 func NewKeyedProjectClient(ctx context.Context, key func() string, apiHost, projectID string) (*ZeropsClient, error) {
-	z, err := NewKeyedZeropsClient(key, apiHost)
-	if err != nil {
-		return nil, err
-	}
+	return NewKeyedProjectClientOn(ctx, key, apiHost, projectID, &http.Client{Timeout: DefaultAPITimeout})
+}
+
+// NewKeyedProjectClientOn is NewKeyedProjectClient on a given HTTP client.
+func NewKeyedProjectClientOn(ctx context.Context, key func() string, apiHost, projectID string, httpClient *http.Client) (*ZeropsClient, error) {
+	z := NewKeyedZeropsClientOn(key, apiHost, httpClient)
 	project, err := z.GetProject(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("read the project's organization: %w", err)
@@ -99,6 +115,7 @@ func newZeropsClientOn(key func() string, endpoint string, httpClient *http.Clie
 		base = http.DefaultTransport
 	}
 	keyed := *httpClient
+	z.base = base
 	keyed.Transport = keyTransport{base: base, key: key, hook: &z.keyRefused}
 	httpClient = &keyed
 	config := sdkBase.DefaultConfig(sdkBase.WithCustomEndpoint(endpoint))

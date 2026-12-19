@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestGetProjectProcessesDirect_ErrorCodeWithoutPublicMeta_FailReasonCarriesCode
@@ -64,10 +66,7 @@ func TestGetProjectProcessesDirect_ErrorCodeWithoutPublicMeta_FailReasonCarriesC
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 	procs, err := z.GetProjectProcessesDirect(context.Background(), "proj-1")
 	if err != nil {
@@ -162,10 +161,7 @@ func TestGetProcess_ErrorCodeFoldsIntoFailReason(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			t.Cleanup(srv.Close)
-			z, err := newServerClient(srv)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 			p, err := z.GetProcess(context.Background(), "proc-1")
 			if err != nil {
 				t.Fatalf("GetProcess: %v", err)
@@ -194,10 +190,7 @@ func TestGetProcess_NotFound_IsAPlatformError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"code":"processNotFound","message":"process not found"}}`))
 	}))
 	t.Cleanup(srv.Close)
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 	if _, err := z.GetProcess(context.Background(), "proc-1"); err == nil {
 		t.Fatal("GetProcess on a 404 returned no error")
 	}

@@ -2,13 +2,12 @@ package tools
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 
-	"github.com/zeropsio/zcp/internal/runtime"
-
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -16,7 +15,7 @@ import (
 // the organisation travels on the client, never on the process.
 func orgClient(t *testing.T, orgID string) hq.Client {
 	t.Helper()
-	client, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: "p", OrgID: orgID})
+	client, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: "p", OrgID: orgID})
 	if err != nil {
 		t.Fatal(err)
 	}

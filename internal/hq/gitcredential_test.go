@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/testexec"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // git asks the helper with the remote's protocol and host; only the HQ this
@@ -50,7 +51,7 @@ func TestGitCredential_AnswersOnlyTheLinkedHQ(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			id := Identity{Origin: tt.hq, ProjectID: "p1", Key: tt.key}
-			got, err := AnswerGit(context.Background(), strings.NewReader(tt.request), id, http.DefaultClient)
+			got, err := AnswerGit(context.Background(), strings.NewReader(tt.request), id, testhttp.Own(t))
 			if got.Password != tt.want || (err == nil) != tt.wantOK {
 				t.Errorf("AnswerGit = %q, %v; want %q, ok %v", got.Password, err, tt.want, tt.wantOK)
 			}
@@ -276,7 +277,7 @@ func TestRevokeGitHubToken_SendsDeleteWithTheToken(t *testing.T) {
 		srv := httptest.NewServer(http.NotFoundHandler())
 		addr := srv.URL
 		srv.Close()
-		err := RevokeGitHubToken(context.Background(), http.DefaultClient, addr, token)
+		err := RevokeGitHubToken(context.Background(), testhttp.Own(t), addr, token)
 		if err == nil || strings.Contains(err.Error(), token) {
 			t.Errorf("RevokeGitHubToken against a closed server = %v, want an error without the token", err)
 		}

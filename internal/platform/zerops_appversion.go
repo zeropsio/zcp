@@ -382,7 +382,7 @@ func (z *ZeropsClient) UploadAppVersion(ctx context.Context, appVersionID string
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.ContentLength = -1 // chunked (ZEROPS-004)
-	client := &http.Client{Transport: keyTransport{base: http.DefaultTransport, key: z.key, hook: &z.keyRefused}}
+	client := &http.Client{Transport: keyTransport{base: z.base, key: z.key, hook: &z.keyRefused}}
 	resp, err := client.Do(req)
 	if readErr := body.failure(); readErr != nil {
 		if resp != nil {

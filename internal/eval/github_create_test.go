@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // fakeGitHubUserReposServer is an offline double for the GitHub REST
@@ -83,8 +85,9 @@ func (f *fakeGitHubUserReposServer) requestsSnapshot() []string {
 	return append([]string(nil), f.requests...)
 }
 
-func newTestCreateClient(base, token string) *githubResetClient {
-	return &githubResetClient{base: base, owner: "acme", repo: "zcp-farm-run123", token: token, hc: http.DefaultClient}
+func newTestCreateClient(t *testing.T, base, token string) *githubResetClient {
+	t.Helper()
+	return &githubResetClient{base: base, owner: "acme", repo: "zcp-farm-run123", token: token, hc: testhttp.Own(t)}
 }
 
 // TestGitHubResetClient_CreateRepo_PostsUserRepos_ReturnsHTMLURL pins the
@@ -95,7 +98,7 @@ func TestGitHubResetClient_CreateRepo_PostsUserRepos_ReturnsHTMLURL(t *testing.T
 	f := newFakeGitHubUserReposServer(t)
 	srv := f.start(t)
 
-	c := newTestCreateClient(srv.URL, "test-pat-secret")
+	c := newTestCreateClient(t, srv.URL, "test-pat-secret")
 	url, err := c.createRepo(context.Background())
 	if err != nil {
 		t.Fatalf("createRepo: %v", err)
@@ -130,7 +133,7 @@ func TestGitHubResetClient_CreateRepo_NoHTMLURL_Errors(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := newTestCreateClient(srv.URL, "test-pat-secret")
+	c := newTestCreateClient(t, srv.URL, "test-pat-secret")
 	if _, err := c.createRepo(context.Background()); err == nil {
 		t.Fatal("createRepo: want error for missing html_url, got nil")
 	}
@@ -143,7 +146,7 @@ func TestGitHubResetClient_DeleteRepo_DeletesReposPath(t *testing.T) {
 	f := newFakeGitHubUserReposServer(t)
 	srv := f.start(t)
 
-	c := newTestCreateClient(srv.URL, "test-pat-secret")
+	c := newTestCreateClient(t, srv.URL, "test-pat-secret")
 	if err := c.deleteRepo(context.Background()); err != nil {
 		t.Fatalf("deleteRepo: %v", err)
 	}
@@ -169,7 +172,7 @@ func TestGitHubResetClient_CreateAndDeleteRepo_FailureNeverLeaksToken(t *testing
 	f.failStatus = http.StatusInternalServerError
 	srv := f.start(t)
 
-	c := newTestCreateClient(srv.URL, token)
+	c := newTestCreateClient(t, srv.URL, token)
 	_, err := c.createRepo(context.Background())
 	if err == nil {
 		t.Fatal("createRepo: want error, got nil")
@@ -196,7 +199,7 @@ func TestGitHubResetClient_ListRepos_StopsAtShortPage(t *testing.T) {
 	}
 	srv := f.start(t)
 
-	c := &githubResetClient{base: srv.URL, token: "test-pat-secret", hc: http.DefaultClient}
+	c := &githubResetClient{base: srv.URL, token: "test-pat-secret", hc: testhttp.Own(t)}
 	repos, err := c.listRepos(context.Background())
 	if err != nil {
 		t.Fatalf("listRepos: %v", err)
@@ -225,7 +228,7 @@ func TestGitHubResetClient_ListRepos_EmptyAccount(t *testing.T) {
 	f := newFakeGitHubUserReposServer(t)
 	srv := f.start(t)
 
-	c := &githubResetClient{base: srv.URL, token: "test-pat-secret", hc: http.DefaultClient}
+	c := &githubResetClient{base: srv.URL, token: "test-pat-secret", hc: testhttp.Own(t)}
 	repos, err := c.listRepos(context.Background())
 	if err != nil {
 		t.Fatalf("listRepos: %v", err)

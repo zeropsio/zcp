@@ -323,10 +323,10 @@ func (p *gitProbeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestRunGit_AuthenticationVerdictHasABoundedDeadline(t *testing.T) {
 	// non-parallel: observes the default HTTP transport used by the CLI.
-	previous := http.DefaultTransport
+	previous := http.DefaultTransport // testhttp:shared the CLI's default transport is the subject
 	probe := &gitProbeTransport{}
-	http.DefaultTransport = probe
-	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = probe                          // testhttp:shared the CLI's default transport is the subject
+	t.Cleanup(func() { http.DefaultTransport = previous }) // testhttp:shared the CLI's default transport is the subject
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	t.Cleanup(srv.Close)
 	code := RunGit(t.Context(), Identity{Origin: srv.URL, ProjectID: "p", Key: "key"}, []string{"ls-remote", srv.URL + "/git/org/app/web.git"}, nil, io.Discard, io.Discard)

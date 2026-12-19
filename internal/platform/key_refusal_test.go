@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestZeropsClient_KeyRefusal_ReportsOnlyAnAuthenticationRefusal: the hook
@@ -34,10 +36,7 @@ func TestZeropsClient_KeyRefusal_ReportsOnlyAnAuthenticationRefusal(t *testing.T
 				_, _ = w.Write([]byte(`{"error":{"code":"someCode","message":"no"}}`))
 			}))
 			defer server.Close()
-			client, err := NewZeropsClient("test-token", server.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			client := NewZeropsClientOn("test-token", server.URL, testhttp.Client(server))
 			heard := 0
 			client.OnKeyRefused(func() { heard++ })
 

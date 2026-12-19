@@ -19,13 +19,14 @@ import (
 
 	"github.com/zeropsio/zcp/internal/capture"
 	"github.com/zeropsio/zcp/internal/captureinspector/internal/projection"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 func TestServer_RequiresCapabilityAndPlaintextReveal(t *testing.T) {
 	t.Parallel()
 
 	server, client, _ := newTestServer(t)
-	unauthorized := testGET(t, http.DefaultClient, server.URL()+"/api/v1/captures")
+	unauthorized := testGET(t, testhttp.Own(t), server.URL()+"/api/v1/captures")
 	_ = unauthorized.Body.Close()
 	if unauthorized.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthorized status = %d", unauthorized.StatusCode)
@@ -310,7 +311,7 @@ func newTestServer(t *testing.T) (*Server, *http.Client, string) {
 			t.Errorf("Close() error = %v", err)
 		}
 	})
-	return server, &http.Client{Jar: jar}, sessionDir
+	return server, &http.Client{Jar: jar, Transport: testhttp.Own(t).Transport}, sessionDir
 }
 
 func authorizeTestClient(t *testing.T, server *Server, client *http.Client) {

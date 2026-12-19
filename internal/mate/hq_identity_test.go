@@ -1,12 +1,12 @@
 package mate_test
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestHQIdentity_NoOriginAnywhere_NamesBothSources: a container whose
@@ -16,7 +16,7 @@ func TestHQIdentity_NoOriginAnywhere_NamesBothSources(t *testing.T) {
 	// non-parallel: HOME is process-wide.
 	t.Setenv("HOME", t.TempDir())
 	env := map[string]string{hq.EnvKey: "test-key", hq.EnvProjectID: "p-mate"}
-	_, err := hq.Open(http.DefaultClient, mate.HQIdentity(func(name string) string { return env[name] }))
+	_, err := hq.Open(testhttp.Own(t), mate.HQIdentity(func(name string) string { return env[name] }))
 	if err == nil {
 		t.Fatal("Open succeeded without an HQ origin")
 	}

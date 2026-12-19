@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/eval"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // fakeGitHubRepoListServer is an offline double for GET /user/repos, real
@@ -40,13 +41,14 @@ func (f *fakeGitHubRepoListServer) start(t *testing.T) string {
 // against base (no pagination — every table case here fits one page),
 // decoded into []eval.GitHubRepoSummary the same shape ListGitHubRepos
 // returns.
-func listReposOverHTTP(base string) func(ctx context.Context, token string) ([]eval.GitHubRepoSummary, error) {
+func listReposOverHTTP(t *testing.T, base string) func(ctx context.Context, token string) ([]eval.GitHubRepoSummary, error) {
+	t.Helper()
 	return func(ctx context.Context, _ string) ([]eval.GitHubRepoSummary, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/user/repos", nil)
 		if err != nil {
 			return nil, err
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := testhttp.Own(t).Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +145,7 @@ func TestRepoGC_ClassifiesByPrefixAndAge(t *testing.T) {
 			got, err := RepoGC(context.Background(), RepoGCOptions{
 				Token: "test-admin-pat", OlderThan: tc.olderThan,
 				Now:       func() time.Time { return fixedNow },
-				ListRepos: listReposOverHTTP(base),
+				ListRepos: listReposOverHTTP(t, base),
 			})
 			if err != nil {
 				t.Fatalf("RepoGC: %v", err)

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestRedeployAppVersion_EmptyFields_SendNull pins the wire shape of the
@@ -39,10 +41,7 @@ func TestRedeployAppVersion_EmptyFields_SendNull(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			z, err := newServerClient(srv)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 			if _, err := z.RedeployAppVersion(context.Background(), "av-backup", tt.yaml, tt.setup); err != nil {
 				t.Fatalf("RedeployAppVersion: %v", err)
 			}

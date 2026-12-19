@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // movingAPI is a Zerops API whose project moves to another org and whose
@@ -78,7 +79,7 @@ func TestKeyedProjectClient_KPFollow_FollowsTheReplacedKeyAndTheProjectsNewOrgAn
 	live := func() string { keyMu.Lock(); defer keyMu.Unlock(); return key }
 	ctx := context.Background()
 
-	client, err := platform.NewKeyedProjectClient(ctx, live, srv.URL, "proj")
+	client, err := platform.NewKeyedProjectClientOn(ctx, live, srv.URL, "proj", testhttp.Client(srv))
 	if err != nil {
 		t.Fatalf("NewKeyedProjectClient: %v", err)
 	}

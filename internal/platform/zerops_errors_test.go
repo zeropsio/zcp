@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/testhttp"
+
 	"github.com/zeropsio/zerops-go/apiError"
 )
 
@@ -582,11 +584,8 @@ func TestIsTransient_GatewayAnswers(t *testing.T) {
 					_, _ = w.Write([]byte(a.body))
 				}))
 				t.Cleanup(srv.Close)
-				z, err := newServerClient(srv)
-				if err != nil {
-					t.Fatal(err)
-				}
-				err = c.do(z)
+				z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+				err := c.do(z)
 				if err == nil {
 					t.Fatal("no error")
 				}

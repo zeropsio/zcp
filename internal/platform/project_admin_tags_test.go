@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/testhttp"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -81,10 +83,7 @@ func TestCreateAndImportProject_ForwardsOnlyTheExactMateMarker(t *testing.T) {
 				_, _ = w.Write([]byte(`{"projectId":"p-new","projectName":"Sample","serviceStacks":[]}`))
 			}))
 			defer srv.Close()
-			z, err := NewZeropsClient("fake-key", srv.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			z := NewZeropsClientOn("fake-key", srv.URL, testhttp.Client(srv))
 			p := &projectAdminClient{zerops: z, clientID: "client-x"}
 			input := tt.project + "  corePackage: LIGHT\n  envVariables:\n    SETTING: kept\nservices:\n  - hostname: app\n    buildFromGit: https://hq.example/git/app/repo.git\n    init: |\n      echo hello\n      echo world\n"
 			if tt.name == "shared mixed tags" || tt.name == "shared dropped tags" {
@@ -112,10 +111,8 @@ func TestCreateAndImportProject_ExcessiveAliasesFailBeforeAPI(t *testing.T) {
 		_, _ = w.Write([]byte(`{"projectId":"p-new","projectName":"Sample","serviceStacks":[]}`))
 	}))
 	defer srv.Close()
-	z, err := NewZeropsClient("fake-key", srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	z := NewZeropsClientOn("fake-key", srv.URL, testhttp.Client(srv))
+	var err error
 	p := &projectAdminClient{zerops: z, clientID: "client-x"}
 	parts := []string{"a0: &a0 [x, x]\n"}
 	for i := 1; i <= 14; i++ {

@@ -17,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -135,7 +136,7 @@ func groupLeaseServerWith(t *testing.T, ssh ops.SSHDeployer, rt runtime.Info, mu
 		mutate(mock)
 	}
 	factory := func(baseURL, token string) ops.SwarmAPI {
-		return platform.NewSwarmClient(urls[baseURL], token, http.DefaultClient)
+		return platform.NewSwarmClient(urls[baseURL], token, testhttp.Own(t))
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	stateDir := t.TempDir()

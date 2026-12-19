@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // acquiredFixture is a Container as the live orchestrator answers an acquire
@@ -323,7 +325,7 @@ func TestSwarmClient_LeaseNeverInErrorText(t *testing.T) {
 		url := srv.URL
 		srv.Close() // nothing answers
 
-		c := NewSwarmClient(url, token, http.DefaultClient)
+		c := NewSwarmClient(url, token, testhttp.Own(t))
 		for name, call := range map[string]func() error{
 			"release": func() error { _, e := c.Release(context.Background(), "c-abc", lease, true); return e },
 			"renew":   func() error { _, e := c.Renew(context.Background(), "c-abc", lease); return e },
@@ -773,7 +775,7 @@ func TestSwarmClient_StopStart_RefusalNeverCarriesTheLease(t *testing.T) {
 	down.Close()
 
 	refusing := NewSwarmClient(srv.URL, token, srv.Client())
-	unreachable := NewSwarmClient(downURL, token, http.DefaultClient)
+	unreachable := NewSwarmClient(downURL, token, testhttp.Own(t))
 	for name, call := range map[string]func(*SwarmClient) error{
 		"stop":  func(c *SwarmClient) error { _, e := c.Stop(context.Background(), "c-abc", lease); return e },
 		"start": func(c *SwarmClient) error { _, e := c.Start(context.Background(), "c-abc", lease); return e },

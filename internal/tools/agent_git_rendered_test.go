@@ -5,7 +5,6 @@
 package tools
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -31,7 +31,7 @@ import (
 // TestPoolMigrate_WorkBranch_FromChangeCurrentOrUpstream pin them.
 func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	t.Parallel()
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "key", ProjectID: labMate, OrgID: labOrg})
+	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "key", ProjectID: labMate, OrgID: labOrg})
 	if err != nil {
 		t.Fatalf("hq.Open: %v", err)
 	}

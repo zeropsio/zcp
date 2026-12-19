@@ -8,6 +8,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestWatchKeyRefusal_AZeropsRefusalOfTheKeyAsksHQToRecheckIt: when Zerops
@@ -29,10 +30,7 @@ func TestWatchKeyRefusal_AZeropsRefusalOfTheKeyAsksHQToRecheckIt(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer hqServer.Close()
-	client, err := platform.NewZeropsClient("zerops-token", zerops.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := platform.NewZeropsClientOn("zerops-token", zerops.URL, testhttp.Client(zerops))
 	told := make(chan string, 4)
 	watchKeyRefusal(client, func() hq.Identity { return hq.Identity{Origin: hqServer.URL, Key: "project-key", ProjectID: "p1"} }, func(s string) { told <- s })
 

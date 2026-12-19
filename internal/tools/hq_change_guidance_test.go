@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -155,7 +155,7 @@ func TestHQChange_DGHanded_TakesOrCutsAHandedChangeOnlyWhereTheCheckoutMayMove(t
 // witness: internal/tools/hq_change.go | 		head := in.LandedHead → 		head := in.Head
 func TestHQChange_DGOwn_EveryLineMovesACheckoutHoldingOnlyTheMatesOwnWork(t *testing.T) {
 	t.Parallel()
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "key", ProjectID: "proj-1", OrgID: "org-1"})
+	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "key", ProjectID: "proj-1", OrgID: "org-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestRevokeIntegrationToken_SendsDelete pins docs/spec-eval-farm.md §3.4
@@ -42,12 +44,8 @@ func TestRevokeIntegrationToken_SendsDelete(t *testing.T) {
 			}))
 			defer server.Close()
 
-			client, err := NewZeropsClient("test-token", server.URL)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
-
-			err = client.RevokeIntegrationToken(context.Background(), "client-abc", "token-xyz")
+			client := NewZeropsClientOn("test-token", server.URL, testhttp.Client(server))
+			err := client.RevokeIntegrationToken(context.Background(), "client-abc", "token-xyz")
 			if tc.wantErr && err == nil {
 				t.Fatal("RevokeIntegrationToken: want error, got nil")
 			}

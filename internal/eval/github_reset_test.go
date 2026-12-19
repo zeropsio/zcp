@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // fakeGitHubServer is an offline double for the GitHub REST Git Data API
@@ -95,8 +97,9 @@ func (f *fakeGitHubServer) requestsSnapshot() []string {
 	return append([]string(nil), f.requests...)
 }
 
-func newTestResetClient(base string, token string) *githubResetClient {
-	return &githubResetClient{base: base, owner: "acme", repo: "widgets", token: token, hc: http.DefaultClient}
+func newTestResetClient(t *testing.T, base string, token string) *githubResetClient {
+	t.Helper()
+	return &githubResetClient{base: base, owner: "acme", repo: "widgets", token: token, hc: testhttp.Own(t)}
 }
 
 // TestResetGitHubRepo_ForceUpdatesMainToNewBaselineCommit pins the happy
@@ -108,7 +111,7 @@ func TestResetGitHubRepo_ForceUpdatesMainToNewBaselineCommit(t *testing.T) {
 	f.branches = []string{"main"}
 	srv := f.start(t)
 
-	c := newTestResetClient(srv.URL, "test-pat-secret")
+	c := newTestResetClient(t, srv.URL, "test-pat-secret")
 	if err := c.reset(context.Background()); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
@@ -141,7 +144,7 @@ func TestResetGitHubRepo_DeletesOtherBranchesAndTags_KeepsMain(t *testing.T) {
 	f.tags = []string{"v1", "v2"}
 	srv := f.start(t)
 
-	c := newTestResetClient(srv.URL, "test-pat-secret")
+	c := newTestResetClient(t, srv.URL, "test-pat-secret")
 	if err := c.reset(context.Background()); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
@@ -194,7 +197,7 @@ func TestResetGitHubRepo_FailureAtEachStep_SurfacesStatusAndEndpoint_NeverToken(
 			f.failStatus = http.StatusInternalServerError
 			srv := f.start(t)
 
-			c := newTestResetClient(srv.URL, token)
+			c := newTestResetClient(t, srv.URL, token)
 			err := c.reset(context.Background())
 			if err == nil {
 				t.Fatal("reset: want error, got nil")

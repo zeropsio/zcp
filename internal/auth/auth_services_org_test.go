@@ -13,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // serveSeveralOrgs fakes the Zerops API for a user in two orgs whose one
@@ -81,10 +82,7 @@ func TestSeveralOrganizations_ProjectOutsideTheFirst_DeployVerifyAndLogsFindItsS
 			t.Setenv("serviceId", map[bool]string{true: "svc-zcp", false: ""}[tt.injected != ""])
 			t.Setenv("projectId", tt.injected)
 
-			client, err := platform.NewZeropsClient("some-token", srv.URL)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			client := platform.NewZeropsClientOn("some-token", srv.URL, testhttp.Client(srv))
 			ctx := context.Background()
 			info, err := auth.Resolve(ctx, client)
 			if err != nil {

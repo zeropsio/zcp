@@ -37,7 +37,7 @@ func TestNewZeropsClient_URLNormalization(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			client, err := NewZeropsClient("test-token", tt.apiHost)
+			client, err := NewZeropsClient("test-token", tt.apiHost) // testhttp:shared the constructor itself is the subject; no request
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error, got nil")

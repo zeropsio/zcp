@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestGrantSelfRole_APIErrorOnPut_Surfaces pins the P0-2 fix: when the
@@ -38,10 +40,8 @@ func TestGrantSelfRole_APIErrorOnPut_Surfaces(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	z, err := NewZeropsClient("fake-launch-key", srv.URL)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-launch-key", srv.URL, testhttp.Client(srv))
+	var err error
 	p := &projectAdminClient{zerops: z, clientID: "client-x", clientUserID: userID}
 
 	err = p.GrantSelfRole(context.Background(), "proj-1", "ADMIN")
@@ -72,10 +72,7 @@ func TestGrantSelfRole_Success(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	z, err := NewZeropsClient("fake-launch-key", srv.URL)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-launch-key", srv.URL, testhttp.Client(srv))
 	p := &projectAdminClient{zerops: z, clientID: "client-y", clientUserID: userID}
 
 	if err := p.GrantSelfRole(context.Background(), "proj-1", "ADMIN"); err != nil {

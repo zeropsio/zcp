@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/testexec"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // This file drives the real eval/farm/wrapper.sh (POSIX sh) against a real
@@ -1859,7 +1860,7 @@ func TestWrapper_UploadFailure_DoesNotMarkUploaded(t *testing.T) {
 			return
 		}
 		proxy.Header = r.Header.Clone()
-		resp, err := http.DefaultClient.Do(proxy)
+		resp, err := testhttp.Own(t).Do(proxy)
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -1909,7 +1910,7 @@ func TestWrapper_PartUploadFailure_DoesNotPublishDoneOrMarkUploaded(t *testing.T
 			return
 		}
 		proxy.Header = r.Header.Clone()
-		resp, err := http.DefaultClient.Do(proxy)
+		resp, err := testhttp.Own(t).Do(proxy)
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			return

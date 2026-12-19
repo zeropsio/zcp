@@ -114,9 +114,9 @@ func TestNew_RecipeFollower_OnlyInAMate(t *testing.T) {
 			// Non-parallel: t.Chdir (the state dir) and a swap of
 			// http.DefaultTransport (no HQ answers the start pass).
 			t.Chdir(t.TempDir())
-			orig := http.DefaultTransport
-			http.DefaultTransport = heldHQ{asked: func() {}, release: closedChannel()}
-			t.Cleanup(func() { http.DefaultTransport = orig })
+			orig := http.DefaultTransport                                              // testhttp:shared HQ's calls in the server use the default transport
+			http.DefaultTransport = heldHQ{asked: func() {}, release: closedChannel()} // testhttp:shared HQ's calls in the server use the default transport
+			t.Cleanup(func() { http.DefaultTransport = orig })                         // testhttp:shared HQ's calls in the server use the default transport
 			store, err := knowledge.GetEmbeddedStore()
 			if err != nil {
 				t.Fatalf("knowledge store: %v", err)

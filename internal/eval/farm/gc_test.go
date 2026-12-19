@@ -30,10 +30,7 @@ func (t gcFailingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 
 func failSinkRequest(sink *SinkClient, method, path string) {
 	originalClient := sink.client
-	transport := originalClient.Transport
-	if transport == nil {
-		transport = http.DefaultTransport
-	}
+	transport := originalClient.Transport // the sink's own, never nil (TestSinkClient_OwnTransport_NotTheProcessDefault)
 	sink.client = &http.Client{
 		Transport: gcFailingTransport{base: transport, failMethod: method, failPath: path},
 		Timeout:   originalClient.Timeout,

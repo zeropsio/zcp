@@ -98,9 +98,9 @@ func manifestAndTarballServer(t *testing.T) {
 	// replaces it with zcpReleaseServer.
 	t.Setenv("ZCP_UPDATE_URL", "http://127.0.0.1:1")
 
-	origClient := http.DefaultClient
-	http.DefaultClient = server.Client()
-	t.Cleanup(func() { http.DefaultClient = origClient })
+	origClient := http.DefaultClient                      // testhttp:shared mate's release reads use the defaults
+	http.DefaultClient = server.Client()                  // testhttp:shared mate's release reads use the defaults
+	t.Cleanup(func() { http.DefaultClient = origClient }) // testhttp:shared mate's release reads use the defaults
 }
 
 // seedInstalledBundle lays down what a completed `npm install --prefix` at
@@ -164,9 +164,9 @@ func containerEnv(t *testing.T) {
 	t.Setenv("projectId", "nTV3oMB2SS634ImDJnQckg")
 	t.Setenv("ZCP_MATE_ENABLED", "1")
 	// This legacy CLI fixture explicitly answers that the updater endpoint is absent.
-	old := http.DefaultTransport
-	http.DefaultTransport = capabilityTransport{status: http.StatusNotFound, body: "not found", fallback: old}
-	t.Cleanup(func() { http.DefaultTransport = old })
+	old := http.DefaultTransport                                                                               // testhttp:shared mate's release reads use the defaults
+	http.DefaultTransport = capabilityTransport{status: http.StatusNotFound, body: "not found", fallback: old} // testhttp:shared mate's release reads use the defaults
+	t.Cleanup(func() { http.DefaultTransport = old })                                                          // testhttp:shared mate's release reads use the defaults
 }
 
 func TestRunMateCmd_UnknownSubcommand_Fails(t *testing.T) {

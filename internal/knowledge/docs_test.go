@@ -11,7 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // testBundle renders pages the way the docs llms script does.
@@ -54,7 +55,7 @@ func newDocsSite(bundle string) *docsSite {
 }
 
 func refreshConfig(srv *httptest.Server, cacheDir string) DocsRefresh {
-	return DocsRefresh{BaseURL: srv.URL, UserAgent: "zcp/test", CacheDir: cacheDir, Client: &http.Client{Timeout: 10 * time.Second}, Log: io.Discard}
+	return DocsRefresh{BaseURL: srv.URL, UserAgent: "zcp/test", CacheDir: cacheDir, Client: testhttp.Client(srv), Log: io.Discard}
 }
 
 // snapshotStore holds a theme, a recipe and the given docs pages.

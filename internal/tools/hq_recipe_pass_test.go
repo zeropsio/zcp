@@ -20,6 +20,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -189,7 +190,7 @@ func TestGroupRecipePass_NothingToDo_WritesNothing(t *testing.T) {
 			}
 			rt := runtime.Info{InContainer: true, MateEnabled: true, ProjectID: labMate, OrgID: labOrg, HQ: tt.link}
 
-			outcome := groupRecipeOutcome(t.Context(), platform.NewMock(), http.DefaultClient, rt, stateDir, nil)
+			outcome := groupRecipeOutcome(t.Context(), platform.NewMock(), testhttp.Own(t), rt, stateDir, nil)
 
 			if outcome.Blocked == "" {
 				t.Fatalf("outcome = %+v, want the pass blocked", outcome)

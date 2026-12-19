@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestSwarmClient_CodeAndReasonEchoingSecrets_Scrubbed: an orchestrator that
@@ -98,10 +100,8 @@ func TestCreateServiceEnvVar_RefusalEchoingTheEncodedBody_SurfacesWithoutIt(t *t
 					`"meta":[{"code":"invalidContent","error":"x","metadata":{"body":["{\"content\":\"` + echoed + `\"}"]}}]}}`))
 			}))
 			t.Cleanup(srv.Close)
-			z, err := newServerClient(srv)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+			var err error
 			_, err = z.CreateServiceEnvVar(context.Background(), "svc-1", "GIT_TOKEN", secret, true)
 			var pe *PlatformError
 			if !errors.As(err, &pe) {

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // Tests for internal/platform/token_scoped.go
@@ -37,10 +39,7 @@ func newScopedMintTestServer(t *testing.T, handler func(w http.ResponseWriter, r
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 	return z
 }
 

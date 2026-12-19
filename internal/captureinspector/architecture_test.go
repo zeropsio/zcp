@@ -293,7 +293,9 @@ func inspectorDependencyForbidden(imported string) bool {
 	if isStandardLibraryImport(imported) {
 		return false
 	}
-	return !importMatches(imported, inspectorImportPath) && !importMatches(imported, captureImportPath)
+	// testhttp is the one test HTTP client owner, standard library only (TH-OWNER).
+	return !importMatches(imported, inspectorImportPath) && !importMatches(imported, captureImportPath) &&
+		imported != "github.com/zeropsio/zcp/internal/testhttp"
 }
 
 func isStandardLibraryImport(imported string) bool {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // Tests for: GetProject carries the project's location — the id and the name
@@ -37,10 +38,7 @@ func TestGetProject_CarriesTheLocationIDAndName(t *testing.T) {
 					`"primaryInstanceLocation":{"id":%q,"name":%q,"pingUrl":"https://proxy.example/api/rest/ping"}}`, tt.id, tt.locName)
 			}))
 			t.Cleanup(srv.Close)
-			client, err := platform.NewZeropsClient("token", srv.URL)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			client := platform.NewZeropsClientOn("token", srv.URL, testhttp.Client(srv))
 			got, err := client.GetProject(context.Background(), "proj-1")
 			if err != nil {
 				t.Fatalf("GetProject: %v", err)

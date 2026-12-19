@@ -15,6 +15,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // orgKeyFixture is a made-up organization key, built from parts so no scanner
@@ -203,7 +204,7 @@ func TestEnvAIKey_WithoutAKeyItSaysWhoSetsItAndWritesNothing(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			hqURL, httpClient := downURL, http.DefaultClient
+			hqURL, httpClient := downURL, testhttp.Own(t)
 			if tc.status != 0 {
 				fake := newAIKeyHQ(t, tc.status, tc.body)
 				hqURL, httpClient = fake.srv.URL, fake.srv.Client()

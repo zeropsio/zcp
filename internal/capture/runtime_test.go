@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 func TestRuntime_ProviderControlLifecycleAndManifestCloseAsOneWindow(t *testing.T) {
@@ -53,7 +55,7 @@ func TestRuntime_ProviderControlLifecycleAndManifestCloseAsOneWindow(t *testing.
 
 	metadata := `{"device_id":"device","account_uuid":"account","session_id":"claude-runtime"}`
 	body := `{"model":"claude-test","metadata":{"user_id":` + quoteJSONForTest(t, metadata) + `},"messages":[]}`
-	response, err := http.Post(runtime.ProxyURL()+"/v1/messages", "application/json", strings.NewReader(body)) //nolint:noctx // local bounded test servers
+	response, err := testhttp.Own(t).Post(runtime.ProxyURL()+"/v1/messages", "application/json", strings.NewReader(body)) //nolint:noctx // local bounded test servers
 	if err != nil {
 		t.Fatalf("Post() error = %v", err)
 	}
@@ -121,7 +123,7 @@ func TestRuntime_Close_DrainCaptureFailureDowngradesTerminalStatus(t *testing.T)
 
 	requestDone := make(chan error, 1)
 	go func() {
-		response, requestErr := http.Get(runtime.ProxyURL()) //nolint:noctx // local bounded test server
+		response, requestErr := testhttp.Own(t).Get(runtime.ProxyURL()) //nolint:noctx // local bounded test server
 		if requestErr == nil {
 			_, _ = io.Copy(io.Discard, response.Body)
 			requestErr = response.Body.Close()

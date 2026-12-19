@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 func TestProxy_ExactBodiesRecordedAndAuthorizationExcluded(t *testing.T) {
@@ -69,7 +71,7 @@ func TestProxy_ExactBodiesRecordedAndAuthorizationExcluded(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer provider-secret")
 	req.Header.Set("Anthropic-Version", "2023-06-01")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testhttp.Own(t).Do(req)
 	if err != nil {
 		t.Fatalf("Do() error = %v", err)
 	}
@@ -169,7 +171,7 @@ func TestProxy_SSEForwardedBeforeUpstreamEOFAndRecordedExactly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest() error = %v", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testhttp.Own(t).Do(req)
 	if err != nil {
 		t.Fatalf("Do() error = %v", err)
 	}
@@ -240,7 +242,7 @@ func TestProxy_RepresentativeEvalPayloadHasNoCaptureGap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartProxy() error = %v", err)
 	}
-	response, err := http.Get(proxy.URL() + "/v1/messages") //nolint:noctx // local bounded test servers
+	response, err := testhttp.Own(t).Get(proxy.URL() + "/v1/messages") //nolint:noctx // local bounded test servers
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
@@ -335,7 +337,7 @@ func TestProxy_RemovesConnectionNominatedResponseHeaders(t *testing.T) {
 		t.Fatalf("StartProxy() error = %v", err)
 	}
 
-	response, err := http.Get(proxy.URL() + "/v1/messages") //nolint:noctx // test request is bounded by local test servers
+	response, err := testhttp.Own(t).Get(proxy.URL() + "/v1/messages") //nolint:noctx // test request is bounded by local test servers
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}

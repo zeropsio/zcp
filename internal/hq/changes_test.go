@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // hqCall is one request the fake HQ saw.
@@ -350,7 +352,7 @@ func neverAccepting(t *testing.T) (string, Doer) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	return "https://" + listener.Addr().String(), &http.Client{}
+	return "https://" + listener.Addr().String(), &http.Client{Transport: testhttp.Own(t).Transport} // no request timeout: the case reads HQ client's own bound
 }
 
 func TestClient_Unreachable_IsUnavailableAtOnce(t *testing.T) {
@@ -376,7 +378,7 @@ func TestClient_Unreachable_IsUnavailableAtOnce(t *testing.T) {
 func TestClient_Addresses(t *testing.T) {
 	t.Parallel()
 	for _, address := range []string{"https://hq.example", "https://hq.example/"} {
-		client, err := Open(http.DefaultClient, Identity{Origin: address, Key: "good", ProjectID: "p-mate"})
+		client, err := Open(testhttp.Own(t), Identity{Origin: address, Key: "good", ProjectID: "p-mate"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -409,7 +411,7 @@ func TestRepoURL_NamesTheOrganisation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			client, err := Open(http.DefaultClient, Identity{Origin: tt.address, Key: "good", ProjectID: "p-mate", OrgID: tt.org})
+			client, err := Open(testhttp.Own(t), Identity{Origin: tt.address, Key: "good", ProjectID: "p-mate", OrgID: tt.org})
 			if err != nil {
 				t.Fatal(err)
 			}

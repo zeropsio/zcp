@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // ---------------------------------------------------------------------------
@@ -52,10 +54,7 @@ func TestCreateServiceEnvVar_SendsSensitiveInBody(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			z, err := newServerClient(srv)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 			proc, err := z.CreateServiceEnvVar(context.Background(), "svc-1", "NODE_ENV", "production", tt.sensitive)
 			if err != nil {
@@ -104,10 +103,8 @@ func TestCreateServiceEnvVar_DuplicateKey_PreservesAPICode(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+	var err error
 
 	_, err = z.CreateServiceEnvVar(context.Background(), "svc-1", "NODE_ENV", "production", true)
 	if err == nil {
@@ -151,10 +148,8 @@ func TestUserDataWrite_MalformedResponses_ArePlatformErrorsWithoutBody(t *testin
 			}))
 			t.Cleanup(srv.Close)
 
-			z, err := newServerClient(srv)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+			var err error
 
 			_, err = z.CreateServiceEnvVar(context.Background(), "svc-1", "NODE_ENV", "production", true)
 			if err == nil {
@@ -202,10 +197,8 @@ func TestCreateServiceEnvVar_RefusalEchoingTheValue_SurfacesWithoutIt(t *testing
 			`"meta":[{"code":"invalidContent","error":"content ` + secret + ` rejected","metadata":{"content":["` + secret + `"]}}]}}`))
 	}))
 	t.Cleanup(srv.Close)
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+	var err error
 
 	_, err = z.CreateServiceEnvVar(context.Background(), "svc-1", "GIT_TOKEN", secret, true)
 	var pe *PlatformError
@@ -252,10 +245,7 @@ func TestEnvReads_CarryWhenEachRowLastChanged(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 	z.BindOrg("org-1")
 
 	svcEnvs, err := z.GetServiceEnv(context.Background(), "svc-1")

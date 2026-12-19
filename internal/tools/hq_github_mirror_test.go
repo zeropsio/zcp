@@ -4,11 +4,11 @@
 package tools
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -185,7 +185,7 @@ func TestDivergedWords_RunsGitInTheService(t *testing.T) {
 func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
+	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
+	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 func TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
+	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
 	if err != nil {
 		t.Fatal(err)
 	}

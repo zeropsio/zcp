@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/dataconsole/console/provider"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // ---- S16 document search ----
@@ -163,7 +164,7 @@ func TestWriteBlob_Typesense_IdentityMismatchOrMissing_Refused(t *testing.T) {
 func TestCreateDoc_Meili_TaskConfirmed(t *testing.T) {
 	t.Parallel()
 	srv, _ := newFakeMeiliServer(t, 5, []string{"succeeded"}, "", "")
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	id, err := m.createDoc(context.Background(), "products", "newid", []byte(`{"id":"newid","title":"x"}`))
 	if err != nil {
 		t.Fatalf("meili createDoc = %v, want nil", err)
@@ -185,7 +186,7 @@ func TestCreateDoc_ES_CollisionRefused(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	e := &esEngine{t: &transport{base: srv.URL, client: http.DefaultClient, setAuth: func(*http.Request) {}}}
+	e := &esEngine{t: &transport{base: srv.URL, client: testhttp.Client(srv), setAuth: func(*http.Request) {}}}
 	if _, err := e.createDoc(context.Background(), "idx", "1", []byte(`{"title":"x"}`)); !errors.Is(err, provider.ErrConflict) {
 		t.Fatalf("es create collision = %v, want ErrConflict", err)
 	}
@@ -203,7 +204,7 @@ func TestCreateDoc_Typesense_EngineAssignedIDEchoed(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	ts := &typesenseEngine{t: &transport{base: srv.URL, client: http.DefaultClient, setAuth: func(*http.Request) {}}}
+	ts := &typesenseEngine{t: &transport{base: srv.URL, client: testhttp.Client(srv), setAuth: func(*http.Request) {}}}
 	id, err := ts.createDoc(context.Background(), "products", "", []byte(`{"title":"x"}`))
 	if err != nil {
 		t.Fatalf("typesense auto-id create = %v", err)

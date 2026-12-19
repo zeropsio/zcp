@@ -9,10 +9,10 @@ package ops
 
 import (
 	"context"
-	"net/http"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 func TestCheckServiceRunning_ReadyToDeployAttachesRecovery(t *testing.T) {
@@ -31,7 +31,7 @@ func TestCheckServiceRunning_ReadyToDeployAttachesRecovery(t *testing.T) {
 			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
 		})
 
-	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), http.DefaultClient, "proj-1", "app")
+	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), testhttp.Own(t), "proj-1", "app")
 	if err != nil {
 		t.Fatalf("verify error: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestCheckServiceRunning_FailedAttachesRecovery(t *testing.T) {
 			},
 		})
 
-	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), http.DefaultClient, "proj-1", "app")
+	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), testhttp.Own(t), "proj-1", "app")
 	if err != nil {
 		t.Fatalf("verify error: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestCheckServiceRunning_StoppedNoRecovery(t *testing.T) {
 			},
 		})
 
-	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), http.DefaultClient, "proj-1", "app")
+	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), testhttp.Own(t), "proj-1", "app")
 	if err != nil {
 		t.Fatalf("verify error: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestVerify_PreservesSubdomainRecoveryWhenServiceNotRunning(t *testing.T) {
 			},
 		})
 
-	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), http.DefaultClient, "proj-1", "app")
+	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), testhttp.Own(t), "proj-1", "app")
 	if err != nil {
 		t.Fatalf("verify error: %v", err)
 	}

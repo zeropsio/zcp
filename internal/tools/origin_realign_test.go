@@ -2,11 +2,11 @@ package tools
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // OR-REALIGN — The answer that an asked GitHub address already is the
@@ -17,7 +17,7 @@ import (
 // witness: internal/tools/origin.go | if r.Name == repo && r.Remote.Mirrored() && r.Remote.DivergedSince != "" { → if false {
 func TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment(t *testing.T) {
 	t.Parallel()
-	hqc, err := hq.Open(http.DefaultClient, hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: "p1", OrgID: "org"})
+	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: "p1", OrgID: "org"})
 	if err != nil {
 		t.Fatal(err)
 	}

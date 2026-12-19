@@ -28,6 +28,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -313,7 +314,7 @@ func registerLeaseTool(t *testing.T, srv *mcp.Server, client platform.Client, pr
 		}
 		background.Wait()
 	})
-	registerLease(srv, deps, http.DefaultClient, rt, serverWork{})
+	registerLease(srv, deps, testhttp.Own(t), rt, serverWork{})
 	return background.Wait
 }
 

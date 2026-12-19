@@ -4,13 +4,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"net/http"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/content"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestAtomLintAcceptedStrategiesMatchGate pins
@@ -95,7 +96,7 @@ func TestAtomLintAcceptedOriginActionsMatchTheTool(t *testing.T) {
 	t.Parallel()
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterOrigin(srv, http.DefaultClient, "P_MATE", labOrg, t.TempDir())
+	RegisterOrigin(srv, testhttp.Own(t), "P_MATE", labOrg, t.TempDir())
 	invalid := func(action string) bool {
 		result := callTool(t, srv, "zerops_origin", map[string]any{"action": action})
 		return result.IsError && strings.Contains(getTextContent(t, result), "Invalid action")

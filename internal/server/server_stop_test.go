@@ -67,9 +67,9 @@ func TestServerStop_StartPassRunning_WaitsForIt(t *testing.T) {
 			var askOnce, releaseOnce sync.Once
 			letGo := func() { releaseOnce.Do(func() { close(release) }) }
 			t.Cleanup(letGo)
-			orig := http.DefaultTransport
-			http.DefaultTransport = heldHQ{asked: func() { askOnce.Do(func() { close(asked) }) }, release: release}
-			t.Cleanup(func() { http.DefaultTransport = orig })
+			orig := http.DefaultTransport                                                                           // testhttp:shared HQ's calls in the server use the default transport
+			http.DefaultTransport = heldHQ{asked: func() { askOnce.Do(func() { close(asked) }) }, release: release} // testhttp:shared HQ's calls in the server use the default transport
+			t.Cleanup(func() { http.DefaultTransport = orig })                                                      // testhttp:shared HQ's calls in the server use the default transport
 			store, err := knowledge.GetEmbeddedStore()
 			if err != nil {
 				t.Fatalf("knowledge store: %v", err)

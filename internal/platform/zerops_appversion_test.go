@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestClassifyAppVersionUserData_NewModel_UserIsRunEnvSystemIsIntrinsic pins the 2026-08 classifier (the
@@ -101,10 +103,7 @@ func TestListServiceAppVersions_MapsListNewestFirst(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 	events, err := z.ListServiceAppVersions(context.Background(), "svc-1")
 	if err != nil {
@@ -149,10 +148,7 @@ func TestRedeployAppVersion_SendsYamlAndSetup_ReturnsProcess(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 	proc, err := z.RedeployAppVersion(context.Background(), "av-2", "run:\n  start: npm start\n", "prod")
 	if err != nil {

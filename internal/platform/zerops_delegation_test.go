@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // Tests for: internal/platform/zerops_delegation.go (§3 of
@@ -199,10 +201,7 @@ func TestGetTokenID_ColdCacheFetchesAndCaches(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 	got, err := z.getTokenID(context.Background())
 	if err != nil {
@@ -245,10 +244,7 @@ func TestGetTokenID_FailureNotCached(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 	if _, err := z.getTokenID(context.Background()); err == nil {
 		t.Fatal("expected error on first (failing) getTokenID call, got nil")
@@ -287,10 +283,7 @@ func newDelegationTestServer(t *testing.T, clientID, tokenID string, handler fun
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 	return z
 }
 
@@ -406,10 +399,7 @@ func newMintTestServer(t *testing.T, handler func(w http.ResponseWriter, r *http
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 	return z
 }
 

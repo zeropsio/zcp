@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 func TestProjectClient_ProjectRoutes_UseProjectKeyAndAssertIdentity(t *testing.T) {
@@ -273,7 +275,7 @@ func TestProjectClient_Redirect_DoesNotForwardProjectKey(t *testing.T) {
 
 func TestProjectClient_RepoURL_EncodesEachSegmentLikeHQ(t *testing.T) {
 	t.Parallel()
-	client, err := OpenProject(http.DefaultClient, Identity{Origin: "https://hq.example/", ProjectID: "p", Key: "test-key"})
+	client, err := OpenProject(testhttp.Own(t), Identity{Origin: "https://hq.example/", ProjectID: "p", Key: "test-key"})
 	if err != nil {
 		t.Fatal(err)
 	}

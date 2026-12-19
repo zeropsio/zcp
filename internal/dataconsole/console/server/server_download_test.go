@@ -17,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/dataconsole/console"
 	"github.com/zeropsio/zcp/internal/dataconsole/console/provider"
 	"github.com/zeropsio/zcp/internal/dataconsole/console/safety"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 type downloadProvider struct {
@@ -231,7 +232,7 @@ func TestHandleDownload_ClientCancel_PropagatesAndCloses(t *testing.T) {
 		t.Fatalf("new request: %v", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testhttp.Own(t).Do(req)
 	if err != nil {
 		t.Fatalf("download request: %v", err)
 	}

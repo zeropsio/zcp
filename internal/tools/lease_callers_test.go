@@ -22,6 +22,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -163,7 +164,7 @@ func newCallersRig(t *testing.T) *callersRig {
 	mock = mock.WithServices(services)
 	r.ssh = &callersSSH{rewireToolSSH: &rewireToolSSH{containers: containers}, sent: map[string][]string{}}
 	factory := func(baseURL, token string) ops.SwarmAPI {
-		return platform.NewSwarmClient(urls[baseURL], token, http.DefaultClient)
+		return platform.NewSwarmClient(urls[baseURL], token, testhttp.Own(t))
 	}
 	r.deps = leaseDeps(mock, "proj-1", stateDir, factory, nil, r.ssh)
 	r.deps.HQAddress = func() string { return "https://hq.example" }

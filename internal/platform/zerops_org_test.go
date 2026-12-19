@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // Tests for: the org (client) a ZeropsClient targets — GetUserInfo carries
@@ -23,10 +24,7 @@ func TestGetUserInfo_CarriesEveryMembershipInPlatformOrder(t *testing.T) {
 		{"cu-a", "org-a"},
 		{"cu-b", "org-b"},
 	})
-	client, err := platform.NewZeropsClient("token", srv.URL)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	client := platform.NewZeropsClientOn("token", srv.URL, testhttp.Client(srv))
 
 	info, err := client.GetUserInfo(context.Background())
 	if err != nil {
@@ -119,10 +117,7 @@ func TestProjectReads_CarryTheOrgThatOwnsTheProject(t *testing.T) {
 		[][2]string{{"cu-a", "org-a"}, {"cu-b", "org-b"}},
 		map[string]string{"proj-b": "org-b"},
 	)
-	client, err := platform.NewZeropsClient("token", srv.URL)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	client := platform.NewZeropsClientOn("token", srv.URL, testhttp.Client(srv))
 	ctx := context.Background()
 
 	got, err := client.GetProject(ctx, "proj-b")
@@ -172,15 +167,12 @@ func TestListServices_SearchesTheOrgOfTheBoundProject(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			api, srv := newOrgAPI(t, tt.memberships, nil)
-			client, err := platform.NewZeropsClient("token", srv.URL)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			client := platform.NewZeropsClientOn("token", srv.URL, testhttp.Client(srv))
 			if tt.bind != "" {
 				client.BindOrg(tt.bind)
 			}
 
-			_, err = client.ListServices(context.Background(), "proj-b")
+			_, err := client.ListServices(context.Background(), "proj-b")
 			if tt.wantCode != "" {
 				var pe *platform.PlatformError
 				if !errors.As(err, &pe) || pe.Code != tt.wantCode {
@@ -265,7 +257,7 @@ func TestNewProjectClient_TargetsTheOrgOwningTheProject(t *testing.T) {
 		[][2]string{{"cu-a", "org-a"}, {"cu-b", "org-b"}},
 		map[string]string{"proj-b": "org-b"},
 	)
-	client, err := platform.NewProjectClient(context.Background(), "token", srv.URL, "proj-b")
+	client, err := platform.NewKeyedProjectClientOn(context.Background(), func() string { return "token" }, srv.URL, "proj-b", testhttp.Client(srv))
 	if err != nil {
 		t.Fatalf("NewProjectClient: %v", err)
 	}

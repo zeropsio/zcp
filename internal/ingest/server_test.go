@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 func TestNewServer_HasPublicTimeouts(t *testing.T) {
@@ -51,7 +53,7 @@ func TestServe_HandlesRequestsThenShutsDownGracefully(t *testing.T) {
 		t.Fatalf("build request: %v", err)
 	}
 	req.Header.Set("Content-Encoding", "gzip")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testhttp.Own(t).Do(req)
 	if err != nil {
 		t.Fatalf("POST /v1/events: %v", err)
 	}
@@ -122,7 +124,7 @@ func TestRun_ServesAndShutsDownGracefully(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testhttp.Own(t).Do(req)
 	if err != nil {
 		t.Fatalf("GET /statsz: %v", err)
 	}

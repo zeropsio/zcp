@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // witness: internal/platform/zerops_errors.go | if mapped == nil || !errors.As(mapped, &pe) || writeSettled(err, pe) { → if true {
@@ -64,10 +66,8 @@ func TestErrorClass_E16_AWriteWhoseAnswerWasLostIsUncertainNeverResent(t *testin
 			srv.Start()
 			t.Cleanup(srv.Close)
 			t.Cleanup(stop)
-			z, err := newServerClient(srv)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
+			z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+			var err error
 			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 			defer cancel()
 			err = tt.call(ctx, z)
@@ -112,11 +112,8 @@ func TestErrorClass_E17_AWriteNeverSentOrRefusedKeepsItsCode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			z, err := NewZeropsClient("fake-token", tt.url)
-			if err != nil {
-				t.Fatalf("NewZeropsClient: %v", err)
-			}
-			_, err = z.ImportServices(context.Background(), "proj-1", "services: []")
+			z := NewZeropsClientOn("fake-token", tt.url, testhttp.Own(t))
+			_, err := z.ImportServices(context.Background(), "proj-1", "services: []")
 			var pe *PlatformError
 			if !errors.As(err, &pe) || IsUncertain(err) {
 				t.Fatalf("error = %v, want a settled answer", err)

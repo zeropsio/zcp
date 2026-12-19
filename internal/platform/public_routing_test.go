@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // TestListPublicHTTPRoutings_MapsListAndIgnoresTotalCount_ReturnsRoutings
@@ -42,10 +44,7 @@ func TestListPublicHTTPRoutings_MapsListAndIgnoresTotalCount_ReturnsRoutings(t *
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 
 	routings, err := z.ListPublicHTTPRoutings(context.Background(), "proj-1")
 	if err != nil {
@@ -98,10 +97,8 @@ func TestListPublicHTTPRoutings_APIError_WrapsPlatformError(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	z, err := newServerClient(srv)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
+	var err error
 
 	_, err = z.ListPublicHTTPRoutings(context.Background(), "missing-project")
 	if err == nil {

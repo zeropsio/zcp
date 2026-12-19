@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // boxTestToken is a sentinel zproxy access token: no request URL, body, error
@@ -35,10 +37,7 @@ func TestMintBoxAccess_PostsUIAccessAndDropsURLUI(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client, err := NewZeropsClient("zerops-token-1", srv.URL)
-	if err != nil {
-		t.Fatalf("NewZeropsClient: %v", err)
-	}
+	client := NewZeropsClientOn("zerops-token-1", srv.URL, testhttp.Client(srv))
 	access, err := client.MintBoxAccess(context.Background(), "svc-box")
 	if err != nil {
 		t.Fatalf("MintBoxAccess: %v", err)
@@ -104,10 +103,8 @@ func TestMintBoxAccess_Refusals_KeepTheAPICode(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			client, err := NewZeropsClient("zerops-token-1", srv.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			client := NewZeropsClientOn("zerops-token-1", srv.URL, testhttp.Client(srv))
+			var err error
 			_, err = client.MintBoxAccess(context.Background(), "svc-box")
 			var pe *PlatformError
 			if !errors.As(err, &pe) {
@@ -138,10 +135,8 @@ func TestMintBoxAccess_UnusableAnswer_NeverEchoesIt(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			client, err := NewZeropsClient("zerops-token-1", srv.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			client := NewZeropsClientOn("zerops-token-1", srv.URL, testhttp.Client(srv))
+			var err error
 			_, err = client.MintBoxAccess(context.Background(), "svc-box")
 			if err == nil {
 				t.Fatal("want an error for an unusable answer")
@@ -359,7 +354,7 @@ func TestBoxClient_SecretNeverInErrorText(t *testing.T) {
 		srv.Close()
 		var mints int
 		var mu sync.Mutex
-		c := NewBoxClient(staticMint(base, &mints, &mu), http.DefaultClient)
+		c := NewBoxClient(staticMint(base, &mints, &mu), testhttp.Own(t))
 		for name, call := range map[string]func() error{
 			"ping": func() error { _, e := c.Ping(context.Background()); return e },
 			"pull": func() error {
@@ -401,7 +396,7 @@ func TestBoxClient_SecretNeverInErrorText(t *testing.T) {
 	t.Run("the mint fails", func(t *testing.T) {
 		t.Parallel()
 		mintErr := &PlatformError{Code: ErrAPIError, APICode: "serviceStackNoActiveContainer", Message: "Service stack has no active container."}
-		c := NewBoxClient(func(context.Context) (BoxAccess, error) { return BoxAccess{}, mintErr }, http.DefaultClient)
+		c := NewBoxClient(func(context.Context) (BoxAccess, error) { return BoxAccess{}, mintErr }, testhttp.Own(t))
 		_, err := c.Ping(context.Background())
 		var pe *PlatformError
 		if !errors.As(err, &pe) || pe.APICode != "serviceStackNoActiveContainer" {

@@ -6,7 +6,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -301,7 +301,7 @@ func TestNewRecipeFollower_OutsideAMate_FollowsNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := NewRecipeFollower(t.Context(), mock, &http.Client{}, tt.rt, t.TempDir(), spawn, nil, nil)
+			f := NewRecipeFollower(t.Context(), mock, testhttp.Own(t), tt.rt, t.TempDir(), spawn, nil, nil)
 			if f != nil {
 				t.Fatal("a follower outside a Mate")
 			}

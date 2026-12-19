@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // orphanOrchestrator is a pool's orchestrator over HTTP, as the pool's
@@ -159,7 +160,7 @@ func orphanDeps(t *testing.T, url, stateDir string) LeaseDeps {
 	t.Helper()
 	fx := newLeaseFixture(t)
 	fx.deps.StateDir = stateDir
-	hc := &http.Client{Timeout: 10 * time.Second}
+	hc := testhttp.Own(t)
 	fx.deps.Swarm = func(_, token string) SwarmAPI { return platform.NewSwarmClient(url, token, hc) }
 	return fx.deps
 }

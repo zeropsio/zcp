@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/dataconsole/console/provider"
+	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
 // newFakeMeiliServer is a minimal double of the two Meilisearch endpoints
@@ -62,11 +63,12 @@ func newFakeMeiliServer(t *testing.T, taskUID int64, statuses []string, errCode,
 	return srv, &pollCount
 }
 
-func fastPollEngine(base string) *meiliEngine {
+func fastPollEngine(t *testing.T, base string) *meiliEngine {
+	t.Helper()
 	return &meiliEngine{
 		t: &transport{
 			base:   base,
-			client: http.DefaultClient,
+			client: testhttp.Own(t),
 			setAuth: func(r *http.Request) {
 				r.Header.Set("Authorization", "Bearer test-key")
 			},
@@ -81,7 +83,7 @@ func fastPollEngine(base string) *meiliEngine {
 func TestPutDoc_TaskSucceeds_ReturnsNil(t *testing.T) {
 	t.Parallel()
 	srv, _ := newFakeMeiliServer(t, 1, []string{"succeeded"}, "", "")
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	if err := m.putDoc(context.Background(), "products", "1", []byte(`{"id":1}`)); err != nil {
 		t.Fatalf("putDoc(succeeded task) = %v, want nil", err)
 	}
@@ -93,7 +95,7 @@ func TestPutDoc_TaskSucceeds_ReturnsNil(t *testing.T) {
 func TestPutDoc_TaskEventuallySucceeds_PollsUntilTerminal(t *testing.T) {
 	t.Parallel()
 	srv, pollCount := newFakeMeiliServer(t, 7, []string{"enqueued", "processing", "processing", "succeeded"}, "", "")
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	if err := m.putDoc(context.Background(), "products", "1", []byte(`{"id":1}`)); err != nil {
 		t.Fatalf("putDoc(eventually succeeded) = %v, want nil", err)
 	}
@@ -113,7 +115,7 @@ func TestPutDoc_TaskEventuallySucceeds_PollsUntilTerminal(t *testing.T) {
 func TestPutDoc_TaskFails_ReturnsTypedErrorWithSanitizedReason(t *testing.T) {
 	t.Parallel()
 	srv, _ := newFakeMeiliServer(t, 3, []string{"failed"}, "missing_document_id", "Document doesn't have a primary key attribute")
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	err := m.putDoc(context.Background(), "products", "audit_big1", []byte(`{"title":"no id here"}`))
 	if err == nil {
 		t.Fatal("putDoc(failed task) = nil, want a non-nil error — this is exactly the audit's silent-failure bug")
@@ -134,7 +136,7 @@ func TestPutDoc_TaskFails_ReturnsTypedErrorWithSanitizedReason(t *testing.T) {
 func TestPutDoc_TaskTimeout_ReturnsAcceptedNotConfirmedError(t *testing.T) {
 	t.Parallel()
 	srv, pollCount := newFakeMeiliServer(t, 9, []string{"processing"}, "", "") // never terminal
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	start := time.Now()
 	err := m.putDoc(context.Background(), "products", "1", []byte(`{"id":1}`))
 	elapsed := time.Since(start)
@@ -168,7 +170,7 @@ func TestPutDoc_EnqueueTransportError_PropagatesWithoutPolling(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	t.Cleanup(srv.Close)
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	err := m.putDoc(context.Background(), "products", "1", []byte(`{"id":1}`))
 	if err == nil {
 		t.Fatal("putDoc(enqueue rejected) = nil, want an error")
@@ -183,7 +185,7 @@ func TestPutDoc_EnqueueTransportError_PropagatesWithoutPolling(t *testing.T) {
 func TestDeleteDoc_TaskSucceeds_ReturnsNil(t *testing.T) {
 	t.Parallel()
 	srv, _ := newFakeMeiliServer(t, 2, []string{"succeeded"}, "", "")
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	if err := m.deleteDoc(context.Background(), "products", "1"); err != nil {
 		t.Fatalf("deleteDoc(succeeded task) = %v, want nil", err)
 	}
@@ -199,7 +201,7 @@ func TestDeleteDoc_TaskSucceeds_ReturnsNil(t *testing.T) {
 func TestDeleteDoc_TaskTimeout_ReturnsAcceptedNotConfirmedError(t *testing.T) {
 	t.Parallel()
 	srv, pollCount := newFakeMeiliServer(t, 8, []string{"processing"}, "", "") // never terminal
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	start := time.Now()
 	err := m.deleteDoc(context.Background(), "products", "1")
 	elapsed := time.Since(start)
@@ -223,7 +225,7 @@ func TestDeleteDoc_TransportError_PropagatesWithoutPolling(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(srv.Close)
-	m := fastPollEngine(srv.URL)
+	m := fastPollEngine(t, srv.URL)
 	err := m.deleteDoc(context.Background(), "products", "1")
 	if err == nil {
 		t.Fatal("deleteDoc(delete rejected) = nil, want an error")
