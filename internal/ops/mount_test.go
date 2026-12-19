@@ -7,13 +7,16 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// mockMounter tracks calls and returns configurable results.
+// mockMounter tracks calls and returns configurable results. Its methods
+// hold mu: a pool's wake mounts its leases from one goroutine each.
 type mockMounter struct {
+	mu             sync.Mutex
 	states         map[string]platform.MountState
 	writable       map[string]bool
 	mountErr       error
@@ -36,6 +39,8 @@ func newMockMounter() *mockMounter {
 }
 
 func (m *mockMounter) CheckMount(_ context.Context, path string) (platform.MountState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.checkErr != nil {
 		return platform.MountStateNotMounted, m.checkErr
 	}
@@ -47,6 +52,8 @@ func (m *mockMounter) CheckMount(_ context.Context, path string) (platform.Mount
 }
 
 func (m *mockMounter) Mount(_ context.Context, _, localPath string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.mountErr != nil {
 		return m.mountErr
 	}
@@ -55,6 +62,8 @@ func (m *mockMounter) Mount(_ context.Context, _, localPath string) error {
 }
 
 func (m *mockMounter) Unmount(_ context.Context, _, path string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.umountErr != nil {
 		return m.umountErr
 	}
@@ -63,6 +72,8 @@ func (m *mockMounter) Unmount(_ context.Context, _, path string) error {
 }
 
 func (m *mockMounter) ForceUnmount(_ context.Context, _, path string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.forceUmountErr != nil {
 		return m.forceUmountErr
 	}
@@ -71,18 +82,26 @@ func (m *mockMounter) ForceUnmount(_ context.Context, _, path string) error {
 }
 
 func (m *mockMounter) IsWritable(_ context.Context, path string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.writable[path], nil
 }
 
 func (m *mockMounter) ListMountDirs(_ context.Context, _ string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.mountDirs, m.mountDirsErr
 }
 
 func (m *mockMounter) HasUnit(_ context.Context, hostname string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.units[hostname], nil
 }
 
 func (m *mockMounter) CleanupUnit(_ context.Context, hostname string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.cleanupCalls = append(m.cleanupCalls, hostname)
 	return m.cleanupErr
 }
