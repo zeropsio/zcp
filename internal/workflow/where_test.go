@@ -546,7 +546,6 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 // witness: internal/workflow/where.go | 	if change.Conflicts && change.Asked && change.DraftKind == "" → 	if change.Conflicts && change.DraftKind == ""
 // witness: internal/workflow/where.go | . It builds again under the person's kept acceptance", step.Number → ", step.Number
 // witness: internal/workflow/where.go | 		if change.RecipeClashOnly { → 		if false {
-// witness: internal/workflow/where.go | 		if change.RecipeClashOnly && change.RecipeRepairFailed != "" { → 		if false {
 func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
 	t.Parallel()
 	const accepted = "aa0db2f75b8ff6d84565d776c6967fc2d7530762"
@@ -560,8 +559,6 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 			[]string{"Change #7 at aa0db2f no longer merges cleanly", "a person asked this Mate to bring it up to date", `merge origin/main into "fix-items" in appdev`, "push", `action="describe-change" handover=true branch="fix-items" expectedHead=<the commit you pushed>`, "builds again under the person's kept acceptance"}, true},
 		{"asked, the recipe repository alone clashing", accepted, accepted, "", editRecipeRepairedByZcp,
 			[]string{"clashes with main only in the recipe repository \"group\"", "zcp merges main in there itself", "Nothing in \"fix-items\" or in appdev is yours to do", "End your turn"}, true},
-		{"asked, zcp's recipe repair failed", accepted, accepted, "", editRecipeRepairFailed,
-			[]string{"zcp could not merge main in there: HQ holds no branch \"fix-items\"", "Tell the person now, in plain words", "zcp tries again at each turn", "never edit \"group\""}, true},
 		{"accepted conflict nobody asked about", accepted, accepted, "", EditHandedOver,
 			[]string{"handed over at aa0db2f (change #7)"}, true},
 		{"pushed repair draft", repaired, repaired, hq.DraftWorking, editDescribe,
@@ -574,10 +571,7 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 			copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
 			change := &EditChange{Number: 7, Repo: "app", Branch: "fix-items", Head: tt.head, Behind: true,
 				Conflicts: tt.draft == "", Asked: tt.action != EditHandedOver, AcceptedHead: accepted, DraftKind: tt.draft,
-				RecipeClashOnly: tt.action == editRecipeRepairedByZcp || tt.action == editRecipeRepairFailed}
-			if tt.action == editRecipeRepairFailed {
-				change.RecipeRepairFailed = `HQ holds no branch "fix-items"`
-			}
+				RecipeClashOnly: tt.action == editRecipeRepairedByZcp}
 			step := PlanEdit(copies, change, true, true)
 			if step.Action != tt.action {
 				t.Errorf("action = %q, want %q", step.Action, tt.action)

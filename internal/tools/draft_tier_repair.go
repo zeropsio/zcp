@@ -182,16 +182,33 @@ func tierRepairFailed(stateDir string, number int, head string) string {
 	return failure.Cause
 }
 
-// withTierRepairFailure sets change's RecipeRepairFailed from the record of
-// zcp's asked repair of current's recipe branch.
-func withTierRepairFailure(change *workflow.EditChange, current *hq.Change, stateDir string) {
-	if change == nil || current == nil || !change.Asked || !change.RecipeClashOnly {
-		return
+// tierRepairFailures is one line for the agent per change of state the pass
+// repairs (tierRepairOf) whose last asked repair failed at the recipe head
+// its branch still stands at: read from the same HQ state that makes the
+// change due, never from a checkout, so it reaches the turn whether or not a
+// copy holds the branch. The person learns it from the agent, as no HQ write
+// carries a repair's failure to the change.
+func tierRepairFailures(state *hq.MateState, stateDir string) []string {
+	if state == nil || stateDir == "" {
+		return nil
 	}
-	in, _ := current.In(hq.RecipeRepo)
-	if in.Head != nil {
-		change.RecipeRepairFailed = tierRepairFailed(stateDir, current.Number, *in.Head)
+	changes, err := state.Changes(hq.RecipeRepo)
+	if err != nil {
+		return nil
 	}
+	var lines []string
+	for _, c := range changes {
+		if repair, _ := tierRepairOf(c); !repair {
+			continue
+		}
+		cause := tierRepairFailed(stateDir, c.Number, c.Heads()[hq.RecipeRepo])
+		if cause == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%s: a person asked this Mate to bring it up to date, and zcp's last merge of main into %q of the recipe repository %q failed: %s. Tell the person now, in plain words, that the change is not up to date yet and why; zcp tries again at this turn and the next. Nothing in it is yours to change; never edit %q",
+			mateChangeName(c), c.Branch, hq.RecipeRepo, cause, hq.RecipeRepo))
+	}
+	return lines
 }
 
 // tierRepairDue is whether state holds a change the pass repairs

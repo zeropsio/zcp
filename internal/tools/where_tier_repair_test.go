@@ -39,7 +39,8 @@ func TestTierRepairDue_NPAskedDue_OnlyAnAskedRecipeOnlyClashIsDue(t *testing.T) 
 
 // The where a turn reads is where zcp first sees a person's ask-mate press,
 // so it says the asked recipe repair is due, and an unasked clash is not.
-// witness: internal/tools/where.go | repairDue: state != nil && tierRepairDue(*state)}) → repairDue: state == nil && tierRepairDue(hq.MateState{})})
+// witness: internal/tools/where.go | repairDue: state != nil && tierRepairDue(*state), → repairDue: state == nil && tierRepairDue(hq.MateState{}),
+// witness: internal/tools/where.go | 	if notices := slices.Concat(g.repairFailed, g.notices()); → 	if notices := g.notices();
 func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -58,13 +59,19 @@ func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
 			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example.test",
 				ProjectID: "project", Key: "test-key", StatePath: filepath.Join(dir, "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 			project := platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "Where"})
-			_, due, err := WhereAnswerRepairDue(t.Context(), ops.LeaseDeps{Client: project, ProjectID: "project", StateDir: dir},
+			if tc.want {
+				recordTierRepair(dir, 12, "a2c5e0cb7b", "the merge stopped on tiers.yaml")
+			}
+			answer, due, err := WhereAnswerRepairDue(t.Context(), ops.LeaseDeps{Client: project, ProjectID: "project", StateDir: dir},
 				rt, nil, time.Now(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if due != tc.want {
 				t.Errorf("repair due = %t, want %t", due, tc.want)
+			}
+			if got := strings.Contains(answer, "failed: the merge stopped on tiers.yaml"); got != tc.want {
+				t.Errorf("where names the failed repair = %t, want %t: %q", got, tc.want, answer)
 			}
 		})
 	}
@@ -95,7 +102,7 @@ func TestTierRepair_NPRepairLock_ARepairUnderWayIsLeftToItsHolder(t *testing.T) 
 // that then succeeds forgets it.
 // witness: internal/tools/draft_tier_repair.go | recipeHead, fmt.Sprintf("it could not read → recipeHead+"x", fmt.Sprintf("it could not read
 // witness: internal/tools/draft_tier_repair.go | 		recordTierRepair(stateDir, c.Number, recipeHead, "") → 		_ = recipeHead
-// witness: internal/tools/draft_tier_repair.go | 		change.RecipeRepairFailed = tierRepairFailed(stateDir, current.Number, *in.Head) → 		change.RecipeRepairFailed = ""
+// witness: internal/tools/draft_tier_repair.go | 		cause := tierRepairFailed(stateDir, c.Number, c.Heads()[hq.RecipeRepo]) → 		cause := ""
 func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -107,14 +114,11 @@ func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T
 		Number: 1, State: hq.ChangeOpen, Branch: "gone", Standing: asked,
 		Repos: []hq.ChangeRepo{{Repo: "app", Head: &app, Mergeability: hq.MergeClean}, {Repo: hq.RecipeRepo, Head: &recipe, Mergeability: hq.MergeConflict}},
 	}}})
-	current := &hq.Change{Number: 1, Branch: "gone", State: hq.ChangeOpen, Standing: asked,
-		Repos: []hq.ChangeRepo{{Repo: "app", Head: &app, Mergeability: hq.MergeClean}, {Repo: hq.RecipeRepo, Head: &recipe, Mergeability: hq.MergeConflict}}}
 
 	draftTierRepairTurn(t.Context(), hqc, gone, dir)
-	change := editChange(current, "app")
-	withTierRepairFailure(change, current, dir)
-	if !strings.Contains(change.RecipeRepairFailed, "gone") {
-		t.Fatalf("the where reads cause %q, want the failed merge's", change.RecipeRepairFailed)
+	lines := tierRepairFailures(&gone, dir)
+	if len(lines) != 1 || !strings.Contains(lines[0], "gone") || !strings.Contains(lines[0], "Tell the person now") {
+		t.Fatalf("the where reads %q, want the failed merge's cause for the person", lines)
 	}
 	if moved := tierRepairFailed(dir, 1, "0000000"); moved != "" {
 		t.Errorf("a branch since moved still reads failed: %q", moved)

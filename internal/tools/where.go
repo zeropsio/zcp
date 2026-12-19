@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type whereEvent struct {
 	read              ops.DevServerRead
 	dirty, lease      bool
 	repairDue         bool
+	repairFailed      []string
 	err               error
 }
 
@@ -69,6 +71,7 @@ type whereGatherer struct {
 	refs         map[string]whereEvent
 	hqReads      map[string]whereEvent
 	repairDue    bool
+	repairFailed []string
 }
 
 // WhereAnswer reads the facts for a turn without changing a checkout or a
@@ -166,7 +169,7 @@ func (g *whereGatherer) start(ctx context.Context) {
 	}()
 	go func() {
 		changes, _, _, standing, state := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
-		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state)})
+		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir)})
 	}()
 }
 
@@ -196,8 +199,8 @@ func (g *whereGatherer) atDeadline(ctx context.Context) error {
 }
 
 func (g *whereGatherer) render() string {
-	answer := renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads, g.deps.StateDir)
-	if notices := g.notices(); len(notices) > 0 {
+	answer := renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	if notices := slices.Concat(g.repairFailed, g.notices()); len(notices) > 0 {
 		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
 	}
 	if g.standing != "" {
@@ -207,7 +210,7 @@ func (g *whereGatherer) render() string {
 }
 
 func (g *whereGatherer) facts() workflow.WhereFacts {
-	return whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads, g.deps.StateDir)
+	return whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
 }
 
 func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
@@ -234,7 +237,7 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.startLeases(ctx)
 	case "changes":
 		g.pending--
-		g.changes, g.standing, g.repairDue = event.changes, event.standing, event.repairDue
+		g.changes, g.standing, g.repairDue, g.repairFailed = event.changes, event.standing, event.repairDue, event.repairFailed
 	case whereVersionEvent:
 		g.pending--
 		g.versions[event.host] = event
@@ -337,7 +340,7 @@ func classicCopyRead(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info) c
 		_ = g.receive(ctx) // A read unanswered at the bound stays unread.
 		got, read := g.branches[host]
 		facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classicWhereCopy(host, "", repo != "", got, read)}}
-		planWhereEdits(&facts, map[string]string{host: repo}, g.branches, g.refs, g.hqReads, g.deps.StateDir)
+		planWhereEdits(&facts, map[string]string{host: repo}, g.branches, g.refs, g.hqReads)
 		return facts.Copies[0]
 	}
 }
@@ -475,11 +478,11 @@ func whereMainRuns(rt runtime.Info, statusPath string) map[string]mate.Run {
 	return runs
 }
 
-func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent, stateDir string) string {
-	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, aliases, now, refs, hqReads, stateDir))
+func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) string {
+	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, aliases, now, refs, hqReads))
 }
 
-func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent, stateDir string) workflow.WhereFacts {
+func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) workflow.WhereFacts {
 	serverStates := make(map[string][]topology.DevServerState, len(servers))
 	for host, read := range servers {
 		serverStates[host] = read.Servers
@@ -570,7 +573,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 		facts.Copies = append(facts.Copies, workingCopy)
 	}
 	if rt.MateEnabled {
-		planWhereEdits(&facts, repos, branches, refs, hqReads, stateDir)
+		planWhereEdits(&facts, repos, branches, refs, hqReads)
 	}
 	classicCopies := map[string]*workflow.WhereCopy{}
 	for i := range facts.Copies {
@@ -637,7 +640,7 @@ func editCheckoutPath(host, root string) string {
 
 // planWhereEdits keeps each copy's own reads separate; only HQ's answer to
 // this call can establish the change or its absence.
-func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branches, refs, hqReads map[string]whereEvent, stateDir string) {
+func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branches, refs, hqReads map[string]whereEvent) {
 	inputs := make(map[string]workflow.EditCopy, len(facts.Copies))
 	for i := range facts.Copies {
 		workcopy := &facts.Copies[i]
@@ -696,7 +699,6 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		if fresh && answer.change != nil {
 			current := answer.change
 			change = editChange(current, repos[workcopy.Name])
-			withTierRepairFailure(change, current, stateDir)
 			workcopy.Change = &workflow.HQChangeLine{Number: current.Number, Branch: current.Branch, Labels: changeLabels(*current), Open: true}
 			if repos := current.RepoNames(); len(repos) > 1 {
 				workcopy.Change.Repos = repos

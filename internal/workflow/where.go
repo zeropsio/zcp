@@ -48,7 +48,6 @@ const EditRecipeWaitsSetup = "recipe change waits for a setup"
 
 const editRepairConflict = "repair conflict"
 const editRecipeRepairedByZcp = "recipe conflict repaired by zcp"
-const editRecipeRepairFailed = "recipe conflict zcp could not repair"
 const editRepairPreview = "repair failed Preview"
 const editDescribe = "describe change"
 const editRepairRecipeConflict = "repair recipe conflict"
@@ -125,12 +124,8 @@ type EditChange struct {
 	// main: zcp's pass merges main in there itself and hands the change over
 	// again (draftTierRepairTurn), so the code repository asks nothing.
 	RecipeClashOnly bool
-	// RecipeRepairFailed is the cause zcp's last asked repair of the recipe
-	// branch at this head failed on, "" when none failed: the person learns
-	// it from the agent, as no HQ write carries it.
-	RecipeRepairFailed string
-	AcceptedHead       string
-	Behind             bool
+	AcceptedHead    string
+	Behind          bool
 	// Findings are HQ's problems with a recipe change's Head, as given, and
 	// Validation HQ's published-schema state of that head ("" before HQ
 	// judged it). Verdict is Core's refusal to land the change by itself,
@@ -223,9 +218,6 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
 	if change.Conflicts && change.Asked && change.DraftKind == "" && change.AcceptedHead == change.Head {
-		if change.RecipeClashOnly && change.RecipeRepairFailed != "" {
-			return EditStep{Action: editRecipeRepairFailed, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, Reason: change.RecipeRepairFailed, ReadyToSwitch: true}
-		}
 		if change.RecipeClashOnly {
 			return EditStep{Action: editRecipeRepairedByZcp, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
 		}
@@ -432,9 +424,6 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == editRecipeRepairedByZcp {
 		return fmt.Sprintf("Change #%d at %s clashes with main only in the recipe repository %q, and a person asked this Mate to bring it up to date: zcp merges main in there itself and hands the change over again. Nothing in %q or in %s is yours to do for it; never edit %q. End your turn", step.Number, ShortEditHead(step.Head), hq.RecipeRepo, step.Branch, step.Copy, hq.RecipeRepo)
-	}
-	if step.Action == editRecipeRepairFailed {
-		return fmt.Sprintf("Change #%d at %s clashes with main only in the recipe repository %q, a person asked this Mate to bring it up to date, and zcp could not merge main in there: %s. Tell the person now, in plain words, that the change cannot be brought up to date by itself and why; zcp tries again at each turn. Nothing in %q or in %s is yours to change for it; never edit %q. Then end your turn", step.Number, ShortEditHead(step.Head), hq.RecipeRepo, step.Reason, step.Branch, step.Copy, hq.RecipeRepo)
 	}
 	if step.Action == editRepairRecipeConflict {
 		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverRepairCall("", step.Branch, ""))

@@ -264,7 +264,7 @@ func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 				refs[workcopy.name] = whereEvent{baseUnpushed: readBaseUnpushed(ctx, ssh, read)}
 			}
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classic}}
-			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil, "")
+			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil)
 			classic = facts.Copies[0]
 		}
 		return descriptionCopy{}, missingDescriptionCopy(target, &classic)
@@ -397,7 +397,6 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 	var change *workflow.EditChange
 	if err == nil && current != nil {
 		change = editChange(current, target.Repo)
-		withTierRepairFailure(change, current, deps.StateDir)
 	}
 	return workflow.PlanEdit(copies, change, err == nil, false), current, group
 }

@@ -278,7 +278,7 @@ func (s checkoutSSH) ExecSSHBackground(ctx context.Context, host, command string
 	return s.ExecSSH(ctx, host, command)
 }
 
-// witness: internal/tools/where.go | g.branches, g.refs, g.hqReads, g.deps.StateDir) → g.branches, nil, g.hqReads, g.deps.StateDir)
+// witness: internal/tools/where.go | g.branches, g.refs, g.hqReads) → g.branches, nil, g.hqReads)
 func TestHQChange_DGRead_ReadsTheCheckoutAsWhereDoes(t *testing.T) {
 	t.Parallel()
 	head := "cccccccccccccccccccccccccccccccccccccccc"

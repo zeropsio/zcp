@@ -51,7 +51,7 @@ func TestWhere_WGPart_UsesTheStatusPartName(t *testing.T) {
 			leases := []workflow.LeaseSnapshot{{Alias: "pool-1", Pool: "pool", State: "held", Branch: "feature"}}
 			env := workflow.StateEnvelope{Services: services, Leases: &leases}
 			servers := map[string]ops.DevServerRead{"pool-1": {Servers: []topology.DevServerState{{Name: tc.server, Status: "running"}}}}
-			facts := whereFacts(env, nil, nil, servers, nil, nil, runtime.Info{}, nil, time.Time{}, nil, nil, "")
+			facts := whereFacts(env, nil, nil, servers, nil, nil, runtime.Info{}, nil, time.Time{}, nil, nil)
 			if len(facts.Copies) != 1 || facts.Copies[0].Part != tc.want || len(facts.Copies[0].DevServers) != 1 || facts.Copies[0].DevServers[0].Name != tc.server {
 				t.Fatalf("copies = %+v, want part %q and server %q", facts.Copies, tc.want, tc.server)
 			}
@@ -97,7 +97,7 @@ func TestWhere_WGTask_UsesEachBoundLeasesTask(t *testing.T) {
 		{Alias: "pool-2", Branch: "fix-b", Task: "task-b", State: "held"},
 	}
 	env := workflow.StateEnvelope{Leases: &leases}
-	answer := renderWhereAnswer(env, nil, nil, nil, nil, nil, runtime.Info{}, []string{"pool-1", "pool-2"}, time.Time{}, nil, nil, "")
+	answer := renderWhereAnswer(env, nil, nil, nil, nil, nil, runtime.Info{}, []string{"pool-1", "pool-2"}, time.Time{}, nil, nil)
 	for _, want := range []string{"pool-1 (this conversation's) [task task-a]", "pool-2 (this conversation's) [task task-b]"} {
 		if !strings.Contains(answer, want) {
 			t.Errorf("where lacks %q:\n%s", want, answer)
@@ -131,7 +131,7 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 			if err != nil || line.Open != tc.open || string(wire) != tc.wire {
 				t.Fatalf("open = %v; wire = %s, err = %v; want %v and %s", line.Open, wire, err, tc.open, tc.wire)
 			}
-			got := renderWhereAnswer(workflow.StateEnvelope{}, nil, nil, nil, nil, []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{line}}}, runtime.Info{}, nil, at, nil, nil, "")
+			got := renderWhereAnswer(workflow.StateEnvelope{}, nil, nil, nil, nil, []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{line}}}, runtime.Info{}, nil, at, nil, nil)
 			if got != tc.want {
 				t.Fatalf("where = %q; want %q", got, tc.want)
 			}
@@ -349,7 +349,7 @@ func TestWhere_WGFresh_UnansweredReadCannotOpenChange(t *testing.T) {
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: "head"}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: "head", Published: true}}}
-	planWhereEdits(&facts, map[string]string{"pool-1": "app"}, branches, refs, nil, "")
+	planWhereEdits(&facts, map[string]string{"pool-1": "app"}, branches, refs, nil)
 	if got := facts.Copies[0].Step; got == nil || got.Action != workflow.EditUnknown || got.Reason != "HQ was not read" || facts.Copies[0].HasHQ {
 		t.Errorf("an unanswered absence was accepted: %+v", facts.Copies[0])
 	}
@@ -370,7 +370,7 @@ func TestWhere_WGHead_NamesAbsentBranchOrCommit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
-			planWhereEdits(&facts, map[string]string{"pool-1": "app"}, map[string]whereEvent{"pool-1": tc.branch}, nil, nil, "")
+			planWhereEdits(&facts, map[string]string{"pool-1": "app"}, map[string]whereEvent{"pool-1": tc.branch}, nil, nil)
 			if got := facts.Copies[0].Step; got == nil || got.Action != workflow.EditUnknown || got.Reason != tc.want {
 				t.Errorf("step = %+v, want unknown: %s", got, tc.want)
 			}
@@ -389,7 +389,7 @@ func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	branches := map[string]whereEvent{"pool-1": {value: "feature", head: head}, "pool-2": {err: errors.New("offline")}}
 	refs := map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: head, Published: true}}}
 	hqReads := map[string]whereEvent{"pool-1": {change: &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.ready"), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
-	planWhereEdits(&facts, map[string]string{"pool-1": "app", "pool-2": "app"}, branches, refs, hqReads, "")
+	planWhereEdits(&facts, map[string]string{"pool-1": "app", "pool-2": "app"}, branches, refs, hqReads)
 	if got := facts.Copies[0].Step; got == nil || got.Action != "read" || got.Copy != "pool-2" {
 		t.Errorf("readable copy falsely handed over: %+v", got)
 	}
@@ -412,7 +412,7 @@ func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 			branches := map[string]whereEvent{"appdev": {value: "feature", head: tt.checkout}}
 			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
 			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.failed"), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
-			planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads, "")
+			planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads)
 			if step := facts.Copies[0].Step; step == nil || !strings.Contains(step.Words(), tt.want) {
 				t.Fatalf("step = %+v, want %q", step, tt.want)
 			}
@@ -438,7 +438,7 @@ func TestWhere_WGFailedRepo_RepairsOnlyWhereThePreviewFailed(t *testing.T) {
 		"webdev": {ref: &topology.BranchRef{Head: heads["web"], Published: true}},
 	}
 	reads := map[string]whereEvent{"apidev": {change: read.Change}, "webdev": {change: read.Change}}
-	planWhereEdits(&facts, map[string]string{"apidev": "code", "webdev": "web"}, branches, refs, reads, "")
+	planWhereEdits(&facts, map[string]string{"apidev": "code", "webdev": "web"}, branches, refs, reads)
 	if step := facts.Copies[0].Step; step == nil || step.Action != workflow.EditHandedOver {
 		t.Errorf("code, whose part passed: step = %+v, want handed over", step)
 	}
@@ -497,7 +497,7 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 				}
 				branches, refs = g.branches, g.refs
 			}
-			answer := renderWhereAnswer(env, nil, branches, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, refs, reads, "")
+			answer := renderWhereAnswer(env, nil, branches, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, refs, reads)
 			for _, want := range []string{"change #7 feature: no working copy; step: " + tc.want, "change #8 other: no working copy; step: acquire"} {
 				if !strings.Contains(answer, want) {
 					t.Errorf("where = %q; missing %q", answer, want)
@@ -512,7 +512,7 @@ func TestWhere_WGNoCopyRead_UnreadClassicBranchIsUnknown(t *testing.T) {
 	t.Parallel()
 	env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}, HQRepo: "app"}}}
 	changes := []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{{Number: 7, Branch: "feature", Open: true}}}}
-	answer := renderWhereAnswer(env, nil, map[string]whereEvent{"appdev": {err: errors.New("unreachable")}}, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, nil, nil, "")
+	answer := renderWhereAnswer(env, nil, map[string]whereEvent{"appdev": {err: errors.New("unreachable")}}, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, nil, nil)
 	want := "change #7 feature: working copy not read (checkout appdev branch was not read); step: unknown: checkout appdev branch was not read"
 	if !strings.Contains(answer, want) || strings.Contains(answer, "no working copy; step: checkout") {
 		t.Fatalf("where = %q; want %q", answer, want)
