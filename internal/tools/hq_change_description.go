@@ -74,6 +74,9 @@ type changeDescriptionResult struct {
 	Labels []string `json:"labels,omitempty"`
 	// Try is the result's pages as HQ keeps them with this description.
 	Try []hq.TryItem `json:"try,omitempty"`
+	// Pages is the described copy's pages line, what .zcp/links.jsonl
+	// states of its services (docs/spec-mate.md §2.8g).
+	Pages string `json:"pages,omitempty"`
 	// DraftURLs are the running Draft's temporary browser addresses.
 	DraftURLs         []string             `json:"draftUrls,omitempty"`
 	PreviewBuildState hq.PreviewBuildState `json:"previewBuildState,omitempty"`
@@ -823,6 +826,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
+		Pages:          deployPages(ctx, ssh, stateDir, rt, workcopy.name),
 	}
 	result.Try, shotWords = tryAnswer(answer, try, shotWords)
 	if !ask.Handover {
@@ -840,10 +844,8 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
-	result.Message = shotWords + workcopy.describedWords() + result.Message
-	if len(callerLines) > 0 {
-		result.Message += " " + strings.Join(callerLines, " ")
-	}
+	// callerLines after one space each, none when there are none.
+	result.Message = shotWords + workcopy.describedWords() + result.Message + strings.Join(append([]string{""}, callerLines...), " ")
 	result.Message += checked + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	return jsonResult(result), nil, nil
 }

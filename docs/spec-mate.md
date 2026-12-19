@@ -3400,7 +3400,7 @@ read alike on one service need captions of their own; anything else is refused b
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the
 description it was given with; it keeps it with the words in the ledger (HC-TRY). In HQ it is part of
 the description's revision (a Try change changes `revision.text`), and a head not yet described opens
-each service's usual page. HQ answers the Try it keeps as `revision.try`, `[]` for none; an answer
+each service's usual page. The result carries the described copy's pages line beside it. HQ answers the Try it keeps as `revision.try`, `[]` for none; an answer
 without it is an HQ that keeps no Try, and the result says the card opens the usual pages
 (HC-TRY-ANSWER). zcp never asks the page itself: a Try names only what the agent's browser check
 showed. A page every Draft of the service has belongs in the file, not in Try.
