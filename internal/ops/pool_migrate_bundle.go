@@ -54,7 +54,10 @@ const poolMigrateRefNS = "refs/zcp-migrate/"
 // tree's error, the step and what git said on stderr (zcause, from $Z/err),
 // and zfpone tries the tree once more first: a file a running process removes
 // between git listing it and indexing it failed a step once (update-index now
-// takes a listed file that is gone with --remove, so it no longer does).
+// takes a listed file that is gone with --remove, so it no longer does). The
+// copy of the index is refreshed first: an index whose stat data a file
+// rewritten with the same bytes left stale makes `git stash create` exit 1
+// with nothing said, which failed every try of such a tree.
 const poolMigrateBundleFunctions = `zcause() {
   printf 'zcp-bundle-cause %s: %s\n' "$1" "$(tr '\n' ' ' < "$Z/err" 2>/dev/null | cut -c1-400)"
 }
@@ -69,6 +72,7 @@ zfptree() {
   w=
   if [ -f "$ix" ]; then
     cp "$ix" "$Z/index" 2>"$Z/err" || { zcause 'a copy of the index'; return 1; }
+    GIT_INDEX_FILE="$Z/index" git update-index -q --refresh >/dev/null 2>&1 || :
     w=$(GIT_INDEX_FILE="$Z/index" git stash create "zcp pool-migrate: the work in $3" 2>"$Z/err") || { zcause 'git stash create of the tracked changes'; rm -f "$Z/index"; return 1; }
     rm -f "$Z/index"
   fi

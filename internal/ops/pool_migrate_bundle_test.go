@@ -614,6 +614,39 @@ func TestPoolMigrateFingerprint_UnchangedEqual_EachChangeNamed(t *testing.T) {
 	}
 }
 
+// TestPoolMigrateBundle_StatDirtyTree_BundlesAsClean: a tracked file
+// rewritten with the same bytes (a tool, a copy) leaves the index's stat data
+// stale; the fingerprint and the bundle read the tree as clean, and the
+// checkout's own index stays as it was.
+// witness: internal/ops/pool_migrate_bundle.go | GIT_INDEX_FILE="$Z/index" git update-index -q --refresh >/dev/null 2>&1 || : → :
+func TestPoolMigrateBundle_StatDirtyTree_BundlesAsClean(t *testing.T) {
+	t.Parallel()
+	root := censusCleanRepo(t, censusBase(t))
+	app := filepath.Join(root, "app.txt")
+	body, err := os.ReadFile(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	censusWrite(t, app+".new", string(body))
+	if err := os.Rename(app+".new", app); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(root, ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPoolMigrateFingerprint(context.Background(), &bundleLocalSSH{}, "appdev", root, filepath.Join(t.TempDir(), "zcp-pool-migrate")); err != nil {
+		t.Fatalf("fingerprint of a stat-dirty tree: %v", err)
+	}
+	if _, _, err := buildBundle(t, &bundleLocalSSH{}, root); err != nil {
+		t.Fatalf("bundle of a stat-dirty tree: %v", err)
+	}
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the checkout's index changed (%v)", err)
+	}
+}
+
 // TestPoolMigrateBundle_ConflictedTree_Refused: a tree in the middle of a
 // merge with a conflict has no WIP commit to save — git refuses to create
 // one — so the bundle is refused naming the tree, and nothing is written.
