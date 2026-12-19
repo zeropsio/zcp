@@ -648,9 +648,10 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string,
 
 // replay applies each witness to its owner in the working tree's build and
 // requires the witnessed case, passing unmutated, to fail with the package
-// built. Go owners are mutated through -overlay, so the tree is never
-// touched; other owners (read at run time) are rewritten in place and
-// restored before the next item.
+// built. A Go owner in the case's own package is mutated through -overlay,
+// so the tree is never touched; any other owner is rewritten in place and
+// restored before the next item, since a case that reads it from disk (a
+// repository scan) never sees an overlay (WR-SCAN).
 func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes []string, err error) {
 	scratch, err := os.MkdirTemp("", "check-witness-")
 	if err != nil {
@@ -722,7 +723,7 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 		return testRun{}, fmt.Errorf("replay owner: %w", err)
 	}
 	changed := bytes.Replace(original, []byte(item.witness.old), []byte(item.witness.next), 1)
-	if strings.HasSuffix(owner, ".go") {
+	if strings.HasSuffix(owner, ".go") && path.Dir(item.witness.owner) == path.Dir(item.file) {
 		mutant := filepath.Join(scratch, "mutant.go")
 		overlay := filepath.Join(scratch, "overlay.json")
 		spec, err := json.Marshal(map[string]map[string]string{"Replace": {owner: mutant}})

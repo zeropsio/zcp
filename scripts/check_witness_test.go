@@ -194,11 +194,13 @@ func fixtureModule(t *testing.T) string {
 	files := map[string]string{
 		"go.mod":         "module fixture\n\ngo 1.25\n",
 		"calc/label.txt": "zcp",
+		"scan/scan.go":   "package scan\n\nconst Name = \"zcp\"\n",
 		"calc/calc.go":   "package calc\n\nimport \"os\"\n\nfunc Double(n int) int { return n * 2 }\n\nfunc Label() string {\n\tb, _ := os.ReadFile(\"label.txt\")\n\treturn string(b)\n}\n",
-		"calc/calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n" +
+		"calc/calc_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestDouble(t *testing.T) {\n" +
 			"\tfor _, tt := range []struct {\n\t\tname     string\n\t\tin, want int\n\t}{{\"one\", 1, 2}, {\"two\", 2, 4}} {\n" +
 			"\t\tt.Run(tt.name, func(t *testing.T) {\n\t\t\tif got := Double(tt.in); got != tt.want {\n\t\t\t\tt.Fatalf(\"Double(%d) = %d\", tt.in, got)\n\t\t\t}\n\t\t})\n\t}\n}\n\n" +
-			"func TestLabel(t *testing.T) {\n\tif got := Label(); got != \"zcp\" {\n\t\tt.Fatal(got)\n\t}\n}\n",
+			"func TestLabel(t *testing.T) {\n\tif got := Label(); got != \"zcp\" {\n\t\tt.Fatal(got)\n\t}\n}\n\n" +
+			"func TestScan(t *testing.T) {\n\tb, _ := os.ReadFile(\"../scan/scan.go\")\n\tif !strings.Contains(string(b), `\"zcp\"`) {\n\t\tt.Fatal(string(b))\n\t}\n}\n",
 	}
 	for file, src := range files {
 		target := filepath.Join(root, file)
@@ -254,6 +256,18 @@ func TestReplay_RuntimeReadOwner_RestoredByteIdentical(t *testing.T) {
 	}
 	if len(problems) != 0 || string(label) != "zcp" {
 		t.Fatalf("want TestLabel replayed red and label.txt restored to %q, got %q and %q", "zcp", problems, label)
+	}
+}
+
+// witness: scripts/check-witness.go | if strings.HasSuffix(owner, ".go") && path.Dir(item.witness.owner) == path.Dir(item.file) { → if strings.HasSuffix(owner, ".go") {
+func TestReplay_WRScan_GoOwnerOutsideTheCasePackageIsRewrittenOnDisk(t *testing.T) {
+	root, problems := replayOne(t, "TestScan", `scan/scan.go | "zcp" → "mcp"`)
+	src, err := os.ReadFile(filepath.Join(root, "scan/scan.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 0 || !strings.Contains(string(src), `"zcp"`) {
+		t.Fatalf("want TestScan replayed red through scan.go on disk and scan.go restored, got %q and %q", problems, src)
 	}
 }
 
