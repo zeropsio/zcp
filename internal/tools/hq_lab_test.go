@@ -570,7 +570,7 @@ func (f *fakeHQ) editChange(w http.ResponseWriter, r *http.Request, change *labC
 	}
 	answer := wireChange(*change)
 	if edit.Handover {
-		f.handovers = append(f.handovers, labHandover{Number: change.Number, Body: change.Body, Heads: edit.ExpectedHeads})
+		f.handovers = append(f.handovers, labHandover{Number: change.Number, Body: change.Body, Heads: edit.ExpectedHeads, Scope: edit.Scope})
 		answer.Handover = &hq.Handover{Heads: edit.ExpectedHeads, At: time.Now().UTC().Format(time.RFC3339)}
 	}
 	writeHQJSON(w, http.StatusOK, answer)
@@ -741,6 +741,7 @@ type labHandover struct {
 	Number int
 	Body   string
 	Heads  map[string]string
+	Scope  string
 }
 
 type labChange struct {

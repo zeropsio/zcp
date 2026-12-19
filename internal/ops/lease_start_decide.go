@@ -64,7 +64,7 @@ func decideStart(candidates []hq.StartCandidate, setting string, request LeaseSt
 	}
 	if request.Ask != nil && request.Ask.Likely != 0 && startCandidate(candidates, request.Ask.Likely) < 0 {
 		return leaseStartDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("Change #%d is not a starting candidate.", request.Ask.Likely), "Acquire again to read the current choices, including main.")
+			fmt.Sprintf("Change #%d is not a starting candidate.", request.Ask.Likely), "Acquire again to read the current choices, including main; new work beside an open Draft of this Mate states place instead.")
 	}
 	switch {
 	case len(candidates) == 0:

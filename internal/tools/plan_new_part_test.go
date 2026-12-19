@@ -653,6 +653,7 @@ func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *tes
 // witness: internal/tools/draft_tier_repair.go | 		return true, true → 		return false, false
 // witness: internal/hq/changes.go | (s.Kind == StandingConflict || s.Kind == StandingNotMerged) → s.Kind == StandingConflict
 // witness: internal/tools/draft_tier_repair.go | 	heads[hq.RecipeRepo] = merged → 	heads[hq.RecipeRepo] = c.Heads()[hq.RecipeRepo]
+// witness: internal/tools/draft_tier_repair.go | Handover: true, Scope: hq.ScopeRepair}) → Handover: true})
 func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverAgain(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -679,7 +680,7 @@ func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverA
 			if repaired == recipe {
 				t.Fatal("the recipe branch was not repaired")
 			}
-			want := []labHandover{{Number: 1, Body: words, Heads: map[string]string{"app": app, hq.RecipeRepo: repaired}}}
+			want := []labHandover{{Number: 1, Body: words, Heads: map[string]string{"app": app, hq.RecipeRepo: repaired}, Scope: hq.ScopeRepair}}
 			if !reflect.DeepEqual(lab.hq.handovers, want) {
 				t.Errorf("handovers = %+v, want the repaired heads handed over with the words HQ held", lab.hq.handovers)
 			}

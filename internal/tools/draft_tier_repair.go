@@ -151,16 +151,17 @@ func handedOverWords(ctx context.Context, hqc hq.Client, c hq.MateChange) (strin
 }
 
 // handBackLine hands c over again at its heads with merged as its head in
-// the recipe repository, with words, and is what the pass's line adds. The
+// the recipe repository, with words, and is what the pass's line adds. It is
+// a repair: the person's kept Accept stands and builds it again. The
 // parts it states are none, which HQ reads as every part of each repository
 // the change touches: the statement the agent made is not HQ's to answer.
 // Where HQ refuses it, the agent hands the change over again.
 func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, merged string) string {
 	heads := c.Heads()
 	heads[hq.RecipeRepo] = merged
-	_, err := hqc.Once().Bounded(hqConnectBound, hqCallTimeout).EditChange(ctx, c.Number, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true})
+	_, err := hqc.Once().Bounded(hqConnectBound, hqCallTimeout).EditChange(ctx, c.Number, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true, Scope: hq.ScopeRepair})
 	if err != nil {
-		return fmt.Sprintf(". The push ended %s's hand-over, and zcp could not hand it over again (%v): hand it over again now with zerops_workflow action=%q handover=true and its words unchanged", mateChangeName(c), err, actionDescribeChange)
+		return fmt.Sprintf(". The push ended %s's hand-over, and zcp could not hand it over again (%v): hand it over again now with zerops_workflow action=%q handover=true handoverScope=\"repair\" and its words unchanged", mateChangeName(c), err, actionDescribeChange)
 	}
 	return fmt.Sprintf(", and handed %s over again with its description as it stood: nothing is yours to do", mateChangeName(c))
 }

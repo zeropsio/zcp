@@ -103,7 +103,7 @@ func changeNumbers(changes []hq.MateChange) string {
 func refuseUnplaced(open []hq.MateChange) error {
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("Nothing was acquired: this Mate has %s open in this repository, so new work states where it goes before its first edit.", changeNumbers(open)),
-		"Acquire again with place: grouping same-draft:N when the person judges it together with Draft N, separate for a Draft of its own, unrelated when it shares nothing with any; needs change:N when it needs code of change N, else none; and work, its name in a few words.")
+		fmt.Sprintf("Acquire again with place, not base or ask: for a Draft of its own that needs #%[1]d's code, place={\"grouping\":\"separate\",\"needs\":\"change:%[1]d\",\"work\":\"its name in a few words\"}. grouping is same-draft:%[1]d when the person judges it together with #%[1]d, separate for a Draft of its own, unrelated when it shares nothing with any; needs is change:%[1]d when it needs #%[1]d's code, else none.", open[0].Number))
 }
 
 // newDraftRefusal is HQ's no to a new Draft of this Mate, "" admitted or

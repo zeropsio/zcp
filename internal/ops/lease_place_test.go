@@ -224,6 +224,7 @@ func TestLeaseStart_LPPlaceNewDraft_RefusesANewDraftHQWouldNotOpen(t *testing.T)
 // open Draft in the repository is refused before anything is reserved; with
 // none open the choices stand as before.
 // witness: internal/ops/lease_place.go | if open := ownOpenDrafts(own); len(open) > 0 { → if open := ownOpenDrafts(own); false {
+// witness: internal/ops/lease_place.go | \"needs\":\"change:%[1]d\" → \"needs\":\"none\"
 func TestLeaseStart_LPPlaceUnplaced_NoSilentMainBesideAnOpenDraft(t *testing.T) {
 	t.Parallel()
 	gf, state := newStartGroup(t)
@@ -232,6 +233,9 @@ func TestLeaseStart_LPPlaceUnplaced_NoSilentMainBesideAnOpenDraft(t *testing.T) 
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || !strings.Contains(pe.Message, "#3") || !strings.Contains(pe.Suggestion, "place") {
 		t.Fatalf("unplaced acquire beside #3 = %v, want a refusal naming #3 and place", err)
+	}
+	if !strings.Contains(pe.Suggestion, `"needs":"change:3"`) || !strings.Contains(pe.Suggestion, "same-draft:3") {
+		t.Fatalf("unplaced refusal suggestion = %q, want the place to state written out for #3", pe.Suggestion)
 	}
 	assertStartNothingHeld(t, gf)
 
