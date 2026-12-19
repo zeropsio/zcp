@@ -815,6 +815,44 @@ func recipeBranchHanded(hqc hq.Client, appID, branch, head string) string {
 		hq.RecipeRepo, shortCommit(head), branch, hq.RecipeBranchRead(url, branch))
 }
 
+// handoverConfigRefusal refuses handing over the branch the copy holds while
+// its zerops.yaml declares a key as a reference to itself (HC-SELFSHADOW).
+// A copy holding another branch, or a file not read, refuses nothing: the
+// Accept build reads the file.
+func handoverConfigRefusal(ctx context.Context, ssh ops.SSHDeployer, held descriptionCopy) error {
+	if ssh == nil || held.checkout != "" {
+		return nil
+	}
+	if file, body, err := ops.ReadRepoConfigFile(ctx, ssh, held.name, held.root); err == nil {
+		return handoverShadowRefusal(file, body)
+	}
+	return nil
+}
+
+// handoverShadowRefusal is the refusal of a hand-over whose zerops.yaml, body
+// kept as file, declares a key of a setup as a reference to itself: stage and
+// production read the literal `${KEY}` there, while a Draft's dev servers
+// read the value the container inherits, so trying the Draft shows nothing
+// wrong. nil when body declares none or does not parse.
+func handoverShadowRefusal(file, body string) error {
+	doc, err := ops.ParseZeropsYmlContent([]byte(body), file)
+	var shadows map[string][]string
+	if err == nil {
+		shadows = ops.SetupSelfShadows(doc)
+	}
+	if len(shadows) == 0 {
+		return nil
+	}
+	named := make([]string, 0, len(shadows))
+	for _, key := range slices.Sorted(maps.Keys(shadows)) {
+		named = append(named, fmt.Sprintf("%s (setup %s)", key, strings.Join(shadows[key], ", ")))
+	}
+	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
+		fmt.Sprintf("Not handed over: %s on this branch declares %s as a reference to itself. Stage and production read the literal text there, while this Draft's dev servers read the value the container inherits, so trying the Draft does not show it.",
+			cmp.Or(doc.File, file), strings.Join(named, ", ")),
+		selfShadowWords(strings.Join(slices.Sorted(maps.Keys(shadows)), ", "))+" Then commit, push and hand over again.")
+}
+
 // describeWriteBound bounds describe-change's HQ write and the reads of its
 // answer, which run past a cancelled call.
 const describeWriteBound = 2 * time.Minute
@@ -1318,6 +1356,9 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // (pooledBirth), which no copy holds, so its branch is pinned as HQ holds it.
 func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (map[string]string, error) {
 	if refusal := handoverCopyRefusal(addressed, target.Repo); refusal != nil {
+		return nil, refusal
+	}
+	if refusal := handoverConfigRefusal(ctx, deps.SSH, addressed); refusal != nil {
 		return nil, refusal
 	}
 	c, err := state.Change(number)

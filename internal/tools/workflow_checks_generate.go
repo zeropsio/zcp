@@ -38,9 +38,15 @@ func checkEnvSelfShadow(_ context.Context, hostname string, entry *ops.ZeropsYml
 	return workflow.StepCheck{
 		Name:   hostname + "_env_self_shadow",
 		Status: statusFail,
-		Detail: fmt.Sprintf(
-			"same-key envVariables: %s — each entry has the shape `key: ${key}`, which reaches the app as the literal string `${key}`, and every other entry referencing key gets the literal too. Until Zerops resolves same-name references, remove the line if the value is in the service's own vault, since the app has it by its name. Otherwise name the entry what the app reads and give the value it references a different name: `APP_KEY: ${APP_KEY_SECRET}` for a Shared value (store it under that name with zerops_env), `DB_HOST: ${db_hostname}` for another service's. Full rule set: zerops_knowledge uri=\"zerops://atoms/develop-env-var-model\".",
-			strings.Join(shadows, ", "),
-		),
+		Detail: selfShadowWords(strings.Join(shadows, ", ")),
 	}
+}
+
+// selfShadowWords is what the same-key entries named in keys do and what to
+// write instead, for the deploy pre-flight and a Draft's hand-over alike.
+func selfShadowWords(keys string) string {
+	return fmt.Sprintf(
+		"same-key envVariables: %s — each entry has the shape `key: ${key}`, which reaches the app as the literal string `${key}`, and every other entry referencing key gets the literal too. Until Zerops resolves same-name references, remove the line if the value is in the service's own vault, since the app has it by its name. Otherwise name the entry what the app reads and give the value it references a different name: `APP_KEY: ${APP_KEY_SECRET}` for a Shared value (store it under that name with zerops_env), `DB_HOST: ${db_hostname}` for another service's. Full rule set: zerops_knowledge uri=\"zerops://atoms/develop-env-var-model\".",
+		keys,
+	)
 }

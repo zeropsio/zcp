@@ -65,6 +65,18 @@ func isSelfShadow(key, value string) bool {
 	return strings.TrimSpace(inner) == key
 }
 
+// SetupSelfShadows is each key a setup of doc declares as a reference to
+// itself in its run.envVariables (DetectSelfShadows), with the setups that do.
+func SetupSelfShadows(doc *ZeropsYmlDoc) map[string][]string {
+	found := map[string][]string{}
+	for _, entry := range doc.Zerops {
+		for _, key := range DetectSelfShadows(entry.Run.EnvVariables) {
+			found[key] = append(found[key], entry.Setup)
+		}
+	}
+	return found
+}
+
 // LayeredShadow is a key set at a LOWER env layer (project) that a HIGHER
 // layer overrides with a DIFFERENT value for a specific service — the lower
 // value is stored but the container reads the higher one
