@@ -758,7 +758,7 @@ func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.
 // Added work handed over while a build of the change is queued or running is
 // refused by HQ with nothing changed: the agent waits for the build's end.
 // witness: internal/tools/hq_change_description.go | refused.Reason == reasonBuildOpen { → refused.Reason == "" {
-func TestDescribeChange_HCScope_AddedWorkWaitsForTheOpenBuild(t *testing.T) {
+func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 		return taskOpenAnswer(http.StatusConflict, hqtest.Change(t, "edit.scope-build-open")), nil
