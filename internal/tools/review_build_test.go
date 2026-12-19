@@ -4269,8 +4269,21 @@ func TestReviewRetry_RBRetryEnd_NamesEachWaitingPartAndItsZeropsProcess(t *testi
 			found: reviewVersion{process: "proc-7"}, result: &hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Part: "apistage"}}},
 		{state: partPassed, result: &hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Part: "webstage"}}},
 	}
-	want := "a part's preview did not answer: apistage: Zerops did not answer about the candidate's build (Zerops process proc-7)"
+	want := "a part's preview did not answer: apistage (Zerops process proc-7). apistage: Zerops did not answer about the candidate's build"
 	if got := previewUnansweredReason(parts); got != want {
 		t.Errorf("end = %q, want %q", got, want)
+	}
+	// Three waiting parts with Zerops's 22-character ids: the length bound
+	// cuts the whys, never an id.
+	three := make([]previewPart, 0, 3)
+	for _, name := range []string{"apistage", "webstage", "workerstage"} {
+		three = append(three, previewPart{state: partBuilding, reason: "Zerops did not answer about the candidate's build",
+			found: reviewVersion{process: name + strings.Repeat("x", 22-len(name))}, result: &hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Part: name}}})
+	}
+	got := previewUnansweredReason(three)
+	for _, part := range three {
+		if !strings.Contains(got, "(Zerops process "+part.found.process+")") {
+			t.Errorf("end %q lost %s's process %s", got, part.result.Part, part.found.process)
+		}
 	}
 }

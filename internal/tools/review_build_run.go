@@ -661,22 +661,25 @@ func (p *previewPart) settled() bool { return p.state == partPassed || p.state =
 // previewUnansweredReason is the end of a build whose tries are spent: each
 // part still waiting, why, and the Zerops process it waited on (RB-RETRY).
 func previewUnansweredReason(parts []previewPart) string {
-	var said []string
+	// The parts and their processes come first, so the reason's length bound
+	// cuts the whys, never a process id.
+	var waiting, why []string
 	for i := range parts {
 		part := &parts[i]
 		if part.settled() || part.reason == "" {
 			continue
 		}
-		line := part.result.Part + ": " + part.reason
-		if id := part.found.process; id != "" && !strings.Contains(line, id) {
+		line := part.result.Part
+		if id := part.found.process; id != "" {
 			line += " (Zerops process " + id + ")"
 		}
-		said = append(said, line)
+		waiting = append(waiting, line)
+		why = append(why, part.result.Part+": "+part.reason)
 	}
-	if len(said) == 0 {
+	if len(waiting) == 0 {
 		return "a part's preview did not answer"
 	}
-	return previewReason("a part's preview did not answer: " + strings.Join(said, "; "))
+	return previewReason("a part's preview did not answer: " + strings.Join(waiting, ", ") + ". " + strings.Join(why, "; "))
 }
 
 // wait is an observation that leaves the part to another pass, and why.

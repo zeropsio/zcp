@@ -915,6 +915,11 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 			stages = append(stages, stage)
 		}
 	}
+	// A setup the branch no longer declares is a part the Draft takes out
+	// (handoverRemoval removes its services), so no deploy checks it.
+	if doc, err := ops.ParseZeropsYmlContent([]byte(body), ""); err == nil {
+		stages = slices.DeleteFunc(stages, func(stage topology.StageRef) bool { return doc.FindEntry(stage.SetupName) == nil })
+	}
 	if len(stages) == 0 {
 		return "", nil
 	}
@@ -927,19 +932,29 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		return unchecked("which services the project runs", err), nil
 	}
 	var said []string
+	answering := true // after one unanswered Zerops check, the later setups get zcp's own check only
 	for _, stage := range stages {
 		target, err := ops.FindService(services, stage.Hostname)
 		if err != nil {
 			continue
 		}
 		warnings, err := ops.ValidateZeropsYmlContent([]byte(body), file, stage.SetupName, target.ServiceStackTypeInfo.ServiceStackTypeVersionName, ops.DeployClassCross)
-		if err == nil {
+		if err == nil && answering {
 			err = ops.ValidatePreDeployContent(ctx, deps.Client, target, stage.SetupName, body)
 		}
 		var pe *platform.PlatformError
+		if errors.As(err, &pe) && slices.Contains([]string{platform.ErrAuthRequired, platform.ErrAuthTokenExpired, platform.ErrPermissionDenied}, pe.Code) {
+			// Zerops refused zcp, not the file: the hand-over goes on unchecked.
+			said = append(said, fmt.Sprintf(" Zerops refused zcp's check of setup %s with %s (%s), so %s was handed over without Zerops's check; the build that takes it in meets it.",
+				stage.SetupName, pe.Code, maskReviewLogCredentials(platform.WordsOf(err)), file))
+			answering = false
+			continue
+		}
 		refused := platform.ClassOf(err) == platform.ClassRefused || errors.As(err, &pe) && pe.Code == platform.ErrInvalidZeropsYml
 		if err != nil && !refused {
-			return strings.Join(said, "") + unchecked("its check of setup "+stage.SetupName, err), nil
+			said = append(said, unchecked("its check of setup "+stage.SetupName, err))
+			answering = false
+			continue
 		}
 		if err != nil {
 			return "", platform.NewPlatformError(platform.ErrInvalidZeropsYml,
