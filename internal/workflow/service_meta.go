@@ -501,7 +501,7 @@ func (m *ServiceMeta) Hostnames() []string {
 // This is the single canonical mechanism for hostname→meta mapping when the
 // caller already holds a []*ServiceMeta slice (typically from
 // ListServiceMetas). Inline reimplementations are a pair-keyed invariant
-// violation — TestNoInlineManagedRuntimeIndex scans the codebase for the
+// violation — TestPairKeyed_PKIndex_NoInlineManagedRuntimeIndex scans the codebase for the
 // pattern and fails the build.
 func ManagedRuntimeIndex(metas []*ServiceMeta) map[string]*ServiceMeta {
 	out := make(map[string]*ServiceMeta, len(metas)*2)

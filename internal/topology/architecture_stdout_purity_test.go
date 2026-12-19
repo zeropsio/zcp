@@ -138,7 +138,7 @@ func isOSStdout(e ast.Expr) bool {
 	return pkg.Name == "os" && sel.Sel.Name == "Stdout"
 }
 
-// TestNoStdoutOutsideJSONPath pins the CLAUDE.md "JSON-only stdout"
+// TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath pins the CLAUDE.md "JSON-only stdout"
 // convention. The MCP STDIO protocol requires stdout to carry only the
 // JSON-RPC framing; any stray fmt.Println, os.Stdout.Write, or println
 // in the request-handling path silently breaks Claude Desktop and
@@ -153,8 +153,11 @@ func isOSStdout(e ast.Expr) bool {
 // Stderr writes (os.Stderr, fmt.Fprint(os.Stderr, ...), log.*) are
 // allowed — they don't share the JSON channel.
 // witness: internal/init/init_sshfs.go | fmt.Fprintln(os.Stderr, "  (no service mounts — ZCP_SSHFS_HOSTNAMES not set)") → fmt.Fprintln(os.Stdout, "  (no service mounts — ZCP_SSHFS_HOSTNAMES not set)")
-func TestNoStdoutOutsideJSONPath(t *testing.T) {
+func TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath(t *testing.T) {
 	t.Parallel()
+	if raceEnabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	// Test file lives in internal/topology/. ".." is internal/.
 	roots := []string{".."}
@@ -261,7 +264,7 @@ func fileReassignsOSStdout(path string) (bool, error) {
 }
 
 // TestStdoutPurityScanner_FiresOnFixture is the lint engine's self-test:
-// TestNoStdoutOutsideJSONPath above only proves the production tree is
+// TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath above only proves the production tree is
 // clean today. If classifyStdoutCall is broken (wrong selector match,
 // wrong method-name list, AST-walk miss), the production scan would
 // silently return zero and no future violation would be caught. This

@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
-// TestNoInlineManagedRuntimeIndex enforces the pair-keyed meta invariant
+// TestPairKeyed_PKIndex_NoInlineManagedRuntimeIndex enforces the pair-keyed meta invariant
 // (docs/spec-workflows.md §8 E8). Any code that builds a hostname→value map
 // indexed by `m.StageHostname` is reimplementing what workflow.ManagedRuntimeIndex
 // already provides. Inline copies drift — before the consolidation, four
@@ -33,8 +35,11 @@ import (
 // deliberately and document the exemption — E8 violations cascade into
 // scope / auto-close / strategy bugs that are hard to debug downstream.
 // witness: internal/tools/mate_copies.go | hosts[meta.Hostname] = true → hosts[meta.StageHostname] = true
-func TestNoInlineManagedRuntimeIndex(t *testing.T) {
+func TestPairKeyed_PKIndex_NoInlineManagedRuntimeIndex(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	// Absolute paths are brittle; walk from repo root found via the module cache.
 	roots := []string{

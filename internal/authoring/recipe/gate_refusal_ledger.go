@@ -19,7 +19,7 @@ package recipe
 //     into Session state.
 //   - **JSON-only stdout.** All telemetry writes go to the ledger file;
 //     append-failures log to stderr (debug channel), never stdout
-//     (pinned by TestNoStdoutOutsideJSONPath).
+//     (pinned by TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath).
 //   - **Append-only.** O_APPEND|O_CREATE|O_WRONLY only; no read-modify-
 //     write cycles.
 //   - **Telemetry failures never fail the request.** If the ledger

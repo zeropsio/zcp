@@ -121,7 +121,7 @@ func emitJSON(v any) {
 // runStudioTopology emits the SAME discover+classify JSON the zerops_discover
 // MCP tool produces — one owner (tools.EnrichWithMetaStatus) classifies for
 // both. JSON to stdout, diagnostics to stderr (cmd/ is exempt from the MCP
-// STDIO purity rule — TestNoStdoutOutsideJSONPath scopes to internal/).
+// STDIO purity rule — TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath scopes to internal/).
 func runStudioTopology(_ []string) {
 	client, authInfo, ctx := studioInit()
 

@@ -32,8 +32,11 @@ import (
 // or test name, not into a skip list. Reconciliations land in the same
 // commit as this lint.
 // witness: docs/zcprecipator3/system.md | TestBrief_TeachesProjectLevelShadowTrap → TestBrief_TeachesProjectLevelShadowTrapGone
-func TestSystemMD_VerdictTableTestNames_Resolve(t *testing.T) {
+func TestSystemMD_SMVerdict_VerdictTableTestNamesResolve(t *testing.T) {
 	t.Parallel()
+	if raceEnabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	const systemMD = "../../../docs/zcprecipator3/system.md"
 	raw, err := os.ReadFile(systemMD)

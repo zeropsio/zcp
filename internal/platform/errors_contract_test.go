@@ -17,7 +17,7 @@ import (
 // The test covers every HTTP-status branch in mapAPIError (401, 403,
 // 404/service, 404/process, 429, 5xx, 4xx-with-code, 4xx-without-code).
 // A new branch that doesn't propagate Meta fails this test by
-// construction. AST-level enforcement (as in TestNoInlineManagedRuntimeIndex)
+// construction. AST-level enforcement (as in TestPairKeyed_PKIndex_NoInlineManagedRuntimeIndex)
 // would be stricter but adds scaffolding cost; the runtime contract is
 // sufficient because every apiError branch funnels through withAPICode.
 func TestTA06_MapAPIError_PreservesMetaAcrossAllBranches(t *testing.T) {

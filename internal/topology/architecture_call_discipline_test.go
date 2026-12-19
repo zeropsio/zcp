@@ -296,7 +296,7 @@ func use(ctx context.Context) {
 	}
 }
 
-// TestGetAppVersionUserData_SingleCanonicalCaller pins the RC1 invariant: the
+// TestArchitecture_ARUserData_RawAppVersionUserDataHasOneCaller pins the RC1 invariant: the
 // raw app-version userData mapper (client.GetAppVersionUserData) — which
 // classifies the SDK superset into genuine run.envVariables and derives
 // Sensitive — must have EXACTLY ONE caller, ops.AppVersionEnvVars in
@@ -305,8 +305,11 @@ func use(ctx context.Context) {
 // Sensitive derivation — the F7/E6 bug class). Consumers route through the
 // gated+classified ops.AppVersionEnvVars, never the raw client method.
 // witness: internal/ops/deploy_appversion.go | yaml, err := client.GetAppVersionZeropsYaml(ctx, av.ID) → _, _ = client.GetAppVersionUserData(ctx, av.ID); yaml, err := client.GetAppVersionZeropsYaml(ctx, av.ID)
-func TestGetAppVersionUserData_SingleCanonicalCaller(t *testing.T) {
+func TestArchitecture_ARUserData_RawAppVersionUserDataHasOneCaller(t *testing.T) {
 	t.Parallel()
+	if raceEnabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	roots := []string{"../ops", "../tools", "../workflow", "../eval", "../../cmd"}
 	violations, err := scanForMethodCalls(roots, map[string]bool{"GetAppVersionUserData": true})

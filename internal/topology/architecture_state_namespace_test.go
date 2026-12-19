@@ -32,8 +32,11 @@ var authoringStateNamespaces = map[string]bool{
 }
 
 // witness: internal/tools/workflow_pool_migrate_retire.go | return filepath.Join(stateDir, "migrate", dev+".json") → return filepath.Join(stateDir, "port", dev+".json")
-func TestAuthoringBoundary_StateNamespaces(t *testing.T) {
+func TestArchitecture_ARStateNS_EachSideJoinsOnlyItsOwnStateNamespace(t *testing.T) {
 	t.Parallel()
+	if raceEnabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	// Authoring side: every stateDir join must land in an authoring-owned
 	// namespace.

@@ -69,7 +69,7 @@ would wrongly author it from scratch as a framework showcase.
 
 - **`PortSession`** (`internal/authoring/port/session.go`) — per-PID sidecar at
   `.zcp/state/port/{pid}.json`, the authoring-owned state namespace (boundary contract C3,
-  pinned by `TestAuthoringBoundary_StateNamespaces`). It is **standalone** — it records its
+  pinned by `TestArchitecture_ARStateNS_EachSideJoinsOnlyItsOwnStateNamespace`). It is **standalone** — it records its
   own loop attempts and terminal close, and never reads or writes the core
   `.zcp/state/{work,services,…}` namespaces. Identity + time are two separate fields:
   - `StartTime` — the (pid,startTime) staleness guard: an opaque process-instance token; a
