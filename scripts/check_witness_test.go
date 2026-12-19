@@ -247,7 +247,7 @@ func TestReplay_TableDrivenFunctionWitness_RedThroughSubtest(t *testing.T) {
 	}
 }
 
-// witness: scripts/check-witness.go | if err := os.WriteFile(owner, original, info.Mode().Perm()); err != nil { → if err := error(nil); err != nil {
+// witness: scripts/check-witness.go | if err := os.WriteFile(owner, original, perm); err != nil { → if err := error(nil); err != nil {
 func TestReplay_RuntimeReadOwner_RestoredByteIdentical(t *testing.T) {
 	root, problems := replayOne(t, "TestLabel", "calc/label.txt | zcp → mcp")
 	label, err := os.ReadFile(filepath.Join(root, "calc/label.txt"))
@@ -447,11 +447,10 @@ func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {
 	items := newWitnesses(input{
 		base: map[string]testFile{},
 		head: parsed(t, map[string]string{
-			"e2e/calc_test.go":     "//go:build e2e\n\npackage e2e" + witnessed,
-			"api/calc_test.go":     "//go:build api\n\npackage api" + witnessed,
-			"livegit/calc_test.go": "//go:build livegit\n\npackage livegit" + witnessed,
-			"short/calc_test.go":   "//go:build !api\n\npackage short" + witnessed,
-			"calc/calc_test.go":    "package calc" + witnessed,
+			"e2e/calc_test.go":   "//go:build e2e\n\npackage e2e" + witnessed,
+			"api/calc_test.go":   "//go:build api\n\npackage api" + witnessed,
+			"short/calc_test.go": "//go:build !api\n\npackage short" + witnessed,
+			"calc/calc_test.go":  "package calc" + witnessed,
 		}),
 	})
 	replayed := make([]string, 0, len(items))
@@ -461,5 +460,30 @@ func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {
 	slices.Sort(replayed)
 	if !slices.Equal(replayed, []string{"calc/calc_test.go", "short/calc_test.go"}) {
 		t.Fatalf("want only the short tests' witnesses replayed (a negated tag is one), got %+v", items)
+	}
+}
+
+// witness: scripts/check-witness.go | if !bytes.Equal(now, mutant) { → if false {
+func TestRestoreOwner_EditSavedDuringTheReplay_Kept(t *testing.T) {
+	owner := filepath.Join(t.TempDir(), "owner.md")
+	original, mutant, edited := []byte("old\n"), []byte("new\n"), []byte("new\nthe developer's line\n")
+	if err := os.WriteFile(owner, mutant, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreOwner(owner, mutant, original, 0o600); err != nil {
+		t.Fatalf("an owner still holding the mutant is restored: %v", err)
+	}
+	if got, _ := os.ReadFile(owner); string(got) != string(original) {
+		t.Fatalf("restored %q, want %q", got, original)
+	}
+	if err := os.WriteFile(owner, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := restoreOwner(owner, mutant, original, 0o600)
+	if err == nil || !strings.Contains(err.Error(), owner) {
+		t.Fatalf("a file changed during the replay must fail naming it, got %v", err)
+	}
+	if got, _ := os.ReadFile(owner); string(got) != string(edited) {
+		t.Fatalf("the edit saved during the replay was overwritten: %q", got)
 	}
 }

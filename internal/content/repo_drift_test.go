@@ -367,6 +367,15 @@ func gitTrackedFiles(t *testing.T, repoRoot string) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// Read the index through os: go test's cache keys on the files a test
+	// opens, so a file added to the repository reruns the scan.
+	if index, err := exec.CommandContext(ctx, "git", "-C", repoRoot, "rev-parse", "--git-path", "index").Output(); err == nil {
+		path := strings.TrimSpace(string(index))
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(repoRoot, path)
+		}
+		_, _ = os.ReadFile(path)
+	}
 	cmd := exec.CommandContext(ctx, "git", "ls-files")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()

@@ -14,8 +14,15 @@ async function run() {
   if (files.length === 0) throw new Error("no *.dom.test.js in " + __dirname);
   for (const f of files) {
     const file = path.join(__dirname, f);
-    const main = require(file);
-    if (typeof main === "function") {
+    // Read before require: requiring a file that does not export its main
+    // would run it here as well as in its own process.
+    const exportsMain = /module\.exports\s*=\s*main\b/.test(fs.readFileSync(file, "utf8"));
+    if (exportsMain) {
+      const main = require(file);
+      if (typeof main !== "function") {
+        console.error("FAIL " + f + ": module.exports is not its main function");
+        process.exit(1);
+      }
       try {
         await main();
       } catch (e) {

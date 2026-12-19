@@ -188,7 +188,9 @@ jobs:
   t1:
     name: t1
     needs: knowledge
-    if: needs.knowledge.outputs.reused != 'true'
+    # !cancelled(): on a pull request verdict is skipped, and a skipped
+    # ancestor would skip this job too.
+    if: ${{ !cancelled() && needs.knowledge.result == 'success' && needs.knowledge.outputs.reused != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -286,7 +288,7 @@ jobs:
   witness:
     name: witness
     needs: knowledge
-    if: ${{ !inputs.reuse-ci || needs.knowledge.outputs.reused != 'true' }}
+    if: ${{ !cancelled() && needs.knowledge.result == 'success' && (!inputs.reuse-ci || needs.knowledge.outputs.reused != 'true') }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5

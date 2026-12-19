@@ -13,8 +13,8 @@
 // range form (scripts/witness-check.sh in pre-push, and CI) also checks
 // witnesses in untouched test files that name an owner touched in the range
 // and the drop trailers. With --replay, each new witness of a short test must
-// make its case fail; tests behind a live suite's build tag (e2e, api,
-// livegit), which a plain `go test` never runs, get the static checks only.
+// make its case fail; tests behind a live suite's build tag (e2e, api),
+// which a plain `go test` never runs, get the static checks only.
 // With --units, new untagged top-level cases must map to a unit ID.
 package main
 
@@ -506,7 +506,7 @@ type replayItem struct {
 
 // liveTags are the build tags of the suites a plain `go test` never runs, the
 // ones the gate vets apart.
-var liveTags = []string{"e2e", "api", "livegit"}
+var liveTags = []string{"e2e", "api"}
 
 // newWitnesses lists the own witnesses in touched non-live test files that the
 // base version of the file did not carry.
@@ -746,10 +746,27 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 		return testRun{}, fmt.Errorf("replay mutate owner: %w", err)
 	}
 	run, runErr := r.goTest(ctx, pkg, runPattern(item.title), "", cache, bound)
-	if err := os.WriteFile(owner, original, info.Mode().Perm()); err != nil {
-		return testRun{}, fmt.Errorf("replay restore %s: %w", item.witness.owner, err)
+	if err := restoreOwner(owner, changed, original, info.Mode().Perm()); err != nil {
+		return testRun{}, err
 	}
 	return run, runErr
+}
+
+// restoreOwner puts an owner rewritten on disk for a replay back, only while
+// it still holds the mutant: an edit saved during the replay is kept, and the
+// replay fails naming the file, whose mutation the edit may now carry.
+func restoreOwner(owner string, mutant, original []byte, perm os.FileMode) error {
+	now, err := os.ReadFile(owner)
+	if err != nil {
+		return fmt.Errorf("replay restore %s: %w", owner, err)
+	}
+	if !bytes.Equal(now, mutant) {
+		return fmt.Errorf("replay restore %s: the file changed during the replay; kept as it is now, check that it holds no witness mutation", owner)
+	}
+	if err := os.WriteFile(owner, original, perm); err != nil {
+		return fmt.Errorf("replay restore %s: %w", owner, err)
+	}
+	return nil
 }
 
 // repo reads revisions through git.
