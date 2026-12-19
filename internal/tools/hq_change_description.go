@@ -417,6 +417,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	}
 	if current.Standing.Change != nil {
 		change.Conflicts = current.Standing.Change.Kind == hq.StandingConflict || in.Mergeability == hq.StandingConflict
+		change.Asked = current.Standing.Change.ClashAsked()
 	}
 	if current.AcceptedVersion != nil {
 		for _, accepted := range current.AcceptedVersion.Repos {

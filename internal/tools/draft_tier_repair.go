@@ -12,28 +12,27 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 )
 
-// draftTierRepairTurn is a Mate pass's turn for its open Drafts the recipe
+// draftTierRepairTurn is a Mate pass's turn for its open changes the recipe
 // repository joined to carry their new parts' tier entries
-// (docs/spec-mate.md §2.8b B-10), where HQ reads the Draft's branch there in
+// (docs/spec-mate.md §2.8b B-10), where HQ reads the branch there in
 // conflict with main: the agent never edits the recipe repository for them,
 // so the repair is zcp's own. It merges main into the branch — main's tiers
-// with the entries the Draft added — and pushes it; one line per Draft
-// repaired or left, none for a Draft in step with main. A tier main gained
+// with the entries the change added — and pushes it; one line per change
+// repaired or left, none for one in step with main. A tier main gained
 // after the Draft began reaches the branch without the Draft's parts, which
 // the plan composed for the tiers it saw and the repair cannot compose: the
 // line names it, as the plan's answer names a tier it could not edit.
 //
-// A handed-over Draft is never pushed onto for anything but this clash: any
-// push ends a hand-over (zeropsio/mate-hq:spec/changes.md, A push ends a
-// handover). Where the recipe repository is the change's only clash, no one
-// else can mend it, so zcp repairs it and hands the change over again itself
-// with the description HQ holds, read before the push: its own mechanical
-// merge changes no work the words describe. On a failed Accept build or an
-// Accepted version in conflict, HQ presses the kept Accept again in that
-// handover's write (A failed build keeps the Accept), so the change builds
-// again with no person. A clash in a code repository as well is the Mate's
-// merge-main first; an open Acceptance is left to end, as its push would
-// void it.
+// A clash is shown, never repaired unasked (no surprise automation): zcp
+// repairs only an Accepted version whose clash is in the recipe repository
+// alone, and only while its side carries the conflict notice a person's
+// ask-mate press keeps (zeropsio/mate-hq:spec/changes.md, Change standing).
+// Any push ends a hand-over (A push ends a handover), so zcp hands the change
+// over again itself with the description HQ holds, read before the push: its
+// own mechanical merge changes no work the words describe, and HQ presses the
+// kept Accept again in that write (A failed build keeps the Accept), so the
+// change builds again. A Draft not yet accepted that clashes, or a clash in a
+// code repository as well, is left as it stands.
 func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState) []string {
 	app, err := state.App()
 	if err != nil || app == nil {
@@ -80,30 +79,60 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 
 // tierRepairOf is whether the pass repairs c's branch in the recipe
 // repository, which HQ reads in conflict with main, and whether it hands c
-// over again after: a working Draft is repaired and its Mate hands it over;
-// a ready or failed Draft, or an Accepted version in conflict (or whose
-// Merge stopped on it), is repaired
-// and handed over again where the recipe repository is its only clash.
+// over again after. Only an Accepted version in conflict (or whose Merge
+// stopped on it), with the recipe repository its only clash, is repaired, and
+// only while its side carries the kept conflict notice of a person's ask-mate
+// press: a clash is shown, never repaired unasked (no surprise automation). It
+// is handed over again after, unless a newer working Draft is on the branch,
+// which its Mate hands over itself.
 func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
-	group, _ := c.In(hq.RecipeRepo)
-	if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || group.Mergeability != hq.MergeConflict {
+	if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || !recipeClashOnly(c) {
 		return false, false
 	}
 	draft, change := c.Standing.Draft, c.Standing.Change
-	if draft != nil && draft.Kind == hq.DraftWorking {
-		return true, false
-	}
-	if slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) {
+	if !change.ClashAsked() {
 		return false, false
 	}
 	switch {
-	case draft != nil:
-		handed := draft.Kind == hq.DraftReady || draft.Kind == hq.DraftFailed
-		return handed, handed
-	case change != nil && (change.Kind == hq.StandingConflict || change.Kind == hq.StandingNotMerged && change.Reason == hq.StandingConflict):
+	case draft == nil:
 		return true, true
+	case draft.Kind == hq.DraftWorking:
+		return true, false
 	}
 	return false, false
+}
+
+// recipeClash is what zcp does with an Accepted version's clash in the
+// recipe repository alone, which the agent's words say: clashNotRecipe where the
+// clash is not the recipe repository's alone, recipeClashRepaired where the pass
+// repairs it (tierRepairOf), recipeClashHeld where it was asked for but a newer
+// handed-over Draft keeps it from the repair.
+type recipeClash int
+
+const (
+	clashNotRecipe recipeClash = iota
+	recipeClashRepaired
+	recipeClashHeld
+)
+
+// recipeClashOf is c's recipeClash.
+func recipeClashOf(c hq.MateChange) recipeClash {
+	if !recipeClashOnly(c) {
+		return clashNotRecipe
+	}
+	if repair, _ := tierRepairOf(c); !repair && c.Standing.Change.ClashAsked() && c.Standing.Draft != nil {
+		return recipeClashHeld
+	}
+	return recipeClashRepaired
+}
+
+// recipeClashOnly is whether c's branch clashes with main in the recipe
+// repository and in no code repository: the clash the agent cannot repair,
+// having no write path to the recipe's entries.
+func recipeClashOnly(c hq.MateChange) bool {
+	group, _ := c.In(hq.RecipeRepo)
+	return group.Mergeability == hq.MergeConflict &&
+		!slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict })
 }
 
 // handedOverWords is the description HQ holds for c, which zcp hands c over

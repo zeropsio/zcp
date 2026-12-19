@@ -112,6 +112,7 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // witness: internal/tools/hq_change.go | if s.DraftReason == hq.DraftPushedByPerson { → if false {
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict): → case side.Kind == hq.StandingConflict || side.Kind == hq.StandingMainMoved || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict):
 // witness: internal/tools/hq_change.go | case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged: → case false:
+// witness: internal/tools/hq_change.go | 	case side.ClashAsked(): → 	case false:
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	t.Run("said on every read while it stands", askedWordsOnEveryRead)
@@ -162,9 +163,14 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		{name: "behind main, with a lease", now: at(&yes, mainMoved, true), told: told(&yes, ""), leases: []string{"hqpool-4"}},
 		{name: "behind main, in its dev service", now: at(&yes, mainMoved, true), told: told(&yes, "")},
 		{name: "a conflict after behind main", now: at(&yes, conflict, true), told: told(&yes, ""), wantTold: "conflict",
-			want: []string{"no longer merges cleanly", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`", "never rebase"}},
+			want: []string{"no longer merges cleanly", "Nothing repairs it until a person asks", "change nothing on it"}, never: []string{"merge origin/main", "push origin"}},
 		{name: "an automatic Merge stopped on a conflict", now: at(&yes, &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "conflict"}, true), wantTold: "conflict",
-			want: []string{"no longer merges cleanly"}},
+			want: []string{"no longer merges cleanly", "Nothing repairs it until a person asks"}},
+		{name: "a conflict told, then asked", now: at(&yes, &hq.StandingSide{Kind: hq.StandingConflict, Notice: "waiting"}, true), told: told(&yes, "conflict"), wantTold: "conflict-asked",
+			want: []string{"a person asked this Mate to bring it up to date", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`", "never rebase"}},
+		{name: "a Merge ended by Not now, its conflict notice kept", now: at(&yes, &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "not now", Notice: "taken"}, true), told: told(&yes, ""), wantTold: "conflict-asked",
+			want: []string{"a person asked this Mate to bring it up to date", "merge origin/main"}},
+		{name: "an asked conflict told already", now: at(&yes, &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}, true), told: told(&yes, "conflict-asked"), wantTold: "conflict-asked"},
 		{name: "an HQ that judges nothing", now: at(nil, nil, true)},
 		{name: "diverged on GitHub", now: at(&yes, diverged, true), told: told(&yes, ""), gh: onGitHub, wantTold: "diverged",
 			want: []string{`its branch on GitHub ("mate/6-badge") holds commits Mate did not put there`,
@@ -299,6 +305,8 @@ func corePushed(t *testing.T, head string, push bool, behind bool) hq.MateChange
 // person's kept Accept. Never a rebase, never a force.
 // witness: internal/tools/hq_change.go | if len(leases) == 0 && route.pool != "" { → if false {
 // witness: internal/tools/hq_change.go | (%s): it builds again under the person's kept acceptance", → (%s)",
+// witness: internal/tools/hq_change.go | to bring it up to date: zcp merges main into that branch itself → to bring it up to date: zcp merges
+// witness: internal/tools/draft_tier_repair.go | 		return recipeClashHeld → 		return recipeClashRepaired
 func TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver(t *testing.T) {
 	t.Parallel()
 	const handover = `action="describe-change" handover=true branch="badge"`
@@ -307,11 +315,19 @@ func TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver(t *testing.T)
 		name   string
 		route  repoRoute
 		leases []string
+		group  bool   // the clash is in the recipe repository alone
+		draft  string // a newer Draft's kind on the branch
 		want   []string
 		never  []string
 	}{
+		{name: "the recipe repository alone", route: pool, group: true,
+			want:  []string{"clashes with main in the recipe repository", "zcp merges main into that branch itself", "never edit"},
+			never: []string{"merge origin/main", "new dev copy"}},
+		{name: "the recipe repository alone, a newer Draft handed over", route: pool, group: true, draft: hq.DraftReady,
+			want:  []string{"clashes with main in the recipe repository", "a newer Draft of it waits for them", "send that Draft back, or accept it and ask again", "never edit"},
+			never: []string{"merge origin/main", "zcp merges main into that branch itself"}},
 		{name: "a dev pool, its copies ended at the Accept", route: pool,
-			want: []string{"its repair is yours with no person to ask", `in a new dev copy of it (` + "`" + `zerops_lease action="acquire" pool="webpool" branch="badge"` + "`" + `)`,
+			want: []string{"a person asked this Mate to bring it up to date", `in a new dev copy of it (` + "`" + `zerops_lease action="acquire" pool="webpool" branch="badge"` + "`" + `)`,
 				"merge origin/main", "resolve the conflicts", handover, "builds again under the person's kept acceptance"}},
 		{name: "a lease still on the branch", route: pool, leases: []string{"webpool-3"},
 			want:  []string{"in a lease of it (webpool-3)", "`zcp git webpool-3 fetch origin && zcp git webpool-3 merge origin/main`", handover, "builds again under the person's kept acceptance"},
@@ -325,10 +341,18 @@ func TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver(t *testing.T)
 			t.Parallel()
 			yes := true
 			head := "1111111111111111111111111111111111111111"
+			asked := *recordedStanding(t, "change.conflict").Change
+			asked.Notice = "taken"
 			now := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", AcceptedVersion: 1,
-				Standing: hq.ChangeStanding{Change: recordedStanding(t, "change.conflict").Change},
+				Standing: hq.ChangeStanding{Change: &asked},
 				Repos:    []hq.ChangeRepo{{Repo: "appsdev", Head: &head}},
 				Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: hq.RevisionReady}}
+			if tt.draft != "" {
+				now.Standing.Draft = &hq.StandingSide{Kind: tt.draft}
+			}
+			if tt.group {
+				now.Repos = append(now.Repos, hq.ChangeRepo{Repo: hq.RecipeRepo, Head: &head, Mergeability: hq.MergeConflict})
+			}
 			c := workflow.HQChange{AppID: labApp, Repos: []string{"appsdev"}, Number: 6, Branch: "badge", Told: &workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes}}
 			words, _ := hqChangeStanding(c, now, tt.route, tt.leases, gitHubBranch{})
 			for _, want := range tt.want {

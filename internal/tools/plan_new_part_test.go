@@ -519,7 +519,7 @@ func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testin
 
 // witness: internal/tools/draft_tier_repair.go | Parents: []string{head, main}, → Parents: []string{head},
 // witness: internal/tools/draft_tier_repair.go | if slices.Contains(bundle.TierHostnames(before), host) || bundle.TierListsService(edited, host) { → if true || slices.Contains(bundle.TierHostnames(before), host) {
-// witness: internal/tools/draft_tier_repair.go | group.Mergeability != hq.MergeConflict { → group.Mergeability == hq.MergeConflict {
+// witness: internal/tools/draft_tier_repair.go | 	return group.Mergeability == hq.MergeConflict && → 	return group.Mergeability != hq.MergeConflict &&
 func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
@@ -536,7 +536,7 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache", bodies)
 	app := labApp
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking),
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: askedWhileWorking(),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}})
 	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
@@ -609,8 +609,10 @@ func clashedDraft(standing hq.ChangeStanding, app, recipe string, appClash bool)
 	}}})
 }
 
-// witness: internal/tools/draft_tier_repair.go | 		handed := draft.Kind == hq.DraftReady || draft.Kind == hq.DraftFailed → 		handed := draft.Kind != hq.DraftWorking
-// witness: internal/tools/draft_tier_repair.go | 	if slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) { → 	if false {
+// witness: internal/tools/draft_tier_repair.go | 	if !change.ClashAsked() { → 	if false {
+// witness: internal/hq/changes.go | 	return s != nil && s.Notice != "" && (s.Kind == StandingConflict || s.Kind == StandingNotMerged) → 	return s != nil && s.Notice != ""
+// witness: internal/tools/draft_tier_repair.go | 		!slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) → 		true
+// witness: internal/tools/draft_tier_repair.go | 	case draft.Kind == hq.DraftWorking: → 	case draft.Kind != "":
 func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -622,6 +624,12 @@ func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *tes
 		{name: "an open Acceptance", standing: draftStanding(hq.DraftAccepting)},
 		{name: "a code repository clashing too", standing: draftStanding(hq.DraftReady), appClash: true},
 		{name: "a blocked Draft", standing: draftStanding(hq.DraftBlocked)},
+		{name: "a ready Draft, not yet accepted", standing: draftStanding(hq.DraftReady)},
+		{name: "a Draft whose Accept build failed", standing: draftStanding(hq.DraftFailed)},
+		{name: "an Accepted version in conflict nobody asked about", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict}}},
+		{name: "a Merge stopped on the conflict, unasked", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: hq.StandingConflict}}},
+		{name: "a failed Preview's notice", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: "failed", Notice: "taken"}}},
+		{name: "an asked change with an open Acceptance", standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftAccepting}, Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -642,9 +650,8 @@ func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *tes
 	}
 }
 
-// witness: internal/tools/draft_tier_repair.go | 		return handed, handed → 		return handed && false, handed
 // witness: internal/tools/draft_tier_repair.go | 		return true, true → 		return false, false
-// witness: internal/tools/draft_tier_repair.go | change.Kind == hq.StandingNotMerged && change.Reason == hq.StandingConflict): → change.Kind == hq.StandingNotMerged && false):
+// witness: internal/hq/changes.go | (s.Kind == StandingConflict || s.Kind == StandingNotMerged) → s.Kind == StandingConflict
 // witness: internal/tools/draft_tier_repair.go | 	heads[hq.RecipeRepo] = merged → 	heads[hq.RecipeRepo] = c.Heads()[hq.RecipeRepo]
 func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverAgain(t *testing.T) {
 	t.Parallel()
@@ -653,10 +660,10 @@ func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverA
 		name     string
 		standing hq.ChangeStanding
 	}{
-		{name: "a ready Draft", standing: draftStanding(hq.DraftReady)},
-		{name: "a Draft whose Accept build failed", standing: draftStanding(hq.DraftFailed)},
-		{name: "an Accepted version in conflict", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict}}},
-		{name: "a Merge stopped on the conflict", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: hq.StandingConflict}}},
+		{name: "an Accepted version in conflict, its notice waiting", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "waiting"}}},
+		{name: "an Accepted version in conflict, its notice taken", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}},
+		{name: "a Merge stopped on the conflict, asked", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: hq.StandingConflict, Notice: "taken"}}},
+		{name: "a Merge ended by Not now, its conflict notice kept", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "not now", Notice: "taken"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -711,7 +718,7 @@ func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
 	}
 
 	lines := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking),
+		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: askedWhileWorking(),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}}))
 
@@ -891,6 +898,14 @@ func TestPlanNewPart_NPKeepWork_ARefusalNeverClosesAChangeHoldingWork(t *testing
 	if change := fresh.hq.answeredOpen("app", "add-site"); change == nil {
 		t.Error("HQ's own refusal closed the plan's change")
 	}
+}
+
+// askedWhileWorking is HQ's standing of an Accepted version in conflict whose
+// person asked its Mate to bring it up to date (the kept notice), with a newer
+// Draft its Mate is working on: zcp repairs it and leaves the handover to the
+// Mate.
+func askedWhileWorking() hq.ChangeStanding {
+	return hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftWorking}, Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}
 }
 
 // draftStanding is HQ's standing of a Draft that reads kind.

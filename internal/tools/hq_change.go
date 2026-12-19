@@ -401,7 +401,9 @@ func standingLabel(t workflow.HQChangeTold) string {
 
 // changeStandingLabel is what HQ's standing of the accepted change asks of
 // the agent: "conflict" for a conflict with main, also once an automatic
-// Merge stopped on one; "diverged" for one whose branch on GitHub holds work Mate did not put
+// Merge stopped on one, shown and never repaired unasked; "conflict-asked" once
+// a person asked the Mate to bring it up to date (the side carries the kept
+// conflict notice); "diverged" for one whose branch on GitHub holds work Mate did not put
 // there (HQ's sending, reason diverged); ""
 // for none, a draft with no accepted side included. HQ owns the verdict;
 // zcp never works it out from mergeability (docs/spec-mate.md §10.10).
@@ -409,13 +411,23 @@ func changeStandingLabel(side *hq.StandingSide) string {
 	switch {
 	case side == nil:
 		return ""
+	case side.ClashAsked():
+		return labelAsked
 	case side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict):
-		return "conflict"
+		return labelConflict
 	case side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged:
 		return labelDiverged
 	}
 	return ""
 }
+
+// labelConflict is the told label of an accepted change that clashes with
+// main and waits for a person's ask; labelAsked of one a person asked the
+// Mate to repair (changeStandingLabel).
+const (
+	labelConflict = "conflict"
+	labelAsked    = "conflict-asked"
+)
 
 // labelDiverged is the told label of a change whose branch on GitHub holds
 // work Mate did not put there (changeStandingLabel).
@@ -495,7 +507,7 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 		told = *c.Told
 	}
 	branch := cmp.Or(c.Branch, cmp.Or(s.Branch, "its branch"))
-	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, gh)
+	standing := standingWords(mateChangeName(s), branch, now, told, route, leases, gh, recipeClashOf(s))
 	if now.CoreHead == "" || now.CoreHead == told.CoreHead {
 		return standing, now
 	}
@@ -512,10 +524,14 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, route repoRoute, lea
 // it differs from what it was told; "" otherwise. Behind main alone (HQ's
 // main-moved) asks nothing of the agent: a person updates an accepted change,
 // and work merged in would undo their Accept (docs/spec-mate.md §10.10). A
-// conflict's repair is the agent's, with no person to ask (MB-42).
+// conflict is shown and repaired only once a person asks for it — HQ's
+// conflict notice, kept by their press — never by itself (MB-42); a clash in
+// the recipe repository alone (recipe) is zcp's to repair once asked, as
+// the agent has no write path there, and its words say what zcp does
+// (draftTierRepairTurn), read from the same verdict.
 // leases are the leases on the branch, whose git runs there through `zcp git <alias>`; with
 // none, its git runs where route says.
-func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, gh gitHubBranch) string {
+func standingWords(name, branch string, now, told workflow.HQChangeTold, route repoRoute, leases []string, gh gitHubBranch, recipe recipeClash) string {
 	label := standingLabel(now)
 	if label == "" || label == standingLabel(told) {
 		return ""
@@ -529,14 +545,30 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 	}
 	merge, push := route.git("fetch origin", "merge origin/"+hqBase), route.git("push origin "+branch)
 	switch label {
-	case "conflict":
+	case labelConflict:
+		where := "with main"
+		if recipe != clashNotRecipe {
+			where = fmt.Sprintf("with main in the recipe repository %q", hq.RecipeRepo)
+		}
+		return fmt.Sprintf("%s on %q no longer merges cleanly %s. Nothing repairs it until a person asks: change nothing on it for the clash and tell the person it clashes with main and that Mate shows them the press that asks this Mate to bring it up to date; HQ's notice brings that ask",
+			name, branch, where)
+	case labelAsked:
+		switch recipe {
+		case recipeClashRepaired:
+			return fmt.Sprintf("%s on %q clashes with main in the recipe repository %q, and a person asked this Mate to bring it up to date: zcp merges main into that branch itself and hands the change over again; never edit %q for it",
+				name, branch, hq.RecipeRepo, hq.RecipeRepo)
+		case recipeClashHeld:
+			return fmt.Sprintf("%s on %q clashes with main in the recipe repository %q, and a person asked this Mate to bring it up to date, but a newer Draft of it waits for them: zcp merges main in once they send that Draft back, or accept it and ask again. Tell them so; never edit %q for it",
+				name, branch, hq.RecipeRepo, hq.RecipeRepo)
+		case clashNotRecipe:
+		}
 		// Only an accepted change has a side that clashes: its dev copies
 		// ended at its Accept (DP-34), so a dev pool's repair takes a new one,
 		// and its handover builds again under the kept Accept.
 		if len(leases) == 0 && route.pool != "" {
 			where = "in a new dev copy of it (" + route.take(branch) + ")"
 		}
-		return fmt.Sprintf("%s on %q no longer merges cleanly with main, and its repair is yours with no person to ask: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and hand it over again (%s): it builds again under the person's kept acceptance",
+		return fmt.Sprintf("%s on %q no longer merges cleanly with main, and a person asked this Mate to bring it up to date: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and hand it over again (%s): it builds again under the person's kept acceptance",
 			name, branch, where, merge, push, sync, workflow.HandoverRepairCall("", branch, ""))
 	case labelPushed:
 		return fmt.Sprintf("%s on %q holds a push a person made to it through HQ's git, which your checkout lacks and Mate has not described: %s, fetch it and merge it in (%s) — a fast-forward where your branch has nothing of its own — resolve any conflicts so the branch keeps what both sides should, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",

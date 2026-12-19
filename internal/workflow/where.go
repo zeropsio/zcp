@@ -115,8 +115,12 @@ type EditChange struct {
 	// the change's other repositories, not in Repo.
 	FailedElsewhere bool
 	Conflicts       bool
-	AcceptedHead    string
-	Behind          bool
+	// Asked is whether a person asked the Mate to bring the accepted change
+	// up to date: its side carries the kept conflict notice. A clash nobody
+	// asked about is shown, never repaired by the agent unasked.
+	Asked        bool
+	AcceptedHead string
+	Behind       bool
 	// Findings are HQ's problems with a recipe change's Head, as given, and
 	// Validation HQ's published-schema state of that head ("" before HQ
 	// judged it). Verdict is Core's refusal to land the change by itself,
@@ -208,7 +212,7 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	// A Draft failed only in other repositories holds nothing to repair here.
 	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
-	if change.Conflicts && change.DraftKind == "" && change.AcceptedHead == change.Head {
+	if change.Conflicts && change.Asked && change.DraftKind == "" && change.AcceptedHead == change.Head {
 		return EditStep{Action: editRepairConflict, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
 	}
 	if change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head {
@@ -408,7 +412,7 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
-		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and its repair is yours with no person to ask: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverRepairCall("", step.Branch, ""))
+		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and a person asked this Mate to bring it up to date: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverRepairCall("", step.Branch, ""))
 	}
 	if step.Action == editRepairRecipeConflict {
 		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverRepairCall("", step.Branch, ""))

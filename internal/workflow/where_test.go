@@ -542,7 +542,8 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 
 // witness: internal/workflow/where.go | call := `zerops_workflow action="describe-change" handover=true` → call := `zerops_workflow action="describe-change"`
 // witness: internal/workflow/where.go | change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head → false
-// witness: internal/workflow/where.go | , and its repair is yours with no person to ask: fetch origin → : if asked to repair it, fetch origin
+// witness: internal/workflow/where.go | , and a person asked this Mate to bring it up to date: fetch origin → : fetch origin
+// witness: internal/workflow/where.go | 	if change.Conflicts && change.Asked && change.DraftKind == "" → 	if change.Conflicts && change.DraftKind == ""
 // witness: internal/workflow/where.go | . It builds again under the person's kept acceptance", step.Number → ", step.Number
 func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
 	t.Parallel()
@@ -554,7 +555,9 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 		move                                bool
 	}{
 		{"accepted conflict", accepted, accepted, "", editRepairConflict,
-			[]string{"Change #7 at aa0db2f no longer merges cleanly", "its repair is yours with no person to ask", `merge origin/main into "fix-items" in appdev`, "push", `action="describe-change" handover=true branch="fix-items" expectedHead=<the commit you pushed>`, "builds again under the person's kept acceptance"}, true},
+			[]string{"Change #7 at aa0db2f no longer merges cleanly", "a person asked this Mate to bring it up to date", `merge origin/main into "fix-items" in appdev`, "push", `action="describe-change" handover=true branch="fix-items" expectedHead=<the commit you pushed>`, "builds again under the person's kept acceptance"}, true},
+		{"accepted conflict nobody asked about", accepted, accepted, "", EditHandedOver,
+			[]string{"handed over at aa0db2f (change #7)"}, true},
 		{"pushed repair draft", repaired, repaired, hq.DraftWorking, editDescribe,
 			[]string{`action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead="` + repaired + `"`}, false},
 		{"checkout moved", accepted, repaired, "", EditUnknown,
@@ -564,7 +567,7 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 			t.Parallel()
 			copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
 			change := &EditChange{Number: 7, Repo: "app", Branch: "fix-items", Head: tt.head, Behind: true,
-				Conflicts: tt.draft == "", AcceptedHead: accepted, DraftKind: tt.draft}
+				Conflicts: tt.draft == "", Asked: tt.action != EditHandedOver, AcceptedHead: accepted, DraftKind: tt.draft}
 			step := PlanEdit(copies, change, true, true)
 			if step.Action != tt.action {
 				t.Errorf("action = %q, want %q", step.Action, tt.action)

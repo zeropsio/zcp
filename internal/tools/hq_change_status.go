@@ -163,7 +163,7 @@ func askedWords(stateDir string, state hq.MateState, changes []workflow.HQRepoCh
 			said[line.Number] = true
 			gh := gitHubBranchOf(state, *s, repo.Repo)
 			route := repoDevHost(stateDir, *appID, gh.repo)
-			if w := standingWords(mateChangeName(*s), line.Branch, now, workflow.HQChangeTold{}, route, line.Leases, gh); w != "" {
+			if w := standingWords(mateChangeName(*s), line.Branch, now, workflow.HQChangeTold{}, route, line.Leases, gh, recipeClashOf(*s)); w != "" {
 				words = append(words, w)
 			}
 		}

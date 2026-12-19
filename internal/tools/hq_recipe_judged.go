@@ -19,7 +19,9 @@ import (
 // Mate's state: Core's refusal to land it (hq.MateChange.Verdict) and HQ's
 // next move on it (hq.MateChange.Next), the one answer to who acts. A Mate's
 // HQ pass answers it, so the change never waits for a person on something
-// zcp can do itself:
+// zcp can do itself. This is zcp's own composition, which the Mate's recipe
+// flow runs by itself; a clash of a person's change in the recipe
+// repository waits for their ask instead (draftTierRepairTurn):
 //
 //   - in conflict with main — a sibling's tier landed first — or refused
 //     because main changed a tier it changes too (next: the Mate's

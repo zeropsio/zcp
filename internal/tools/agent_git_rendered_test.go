@@ -40,7 +40,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	plain, pool, none := repoDevHost(stateDir, labApp, "appdev"), repoRoute{pool: "webpool"}, repoRoute{}
 	leased := pool.inLease("webpool-3")
 	yes := true
-	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "conflict"}
+	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: labelAsked}
 	diverged := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "diverged"}
 	notReady := false
 	pushed := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &notReady, Draft: hq.DraftPushedByPerson}
@@ -67,15 +67,15 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		texts["handedWork, pushed, "+name] = handedWork(route, "appdev", hq.MateChange{Number: 2, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev", Head: &head}}})
 		texts["handedWork, unpushed, "+name] = handedWork(route, "appdev", hq.MateChange{Number: 2, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev"}}})
 		texts["openChangesWords, "+name] = openChangesWords([]workflow.HQChange{{Number: 1, Branch: "fix-login"}}, route, time.Time{}, nil)
-		texts["standingWords conflict, "+name] = standingWords("draft #6", "badge", conflict, workflow.HQChangeTold{}, route, nil, gitHubBranch{})
-		texts["standingWords pushed, "+name] = standingWords("change #6", "badge", pushed, workflow.HQChangeTold{}, route, nil, gitHubBranch{})
-		texts["standingWords diverged, "+name] = standingWords("change #6", "badge", diverged, workflow.HQChangeTold{}, route, nil, onGitHub)
+		texts["standingWords conflict, "+name] = standingWords("draft #6", "badge", conflict, workflow.HQChangeTold{}, route, nil, gitHubBranch{}, clashNotRecipe)
+		texts["standingWords pushed, "+name] = standingWords("change #6", "badge", pushed, workflow.HQChangeTold{}, route, nil, gitHubBranch{}, clashNotRecipe)
+		texts["standingWords diverged, "+name] = standingWords("change #6", "badge", diverged, workflow.HQChangeTold{}, route, nil, onGitHub, clashNotRecipe)
 		texts["mainTakesTheMerge, "+name] = mainTakesTheMerge(route)
 		opened := hq.OpenedChange{Change: hq.Change{Number: 1, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev"}}}}
 		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, "", route, nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), false)
 	}
 	texts["corePushWords, its leases"] = corePushWords(6, 5, "badge", plain, []string{"webpool-3", "boxpool-6"}, false)
-	texts["standingWords diverged, its leases"] = standingWords("change #6", "badge", diverged, workflow.HQChangeTold{}, plain, []string{"webpool-3"}, onGitHub)
+	texts["standingWords diverged, its leases"] = standingWords("change #6", "badge", diverged, workflow.HQChangeTold{}, plain, []string{"webpool-3"}, onGitHub, clashNotRecipe)
 	for _, refusal := range []string{"ZCP_BASE_NOT_SEED 0123456789ab", "ZCP_BASE_NOT_SEED", "ZCP_BRANCH_ELSEWHERE", "ZCP_STAGED_CHANGES", "ZCP_UNTRACKED_COLLISION app.js"} {
 		texts["BaseBranchRefusalRemedy "+refusal] = ops.BaseBranchRefusalRemedy(refusal, ops.RemedyRunner{DevHost: "appdev"})
 	}
