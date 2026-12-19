@@ -74,7 +74,7 @@ zerops:
 **Several parts, one branch**: when a change edits and runs code in several parts, each its own dev pool, the branch holds one lease per such part. A part it only calls stays unleased; the branch's servers reach that part's stage, which runs what was last deployed to it. In a Mate, a part whose values point at a part the change edits is a caller: zcp leases it on the same branch itself, so the change runs whole.
 
 - Acquire: `zerops_lease action=acquire pools=["apipool","webpool"] branch="<branch>"` checks every pool, the branch and one repository before it takes any container, then leases one per pool at once, all or none — a failure hands back every container the call took. A branch new to origin is cut from one `main` commit for every part. A pool the branch already holds answers with that lease and `reused: true` (one lease per repository, branch and pool: another conversation on the branch shares it). A part added later joins with `pool="<pool>"` and the same branch. Each lease the acquire took carries `devServers` — each server's `status`, `running` or `starting` while it still compiles, and the preview server's `url` — and `reaches`, each part its servers' values reach and where; check a `starting` one with `zerops_dev_server action=status hostname="<alias>" name="<server>"`.
-- Wiring: a call from one part to another is a value of the calling part that points at the called part, in its pool setup's `run.envVariables` or `build.envVariables` or in its pool's service variables — the called part's stage hostname (`apistage`, `http://apistage:8080`, `${apistage_hostname}`), or its stage's public address (`https://apistage-${zeropsSubdomainHost}-8080.<domain>`) for code that runs in the browser. Each entry of `.zcp/dev-servers.json` names its part's pool as `service`:
+- Wiring: a call from one part to another is a value of the calling part that points at the called part, declared in the calling part's zerops.yaml, in `run.envVariables` (or `build.envVariables`) of its pool setup and its stage setup alike — a lease runs the pool setup, the part's previews the stage setup — at the called part's stage hostname (`apistage`, `http://apistage:8080`, `${apistage_hostname}`), never its pool's, or its stage's public address (`https://apistage-${zeropsSubdomainHost}-8080.<domain>`) for code that runs in the browser. A part's database value is declared the same way, from the database's references. Never set either as a service variable: that belongs to the project's service, not the code, so another Mate of the application, or an environment made from it, can start without it and its calls or its database connection fail there; the zerops.yaml reaches them all. A pool's containers hold its setup's values from the pool's last deploy: once the change declaring them is on `main`, deploy the pool from `main` and roll it out. Each entry of `.zcp/dev-servers.json` names its part's pool as `service`:
 
 ```yaml
 zerops:
@@ -82,6 +82,18 @@ zerops:
     run:
       envVariables:
         API_URL: http://apistage:8080
+  - setup: webstage
+    run:
+      envVariables:
+        API_URL: http://apistage:8080
+  - setup: apipool
+    run:
+      envVariables:
+        DATABASE_URL: postgresql://${db_user}:${db_password}@${db_hostname}:${db_port}/${db_dbName}
+  - setup: apistage
+    run:
+      envVariables:
+        DATABASE_URL: postgresql://${db_user}:${db_password}@${db_hostname}:${db_port}/${db_dbName}
 ```
 
 ```json

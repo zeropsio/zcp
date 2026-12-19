@@ -119,10 +119,12 @@ cause and `next` step. A ready pool's failed stage is fixed from a branch
 lease, as a stage check; anything else through a change on `main`, then
 `zerops_standup` again.
 
-**Data.** Every lease of a part uses the part's dev database. The pool's
-service env reaches every leased container, so each branch's app connects
-to the database it names — wired as a dev service's is — with no change to
-the app. A migration one branch runs is
+**Data.** Every lease of a part uses the part's dev database. The part
+reaches it through a value its zerops.yaml declares from the database's
+references (a `DATABASE_URL` built from `${db_hostname}`, `${db_port}`,
+`${db_user}`, `${db_password}`, `${db_dbName}`), in its pool setup and its
+stage setup alike: a lease runs the pool setup, the part's previews the
+stage setup. A migration one branch runs is
 seen by every other branch at once. Keep migrations additive (new tables and
 columns; nothing renamed or dropped), and agree a destructive one with
 whoever works on the other branches before running it — branches whose
@@ -138,10 +140,12 @@ stays unleased.
    `pool="<pool>"` and the same branch; one already held answers
    `reused: true`.
 2. A call from one part to another is a value of the calling part that
-   points at the called part, in its pool setup's `run.envVariables` or
-   `build.envVariables` or in its pool's variables: the called part's stage
-   hostname (`<stage>`, `http://<stage>:<port>`, `${<stage>_hostname}`), or
-   the stage's public address for code that runs in the browser. Each server
+   points at the called part, declared in its zerops.yaml, in
+   `run.envVariables` (or `build.envVariables`) of its pool setup and its
+   stage setup alike, so every environment built from the code carries it:
+   the called part's stage hostname (`<stage>`, `http://<stage>:<port>`,
+   `${<stage>_hostname}`), never its pool's, or the stage's public address
+   for code that runs in the browser. Each server
    started in a lease runs with every such value pointing at a part the
    branch leases wired to that lease: a hostname to its container hostname,
    the stage's port beside it to the port of its Preview server, the public
