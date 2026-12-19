@@ -1394,7 +1394,7 @@ func readBrowserRAM() (free, ceiling int64) {
 func browserBytes(b int64) string {
 	switch {
 	case b < 0:
-		return "unknown"
+		return browserRAMUnread
 	case b >= 1<<62:
 		return browserRAMUnbounded
 	}
@@ -1404,8 +1404,10 @@ func browserBytes(b int64) string {
 // The words of a call line for an unbounded ceiling and a grant that raised
 // nothing.
 const (
-	browserRAMUnbounded = "max"
-	browserGrantNone    = "none"
+	browserRAMUnbounded    = "max"
+	browserGrantNone       = "none"
+	browserRAMUnread       = "unknown"
+	browserHandBackStopped = "stopped"
 )
 
 // browserGrantBytes is how far the ceiling rose around the grant: "none"
@@ -1413,7 +1415,7 @@ const (
 func browserGrantBytes(before, after int64) string {
 	switch {
 	case before < 0 || after < 0:
-		return "unknown"
+		return browserRAMUnread
 	case before == 0 || after <= before:
 		return browserGrantNone
 	}
@@ -1428,7 +1430,7 @@ func browserHandBack(reuse bool, isolation string, err error) string {
 	case !reuse:
 		return "recycled"
 	case isolation == BrowserIsolationFreshContext:
-		return "stopped"
+		return browserHandBackStopped
 	}
 	return "warm"
 }
