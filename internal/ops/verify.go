@@ -193,7 +193,7 @@ type CheckResult struct {
 // isManagedCategory returns true if the API category represents a managed service.
 func isManagedCategory(categoryName string) bool {
 	switch categoryName {
-	case "STANDARD", "SHARED_STORAGE", "OBJECT_STORAGE":
+	case "STANDARD", "SHARED_STORAGE", "OBJECT_STORAGE", "LOCAL_STORAGE":
 		return true
 	default:
 		return false

@@ -53,6 +53,7 @@ func TestIsManagedCategory(t *testing.T) {
 		{"STANDARD", true},
 		{"SHARED_STORAGE", true},
 		{"OBJECT_STORAGE", true},
+		{"LOCAL_STORAGE", true},
 		{"USER", false},
 		{"CORE", false},
 		{"BUILD", false},
