@@ -136,9 +136,9 @@ type LeaseDeps struct {
 	// supervisor of, the public-access step of the lease's pool that
 	// zerops_dev_server's start runs (the tools layer's ensurePublicAccess:
 	// its eligibility, intent and enable-once stamp) — once per pool, as an
-	// acquire takes one lease per pool — and answers whether the pool's
-	// subdomain serves now, and a note on what it could not do. nil runs none.
-	PublicAccess func(ctx context.Context, alias string) (on bool, note string)
+	// acquire takes one lease per pool — and answers a note on what it could
+	// not do. nil runs none.
+	PublicAccess func(ctx context.Context, alias string) (note string)
 	// GitRelay reads a branch's ref on a checkout's origin (ReadBranchRef);
 	// nil reads it through this zcp's own `zcp git`.
 	GitRelay GitRelay

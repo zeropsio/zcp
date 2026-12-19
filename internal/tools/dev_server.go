@@ -208,8 +208,7 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 		}
 		if result.Pool != "" {
 			// A lease's public address is its pool's subdomain on its preview
-			// port: the one the hook above just enabled, else whatever the
-			// pool's subdomain serves now.
+			// port, the one ops.LeasePreviewURL builds for every read.
 			if result.PreviewPort > 0 {
 				result.PreviewURL = resp.SubdomainURL
 				if result.PreviewURL == "" {
@@ -292,7 +291,7 @@ func explainLeasePreview(resp *devServerToolResult, states []topology.DevServerS
 			name = result.Hostname
 		}
 		if state.URL == "" {
-			result.Message += fmt.Sprintf(" %s has no public address. This lease answers only on preview port %d, whose Draft address is not available while the pool's route is off.", name, previewPort)
+			result.Message += fmt.Sprintf(" %s has no public address. This lease answers only on preview port %d, whose Draft address could not be read from the pool.", name, previewPort)
 			return
 		}
 		result.Message += fmt.Sprintf(" %s has no public address. This lease answers only on preview port %d, which reaches %s at %s.", name, previewPort, state.Name, state.URL)

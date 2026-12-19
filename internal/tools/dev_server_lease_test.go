@@ -167,45 +167,6 @@ func TestDevServer_LeaseAlias_PreviewURLFromPoolSubdomain(t *testing.T) {
 	}
 }
 
-func TestDevServer_LeaseAlias_StatusReportsThePreviewURLOnlyWhileThePoolSubdomainIsOn(t *testing.T) {
-	tests := []struct {
-		name        string
-		subdomainOn bool
-		want        string
-	}{
-		{name: "on", subdomainOn: true, want: "https://devpool-abc1-9003.prg1.zerops.app"},
-		{name: "off", subdomainOn: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeDevpoolLeaseFile(t, dir)
-			mock := leasePoolMock(tt.subdomainOn)
-			c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"pnpm dev"}]}`)
-			c.Servers["web"].PreviewPort = 9003
-			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterDevServer(srv, DevServerDeps{Client: mock, HTTPClient: okHTTP, ProjectID: "proj-1", SSH: c, StateDir: dir, vouch: vouchHeld})
-
-			result := callTool(t, srv, "zerops_dev_server", map[string]any{"action": "status", "hostname": "devpool-3"})
-			if result.IsError {
-				t.Fatalf("unexpected error: %s", getTextContent(t, result))
-			}
-			var got struct {
-				PreviewURL string `json:"previewUrl"`
-			}
-			if err := json.Unmarshal([]byte(getTextContent(t, result)), &got); err != nil {
-				t.Fatal(err)
-			}
-			if got.PreviewURL != tt.want {
-				t.Errorf("previewUrl = %q, want %q", got.PreviewURL, tt.want)
-			}
-			if mock.CallCounts["EnableSubdomainAccess"] != 0 {
-				t.Errorf("a status never enables a subdomain")
-			}
-		})
-	}
-}
-
 // previewDoer answers 200 at the one address ok and 502 at every other,
 // recording each address it is asked.
 type previewDoer struct {

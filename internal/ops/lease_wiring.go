@@ -56,7 +56,7 @@ func leasePreviewURLs(ctx context.Context, client platform.Client, projectID str
 		return nil
 	}
 	return func(pool string, port int) string {
-		return leasePreviewURL(ctx, client, projectID, pool, port, false)
+		return LeasePreviewURL(ctx, client, projectID, pool, port)
 	}
 }
 

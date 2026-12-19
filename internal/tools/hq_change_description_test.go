@@ -28,10 +28,14 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool) ops.LeaseDeps {
+func runningDraftLease(t *testing.T, dir, hqOrigin string, running bool) ops.LeaseDeps {
 	t.Helper()
+	status := "stopped"
+	if running {
+		status = "running"
+	}
 	pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
-	pool.SubdomainAccess = subdomainAccess
+	pool.SubdomainAccess = true
 	pool.Ports = []platform.Port{{Port: 9003, HTTPSupport: true}}
 	client := leasePoolMock(true).WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 		WithServiceEnv(pool.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
@@ -44,7 +48,7 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 	ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
 		if strings.Contains(command, "zcp-devsup ctl status --json") {
 			return []byte("{}\n@@zcp-devsup version 0\n" +
-				`{"format":1,"servers":{"web":{"status":"running","previewPort":9003}}}` +
+				`{"format":1,"servers":{"web":{"status":"` + status + `","previewPort":9003}}}` +
 				"\n@@zcp-devsup status 0\n@@zcp-devsup declaration 1\n"), nil
 		}
 		return checkout.checkout(command)

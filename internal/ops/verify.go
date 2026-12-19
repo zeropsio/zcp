@@ -769,7 +769,7 @@ func firstLine(s string) string {
 // healthPath has not answered, so the preview port answers its holding page
 // (503), which says nothing of the code; the check says so, advisory. ok is
 // false when there is nothing to ask: no probe, no preview port, a server not
-// running or starting, or no preview URL (the pool's subdomain off).
+// running or starting, or no preview URL (the pool does not declare the port).
 func leasePreviewCheck(ctx context.Context, preview LeasePreviewProbe, alias, pool string, s devsup.Server, st devsup.ServerState) (CheckResult, bool) {
 	if preview.Client == nil || preview.HTTP == nil || st.PreviewPort <= 0 {
 		return CheckResult{}, false
