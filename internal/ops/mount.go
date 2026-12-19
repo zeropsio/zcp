@@ -127,7 +127,7 @@ func mountDir(ctx context.Context, mounter Mounter, hostname string) (*MountResu
 				"Try: sudo zsc unit remove sshfs-"+hostname+" (a fusermount alone is undone: the unit restarts sshfs), then fusermount -uz "+mountPath+" if it is still mounted",
 			)
 		}
-		_ = os.Remove(mountPath)
+		removeMountDir(hostname, mountPath)
 
 	case platform.MountStateNotMounted:
 		// Clean up orphan unit if present, before creating a new mount.
@@ -139,7 +139,7 @@ func mountDir(ctx context.Context, mounter Mounter, hostname string) (*MountResu
 			if err := mounter.CleanupUnit(ctx, hostname); err != nil {
 				return nil, fmt.Errorf("clean mount unit for %s: %w", hostname, err)
 			}
-			_ = os.Remove(mountPath)
+			removeMountDir(hostname, mountPath)
 		}
 	}
 
@@ -207,7 +207,7 @@ func UnmountService(
 				Cause:      forceErr,
 			}
 		}
-		_ = os.Remove(mountPath)
+		removeMountDir(hostname, mountPath)
 		return &MountResult{
 			Status:    "UNMOUNTED",
 			Hostname:  hostname,
@@ -230,7 +230,7 @@ func UnmountService(
 					"Try: sudo zsc unit remove sshfs-"+hostname,
 				)
 			}
-			_ = os.Remove(mountPath)
+			removeMountDir(hostname, mountPath)
 			return &MountResult{
 				Status:    "UNIT_CLEANED",
 				Hostname:  hostname,
@@ -255,7 +255,7 @@ func UnmountService(
 				"Try: sudo zsc unit remove sshfs-"+hostname+" (a fusermount alone is undone: the unit restarts sshfs), then fusermount -uz "+mountPath+" if it is still mounted",
 			)
 		}
-		_ = os.Remove(mountPath)
+		removeMountDir(hostname, mountPath)
 		return &MountResult{
 			Status:    "UNMOUNTED",
 			Hostname:  hostname,
@@ -286,7 +286,7 @@ func UnmountService(
 					"Try: sudo zsc unit remove sshfs-"+hostname+" (a fusermount alone is undone: the unit restarts sshfs), then fusermount -uz "+mountPath+" if it is still mounted",
 				)
 			}
-			_ = os.Remove(mountPath)
+			removeMountDir(hostname, mountPath)
 			return &MountResult{
 				Status:    "UNMOUNTED",
 				Hostname:  hostname,
@@ -305,7 +305,7 @@ func UnmountService(
 		)
 	}
 
-	_ = os.Remove(mountPath)
+	removeMountDir(hostname, mountPath)
 	return &MountResult{
 		Status:    "UNMOUNTED",
 		Hostname:  hostname,
@@ -392,6 +392,22 @@ func MountStatus(
 
 	return &MountStatusResult{Mounts: mounts}, nil
 }
+
+// removeMountDir removes an unmounted service's directory. A lease alias's
+// directory stays, empty: an agent's shell whose working directory it was
+// (a Bash tool keeps one) still runs its next command after a release, which
+// with the directory gone it refuses, as a customer's did on cd into the next
+// lease (2026-12-13). Mount reuses the empty directory.
+func removeMountDir(hostname, mountPath string) {
+	if keepsMountDir(hostname) {
+		return
+	}
+	_ = os.Remove(mountPath)
+}
+
+// keepsMountDir reports whether an unmount keeps hostname's directory: a
+// lease alias's, which an agent's shell may stand in.
+func keepsMountDir(hostname string) bool { return isLeaseAlias(hostname) }
 
 // isLeaseAlias reports whether name is a dev-pool lease alias. An alias carries
 // a hyphen, which no platform hostname may, so it never names a service.

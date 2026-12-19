@@ -189,6 +189,19 @@ func TestLease_LPMain_DefaultBranch_Refused(t *testing.T) {
 	}
 }
 
+// LP-KEEP-DIR — An unmount of a lease keeps its directory, empty; an
+// unmounted service's directory is removed.
+// witness: internal/ops/mount.go | func keepsMountDir(hostname string) bool { return isLeaseAlias(hostname) } → func keepsMountDir(hostname string) bool { return false }
+func TestLease_LPKeepDir_ReleasedLeaseDirStays(t *testing.T) {
+	t.Parallel()
+	if !keepsMountDir("apppool-3") {
+		t.Errorf("keepsMountDir(apppool-3) = false, want the lease's directory kept")
+	}
+	if keepsMountDir("appdev") {
+		t.Errorf("keepsMountDir(appdev) = true, want a service's directory removed")
+	}
+}
+
 // LP-DUP-POOL — A group acquire that names one pool twice is refused before
 // any lock: a group holds one lease per pool.
 // witness: internal/ops/lease_group.go | seen[p] = true →
