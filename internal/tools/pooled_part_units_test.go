@@ -402,7 +402,8 @@ func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
 }
 
 // PP-DEPSHAPE — A dependency the parts' birth imports takes the shape its type
-// takes: object storage with its size and never a mode, a database with its mode.
+// takes: object storage with its size and never a mode, a database with the
+// variant its mode names (NON_HA → :single) and never the deprecated mode field.
 // witness: internal/tools/pooled_part.go | services = append(services, bundle.NewManagedImportEntry(dep.Hostname, dep.Type, dep.Mode)) → services = append(services, map[string]any{"hostname": dep.Hostname, "type": dep.Type, "mode": dep.Mode})
 func TestPooledPlan_PPDepShape_ObjectStorageTakesNoMode(t *testing.T) {
 	t.Parallel()
@@ -429,8 +430,8 @@ func TestPooledPlan_PPDepShape_ObjectStorageTakesNoMode(t *testing.T) {
 	if s := got["storage"]; s == nil || s["mode"] != nil || s["objectStorageSize"] == nil {
 		t.Errorf("storage entry = %v, want a size and no mode:\n%s", s, client.CapturedImportYAML)
 	}
-	if s := got["db"]; s == nil || s["mode"] != "NON_HA" {
-		t.Errorf("db entry = %v, want mode NON_HA:\n%s", s, client.CapturedImportYAML)
+	if s := got["db"]; s == nil || s["mode"] != nil || s["type"] != "postgresql:single@18" {
+		t.Errorf("db entry = %v, want type postgresql:single@18 and no mode:\n%s", s, client.CapturedImportYAML)
 	}
 }
 

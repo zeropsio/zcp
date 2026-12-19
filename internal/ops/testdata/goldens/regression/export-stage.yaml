@@ -10,6 +10,5 @@ services:
       type: nodejs@22
       zeropsSetup: stage
     - hostname: db
-      mode: NON_HA
       priority: 10
-      type: postgresql@16
+      type: postgresql:single@16

@@ -64,11 +64,20 @@ func TestManagedEntryWithRules(t *testing.T) {
 			wantMode:    nil, // variant authoritative → no sibling mode
 			wantProfile: "oltp-hobby",
 		},
+		// witness: internal/ops/bundle/rules.go | !topology.HasDeploymentVariant(serviceType) && sourceMode != "" → false
 		{
-			name:        "export bare legacy postgres → BC mode kept, no profile (none read)",
+			name:        "export bare legacy postgres NON_HA → :single variant, no deprecated mode",
 			entry:       ManagedServiceEntry{Hostname: "db", Type: "postgresql@16", Mode: "NON_HA"},
-			wantType:    "postgresql@16",
-			wantMode:    "NON_HA",
+			wantType:    "postgresql:single@16",
+			wantMode:    nil,
+			wantProfile: nil,
+		},
+		// witness: internal/ops/bundle/rules.go | topology.VariantForHA(sourceMode == "HA") → topology.VariantForHA(false)
+		{
+			name:        "export bare legacy valkey HA → :ha variant, no deprecated mode",
+			entry:       ManagedServiceEntry{Hostname: "cache", Type: "valkey@7.2", Mode: "HA"},
+			wantType:    "valkey:ha@7.2",
+			wantMode:    nil,
 			wantProfile: nil,
 		},
 		{

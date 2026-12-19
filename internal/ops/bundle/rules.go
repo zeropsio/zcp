@@ -50,21 +50,23 @@ func RulesForType(serviceType string) ServiceTypeRules {
 //
 // launchPromote=true (launch only) HA-promotes via the type VARIANT
 // (`postgresql:ha@16`) unless keepNonHA opts the dep out (`postgresql:single@16`)
-// — the modern authoritative form. modeField is non-empty ONLY as the
-// bare-legacy fallback: a type with no variant carrying a source `mode:`
-// (export of a pre-variant source). A variant type self-describes, so it never
-// gets a sibling mode. Types that don't accept a mode (object/shared storage)
-// never get one either.
-func ResolvedManagedType(serviceType, sourceMode string, launchPromote, keepNonHA bool) (typeStr, modeField string) {
+// — the modern authoritative form. A bare type from a pre-variant source that
+// carries a `mode:` gets the variant its mode names (NON_HA → `:single`, HA →
+// `:ha`): Zerops docs deprecate the standalone `mode` field and a bare type
+// without it creates the HA variant, so no entry ever emits `mode`. Types that
+// don't accept a mode (object/shared/local storage) keep their type as it is.
+func ResolvedManagedType(serviceType, sourceMode string, launchPromote, keepNonHA bool) string {
 	rules := RulesForType(serviceType)
-	typeStr = serviceType
-	if rules.AcceptsMode && launchPromote {
-		typeStr = topology.WithDeploymentVariant(serviceType, topology.VariantForHA(!keepNonHA))
+	if !rules.AcceptsMode {
+		return serviceType
 	}
-	if rules.AcceptsMode && !topology.HasDeploymentVariant(typeStr) && sourceMode != "" {
-		modeField = sourceMode
+	if launchPromote {
+		return topology.WithDeploymentVariant(serviceType, topology.VariantForHA(!keepNonHA))
 	}
-	return typeStr, modeField
+	if !topology.HasDeploymentVariant(serviceType) && sourceMode != "" {
+		return topology.WithDeploymentVariant(serviceType, topology.VariantForHA(sourceMode == "HA"))
+	}
+	return serviceType
 }
 
 // managedEntryWithRules composes the per-managed-service yaml entry,
@@ -88,15 +90,12 @@ func ResolvedManagedType(serviceType, sourceMode string, launchPromote, keepNonH
 // launchPromote=false and keeps the source type (already the live variant) +
 // its live profile verbatim (R7 identity snapshot).
 func managedEntryWithRules(m ManagedServiceEntry, launchPromote, keepNonHA bool) map[string]any {
-	finalType, modeField := ResolvedManagedType(m.Type, m.Mode, launchPromote, keepNonHA)
+	finalType := ResolvedManagedType(m.Type, m.Mode, launchPromote, keepNonHA)
 	rules := RulesForType(m.Type)
 	entry := map[string]any{
 		"hostname": m.Hostname,
 		"type":     finalType,
 		"priority": managedPriority,
-	}
-	if modeField != "" {
-		entry["mode"] = modeField
 	}
 	if prof := managedProfile(finalType, m.Profile, launchPromote); prof != "" {
 		entry["profile"] = prof

@@ -2059,12 +2059,11 @@ func launchBundlePreviewFrom(b *ops.LaunchBundle, inputs ops.LaunchBundleInputs)
 		// the old hand-paired raw-type + sibling mode (postgresql@16 + mode:HA,
 		// a self-contradiction). Launch always promotes (launchPromote=true);
 		// keepNonHA opts a dep down to :single.
-		resolvedType, modeField := bundle.ResolvedManagedType(m.Type, m.Mode, true, keepNonHA[m.Hostname])
+		resolvedType := bundle.ResolvedManagedType(m.Type, m.Mode, true, keepNonHA[m.Hostname])
 		entry := launchPreviewService{
 			Hostname: m.Hostname,
 			Type:     resolvedType,
 			Role:     "managed",
-			Mode:     modeField,
 		}
 		if ref, ok := referenced[m.Hostname]; ok {
 			entry.Referenced = &ref
