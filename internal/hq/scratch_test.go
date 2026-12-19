@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // TestScratchPush_SCPush_SendsWholeHistory: a Draft's setups read main with
@@ -203,7 +205,7 @@ func TestProcessGit_SCHung_EndsWithinItsBoundAfterAStop(t *testing.T) {
 	dir := t.TempDir()
 	bin, pidFile := filepath.Join(dir, "git"), filepath.Join(dir, "child.pid")
 	script := "#!/bin/sh\nsleep 30 &\necho $! > \"$CHILD_PID\"\nwait\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
