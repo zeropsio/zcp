@@ -1,9 +1,10 @@
 name: Tests
 
 # Every test suite runs after each push to main, so a test that rots shows on
-# main the same day; a red run is fixed forward like any CI red. It blocks
-# nothing: no release needs it, and the landing gate runs T1 only. It can
-# also be dispatched by hand.
+# main the same day; a red run is fixed forward like any CI red. It blocks no
+# landing (the landing gate runs T1 only); a release of a commit waits for this
+# workflow's green run on that commit (release.yml, job tests). It can also be
+# dispatched by hand.
 
 on:
   push:
@@ -32,9 +33,25 @@ jobs:
           # The witness replay reads the commit range and its merge base.
           fetch-depth: 0
 
+      # setup-go's own cache is keyed on go.sum alone: once that key exists it
+      # is never saved again, so it never holds a -race build of today's code.
+      # This one is saved by every main run under its commit and restored by
+      # prefix, so a run starts from the last main run's -race builds.
       - uses: actions/setup-go@v6
         with:
           go-version-file: "go.mod"
+          cache: false
+
+      - name: Go build cache (restore)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-race-${{ runner.os }}-
 
       - uses: ./.github/actions/restore-knowledge
         with:
@@ -51,11 +68,23 @@ jobs:
       - name: Data Console webui deps (npm ci)
         run: npm ci --prefix internal/dataconsole/console/webui
 
+      # -json keeps every test's timing (the go-test-json artifact); the log
+      # shows what go test prints without -json: package lines and failures.
       - name: Test
+        shell: bash
         env:
           CGO_ENABLED: '1'
           ZCP_JS_REQUIRED: '1'
-        run: go test -race ./... -count=1
+        run: go test -race ./... -count=1 -json | tee "$RUNNER_TEMP/go-test.json" | node .github/scripts/go-test-text.cjs
+
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-json
+          path: ${{ runner.temp }}/go-test.json
+          retention-days: 30
+          if-no-files-found: ignore
 
       # Replay of new short-test witnesses since main (scripts/check-witness.go --replay);
       # a dispatched branch only: a push to main leaves no range to replay.
@@ -65,3 +94,12 @@ jobs:
 
       - name: Live Git transport bounds
         run: go test -race -tags livegit ./internal/ops -run '^(TestHQGit_AnHQThatNeverAcceptsEndsWithinTheBound|TestHQGit_ATransferIsBoundedByItsStallNotItsLength|TestReadOriginTip_StallingOrigin_EndsWithinItsBound)$'
+
+      - name: Go build cache (save)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
