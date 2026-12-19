@@ -82,6 +82,10 @@ type LeaseDeps struct {
 	// StartSource reads HQ's current branch and the Mate's state HQ answers now.
 	// Only the agent's acquire uses it.
 	StartSource LeaseStartSource
+	// PoolMain is main as the Mate's HQ holds it, which an acquire brings a
+	// pool's setup's variables to before it reserves (DP-45); its zero value
+	// brings none.
+	PoolMain PoolMain
 	// SettleEnded releases, before an acquire of repo's branch reserves, the
 	// copies of every other branch HQ answers merged or closed at their head
 	// (DP-34); nil, outside a Mate, releases none.
@@ -386,6 +390,9 @@ type LeaseView struct {
 // locks, bearer writes and waits for sibling members are its gap to the
 // steps' sum; the prepare keeps its own LeasePrepare.Millis.
 type LeaseTimings struct {
+	// SetupMs is the comparison of the pool's variables with main's pool
+	// setup, and the pool's rebuild when they differed (DP-45).
+	SetupMs int64 `json:"setupMs,omitempty"`
 	// ReserveMs is the reservation, a preparing container's wait included.
 	ReserveMs int64 `json:"reserveMs"`
 	// AttachMs is the alias and the mount.

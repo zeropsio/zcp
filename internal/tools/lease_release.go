@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/httpc"
@@ -56,8 +57,40 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 		if rt.InContainer && deps.SettleEnded == nil {
 			deps.SettleEnded = acquireSettlement(deps, rt)
 		}
+		if deps.PoolMain.Head == nil {
+			deps.PoolMain = poolMainOf(rt)
+		}
 	}
 	return deps
+}
+
+// poolMainOf is main as the Mate's HQ in rt holds it, which an acquire
+// brings a pool's setup's variables to before it reserves (DP-45): main's
+// head, the zerops file at it, and the source a pool's rebuild builds from.
+func poolMainOf(rt runtime.Info) ops.PoolMain {
+	doer := httpc.Within(hqCallTimeout)
+	return ops.PoolMain{
+		Head: func(ctx context.Context, repoURL string) (string, error) {
+			return ops.ReadLeaseStartRef(ctx, hqIdentity(rt), repoURL, "refs/heads/"+hqBase)
+		},
+		ZeropsYaml: func(ctx context.Context, app, repo, commit string) (string, error) {
+			hqc, err := hq.Open(doer, hqIdentity(rt))
+			if err != nil {
+				return "", err
+			}
+			scratch, err := hqc.OpenScratch(ctx, app, repo)
+			if err != nil {
+				return "", err
+			}
+			defer scratch.Close()
+			if err := scratch.FetchCommits(ctx, commit); err != nil {
+				return "", fmt.Errorf("fetch %s from HQ: %w", commit, err)
+			}
+			held, err := readSetupFiles(ctx, scratch, commit)
+			return held.zeropsYaml, err
+		},
+		Source: ops.NewHQDeploySource(doer, hqIdentity(rt)),
+	}
 }
 
 // ReleaseLeaseBranch is the tool's release of a branch, unforced: every lease

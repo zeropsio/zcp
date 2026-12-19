@@ -62,6 +62,9 @@ type groupMember struct {
 	// checkedOut: a lease zcp held whose checkout had been cut short, checked
 	// out by reuseHeldLease already (resumeHeldCheckout).
 	checkedOut bool
+	// setup is what the acquire knows of the pool's variables against main's
+	// pool setup before it reserves (DP-45); nil when it compared none.
+	setup *poolSetup
 }
 
 // LeaseAcquireGroup leases one container per pool, every one on branch of one
@@ -394,6 +397,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		return LeaseAcquireOutcome{}, groupRefusal(ctx, d, members)
 	}
 	failed := func() bool { return slices.ContainsFunc(fresh, func(m *groupMember) bool { return m.err != nil }) }
+	bringMembersToMain(ctx, &d, fresh, repoURL, app, hqRepo)
 	runMembers(fresh, func(m *groupMember) {
 		switch {
 		case m.reserved:
@@ -431,6 +435,25 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		views = append(views, m.view)
 	}
 	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}, Placed: decision.Said}, nil
+}
+
+// bringMembersToMain brings the pool of each member the acquire is about to
+// reserve for to main's pool setup's variables (DP-45), in a Mate and for a
+// repository on its HQ (app and repo name it there; app empty: none). A Mate
+// acquire's latest start (DP-39) counts from the step's end.
+func bringMembersToMain(ctx context.Context, d *LeaseDeps, fresh []*groupMember, repoURL, app, repo string) {
+	if !d.MateEnabled || app == "" {
+		return
+	}
+	begun := time.Now()
+	runMembers(fresh, func(m *groupMember) {
+		if !m.reserved {
+			m.setup = bringPoolToMain(ctx, *d, m.rp, repoURL, app, repo)
+		}
+	})
+	if !d.reserveBy.IsZero() {
+		d.reserveBy = d.reserveBy.Add(time.Since(begun))
+	}
 }
 
 // reuseGroupLeases puts completed copies in held and returns the members
@@ -1277,7 +1300,13 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = leaseAcquireError(ctx, d, rp, err)
 		return
 	}
-	waitNote = joinNotes(swept, waitNote)
+	got, intent, swapNote, err := reserveRunningMain(ctx, d, m, keyLock, got, intent)
+	timings.ReserveMs = d.sinceMs(reserveBegun)
+	if err != nil {
+		m.err = err
+		return
+	}
+	waitNote = joinNotes(swept, waitNote, swapNote)
 	rec := receivedPlace(rp, got)
 	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
 	rec.HQ = placement
@@ -1319,6 +1348,10 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	m.view = rec.view(LeaseStateHeld)
 	m.view.Note = waitNote
 	m.view.Timings = timings
+	if m.setup != nil {
+		m.view.Note = joinNotes(m.setup.note, m.view.Note)
+		timings.SetupMs = m.setup.ms
+	}
 	attachBegun := d.now()
 	note := d.Host.attach(ctx, d, rec)
 	timings.AttachMs = d.sinceMs(attachBegun)
@@ -1327,6 +1360,51 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		// finds the alias or mount missing and restores it.
 		m.view.State = LeaseStateUnmounted
 		m.view.Note = joinNotes(m.view.Note, note)
+	}
+}
+
+// reserveRunningMain hands back got, the container m's reservation took,
+// while it was created from an older version of the pool whose variables are
+// not main's pool setup's, and reserves another under a new intent, at most
+// poolSetupSwaps times (DP-45). It answers the container kept, its intent and
+// what the lease's note says of it; err when a reservation after a hand-back
+// failed, which reserved nothing that is kept.
+func reserveRunningMain(ctx context.Context, d LeaseDeps, m *groupMember, keyLock string, got platform.SwarmAcquired, intent leaseIntent) (platform.SwarmAcquired, leaseIntent, string, error) {
+	rp := m.rp
+	var back []string
+	for try := 0; ; try++ {
+		if m.setup.runsMain(ctx, d.Client, rp.svc, got.Container) {
+			if len(back) == 0 {
+				return got, intent, "", nil
+			}
+			return got, intent, fmt.Sprintf("zcp handed back %s, created from an older version of pool %s that ran other variables than main's pool setup sets, and took one that runs main's", strings.Join(back, ", "), rp.svc.Name), nil
+		}
+		older := fmt.Sprintf("this copy was created from an older version of pool %s, which runs other variables than main's pool setup sets", rp.svc.Name)
+		if try == poolSetupSwaps {
+			return got, intent, older + fmt.Sprintf(": zcp handed back %d such containers and kept this one; release it and acquire again once the pool's rollout replaced them (zerops_lease action=rollout pool=%s)", try, rp.svc.Name), nil
+		}
+		hand := context.WithoutCancel(ctx)
+		if err := rp.api.Delete(hand, got.Container.ID, got.Lease.Secret()); err != nil {
+			if _, err := rp.api.Release(hand, got.Container.ID, got.Lease.Secret(), false); err != nil {
+				return got, intent, older + fmt.Sprintf(": zcp could not hand it back (%v)", err), nil
+			}
+		}
+		intent.done()
+		back = append(back, leaseAlias(rp.svc.Name, got.Container.Number))
+		next, err := writeLeaseIntent(d.StateDir, rp, keyLock, d.now())
+		if err != nil {
+			return got, intent, "", fmt.Errorf("nothing was reserved: %w", err)
+		}
+		acqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
+		again, _, err := acquireThroughPreparing(acqCtx, d, rp, next.Key)
+		cancel()
+		if err != nil {
+			if reservedNothing(err) {
+				next.done()
+			}
+			return got, next, "", leaseAcquireError(ctx, d, rp, err)
+		}
+		got, intent = again, next
 	}
 }
 
