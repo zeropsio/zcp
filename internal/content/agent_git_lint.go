@@ -12,7 +12,7 @@ import (
 // of `zcp git` itself is an assignment chained with && before its value is
 // used, so a failed call stops the chain before anything is decided
 // (docs/spec-mate.md §6.8). AgentGitViolations is that one rule;
-// TestNoMountGitInAgentContent applies it to source literals and embedded
+// TestRepoLint_RLMountGit_NoAgentTextRunsGitOnTheMount applies it to source literals and embedded
 // content, TestAgentGitTexts_RenderedCommandsRunInTheService to the texts as
 // rendered.
 

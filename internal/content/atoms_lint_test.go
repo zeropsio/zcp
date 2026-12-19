@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // TestAtomAuthoringLint proves the atom corpus is free of authoring-
@@ -25,6 +27,9 @@ import (
 // witness: internal/content/atoms_lint.go | \bAccept\b| →
 func TestAtomAuthoringLint_ALPresses_ChangeActionsKeepTheirHome(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	for _, tc := range []struct {
 		dir, file, line, want string

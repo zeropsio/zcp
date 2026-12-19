@@ -42,7 +42,7 @@ var neverShippedLaunchVocab = []struct {
 // Scoped to eval/behavioral/scenarios{,-local}/ deliberately — the plans/
 // design doc that records the Phase-6b proposal legitimately names these
 // identifiers as never-shipped roadmap, so the whole-repo drift gate
-// (TestNoRetiredVocabAcrossRepo) must NOT claim them; only the eval scenarios,
+// (TestRepoLint_RLRetired_NoTrackedFileNamesARetiredIdentifier) must NOT claim them; only the eval scenarios,
 // which the harness runs against the real handler, must stay clean.
 func TestNoNeverShippedLaunchVocabInEvalScenarios(t *testing.T) {
 	repoRoot := findRepoRoot(t)

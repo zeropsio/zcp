@@ -5082,7 +5082,7 @@ names `zcp git <host> branch -f own-history-<commit> <commit>` literally
 (`TestBaseBranchRefusalRemedy_PlainProject_Unchanged`). No agent-facing text runs git on the mount,
 in the agent's own shell, in a zcp-side worktree, in a `$(git …)` substitution or a `$(zcp git …)`
 that fails open, nor tells it to delete `index.lock` or force or prune a worktree
-(`TestNoMountGitInAgentContent`, `TestAgentGitTexts_RenderedCommandsRunInTheService`). A binary
+(`TestRepoLint_RLMountGit_NoAgentTextRunsGitOnTheMount`, `TestAgentGitTexts_RenderedCommandsRunInTheService`). A binary
 older than `zcp git` given one starts an MCP server and hangs: only a downgrade, or a revert of the
 release that shipped `zcp git` after the guidance that names it, brings that back. In a Mate container code-server's user settings carry
 `"git.enabled": false`, so its Git never opens the `/var/www/<host>` mounts (§2.0). A remote side

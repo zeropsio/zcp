@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // TestPoolDevGuard_PDGuard_NoContainerWorkOnPoolDevHalf pins the pool-keyed pair's reader rule
@@ -51,6 +53,9 @@ import (
 // witness: internal/tools/adopt_gitpush_reconcile.go | if m.GitPushState == topology.GitPushConfigured || !m.IsComplete() || m.DevIsPool() { → if m.GitPushState == topology.GitPushConfigured || !m.IsComplete() {
 func TestPoolDevGuard_PDGuard_NoContainerWorkOnPoolDevHalf(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 	t.Run("the scanner sees its fixtures", scannerSeesItsFixtures)
 	tools := parsePoolGuardPackage(t, ".", poolGuardToolsSource)
 	opsDir := filepath.Join("..", "ops")

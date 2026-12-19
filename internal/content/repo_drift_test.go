@@ -12,9 +12,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
-// TestNoRetiredVocabAcrossRepo is the cross-cutting drift gate that
+// TestRepoLint_RLRetired_NoTrackedFileNamesARetiredIdentifier is the cross-cutting drift gate that
 // extends the atom-only lint (TestAtomAuthoringLint) to EVERY tracked
 // text file in the repo. Without it, vocab sweeps after a refactor stay
 // scoped to atoms and quietly leave stale instructions in specs, README,
@@ -67,11 +69,14 @@ import (
 //     scales with bytes, and third-party text cannot carry our vocabulary)
 //
 // Adding a new retired token: extend `retiredIdentifiers` below + run
-// `go test ./internal/content -run TestNoRetiredVocab` to surface every
+// `go test ./internal/content -run RLRetired` to surface every
 // site that needs sweeping.
 // witness: internal/content/atoms_lint.go | "git-push", → "git-push-retired",
-func TestNoRetiredVocabAcrossRepo(t *testing.T) {
+func TestRepoLint_RLRetired_NoTrackedFileNamesARetiredIdentifier(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	repoRoot := findRepoRoot(t)
 	files := gitTrackedFiles(t, repoRoot)

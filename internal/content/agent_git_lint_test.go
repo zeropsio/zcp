@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // agentGitSources are the Go sources whose string literals carry the git
@@ -80,7 +82,7 @@ var agentGitContentAllowed = map[string]map[string]string{
 	},
 }
 
-// TestNoMountGitInAgentContent: no source literal zcp gives a Mate's agent,
+// TestRepoLint_RLMountGit_NoAgentTextRunsGitOnTheMount: no source literal zcp gives a Mate's agent,
 // and no embedded atom or template, tells it to run git on the sshfs mount,
 // in its own shell, in a zcp-side worktree or a substitution its shell works
 // out; a worktree is the dev service's below /tmp/wt-, never forced or
@@ -88,8 +90,11 @@ var agentGitContentAllowed = map[string]map[string]string{
 // assignment chained with && (docs/spec-mate.md §6.8). What runs git so on
 // purpose is allowed by name, with why.
 // witness: internal/content/templates/agents_git_host.md | Commit, run `zcp git <host> push origin <branch>`, then → Commit, run `git push origin <branch>`, then
-func TestNoMountGitInAgentContent(t *testing.T) {
+func TestRepoLint_RLMountGit_NoAgentTextRunsGitOnTheMount(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 	used := map[string]bool{}
 	var found []string
 	for _, pattern := range agentGitSources {

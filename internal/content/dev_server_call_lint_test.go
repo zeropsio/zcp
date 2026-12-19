@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // The atom lint's dev-server-call-missing-hostname rule reads atoms only; a
@@ -17,8 +19,11 @@ import (
 // too, never the bare action an agent would call without one (a Go comment
 // reaches no agent).
 // witness: internal/content/atoms_lint.go | (action=[a-z]+ [a-gi-zA-Z]| → (action=[a-z]+ [a-zA-Z]|
-func TestEveryAgentFacingDevServerCallInGoAndKnowledgeNamesHostname(t *testing.T) {
+func TestRepoLint_RLDevHost_EveryAgentFacingDevServerCallNamesHostname(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 	var rule *atomLintRule
 	for i := range atomLintRules {
 		if atomLintRules[i].name == "dev-server-call-missing-hostname" {
