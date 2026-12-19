@@ -47,7 +47,11 @@ func newRecipeLab(t *testing.T) *hqLab {
 	lab := newHQLab(t)
 	lab.mock = recipeReconcileClient()
 	lab.ssh.mock = lab.mock
-	lab.wire()
+	// A pair the wiring pass left unwired fails here, with the pass's own
+	// words, not later as a recipe that waits for a repository.
+	if report := lab.wire(); !labPairWired(lab.stateDir) {
+		t.Fatalf("the lab's pair was not wired: %q", report)
+	}
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
 		m.PrimarySetupName = "api"
 		m.SetStageSetup(m.FirstStage().Hostname, "prod")
@@ -56,6 +60,12 @@ func newRecipeLab(t *testing.T) *hqLab {
 		t.Fatal(err)
 	}
 	return lab
+}
+
+// labPairWired is whether the lab's pair carries its repository in HQ.
+func labPairWired(stateDir string) bool {
+	m, _ := workflow.FindServiceMeta(stateDir, "appdev")
+	return hqPairWired(m)
 }
 
 // proposeRecipe is one pass of the recipe reconcile over the lab, between
