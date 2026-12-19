@@ -763,8 +763,14 @@ func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T)
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 		return taskOpenAnswer(http.StatusConflict, hqtest.Change(t, "edit.scope-build-open")), nil
 	})
-	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "handoverScope": hq.ScopeAdded})
-	if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "build build-1 is queued") || !strings.Contains(body, "Wait for that build") {
-		t.Fatalf("added work during a build = %s; want PREREQUISITE_MISSING saying to wait for the build", body)
+	for _, input := range []map[string]any{
+		{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true, "handoverScope": hq.ScopeAdded},
+		// HQ answers build_open to an unscoped handover past the described heads too.
+		{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true},
+	} {
+		body, failed := rig.call(t, input)
+		if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "build build-1 is queued") || !strings.Contains(body, "Wait for that build") {
+			t.Fatalf("handover %v during a build = %s; want PREREQUISITE_MISSING saying to wait for the build", input["handoverScope"], body)
+		}
 	}
 }
