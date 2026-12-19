@@ -343,25 +343,28 @@ func TestBrowserPage_BPPaint_AWalkDoesNotWaitForLoad(t *testing.T) {
 }
 
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | 			if failure := w.page.session.failure(); failure != "" { → 			if failure := w.page.session.failure(); false {
-// witness: internal/ops/browser_warm.go | 				return BrowserStepResult{Command: step, Error: &failure, ErrorKind: ErrorKindOther}, true, false → 				return BrowserStepResult{Command: step, Error: &failure}, true, false
-func TestBrowserPage_BPFailed_AWaitReportsAnAlreadyFailedPage(t *testing.T) {
+// witness: internal/ops/browser_warm.go | 				step.Note = joinBrowserNote(step.Note, browserPageFaultNote+fault) → 				step.Note = ""
+func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, want string
 		params             map[string]any
+		waitPasses         bool
 	}{
-		{"uncaught exception", "Runtime.exceptionThrown", "Failed to fetch dynamically imported module", map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught", "exception": map[string]any{"description": "Failed to fetch dynamically imported module"}}}},
-		{"page error resembling a driver timeout", "Runtime.exceptionThrown", "CDP command timed out", map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught", "exception": map[string]any{"description": "CDP command timed out"}}}},
-		{"failed script", "Network.responseReceived", "HTTP 503", map[string]any{"type": "Script", "response": map[string]any{"status": 503, "url": "https://example.invalid/app.js"}}},
-		{"failed document", "Network.responseReceived", "HTTP 502", map[string]any{"type": "Document", "response": map[string]any{"status": 502, "url": "https://example.invalid/"}}},
-		{"other request", "Network.responseReceived", "", map[string]any{"type": "XHR", "response": map[string]any{"status": 503, "url": "https://example.invalid/api"}}},
-		{"missing script", "Network.responseReceived", "", map[string]any{"type": "Script", "response": map[string]any{"status": 404, "url": "https://example.invalid/app.js"}}},
+		{"uncaught exception", "Runtime.exceptionThrown", "Failed to fetch dynamically imported module", map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught", "exception": map[string]any{"description": "Failed to fetch dynamically imported module"}}}, false},
+		{"page error resembling a driver timeout", "Runtime.exceptionThrown", "CDP command timed out", map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught", "exception": map[string]any{"description": "CDP command timed out"}}}, false},
+		{"failed script", "Network.responseReceived", "HTTP 503", map[string]any{"type": "Script", "response": map[string]any{"status": 503, "url": "https://example.invalid/app.js"}}, false},
+		{"failed document", "Network.responseReceived", "HTTP 502", map[string]any{"type": "Document", "response": map[string]any{"status": 502, "url": "https://example.invalid/"}}, false},
+		{"other request", "Network.responseReceived", "", map[string]any{"type": "XHR", "response": map[string]any{"status": 503, "url": "https://example.invalid/api"}}, false},
+		{"missing script", "Network.responseReceived", "", map[string]any{"type": "Script", "response": map[string]any{"status": 404, "url": "https://example.invalid/app.js"}}, false},
+		{"a fault the page survives", "Runtime.exceptionThrown", "", map[string]any{"exceptionDetails": map[string]any{"text": "Uncaught", "exception": map[string]any{"description": "Failed to fetch dynamically imported module"}}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				chrome := newFakeChrome().dialedBy(t)
 				chrome.pages["t2"] = "about:blank"
-				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2"}
+				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){
+					"wait --text Ready": func(*tabsBrowser) (bool, string) { return tc.waitPasses, "Timeout 25000ms exceeded." },
+				}}
 				run := func(ctx context.Context, args []string) (string, string, error) {
 					if slices.Equal(args, []string{"get", "cdp-url"}) {
 						return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
@@ -381,15 +384,29 @@ func TestBrowserPage_BPFailed_AWaitReportsAnAlreadyFailedPage(t *testing.T) {
 				if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != len(steps) {
 					t.Fatalf("steps = %s (%v)", out, err)
 				}
-				if tc.want == "" {
-					if !got[3].Success || !got[4].Success {
-						t.Errorf("unrelated response stopped the walk: %+v", got[3:5])
-					}
-				} else if got[3].Success || got[3].Error == nil || !strings.Contains(*got[3].Error, tc.want) || !got[4].Success {
-					t.Errorf("wait and next step = %+v, want failure naming %q and the next step run", got[3:5], tc.want)
+				if b.ranIn("wait", "--text", "Ready") == "" {
+					t.Fatal("the caller's wait did not run")
 				}
-				if (b.ranIn("wait", "--text", "Ready") != "") != (tc.want == "") {
-					t.Errorf("wait ran on page failure %q", tc.want)
+				if tc.waitPasses {
+					if !got[3].Success || !got[4].Success || got[3].Note != "" || b.ranIn("click", "#next") == "" {
+						t.Errorf("wait and next step = %+v, want both run and no note on a page that still serves", got[3:5])
+					}
+				} else {
+					if got[3].Success {
+						t.Errorf("wait = %+v, want it to have run out", got[3])
+					}
+					if tc.want == "" && got[3].Note != "" {
+						t.Errorf("wait note = %q, want none for a request that is no page fault", got[3].Note)
+					}
+					if tc.want != "" && (!strings.HasPrefix(got[3].Note, browserPageFaultNote) || !strings.Contains(got[3].Note, tc.want)) {
+						t.Errorf("wait note = %q, want the page's fault %q", got[3].Note, tc.want)
+					}
+					if got[4].Success || b.ranIn("click", "#next") != "" {
+						t.Errorf("next step = %+v, want it not run after the wait ran out", got[4])
+					}
+					if got[4].Note != "" {
+						t.Errorf("skipped step note = %q, want the fault once", got[4].Note)
+					}
 				}
 				var result BrowserBatchResult
 				_, recycled := classifyRunResult(&result, out, "", nil, time.Second)

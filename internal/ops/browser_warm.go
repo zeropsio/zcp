@@ -412,10 +412,20 @@ func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec
 	loading := followTabs
 	callerFailed := false
 	var skipReason string
-	rememberFailure := func(step BrowserStepResult) {
-		if !step.Success {
-			callerFailed = true
-			skipReason = "not run: an earlier caller step failed"
+	// The first caller step that fails stops the caller's walk and carries,
+	// once, the fault the page's observer recorded before it: often the only
+	// witness of why a wait ran out (an uncaught error the errors tail no
+	// longer lists).
+	rememberFailure := func(step *BrowserStepResult) {
+		if step.Success {
+			return
+		}
+		callerFailed = true
+		skipReason = "not run: an earlier caller step failed"
+		if w.page.session != nil {
+			if fault := w.page.session.failure(); fault != "" {
+				step.Note = joinBrowserNote(step.Note, browserPageFaultNote+fault)
+			}
 		}
 	}
 walk:
@@ -428,10 +438,10 @@ walk:
 			results = append(results, BrowserStepResult{Command: step, Error: &skipReason})
 			continue
 		}
-		if own, ok, ran := w.ownStep(ctx, step, callerStep); ok {
+		if own, ok, ran := w.ownStep(ctx, step); ok {
 			results = append(results, own)
 			if callerStep && ran {
-				rememberFailure(own)
+				rememberFailure(&results[len(results)-1])
 			}
 			continue
 		}
@@ -480,14 +490,14 @@ walk:
 			msg := fmt.Sprintf("the answer exceeded %d bytes and was cut", browserOutputCap)
 			results = append(results, BrowserStepResult{Command: step, Error: &msg})
 			if callerStep {
-				rememberFailure(results[len(results)-1])
+				rememberFailure(&results[len(results)-1])
 			}
 			continue
 		}
 		results = append(results, answer.stepResult(step, closedUnder))
 		last := &results[len(results)-1]
 		if callerStep {
-			rememberFailure(*last)
+			rememberFailure(last)
 		}
 		// A wedged page would make every later step wait out the same CDP
 		// timeout; the browser is recycled for it anyway. A step whose popup
@@ -550,7 +560,7 @@ type browserAnswer struct {
 // track of its tabs runs no step that acts on a page: it could run in the
 // base tab; the canned tail still runs, the screenshot would show an unknown
 // tab. A caller's tab command lists or switches the call's tabs only.
-func (w *browserWalk) ownStep(ctx context.Context, step []string, caller bool) (BrowserStepResult, bool, bool) {
+func (w *browserWalk) ownStep(ctx context.Context, step []string) (BrowserStepResult, bool, bool) {
 	switch {
 	case w.page.serverStatus >= 500 && !isReportingCommand(step):
 		msg := w.page.notRun()
@@ -558,14 +568,6 @@ func (w *browserWalk) ownStep(ctx context.Context, step []string, caller bool) (
 	case w.tabs != nil && w.tabs.lost && (!isReportingCommand(step) || isCommand(step, browserCmdScreenshot)):
 		msg := browserTabsLost
 		return BrowserStepResult{Command: step, Error: &msg, ErrorKind: ErrorKindOther}, true, false
-	}
-	if caller {
-		own, _ := browserCommandArgs(step)
-		if len(own) > 0 && step[own[0]] == browserCmdWait && w.page.session != nil {
-			if failure := w.page.session.failure(); failure != "" {
-				return BrowserStepResult{Command: step, Error: &failure, ErrorKind: ErrorKindOther}, true, false
-			}
-		}
 	}
 	if _, _, isTab := readBrowserTabCommand(step); !isTab || !w.followTabs {
 		return BrowserStepResult{}, false, false
@@ -665,7 +667,7 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 	if w.tabs != nil && !loading && !isReportingCommand(step) {
 		w.tabs.sync(ctx, w.run)
 		if w.tabs.note != "" {
-			last.Note = w.tabs.note
+			last.Note = joinBrowserNote(last.Note, w.tabs.note)
 		}
 	}
 	return loading
@@ -916,4 +918,17 @@ func withoutLifecycle(data json.RawMessage) json.RawMessage {
 		return data
 	}
 	return out
+}
+
+// browserPageFaultNote leads the note of a caller's failed step on a page
+// that had already thrown an uncaught error or answered 5xx for its document
+// or a script.
+const browserPageFaultNote = "the page had failed before this step: "
+
+// joinBrowserNote adds note to a step's existing note.
+func joinBrowserNote(existing, note string) string {
+	if existing == "" {
+		return note
+	}
+	return existing + "; " + note
 }
