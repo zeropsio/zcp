@@ -21,6 +21,7 @@ import (
 // One-command local run: `npm ci && node domtest/xss.dom.test.js` (or any
 // other domtest/*.dom.test.js file) from this directory.
 func TestDataConsoleSPADOM(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("skipping Data Console SPA DOM tests in short mode")
 	}
@@ -51,7 +52,10 @@ func TestDataConsoleSPADOM(t *testing.T) {
 
 	for _, tf := range tests {
 		name := filepath.Base(tf)
+		// Each file is its own node process with its own jsdom; none writes a
+		// file or opens a port, so they run side by side (-parallel bounds them).
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, node, name)
