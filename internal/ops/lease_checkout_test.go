@@ -266,33 +266,86 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 }
 
 // originWithBranches is a bare repo with main (README, app.txt) and feat
-// (main + feat.txt), the oracle for what a checkout must leave behind.
+// (main + feat.txt), the oracle for what a checkout must leave behind: a copy
+// of one built for the package (10 git processes a case before).
 func originWithBranches(t *testing.T) (origin, mainSHA, featSHA string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	origin = filepath.Join(t.TempDir(), "origin.git")
-	work := t.TempDir()
-	gitIn(t, work, "init", "-q", "-b", "main")
-	for name, body := range map[string]string{"README": "r", "app.txt": "a"} {
-		if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	branchesTemplate.once.Do(func() {
+		branchesTemplate.bare, branchesTemplate.main, branchesTemplate.feat, branchesTemplate.err = buildBranchesTemplate()
+	})
+	if branchesTemplate.err != nil {
+		t.Fatalf("the branches template repository: %v", branchesTemplate.err)
 	}
-	gitIn(t, work, "add", "-A")
-	gitIn(t, work, "commit", "-q", "-m", "main")
-	mainSHA = gitIn(t, work, "rev-parse", "HEAD")
-	gitIn(t, work, "checkout", "-q", "-b", "feat")
-	if err := os.WriteFile(filepath.Join(work, "feat.txt"), []byte("f"), 0o644); err != nil {
+	origin = filepath.Join(t.TempDir(), "origin.git")
+	if err := copyTree(branchesTemplate.bare, origin); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, work, "add", "-A")
-	gitIn(t, work, "commit", "-q", "-m", "feat")
-	featSHA = gitIn(t, work, "rev-parse", "HEAD")
-	gitIn(t, filepath.Dir(origin), "init", "-q", "--bare", "-b", "main", origin)
-	gitIn(t, work, "push", "-q", origin, "main", "feat")
-	return origin, mainSHA, featSHA
+	return origin, branchesTemplate.main, branchesTemplate.feat
+}
+
+var branchesTemplate struct {
+	once             sync.Once
+	bare, main, feat string
+	err              error
+}
+
+func buildBranchesTemplate() (bare, mainSHA, featSHA string, err error) {
+	dir, err := os.MkdirTemp(opsTestDir, "branches-template-")
+	if err != nil {
+		return "", "", "", err
+	}
+	work, bare := filepath.Join(dir, "work"), filepath.Join(dir, "origin.git")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		return "", "", "", err
+	}
+	git := func(dir string, args ...string) (string, error) {
+		cmd := exec.CommandContext(context.Background(), "git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+			"GIT_AUTHOR_DATE=2026-01-02T03:04:05Z", "GIT_COMMITTER_DATE=2026-01-02T03:04:05Z",
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("git %v in %s: %w\n%s", args, dir, err, out)
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	steps := []struct {
+		dir   string
+		args  []string
+		files map[string]string
+		sha   *string
+	}{
+		{dir: work, args: []string{"init", "-q", "-b", "main"}, files: map[string]string{"README": "r", "app.txt": "a"}},
+		{dir: work, args: []string{"add", "-A"}},
+		{dir: work, args: []string{"commit", "-q", "-m", "main"}},
+		{dir: work, args: []string{"rev-parse", "HEAD"}, sha: &mainSHA},
+		{dir: work, args: []string{"checkout", "-q", "-b", "feat"}, files: map[string]string{"feat.txt": "f"}},
+		{dir: work, args: []string{"add", "-A"}},
+		{dir: work, args: []string{"commit", "-q", "-m", "feat"}},
+		{dir: work, args: []string{"rev-parse", "HEAD"}, sha: &featSHA},
+		{dir: dir, args: []string{"init", "-q", "--bare", "-b", "main", bare}},
+		{dir: work, args: []string{"push", "-q", bare, "main", "feat"}},
+	}
+	for _, s := range steps {
+		out, err := git(s.dir, s.args...)
+		if err != nil {
+			return "", "", "", err
+		}
+		if s.sha != nil {
+			*s.sha = out
+		}
+		for name, body := range s.files {
+			if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
+				return "", "", "", err
+			}
+		}
+	}
+	return bare, mainSHA, featSHA, nil
 }
 
 // runCheckout runs the composed command in workDir the way ssh would hand it
