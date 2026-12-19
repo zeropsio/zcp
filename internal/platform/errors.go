@@ -96,8 +96,6 @@ const (
 	// by the git-push-setup probe-first verifier.
 	ErrGitTokenInvalid    = "GIT_TOKEN_INVALID"
 	ErrExportBlocked      = "EXPORT_BLOCKED"
-	ErrMissingEvidence    = "MISSING_EVIDENCE"
-	ErrTopicEmpty         = "TOPIC_EMPTY"
 	ErrWorkSessionCorrupt = "WORK_SESSION_CORRUPT"
 	// ErrPreflightFailed signals a deploy preflight check failure. Carried
 	// alongside structured CheckWire entries so the agent can re-run the

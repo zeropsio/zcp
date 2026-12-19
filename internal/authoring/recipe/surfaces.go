@@ -80,9 +80,6 @@ func PartitionBySeverity(vs []Violation) (blocking, notices []Violation) {
 	return
 }
 
-// InputFn assembles the typed inputs a surface needs. Phase 2 implements.
-type InputFn func(ctx context.Context, p *Plan, facts []FactRecord, parent *ParentRecipe) (SurfaceInputs, error)
-
 // ValidateFn checks one file's content against a surface contract. Phase 2
 // implements surface-specific checks; empty Violations means pass.
 type ValidateFn func(ctx context.Context, path string, content []byte, inputs SurfaceInputs) ([]Violation, error)

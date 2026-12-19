@@ -46,14 +46,6 @@ func IsPublishable(c Classification) bool {
 	return publishableClasses[c]
 }
 
-// ClassifyResult bundles a fact's classification with the
-// zerops_knowledge guide id it should cite (if any). Validators walk
-// the result at finalize — Workstream D.
-type ClassifyResult struct {
-	Class Classification
-	Guide string
-}
-
 // Classify applies the spec taxonomy to one fact record and returns
 // the category. Rule order mirrors docs/spec-content-surfaces.md §"How
 // to classify — concrete rules":
@@ -103,18 +95,6 @@ func Classify(r FactRecord) Classification {
 	// Unknown hint — route conservatively to scaffold-decision so the
 	// fact isn't silently dropped. Sub-agent author gets to re-classify.
 	return ClassScaffoldDecision
-}
-
-// ClassifyDetailed returns the classification + the zerops_knowledge
-// guide id the fact should cite (empty when the topic isn't in the
-// CitationMap).
-func ClassifyDetailed(r FactRecord) ClassifyResult {
-	class := Classify(r)
-	guide := GuideForTopic(r.Citation)
-	if guide == "" {
-		guide = GuideForTopic(r.Topic)
-	}
-	return ClassifyResult{Class: class, Guide: guide}
 }
 
 // V-1 (run-11) deterministic self-inflicted detection. Two regexes
@@ -220,8 +200,8 @@ func ClassifyWithNotice(r FactRecord) (Classification, string) {
 }
 
 // ClassifyLog partitions a facts log into publishable and dropped
-// slices per the taxonomy. Publishable facts route to their surfaces
-// (plus metadata attached via ClassifyDetailed). Dropped facts are
+// slices per the taxonomy. Publishable facts route to their surfaces.
+// Dropped facts are
 // surfaced by count in status output so the author sees why their
 // fact didn't land.
 func ClassifyLog(records []FactRecord) (publishable, dropped []FactRecord) {

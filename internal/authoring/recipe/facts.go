@@ -374,24 +374,6 @@ func (l *FactsLog) Read() ([]FactRecord, error) {
 	return out, nil
 }
 
-// FilterByHint returns the subset of records whose SurfaceHint matches.
-// Used by writer brief composition to deliver only facts the owning
-// surface needs.
-//
-// Run-16: SurfaceHint is the legacy platform-trap routing field — new
-// Kind=porter_change/field_rationale/tier_decision records have empty
-// SurfaceHint by design and will not appear in this output. Use
-// FilterByKind for the run-16 path.
-func FilterByHint(records []FactRecord, hint string) []FactRecord {
-	var out []FactRecord
-	for _, r := range records {
-		if r.SurfaceHint == hint {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // ReplaceByTopic atomically rewrites the facts log, swapping the first
 // record whose Topic matches merged.Topic with merged. Returns an error
 // when no record carries that topic (no silent insert — the caller should

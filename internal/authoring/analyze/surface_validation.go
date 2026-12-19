@@ -88,7 +88,8 @@ func findOwnedFiles(root string, patterns []string) []string {
 	return out
 }
 
-// matchOwned is a simple glob matcher — mirrors internal/authoring/recipe.matchOwnedPath.
+// matchOwned is a simple glob matcher: `*/foo.md` (one path segment
+// wildcard) and literal suffixes.
 func matchOwned(pattern, path string) bool {
 	pattern = strings.TrimSuffix(strings.SplitN(pattern, "#", 2)[0], "/")
 	if pattern == "" {

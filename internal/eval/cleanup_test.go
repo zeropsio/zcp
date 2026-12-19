@@ -249,39 +249,6 @@ func TestIsServiceAlreadyGone_AllChannels(t *testing.T) {
 	}
 }
 
-// TestRemoveClaudeMD_PresentFileRemoved is the happy path: a workdir with a
-// CLAUDE.md (with REFLOG content) is wiped clean. Pinned because cleanup's
-// step 6 is the explicit guarantee that init.Run on the next scenario sees
-// no stale REFLOG; if this regresses, the cross-scenario contamination trap
-// (plans/backlog/reflog-vs-live-discover-staleness.md) reopens.
-func TestRemoveClaudeMD_PresentFileRemoved(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "CLAUDE.md")
-	contents := "<!-- ZCP:BEGIN -->\nbody\n<!-- ZCP:END -->\n\n<!-- ZEROPS:REFLOG -->\nstale-entry\n<!-- /ZEROPS:REFLOG -->\n"
-	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
-		t.Fatalf("seed CLAUDE.md: %v", err)
-	}
-	if err := removeClaudeMD(dir); err != nil {
-		t.Fatalf("removeClaudeMD on present file: %v", err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("CLAUDE.md should be gone; stat err: %v", err)
-	}
-}
-
-// TestRemoveClaudeMD_AbsentFileNoOp covers the post-cleanWorkDir path:
-// cleanWorkDir already removed CLAUDE.md, so step 6 sees nothing to do.
-// Must NOT return an error — that would convert a benign double-pass into
-// a hard cleanup failure.
-func TestRemoveClaudeMD_AbsentFileNoOp(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	if err := removeClaudeMD(dir); err != nil {
-		t.Fatalf("removeClaudeMD on absent file must be no-op; got: %v", err)
-	}
-}
-
 // TestCleanClaudeMemory_RespectsClaudeHomeOverride pins that local-mode
 // eval can isolate Claude memory cleanup to a scenario-scoped directory.
 // Without this override, a developer running flow-eval-local on their Mac

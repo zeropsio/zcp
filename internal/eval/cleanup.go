@@ -218,26 +218,6 @@ func removeAgentContextFiles(workDir string) error {
 	return nil
 }
 
-// removeClaudeMD is the deprecated single-file removal retained for
-// any external eval-driver still calling it. Removes ONLY CLAUDE.md
-// (does not touch AGENTS.md) — preserves the historical contract.
-// New callers should use removeAgentContextFiles to also clean
-// AGENTS.md for full cross-scenario REFLOG isolation.
-//
-// Deprecated: use removeAgentContextFiles.
-func removeClaudeMD(workDir string) error {
-	path := filepath.Join(workDir, "CLAUDE.md")
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("CLAUDE.md still present at %s after explicit remove", path)
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat %s after remove: %w", path, err)
-	}
-	return nil
-}
-
 // deleteAllUserServices is the robust list → settle → delete → verify loop
 // for the service-side half of CleanupProject. Returns a residual-services
 // error if non-system, non-zcp services persist after CleanupVerifyMaxRetries

@@ -291,28 +291,3 @@ func TestSession_CompletePhase_DefaultSeverityBlocks(t *testing.T) {
 		t.Error("zero-severity violation must keep phase open")
 	}
 }
-
-func TestGateMainAgentRewroteWriterPath(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name   string
-		path   string
-		author string
-		want   bool
-	}{
-		{"writer-owned README rewrite by main", "codebases/app/README.md", "main", true},
-		{"writer-owned README by writer", "codebases/app/README.md", "writer", false},
-		{"non-writer path by main", "src/main.ts", "main", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			v := MainAgentRewroteWriterPath(tc.path, tc.author)
-			got := v != nil
-			if got != tc.want {
-				t.Errorf("got=%v want=%v", got, tc.want)
-			}
-		})
-	}
-}

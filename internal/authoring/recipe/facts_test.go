@@ -185,26 +185,6 @@ func TestFactRecord_OptionalEnrichedFields(t *testing.T) {
 	}
 }
 
-func TestFactsLog_FilterByHint(t *testing.T) {
-	t.Parallel()
-
-	all := []FactRecord{
-		{Topic: "a", Symptom: "s", Mechanism: "m", SurfaceHint: "platform-trap", Citation: "c"},
-		{Topic: "b", Symptom: "s", Mechanism: "m", SurfaceHint: "porter-change", Citation: "c"},
-		{Topic: "c", Symptom: "s", Mechanism: "m", SurfaceHint: "platform-trap", Citation: "c"},
-	}
-
-	filtered := FilterByHint(all, "platform-trap")
-	if len(filtered) != 2 {
-		t.Fatalf("FilterByHint: len = %d, want 2", len(filtered))
-	}
-	for _, r := range filtered {
-		if r.SurfaceHint != "platform-trap" {
-			t.Errorf("FilterByHint returned record with hint %q", r.SurfaceHint)
-		}
-	}
-}
-
 // Run-16 §5.5 / §5.6 — Kind discriminator + per-Kind validation. The
 // legacy Kind="" path (TestFactRecord_RequiredFields) keeps the
 // platform-trap shape; new Kind values carry their own required-field

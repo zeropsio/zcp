@@ -124,26 +124,6 @@ func TestClassify_DiscardedNotPublished(t *testing.T) {
 	}
 }
 
-// TestClassify_AttachesCitationGuide — a platform-invariant or
-// intersection fact whose topic appears in the CitationMap has its
-// guide id resolved on the classification result. Ensures the
-// citation isn't left to the content-author to re-discover.
-func TestClassify_AttachesCitationGuide(t *testing.T) {
-	t.Parallel()
-
-	rec := FactRecord{
-		Topic: "env-var-model", Symptom: "blank", Mechanism: "self-shadow",
-		SurfaceHint: "platform-trap", Citation: "env-var-model",
-	}
-	result := ClassifyDetailed(rec)
-	if result.Guide != "env-var-model" {
-		t.Errorf("guide = %q, want env-var-model", result.Guide)
-	}
-	if result.Class != ClassPlatformInvariant {
-		t.Errorf("class = %q, want platform-invariant", result.Class)
-	}
-}
-
 // TestClassify_SelfInflictedFromFixApplied — run-11 gap V-1. Run 10's
 // worker bullet ".deployignore filters the build artifact" was a
 // self-inflicted incident (recipe author wrote dist into .deployignore,

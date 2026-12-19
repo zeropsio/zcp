@@ -126,15 +126,6 @@ type EnrichedFindingsEnvelope struct {
 	Findings []EnrichedFinding `json:"findings"`
 }
 
-// EnrichFindingsInput is what `action=enrich-findings` consumes. The
-// findings JSON may live in `Findings` (parsed) or `FindingsJSON` (raw
-// string the main agent pasted verbatim from the sub-agent's emit). At
-// least one must be non-empty.
-type EnrichFindingsInput struct {
-	Findings     *FindingsEnvelope `json:"findings,omitempty"`
-	FindingsJSON string            `json:"findingsJson,omitempty"`
-}
-
 // fragmentIDForSurface derives the canonical short-form fragment id
 // from (surface, scope). Scope is the codebase short-form host
 // (`api`/`app`/`worker`) for S4/S5/S6/S7; empty (or a tier-index
