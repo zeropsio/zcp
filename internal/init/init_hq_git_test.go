@@ -13,7 +13,7 @@ import (
 // the Mate's shell reaches an HQ repository outside the dev copy too — a
 // customer's go-live cloned an HQ repository into /tmp and was asked for a
 // password (2026-12-13).
-// witness: internal/init/init_hq_git.go | key, helper, ok := ops.HQGitHelper(origin) → key, helper, ok := ops.HQGitHelper(origin+"/x")
+// witness: internal/init/init_hq_git.go | "--file", path, "--replace-all", key, helper) → "--file", path, "--add", key, helper)
 func TestWriteHQGitHelper_InitHQGit_CloneOutsideTheDevCopyAnswered(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
