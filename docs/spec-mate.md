@@ -5396,10 +5396,11 @@ The flag decides what is signed in, for every surface, as in the Zerops GUI and 
 The five-value state is the welcome panel's matrix, `spec-welcome-mode.md §3`, verbatim.
 
 What zcp writes for agents: the `zerops` MCP server in OpenCode's `~/.config/opencode/opencode.json`,
-adding `zerops_*` as allowed only where it does not overrule the user's permission rules, and the
-project root's `AGENTS.md` in `instructions` (`TestOpenCode_*`); and the `zerops` MCP server in
-Grok Build's `~/.grok/config.toml`, with no permission rule, since a rule there would also hold
-for a crewmate, whose calls the Mate's crew gate answers.
+with `codemode: false`, so OpenCode 2 has the model call each tool as a tool and a Mate reads the
+call by its name, adding `zerops_*` as allowed only where it does not overrule the user's permission
+rules, and the project root's `AGENTS.md` in `instructions` (`TestOpenCode_*`); and the `zerops` MCP
+server in Grok Build's `~/.grok/config.toml`, with no permission rule, since a rule there would also
+hold for a crewmate, whose calls the Mate's crew gate answers.
 
 ### Invariants
 

@@ -222,14 +222,20 @@ func containerAgentsMD(baseDir string) string {
 // OpenCode type doc). `opencode mcp list` reports this entry "connected". A
 // struct, not a map, so the field order is fixed and the file reads the way
 // OpenCode's own docs show it.
+//
+// Codemode false: OpenCode 2 otherwise hands the model a server's tools
+// through code mode, one `execute` script that calls them, and a Mate reads
+// each zcp call by its tool's name (zerops_zerops_deploy, …). OpenCode 2.6.4
+// keeps the field when it turns this entry into its own shape.
 type openCodeServerEntry struct {
-	Type    string   `json:"type"`
-	Command []string `json:"command"`
-	Enabled bool     `json:"enabled"`
+	Type     string   `json:"type"`
+	Command  []string `json:"command"`
+	Enabled  bool     `json:"enabled"`
+	Codemode bool     `json:"codemode"`
 }
 
 func openCodeMCPServerEntry() openCodeServerEntry {
-	return openCodeServerEntry{Type: "local", Command: []string{"zcp", "serve"}, Enabled: true}
+	return openCodeServerEntry{Type: "local", Command: []string{"zcp", "serve"}, Enabled: true, Codemode: false}
 }
 
 // openCodeBinary resolves the OpenCode binary: PATH first, then the official

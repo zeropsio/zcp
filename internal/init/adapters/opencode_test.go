@@ -171,7 +171,7 @@ func TestOpenCode_Validate_ProbesResolvedBinary(t *testing.T) {
 // a reordered user rule fails the row.
 func TestOpenCode_ContainerInit_WritesConfig(t *testing.T) {
 	t.Parallel()
-	const zerops = `{"type":"local","command":["zcp","serve"],"enabled":true}`
+	const zerops = `{"type":"local","command":["zcp","serve"],"enabled":true,"codemode":false}`
 	tests := []struct {
 		name    string
 		initial string // "" = no file
