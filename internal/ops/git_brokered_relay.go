@@ -601,6 +601,10 @@ func buildRelayedGitCommand(dir string, args BrokeredGitArgs, nonce string, stdi
 		"-c", "credential.useHttpPath=true",
 		"-c", "fetch.parallel=1",
 		"-c", "submodule.fetchJobs=1",
+		// GR-IDLE: a transfer that moves no byte for the bound ends, one that
+		// moves runs as long as it moves.
+		"-c", "http.lowSpeedLimit=1",
+		"-c", "http.lowSpeedTime="+strconv.Itoa(hq.GitStallSeconds),
 		"-c", "http.sslVerify=true",
 		"-c", "http.proxy=")
 	if brokeredGitReadOnly(args.Subcommand) {
@@ -1438,13 +1442,18 @@ func RunBrokeredGitRelayed(ctx context.Context, ssh SSHStdioRunner, host, dir st
 		return -1, fmt.Errorf("%w: %w", ErrBrokeredGitSetup, err)
 	}
 	command := buildRelayedGitCommand(dir, args, nonce, forward, brokeredGitAllowProtocol(args, relay.Identity.Origin))
-	call := newRelayCall(relay, host, args.Subcommand == "push", stderr)
+	stall := hq.NewStallWatch(stderr)
+	call := newRelayCall(relay, host, args.Subcommand == "push", stall)
 	var forwarded []byte
 	if forward {
 		// One write, so nothing can come between the length and the bytes.
 		forwarded = append(fmt.Appendf(nil, "%d\n", len(payload)), payload...)
 	}
-	return runRelayedSession(ctx, ssh, host, command, nonce, call, forwarded, stdout)
+	code, err := runRelayedSession(ctx, ssh, host, command, nonce, call, forwarded, stdout)
+	if code != 0 && stall.Stalled() {
+		fmt.Fprintf(stderr, "zcp git: %s; the call was ended, run it again\n", hq.GitStalledWords())
+	}
+	return code, err
 }
 
 // runRelayedSession runs command — a relayed script nonce marks — over ssh

@@ -22,6 +22,7 @@ import (
 func RunGit(ctx context.Context, id Identity, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	safeOut := &gitSecretWriter{dst: stdout, secret: []byte(id.Key)}
 	safeErr := &gitSecretWriter{dst: stderr, secret: []byte(id.Key)}
+	stall := NewStallWatch(safeErr)
 	defer safeOut.flush()
 	defer safeErr.flush()
 	project, err := OpenProject(httpc.ByContext(), id)
@@ -37,8 +38,11 @@ func RunGit(ctx context.Context, id Identity, args []string, stdin io.Reader, st
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = GitWaitDelay
 	var failure bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, safeOut, io.MultiWriter(safeErr, &failure)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, safeOut, io.MultiWriter(stall, &failure)
 	if err := cmd.Run(); err != nil {
+		if stall.Stalled() {
+			_, _ = fmt.Fprintf(safeErr, "zcp hq git: %s; the call was ended, run it again\n", GitStalledWords())
+		}
 		// Git does not expose the response body and may report only the
 		// origin. An authentication failure at this HQ asks Self for the
 		// verdict on the same key; its client owns the one recheck when HQ

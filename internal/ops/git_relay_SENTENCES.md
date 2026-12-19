@@ -1,3 +1,4 @@
 # Relayed git (`git_brokered_relay.go`, `git_relayed_script.go`)
 
 - GR-NO-AUTO — Read-only relayed git commands do not start automatic garbage collection or maintenance; object-writing commands and relayed scripts retain foreground maintenance.
+- GR-IDLE — A relayed git's transfer that moves no byte for hq.GitStallSeconds ends, and the call says in one line that git stalled and for how long; a transfer that moves runs as long as it moves. Breaks: a dev service's git waiting on a dead connection holds the agent's `zcp git` call with no bound but the agent's own.
