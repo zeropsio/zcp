@@ -18,21 +18,22 @@ import (
 // runner does, and calls onRun inside Run so tests can observe overlap.
 type lockingRunner struct {
 	lock      string
+	call      string
 	onAcquire func()
 	onRun     func()
 }
 
 func (*lockingRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
 
-func (l *lockingRunner) Acquire(ctx context.Context, _ string) (func(bool) (string, error), bool, string, error) {
+func (l *lockingRunner) Acquire(ctx context.Context, _ string) (BrowserTurn, error) {
 	if l.onAcquire != nil {
 		l.onAcquire()
 	}
-	unlock, err := waitBrowserLock(ctx, l.lock)
+	unlock, queue, err := waitBrowserLock(ctx, l.lock, l.call)
 	if err != nil {
-		return nil, false, "", err
+		return BrowserTurn{}, err
 	}
-	return func(bool) (string, error) { unlock(); return "", nil }, false, "", nil
+	return BrowserTurn{Release: func(bool) (string, error) { unlock(); return "", nil }, Queue: queue}, nil
 }
 
 func (l *lockingRunner) Run(_ context.Context, _ string, _ time.Duration, _ []bool) (string, string, bool, error) {
@@ -208,7 +209,7 @@ func TestBrowserBatch_CtxCancelWhileLockHeld(t *testing.T) {
 // own deadline gets "the browser is busy", not an endless wait.
 func TestBrowserBatch_WaitEndsAtTheCallDeadline(t *testing.T) {
 	lock := filepath.Join(t.TempDir(), "lock")
-	unlock, err := waitBrowserLock(context.Background(), lock)
+	unlock, _, err := waitBrowserLock(context.Background(), lock, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestBrowserBatch_WaitEndsAtTheCallDeadline(t *testing.T) {
 // browser everyone shares, so it answers busy and never runs.
 func TestBrowserBatch_LateWaiterAnswersBusyWithoutTouchingTheBrowser(t *testing.T) {
 	lock := filepath.Join(t.TempDir(), "lock")
-	unlock, err := waitBrowserLock(context.Background(), lock)
+	unlock, _, err := waitBrowserLock(context.Background(), lock, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,9 +17,9 @@ type callRunner struct {
 
 func (*callRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
 
-func (c *callRunner) Acquire(ctx context.Context, _ string) (func(bool) (string, error), bool, string, error) {
+func (c *callRunner) Acquire(ctx context.Context, _ string) (BrowserTurn, error) {
 	c.held = browserCallOf(ctx)
-	return func(bool) (string, error) { return "", nil }, false, "", nil
+	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
 
 func (*callRunner) Run(context.Context, string, time.Duration, []bool) (string, string, bool, error) {

@@ -69,10 +69,10 @@ func (h browserHost) step(ctx context.Context, args []string) (string, string, e
 	return out.String(), errBuf.String(), err
 }
 
-func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (func(bool) (string, error), bool, string, error) {
-	unlock, err := waitBrowserLock(ctx, browserLockPath)
+func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (BrowserTurn, error) {
+	unlock, queue, err := waitBrowserLock(ctx, browserLockPath, browserCallPath)
 	if err != nil {
-		return nil, false, "", err
+		return BrowserTurn{}, err
 	}
 	// The call's turn starts here; a call that died in its own leaves its
 	// file behind, which names nobody now.
@@ -81,7 +81,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (func(bo
 	h, err := newBrowserHost()
 	if err != nil {
 		unlock()
-		return nil, false, "", err
+		return BrowserTurn{}, err
 	}
 	// stateDir is where the call's browser keeps the sign-in, "" when the
 	// call keeps none (docs/spec-mate.md §2.6c).
@@ -96,7 +96,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (func(bo
 	warm, state, err := readWarmBrowser(ctx)
 	if err != nil {
 		unlock()
-		return nil, false, "", err
+		return BrowserTurn{}, err
 	}
 	reused := warm.reusable(isolation, budget)
 	// A browser busy since the last call is waited out a few seconds: closing
@@ -157,7 +157,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (func(bo
 		defer cancel()
 		err = errors.Join(err, stopBrowser(rctx))
 		unlock()
-		return nil, false, "", err
+		return BrowserTurn{}, err
 	}
 	// Published only now the call has its tab; withdrawn once its tabs
 	// closed or the browser stopped, before the next call can take the lock.
@@ -183,7 +183,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (func(bo
 		err := releaseBrowser(ctx, reuse, browserReleaseTimeout, handBack, stopBrowser)
 		return saveNote, err
 	}
-	return release, fresh, note, nil
+	return BrowserTurn{Release: release, Fresh: fresh, Note: note, Queue: queue}, nil
 }
 
 // setup marks the browser busy (a caller that dies mid-call leaves it so,

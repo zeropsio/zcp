@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -29,6 +30,44 @@ type browserCallHolder struct {
 	// TargetID is the CDP target of the call's own tab, absent when
 	// agent-browser did not name it.
 	TargetID string `json:"targetId,omitempty"`
+}
+
+// readBrowserCallID is the id of the call the call file at path names, ""
+// when there is none or it cannot be read: a call that publishes no id, or
+// the moment between one holder's withdrawal and the next one's publish.
+func readBrowserCallID(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var holder browserCallHolder
+	if json.Unmarshal(data, &holder) != nil {
+		return ""
+	}
+	return holder.CallID
+}
+
+// BrowserQueue is a call's wait for the container's one browser: how long it
+// waited for the lock (0 when it took it at once) and the tool calls that held
+// the browser meanwhile, by id, in the order seen; a holder that published no
+// id is not named.
+type BrowserQueue struct {
+	Waited time.Duration
+	Behind []string
+}
+
+func (q *BrowserQueue) saw(id string) {
+	if id != "" && !slices.Contains(q.Behind, id) {
+		q.Behind = append(q.Behind, id)
+	}
+}
+
+// holderWords names the call the queue last saw holding the browser.
+func (q BrowserQueue) holderWords() string {
+	if len(q.Behind) == 0 {
+		return "another call"
+	}
+	return "call " + q.Behind[len(q.Behind)-1]
 }
 
 type browserCallKey struct{}

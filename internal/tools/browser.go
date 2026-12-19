@@ -99,8 +99,9 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			browserPictureWords(inMate) +
 			"Returns: steps[], errorsOutput, consoleOutput (warnings and errors; [\"console\"] in commands gives every level), " +
 			"networkOutput (4xx/5xx; a request with no status — failed or in flight — is not listed), " +
-			"durationMs, freshBrowser, browserRecycled, failedSteps, message, keptSignIn; outputs past 20k chars are cut; fullResult names a file with all of it. " +
-			"To say how a call ran, report the result's durationMs, freshBrowser and browserRecycled; a script that summarises results keeps them.",
+			"durationMs, queuedMs, queuedBehind, freshBrowser, browserRecycled, failedSteps, message, keptSignIn; outputs past 20k chars are cut; fullResult names a file with all of it. " +
+			"To say how a call ran, report the result's durationMs, freshBrowser and browserRecycled; a script that summarises results keeps them. " +
+			"Calls share the container's one browser: send them one at a time, never in parallel; a call sent beside another waits its turn, queuedMs says how long and queuedBehind behind which calls, and durationMs counts only its own walk.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Drive browser via agent-browser",
 			IdempotentHint:  false,

@@ -162,16 +162,21 @@ func classifyStepError(msg string) string {
 // not be reused, or none running); BrowserRecycled says the browser was
 // stopped as the call ended.
 type BrowserBatchResult struct {
-	URL             string                   `json:"url"`
-	Steps           []BrowserStepResult      `json:"steps,omitempty"`
-	ErrorsOutput    json.RawMessage          `json:"errorsOutput,omitempty"`
-	ConsoleOutput   json.RawMessage          `json:"consoleOutput,omitempty"`
-	NetworkOutput   []NetworkRequest         `json:"networkOutput,omitempty"`
-	Screenshot      *BrowserScreenshotResult `json:"screenshot,omitempty"`
-	DurationMs      int64                    `json:"durationMs"`
-	FreshBrowser    bool                     `json:"freshBrowser,omitempty"`
-	BrowserRecycled bool                     `json:"browserRecycled,omitempty"`
-	OutputTruncated bool                     `json:"outputTruncated,omitempty"`
+	URL           string                   `json:"url"`
+	Steps         []BrowserStepResult      `json:"steps,omitempty"`
+	ErrorsOutput  json.RawMessage          `json:"errorsOutput,omitempty"`
+	ConsoleOutput json.RawMessage          `json:"consoleOutput,omitempty"`
+	NetworkOutput []NetworkRequest         `json:"networkOutput,omitempty"`
+	Screenshot    *BrowserScreenshotResult `json:"screenshot,omitempty"`
+	// QueuedMs is how long the call waited for another call's turn before
+	// its own began; QueuedBehind names those calls by their tool-call ids.
+	// DurationMs counts only the call's own walk.
+	QueuedMs        int64    `json:"queuedMs,omitempty"`
+	QueuedBehind    []string `json:"queuedBehind,omitempty"`
+	DurationMs      int64    `json:"durationMs"`
+	FreshBrowser    bool     `json:"freshBrowser,omitempty"`
+	BrowserRecycled bool     `json:"browserRecycled,omitempty"`
+	OutputTruncated bool     `json:"outputTruncated,omitempty"`
 	// FailedSteps is the number of steps with success:false, the refused
 	// ones included. It never marks the call itself failed.
 	FailedSteps int    `json:"failedSteps,omitempty"`
@@ -269,17 +274,25 @@ func parseNetworkRequests(raw json.RawMessage) []NetworkRequest {
 type browserRunner interface {
 	LookPath() (string, error)
 	// Acquire waits, until ctx ends, for the container's browser, readies it
-	// for one call at the given isolation and returns release. release(true)
-	// hands the browser back warm; release(false) recycles it. fresh reports
-	// that the browser was started for this call instead of reused; note is
-	// what it could not restore of the kept sign-in, "" when nothing, and
-	// release's note what its hand-back found of it (both
-	// BrowserBatchResult.KeptSignIn).
-	Acquire(ctx context.Context, isolation string) (release func(reuse bool) (note string, err error), fresh bool, note string, err error)
+	// for one call at the given isolation and answers the call's turn.
+	Acquire(ctx context.Context, isolation string) (BrowserTurn, error)
 	// Run walks the JSON [][]string batch in stdin; caller marks its caller
 	// commands. It answers with the JSON []BrowserStepResult of the steps
 	// that finished. err is set only when the walk could not finish.
 	Run(ctx context.Context, stdin string, timeout time.Duration, caller []bool) (stdout, stderr string, truncated bool, err error)
+}
+
+// BrowserTurn is a call's hold of the container's browser. Release(true)
+// hands the browser back warm; Release(false) recycles it. Fresh reports
+// that the browser was started for this call instead of reused; Note is what
+// it could not restore of the kept sign-in, "" when nothing, and Release's
+// note what its hand-back found of it (both BrowserBatchResult.KeptSignIn).
+// Queue is the call's wait for the browser before its turn.
+type BrowserTurn struct {
+	Release func(reuse bool) (note string, err error)
+	Fresh   bool
+	Note    string
+	Queue   BrowserQueue
 }
 
 // Isolation levels, from cheapest. A tab shares cookies, storage, HTTP cache
@@ -645,10 +658,11 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 		)
 	}
 
-	release, fresh, note, err := browserRun.Acquire(withBrowserCall(ctx, input.Call), isolation)
+	turn, err := browserRun.Acquire(withBrowserCall(ctx, input.Call), isolation)
 	if err != nil {
 		return nil, fmt.Errorf("acquire browser: %w", err)
 	}
+	release, fresh, note := turn.Release, turn.Fresh, turn.Note
 
 	// Grant the Chrome renderer RAM headroom before the page loads — on a
 	// tightly provisioned agent container the 300-700 MB spike otherwise
@@ -668,6 +682,8 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 
 	result := &BrowserBatchResult{
 		URL:             input.URL,
+		QueuedMs:        turn.Queue.Waited.Milliseconds(),
+		QueuedBehind:    turn.Queue.Behind,
 		DurationMs:      duration.Milliseconds(),
 		FreshBrowser:    fresh,
 		OutputTruncated: truncated,

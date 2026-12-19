@@ -33,8 +33,8 @@ type draftPageRunner struct {
 }
 
 func (*draftPageRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
-func (*draftPageRunner) Acquire(context.Context, string) (func(bool) (string, error), bool, string, error) {
-	return func(bool) (string, error) { return "", nil }, false, "", nil
+func (*draftPageRunner) Acquire(context.Context, string) (ops.BrowserTurn, error) {
+	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
 
 func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, _ []bool) (string, string, bool, error) {

@@ -64,17 +64,17 @@ func (f *fakeBrowserRunner) LookPath() (string, error) {
 	return "/usr/local/bin/agent-browser", nil
 }
 
-func (f *fakeBrowserRunner) Acquire(_ context.Context, isolation string) (func(reuse bool) (string, error), bool, string, error) {
+func (f *fakeBrowserRunner) Acquire(_ context.Context, isolation string) (BrowserTurn, error) {
 	if f.acquireErr != nil {
-		return nil, false, "", f.acquireErr
+		return BrowserTurn{}, f.acquireErr
 	}
 	f.lastIsolation = isolation
-	return func(reuse bool) (string, error) {
+	return BrowserTurn{Release: func(reuse bool) (string, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.releases = append(f.releases, reuse)
 		return f.releaseNote, nil
-	}, f.fresh, f.note, nil
+	}, Fresh: f.fresh, Note: f.note}, nil
 }
 
 func (f *fakeBrowserRunner) Run(_ context.Context, stdin string, timeout time.Duration, _ []bool) (string, string, bool, error) {
