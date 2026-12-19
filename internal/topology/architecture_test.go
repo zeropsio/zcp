@@ -9,6 +9,14 @@ import (
 	"testing"
 )
 
+// testSupport are the packages any layer's test files may import, each
+// importing no internal package (testrace imports nothing).
+var testSupport = map[string]bool{
+	"github.com/zeropsio/zcp/internal/testexec": true,
+	"github.com/zeropsio/zcp/internal/testhttp": true,
+	"github.com/zeropsio/zcp/internal/testrace": true,
+}
+
 // TestArchitectureLayering pins the 4-layer dependency rules documented in
 // CLAUDE.md (Architecture section) and docs/spec-architecture.md. Each rule
 // has the same effect as the matching .golangci.yaml::depguard rule — the
@@ -53,6 +61,14 @@ func TestArchitectureLayering(t *testing.T) {
 				"github.com/zeropsio/zcp/internal/",
 			},
 			reason: "testexec is the one writer of a test's executables, imported by test files of every layer; imports stdlib only",
+		},
+		{
+			name:    "testhttp-stdlib-only",
+			rootDir: "testhttp",
+			deny: []string{
+				"github.com/zeropsio/zcp/internal/",
+			},
+			reason: "testhttp is the one owner of a test's HTTP client, imported by test files of every layer; imports stdlib only",
 		},
 		{
 			name:    "wire-stdlib-only",
@@ -158,8 +174,9 @@ func (r layerRule) check(t *testing.T) {
 				continue
 			}
 			// A test file writes its executables through testexec
-			// (TX-ONEWRITER), which itself imports stdlib only.
-			if ipath == "github.com/zeropsio/zcp/internal/testexec" && strings.HasSuffix(path, "_test.go") {
+			// (TX-ONEWRITER) and talks HTTP through testhttp (TH-OWNER),
+			// each of which imports stdlib only.
+			if testSupport[ipath] && strings.HasSuffix(path, "_test.go") {
 				continue
 			}
 			for _, denied := range r.deny {
