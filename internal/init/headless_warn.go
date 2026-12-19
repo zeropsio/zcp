@@ -35,13 +35,6 @@ func WarnMissingAgentContext(cwd string, w io.Writer) bool {
 	return true
 }
 
-// WarnMissingClaudeMD is a deprecated alias for WarnMissingAgentContext.
-//
-// Deprecated: use WarnMissingAgentContext.
-func WarnMissingClaudeMD(cwd string, w io.Writer) bool {
-	return WarnMissingAgentContext(cwd, w)
-}
-
 // hasFile reports whether path/name exists. Stat errors other than
 // IsNotExist are treated as "present" (fail-safe — don't emit a
 // misleading missing-file warning when we can't actually tell).

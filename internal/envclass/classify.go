@@ -51,14 +51,6 @@ type Result struct {
 	Bias     topology.SecretClassification
 }
 
-// ClassifyServiceEnv applies Rule 1: every service env drops. Source
-// service envs are never carried over — the target's own managed
-// services regenerate equivalents (accessKeyId, apiUrl, secretAccessKey,
-// etc.).
-func ClassifyServiceEnv(_ inventory.ServiceEnvVar) Result {
-	return Result{Decision: Drop}
-}
-
 // ClassifyProjectEnv applies Rule 2 + Rule 3 on project-level envs.
 // Type=SYSTEM → Drop. Type=USER (or empty/unset) → PromptUser with
 // pattern-based bias.

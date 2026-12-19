@@ -139,37 +139,6 @@ func TestClassifyProjectEnv_EmptyType_DefaultsToUser(t *testing.T) {
 	}
 }
 
-// TestClassifyServiceEnv_AnyType_Drops pins Rule 1 (§5.4): every
-// service env drops, regardless of UserDataTypeEnum value. Both 2026-08
-// SDK enum values (USER, SYSTEM) hit the same Drop outcome.
-func TestClassifyServiceEnv_AnyType_Drops(t *testing.T) {
-	t.Parallel()
-	cases := []platform.ServiceEnvType{
-		platform.ServiceEnvUser,
-		platform.ServiceEnvSystem,
-		"", // zero-value default also drops (test-fixture permissive)
-	}
-	for _, typ := range cases {
-		name := string(typ)
-		if name == "" {
-			name = "empty-type"
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			got := envclass.ClassifyServiceEnv(inventory.ServiceEnvVar{
-				Key:  "accessKeyId",
-				Type: typ,
-			})
-			if got.Decision != envclass.Drop {
-				t.Errorf("Type=%q: got Decision %v want Drop", typ, got.Decision)
-			}
-			if got.Bias != topology.SecretClassUnset {
-				t.Errorf("Bias on Drop: got %q want unset", got.Bias)
-			}
-		})
-	}
-}
-
 // TestClassifyProjectEnv_ZCPApiKey_PromptUser pins the behavioral
 // shift the workflow-family redesign introduces: ZCP_API_KEY (live
 // server marks it Type=USER, Sensitive=false; verified eval-zcp

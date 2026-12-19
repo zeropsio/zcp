@@ -201,28 +201,6 @@ func TestRefreshAgentContext_BeginOnly_NoCrash(t *testing.T) {
 	}
 }
 
-// Deprecated-alias coverage: RefreshClaudeMD (single-file refresh path
-// for callers not yet migrated) still works against AGENTS.md-shaped
-// content because it routes through BuildAgentsMD internally.
-func TestRefreshClaudeMD_DeprecatedAlias_StillRefreshes(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "CLAUDE.md")
-
-	stale := agentMarkerBegin + "\nOLD\n" + agentMarkerEnd + "\n"
-	if err := os.WriteFile(path, []byte(stale), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	refreshed, err := RefreshClaudeMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !refreshed {
-		t.Error("stale managed section must refresh via deprecated alias too")
-	}
-}
-
 // TestRefreshAgentContext_GuidedParam pins that the serve-time refresh carries
 // the guided block iff its caller passes guided=true. The caller (the MCP
 // server) resolves guided from the committed project config (.zcp.yaml) — so a

@@ -13,10 +13,10 @@ func TestWarnMissingClaudeMD_FileMissing_EmitsWarning(t *testing.T) {
 	dir := t.TempDir()
 	var buf bytes.Buffer
 
-	emitted := WarnMissingClaudeMD(dir, &buf)
+	emitted := WarnMissingAgentContext(dir, &buf)
 
 	if !emitted {
-		t.Fatalf("WarnMissingClaudeMD returned false; expected true for missing CLAUDE.md")
+		t.Fatalf("WarnMissingAgentContext returned false; expected true for missing CLAUDE.md")
 	}
 	out := buf.String()
 	if !strings.Contains(out, "WARNING") {
@@ -35,10 +35,10 @@ func TestWarnMissingClaudeMD_FilePresent_NoOp(t *testing.T) {
 	}
 	var buf bytes.Buffer
 
-	emitted := WarnMissingClaudeMD(dir, &buf)
+	emitted := WarnMissingAgentContext(dir, &buf)
 
 	if emitted {
-		t.Fatalf("WarnMissingClaudeMD returned true; expected false when file present")
+		t.Fatalf("WarnMissingAgentContext returned true; expected false when file present")
 	}
 	if buf.Len() != 0 {
 		t.Errorf("writer should be empty when CLAUDE.md present, got %q", buf.String())
@@ -53,10 +53,10 @@ func TestWarnMissingClaudeMD_StatError_NoEmit(t *testing.T) {
 	// platform-specific permission setup.
 	var buf bytes.Buffer
 
-	emitted := WarnMissingClaudeMD("/nonexistent\x00path", &buf)
+	emitted := WarnMissingAgentContext("/nonexistent\x00path", &buf)
 
 	if emitted {
-		t.Errorf("WarnMissingClaudeMD returned true on stat error; expected false")
+		t.Errorf("WarnMissingAgentContext returned true on stat error; expected false")
 	}
 	if buf.Len() != 0 {
 		t.Errorf("writer should be empty on stat error, got %q", buf.String())

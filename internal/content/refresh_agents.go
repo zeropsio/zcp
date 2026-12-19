@@ -118,20 +118,6 @@ func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos 
 	return changed, nil
 }
 
-// RefreshClaudeMD is a deprecated alias for RefreshAgentContext that
-// refreshes only CLAUDE.md and ignores AGENTS.md. New callers should
-// use RefreshAgentContext to refresh both files atomically.
-//
-// Deprecated: use RefreshAgentContext. Guided is always off on this path —
-// new guided installs go through RefreshAgentContext, which resolves it.
-func RefreshClaudeMD(path string, rt runtime.Info) (refreshed bool, err error) {
-	body, err := BuildAgentsMD(rt, false)
-	if err != nil {
-		return false, err
-	}
-	return refreshManagedFile(path, wrapManagedBlock(body))
-}
-
 // wrapManagedBlock returns the body wrapped in ZCP:BEGIN/END markers
 // with deterministic line endings.
 func wrapManagedBlock(body string) string {
