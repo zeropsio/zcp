@@ -489,6 +489,7 @@ func TestImport_DeletingServiceConflict_Timeout(t *testing.T) {
     type: nodejs@22
     mode: NON_HA
 `
+		mock.WithPushes(make(chan struct{}))
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -503,6 +504,30 @@ func TestImport_DeletingServiceConflict_Timeout(t *testing.T) {
 		}
 		if pe.Code != platform.ErrAPITimeout {
 			t.Errorf("expected code %s, got %s", platform.ErrAPITimeout, pe.Code)
+		}
+	})
+}
+
+// witness: internal/ops/import.go | if _, err := FollowProcess(ctx, client, p.ID, nil); err != nil { → if err := error(nil); err != nil {
+// witness: internal/ops/import.go | return stillDeleting(slices.Sorted(maps.Values(first)), err) → return nil
+func TestImport_IMDeleting_TheDeletionsProcessIsFollowedByItsID(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock := &deletingMock{
+			Mock: importMock(),
+			listServicesFunc: func() []platform.ServiceStack {
+				return []platform.ServiceStack{{ID: "svc-old", Name: "api", Status: platform.ReadServiceStatus("DELETING")}}
+			},
+		}
+		del := platform.Process{ID: "p-del", ActionName: "stack.delete", Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-old"}}}
+		mock.WithProjectProcesses([]platform.Process{del}).WithProcess(&del).WithPushes(make(chan struct{}))
+		_, err := Import(context.Background(), mock, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", false, "")
+		if pe := (*platform.PlatformError)(nil); !errors.As(err, &pe) || pe.Code != platform.ErrAPITimeout || !strings.Contains(err.Error(), "p-del") || !strings.Contains(err.Error(), "[api]") {
+			t.Errorf("Import = %v, want ErrAPITimeout naming api and its deleting process p-del", err)
+		}
+		if mock.CallCount("ImportServices") != 0 {
+			t.Error("the import was sent while api was still being deleted")
 		}
 	})
 }

@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -23,8 +24,12 @@ func (e *StillRunningError) Error() string {
 	if len(e.ProcessIDs) > 1 {
 		noun, them = "processes", "them"
 	}
+	note := platform.ClassOf(e.Cause).Note()
+	if errors.Is(e.Cause, context.DeadlineExceeded) {
+		note = " (its wait ran out)"
+	}
 	return fmt.Sprintf("%s %s may still be running: zcp stopped following %s%s: %v. That is no failure; the outcome is in zerops_process action=status.",
-		noun, strings.Join(e.ProcessIDs, ", "), them, platform.ClassOf(e.Cause).Note(), e.Cause)
+		noun, strings.Join(e.ProcessIDs, ", "), them, note, e.Cause)
 }
 
 func (e *StillRunningError) Unwrap() error { return e.Cause }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -386,9 +387,16 @@ func extractHostnames(doc map[string]any) []string {
 	return hostnames
 }
 
-// waitForDeletingServices polls ListServices until no DELETING services
-// conflict with the requested hostnames. Returns ErrAPITimeout on context
-// cancellation, deadline exceeded, or after a 5-minute hardcoded timeout.
+// deletingWait bounds the wait for services of the plan's hostnames that
+// Zerops is still deleting: a delete of a service took under a minute live.
+const deletingWait = 5 * time.Minute
+
+// waitForDeletingServices waits until no service of hostnames is DELETING.
+// It follows each deletion's Zerops process by its id (the project's direct
+// process list, lag-free), then reads the services again at the project's
+// pushes until none conflicts, all within deletingWait. A wait that stops
+// first is ErrAPITimeout naming the services and the processes still
+// deleting them.
 func waitForDeletingServices(
 	ctx context.Context,
 	client platform.Client,
@@ -398,53 +406,53 @@ func waitForDeletingServices(
 	if len(hostnames) == 0 {
 		return nil
 	}
-
+	ctx, cancel := context.WithTimeout(ctx, deletingWait)
+	defer cancel()
 	wantSet := make(map[string]bool, len(hostnames))
 	for _, h := range hostnames {
 		wantSet[h] = true
 	}
-
-	const (
-		pollInterval = 3 * time.Second
-		timeout      = 5 * time.Minute
-	)
-	start := time.Now()
-
-	for {
+	deleting := func() (map[string]string, error) {
 		services, err := client.ListServices(ctx, projectID)
 		if err != nil {
-			return fmt.Errorf("list services for DELETING check: %w", err)
+			return nil, fmt.Errorf("list services for DELETING check: %w", err)
 		}
-
-		var conflicts []string
+		out := map[string]string{}
 		for _, svc := range services {
 			if platform.ServiceDeleting(svc.Status) && wantSet[svc.Name] {
-				conflicts = append(conflicts, svc.Name)
+				out[svc.ID] = svc.Name
 			}
 		}
-		if len(conflicts) == 0 {
-			return nil
-		}
-
-		if time.Since(start) > timeout {
-			return platform.NewPlatformError(
-				platform.ErrAPITimeout,
-				fmt.Sprintf("timed out waiting for DELETING services after %s: %v", timeout, conflicts),
-				"Services are still being deleted. Wait and retry, or use a different hostname.",
-			)
-		}
-
-		select {
-		case <-ctx.Done():
-			return platform.NewPlatformError(
-				platform.ErrAPITimeout,
-				fmt.Sprintf("timed out waiting for DELETING services to finish: %v", conflicts),
-				"Services are still being deleted. Wait and retry, or use a different hostname.",
-			)
-		case <-time.After(pollInterval):
-			// Continue polling.
+		return out, nil
+	}
+	first, err := deleting()
+	if err != nil || len(first) == 0 {
+		return err
+	}
+	stillDeleting := func(names []string, cause error) error {
+		return platform.NewPlatformError(platform.ErrAPITimeout,
+			fmt.Sprintf("Zerops is still deleting service(s) %v the import names: %v", names, cause),
+			"Nothing failed. Import again once they are gone, or use a different hostname.")
+	}
+	if processes, err := client.GetProjectProcessesDirect(ctx, projectID); err == nil {
+		for _, p := range processes {
+			if !IsProcessLive(p.Status) || !slices.ContainsFunc(p.ServiceStacks, func(ref platform.ServiceStackRef) bool { return first[ref.ID] != "" }) {
+				continue
+			}
+			if _, err := FollowProcess(ctx, client, p.ID, nil); err != nil {
+				return stillDeleting(slices.Sorted(maps.Values(first)), err)
+			}
 		}
 	}
+	read := func() ([]string, bool, error) {
+		now, err := deleting()
+		return slices.Sorted(maps.Values(now)), len(now) == 0, err
+	}
+	names, err := awaitPushes(ctx, client.Pushes, waitConfig{timeout: deletingWait}, read, nil)
+	if errors.Is(err, errWaitUp) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return stillDeleting(names, fmt.Errorf("they still read DELETING after %s", deletingWait))
+	}
+	return err
 }
 
 // resolveInput resolves content XOR filePath into YAML content string.
