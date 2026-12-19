@@ -21,5 +21,7 @@ browser check showed: a recipe's admin at `/app` (Medusa) or a mail UI on port
 `--stated "<their instruction, short, no names>"`; never change or drop a
 stated line on your own judgement. The file is saved with your work: the
 Draft shows the pages after your next save, and tool results say them as a
-`pages` line. Asked for a link, run `zcp where` and answer as it says; never
+`pages` line. The page this one result is about (a new page only this Draft has,
+a deep link) goes in describe-change `try` with a caption, not in the file; a
+page every Draft of the service has goes in the file. Asked for a link, run `zcp where` and answer as it says; never
 write a host or build a URL.

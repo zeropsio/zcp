@@ -72,6 +72,8 @@ type changeDescriptionResult struct {
 	Kept           bool     `json:"kept,omitempty"`
 	// Labels are HQ's standing for the described head at handover.
 	Labels []string `json:"labels,omitempty"`
+	// Try is the result's pages as HQ keeps them with this description.
+	Try []hq.TryItem `json:"try,omitempty"`
 	// DraftURLs are the running Draft's temporary browser addresses.
 	DraftURLs         []string             `json:"draftUrls,omitempty"`
 	PreviewBuildState hq.PreviewBuildState `json:"previewBuildState,omitempty"`
@@ -802,10 +804,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
-	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
+	try := tryItems(input.Try, ref.Repo)
+	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head, try)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, ask)
+	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, ask, try)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -821,6 +824,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequestURL: url,
 		Described:      true,
 	}
+	result.Try, shotWords = tryAnswer(answer, try, shotWords)
 	if !ask.Handover {
 		result.Message = shotWords + workingNoteWords(pick.Name, workcopy, answer.Standing)
 		return jsonResult(result), nil, nil
@@ -1190,6 +1194,9 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter,
 			"expectedHead must be a Git commit ID, whole or abbreviated to at least 7 hex digits.", "Pass the commit you pushed for this draft.")
 	}
+	if refusal := tryRefusal(input.Try); refusal != nil {
+		return "", "", refusal
+	}
 	return text, title, nil
 }
 
@@ -1418,8 +1425,11 @@ const noRepositoryYet = `A pair gets its repository once this Mate is in an appl
 // keepChangeDescription keeps the words — and the title given with them —
 // with the change they were written for in the ledger, recording the change
 // on its branch when the ledger did not keep it yet.
-func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string) error {
+func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string, try []hq.TryItem) error {
 	kept := &workflow.ChangeDescription{Text: text, Title: title, Change: ref.Number, Head: head}
+	if len(try) > 0 {
+		kept.Try = try
+	}
 	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
 			c.Repos, c.Branch, c.Title, c.Source = []string{ref.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState
@@ -1439,13 +1449,15 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 // the words the ledger kept are forgotten, unless newer ones were kept
 // meanwhile, which stay for the next put. Nothing is written when a picture
 // could not be attached: never a description with a broken picture.
-func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, ask *handoverAsk) (hq.Change, error) {
+func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, ask *handoverAsk, try []hq.TryItem) (hq.Change, error) {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, text)
 	if err != nil {
 		return hq.Change{}, err
 	}
-	answer, err := hqc.EditChange(ctx, ref.Number, descriptionEdit(body, title, ask))
+	edit := descriptionEdit(body, title, ask)
+	edit.Try = &try
+	answer, err := hqc.EditChange(ctx, ref.Number, edit)
 	if err != nil {
 		return hq.Change{}, err
 	}

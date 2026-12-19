@@ -84,6 +84,8 @@ type WorkflowInput struct {
 	Force       FlexBool                   `json:"force,omitempty"       jsonschema:"Discard-and-replace flag for action=start workflow=develop. Required when the active session's services include a CloseDeployMode ∈ {manual, unset} and the new intent differs — auto-close cannot fire on those services, so the prior session needs an explicit close (or a force-discard via this flag) before a fresh session takes over (deploy-decomp P6 §3.4 Scenario D). action=retire: leave the unsaved work wouldDestroy names, once the person agreed by name."`
 
 	ExpectedHead string `json:"expectedHead,omitempty" jsonschema:"For describe-change: the pushed commit the description is for, whole or abbreviated as git prints it. Refuses when the addressed copy has moved."`
+	// Try is the result's pages, carried in the description's revision.
+	Try []TryPage `json:"try,omitempty" jsonschema:"describe-change, or open-change with a description: the pages the change's card opens for this result, first the one a person checks first, each {setup, page} for a page the service's .zcp/links.jsonl declares or {setup, path, caption} for a page of this result only (port only where the service has several HTTP listeners; repo only for another repository's service). Name only pages your own browser check showed. It ends with this description: pass it again with the next one. Without it the card opens each service's usual page. A page every Draft of the service has belongs in .zcp/links.jsonl (zcp links set page), not here."`
 	// Shoot is the pages of the Draft describe-change pictures itself
 	// (hq_change_shoot.go).
 	// Handover and Parts are describe-change's handover (hq.ChangeEdit).
@@ -473,6 +475,9 @@ func describeOnlyRefusal(input WorkflowInput) *platform.PlatformError {
 	case len(input.Shoot) > 0:
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"shoot is for describe-change.", "Open the change, then describe it with shoot.")
+	case len(input.Try) > 0 && (input.Action != "open-change" || strings.TrimSpace(input.Description) == ""):
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"try is for describe-change, or open-change with a description: it is part of the change's words.", "Pass try with the description of the change.")
 	case input.Handover.Bool():
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"handover is for describe-change: opening a change never hands it over.", `Hand the Draft over with zerops_workflow action="describe-change" handover=true once the requested work is done.`)

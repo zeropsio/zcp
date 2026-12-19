@@ -3390,6 +3390,21 @@ pages and `· +N` for the rest, at most 160 characters (MR-PAGESLINE, LK-LINE). 
 checkout not read, says nothing. The atom `develop-mate-pages` tells the agent when to record a page:
 when its browser check shows one; a page a recipe usually has is a candidate to confirm.
 
+**The result's Try.** `describe-change`, and `open-change` with a description, take an optional
+ordered `try`: the pages the change's card opens for this result, first the one a person checks
+first. An item is `{setup, page}`, a page the service's file declares, or `{setup, path, port?}`, a
+path for this result only, each with an optional `caption` and `repo` (the described repository when
+left out). The path follows the file's rule, a port goes only with a path, and two items that would
+read alike on one service need captions of their own; anything else is refused before HQ is asked
+(HC-TRY-SHAPE). zcp sends it as the edit's `try` beside `body`, `{repo, setup, page?, path?, port?,
+caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the
+description it was given with; it keeps it with the words in the ledger (HC-TRY). In HQ it is part of
+the description's revision (a Try change changes `revision.text`), and a head not yet described opens
+each service's usual page. HQ answers the Try it keeps as `revision.try`, `[]` for none; an answer
+without it is an HQ that keeps no Try, and the result says the card opens the usual pages
+(HC-TRY-ANSWER). zcp never asks the page itself: a Try names only what the agent's browser check
+showed. A page every Draft of the service has belongs in the file, not in Try.
+
 ### 2.9 Updates in the product — one reader, one verb
 
 The web client knows **nothing about versions** except the floor it needs to sign in

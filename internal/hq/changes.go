@@ -161,6 +161,18 @@ const (
 	ChangeClosed = "closed"
 )
 
+// TryItem is one page of a result's Try (spec-mate §2.8g): a page the
+// service's .zcp/links.jsonl declares by Page, or a Path for this result,
+// with Port only where the service has several HTTP listeners. Never a host.
+type TryItem struct {
+	Repo    string `json:"repo"`
+	Setup   string `json:"setup"`
+	Page    string `json:"page,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Port    int    `json:"port,omitempty"`
+	Caption string `json:"caption,omitempty"`
+}
+
 func ChangeIsOpen(state string) bool {
 	return state == ChangeOpen
 }
@@ -235,6 +247,9 @@ type ChangeRevision struct {
 	// revision-guarded write.
 	Text  string `json:"text"`
 	State string `json:"state"`
+	// Try is the result's pages the revision carries, [] for none; nil
+	// from an HQ that keeps no Try.
+	Try *[]TryItem `json:"try,omitempty"`
 }
 
 // ChangeStanding is HQ's answer for the current reader. The private draft
@@ -671,8 +686,11 @@ func (c Client) FinishPreviewBuild(ctx context.Context, id string, result Previe
 // parts the work changes as the agent states them, absent when it states
 // none (zeropsio/mate-hq:spec/changes.md, the revision's selection).
 type ChangeEdit struct {
-	Title         *string           `json:"title,omitempty"`
-	Body          *string           `json:"body,omitempty"`
+	Title *string `json:"title,omitempty"`
+	Body  *string `json:"body,omitempty"`
+	// Try is the result's pages, part of the description revision: a list
+	// replaces HQ's, [] clears it, nil leaves it as HQ holds it.
+	Try           *[]TryItem        `json:"try,omitempty"`
 	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
 	Handover      bool              `json:"handover,omitempty"`
 	Parts         []PartRef         `json:"parts,omitempty"`

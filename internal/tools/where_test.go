@@ -640,14 +640,14 @@ func TestDescription_WGKeptHead_ExplicitDescribeBindsWordsToNewHead(t *testing.T
 			dir := t.TempDir()
 			ref := changeRef{AppID: "app", Repo: "repo", Number: 7}
 			pick := changePick{Branch: "feature"}
-			if err := keepChangeDescription(dir, ref, pick, words, "title", tc.previousHead); err != nil {
+			if err := keepChangeDescription(dir, ref, pick, words, "title", tc.previousHead, nil); err != nil {
 				t.Fatal(err)
 			}
 			before, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Number)
 			if err != nil || !found || before.Description == nil || before.Description.Text != words || before.Description.Head != tc.previousHead {
 				t.Fatalf("before new call: %+v, found %v, err %v", before.Description, found, err)
 			}
-			if err := keepChangeDescription(dir, ref, pick, words, "title", newHead); err != nil {
+			if err := keepChangeDescription(dir, ref, pick, words, "title", newHead, nil); err != nil {
 				t.Fatal(err)
 			}
 			after, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Number)
@@ -710,7 +710,7 @@ func TestDescription_WGAckHead_OldAcknowledgementKeepsNewWords(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			ref := changeRef{AppID: "app", Repo: "repo", Number: 7}
-			if err := keepChangeDescription(dir, ref, changePick{Branch: "feature"}, "words", "title", tc.keptHead); err != nil {
+			if err := keepChangeDescription(dir, ref, changePick{Branch: "feature"}, "words", "title", tc.keptHead, nil); err != nil {
 				t.Fatal(err)
 			}
 			forgetChangeDescription(dir, ref, "words", tc.ackHead)
