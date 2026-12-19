@@ -540,7 +540,7 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 	statusPath := filepath.Join(t.TempDir(), "status.json")
 	t.Setenv(mate.EnvStatusFile, statusPath)
 	var atHandover map[string]mate.CopyState
-	callersRead := false
+	var callsAtHandover []string
 	var rig *handoverRig
 	rig = newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPatch {
@@ -552,17 +552,19 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 			for _, lease := range status.Copies.Leases {
 				atHandover[lease.Alias] = lease.State
 			}
-			stub := rig.d.ssh.(*leaseStubSSH)
-			stub.mu.Lock()
-			callersRead = slices.ContainsFunc(stub.calls, func(command string) bool { return strings.Contains(command, "for f in zerops.yaml zerops.yml") })
-			stub.mu.Unlock()
+			lease, _, err := ops.LeaseTarget(rig.d.stateDir, "apipool-3")
+			if err != nil {
+				return nil, err
+			}
+			callsAtHandover = lease.Calls
 		}
 		return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
 	})
-	// The agent's copy of the api on the branch, last read starting, and a
-	// docs part the callers pass reads the copy's values for.
+	// The agent's copy of the api on the branch, last read starting, whose
+	// values point at the web app beside it in the repository, and a docs
+	// part the callers pass reads the copy's values for.
 	writeContractLeaseRecord(t, rig.d.stateDir, "apipool", "svc-apipool", "c-3", 3, "feature", "https://hq.example/git/org-1/app/code", "", &hq.RepoRef{AppID: "app", Repo: "code"})
-	for part, repo := range map[string]string{"api": "code", "docs": "docs"} {
+	for part, repo := range map[string]string{"api": "code", "web": "code", "docs": "docs"} {
 		meta := &workflow.ServiceMeta{Hostname: part + "pool", HQ: &workflow.HQRepoRef{AppID: "app", Repo: repo},
 			DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part + "pool"}, Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part + "stage"}}}
 		if err := workflow.WriteServiceMeta(rig.d.stateDir, meta); err != nil {
@@ -581,6 +583,7 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 	}
 	c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"api","port":3000,"command":"run api","preview":true}]}`)
 	c.StableNumber = 3
+	c.YAMLFile, c.YAML = "zerops.yaml", "zerops:\n  - setup: apistage\n    run:\n      envVariables:\n        WEB_URL: http://webstage:3000\n"
 	// The checkout answers its reads; the copy's container, its supervisor.
 	stub, ok := rig.d.ssh.(*leaseStubSSH)
 	if !ok {
@@ -599,8 +602,9 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 	if failed || len(rig.written()) != 1 {
 		t.Fatalf("handover = %s, edits %+v, want it taken", body, rig.written())
 	}
-	if !callersRead {
-		t.Errorf("HQ heard the handover before the callers pass read the Draft's copy")
+	// Only the callers pass reads which parts of the Draft the api calls.
+	if !slices.Equal(callsAtHandover, []string{"webstage"}) {
+		t.Errorf("the api's copy called %q when HQ heard the handover, want the web app: the callers pass ran first", callsAtHandover)
 	}
 	if want := map[string]mate.CopyState{"apipool-3": mate.CopyRunning}; !maps.Equal(atHandover, want) {
 		t.Errorf("copies when HQ heard the handover = %v, want %v", atHandover, want)
