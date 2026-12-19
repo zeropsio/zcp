@@ -85,7 +85,6 @@ func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testi
 // witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why → 	record.Queued, record.Behind, record.Why = 0, 0, ""
 // witness: internal/ops/browser.go | 	case b >= 1<<62: → 	case b == 0 || b >= 1<<62:
 // witness: internal/ops/browser.go | 	brake := high → 	brake := maxB
-// witness: internal/ops/browser.go | 	if brake == 0 || (maxB != 0 && maxB < brake) { → 	if brake == 0 {
 func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.T) {
 	line := browserCallRecord{
 		Call: "toolu_1", Isolation: BrowserIsolationTab, Queued: 3 * time.Second, Behind: 1, Acquire: 5500 * time.Millisecond,

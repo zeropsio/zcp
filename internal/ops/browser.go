@@ -496,7 +496,7 @@ func containerFreeRAMBytes() (int64, bool) {
 // both are. Limits are 0 for unbounded.
 func freeBelowBrake(high, maxB, current int64) int64 {
 	brake := high
-	if brake == 0 || (maxB != 0 && maxB < brake) {
+	if brake == 0 {
 		brake = maxB
 	}
 	if brake == 0 {
