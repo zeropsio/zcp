@@ -519,7 +519,7 @@ func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testin
 
 // witness: internal/tools/draft_tier_repair.go | Parents: []string{head, main}, → Parents: []string{head},
 // witness: internal/tools/draft_tier_repair.go | if slices.Contains(bundle.TierHostnames(before), host) || bundle.TierListsService(edited, host) { → if true || slices.Contains(bundle.TierHostnames(before), host) {
-// witness: internal/tools/draft_tier_repair.go | 	return group.Mergeability == hq.MergeConflict && → 	return group.Mergeability != hq.MergeConflict &&
+// witness: internal/tools/draft_tier_repair.go | r.Repo == hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) && → r.Repo == hq.RecipeRepo && r.Mergeability != hq.MergeConflict }) &&
 func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true, true)
@@ -611,7 +611,7 @@ func clashedDraft(standing hq.ChangeStanding, app, recipe string, appClash bool)
 
 // witness: internal/tools/draft_tier_repair.go | 	if !change.ClashAsked() { → 	if false {
 // witness: internal/hq/changes.go | 	return s != nil && s.Notice != "" && (s.Kind == StandingConflict || s.Kind == StandingNotMerged) → 	return s != nil && s.Notice != ""
-// witness: internal/tools/draft_tier_repair.go | 		!slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) → 		true
+// witness: internal/tools/draft_tier_repair.go | 		!slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) → 		true
 // witness: internal/tools/draft_tier_repair.go | 	case draft.Kind == hq.DraftWorking: → 	case draft.Kind != "":
 func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *testing.T) {
 	t.Parallel()

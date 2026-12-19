@@ -129,10 +129,13 @@ func recipeClashOf(c hq.MateChange) recipeClash {
 // recipeClashOnly is whether c's branch clashes with main in the recipe
 // repository and in no code repository: the clash the agent cannot repair,
 // having no write path to the recipe's entries.
-func recipeClashOnly(c hq.MateChange) bool {
-	group, _ := c.In(hq.RecipeRepo)
-	return group.Mergeability == hq.MergeConflict &&
-		!slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict })
+func recipeClashOnly(c hq.MateChange) bool { return recipeReposClashOnly(c.Repos) }
+
+// recipeReposClashOnly is whether, of repos, the recipe repository alone
+// clashes with main.
+func recipeReposClashOnly(repos []hq.ChangeRepo) bool {
+	return slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo == hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) &&
+		!slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict })
 }
 
 // handedOverWords is the description HQ holds for c, which zcp hands c over
