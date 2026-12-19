@@ -145,26 +145,24 @@ func recipeSuperseded(ctx context.Context, scratch *hq.Scratch, main string, clo
 }
 
 // recipeCarriedByMain reports whether main holds every file rev holds, as
-// rev holds it; false when git cannot tell.
+// rev holds it: the same object as a plain file at the same path, which is
+// what writing rev's files over main would leave unchanged; false when git
+// cannot tell.
 func recipeCarriedByMain(ctx context.Context, scratch *hq.Scratch, main, rev string) bool {
-	paths, err := scratch.Paths(ctx, rev)
+	held, err := scratch.Blobs(ctx, rev)
 	if err != nil {
 		return false
 	}
-	files := make(map[string]string, len(paths))
-	for _, path := range paths {
-		body, found, err := scratch.File(ctx, rev, path)
-		if err != nil || !found {
+	onMain, err := scratch.Blobs(ctx, main)
+	if err != nil {
+		return false
+	}
+	for path, blob := range held {
+		if m, ok := onMain[path]; !ok || m.Mode != "100644" || m.ID != blob.ID {
 			return false
 		}
-		files[path] = body
 	}
-	with, err := scratch.TreeWith(ctx, main, files)
-	if err != nil {
-		return false
-	}
-	mainTree, err := scratch.Tree(ctx, main)
-	return err == nil && with == mainTree
+	return true
 }
 
 // recipeManagedSteer is what the reconcile says when tiers on main lack a

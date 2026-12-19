@@ -252,6 +252,37 @@ func (s *Scratch) Paths(ctx context.Context, rev string) ([]string, error) {
 	return paths, nil
 }
 
+// Blob is a file as a tree holds it: its mode and its object id.
+type Blob struct {
+	Mode string
+	ID   string
+}
+
+// Blobs is every entry rev holds below its directories, by path, from one git
+// process: a caller comparing two trees file by file compares ids, not
+// bodies. A submodule's entry is there too, its mode 160000.
+func (s *Scratch) Blobs(ctx context.Context, rev string) (map[string]Blob, error) {
+	rev, err := s.treeish(ctx, rev)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.git(ctx, nil, "ls-tree", "-r", "-z", rev)
+	if err != nil {
+		return nil, err
+	}
+	blobs := map[string]Blob{}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		meta, path, ok := strings.Cut(entry, "\t")
+		if !ok {
+			continue
+		}
+		if fields := strings.Fields(meta); len(fields) == 3 {
+			blobs[path] = Blob{Mode: fields[0], ID: fields[2]}
+		}
+	}
+	return blobs, nil
+}
+
 // File is path as rev holds it, byte for byte; found is false when rev holds
 // no such file.
 func (s *Scratch) File(ctx context.Context, rev, path string) (body string, found bool, err error) {
