@@ -524,11 +524,11 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 // and started dev servers in: ensurePublicAccessAt on the lease's pool —
 // eligibility, intent and the enable-once stamp as ever — with no readiness
 // wait (a dev server may still be compiling; verify probes the preview). It
-// answers its warnings as a note.
-func leasePublicAccess(client platform.Client, projectID, stateDir string) func(context.Context, string) string {
-	return func(ctx context.Context, alias string) string {
+// answers whether the pool's subdomain serves now, and its warnings as a note.
+func leasePublicAccess(client platform.Client, projectID, stateDir string) func(context.Context, string) (bool, string) {
+	return func(ctx context.Context, alias string) (bool, string) {
 		if client == nil {
-			return ""
+			return false, ""
 		}
 		result := &ops.DeployResult{}
 		ensurePublicAccessAt(ctx, client, nil, projectID, stateDir, alias, result, nil, func() string { return "" })
@@ -536,7 +536,7 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 		if len(result.Warnings) > 0 {
 			note = "the pool's public access: " + strings.Join(result.Warnings, "; ")
 		}
-		return note
+		return result.SubdomainAccessEnabled, note
 	}
 }
 

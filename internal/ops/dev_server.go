@@ -155,6 +155,10 @@ type DevServerResult struct {
 	// LeaseActivity is that read's activity of the lease's checkout; the
 	// envelope's leases[] carries it beside Unsaved.
 	LeaseActivity *topology.LeaseActivity `json:"-"`
+	// subdomainOn: the caller has just found or switched the lease's pool's
+	// subdomain on, so a preview URL is built without waiting for the pool's
+	// own flag to show it (leasePreviewURL's requireOn).
+	subdomainOn bool
 }
 
 // DevServerRead is one read-only supervisor or lease checkout result.
@@ -1033,7 +1037,7 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		p.previewPortBase = ds.Declared.PreviewPortBase
 		p.draftAddress = func() string {
 			port := leaseDraftPort(p, ds)
-			return LeasePreviewURL(ctx, client, projectID, p.lease.Pool, port)
+			return leasePreviewURL(ctx, client, projectID, p.lease.Pool, port, false)
 		}
 	}
 	runtimeEntry := p.lease != nil && !isDeclared && leaseHasDeclaredPreview(ds.Declared, p.lease.Pool)
@@ -1924,7 +1928,7 @@ func devServerURL(hostname string, port int, healthPath string) string {
 func DevServerSubdomainURL(ctx context.Context, client platform.Client, projectID string, result *DevServerResult) (string, error) {
 	if result.Pool != "" {
 		// A lease is reached on its preview port, at the pool's subdomain.
-		return LeasePreviewURL(ctx, client, projectID, result.Pool, result.PreviewPort), nil
+		return leasePreviewURL(ctx, client, projectID, result.Pool, result.PreviewPort, false), nil
 	}
 	if result.Port == 0 {
 		return "", nil

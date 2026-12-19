@@ -208,7 +208,7 @@ func scrubSecrets(text string, secrets []string) string {
 // (nil): the acquire's notes already say what is wrong with the supervisor,
 // and zerops_dev_server action=status reads it. Beside them it answers the
 // lease's Draft (LeaseDraft) from the same read's previewPortBase.
-func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord) ([]topology.DevServerState, *LeaseDraft) {
+func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdomainOn bool) ([]topology.DevServerState, *LeaseDraft) {
 	ds, err := ReadDevServers(ctx, d.SSH, rec.alias(), "")
 	if err != nil {
 		return nil, nil
@@ -217,11 +217,11 @@ func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord) ([]to
 	if base := ds.Declared.PreviewPortBase; base > 0 {
 		draft = &LeaseDraft{From: base + 1, To: base + devsup.PoolContainerCeiling}
 		if rec.StableNumber > 0 {
-			draft.URL = LeasePreviewURL(ctx, d.Client, d.ProjectID, rec.PoolHostname, base+rec.StableNumber)
+			draft.URL = leasePreviewURL(ctx, d.Client, d.ProjectID, rec.PoolHostname, base+rec.StableNumber, false)
 		}
 	}
 	ds.Service = rec.PoolHostname
-	servers := DevServerStates(ctx, d.Client, d.ProjectID, &DevServerResult{Hostname: rec.alias(), Pool: rec.PoolHostname, Read: ds})
+	servers := DevServerStates(ctx, d.Client, d.ProjectID, &DevServerResult{Hostname: rec.alias(), Pool: rec.PoolHostname, Read: ds, subdomainOn: subdomainOn})
 	if runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled {
 		target := MateCopyTarget{Hostname: rec.alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
 		if err := ReportMateCopy(ctx, d, mate.StatusFilePath(), target, ds); err != nil {

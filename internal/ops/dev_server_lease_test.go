@@ -173,6 +173,16 @@ func TestLeasePreviewURL_BuiltFromThePoolsSubdomainAndThePreviewPort(t *testing.
 			}
 		})
 	}
+
+	// witness: internal/ops/dev_server_envelope.go | if err != nil || (requireOn && !detail.SubdomainAccess) { → if err != nil {
+	t.Run("the pool's subdomain is off", func(t *testing.T) {
+		t.Parallel()
+		off := poolClient(0, httpPorts...)
+		off.WithServices([]platform.ServiceStack{{ID: "svc-pool", Name: "devpool", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"), Ports: httpPorts}})
+		if got := LeasePreviewURL(context.Background(), off, "p1", "devpool", 9003); got != "" {
+			t.Fatalf("LeasePreviewURL = %q with the subdomain off, want none", got)
+		}
+	})
 }
 
 func TestDevServerStates_LeaseAlias_PreviewServerCarriesThePreviewURL(t *testing.T) {

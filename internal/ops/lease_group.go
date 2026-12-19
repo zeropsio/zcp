@@ -481,16 +481,18 @@ func finishLeaseAcquire(ctx context.Context, d LeaseDeps, groupKey, branch strin
 			if !m.supervised {
 				return
 			}
+			on := false
 			if d.PublicAccess != nil {
 				begun := d.now()
-				note := d.PublicAccess(ctx, m.rec.alias())
+				var note string
+				on, note = d.PublicAccess(ctx, m.rec.alias())
 				m.view.Note = joinNotes(m.view.Note, note)
 				if m.view.Timings != nil {
 					m.view.Timings.PublicAccessMs = d.sinceMs(begun)
 				}
 			}
 			begun := d.now()
-			m.view.DevServers, m.view.Draft = acquiredDevServers(ctx, d, m.rec)
+			m.view.DevServers, m.view.Draft = acquiredDevServers(ctx, d, m.rec, on)
 			if m.view.Timings != nil {
 				m.view.Timings.DevServersMs = d.sinceMs(begun)
 			}

@@ -30,10 +30,10 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 	previews := map[int]string{}
 	previewOf := func(port int) string {
 		if port == result.PreviewPort && result.PreviewURL != "" {
-			return result.PreviewURL // built by the caller
+			return result.PreviewURL // built by the caller, who has just enabled the subdomain
 		}
 		if _, ok := previews[port]; !ok {
-			previews[port] = LeasePreviewURL(ctx, client, projectID, result.Pool, port)
+			previews[port] = leasePreviewURL(ctx, client, projectID, result.Pool, port, !result.subdomainOn)
 		}
 		return previews[port]
 	}
@@ -119,18 +119,23 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 	return urls
 }
 
-// LeasePreviewURL is a lease's public address, the one every read of a lease
-// reports: the pool's subdomain on the lease's preview port (docs/spec-mate.md
-// §2.8a.1 previewPortBase), built from the pool's REST-authoritative detail.
-// The pool, not the lease alias, is the service that has the subdomain. It is
-// "" where the pool does not declare port or cannot be read, and for a lease
-// with no preview port. A declared port is enough: port is the lease's preview
-// port — previewPortBase + its container's stable number, a port of the
-// declaration's preview range — and no read gates it on the port's
-// httpSupport or the pool's subdomainAccess flag (docs/spec-workflows.md §8
-// PS-17, DP-36): the acquire turns the pool's subdomain on, and an address a
-// read dropped while the preview served never came back.
+// LeasePreviewURL is a lease's public address: the pool's subdomain on the
+// lease's preview port (docs/spec-mate.md §2.8a.1 previewPortBase). The pool,
+// not the lease alias, is the service that has the subdomain. It is "" while
+// the pool's subdomain is off or the pool does not declare port, and for a
+// lease with no preview port. A declared port is enough: port is the lease's
+// preview port — previewPortBase + its container's stable number, a port of
+// the declaration's preview range — and a pool reports its ports without
+// httpSupport while its subdomain is off and for a while after it went on
+// (the flag follows the subdomain, docs/spec-workflows.md §8 PS-17).
 func LeasePreviewURL(ctx context.Context, client platform.Client, projectID, pool string, port int) string {
+	return leasePreviewURL(ctx, client, projectID, pool, port, true)
+}
+
+// leasePreviewURL builds the address from the pool's REST-authoritative
+// detail. requireOn false trusts a caller that has just enabled the subdomain
+// (the flag takes a moment to show).
+func leasePreviewURL(ctx context.Context, client platform.Client, projectID, pool string, port int, requireOn bool) string {
 	if port <= 0 || client == nil {
 		return ""
 	}
@@ -143,7 +148,7 @@ func LeasePreviewURL(ctx context.Context, client platform.Client, projectID, poo
 		return ""
 	}
 	detail, err := client.GetService(ctx, svc.ID)
-	if err != nil {
+	if err != nil || (requireOn && !detail.SubdomainAccess) {
 		return ""
 	}
 	if !slices.ContainsFunc(detail.Ports, func(p platform.Port) bool { return p.Port == port }) {
