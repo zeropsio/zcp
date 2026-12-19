@@ -165,9 +165,8 @@ func (g *whereGatherer) start(ctx context.Context) {
 		g.send(ctx, whereEvent{kind: "envelope", envelope: env, err: err})
 	}()
 	go func() {
-		changes, _, _, standing, _ := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
-		state, err := read().State()
-		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: err == nil && tierRepairDue(state)})
+		changes, _, _, standing, state := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
+		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state)})
 	}()
 }
 

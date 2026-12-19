@@ -29,8 +29,8 @@ const tierRepairLog = "tier-repair.log"
 
 // startTierRepair starts `zcp tier-repair` beside the turn, in a session of
 // its own, so the where that saw a person's ask answers within its budget
-// and the repair outlives it. Package-level so tests can stub it.
-var startTierRepair = func(stateDir string) {
+// and the repair outlives it.
+func startTierRepair(stateDir string) {
 	exe, err := os.Executable()
 	if err != nil {
 		return
@@ -40,7 +40,8 @@ var startTierRepair = func(stateDir string) {
 		return
 	}
 	defer out.Close()
-	cmd := exec.Command(exe, tierRepairVerb)
+	// Background: the child outlives this where on purpose.
+	cmd := exec.CommandContext(context.Background(), exe, tierRepairVerb)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = detachedSysProcAttr()
 	if cmd.Start() == nil {
@@ -53,14 +54,15 @@ var startTierRepair = func(stateDir string) {
 func runTierRepairCmd(_ []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), tierRepairTimeout)
 	defer cancel()
-	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
+	lookup := mate.LiveLookup(mate.LiveEnvStorePath)
+	rt := runtime.DetectFrom(lookup)
 	rt.ZCPVersion = server.Version
 	if !rt.InContainer {
 		fmt.Fprintln(os.Stderr, "tier-repair runs inside the project's zcp container")
 		return 1
 	}
 	started := time.Now().UTC().Format(time.RFC3339)
-	lines := tools.RunTierRepair(ctx, httpc.Within(hqCallTimeout), rt, runtime.ContainerStateDir)
+	lines := tools.RunTierRepair(ctx, httpc.Within(hqCallTimeout), rt, runtime.ContainerStateDir, lookup)
 	for _, line := range lines {
 		fmt.Fprintln(os.Stdout, started+" "+line)
 	}

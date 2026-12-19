@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -61,6 +63,11 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 			}
 		}
 		merged, gained, err := mergeDraftTiers(ctx, hqc, *app, c.Branch)
+		if err == nil && merged == "" {
+			// main is in the branch already: another run repaired it and
+			// HQ's mergeability has not caught up.
+			continue
+		}
 		if err != nil {
 			lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp could not merge main in (%v): tell the person the Draft merges once a person brings that branch in step with main",
 				name, c.Branch, hq.RecipeRepo, err))
@@ -122,7 +129,23 @@ func tierRepairDue(state hq.MateState) bool {
 // event and the notice turn's agent only ends its turn. It reads the Mate's
 // state afresh under tierRepairLock, so a repair already done or under way
 // is not done again, and returns the pass's lines.
-func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string) []string {
+func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, lookup func(string) string) []string {
+	if !rt.InContainer || !rt.MateEnabled {
+		return nil
+	}
+	// The recipe repository's address starts with the organisation, which
+	// the environment does not carry (runtime.Info.OrgID).
+	key := lookup(hq.EnvKey)
+	if key == "" {
+		return []string{fmt.Sprintf("the asked recipe repair did not run: %s is not in zcp's environment", hq.EnvKey)}
+	}
+	client, err := platform.NewProjectClient(ctx, key, mate.ResolveAPIHost(lookup("ZCP_API_HOST")), rt.ProjectID)
+	if err == nil {
+		rt.OrgID, err = client.OrgID(ctx)
+	}
+	if err != nil {
+		return []string{fmt.Sprintf("the asked recipe repair did not run: the platform client: %v", err)}
+	}
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
 		return nil
@@ -228,7 +251,9 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 // pushes the merge: each tier main holds, with every service the branch's
 // tier added since the two parted added to it as the branch writes it, and
 // every one it removed since removed. A person's edits on main stay as they
-// are; a service main lists already keeps main's entry. It answers the merge's commit and the titles of the
+// are; a service main lists already keeps main's entry. A branch that holds
+// main already is left as it is, with no commit, so a run over a stale read
+// of HQ's mergeability merges and hands over nothing twice. It answers the merge's commit and the titles of the
 // tiers main holds and the branch does not, which gain nothing.
 func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (commit string, gained []string, err error) {
 	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
@@ -247,6 +272,9 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 	base, err := scratch.MergeBase(ctx, head, main)
 	if err != nil {
 		return "", nil, err
+	}
+	if base == main {
+		return "", nil, nil
 	}
 	files := map[string]string{}
 	for _, path := range recipeTierPathList() {
