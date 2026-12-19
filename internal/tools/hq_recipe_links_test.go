@@ -20,7 +20,7 @@ import (
 // tier, api on Stage and Small Production. A value main's entry has stays
 // (Stage's address a person wrote), and neither a value naming the runtime
 // itself, a managed service nor a dev pool's own variable is a link.
-// witness: internal/tools/hq_recipe_links.go | tier.wire(file.Body, bundle.TierLinkValues(body, file.Body)) → tier.wire(file.Body, nil)
+// witness: internal/tools/hq_recipe_links.go | tier.wire(file.Body, bundle.TierLinkValues(body, file.Body)) → tier.wire(file.Body, bundle.TierCallerValues(body, file.Body, nil))
 // witness: internal/ops/bundle/group_parts.go | return slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return part == caller }) → return parts
 func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testing.T) {
 	t.Parallel()
