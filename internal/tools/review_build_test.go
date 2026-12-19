@@ -4262,7 +4262,7 @@ func TestPreviewBuild_RBStuck_AProcessPastItsLimitFailsByItsId(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_run.go | line += " (Zerops process " + id + ")" → line += ""
-func TestReviewRetry_RBRetry_TheEndNamesEachWaitingPartAndItsZeropsProcess(t *testing.T) {
+func TestReviewRetry_RBRetryEnd_NamesEachWaitingPartAndItsZeropsProcess(t *testing.T) {
 	t.Parallel()
 	parts := []previewPart{
 		{state: partBuilding, reason: "Zerops did not answer about the candidate's build",
