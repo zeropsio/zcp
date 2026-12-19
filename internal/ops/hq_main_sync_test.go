@@ -24,6 +24,7 @@ func zcpSeedMain(t *testing.T, dir string) {
 }
 
 func TestMainSync_ASeedOnlyMainTakesHQsMainAndNothingOfTheAgentsMoves(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -119,6 +120,7 @@ func TestMainSync_ASeedOnlyMainTakesHQsMainAndNothingOfTheAgentsMoves(t *testing
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			pair := baseLabOn(t, landedBase, tc.pair)
 			remote := runGit(t, pair, "remote", "get-url", "origin")
 			base := runGit(t, filepath.Dir(remote), "--git-dir", remote, "rev-parse", "main")
@@ -160,6 +162,7 @@ func TestMainSync_ASeedOnlyMainTakesHQsMainAndNothingOfTheAgentsMoves(t *testing
 }
 
 func TestMainSync_RunTwiceChangesNothingMore(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -190,6 +193,7 @@ func TestMainSync_RunTwiceChangesNothingMore(t *testing.T) {
 // switches it to HQ's. The switch does not take — `main` is theirs now —
 // and the checkout is left on `main` at their commit, never detached.
 func TestMainSync_AMainThatMovesMidSwitchKeepsTheCheckoutOnIt(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -242,6 +246,7 @@ func TestMainSync_AMainThatMovesMidSwitchKeepsTheCheckoutOnIt(t *testing.T) {
 // branch too, it is already on its way and nothing is said; against a `main`
 // holding code it stays commits of its own.
 func TestMainSync_AFirstHistoryOnHQsUnwrittenRootIsPushedAsItIs(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -269,6 +274,7 @@ func TestMainSync_AFirstHistoryOnHQsUnwrittenRootIsPushedAsItIs(t *testing.T) {
 		{name: "against a main holding code it stays commits of its own", base: landedBase, pair: ownHistory, want: MainOwnCommits},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			pair := baseLabOn(t, tc.base, tc.pair)
 			remote := runGit(t, pair, "remote", "get-url", "origin")
 			mainBefore := runGit(t, pair, "rev-parse", "refs/heads/main")

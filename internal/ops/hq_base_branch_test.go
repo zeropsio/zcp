@@ -376,11 +376,13 @@ func baseCases() []baseCase {
 // pair's code is not zcp's to rewrite (the rebase the join replaced lost a
 // hand-resolved merge in wasp-hello-world-app — measured 2026-09-24).
 func TestBuildBaseBranchCommand_DescendsFromMain(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
 	for _, tt := range baseCases() {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			base := tt.base
 			if base == nil {
 				base = hqSeed
@@ -487,6 +489,7 @@ func zcpGitStandIn(pair string) string {
 // remedy can name it literally, with nothing left for the agent's shell to
 // work out.
 func TestBaseBranchRefusal_NotSeed_CarriesTheCommit(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -570,6 +573,7 @@ func TestBaseBranchRefusalRemedy_PlainProject_Unchanged(t *testing.T) {
 // every push until the wiring completes. Each refusal names one remedy, and
 // once it is done the very next attempt puts the pair on its branch.
 func TestBaseBranchRefusalRemedy_TheNextAttemptWires(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -659,6 +663,7 @@ func TestBaseBranchRefusalRemedy_TheNextAttemptWires(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			base := tc.base
 			if base == nil {
 				base = hqSeed
@@ -762,6 +767,7 @@ func assertOnBase(t *testing.T, pair, out string, err error) {
 // rebase that ran unconditionally would change every sha under an open pull
 // request on every pass.
 func TestBuildBaseBranchCommand_Idempotent(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -826,6 +832,7 @@ func TestBuildBaseBranchCommand_Shape(t *testing.T) {
 // land, so its history of its own is still joined onto HQ's seed — tree and
 // working copy untouched — and its `main` descends from HQ's.
 func TestBuildProjectRepositoryCommand_JoinsTheSeed(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -874,6 +881,7 @@ func unseededLab(t *testing.T, seedPair func(t *testing.T, dir string)) (pairDir
 // fetch of the missing ref used to fail every pass forever. A fetch that
 // fails for any other reason still fails the command, nothing moved.
 func TestBuildBaseBranchCommand_UnseededRepository(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("exercises a real git repository")
 	}
@@ -901,6 +909,7 @@ func TestBuildBaseBranchCommand_UnseededRepository(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			pair := unseededLab(t, tt.seed)
 			before := snapshotPair(t, pair)
 
@@ -926,6 +935,7 @@ func TestBuildBaseBranchCommand_UnseededRepository(t *testing.T) {
 	}
 
 	t.Run("a fetch failing for another reason fails the command and moves nothing", func(t *testing.T) {
+		t.Parallel()
 		pair := unseededLab(t, withCode)
 		runGit(t, pair, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
 		runGit(t, pair, "checkout", "-q", "-b", "work")

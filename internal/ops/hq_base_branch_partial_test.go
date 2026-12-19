@@ -8,6 +8,7 @@ import (
 
 // non-parallel: this package's command tests narrow HQGitBound.
 func TestBuildBaseBranchCommand_FirstFetch_DefersBlobsWithFullAncestry(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		command func(string) string
@@ -19,6 +20,7 @@ func TestBuildBaseBranchCommand_FirstFetch_DefersBlobsWithFullAncestry(t *testin
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var historicalCommit, historicalBlob string
 			pair := baseLabOn(t, func(t *testing.T, dir string) {
 				t.Helper()
