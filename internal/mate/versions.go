@@ -1,11 +1,7 @@
 package mate
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,92 +89,6 @@ func LastGoodVersion() (string, error) {
 // nor a release below MinimumMateVersion, a contract this zcp no longer drives.
 func canBeLastGood(version string) bool {
 	return !IsDevVersion(version) && !VersionOlder(version, MinimumMateVersion)
-}
-
-// PlaceDev installs the dev Mate build in tarball into its own version directory for a request to
-// name, and answers its version: refused when the build names a release (a dev build never takes a
-// release's name) or a version below MinimumMateVersion, or fails its smoke test. A version already
-// held is kept only when it came from the same tarball: another build under its name is refused, as
-// update.Store.PlaceDev refuses it for zcp.
-func PlaceDev(ctx context.Context, tarball string) (string, error) {
-	sum, err := fileSHA256(tarball)
-	if err != nil {
-		return "", err
-	}
-	staging := filepath.Join(VersionsDir(), fmt.Sprintf(".dev-%d", os.Getpid()))
-	if err := os.RemoveAll(staging); err != nil {
-		return "", fmt.Errorf("clear %s: %w", staging, err)
-	}
-	defer func() { _ = os.RemoveAll(staging) }()
-	// A dev Mate declaring last-good's dependencies reuses last-good's (stageFromInstalled); npm otherwise.
-	reused := false
-	if base, err := linkedVersionDir(LastGoodLink()); err == nil {
-		if reused, err = stageFromInstalled(ctx, base, staging, tarball); err != nil {
-			return "", err
-		}
-	}
-	if !reused {
-		if err := npmInstallTarball(ctx, staging, tarball); err != nil {
-			return "", err
-		}
-	}
-	v, err := installedVersionIn(staging)
-	switch {
-	case err != nil:
-		return "", err
-	case !IsDevVersion(v):
-		return "", fmt.Errorf("a dev Mate names a version no release names (<base>-dev.g<sha>.<build time>), not %q", v)
-	case BelowFloor(v):
-		return "", &BelowFloorError{Installed: v, Minimum: MinimumMateVersion}
-	}
-	if held, err := installedVersionIn(VersionDir(v)); err == nil && held == v {
-		if b, err := os.ReadFile(filepath.Join(VersionDir(v), devTarballSum)); err != nil || strings.TrimSpace(string(b)) != sum {
-			return "", fmt.Errorf("another build is held as %s: a dev Mate names its commit and build time, so build again", v)
-		}
-		return v, nil
-	}
-	if err := smokeTestInstall(ctx, staging); err != nil {
-		return "", err
-	}
-	if err := os.RemoveAll(VersionDir(v)); err != nil {
-		return "", fmt.Errorf("clear %s: %w", VersionDir(v), err)
-	}
-	if err := os.WriteFile(filepath.Join(staging, devTarballSum), []byte(sum+"\n"), 0o600); err != nil {
-		return "", fmt.Errorf("record dev Mate %s: %w", v, err)
-	}
-	if err := os.Rename(staging, VersionDir(v)); err != nil {
-		return "", fmt.Errorf("place dev Mate %s: %w", v, err)
-	}
-	return v, nil
-}
-
-// devTarballSum names the file in a dev Mate's version directory holding its tarball's sha256.
-const devTarballSum = ".dev-tarball-sha256"
-
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", fmt.Errorf("read %s: %w", path, err)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// SetLastGood points the Mate's last-good at the installed version v: the updater's commit of a Mate
-// candidate (design §2.2), the one writer of it after birth.
-func SetLastGood(v string) error {
-	if _, err := installedVersionIn(VersionDir(v)); err != nil {
-		return fmt.Errorf("set Mate last-good to %s: %w", v, err)
-	}
-	if err := replaceLink(LastGoodLink(), VersionDir(v)); err != nil {
-		return err
-	}
-	pruneOldVersions(v)
-	return nil
 }
 
 func replaceLink(link, dir string) error {

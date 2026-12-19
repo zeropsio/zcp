@@ -150,26 +150,6 @@ func readBootFile() (bootFile, bool) {
 // docs/mate-contract.md, the updater seam).
 func speaksUpdater(protocol int) bool { return protocol == 1 || protocol == 2 }
 
-// ExitUpdate is the fenced exit (docs/mate-contract.md, the updater seam): the Mate whose drain answered bootID
-// latches exiting and ends gracefully. refused is its 409: another boot, or the drain no longer holds.
-func ExitUpdate(ctx context.Context, bootID string) (refused bool, err error) {
-	body, err := json.Marshal(struct {
-		Protocol int    `json:"protocol"`
-		BootID   string `json:"bootId"`
-	}{2, bootID})
-	if err != nil {
-		return false, fmt.Errorf("encode exit request: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	err = UpdateRequest(ctx, "exit", body, nil)
-	var answered *UpdateHTTPError
-	if errors.As(err, &answered) && answered.Status == http.StatusConflict {
-		return true, nil
-	}
-	return false, err
-}
-
 // ReadUpdateReadiness is one loopback readiness read, bounded to 2 s; an answer of a protocol this
 // zcp does not read is an error, and a request that got no response (not its bound passing) wraps
 // ErrNotAnswering, as DrainUpdate's does.
@@ -190,7 +170,6 @@ func ReadUpdateReadiness(ctx context.Context) (UpdateReadiness, error) {
 	return r, nil
 }
 
-// PostUpdate sends one request to the loopback updater API, bounded to 5 s.
 // OpenCommitted is the commit's cancel to a candidate (docs/mate-contract.md, the updater seam): the Mate drops its
 // database snapshot and only then reopens; an answer of reopened false means the drop failed and the Mate
 // is still a candidate with admission closed.
@@ -217,10 +196,4 @@ func OpenCommitted(ctx context.Context) error {
 		return errors.New("the Mate kept admission closed: it could not drop its database snapshot")
 	}
 	return nil
-}
-
-func PostUpdate(ctx context.Context, path string) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	return UpdateRequest(ctx, path, []byte("{}"), nil)
 }
