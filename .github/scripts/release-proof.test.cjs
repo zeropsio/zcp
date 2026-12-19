@@ -4,10 +4,14 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const selector = require('./select-corpus.cjs');
 
-// Execute the release's real github-script consumer with finite API responses.
+// Execute the release's real github-script consumer (CI's verdict job) with finite API responses.
 const workflow = readFileSync(join(__dirname, '../workflows/knowledge.yml'), 'utf8');
-const script = workflow.split('          script: |\n')[1].split('\n      - name:')[0]
-  .split('\n').map(line => line.slice(12)).join('\n');
+const ciWorkflow = readFileSync(join(__dirname, '../workflows/ci.yml'), 'utf8');
+const verdictJob = ciWorkflow.split('\n  verdict:\n')[1].split(/\n  [a-z-]+:\n/)[0];
+const scriptLines = verdictJob.split('          script: |\n')[1].split('\n');
+const scriptEnd = scriptLines.findIndex(line => line.trim() !== '' && !line.startsWith(' '.repeat(12)));
+const script = scriptLines.slice(0, scriptEnd < 0 ? undefined : scriptEnd)
+  .map(line => line.slice(12)).join('\n');
 const consume = new (Object.getPrototypeOf(async function () {}).constructor)(
   'github', 'context', 'core', 'process', 'require', script);
 const sha = 'a'.repeat(40);
@@ -138,10 +142,14 @@ test('Release corpus download and digest verification fail closed', () => {
   assert.match(releaseWorkflow, /validation:\s+uses: \.\/\.github\/workflows\/ci.yml\s+with:\s+reuse-ci: true/);
   assert.match(releaseWorkflow, /needs: validation/);
   const ci = readFileSync(join(__dirname, '../workflows/ci.yml'), 'utf8');
-  for (const job of ['build-platform', 'build', 'vet-tags', 'vet', 't1', 'lint']) {
-    const consumer = ci.split(`\n  ${job}:\n`)[1].split('\n  ').find(line => line.startsWith('  if:'));
-    assert.match(consumer, /needs\.knowledge\.outputs\.reused != 'true'/, `proven corpus skips release ${job}`);
+  const consumerIf = job => ci.split(`\n  ${job}:\n`)[1].split('\n  ').find(line => line.startsWith('  if:'));
+  for (const job of ['build-platform', 'build', 'vet-tags', 'vet', 'lint']) {
+    assert.match(consumerIf(job), /needs\.verdict\.result != 'failure' && needs\.verdict\.outputs\.artifact == ''/,
+      `a found verdict skips release ${job}`);
   }
+  assert.match(consumerIf('t1'), /needs\.knowledge\.outputs\.reused != 'true'/, 'proven corpus skips release t1');
+  assert.match(ci, /proof-run-id: \$\{\{ needs\.verdict\.outputs\.run-id \}\}\n\s+proof-artifact: \$\{\{ needs\.verdict\.outputs\.artifact \}\}\n\s+proof-digest: \$\{\{ needs\.verdict\.outputs\.digest \}\}/,
+    'the corpus restored is the verdict found');
   assert.match(workflow, /reused: \$\{\{ steps\.verify\.outcome == 'success' \}\}/);
 });
 
@@ -198,9 +206,8 @@ test('Release blocks a main run that skipped tests without a verified verdict', 
 
 test('Only a push to main looks up a same-tree verdict', () => {
   const ci = readFileSync(join(__dirname, '../workflows/ci.yml'), 'utf8');
-  assert.match(ci, /reuse-ci: \$\{\{ inputs\.reuse-ci \|\| false \}\}\n\s+reuse-tree: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}/);
-  assert.match(workflow, /if: inputs\.reuse-ci \|\| inputs\.reuse-tree\n/);
-  assert.match(workflow, /REUSE_MODE: \$\{\{ inputs\.reuse-ci && 'commit' \|\| 'tree' \}\}/);
+  assert.match(verdictJob, /if: \$\{\{ inputs\.reuse-ci \|\| \(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\) \}\}\n/);
+  assert.match(verdictJob, /REUSE_MODE: \$\{\{ inputs\.reuse-ci && 'commit' \|\| 'tree' \}\}/);
 });
 
 test('Release builds never wait on a Go cache restore', () => {

@@ -28,16 +28,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether an earlier green verdict stands for this commit (select-corpus.cjs), decided before the
+  # corpus pull, so build, vet and lint, which read no corpus (the embed has its tracked files), start
+  # at once. Release: the exact commit's verdict, waited for while CI runs; a cancelled run checks in
+  # full. Push to main: a pull request's verdict for the same tree, if any.
+  verdict:
+    name: verdict
+    if: ${{ inputs.reuse-ci || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-22.04
+    outputs:
+      run-id: ${{ steps.proof.outputs.run-id }}
+      artifact: ${{ steps.proof.outputs.artifact }}
+      digest: ${{ steps.proof.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve source commit
+        id: source
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse a green CI verdict (release waits for its exact commit)
+        id: proof
+        uses: actions/github-script@v7
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_TREE: ${{ steps.source.outputs.tree }}
+          REUSE_MODE: ${{ inputs.reuse-ci && 'commit' || 'tree' }}
+        with:
+          script: |
+            const { requireCorpus, selectTreeCorpus } = require('./.github/scripts/select-corpus.cjs');
+            const { SOURCE_SHA, SOURCE_TREE, REUSE_MODE } = process.env;
+            const proof = REUSE_MODE === 'commit'
+              ? await requireCorpus(github, context.repo, SOURCE_SHA)
+              : await selectTreeCorpus(github, context.repo, SOURCE_SHA, SOURCE_TREE);
+            if (proof) {
+              core.setOutput('run-id', proof.runID);
+              core.setOutput('artifact', proof.artifactName);
+              core.setOutput('digest', proof.digest);
+            } else {
+              core.info(`No green CI verdict for tree ${SOURCE_TREE}; checking it in full`);
+            }
+
   knowledge:
+    needs: verdict
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' }}
     uses: ./.github/workflows/knowledge.yml
     with:
-      reuse-ci: ${{ inputs.reuse-ci || false }}
-      reuse-tree: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      proof-run-id: ${{ needs.verdict.outputs.run-id }}
+      proof-artifact: ${{ needs.verdict.outputs.artifact }}
+      proof-digest: ${{ needs.verdict.outputs.digest }}
 
   build-platform:
     name: build ${{ matrix.goos }} ${{ matrix.goarch }}
-    needs: knowledge
-    if: needs.knowledge.outputs.reused != 'true'
+    needs: verdict
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' && needs.verdict.outputs.artifact == '' }}
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -67,11 +112,6 @@ jobs:
             ~/.cache/go-build
           key: go-build-${{ matrix.goos }}-${{ matrix.goarch }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
 
-      - uses: ./.github/actions/restore-knowledge
-        with:
-          artifact: ${{ needs.knowledge.outputs.artifact }}
-          digest: ${{ needs.knowledge.outputs.digest }}
-
       - name: Build
         env:
           CGO_ENABLED: '0'
@@ -82,8 +122,8 @@ jobs:
   # The release's proof (select-corpus.cjs) reads this job by name: every platform built.
   build:
     name: build
-    needs: [knowledge, build-platform]
-    if: ${{ !cancelled() && needs.knowledge.outputs.reused != 'true' }}
+    needs: [verdict, build-platform]
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' && needs.verdict.outputs.artifact == '' }}
     runs-on: ubuntu-22.04
     steps:
       - name: Every platform built
@@ -95,8 +135,8 @@ jobs:
   # ones (api, e2e) included, so no test file rots unseen.
   vet-tags:
     name: vet ${{ matrix.name }}
-    needs: knowledge
-    if: needs.knowledge.outputs.reused != 'true'
+    needs: verdict
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' && needs.verdict.outputs.artifact == '' }}
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -125,11 +165,6 @@ jobs:
             ~/.cache/go-build
           key: go-vet-${{ matrix.first }}${{ matrix.second }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
 
-      - uses: ./.github/actions/restore-knowledge
-        with:
-          artifact: ${{ needs.knowledge.outputs.artifact }}
-          digest: ${{ needs.knowledge.outputs.digest }}
-
       - name: Vet
         env:
           FIRST: ${{ matrix.first }}
@@ -140,8 +175,8 @@ jobs:
 
   vet:
     name: vet
-    needs: [knowledge, vet-tags]
-    if: ${{ !cancelled() && needs.knowledge.outputs.reused != 'true' }}
+    needs: [verdict, vet-tags]
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' && needs.verdict.outputs.artifact == '' }}
     runs-on: ubuntu-22.04
     steps:
       - name: Every tag set vetted
@@ -165,9 +200,11 @@ jobs:
           go-version-file: "go.mod"
           cache: false
 
-      # Keyed on Go and go.sum only and saved on a miss, from a cache that then holds this job's
-      # build alone: it no longer grows with every commit. Go's build cache is content-addressed,
-      # so an entry an older commit left is reused only where its inputs are the same.
+      # Saved under each commit and restored from the newest one of the same Go and go.sum: T1 sits
+      # on CI's critical path (after the corpus), and a cache kept from the first run of a go.sum
+      # rebuilt and reran every package since (93 s against its 60 s budget). Go's build and test
+      # caches are content-addressed, so a package whose inputs (code, files read, env) are the same
+      # reuses its passed result and nothing else; Go trims entries unused for five days.
       - name: Restore Go module and build caches
         uses: actions/cache@v4
         continue-on-error: true
@@ -175,7 +212,9 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-t1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          key: go-t1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-t1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
 
       - uses: ./.github/actions/restore-knowledge
         with:
@@ -187,8 +226,8 @@ jobs:
 
   lint:
     name: lint
-    needs: knowledge
-    if: needs.knowledge.outputs.reused != 'true'
+    needs: verdict
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' && needs.verdict.outputs.artifact == '' }}
     runs-on: ubuntu-22.04
     env:
       LINTER_VERSION: v2.8.0
@@ -201,11 +240,6 @@ jobs:
         id: go
         with:
           go-version-file: "go.mod"
-
-      - uses: ./.github/actions/restore-knowledge
-        with:
-          artifact: ${{ needs.knowledge.outputs.artifact }}
-          digest: ${{ needs.knowledge.outputs.digest }}
 
       - name: Restore golangci-lint binary
         id: lint-binary

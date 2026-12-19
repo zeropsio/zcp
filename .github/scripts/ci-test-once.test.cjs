@@ -8,10 +8,9 @@ const test = require('node:test');
 test('CI runs delegated JS files once with dependencies required', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../workflows/tests.yml'), 'utf8');
   const runs = workflow.split(/\n      - /).filter(step => /go test\b/.test(step.replace(/^\s*#.*$/gm, '')));
-  const liveGitCommand = "go test -race -tags livegit ./internal/ops -run '^(TestHQGit_AnHQThatNeverAcceptsEndsWithinTheBound|TestHQGit_ATransferIsBoundedByItsStallNotItsLength|TestReadOriginTip_StallingOrigin_EndsWithinItsBound)$'";
-  const liveGit = runs.filter(step => step.includes(liveGitCommand));
-  assert.equal(liveGit.length, 1, 'the separate live Git invocation runs only its transport witnesses');
-  const delegated = runs.filter(step => !liveGit.includes(step));
+  // One go test invocation and no other: a second, under its own build tags, compiles the race
+  // build of its packages again (the livegit step did, 54 s) and repeats any delegated JS file.
+  const delegated = runs;
   assert.equal(delegated.length, 1, 'one Go test invocation owns the delegated JS files');
   assert.match(delegated[0], /ZCP_JS_REQUIRED: ['"]?1['"]?/, 'the first invocation requires node and jsdom');
   // Packages named before ./... only order it: go test lists each package once.
