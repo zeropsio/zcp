@@ -13,7 +13,10 @@ test('CI runs delegated JS files once with dependencies required', () => {
   const delegated = runs;
   assert.equal(delegated.length, 1, 'one Go test invocation owns the delegated JS files');
   assert.match(delegated[0], /ZCP_JS_REQUIRED: ['"]?1['"]?/, 'the first invocation requires node and jsdom');
-  // Packages named before ./... only order it: go test lists each package once.
-  assert.match(delegated[0], /go test -race (\.\/[\w/]+ )*\.\/\.\.\. -count=1/);
+  // Each shard runs its own packages of go list ./..., every package in exactly one shard
+  // (test-shard.cjs refuses any other split).
+  assert.match(delegated[0], /PACKAGES: \$\{\{ steps\.shard\.outputs\.packages \}\}/);
+  assert.match(delegated[0], /go test -race \$PACKAGES -count=1/);
+  assert.match(workflow, /go list \.\/\.\.\. \| node \.github\/scripts\/test-shard\.cjs \$\{\{ strategy\.job-total \}\} \$\{\{ matrix\.shard \}\}/);
   assert.ok(workflow.indexOf('npm ci --prefix internal/dataconsole/console/webui') < workflow.indexOf('go test -race'), 'dependencies precede tests');
 });

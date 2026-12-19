@@ -194,7 +194,8 @@ manual dispatch. Ordinary worktree pushes do not start CI. CI builds every targe
 platform, vets the default and build-tagged packages, lints and checks witness
 lines, and runs T1 as a blocking job; it runs no other test. Every other test
 suite runs in the `Tests` workflow (`.github/workflows/tests.yml`) after each
-push to `main` and on dispatch; it blocks no landing, a release of a commit waits
+push to `main` and on dispatch, every package once in one of two jobs
+balanced by measured package time (`.github/scripts/test-shard.cjs`); it blocks no landing, a release of a commit waits
 for that commit's green `Tests` run (`release.yml`, job `tests`, bounded at 20
 minutes, refusing with the reason), and a red run is fixed forward.
 Decision: T1 runs whole in the gate and in every CI run and blocks landing; every other test suite runs after each push to `main`, blocks no landing, and a release waits for its green run on the released commit.
