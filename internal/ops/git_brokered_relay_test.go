@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // G504: the fakes serve git's own http-backend through CGI, in a test
 	"net/http/httptest"
@@ -1051,9 +1052,63 @@ type relayHistory struct{ first, second, third string }
 // `<org>/<app>/<name>` under HQ's /git/) and answers its URL and history.
 func (l *relayLab) repo(t *testing.T, onGitHub bool, name string) (string, relayHistory) {
 	t.Helper()
-	work := t.TempDir()
-	l.git(t, work, "init", "-q", "-b", "main")
+	template, h := relayTemplateRepo(t)
+	side, url := filepath.Join(l.root, "hq"), l.hq.URL+"/git/"+name+".git"
+	if onGitHub {
+		side, url = filepath.Join(l.root, "gh"), l.gh.URL+"/"+name+".git"
+	}
+	if err := copyTree(template, filepath.Join(side, name+".git")); err != nil {
+		t.Fatal(err)
+	}
+	return url, h
+}
+
+// relayTemplate is the bare repository every relayLab.repo copies, built
+// once for the package with a fixed date: a repo was 14 git processes, 117
+// repos a run. Repos made in one second already shared these commits.
+var relayTemplate struct {
+	once sync.Once
+	bare string
+	h    relayHistory
+	err  error
+}
+
+func relayTemplateRepo(t *testing.T) (string, relayHistory) {
+	t.Helper()
+	relayTemplate.once.Do(func() {
+		relayTemplate.bare, relayTemplate.h, relayTemplate.err = buildRelayTemplate()
+	})
+	if relayTemplate.err != nil {
+		t.Fatalf("the relay template repository: %v", relayTemplate.err)
+	}
+	return relayTemplate.bare, relayTemplate.h
+}
+
+func buildRelayTemplate() (string, relayHistory, error) {
 	var h relayHistory
+	dir, err := os.MkdirTemp(opsTestDir, "relay-template-")
+	if err != nil {
+		return "", h, err
+	}
+	work, bare := filepath.Join(dir, "work"), filepath.Join(dir, "template.git")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		return "", h, err
+	}
+	env := []string{"HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "PATH=" + os.Getenv("PATH"), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_DATE=2026-01-02T03:04:05Z", "GIT_COMMITTER_DATE=2026-01-02T03:04:05Z"}
+	git := func(dir string, args ...string) (string, error) {
+		full := append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"}, args...)
+		cmd := exec.CommandContext(context.Background(), "git", full...)
+		cmd.Dir, cmd.Env = dir, env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("fixture git %s: %w\n%s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	if _, err := git(work, "init", "-q", "-b", "main"); err != nil {
+		return "", h, err
+	}
 	for i, files := range []map[string]string{
 		{"app.txt": "first contents\n"},
 		{"app.txt": "second contents\n", "lib.txt": "lib one\n"},
@@ -1061,34 +1116,61 @@ func (l *relayLab) repo(t *testing.T, onGitHub bool, name string) (string, relay
 	} {
 		for f, body := range files {
 			if err := os.WriteFile(filepath.Join(work, f), []byte(body), 0o600); err != nil {
-				t.Fatal(err)
+				return "", h, err
 			}
 		}
-		l.git(t, work, "add", "-A")
-		l.git(t, work, "commit", "-q", "-m", fmt.Sprintf("version %d", i+1))
-		sha := l.git(t, work, "rev-parse", "HEAD")
-		switch i {
-		case 0:
-			h.first = sha
-		case 1:
-			h.second = sha
-		default:
-			h.third = sha
+		if _, err := git(work, "add", "-A"); err != nil {
+			return "", h, err
+		}
+		if _, err := git(work, "commit", "-q", "-m", fmt.Sprintf("version %d", i+1)); err != nil {
+			return "", h, err
+		}
+		sha, err := git(work, "rev-parse", "HEAD")
+		if err != nil {
+			return "", h, err
+		}
+		shas := []*string{&h.first, &h.second, &h.third}
+		*shas[i] = sha
+	}
+	if _, err := git(dir, "clone", "-q", "--bare", work, bare); err != nil {
+		return "", h, err
+	}
+	for _, kv := range [][2]string{{"uploadpack.allowFilter", "true"}, {"uploadpack.allowAnySHA1InWant", "true"}, {"http.receivepack", "true"}} {
+		if _, err := git(bare, "config", kv[0], kv[1]); err != nil {
+			return "", h, err
 		}
 	}
-	side, url := filepath.Join(l.root, "hq"), l.hq.URL+"/git/"+name+".git"
-	if onGitHub {
-		side, url = filepath.Join(l.root, "gh"), l.gh.URL+"/"+name+".git"
-	}
-	bare := filepath.Join(side, name+".git")
-	if err := os.MkdirAll(filepath.Dir(bare), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	l.git(t, work, "clone", "-q", "--bare", work, bare)
-	for _, kv := range [][2]string{{"uploadpack.allowFilter", "true"}, {"uploadpack.allowAnySHA1InWant", "true"}, {"http.receivepack", "true"}} {
-		l.git(t, bare, "config", kv[0], kv[1])
-	}
-	return url, h
+	return bare, h, nil
+}
+
+// copyTree copies the directory src to dst, which must not exist: its
+// directories, regular files and their modes.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is no regular file", path)
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, body, info.Mode().Perm())
+	})
 }
 
 // checkout is the dev service's checkout of url: a `--filter=blob:none`

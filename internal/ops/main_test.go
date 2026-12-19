@@ -9,6 +9,9 @@ import (
 	"github.com/zeropsio/zcp/internal/testgit"
 )
 
+// opsTestDir is the package's own temporary directory, gone after its run.
+var opsTestDir string
+
 // TestMain trusts, once for the whole package and before any test, the
 // certificate of the HTTPS origins the origin-scratch tests serve
 // (origintest): zcp's origin scratch speaks https alone
@@ -18,6 +21,7 @@ import (
 // non-parallel: package Git environment and origin CA are set once before tests.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "zcp-ops-test-")
+	opsTestDir = dir
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
