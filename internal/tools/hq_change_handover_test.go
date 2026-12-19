@@ -697,7 +697,7 @@ func (s callSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, err
 // is asked, as is a handover saying no scope on a Draft set to merge. The
 // declared combination is sent as stated.
 // witness: internal/tools/hq_change_description.go | edit.Scope = ask.Scope → edit.Scope = ""
-// witness: internal/tools/hq_change_description.go | if scope != "" || before == nil || !ops.DraftSetToMerge(*before) { → if true {
+// witness: internal/tools/hq_change_description.go | if scope != "" || before == nil || !ops.DraftSetToMerge(*before) { → if before == nil || true {
 // witness: internal/tools/hq_change_description.go | if scope != hq.ScopeAdded || before == nil || !ops.DraftSetToMerge(*before) { → if true {
 func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.T) {
 	t.Parallel()

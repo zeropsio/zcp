@@ -84,7 +84,7 @@ func runPlaceCases(t *testing.T, cases []placeCase) {
 // Rows 1, 5 and 11: work the person judges with an open Draft goes into it,
 // a Draft set to merge says the added work ends that wish, and another
 // Mate's or a teammate's Draft is never added to.
-// witness: internal/ops/lease_place.go | if !ok { → if false {
+// witness: internal/ops/lease_place.go | if !ok { → if !ok && false {
 func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	t.Parallel()
 	same := LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "Cake filter"}
@@ -136,7 +136,7 @@ func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testi
 // version only while that version holds its current work; otherwise it
 // waits for the person's Accept, a merged change starts from main, a
 // multi-repository change and a teammate's unaccepted Draft are refused.
-// witness: internal/ops/lease_place.go | if ready { → if i >= 0 {
+// witness: internal/ops/lease_place.go | if ready { → if ready || i >= 0 {
 func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T) {
 	t.Parallel()
 	needs3 := LeasePlace{Grouping: PlaceSeparate, Needs: 3, Work: "Order page"}
@@ -162,7 +162,7 @@ func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T)
 
 // A placement that opens a new Draft while HQ admits none is refused naming
 // why; work into an open Draft still goes.
-// witness: internal/ops/lease_place.go | case "", hq.NewDraftAdmitted: → case "", hq.NewDraftAdmitted, "too_many_open":
+// witness: internal/ops/lease_place.go | case "too_many_open": → case "too_many_open_not":
 func TestLeaseStart_LPPlaceNewDraft_RefusesANewDraftHQWouldNotOpen(t *testing.T) {
 	t.Parallel()
 	runPlaceCases(t, []placeCase{
@@ -198,7 +198,7 @@ func TestLeaseStart_LPPlaceUnplaced_NoSilentMainBesideAnOpenDraft(t *testing.T) 
 // A new branch's placement is kept past its leases until its change opens:
 // an opening that finds no lease of the branch reads the kept base and
 // combination, and a forgotten placement reads none.
-// witness: internal/ops/lease_task.go | if found { → if false {
+// witness: internal/ops/lease_task.go | if found { → if found && false {
 func TestLeaseStart_LPPlaceKept_OpensWithThePlacementAfterRelease(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
