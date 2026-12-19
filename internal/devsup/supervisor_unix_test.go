@@ -1236,9 +1236,13 @@ func TestSupervisor_ServersStartedTogetherStartAGapApart(t *testing.T) {
 		at = append(at, *sv.StartedAt)
 	}
 	slices.SortFunc(at, func(x, y time.Time) int { return x.Compare(y) })
+	// Each start begins a gap after the one before it began (startAll);
+	// StartedAt is when its fork returned, which a loaded runner delays by
+	// tens of milliseconds, so one late fork shortens the next gap (a race
+	// run on CI: 474 ms then 333 ms). Started together, the gap is ~0.
 	for i := 1; i < len(at); i++ {
-		if gap := at[i].Sub(at[i-1]); gap < 350*time.Millisecond {
-			t.Fatalf("starts %v apart, want at least the 400 ms gap: %v", gap, at)
+		if gap := at[i].Sub(at[i-1]); gap < r.stagger/2 {
+			t.Fatalf("starts %v apart, want about the 400 ms gap: %v", gap, at)
 		}
 	}
 }
