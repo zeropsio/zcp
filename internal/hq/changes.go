@@ -388,6 +388,8 @@ const (
 type AcceptedVersion struct {
 	Number int            `json:"number"`
 	Repos  []AcceptedRepo `json:"repos"`
+	// Try is the result's pages the version froze with its description.
+	Try []TryItem `json:"try,omitempty"`
 }
 
 // AcceptedRepo is one repository an Accepted version froze: its accepted

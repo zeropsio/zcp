@@ -57,13 +57,10 @@ func echoTry(edit hq.ChangeEdit) string {
 	return string(held)
 }
 
-// withRevisionTry is answer with try set in its revision; answer as it is
-// for try "".
+// withRevisionTry is answer with try set in its revision; for try "", the
+// revision without try, as an HQ before H2 answers.
 func withRevisionTry(t *testing.T, answer, try string) string {
 	t.Helper()
-	if try == "" {
-		return answer
-	}
 	var change map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(answer), &change); err != nil {
 		t.Fatal(err)
@@ -75,6 +72,9 @@ func withRevisionTry(t *testing.T, answer, try string) string {
 		}
 	}
 	revision["try"] = json.RawMessage(try)
+	if try == "" {
+		delete(revision, "try")
+	}
 	held, err := json.Marshal(revision)
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +106,29 @@ func TestDescribe_HCTry_SendsTheResultsPagesWithItsWords(t *testing.T) {
 	edit, body, failed = describeWithTry(t, nil, echoTry)
 	if failed || edit.Try == nil || len(*edit.Try) != 0 || strings.Contains(body, "Try") {
 		t.Errorf("describe without try = %s, sent %v, want [] (a Try ends with its description) and no Try words", body, edit.Try)
+	}
+}
+
+// HC-TRY-ANSWER — HQ's own recorded answers: the Try an edit set reads from
+// revision.try with its words, and a cleared one says nothing.
+// witness: internal/tools/hq_change_try.go | 		held = answer.Revision.Try → 		held = nil
+func TestDescribe_HCTryAnswer_ReadsHQsRecordedRevisionTry(t *testing.T) {
+	t.Parallel()
+	read := func(name string) hq.Change {
+		var change hq.Change
+		if err := json.Unmarshal([]byte(hqtest.Change(t, name)), &change); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return change
+	}
+	sent := []hq.TryItem{{Repo: "code", Setup: "app", Page: "admin"}}
+	held, words := tryAnswer(read("edit.try"), sent, "")
+	if len(held) != 2 || !strings.Contains(words, "Try opens admin on app") || !strings.Contains(words, "(/hypoteka) on app") {
+		t.Errorf("edit.try = %+v, %q; want HQ's two pages and their words", held, words)
+	}
+	held, words = tryAnswer(read("edit.try-none"), nil, "")
+	if held == nil || len(held) != 0 || words != "" {
+		t.Errorf("edit.try-none = %#v, %q; want an empty Try and no words", held, words)
 	}
 }
 

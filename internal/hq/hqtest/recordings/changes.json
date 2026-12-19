@@ -26,6 +26,7 @@
           "revision": {
             "heads": {},
             "text": "da0814f687ddbc520b9a60ac99d4a91b8c6f6321aa0dbc8f6805a51de3d508c6",
+            "try": [],
             "state": "working",
             "head": null
           },
@@ -93,6 +94,7 @@
               "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             },
             "text": "0fc98dacd09fa3714340f48ee7e0acfbc08192a2a887169c6cb4277ddff9e271",
+            "try": [],
             "state": "working",
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
@@ -165,6 +167,7 @@
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "text": "43f704a844e4667cc290292fb5165e0c19299e3baf12b20d4f3863705c0a6491",
+          "try": [],
           "state": "working",
           "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
@@ -239,6 +242,175 @@
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+          "try": [],
+          "state": "ready",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "versions": [],
+        "appId": "app",
+        "number": 7,
+        "mateProjectId": "project",
+        "branch": "feature",
+        "title": "Work",
+        "body": "A description",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": true,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "handover": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "at": "2026-11-28T12:00:00Z"
+        },
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
+      }
+    },
+    "edit.try": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": {
+            "kind": "ready",
+            "note": "first version"
+          },
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": [
+            "alice"
+          ],
+          "move": "accept"
+        },
+        "open": null,
+        "authorUserId": "alice",
+        "revision": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "text": "751fd153b935f370a83559e0a584f16d51071963e92e3a329248f88c70b7e210",
+          "try": [
+            {
+              "repo": "code",
+              "setup": "app",
+              "page": "admin"
+            },
+            {
+              "repo": "code",
+              "setup": "app",
+              "path": "/hypoteka",
+              "port": 3000,
+              "caption": "Kalkulačka"
+            }
+          ],
+          "state": "ready",
+          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "versions": [],
+        "appId": "app",
+        "number": 7,
+        "mateProjectId": "project",
+        "branch": "feature",
+        "title": "Work",
+        "body": "A description",
+        "state": "open",
+        "openedAt": "2026-11-28T12:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "updatedAt": "2026-11-28T12:00:00Z",
+        "ready": true,
+        "comments": 0,
+        "repos": [
+          {
+            "repo": "code",
+            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mergedSha": null,
+            "landedHead": null,
+            "mergeability": "unknown",
+            "behind": false,
+            "mergeRoute": {
+              "via": "hq"
+            }
+          }
+        ],
+        "handover": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "at": "2026-11-28T12:00:00Z"
+        },
+        "repo": "code",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergedSha": null,
+        "landedHead": null,
+        "mergeability": "unknown",
+        "behind": false,
+        "mergeRoute": {
+          "via": "hq"
+        }
+      }
+    },
+    "edit.try-invalid": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 400,
+      "body": {
+        "code": "invalid"
+      }
+    },
+    "edit.try-none": {
+      "route": "PATCH /api/mate/changes/{n}",
+      "status": 200,
+      "body": {
+        "standing": {
+          "draft": {
+            "kind": "ready",
+            "note": "first version"
+          },
+          "change": null
+        },
+        "may": [],
+        "asks": false,
+        "next": {
+          "who": [
+            "alice"
+          ],
+          "move": "accept"
+        },
+        "open": null,
+        "authorUserId": "alice",
+        "revision": {
+          "heads": {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+          "try": [],
           "state": "ready",
           "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
@@ -323,6 +495,7 @@
           "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
         "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+        "try": [],
         "state": "ready",
         "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
@@ -387,6 +560,7 @@
           "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
         "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+        "try": [],
         "state": "ready",
         "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
@@ -494,6 +668,7 @@
           "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
         "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
+        "try": [],
         "state": "ready",
         "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
@@ -807,6 +982,7 @@
           "acceptedBy": "alice",
           "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
           "body": "A description",
+          "try": [],
           "buildId": "build-3",
           "latestBuildId": "build-5",
           "snapshot": {
@@ -916,6 +1092,7 @@
               "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
             },
             "text": "5ecc60c4c4a0ec58d24f604145e9743dcfbb357cc3d147e2ab8ae8f8bdd378ac",
+            "try": [],
             "state": "ready"
           },
           "versions": [],
@@ -1090,6 +1267,7 @@
           "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         },
         "text": "5ecc60c4c4a0ec58d24f604145e9743dcfbb357cc3d147e2ab8ae8f8bdd378ac",
+        "try": [],
         "state": "working"
       },
       "standing": {
@@ -1128,6 +1306,7 @@
             "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
           },
           "text": "e0bcae229f6f8e3785ab536ae7c71fb6992b0fbc88d4d4590b8a523550333aff",
+          "try": [],
           "state": "ready"
         },
         "versions": [],
@@ -1293,6 +1472,7 @@
           "web": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         },
         "text": "e0bcae229f6f8e3785ab536ae7c71fb6992b0fbc88d4d4590b8a523550333aff",
+        "try": [],
         "state": "ready"
       },
       "standing": {
