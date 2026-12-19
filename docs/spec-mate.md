@@ -2556,6 +2556,29 @@ How zcp does it:
   it and its address; nothing once `main` carries them. HQ decides who lands the change: merging it
   creates the part in the environments made from the tiers. A one-part app's tiers carry its part,
   so nothing is said or proposed.
+- Links. A part's link to another, set as a service variable of its stage (the wiring of the
+  stage's environment; never in the stage setup, which production builds too), reaches the tiers
+  by the pass: a tier on `main` holds a runtime's values as they were when it was written, and a
+  stand-up adds no variable to a service the project has (B-2), so a Mate made from the tiers would
+  start its stage without a link set after they landed. Every recipe pass gives each runtime a tier
+  on `main` holds built from a repository the vault values its composed entry reaches another such
+  runtime of that tier by (as a host, a `${host_…}` reference or its subdomain address, read as for
+  a new part's callers) and that runtime's entry on `main` lacks, each wired for that tier:
+  `http://apistage:8080` on the AI Agent tier, `http://api:8080` on Stage and Small Production. A
+  value the entry has, or the tier's project vault on `main` sets, stays as `main` has it, so a
+  link changed after it reached `main` is changed there by a person; a dev pool's own variable, a
+  value reaching a managed service and a secret the tier carries no value of are no link. The
+  edits go as one change titled `Link the app's parts in its environments`, the Mate's one recipe
+  proposal: while another recipe change of the Mate is open, or the pass proposes new parts, they
+  wait for a later pass, and a proposal a person closed unmerged is not proposed again until a
+  later recipe change of the Mate merges. A value the text edit cannot write is named, tier by
+  tier, in the pass's line and the commit message, for a person to add. Its merge changes only
+  declarations, which HQ reports and Core lands (`zeropsio/mate-hq:spec/structure.md`, Core
+  landing): a Mate or an environment made from the tiers afterwards starts with the link, and one
+  made before keeps the variables it holds, a production runtime's missing value named as a gap in
+  its release's review (`zeropsio/mate-hq:spec/delivery.md`, own values)
+  (`TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt`,
+  `TestGroupRecipeFollow_NPLinksFollow_ALinkSetAfterTheTiersLandedIsProposed`).
 - Removal. `zerops_delete` deletes a service only with the person's explicit consent: a call
   whose `consent` does not name the service is refused (`CONSENT_REQUIRED`) and deletes nothing,
   so the agent asks first. With it, a stage of a pair with several leaves `Stages[]`; a pair's
@@ -2577,7 +2600,8 @@ How zcp does it:
   change is brought to `main`'s tree.
 - Tier header. Every tier says it also takes a managed service the Mate's project gained; an app
   with more than one part — parts counted per repository, so a monorepo of pool-keyed pairs is one
-  app of several parts — says it also takes a part's service added or removed. A tier zcp composes
+  app of several parts — says it also takes a part's service added or removed and a link between
+  its parts a runtime lacks. A tier zcp composes
   for a Mate says zcp proposes the whole file anew while it stays exactly as written, and ends its
   header with zcp's mark. A header names no landing rule — who lands zcp's proposals is HQ's,
   and a file on main outlives it (§10.10, `TestGroupTierHeader_SaysWhatZcpProposesIntoAMarkedTier`).
