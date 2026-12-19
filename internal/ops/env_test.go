@@ -449,6 +449,51 @@ func TestEnvSet_WRContainer_AValueNamingAContainerIsRefused(t *testing.T) {
 	}
 }
 
+// WR-POOLLINK: a write to a dev pool's own variables whose value points at
+// another part, by its stage's or its pool's hostname, is refused naming the
+// key, the part and the pool setup to declare it in; the same value on a
+// stage or in the Shared vault, a pool value pointing at its own part or at no
+// part, and any value where no pool is recorded are written.
+// witness: internal/ops/env.go | if len(at) == 0 { → if len(at) >= 0 {
+func TestRefusePoolLinks_WRPoolLink_APoolsLinkToAnotherPartIsRefused(t *testing.T) {
+	t.Parallel()
+	pools := map[string]PoolServes{
+		"apppool": {Part: "appstage", Setup: "apppool"},
+		"apipool": {Part: "apistage", Setup: "apipool"},
+	}
+	for _, tc := range []struct{ value, part string }{
+		{"http://apistage:8080", "apistage"},
+		{"http://apipool:8080", "apipool"},
+		{"http://${apistage_hostname}:8080/v1", "apistage"},
+	} {
+		err := RefusePoolLinks([]string{"API_URL=" + tc.value}, "apppool", pools)
+		if err == nil {
+			t.Fatalf("%s: want a refusal", tc.value)
+		}
+		if !strings.Contains(err.Error(), "API_URL points at "+tc.part) {
+			t.Errorf("%s: refusal names no key and part: %v", tc.value, err)
+		}
+		var pe *platform.PlatformError
+		if !errors.As(err, &pe) || !strings.Contains(pe.Suggestion, "pool setup") {
+			t.Errorf("%s: refusal names no pool setup to declare it in: %v", tc.value, err)
+		}
+	}
+	for _, tc := range []struct {
+		target, value string
+		pools         map[string]PoolServes
+	}{
+		{"appstage", "http://apistage:8080", pools},
+		{"", "http://apistage:8080", pools},
+		{"apipool", "http://apistage:8080", pools},
+		{"apppool", "postgresql://${db_hostname}:5432/app", pools},
+		{"apppool", "http://apistage:8080", nil},
+	} {
+		if err := RefusePoolLinks([]string{"API_URL=" + tc.value}, tc.target, tc.pools); err != nil {
+			t.Errorf("%s on %q: want it written: %v", tc.value, tc.target, err)
+		}
+	}
+}
+
 func TestEnvSet_Project_AllowsLiteralBase64Value(t *testing.T) {
 	t.Parallel()
 

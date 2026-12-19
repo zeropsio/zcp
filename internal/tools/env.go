@@ -343,6 +343,9 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
+			if err := refusePoolLinks(input, options.pools); err != nil {
+				return convertError(err), nil, nil
+			}
 			setResult, err := ops.EnvSet(ctx, client, projectID, input.ServiceHostname, input.Project.Bool(), input.Variables, input.Sensitive.Ptr())
 			if err != nil {
 				return convertError(err), nil, nil
@@ -827,6 +830,16 @@ func resolveEnvWriteTarget(ctx context.Context, client platform.Client, projectI
 		return input, err
 	}
 	return input, refuseKeptService(ctx, client, projectID, "", inMate, input.ServiceHostname, "")
+}
+
+// refusePoolLinks refuses a set's value on a dev pool pointing at another
+// part (ops.RefusePoolLinks); the Shared vault and a zerops_env without pools
+// refuse none.
+func refusePoolLinks(input EnvInput, pools ops.PoolPartsFunc) error {
+	if pools == nil || input.Project.Bool() {
+		return nil
+	}
+	return ops.RefusePoolLinks(input.Variables, input.ServiceHostname, pools())
 }
 
 // envActionDelete is zerops_env's action that removes keys.

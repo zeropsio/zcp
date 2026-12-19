@@ -624,10 +624,12 @@ func (s *Server) registerTools() {
 	// (zerops_env action=ai-key, docs/spec-mate.md §5.8): Mate-gated like every
 	// Mate effect (§2.0), its key asked of HQ under the project key. A Mate's
 	// zcp also records each ask a request opens under the state dir, so a
-	// second request for a key whose ask is open shows no second prompt.
+	// second request for a key whose ask is open shows no second prompt, and a
+	// set on a dev pool refuses a link to another part, which belongs in the
+	// pool setup.
 	var envOpts []tools.EnvOption
 	if s.rtInfo.InContainer && s.rtInfo.MateEnabled {
-		envOpts = append(envOpts, tools.WithOrgAIKey(httpClient), tools.WithVaultAsks(stateDir), tools.WithCardRestarts(func() bool {
+		envOpts = append(envOpts, tools.WithOrgAIKey(httpClient), tools.WithVaultAsks(stateDir), tools.WithPoolLinks(stateDir), tools.WithCardRestarts(func() bool {
 			installed, _ := mate.RunningVersion()
 			return mate.CarriesCardRestart(installed)
 		}))

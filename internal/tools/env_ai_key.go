@@ -31,6 +31,16 @@ type envOptions struct {
 	// cardRestarts says whether this Mate's ask card restarts a saved
 	// value's readers (WithCardRestarts); nil or false: the agent does.
 	cardRestarts func() bool
+	// pools answers each dev pool and the part it serves (WithPoolLinks);
+	// nil refuses no pool's link to another part.
+	pools ops.PoolPartsFunc
+}
+
+// WithPoolLinks makes a set on a dev pool refuse a value pointing at another
+// part (ops.RefusePoolLinks): it belongs in the pool setup, which every Mate
+// of the application builds its pool from. Mate-gated by the server.
+func WithPoolLinks(stateDir string) EnvOption {
+	return func(o *envOptions) { o.pools = poolParts(stateDir) }
 }
 
 type orgAIKey struct {

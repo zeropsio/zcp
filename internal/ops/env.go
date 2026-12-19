@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/preprocess"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -704,6 +705,42 @@ func rejectContainerHostnames(pairs []envPair) error {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("%s names the container %s: every copy reading %s would reach that one container, which a pool hands to whichever Draft takes it next, and zcp wires a container to no branch's copy", p.Key, host, p.Key),
 			"Point at the part's stage hostname instead (http://<stage>:<port> or ${<stage>_hostname}): zcp wires it in each Draft to that branch's copy of the part.")
+	}
+	return nil
+}
+
+// RefusePoolLinks refuses a value written to a dev pool's own variables
+// that points at another part than the pool's (WR-POOLLINK), by that part's
+// stage or pool hostname as wiring.Names.PointsAt reads one: pools is each
+// dev pool and what it serves, target the service written. A lease reads its
+// pool setup and its pool's variables alike, but only the setup is in the
+// code: another Mate of the application can build its pool without the
+// variable. A stage, the Shared vault and a service that is no pool refuse
+// nothing: a stage's link to another part is its environment's own wiring.
+// An entry that does not parse is left to the write's own check.
+func RefusePoolLinks(variables []string, target string, pools map[string]PoolServes) error {
+	serves, ok := pools[target]
+	if !ok {
+		return nil
+	}
+	var others wiring.Names
+	for pool, other := range pools {
+		if other.Part != serves.Part {
+			others.Parts = append(others.Parts, pool, other.Part)
+		}
+	}
+	pairs, err := parseEnvPairs(variables)
+	if err != nil {
+		return nil //nolint:nilerr // the write's own parse reports it
+	}
+	for _, p := range pairs {
+		at := others.PointsAt(p.Value)
+		if len(at) == 0 {
+			continue
+		}
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("%s points at %s, another part, from pool %s's own variables, which stay with this project's pool: another Mate of the application can build its pool without it", p.Key, at[0], target),
+			"Declare it in run.envVariables (or build.envVariables) of the calling part's pool setup in its zerops.yaml, at the called part's stage hostname (http://<stage>:<port> or ${<stage>_hostname}), never its pool's, and commit it: each lease gets it wired to its branch's copy of the called part.")
 	}
 	return nil
 }
