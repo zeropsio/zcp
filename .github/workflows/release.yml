@@ -79,10 +79,22 @@ jobs:
           -X main.version=${{ github.ref_name }}"
           ${{ matrix.pkg || './cmd/zcp' }}
 
+      # Each zcp binary also as <name>.zst (zstd -19 --long=27, about a quarter of the bytes), packed here
+      # beside the other builds while the release waits for Tests, not one after another in the release
+      # job (99 s there). release.json names it packed (encoding zstd, of <name>), taken by loader
+      # >= 1.4.0, this zcp's updater and install.sh where zstd is. TODO(raw-end): the plain binaries go
+      # only when every Mate's loader is >= 1.4.0 (HQ's fleet versions, mate-hq
+      # docs/operations/releases.md), no Mate is left on the in-place updater of a zcp before the packed
+      # take, and install.sh no longer falls back to plain (zstd required); until then both are published.
+      - name: Pack the binary
+        if: matrix.file != 'zcp-devsup-linux-amd64'
+        run: zstd -19 --long=27 -T0 -q "builds/${{ matrix.file }}" -o "builds/${{ matrix.file }}.zst"
+
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.file }}
-          path: ./builds/${{ matrix.file }}
+          path: ./builds/${{ matrix.file }}*
+          if-no-files-found: error
           # Only the release job below reads these; the binaries then live in the release itself.
           retention-days: 7
 
@@ -141,16 +153,13 @@ jobs:
           sha256sum zcp-devsup-linux-amd64 > zcp-devsup-linux-amd64.sha256
           sha256sum zcp-linux-amd64 > zcp-linux-amd64.sha256
 
-      # Each binary also as <name>.zst (zstd -19 --long=27, about a quarter of the bytes); release.json
-      # names it packed (encoding zstd, of <name>), taken by loader >= 1.4.0, this zcp's updater and
-      # install.sh where zstd is. TODO(raw-end): the plain binaries go only when every Mate's loader is
-      # >= 1.4.0 (HQ's fleet versions, mate-hq docs/operations/releases.md), no Mate is left on the
-      # in-place updater of a zcp before the packed take, and install.sh no longer falls back to plain (zstd required); until then both are published.
-      - name: Pack the binaries
+      # The build jobs packed each zcp binary (Pack the binary); release.json names a packed form only
+      # where its file is, so a missing one refuses the release instead of publishing it unpacked.
+      - name: Require every packed binary
         working-directory: ./builds
         run: |
           for b in zcp-linux-amd64 zcp-darwin-amd64 zcp-darwin-arm64 zcp-win-x64.exe; do
-            zstd -19 --long=27 -T0 -q "$b" -o "$b.zst"
+            test -s "$b.zst" || { echo "::error::$b.zst is missing: its build job did not pack it"; exit 1; }
           done
 
       # C8: release.json names every binary's size and sha256, the Mate floor and zcp's capabilities;
