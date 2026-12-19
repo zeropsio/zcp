@@ -18,7 +18,8 @@ import (
 // alone on this Mate's HQ gets its HQ repository (ops.MigrateLeasePlacement),
 // and each pool of the project gets its bearer reference on zcp's service
 // (ops.WritePoolBearerReference), so a pool made before this release, or
-// another way than zcp's import, has one. env is the container's live env
+// another way than zcp's import, has one; zcp's own service gets the Mate's
+// minimum free RAM once (holdMateFreeRAMOnce). env is the container's live env
 // store; each failure is a line said to log.
 func MigrateAtMateStart(ctx context.Context, env func() func(string) string, stateDir string, log func(string)) {
 	lookup := env()
@@ -40,6 +41,7 @@ func MigrateAtMateStart(ctx context.Context, env func() func(string) string, sta
 		return
 	}
 	writePoolBearers(ctx, client, rt.ProjectID, rt.ServiceID, log)
+	holdMateFreeRAMOnce(ctx, client, rt.ServiceID, stateDir, mateFreeRAMRetries(), log)
 }
 
 // writePoolBearers writes the bearer reference of each pool of the project on
