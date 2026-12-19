@@ -82,7 +82,7 @@ func TestErrorClass_E16_AWriteWhoseAnswerWasLostIsUncertainNeverResent(t *testin
 }
 
 // witness: internal/platform/zerops_errors.go | return op.Op == "dial" → return false
-func TestErrorClass_E16_AWriteNeverSentOrRefusedKeepsItsCode(t *testing.T) {
+func TestErrorClass_E17_AWriteNeverSentOrRefusedKeepsItsCode(t *testing.T) {
 	t.Parallel()
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closedURL := closed.URL
