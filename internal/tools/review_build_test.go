@@ -2636,6 +2636,42 @@ func TestReviewStage_RBSourceRefused_UnbuildableSource_FailsWithItsWords(t *test
 	}
 }
 
+// witness: internal/tools/review_build_run.go | refused := platform.ClassOf(err) == platform.ClassRefused → refused := false
+// witness: internal/tools/review_build_run.go | said := maskReviewLogCredentials(platform.WordsOf(err)) → said := maskReviewLogCredentials(err.Error())
+func TestPreviewDeploy_RBCandidateRefused_ZeropsRefusesTheCandidate_FailsWithItsFields(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		call string
+		err  *platform.PlatformError
+		want string
+	}{
+		{call: "BuildAndDeployAppVersion", err: &platform.PlatformError{Code: platform.ErrInvalidZeropsYml, Message: "Invalid parameter provided.", APICode: "zeropsYamlInvalidParameter",
+			APIMeta: []platform.APIMetaItem{{Metadata: map[string][]string{"build.base": {"unknown base ubuntu/static@1.0"}}}}},
+			want: "Invalid parameter provided. (build.base: unknown base ubuntu/static@1.0)"},
+		{call: "CreateAppVersion", err: &platform.PlatformError{Code: platform.ErrPermissionDenied, Message: "Insufficient permissions.", APICode: "insufficientPermissions"},
+			want: "Insufficient permissions."},
+	} {
+		t.Run(tc.call, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			d.client.(*platform.Mock).WithError(tc.call, tc.err)
+			var logged []string
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, log: func(line string) { logged = append(logged, line) }}
+			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
+			part, state, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+			if err != nil || part.Outcome != "failed" || state != partFailed || !strings.Contains(part.Reason, tc.want) {
+				t.Fatalf("Zerops refused the candidate: %+v, state %d, error %v; want a failed part with %q", part, state, err, tc.want)
+			}
+			if !strings.Contains(strings.Join(logged, "\n"), tc.want) {
+				t.Fatalf("Zerops refused the candidate: journal %q; want %q", logged, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/review_build_run.go | errors.As(err, &conflict) → !errors.As(err, &conflict)
 func TestReviewStage_RBConflict_MergeConflictError_ReportsFiles(t *testing.T) {
 	t.Parallel()

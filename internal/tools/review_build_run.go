@@ -839,13 +839,16 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		}
 		return part.wait(submitUnasked, reason), nil
 	}
-	submitted := previewReason("could not submit the Preview candidate: " + maskReviewLogCredentials(err.Error()))
+	said := maskReviewLogCredentials(platform.WordsOf(err))
+	submitted := previewReason("could not submit the Preview candidate: " + said)
 	if ctx.Err() == nil && r.report.log != nil {
-		r.report.log(fmt.Sprintf("Preview build %s, part %s: %v", r.report.buildID, part.result.Part, err))
+		r.report.log(fmt.Sprintf("Preview build %s, part %s: %s", r.report.buildID, part.result.Part, said))
 	}
 	var source *ops.SourceError
-	if errors.As(err, &source) && ctx.Err() == nil && platform.ClassOf(err) != platform.ClassUnreachable {
-		// The source cannot be built: no wait changes git's or the tree's answer.
+	refused := platform.ClassOf(err) == platform.ClassRefused
+	if ctx.Err() == nil && (refused || errors.As(err, &source) && platform.ClassOf(err) != platform.ClassUnreachable) {
+		// The source cannot be built, or Zerops refused what the candidate
+		// carried: no wait changes git's, the tree's or Zerops's answer.
 		return part.wait(submitRefused, submitted), nil
 	}
 	if asked {
