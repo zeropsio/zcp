@@ -350,7 +350,9 @@ func TestBuildGroupRecipe_FailsClosed(t *testing.T) {
 // A value a generator made — random hex, a UUID, base62, base64 — is never a
 // config shape, whatever it is called: the rule does not guess at randomness,
 // it writes as it is only what a person writes a setting as. The guess it
-// replaced missed 55% of 24-character hex and 19% of 32-character.
+// replaced missed 55% of 24-character hex and 19% of 32-character. The rule
+// is no guess, so 300 samples a shape suffice: a rule that wrote even 1% of
+// them as they are fails here 95 times in 100 (5000 took 39 s under -race).
 func TestRecipeSecret_RandomValuesAreGenerated(t *testing.T) {
 	t.Parallel()
 	const (
@@ -358,6 +360,7 @@ func TestRecipeSecret_RandomValuesAreGenerated(t *testing.T) {
 		base62    = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 		base64    = base62 + "+/"
 		base64url = base62 + "-_"
+		samples   = 300
 	)
 	rng := rand.New(rand.NewPCG(20260930, 1)) //nolint:gosec // a seeded generator keeps the samples the same on every run
 	random := func(alphabet string, n int) string {
@@ -389,14 +392,14 @@ func TestRecipeSecret_RandomValuesAreGenerated(t *testing.T) {
 	}
 	for _, shape := range shapes {
 		var written []string
-		for range 5000 {
+		for range samples {
 			value := shape.make()
 			if secret, _ := recipeSecret(ProjectEnvVar{Key: "INSTANCE_REF", Value: value}); !secret {
 				written = append(written, value)
 			}
 		}
 		if len(written) > 0 {
-			t.Errorf("%s: %d of 5000 written as they are, e.g. %q", shape.name, len(written), written[:min(3, len(written))])
+			t.Errorf("%s: %d of %d written as they are, e.g. %q", shape.name, len(written), samples, written[:min(3, len(written))])
 		}
 	}
 }

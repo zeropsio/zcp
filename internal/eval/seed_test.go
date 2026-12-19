@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -75,7 +76,9 @@ func TestSeedImported_MissingFixture_Errors(t *testing.T) {
 // reported as settled (not transitional). Mirror SeedImported_CallsImportServices
 // with a tweaked process state machine.
 func TestSeedSettled_TolerantOfFailed(t *testing.T) {
-	t.Parallel()
+	// non-parallel: withTuneables shortens the cleanup and process polls
+	// (3 s each in production), which this mock answers at once.
+	withTuneables(t, 200*time.Millisecond, 2)
 
 	mock := platform.NewMock().
 		WithImportResult(&platform.ImportResult{
@@ -114,7 +117,9 @@ func TestSeedSettled_TolerantOfFailed(t *testing.T) {
 // CANCELED (not FAILED) when a child deploy fails — both are terminal and both
 // are valid outcomes for a recovery scenario.
 func TestSeedSettled_TolerantOfCanceled(t *testing.T) {
-	t.Parallel()
+	// non-parallel: withTuneables shortens the cleanup and process polls
+	// (3 s each in production), which this mock answers at once.
+	withTuneables(t, 200*time.Millisecond, 2)
 
 	mock := platform.NewMock().
 		WithImportResult(&platform.ImportResult{

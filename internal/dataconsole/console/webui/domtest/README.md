@@ -19,6 +19,7 @@ npm ci
 node domtest/xss.dom.test.js
 node domtest/capability-gating.dom.test.js
 node domtest/readonly-posture.dom.test.js
+node domtest/run.js   # every file in one process, as the Go test runs them
 ```
 
 Or via Go (same skip-clean behavior as CI):

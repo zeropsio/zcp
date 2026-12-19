@@ -421,7 +421,9 @@ func TestCtl_Env_AnswersBeforeTheRestarts(t *testing.T) {
 	// web ignores SIGTERM, so its restart cannot finish before its grace ends:
 	// an answer inside the grace came before the restart, whatever the state
 	// it carries shows of the restart the supervisor has already begun.
-	const grace = 8 * time.Second
+	// 3 s, not more: ctl answers over a local socket in milliseconds, so an
+	// answer that waited for the restart is told apart with seconds to spare.
+	const grace = 3 * time.Second
 	state := runningSupervisor(t, `{"version":1,"servers":[{"name":"web","command":"trap '' TERM; echo \"HQ_HOST=${HQ_HOST-unset}\"; exec sleep 300"}]}`, grace)
 	var pid int
 	waitFor(t, "web to run", func() bool {

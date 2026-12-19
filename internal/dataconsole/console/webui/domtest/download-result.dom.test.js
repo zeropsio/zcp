@@ -134,4 +134,5 @@ async function main() {
   console.log("download-result.dom.test.js OK");
 }
 
-main().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
+module.exports = main;
+if (require.main === module) main().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });

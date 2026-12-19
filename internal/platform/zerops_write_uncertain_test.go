@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,8 +56,14 @@ func TestErrorClass_E16_AWriteWhoseAnswerWasLostIsUncertainNeverResent(t *testin
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(tt.handler)
+			// The hanging handler ends when the case does: srv.Close waits
+			// for its handlers, and the 5 s hold would otherwise be waited out.
+			release, stop := context.WithCancel(context.Background())
+			srv := httptest.NewUnstartedServer(tt.handler)
+			srv.Config.BaseContext = func(net.Listener) context.Context { return release }
+			srv.Start()
 			t.Cleanup(srv.Close)
+			t.Cleanup(stop)
 			z, err := NewZeropsClient("fake-token", srv.URL)
 			if err != nil {
 				t.Fatalf("NewZeropsClient: %v", err)

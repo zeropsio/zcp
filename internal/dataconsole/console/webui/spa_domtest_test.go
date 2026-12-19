@@ -49,21 +49,14 @@ func TestDataConsoleSPADOM(t *testing.T) {
 	if len(tests) == 0 {
 		t.Fatal("no domtest/*.dom.test.js found - the Data Console SPA DOM test seam is missing")
 	}
-
-	for _, tf := range tests {
-		name := filepath.Base(tf)
-		// Each file is its own node process with its own jsdom; none writes a
-		// file or opens a port, so they run side by side (-parallel bounds them).
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, node, name)
-			cmd.Dir = jsDir
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("node %s failed: %v\n%s", name, err, out)
-			}
-		})
+	// One node process runs every file (domtest/run.js): jsdom loads once, not
+	// once per file, which cost 42 processes and some 180 s of CPU in CI.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "run.js")
+	cmd.Dir = jsDir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node domtest/run.js failed: %v\n%s", err, out)
 	}
 }
