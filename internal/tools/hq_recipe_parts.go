@@ -783,6 +783,6 @@ func recipeNewPartsSteps(parts *recipeNewParts, state *hq.MateState) []string {
 			return nil
 		}
 	}
-	return []string{fmt.Sprintf("this Mate's new parts %s reach the tiers new Mates and the group's stage and production are made from only once change #%d (%s) of the recipe repository %q lands: %s",
-		named, parts.Change, parts.ChangeURL, hq.RecipeRepo, recipeLanding)}
+	return []string{fmt.Sprintf("this Mate's new parts %s reach the tiers new Mates and the group's stage and production are made from only once change #%d (%s) of the recipe repository %q lands",
+		named, parts.Change, parts.ChangeURL, hq.RecipeRepo)}
 }

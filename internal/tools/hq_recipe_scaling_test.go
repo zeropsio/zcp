@@ -126,8 +126,8 @@ func TestGroupRecipeScaling_SteersAndProposesOneHostsBlock(t *testing.T) {
 	if answer == nil || answer.Change != 2 || answer.Branch != recipeBranch(2) {
 		t.Fatalf("scaling proposal = %s", text)
 	}
-	if !strings.Contains(text, "HQ lands the change on main by itself") || strings.Contains(text, "reviews and merges") {
-		t.Errorf("scaling proposal = %s, want it to say HQ lands the change by itself unless it changes an environment", text)
+	if !strings.Contains(text, `action=\"status\" names`) || strings.Contains(text, "lands the change on main by itself") || strings.Contains(text, "reviews and merges") {
+		t.Errorf("scaling proposal = %s, want it to leave where the change lands to status, naming no outcome", text)
 	}
 	if change := lab.hq.changeIn(hq.RecipeRepo, 2); change == nil || change.Title != scalingTitle || change.State != hq.ChangeOpen {
 		t.Fatalf("change #2 = %+v, want it open and titled %q", change, scalingTitle)

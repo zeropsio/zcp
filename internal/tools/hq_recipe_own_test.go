@@ -130,7 +130,7 @@ func TestGroupRecipe_ItsOwnTiersFromBeforeAPoolMigration_ProposedAnew(t *testing
 	if len(outcome.Proposed) != 1 || outcome.Proposed[0] != "0 — AI Agent" {
 		t.Errorf("proposed = %v, want the AI Agent tier alone", outcome.Proposed)
 	}
-	for _, want := range []string{"0 — AI Agent", "HQ lands the change on main by itself", "import, stop or start a service in a stage or production environment made from a tier", "a person with production rights to accept it on the project's page", "Changes how"} {
+	for _, want := range []string{"0 — AI Agent", `zerops_workflow action=\"status\" names`, "tell the person nothing of who accepts it"} {
 		if !strings.Contains(outcome.Line, want) {
 			t.Errorf("line %q does not say %q", outcome.Line, want)
 		}
@@ -140,8 +140,10 @@ func TestGroupRecipe_ItsOwnTiersFromBeforeAPoolMigration_ProposedAnew(t *testing
 			t.Errorf("line %q names %q, a place the person cannot find", outcome.Line, not)
 		}
 	}
-	if strings.Contains(outcome.Line, "a person reviews and merges it") {
-		t.Errorf("line %q says a person merges a change HQ may land by itself", outcome.Line)
+	for _, not := range []string{"a person reviews and merges it", "lands the change on main by itself", "a person with production rights"} {
+		if strings.Contains(outcome.Line, not) {
+			t.Errorf("line %q names an outcome Core has not judged yet: %q", outcome.Line, not)
+		}
 	}
 
 	lab.hq.closeChange(hq.RecipeRepo, outcome.Change)

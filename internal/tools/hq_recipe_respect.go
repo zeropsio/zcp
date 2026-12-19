@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -38,9 +40,13 @@ import (
 // <stateDir>/hq-recipe-pushed/<appID>-<number>.json.
 const recipePushedDir = "hq-recipe-pushed"
 
-// recipePushedRecord is the tree zcp last pushed on a recipe change.
+// recipePushedRecord is the tree zcp last pushed on a recipe change, and
+// whether status has still to say that Core landed that push by itself
+// (recipeJudgedSteps): set by the push, cleared once status said it, or
+// once the change waits for a person, closed or left the Mate's state.
 type recipePushedRecord struct {
-	Tree string `json:"tree"`
+	Tree    string `json:"tree"`
+	Landing bool   `json:"landing,omitempty"`
 }
 
 func recipePushedPath(stateDir, appID string, number int) string {
@@ -50,27 +56,65 @@ func recipePushedPath(stateDir, appID string, number int) string {
 // readRecipePushed is the tree zcp last pushed on change number of appID's
 // recipe repository; ok is false when no record names it.
 func readRecipePushed(stateDir, appID string, number int) (tree string, ok bool) {
+	record, ok := readRecipePushedRecord(stateDir, appID, number)
+	return record.Tree, ok
+}
+
+func readRecipePushedRecord(stateDir, appID string, number int) (recipePushedRecord, bool) {
 	data, err := os.ReadFile(recipePushedPath(stateDir, appID, number))
 	if err != nil {
-		return "", false
+		return recipePushedRecord{}, false
 	}
 	var record recipePushedRecord
 	if json.Unmarshal(data, &record) != nil || record.Tree == "" {
-		return "", false
+		return recipePushedRecord{}, false
 	}
-	return record.Tree, true
+	return record, true
 }
 
-// writeRecipePushed keeps tree as the one zcp last pushed on change number.
+// recipeLandingsUnsaid are appID's recipe changes whose last push by zcp
+// status has still to say the landing of, by number.
+func recipeLandingsUnsaid(stateDir, appID string) []int {
+	entries, err := os.ReadDir(filepath.Join(stateDir, recipePushedDir))
+	if err != nil {
+		return nil
+	}
+	var numbers []int
+	for _, entry := range entries {
+		rest, ok := strings.CutPrefix(entry.Name(), appID+"-")
+		if !ok {
+			continue
+		}
+		number, err := strconv.Atoi(strings.TrimSuffix(rest, ".json"))
+		if err != nil {
+			continue
+		}
+		if record, ok := readRecipePushedRecord(stateDir, appID, number); ok && record.Landing {
+			numbers = append(numbers, number)
+		}
+	}
+	slices.Sort(numbers)
+	return numbers
+}
+
+// forgetRecipeLanding clears change number's landing still to say.
+func forgetRecipeLanding(stateDir, appID string, number int) {
+	if record, ok := readRecipePushedRecord(stateDir, appID, number); ok && record.Landing {
+		writeRecipePushed(stateDir, appID, number, record.Tree, false)
+	}
+}
+
+// writeRecipePushed keeps tree as the one zcp last pushed on change number,
+// and whether status has still to say where that push landed (landing).
 // Best-effort: a record that cannot be written leaves the next pass reading
 // the change as someone else's, which pushes nothing over anything.
-func writeRecipePushed(stateDir, appID string, number int, tree string) {
+func writeRecipePushed(stateDir, appID string, number int, tree string, landing bool) {
 	path := recipePushedPath(stateDir, appID, number)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: recipe change record: %v\n", err)
 		return
 	}
-	data, err := json.Marshal(recipePushedRecord{Tree: tree})
+	data, err := json.Marshal(recipePushedRecord{Tree: tree, Landing: landing})
 	if err != nil {
 		return
 	}

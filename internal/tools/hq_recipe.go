@@ -30,20 +30,22 @@ import (
 // files without an SSH round trip.
 const recipePairMountRoot = "/var/www"
 
-// recipeLanding says how a Mate's change in the recipe repository reaches
-// main (HQ's landing rule, mate-hq spec/protocol.md S16b):
-// Core lands it by itself, adds or edits alike, unless its merge would
-// import, stop or start a service in an environment made from a tier — that
-// one waits for a person with recipe_changes_environments. Said after a
-// proposal is made; a steer names the call and leaves the landing to it.
-// Where the person accepts it is Mate's own surface — the project's page,
-// whose card lists it as a change row — so the line names that and nothing
-// else: an agent that invented "Mate → Review … press Merge" sent a person
-// to a place that does not exist (live, 2026-10-30).
-const recipeLanding = "HQ lands the change on main by itself; one whose merge would import, stop or start a service in a stage or production environment made from a tier — " + recipeHeldForPerson + ". One whose tier builds a setup main of its repository does not declare yet lands only once the change adding that setup is merged: say so, and never point a tier at a setup only an open change holds without it. Tell the person so in one line, and what accepting creates or changes, by service and setting: a Stage environment made from a tier, where the project has one, creates the services it lacks; a Production HQ deploys to a project gets it with its next release, billed for what it creates, and a project with none yet starts Production with it at its first release; a Production published to a Git branch or run outside Mate gets nothing from it, so say nothing of Production there; a running service's single-node or highly available variant and its version no release changes, so say that instead"
+// recipeLanding is what the answer of a call that made a Mate's change in
+// the recipe repository says of its landing. Core judges the change only
+// after the push (mate-hq spec/structure.md, Core landing): it lands it by
+// itself unless its merge would change an environment made from a tier,
+// which waits for a person (recipe_changes_environments), or a tier builds a
+// setup main does not declare yet (recipe_setup_not_on_main). So the answer
+// names no outcome: status names the one Core gave (recipeJudgedSteps), and
+// the agent tells the person only that one. Where the person accepts a
+// change is Mate's own surface — the project's page, whose card lists it as
+// a change row — so no words name another place: an agent that invented
+// "Mate → Review … press Merge" sent a person to a place that does not exist
+// (live, 2026-10-30).
+const recipeLanding = "HQ judges the change once it is pushed, and zerops_workflow action=\"status\" names within seconds whether it landed on main or who it waits for: until status names it, tell the person nothing of who accepts it or when. Never point a tier at a setup only an open change holds. Once status names it, tell the person in one line, and what the change creates or changes, by service and setting: a Stage environment made from a tier, where the project has one, creates the services it lacks; a Production HQ deploys to a project gets it with its next release, billed for what it creates, and a project with none yet starts Production with it at its first release; a Production published to a Git branch or run outside Mate gets nothing from it, so say nothing of Production there; a running service's single-node or highly available variant and its version no release changes, so say that instead"
 
 // recipeHeldForPerson is where a change that changes an environment waits:
-// the words both the proposal and a held change's pass give the person.
+// the words status and a held change's pass give the person.
 const recipeHeldForPerson = "it changes how Stage or Production is built — waits for a person with production rights to accept it on the project's page, whose card lists it as a change row worded \"Changes how … is built\"; never name another place to accept it, nor a button to press"
 
 // recipeOutcome is what one pass did. The reconcile reads Line (empty when
@@ -876,7 +878,7 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 		// The branch holds tree already: kept as what zcp proposed, for a
 		// change no record named yet.
 		if pushed, ok := readRecipePushed(comp.stateDir, comp.appID, write.number); !ok || pushed != tree {
-			writeRecipePushed(comp.stateDir, comp.appID, write.number, tree)
+			writeRecipePushed(comp.stateDir, comp.appID, write.number, tree, false)
 		}
 		return write, nil
 	}
@@ -888,7 +890,7 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 	if err := scratch.Push(ctx, commit, write.branch); err != nil {
 		return recipeWrite{}, fmt.Errorf("could not push the recipe to change #%d of the recipe repository %q (%w)", write.number, hq.RecipeRepo, err)
 	}
-	writeRecipePushed(comp.stateDir, comp.appID, write.number, tree)
+	writeRecipePushed(comp.stateDir, comp.appID, write.number, tree, true)
 	write.pushed = true
 	return write, nil
 }

@@ -5712,10 +5712,14 @@ container.
   the Mate's recipe change, the same title, only that tier's `import.yaml`, marked. Core lands it by
   itself unless its merge would import, stop or start a service in a stage or production environment
   made from a tier, which waits for a person with production rights to accept it on the project's
-  page, whose card lists it as a change row worded "Changes how … is built". The agent says so in
-  one line with what accepting does (Stage at once, Production on its next release) and names no other
-  place or button (`recipeLanding`, `recipeHeldForPerson`,
-  `TestHQPass_RecipeChangeJudged`); the AI Agent tier proposed
+  page, whose card lists it as a change row worded "Changes how … is built". Core judges a
+  change only after its push, so the answer of the call that proposed it names no outcome:
+  `zerops_workflow action="status"` names the one Core gave — still judged, waiting for a person,
+  waiting for a setup — and says once that a change zcp pushed landed on main by itself; the agent
+  tells the person that one outcome in one line with what it does (Stage at once, Production on its
+  next release) and names no other place or button (`recipeLanding`, `recipeHeldForPerson`,
+  `TestHQPass_RecipeChangeJudged`, `TestRecipeJudgedSteps_RPJudged_StatusNamesTheOneOutcomeCoreGave`,
+  `TestRecipeJudgedSteps_RPLanded_ALandingIsSaidOnceThenForgotten`); the AI Agent tier proposed
   anew after a pool migration changes no environment. What main lacks still goes first and alone: a
   tier HQ sees for the first time imports nothing, so that change always lands by itself. A person
   who closes such a proposal unmerged is not asked again until a later recipe change of this Mate's

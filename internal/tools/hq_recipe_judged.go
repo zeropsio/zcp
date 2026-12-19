@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -123,4 +124,72 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 func recipeSetupWaitLine(open *hq.MateChange, where string) string {
 	return fmt.Sprintf("Core has not landed the setup change #%d (%s): %s; zcp pushes nothing more for it, and the Mate's other setup proposals wait behind it. It leaves the wait only when the setup reaches main — the code change carrying it merged, or the setup committed to that repository's main — or when a person closes this change in HQ",
 		open.Number, where, workflow.RecipeSetupWait(open.Unbuilt, open.Standing.SetupCarrier()))
+}
+
+// Core judges a recipe change only after its push (zeropsio/mate-hq:
+// spec/structure.md, Core landing), so the answer of the call that proposed
+// it names no outcome (recipeLanding): status does, from the Mate's state.
+
+// recipeJudgedSteps are what status says of the Mate's recipe changes, state
+// as status heard it (nil when it did not): its open change in the one
+// outcome Core's judgement gives — still judged, waiting for a person,
+// waiting for a setup — and, once, each change whose push by zcp Core then
+// landed by itself, read off the record of that push (recipePushedRecord),
+// which forgets a change once said, waiting for a person, closed or gone.
+func recipeJudgedSteps(stateDir string, state *hq.MateState) []string {
+	if state == nil {
+		return nil
+	}
+	read, err := recipeStateOf(*state)
+	if err != nil || read.app == nil {
+		return nil
+	}
+	var steps []string
+	if open := openRecipeChange(read); open != nil {
+		if words, ok := recipeJudgedWords(*open); ok {
+			steps = append(steps, fmt.Sprintf("this Mate's recipe change #%d%s: %s", open.Number, recipeChangeTitled(*open), words))
+		}
+	}
+	for _, number := range recipeLandingsUnsaid(stateDir, *read.app) {
+		i := slices.IndexFunc(read.changes, func(c hq.MateChange) bool { return c.Number == number })
+		switch {
+		case i >= 0 && read.changes[i].State == hq.ChangeMerged:
+			steps = append(steps, fmt.Sprintf("this Mate's recipe change #%d%s landed on main by itself: tell the person so in one line, with what it changes", number, recipeChangeTitled(read.changes[i])))
+		case i >= 0 && read.changes[i].State == hq.ChangeOpen && !recipeWaitsForPerson(read.changes[i]):
+			continue
+		}
+		forgetRecipeLanding(stateDir, *read.app, number)
+	}
+	return steps
+}
+
+// recipeJudgedWords is who acts on the Mate's open recipe change c as Core
+// last judged it, in one outcome; ok is false where the move is the Mate's
+// own or HQ names none, which the Mate's pass words (recipeChangeTurn).
+func recipeJudgedWords(c hq.MateChange) (words string, ok bool) {
+	switch {
+	case c.Next.Waits(hq.NextWaitCore):
+		return "HQ is still judging it — tell the person nothing yet of who accepts it or when, and read status again in a few seconds", true
+	case c.Next.Waits(hq.NextWaitSetup):
+		return "it waits for a setup — " + workflow.RecipeSetupWait(c.Unbuilt, c.Standing.SetupCarrier()) + "; tell the person so", true
+	case recipeWaitsForPerson(c) && c.Verdict == recipeVerdictChangesEnvironments:
+		return recipeHeldForPerson, true
+	case recipeWaitsForPerson(c):
+		return fmt.Sprintf("Core did not land it (%s) — it waits for a person, who lands or closes it on the project's page", c.Verdict), true
+	}
+	return "", false
+}
+
+// recipeWaitsForPerson reports whether Core refused to land c by itself
+// and HQ names a person, or a group of them, to act on it.
+func recipeWaitsForPerson(c hq.MateChange) bool {
+	return c.Verdict != "" && c.Next != nil && !c.Next.Who.Mate && (c.Next.Who.Group != "" || len(c.Next.Who.People) > 0)
+}
+
+// recipeChangeTitled is c's title as a step names it, "" without one.
+func recipeChangeTitled(c hq.MateChange) string {
+	if c.Title == nil || *c.Title == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (%q)", *c.Title)
 }

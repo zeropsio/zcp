@@ -216,11 +216,12 @@ func readRecipeRecord(stateDir string) recipeRequiredRecord {
 }
 
 // recipeStatusSteps are the steps status shows of the last recipe pass's
-// record: the required ones, then the new parts' (recipeNewPartsSteps),
-// state the Mate's state as status heard it, nil when it was not.
+// record: the required ones, then the new parts' (recipeNewPartsSteps), then
+// where the Mate's recipe changes stand (recipeJudgedSteps), state the Mate's
+// state as status heard it, nil when it was not.
 func recipeStatusSteps(stateDir string, state *hq.MateState) []string {
 	record := readRecipeRecord(stateDir)
-	return append(record.Required, recipeNewPartsSteps(record.NewParts, state)...)
+	return slices.Concat(record.Required, recipeNewPartsSteps(record.NewParts, state), recipeJudgedSteps(stateDir, state))
 }
 
 // writeRecipeRecord records the pass's verdict, and removes the record when
