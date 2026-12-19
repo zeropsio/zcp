@@ -10,10 +10,10 @@ import (
 	"github.com/zeropsio/zcp/internal/update"
 )
 
-// IP-STORE: the store seeds a last-good only once, links only a version it holds, refuses a record
-// of a newer schema, and keeps every request until the updater takes it.
-// witness: internal/update/store.go | if s.LastGood() != "" { → if false {
-func TestStore_IPStore_SeedLinkRecordRequests(t *testing.T) {
+// IP-STORE: the store links only a version it holds, refuses a record of a newer schema, and keeps
+// every request until the updater takes it.
+// witness: internal/update/store.go | if r.Schema > RecordSchema { → if false {
+func TestStore_IPStore_LinkRecordRequests(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	s := update.StoreAt(home)
@@ -24,30 +24,14 @@ func TestStore_IPStore_SeedLinkRecordRequests(t *testing.T) {
 	if s.Crossed() {
 		t.Fatal("an empty store says it crossed")
 	}
-	if err := s.Seed(bin, "v9.1.0"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bin, []byte("v2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Seed(bin, "v9.2.0"); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.LastGood(); got != "v9.1.0" || !s.Crossed() {
-		t.Fatalf("last-good = %q after a second seed, want the first one kept", got)
-	}
 	if err := s.Link("v9.9.9"); err == nil {
 		t.Error("linked last-good to a version the store does not hold")
 	}
 	if err := s.Place("v9.2.0", bin); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Link("v9.2.0"); err != nil || s.LastGood() != "v9.2.0" {
+	if err := s.Link("v9.2.0"); err != nil || s.LastGood() != "v9.2.0" || !s.Crossed() {
 		t.Fatalf("link v9.2.0: %v, last-good %q", err, s.LastGood())
-	}
-	s.Prune("")
-	if _, err := os.Stat(s.Binary("v9.1.0")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("prune kept v9.1.0: %v", err)
 	}
 
 	rec, err := s.ReadRecord()

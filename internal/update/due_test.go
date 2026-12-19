@@ -1,7 +1,6 @@
 package update_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/update"
@@ -38,37 +37,5 @@ func TestDue_IPPin_APinKeepsADevBuildAndOnlyThePinKeepsIt(t *testing.T) {
 				t.Errorf("Due(%q, %q, %q, %v, %v) = %v, want %v", tt.want, tt.lastGood, tt.failed, tt.requested, tt.pinned, got, tt.due)
 			}
 		})
-	}
-}
-
-// IP-DEV: a dev zcp enters the store only under a name no release has, never over other content.
-// witness: internal/update/store.go | if v == "" || IsRelease(v) || → if v == "" ||
-func TestStore_IPDev_PlacesADevBuildUnderItsOwnName(t *testing.T) {
-	t.Parallel()
-	s := update.StoreAt(t.TempDir())
-	dir := t.TempDir()
-	bin, other := dir+"/zcp", dir+"/other"
-	for path, body := range map[string]string{bin: "dev", other: "other"} {
-		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.PlaceDev("v9.390.0", bin); err == nil {
-		t.Error("a dev build took a release's name")
-	}
-	if err := s.PlaceDev("../x", bin); err == nil {
-		t.Error("a dev build named a path")
-	}
-	if err := s.PlaceDev("v9.390.0-dev.abc", bin); err != nil {
-		t.Fatalf("place: %v", err)
-	}
-	if err := s.PlaceDev("v9.390.0-dev.abc", bin); err != nil {
-		t.Errorf("placing the same build again: %v", err)
-	}
-	if err := s.PlaceDev("v9.390.0-dev.abc", other); err == nil {
-		t.Error("another build replaced a held version")
-	}
-	if err := s.Link("v9.390.0-dev.abc"); err != nil {
-		t.Errorf("the placed build cannot be linked: %v", err)
 	}
 }

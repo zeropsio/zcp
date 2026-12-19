@@ -112,30 +112,6 @@ func (s Store) Link(v string) error {
 	return syncDir(s.Dir)
 }
 
-// PlaceDev places a dev build of zcp, the binary at src that reads version v, in the store for a
-// request to name: refused when v names a release (a dev build never takes a release's name, so the
-// updater can tell it from one), is no plain name, or names a held version of other content.
-func (s Store) PlaceDev(v, src string) error {
-	if v == "" || IsRelease(v) || strings.ContainsAny(v, "/\\") || v == "." || v == ".." {
-		return fmt.Errorf("a dev zcp names a version no release names, not %q (build it with eval/scripts/mate-dev-push.sh, which names it <describe>-dev.g<sha>.<build time>)", v)
-	}
-	held, err := os.ReadFile(s.Binary(v))
-	if errors.Is(err, os.ErrNotExist) {
-		return s.Place(v, src)
-	}
-	if err != nil {
-		return fmt.Errorf("place dev zcp %s: %w", v, err)
-	}
-	placed, err := os.ReadFile(src)
-	if err != nil {
-		return fmt.Errorf("place dev zcp %s: %w", v, err)
-	}
-	if !bytes.Equal(held, placed) {
-		return fmt.Errorf("the store holds another zcp named %s; build the dev zcp under a version of its own", v)
-	}
-	return nil
-}
-
 // Place copies the binary at src into the store as version v (temp, rename), unless it is there.
 func (s Store) Place(v, src string) error {
 	dst := s.Binary(v)
@@ -148,32 +124,6 @@ func (s Store) Place(v, src string) error {
 	}
 	defer in.Close()
 	return writeAtomicFrom(dst, in, 0o755)
-}
-
-// Seed makes the store hold the running binary as last-good when it holds none: the birth and the
-// crossing (design Part 5). A store that already names a last-good is left as it is.
-func (s Store) Seed(binary, version string) error {
-	if s.LastGood() != "" {
-		return nil
-	}
-	if err := s.Place(version, binary); err != nil {
-		return err
-	}
-	return s.Link(version)
-}
-
-// Prune removes every version but last-good and keep.
-func (s Store) Prune(keep string) {
-	entries, err := os.ReadDir(filepath.Join(s.Dir, "versions"))
-	if err != nil {
-		return
-	}
-	lastGood := s.LastGood()
-	for _, e := range entries {
-		if e.Name() != lastGood && e.Name() != keep {
-			_ = os.RemoveAll(filepath.Join(s.Dir, "versions", e.Name()))
-		}
-	}
 }
 
 // RequestSchema is the shape of a request file this binary reads and writes.
