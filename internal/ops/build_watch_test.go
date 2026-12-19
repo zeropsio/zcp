@@ -13,10 +13,10 @@ import (
 // non-parallel callers only (mutates package vars).
 func narrowWatchBudgets(t *testing.T) {
 	t.Helper()
-	prevD, prevF, prevI := BuildWatchDiscoverBudget, BuildWatchFollowBudget, BuildWatchPollInterval
-	BuildWatchDiscoverBudget, BuildWatchFollowBudget, BuildWatchPollInterval = 30*time.Millisecond, 30*time.Millisecond, 5*time.Millisecond
+	prevD, prevF := BuildWatchDiscoverBudget, BuildWatchFollowBudget
+	BuildWatchDiscoverBudget, BuildWatchFollowBudget = 30*time.Millisecond, 30*time.Millisecond
 	t.Cleanup(func() {
-		BuildWatchDiscoverBudget, BuildWatchFollowBudget, BuildWatchPollInterval = prevD, prevF, prevI
+		BuildWatchDiscoverBudget, BuildWatchFollowBudget = prevD, prevF
 	})
 }
 
@@ -68,7 +68,7 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
 				{ID: "pre", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-06-10T11:59:59Z"},
-			})
+			}).WithPushes(make(chan struct{}))
 			res, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
 			if err != nil {
 				t.Fatalf("watch: %v", err)
@@ -77,5 +77,30 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 				t.Fatalf("pre-push event must not count as this push's build; got %+v", res)
 			}
 		})
+	})
+}
+
+// witness: internal/ops/build_watch.go | 		versions, err := client.ListServiceAppVersions(ctx, serviceID) → 		versions, err := client.SearchAppVersions(ctx, "proj", 30)
+func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListAtPushes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		pushes := make(chan struct{})
+		pushedAt := time.Now()
+		client := platform.NewMock().WithPushes(pushes)
+		go func() {
+			time.Sleep(time.Minute)
+			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: "ACTIVE", Created: time.Now().Format(time.RFC3339Nano)}})
+			pushes <- struct{}{}
+		}()
+		res, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
+		if err != nil || !res.Observed || res.Event.ID != "ours" {
+			t.Fatalf("watch = %+v, %v; want the build that appeared a minute after the push", res, err)
+		}
+		if n := client.CallCount("ListServiceAppVersions"); n != 2 {
+			t.Errorf("direct list read %d times, want 2: once at the start and once at Zerops' push", n)
+		}
+		if n := client.CallCount("SearchAppVersions"); n != 0 {
+			t.Errorf("the lagging search was read %d times", n)
+		}
 	})
 }

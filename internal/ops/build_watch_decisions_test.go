@@ -35,7 +35,7 @@ func TestWatchIntegrationBuild_Decisions(t *testing.T) {
 			pushedAt := time.Now()
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
 				{ID: "old", ServiceStackID: "svc-1", Status: "BUILD_FAILED", Created: pushedAt.Add(-time.Second).Format(time.RFC3339Nano)},
-			})
+			}).WithPushes(make(chan struct{}))
 			result, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -65,7 +65,7 @@ func TestWatchIntegrationBuild_Lifecycle_KeepsUnknownPending(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				pushedAt := time.Now()
-				client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: tc.status, Build: tc.build, Created: pushedAt.Format(time.RFC3339Nano)}})
+				client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: tc.status, Build: tc.build, Created: pushedAt.Format(time.RFC3339Nano)}}).WithPushes(make(chan struct{}))
 				result, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
 				if err != nil {
 					t.Fatal(err)

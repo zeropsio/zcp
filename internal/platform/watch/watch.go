@@ -243,6 +243,12 @@ func answerFailure(resp *http.Response, raw []byte) error {
 	return &refusal{status: resp.StatusCode, body: body}
 }
 
+// requestBound cuts each REST request of a stream's connect (the socket
+// login, a subscription): the 10 s every Zerops request takes
+// (platform.DefaultAPITimeout; the slowest measured answer was 5.1 s). A cut
+// one is a failed connect, tried again after the backoff.
+const requestBound = 10 * time.Second
+
 func withDefaults(cfg Config) Config {
 	if cfg.PingInterval == 0 {
 		cfg.PingInterval = 15 * time.Second
@@ -254,7 +260,7 @@ func withDefaults(cfg Config) Config {
 		cfg.MaxBackoff = 30 * time.Second
 	}
 	if cfg.httpClient == nil {
-		cfg.httpClient = &http.Client{Timeout: 20 * time.Second}
+		cfg.httpClient = &http.Client{Timeout: requestBound}
 	}
 	if cfg.log == nil {
 		cfg.log = journalLine

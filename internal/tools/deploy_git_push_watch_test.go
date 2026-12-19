@@ -53,7 +53,7 @@ func TestGitPushBuildWatch_Decisions(t *testing.T) {
 				}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-stage", Name: "appstage"}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-stage", Status: tc.status, Created: created.Format(time.RFC3339Nano), Build: tc.build}}).
-					WithLogAccess(&platform.LogAccess{})
+					WithLogAccess(&platform.LogAccess{}).WithPushes(make(chan struct{}))
 				fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{
 					{ID: "log-ours", Timestamp: created.Format(time.RFC3339Nano), Facility: "local0", Tag: "zbuilder@ours", Message: "/bin/sh: 1: thisbinaryisnotreal_xy42: not found"},
 					{ID: "log-other", Timestamp: created.Format(time.RFC3339Nano), Facility: "local0", Tag: "zbuilder@other", Message: "unrelated build"},
