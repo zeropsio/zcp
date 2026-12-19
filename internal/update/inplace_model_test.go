@@ -79,16 +79,36 @@ type mState struct {
 // mutation names one construction the checker must find broken when it is removed.
 type mutation string
 
+// counted is prefix and n as the model's boot ids are written ("b2", "m1"): read for every step, so
+// they come from a table rather than a formatted string each time.
+func counted(prefix string, n int8) string {
+	if n >= 0 && int(n) < len(countedNames[0]) {
+		row := 0
+		if prefix == "m" {
+			row = 1
+		}
+		return countedNames[row][n]
+	}
+	return fmt.Sprint(prefix, n)
+}
+
+var countedNames = func() (names [2][16]string) {
+	for i := range names[0] {
+		names[0][i], names[1][i] = fmt.Sprint("b", i), fmt.Sprint("m", i)
+	}
+	return names
+}()
+
 func (s *mState) record() Record {
 	r := Record{Phase: s.Rec.Phase, What: WhatMate, To: verName[s.Rec.To], Failed: verName[s.Failed]}
 	if s.Z {
 		r.What = WhatZCP
 	}
 	if s.Rec.DrainBoot >= 0 {
-		r.DrainBootID = fmt.Sprint("m", s.Rec.DrainBoot)
+		r.DrainBootID = counted("m", s.Rec.DrainBoot)
 	}
 	if s.Rec.Boot > 0 {
-		r.Boot = fmt.Sprint("b", s.Rec.Boot)
+		r.Boot = counted("b", s.Rec.Boot)
 	}
 	return r
 }
@@ -105,7 +125,7 @@ func (s *mState) qual(v mVer) mQual {
 }
 
 func (s *mState) exe(mu mutation) mVer {
-	boot := fmt.Sprint("b", s.CBoot)
+	boot := counted("b", s.CBoot)
 	if mu == "noscope" {
 		boot = s.record().Boot
 	}
@@ -117,8 +137,8 @@ func (s *mState) exe(mu mutation) mVer {
 
 func (s *mState) facts(mu mutation) Facts {
 	f := Facts{
-		Boot: fmt.Sprint("b", s.CBoot), BinIsLastGood: s.Bin == s.LastGood || mu == "noputback",
-		LastGood: verName[s.LastGood], Offer: "c", MateBoot: fmt.Sprint("m", s.MBoot), MateRuns: verName[s.Loaded],
+		Boot: counted("b", s.CBoot), BinIsLastGood: s.Bin == s.LastGood || mu == "noputback",
+		LastGood: verName[s.LastGood], Offer: "c", MateBoot: counted("m", s.MBoot), MateRuns: verName[s.Loaded],
 		Healthy: s.qual(s.Loaded) == qGood,
 	}
 	switch s.M {
@@ -292,8 +312,8 @@ type mEdge struct {
 	kind uint8 // 1 updater, 2 turn end, 3 systemd start, 4 unit start, 5 migration, 9 fault
 }
 
-func (s mState) succ(mu mutation, faults bool) []mEdge {
-	var out []mEdge
+// succ appends s's edges to out (its caller resets its length, so one buffer serves every state).
+func (s mState) succ(out []mEdge, mu mutation, faults bool) []mEdge {
 	var kind uint8
 	add := func(t mState, bad string) { out = append(out, mEdge{t, bad, kind}) }
 	if s.Run {
@@ -419,100 +439,118 @@ func (s mState) quiescent() bool {
 }
 
 // explore returns the first violation found, or "" when every invariant and fair liveness hold.
+// Each reached state gets an id in the order it is found: the liveness check keeps its Tarjan
+// numbers in slices by id rather than in maps keyed by the state, since the maps' growth, hashing
+// and garbage were most of the check's cost (under -race several times the exploration itself).
 func explore(mu mutation, q mQual, z bool) (string, int) {
 	init := mState{Z: z, Bin: vG, LastGood: vG, Rec: mRec{Phase: PhaseIdle, DrainBoot: -1}, CBoot: 1, BootDone: 1, M: mServing,
 		MBoot: 1, Loaded: vG, Q: q, Crash: 2, MCrash: 2, CRestart: 2, Turns: 2, Expiry: 1, Foreign: 1, Stop: 1}
-	seen := map[mState]bool{init: true}
-	queue := []mState{init}
-	for len(queue) > 0 {
-		s := queue[0]
-		queue = queue[1:]
+	ids := map[mState]int32{init: 0}
+	states := []mState{init}
+	var buf []mEdge
+	for next := 0; next < len(states); next++ {
+		s := states[next]
 		if bad := s.stateBad(); bad != "" {
-			return bad, len(seen)
+			return bad, len(states)
 		}
-		for _, e := range s.succ(mu, true) {
+		buf = s.succ(buf[:0], mu, true)
+		for _, e := range buf {
 			if e.bad != "" {
-				return e.bad, len(seen)
+				return e.bad, len(states)
 			}
-			if !seen[e.to] {
-				seen[e.to] = true
-				queue = append(queue, e.to)
+			if _, ok := ids[e.to]; !ok {
+				ids[e.to] = int32(len(states))
+				states = append(states, e.to)
 			}
 		}
 	}
-	return fairLiveness(mu, seen), len(seen)
+	return fairLiveness(mu, ids, states), len(states)
 }
 
-func fairLiveness(mu mutation, reach map[mState]bool) string {
-	index := map[mState]int32{}
-	low := map[mState]int32{}
-	onStack := map[mState]bool{}
-	var stack []mState
+// fairLiveness runs Tarjan's strongly connected components over the reached states' fault-free
+// edges (each a subset of a state's edges with faults, so every target has an id) and asks
+// fairCycle of each component.
+func fairLiveness(mu mutation, ids map[mState]int32, states []mState) string {
+	n := len(states)
+	index, low, comp := make([]int32, n), make([]int32, n), make([]int32, n)
+	for i := range index {
+		index[i], comp[i] = -1, -1
+	}
+	onStack := make([]bool, n)
+	var stack []int32
 	var next int32
 	type frame struct {
-		s     mState
-		edges []mEdge
+		s     int32
+		edges []int32 // targets by id; -1 for an edge the check refuses (bad holds its reason)
+		bad   []string
 		i     int
 	}
-	succs := func(s mState) []mEdge {
-		if s.quiescent() {
-			return nil
+	var buf []mEdge
+	succs := func(s int32) frame {
+		f := frame{s: s}
+		if states[s].quiescent() {
+			return f
 		}
-		return s.succ(mu, false)
+		buf = states[s].succ(buf[:0], mu, false)
+		for _, e := range buf {
+			f.edges = append(f.edges, ids[e.to])
+			f.bad = append(f.bad, e.bad)
+		}
+		return f
 	}
-	for root := range reach {
-		if _, ok := index[root]; ok {
+	visit := func(s int32) {
+		index[s], low[s] = next, next
+		next++
+		stack = append(stack, s)
+		onStack[s] = true
+	}
+	for root := range int32(n) {
+		if index[root] >= 0 {
 			continue
 		}
-		work := []frame{{s: root, edges: succs(root)}}
-		index[root], low[root] = next, next
-		next++
-		stack = append(stack, root)
-		onStack[root] = true
+		work := []frame{succs(root)}
+		visit(root)
 		for len(work) > 0 {
 			f := &work[len(work)-1]
-			if f.i == 0 && len(f.edges) == 0 && !f.s.quiescent() {
-				return fmt.Sprintf("liveness: dead end %+v", f.s)
+			if f.i == 0 && len(f.edges) == 0 && !states[f.s].quiescent() {
+				return fmt.Sprintf("liveness: dead end %+v", states[f.s])
 			}
 			if f.i < len(f.edges) {
-				e := f.edges[f.i]
+				to, bad := f.edges[f.i], f.bad[f.i]
 				f.i++
-				if e.bad != "" {
-					return e.bad
+				if bad != "" {
+					return bad
 				}
-				if _, ok := index[e.to]; !ok {
-					index[e.to], low[e.to] = next, next
-					next++
-					stack = append(stack, e.to)
-					onStack[e.to] = true
-					work = append(work, frame{s: e.to, edges: succs(e.to)})
-				} else if onStack[e.to] && index[e.to] < low[f.s] {
-					low[f.s] = index[e.to]
+				if index[to] < 0 {
+					visit(to)
+					work = append(work, succs(to))
+				} else if onStack[to] && index[to] < low[f.s] {
+					low[f.s] = index[to]
 				}
 				continue
 			}
 			s := f.s
 			work = work[:len(work)-1]
 			if len(work) > 0 {
-				p := work[len(work)-1].s
-				if low[s] < low[p] {
+				if p := work[len(work)-1].s; low[s] < low[p] {
 					low[p] = low[s]
 				}
 			}
 			if low[s] != index[s] {
 				continue
 			}
-			var comp []mState
+			var members []int32
 			for {
 				t := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
 				onStack[t] = false
-				comp = append(comp, t)
+				comp[t] = s
+				members = append(members, t)
 				if t == s {
 					break
 				}
 			}
-			if bad := fairCycle(mu, comp); bad != "" {
+			if bad := fairCycle(mu, members, ids, states, comp, &buf); bad != "" {
 				return bad
 			}
 		}
@@ -521,24 +559,24 @@ func fairLiveness(mu mutation, reach map[mState]bool) string {
 }
 
 // fairCycle reports a strongly connected set a fair run can stay in forever: cyclic, not quiescent, and
-// with no event enabled in all its states that is never taken inside it.
-func fairCycle(mu mutation, comp []mState) string {
-	in := map[mState]bool{}
-	for _, s := range comp {
-		in[s] = true
-	}
-	cyclic := len(comp) > 1
+// with no event enabled in all its states that is never taken inside it. comp names each state's
+// component by its root, so members share theirs.
+func fairCycle(mu mutation, members []int32, ids map[mState]int32, states []mState, comp []int32, buf *[]mEdge) string {
+	root := comp[members[0]]
+	cyclic := len(members) > 1
 	enabledAll, taken := ^uint16(0), uint16(0)
-	for _, s := range comp {
+	for _, m := range members {
+		s := states[m]
 		if s.quiescent() {
 			return ""
 		}
 		var enabled uint16
-		for _, e := range s.succ(mu, false) {
+		*buf = s.succ((*buf)[:0], mu, false)
+		for _, e := range *buf {
 			enabled |= 1 << e.kind
-			if in[e.to] {
+			if to := ids[e.to]; comp[to] == root {
 				taken |= 1 << e.kind
-				cyclic = cyclic || e.to == s
+				cyclic = cyclic || to == m
 			}
 		}
 		enabledAll &= enabled
@@ -546,7 +584,7 @@ func fairCycle(mu mutation, comp []mState) string {
 	if !cyclic || enabledAll&^taken != 0 {
 		return ""
 	}
-	return fmt.Sprintf("liveness: a fair cycle of %d states never reaches quiescence, e.g. %+v", len(comp), comp[0])
+	return fmt.Sprintf("liveness: a fair cycle of %d states never reaches quiescence, e.g. %+v", len(members), states[members[0]])
 }
 
 // witness: internal/update/inplace.go | if r.Phase == PhaseJudging && r.What == what && r.Boot == boot && r.To != "" && r.To != lastGood && r.To != r.Failed { → if r.Phase == PhaseJudging && r.What == what && r.To != "" && r.To != lastGood && r.To != r.Failed {
