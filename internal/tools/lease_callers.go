@@ -406,10 +406,17 @@ func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string, c
 		return fmt.Sprintf("%s %s this Draft, but zcp could not lease it on pool %s, so the Draft reaches %s at its main's preview: %v", part, role, pool, part, err)
 	}
 	aliases := make([]string, 0, len(change.Leases))
+	var restarts []string
 	for _, lease := range change.Leases {
 		aliases = append(aliases, lease.Alias)
+		for _, name := range lease.PreCheckout {
+			restarts = append(restarts, fmt.Sprintf("zerops_dev_server action=restart hostname=%q name=%q", lease.Alias, name))
+		}
 	}
 	leased := cmp.Or(strings.Join(aliases, ", "), pool)
+	if len(restarts) > 0 {
+		return fmt.Sprintf("%s %s this Draft: zcp leased %s on branch %s, but dev servers there still run the files from before its checkout, so the Draft runs the branch's %s only once each is restarted: %s.", part, role, leased, branch, part, strings.Join(restarts, "; "))
+	}
 	if changed {
 		return fmt.Sprintf("%s changes in this Draft and no copy of yours ran it: zcp leased %s on branch %s for you, running the branch's %s wired to the Draft's copies, as its Preview will build it.", part, leased, branch, part)
 	}

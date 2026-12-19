@@ -274,6 +274,42 @@ func TestLeaseCallers_DCChanged_AHandoverLeasesEachChangedPartForTheAgent(t *tes
 	}
 }
 
+// bootedSSH answers host's supervisor as a warm container's: the supervisor
+// its boot started answers before the checkout with the server it booted
+// running, and refuses that server's restart.
+type bootedSSH struct {
+	ops.SSHDeployer
+	host, found string
+}
+
+func (s bootedSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	switch {
+	case host == s.host && strings.Contains(command, "zcp-devsup run"):
+		return []byte(s.found + "\n@@zcp-devsup check 0\n"), nil
+	case host == s.host && strings.Contains(command, "zcp-devsup ctl 'restart'"):
+		return []byte("{\"code\":1,\"error\":\"spawn failed\"}\n@@zcp-devsup ctl 1\n"), nil
+	}
+	return s.SSHDeployer.ExecSSH(ctx, host, command)
+}
+
+// witness: internal/tools/lease_callers.go | if len(restarts) > 0 { → if len(restarts) < 0 {
+func TestLeaseCallers_DCPreCheckout_AHandoverNeverSaysACopyOnItsOldFilesRunsTheBranch(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	worker := r.ssh.containers["workerpool-2"].Servers["worker"]
+	found := fmt.Sprintf(`{"supervisor":{"version":"v9.300.0"},"servers":{"worker":{"pid":%d,"leaderStart":%d}}}`, worker.Pid, worker.LeaderStart)
+	r.c.lease.SSH = bootedSSH{SSHDeployer: r.ssh, host: "workerpool-2", found: found}
+
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true})
+	at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "workerpool-2") })
+	if at < 0 {
+		t.Fatalf("lines = %q, want one naming the worker's new copy", lines)
+	}
+	if line := lines[at]; strings.Contains(line, "running the branch's") || !strings.Contains(line, `zerops_dev_server action=restart hostname="workerpool-2" name="worker"`) {
+		t.Errorf("line %q: want it to say the worker still runs the files from before the checkout and how to restart it, never that it runs the branch", line)
+	}
+}
+
 // witness: internal/tools/lease_callers.go | change, err := acquire(ctx, c.lease, pool, "", branch) → change, err := acquire(ctx, c.lease, pool, "", branch+"-caller")
 func TestLeaseCallers_DC2_ACallerOfAnotherRepositoryHoldsTheBranchCutFromItsMain(t *testing.T) {
 	t.Parallel()
