@@ -837,8 +837,12 @@ func TestBrowserBatch_EnvPlaceholder_AValueOverTheLengthLimitIsRefused(t *testin
 
 // When taking the values out cannot finish within its bound, nothing of the
 // browser side is returned: text that was not searched is withheld, never
-// handed back, and the result says so. The steps still say what ran.
+// handed back, and the result says so. The steps still say what ran, and a
+// browser the answer showed wedged still ends: whether it goes back warm is
+// read from the step errors as they came, before they were withheld. One
+// call proves both, as each spends the whole search bound.
 // witness: internal/ops/browser_env.go | if u.redactor.spent { → if false {
+// witness: internal/ops/browser.go | recycle = recycle || answer.endBrowser →
 func TestBrowserBatch_EnvPlaceholder_ASearchThatCannotFinishWithholdsTheText(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spends the whole search bound, a second or two")
@@ -853,12 +857,14 @@ func TestBrowserBatch_EnvPlaceholder_ASearchThatCannotFinishWithholdsTheText(t *
 			return map[string]any{"text": page}, ""
 		case "check":
 			return nil, "no element matches " + value
+		case "click":
+			return nil, "Target closed"
 		case "console":
 			return map[string]any{"messages": []any{map[string]any{"text": "typed " + value}}}, ""
 		}
 		return nil, ""
 	}}
-	written := [][]string{{"fill", "#field", "{{env:TEST_VALUE}}"}, {"get", "text", "body"}, {"check", "#missing"}}
+	written := [][]string{{"fill", "#field", "{{env:TEST_VALUE}}"}, {"get", "text", "body"}, {"check", "#missing"}, {"click", "#submit"}}
 	result := signInWith(t, runner, map[string]string{"TEST_VALUE": value}, written)
 	if result.Message != browserWithheld {
 		t.Errorf("the result does not say its text was withheld: %.200q", result.Message)
@@ -877,6 +883,9 @@ func TestBrowserBatch_EnvPlaceholder_ASearchThatCannotFinishWithholdsTheText(t *
 	}
 	if failed := stepOf(t, result, "check"); failed.Success || failed.Error == nil || strings.Contains(*failed.Error, "aaa") {
 		t.Errorf("the failed step does not say so without its text: %+v", failed)
+	}
+	if !result.BrowserRecycled {
+		t.Error("a browser whose step answered \"Target closed\" was handed back warm")
 	}
 }
 
@@ -1042,35 +1051,6 @@ func TestBrowserBatch_EnvPlaceholder_ACutKeepsNoUnfinishedEscapeOfAValuesFirstCh
 				t.Errorf("the message ends %q, want it to end where the value began", message[max(0, len(message)-40):])
 			}
 		})
-	}
-}
-
-// A call whose answer is withheld still ends a browser its answer showed
-// wedged: whether the browser goes back warm is read from the step errors as
-// they came, before they were withheld.
-// witness: internal/ops/browser.go | recycle = recycle || answer.endBrowser →
-func TestBrowserBatch_EnvPlaceholder_AWithheldAnswerStillEndsAWedgedBrowser(t *testing.T) {
-	if testing.Short() {
-		t.Skip("spends the whole search bound, a second or two")
-	}
-	value := strings.Repeat("a", 4000)
-	runner := &pageRunner{answer: func(cmd []string) (any, string) {
-		switch cmd[0] {
-		case "get":
-			return map[string]any{"text": strings.Repeat("a", 1<<20)}, ""
-		case "click":
-			return nil, "Target closed"
-		}
-		return nil, ""
-	}}
-	result := signInWith(t, runner, map[string]string{"TEST_VALUE": value}, [][]string{
-		{"fill", "#field", "{{env:TEST_VALUE}}"}, {"get", "text", "body"}, {"click", "#submit"},
-	})
-	if result.Message != browserWithheld {
-		t.Fatalf("the answer was not withheld: %.200q", result.Message)
-	}
-	if !result.BrowserRecycled {
-		t.Error("a browser whose step answered \"Target closed\" was handed back warm")
 	}
 }
 
