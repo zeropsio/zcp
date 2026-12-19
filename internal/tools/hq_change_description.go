@@ -1271,12 +1271,15 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	// An edit HQ judges invalid is refused again as it stands: HQ owns what a
 	// Try admits, so its reason is the agent's to act on (HC-TRY-REFUSED).
 	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
-		said := ""
+		reason, said := strings.ReplaceAll(cmp.Or(refused.Reason, refused.Code), "_", " "), ""
 		if tried {
 			said = " HQ judges the Try: change the item it names (its path, setup or caption), or describe without try."
 		}
+		if words := tryRefusedWords(refused); words != "" {
+			reason, said = words, " HQ judges the Try: change that, or describe without try."
+		}
 		return convertError(causedError(err, platform.ErrInvalidParameter,
-			fmt.Sprintf("HQ refused the description of %s as it stands (%s), so nothing was written onto it; the same input is refused again.%s", name, strings.ReplaceAll(cmp.Or(refused.Reason, refused.Code), "_", " "), said)+callers,
+			fmt.Sprintf("HQ refused the description of %s as it stands (%s), so nothing was written onto it; the same input is refused again.%s", name, reason, said)+callers,
 			"Change what HQ names, then call describe-change again."), WithRecoveryStatus())
 	}
 	if keepErr != nil {
@@ -1960,4 +1963,32 @@ func keptPicturesWords(ids []string) string {
 // bound can prune it sooner.
 func pictureKeepWords() string {
 	return fmt.Sprintf("up to %d days", int(workflow.PictureKeepFor/(24*time.Hour)))
+}
+
+// tryRefusedField is what each of HQ's Try reasons names in the refused item
+// (mate-hq recordings/answers/refusals.json).
+var tryRefusedField = map[string]string{
+	"try_item":    "the item itself",
+	"try_repo":    "its repo",
+	"try_setup":   "its setup",
+	"try_page":    "its page",
+	"try_path":    "its path",
+	"try_port":    "its port",
+	"try_caption": "its caption",
+}
+
+// tryRefusedWords names the Try item HQ refused and what in it, or "" for a
+// refusal that names no Try (HC-TRY-REFUSED).
+func tryRefusedWords(refused *hq.RefusedError) string {
+	if refused.Reason == "try" {
+		return "the try list as a whole"
+	}
+	field, ok := tryRefusedField[refused.Reason]
+	if !ok {
+		return ""
+	}
+	if refused.Item == nil {
+		return "a try item: " + field
+	}
+	return fmt.Sprintf("try[%d]: %s", *refused.Item, field)
 }
