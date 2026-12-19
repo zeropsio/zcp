@@ -432,7 +432,10 @@ dialling HQ. **Configure** (`zcp mate configure`) holds the container's steps th
 project variable sharing (C-14): it reads the project's `envIsolation` once and, when it does not
 admit the container (`service@<container>` or `none`), updates the entry with the Mate's own key,
 adding `service@<container>` and keeping every other rule, and prints the one change; a
-`-service@<container>` rule is someone's choice and stays, as does every service's own value. A
+`-service@<container>` rule is someone's choice and stays, as does every service's own value; and
+the HQ git credential: the Mate's own git config (`~/.gitconfig`) gets HQ's helper under HQ's scope,
+the one a dev copy's checkout carries, so git in the Mate's shell reaches an HQ repository in any
+directory (INIT-HQ-GIT); it asks `zcp hq git-credential` at each call and stores no key. A
 refusal is printed once, the start completes and nothing retries; the data console then answers
 `no_credentials`. A container that is no Mate never asks. Each step is idempotent, so a second run changes nothing. It reads the key
 from the live env store as it is at the run; without one it does nothing and exits 1. `zcp init` runs
@@ -1365,7 +1368,8 @@ and what it reads from HQ about the Mate.
   ssh session and is never written there: zcp's own git in a dev service — the wiring's fetch,
   the `main` check — runs as a relayed script too (`ops.RelayedSSH`), so a dev service stores no
   Git credential, and neither does a pool: zcp's git in a lease runs relayed too and the
-  agent's through `zcp git <alias>` (`spec-workflows.md` §8 DP-12, DP-16) (zcp
+  agent's through `zcp git <alias>` — a lease's checkout resets the helper list before its hint, so
+  the Mate's own HQ helper (Configure, §2.1) never answers on its mount (LP-HQ-HINT) — (`spec-workflows.md` §8 DP-12, DP-16) (zcp
   `internal/hq/gitcredential.go`, `internal/ops/git_relayed_script.go`;
   `TestGitCredential_AnswersOnlyTheLinkedHQ`, `TestRunHQGitCredential`,
   `TestBrokeredGit_Relay_HQFrame_AnsweredWithTheProjectKeyAnyPath`,

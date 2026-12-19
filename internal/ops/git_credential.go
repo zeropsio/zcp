@@ -35,6 +35,20 @@ const gitCredentialHelperShell = `!f() { test "$1" = get && { echo username=oaut
 // never an empty password, so git goes on to its next helper.
 const hqCredentialHelperShell = `!f() { test "$1" = get || return 0; command -v zcp >/dev/null 2>&1 && zcp hq git-credential get; }; f`
 
+// HQGitHelper is the helper a Mate container's own git config holds for its
+// HQ (hqURL): hqCredentialHelperShell under HQ's scope, the key its
+// credential.<scope>.helper entry, so a clone of an HQ repository anywhere in
+// the Mate's shell — outside the dev copy, whose checkout carries the same
+// helper — answers HQ with the Mate's key as it is at each call; it stores no
+// key. ok is false when hqURL is not https or its host can be no scope.
+func HQGitHelper(hqURL string) (key, helper string, ok bool) {
+	scope, helper, ok := persistedHelperScope(hqURL, hqURL, "", hqCredentialHelperShell)
+	if !ok || helper == "" {
+		return "", "", false
+	}
+	return "credential.https://" + scope + ".helper", helper, true
+}
+
 // hqCredentialHelperShellInline is git-push-setup's helper for one git
 // invocation against a remote on HQ: the user `mate` with the session's
 // GIT_TOKEN, the token git-push-setup was given. A Mate never runs

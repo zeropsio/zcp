@@ -515,14 +515,18 @@ const leaseHQHintMessage = "zcp: this repository is on the Mate's HQ and this gi
 // then fails naming `zcp git` rather than with git's bare "could not read
 // Username". A relayed session clears every persisted helper before its own
 // (credential.helper= first: buildRelayedScriptCommand, `zcp git`'s argv), so
-// only plain callers ever reach it. "" for any other repository.
+// only plain callers ever reach it. An empty value goes first: it resets the
+// helpers git read before the checkout's own — the Mate's global HQ helper
+// (HQGitHelper) above all, which would otherwise answer the Mate's shell on
+// the mount ahead of the hint. "" for any other repository.
 func leaseHQHintHelperConfig(repo, hqURL string) string {
 	scope := leaseHelperScope(repo)
 	if scope == "" || !IsHQRemote(repo, hqURL) {
 		return ""
 	}
+	key := shellQuote("credential.https://" + scope + ".helper")
 	helper := `!f() { [ "$1" = get ] || return 0; echo ` + shellQuote(leaseHQHintMessage) + ` >&2; echo quit=1; }; f`
-	return "git config --replace-all " + shellQuote("credential.https://"+scope+".helper") + " " + shellQuote(helper)
+	return "git config --replace-all " + key + " '' && git config --add " + key + " " + shellQuote(helper)
 }
 
 // The pool's GIT_TOKEN is the person's token for one git host, and the

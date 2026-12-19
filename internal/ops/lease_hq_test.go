@@ -6,6 +6,9 @@ package ops
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -188,5 +191,44 @@ func TestLeaseRelease_HQRepo_HintNamesHQsBranchRule(t *testing.T) {
 				t.Errorf("suggestion %q lost the plain push of a lease outside HQ", pe.Suggestion)
 			}
 		})
+	}
+}
+
+// LP-HQ-HINT — A lease of an HQ repository answers git outside zcp with its
+// hint alone: its checkout's helper list starts empty, so a helper the
+// Mate's own git config holds for HQ never answers ahead of it.
+// witness: internal/ops/lease_checkout.go | git config --add " + key → git config --replace-all " + key
+func TestLeaseCheckout_LPHQHint_GlobalHQHelperNeverAnswersAhead(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	global := filepath.Join(dir, ".gitconfig")
+	key, _, ok := HQGitHelper(leaseHQURL)
+	if !ok {
+		t.Fatalf("HQGitHelper(%s): no helper", leaseHQURL)
+	}
+	// The Mate's own HQ helper, here one that answers outright.
+	if out, err := exec.CommandContext(t.Context(), "git", "config", "--file", global, key, "!f() { echo username=mate; echo password=around-zcp-git; }; f").CombinedOutput(); err != nil {
+		t.Fatalf("write global helper: %v: %s", err, out)
+	}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_GLOBAL=" + global, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+	repo := filepath.Join(dir, "lease")
+	hint := leaseHQHintHelperConfig(leaseHQRepo, leaseHQURL)
+	for _, step := range []string{"git init -q " + shellQuote(repo), "cd " + shellQuote(repo) + " && " + hint, "cd " + shellQuote(repo) + " && " + hint} {
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", step)
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", step, err, out)
+		}
+	}
+	host := strings.TrimPrefix(leaseHQURL, "https://")
+	fill := exec.CommandContext(t.Context(), "git", "credential", "fill")
+	fill.Dir, fill.Env = repo, env
+	fill.Stdin = strings.NewReader("protocol=https\nhost=" + host + "\npath=git/a1/web\n\n")
+	out, _ := fill.CombinedOutput()
+	if strings.Contains(string(out), "around-zcp-git") || !strings.Contains(string(out), "zcp git <alias>") {
+		t.Fatalf("git credential fill in the lease = %q, want the hint and no password", out)
 	}
 }

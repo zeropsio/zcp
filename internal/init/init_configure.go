@@ -35,6 +35,7 @@ func (o options) configure(rt runtime.Info) error {
 	// container's live env store (docs/spec-mate.md C-14).
 	steps := []step{
 		{"Project variable sharing", o.envAdmissionStep, "a service whose variables do not reach this container answers no_credentials in the data console"},
+		{"HQ git credential", o.hqGitStep, "git in the Mate's shell outside the dev copy asks HQ for a password it cannot give"},
 	}
 	var errs []error
 	for _, s := range steps {

@@ -29,6 +29,7 @@
 - LP-UNVERIFIED — A renew the orchestrator did not answer (any error that is not unknown-lease or container-not-found) is unverified: neither ours nor lost, so nothing reaches the container and its record stays.
 - LP-DIRTY-BRANCH — Releasing a branch whose one lease holds uncommitted files or unpushed commits refuses the whole branch and releases none.
 - LP-UNCHECKED-BRANCH — Releasing a branch where one lease could not be checked for unsaved work refuses the whole branch.
+- LP-HQ-HINT — A lease of an HQ repository answers git outside zcp with its hint alone: its checkout's helper list starts empty, so a helper the Mate's own git config holds for HQ never answers ahead of it. Breaks: the Mate's shell on a lease's mount reaches HQ around zcp git, or a hint never shows.
 - LP-KEEP-DIR — An unmount of a lease keeps its directory, empty; an unmounted service's directory is removed. Breaks: an agent whose shell stood in a released lease's directory has every next command refused, cd into the next lease included.
 - LP-MAIN — No lease is ever acquired on the repository's default branch; any other branch is accepted, and an acquire that names no branch is refused asking for one, since base, from, ask and combine only say where it starts.
 - LP-GROUP-APP — Leases of two repositories of one application on one branch are one group: each lease's dev servers are wired to the other's container. Breaks: a part on the branch calls its own stage, or nothing, instead of the sibling in the application's other repository.
