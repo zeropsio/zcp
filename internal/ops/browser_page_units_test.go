@@ -214,7 +214,7 @@ func TestBrowserPage_BPDevsup_TheSupervisorsPageFailsTheCall(t *testing.T) {
 // page that becomes the app's is walked, one that becomes the supervisor's
 // final page fails in its words.
 // witness: internal/ops/browser_warm.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
-// witness: internal/ops/browser_warm.go | 		if !doc.read { → 		if !doc.read && false {
+// witness: internal/ops/browser_warm.go | 		if doc.status == 0 { → 		if false {
 func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

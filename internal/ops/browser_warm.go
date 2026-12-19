@@ -708,9 +708,6 @@ func (w *browserWalk) waitOutHold(ctx context.Context, says string) (string, str
 		case <-tick.C:
 		}
 		doc := readDocument(ctx, w.run)
-		if !doc.read {
-			continue // an unread page is no answer of the app's
-		}
 		switch doc.mark {
 		case devsup.PageMarkHold:
 			says = doc.says
@@ -719,7 +716,7 @@ func (w *browserWalk) waitOutHold(ctx context.Context, says string) (string, str
 			return doc.mark, doc.says
 		}
 		if doc.status == 0 {
-			continue // between the reload and the app's document
+			continue // unread, or between the reload and the app's document
 		}
 		w.page.serverStatus = doc.status
 		_, _, _ = w.run(ctx, browserPaintWait)
@@ -789,13 +786,12 @@ type devsupPageWords struct {
 
 // pageDocument is what one browserDocumentProbe read of the page answered:
 // its document's status (0 when the browser cannot tell), the supervisor's
-// mark and words when the page is the supervisor's; read is false when the
-// page did not answer the read, so an unread page is never taken for an
-// unmarked one.
+// mark and words when the page is the supervisor's. A page that did not
+// answer the read is the zero value: no status and no mark, which no caller
+// takes for the app's answer.
 type pageDocument struct {
 	status     int
 	mark, says string
-	read       bool
 }
 
 // readDocument reads the page's document once (browserDocumentProbe, bounded
@@ -824,7 +820,7 @@ func readDocument(ctx context.Context, run browserStepExec) pageDocument {
 	if err != nil {
 		status = 0
 	}
-	return pageDocument{status: int(status), mark: answer.Data.Result.Mark, says: answer.Data.Result.Says, read: true}
+	return pageDocument{status: int(status), mark: answer.Data.Result.Mark, says: answer.Data.Result.Says}
 }
 
 // answeredSlowly stamps a step the daemon did not answer, and reports whether
