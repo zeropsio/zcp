@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -520,13 +521,55 @@ const leaseHQHintMessage = "zcp: this repository is on the Mate's HQ and this gi
 // (HQGitHelper) above all, which would otherwise answer the Mate's shell on
 // the mount ahead of the hint. "" for any other repository.
 func leaseHQHintHelperConfig(repo, hqURL string) string {
-	scope := leaseHelperScope(repo)
-	if scope == "" || !IsHQRemote(repo, hqURL) {
+	key, helper, ok := leaseHQHint(repo, hqURL)
+	if !ok {
 		return ""
 	}
-	key := shellQuote("credential.https://" + scope + ".helper")
-	helper := `!f() { [ "$1" = get ] || return 0; echo ` + shellQuote(leaseHQHintMessage) + ` >&2; echo quit=1; }; f`
-	return "git config --replace-all " + key + " '' && git config --add " + key + " " + shellQuote(helper)
+	return "git config --replace-all " + shellQuote(key) + " '' && git config --add " + shellQuote(key) + " " + shellQuote(helper)
+}
+
+// leaseHQHint is the hint helper's config key and value for a repository on
+// the Mate's HQ (leaseHQHintHelperConfig); ok is false for any other.
+func leaseHQHint(repo, hqURL string) (key, helper string, ok bool) {
+	scope := leaseHelperScope(repo)
+	if scope == "" || !IsHQRemote(repo, hqURL) {
+		return "", "", false
+	}
+	return "credential.https://" + scope + ".helper",
+		`!f() { [ "$1" = get ] || return 0; echo ` + shellQuote(leaseHQHintMessage) + ` >&2; echo quit=1; }; f`, true
+}
+
+// RefreshLeaseHQHints writes the hint, its reset first, into every HQ lease
+// checkout mounted under mountBase, as an acquire writes it now
+// (leaseHQHintHelperConfig): a lease taken before the reset existed holds the
+// hint alone, and once the Mate's global HQ helper is written (HQGitHelper)
+// that helper would answer plain git on the mount ahead of the hint. A lease
+// whose mount holds no checkout is skipped; it answers the aliases written.
+func RefreshLeaseHQHints(ctx context.Context, stateDir, mountBase, hqURL string) ([]string, error) {
+	leases, err := LeaseBranches(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	var written []string
+	for _, lease := range leases {
+		key, helper, ok := leaseHQHint(lease.Repo, hqURL)
+		if !ok {
+			continue
+		}
+		gitDir := filepath.Join(mountBase, lease.Alias, ".git")
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		reset := exec.CommandContext(cctx, "git", "--git-dir", gitDir, "config", "--replace-all", key, "")
+		err := reset.Run()
+		if err == nil {
+			err = exec.CommandContext(cctx, "git", "--git-dir", gitDir, "config", "--add", key, helper).Run()
+		}
+		cancel()
+		if err != nil {
+			continue // not mounted, or no checkout there
+		}
+		written = append(written, lease.Alias)
+	}
+	return written, nil
 }
 
 // The pool's GIT_TOKEN is the person's token for one git host, and the

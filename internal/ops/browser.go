@@ -764,7 +764,7 @@ func devsupPageFailure(mark, says string) (*platform.PlatformError, bool) {
 	var suggestion string
 	message := "The dev server's supervisor answered instead of the app: %q"
 	if mark == devsup.PageMarkHold {
-		message = fmt.Sprintf("The dev server was still starting after zcp waited %d s, and its supervisor answered instead of the app: ", int(browserHoldWait.Seconds())) + "%q"
+		message = fmt.Sprintf("The dev server was still starting when zcp's wait for it ended (up to %d s, within the call's timeoutSeconds), and its supervisor answered instead of the app: ", int(browserHoldWait.Seconds())) + "%q"
 		suggestion = "Read zerops_dev_server action=status hostname=\"<the dev service or lease alias this address belongs to>\" with waitSeconds, then call again."
 	} else {
 		suggestion = "Read zerops_dev_server action=status hostname=\"<the dev service or lease alias this address belongs to>\" for its exit and log, fix it, start it, then call again."

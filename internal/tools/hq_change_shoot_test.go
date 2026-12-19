@@ -158,11 +158,39 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 }
 
 // HC-SHOOT — a describe addressed to a lease that serves no page, a worker's,
-// pictures the Draft where another lease of its branch serves it (a
-// customer's was refused, 2026-12-18).
+// pictures the Draft where another lease of its branch serves it at the
+// described head (a customer's was refused, 2026-12-18); one a commit behind
+// pictures nothing.
 // witness: internal/tools/hq_change_shoot.go | 	urls := runningDraftURLs(readDraftServers(ctx, deps, copies)) → 	urls := runningDraftURLs(readDraftServers(ctx, deps, copies[:1]))
+// witness: internal/tools/hq_change_shoot.go | 		if err != nil || dirty || on != branch || at != head { → 		if err != nil || dirty || on != branch {
 func TestDescribe_HCShoot_AWorkersLeasePicturesTheWebLeaseOfItsBranch(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.
+	for _, tc := range []struct {
+		name, webHead string
+		pictured      bool
+	}{
+		{"the web lease at the described head is pictured", hqtest.PreviewHead, true},
+		{"a web lease a commit behind pictures nothing", "1111111111111111111111111111111111111111", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) { workersLeaseShoot(t, tc.webHead, tc.pictured) })
+	}
+}
+
+// behindSSH answers the checkout read of one host with its own head.
+type behindSSH struct {
+	ops.SSHDeployer
+	host, head string
+}
+
+func (s behindSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if host == s.host && strings.Contains(command, "checkout-head:") {
+		return []byte("checkout-head:" + s.head + "\ncheckout-branch:feature\ncheckout-clean"), nil
+	}
+	return s.SSHDeployer.ExecSSH(ctx, host, command)
+}
+
+func workersLeaseShoot(t *testing.T, webHead string, pictured bool) {
+	t.Helper()
 	const draft = "https://devpool-abc1-9003.prg1.zerops.app"
 	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
 	var shot bytes.Buffer
@@ -187,6 +215,7 @@ func TestDescribe_HCShoot_AWorkersLeasePicturesTheWebLeaseOfItsBranch(t *testing
 	if err := workflow.WriteServiceMeta(d.stateDir, &workflow.ServiceMeta{Hostname: worker.Name, DevPool: &workflow.DevPoolRef{ServiceID: worker.ID}, HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}}); err != nil {
 		t.Fatal(err)
 	}
+	deps.SSH = behindSSH{SSHDeployer: deps.SSH, host: "devpool-3", head: webHead}
 	deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
 		return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
 	}
@@ -207,7 +236,14 @@ func TestDescribe_HCShoot_AWorkersLeasePicturesTheWebLeaseOfItsBranch(t *testing
 	if err != nil || result == nil {
 		t.Fatalf("describe result = %v, %v", result, err)
 	}
-	if body := resultText(t, result); result.IsError || len(runner.opened) != 1 || runner.opened[0] != draft+"/owner" {
+	body := resultText(t, result)
+	if !pictured {
+		if !result.IsError || len(runner.opened) != 0 || !strings.Contains(body, "No copy serves the Draft") {
+			t.Fatalf("describe = %s, opened %v; want no copy serving the Draft", body, runner.opened)
+		}
+		return
+	}
+	if result.IsError || len(runner.opened) != 1 || runner.opened[0] != draft+"/owner" {
 		t.Fatalf("describe = %s, opened %v; want %s/owner pictured", body, runner.opened, draft)
 	}
 }

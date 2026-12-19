@@ -364,3 +364,33 @@ func writeProbe(path string) bool {
 	writable, _ := NewSystemMounter().IsWritable(context.Background(), path)
 	return writable
 }
+
+// witness: internal/platform/mounter.go | 		if made { → 		if true {
+func TestMount_ReadinessFailure_KeepsADirectoryThatWasThere(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		before bool
+	}{
+		{"a directory the mount made goes", false},
+		{"one that was there stays, a shell may stand in it", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, _ := fakeExecMounter()
+			m.ready = func(context.Context, string) error { return errors.New("never ready") }
+			local := filepath.Join(t.TempDir(), "apppool-3")
+			if tc.before {
+				if err := os.Mkdir(local, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := m.Mount(context.Background(), "apppool-3", local); err == nil {
+				t.Fatal("Mount answered no error for a mount never ready")
+			}
+			if _, err := os.Stat(local); (err == nil) != tc.before {
+				t.Fatalf("after the failed mount: stat err = %v, want the directory there = %v", err, tc.before)
+			}
+		})
+	}
+}

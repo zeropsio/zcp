@@ -650,7 +650,7 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 	if paintWait && w.page.serverStatus == 0 {
 		w.page.serverStatus = documentStatus(ctx, w.run)
 		if w.page.serverStatus >= 500 {
-			mark, says := devsupDocument(ctx, w.run)
+			mark, says, _ := devsupDocument(ctx, w.run)
 			if mark == devsup.PageMarkHold {
 				mark, says = w.waitOutHold(ctx, says)
 			}
@@ -705,7 +705,10 @@ func (w *browserWalk) waitOutHold(ctx context.Context, says string) (string, str
 			return devsup.PageMarkHold, says
 		case <-tick.C:
 		}
-		mark, now := devsupDocument(ctx, w.run)
+		mark, now, read := devsupDocument(ctx, w.run)
+		if !read {
+			continue // an unread page is no answer of the app's
+		}
 		switch mark {
 		case devsup.PageMarkHold:
 			says = now
@@ -778,15 +781,17 @@ type devsupPageWords struct {
 	Says string `json:"says"`
 }
 
-// devsupDocument reads the mark and the main text together, once. An
-// unanswered or unmarked page remains an ordinary server-error page.
-func devsupDocument(ctx context.Context, run browserStepExec) (string, string) {
+// devsupDocument reads the mark and the main text together, once; read is
+// false when the page did not answer the read, so an unread page is never
+// taken for an unmarked one. An unanswered or unmarked page remains an
+// ordinary server-error page.
+func devsupDocument(ctx context.Context, run browserStepExec) (mark, says string, read bool) {
 	pctx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
 	defer cancel()
 	script := fmt.Sprintf(`(()=>{const m=document.querySelector('meta[name="%s"]');const main=document.querySelector('main');return {mark:m?m.content:'',says:main?main.innerText:''}})()`, devsup.PageMarkName)
 	out, _, err := run(pctx, []string{browserCmdEval, script})
 	if err != nil {
-		return "", ""
+		return "", "", false
 	}
 	var answer struct {
 		Success bool `json:"success"`
@@ -798,9 +803,9 @@ func devsupDocument(ctx context.Context, run browserStepExec) (string, string) {
 		} `json:"data"`
 	}
 	if json.Unmarshal([]byte(strings.TrimSpace(out)), &answer) != nil || !answer.Success {
-		return "", ""
+		return "", "", false
 	}
-	return answer.Data.Result.Mark, answer.Data.Result.Says
+	return answer.Data.Result.Mark, answer.Data.Result.Says, true
 }
 
 // answeredSlowly stamps a step the daemon did not answer, and reports whether

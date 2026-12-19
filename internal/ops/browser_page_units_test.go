@@ -214,26 +214,32 @@ func TestBrowserPage_BPDevsup_TheSupervisorsPageFailsTheCall(t *testing.T) {
 // page that becomes the app's is walked, one that becomes the supervisor's
 // final page fails in its words.
 // witness: internal/ops/browser_warm.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
+// witness: internal/ops/browser_warm.go | 		if !read { → 		if false {
 func TestBrowserPage_BPDevsup_AStartingServersHoldIsWaitedOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, after string
 		wantNote    string
+		unread      bool
 	}{
-		{"the server answers", "", ""},
-		{"the server exits", devsup.PageMarkFinal, devsupPageNotePrefix + devsup.PageMarkFinal},
+		{"the server answers", "", "", false},
+		{"the server exits", devsup.PageMarkFinal, devsupPageNotePrefix + devsup.PageMarkFinal, false},
+		{"a mark read that fails mid-hold is waited past", "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			b := &tabsBrowser{tabs: []string{"t1"}, active: "t1"}
 			var mu sync.Mutex
-			holds := 0
+			holds, appAt := 0, 2
+			if tc.unread {
+				appAt = 3
+			}
 			run := func(ctx context.Context, args []string) (string, string, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
 				case slices.Equal(args, browserDocumentStatusProbe):
-					if holds < 2 {
+					if holds < appAt {
 						return `{"success":true,"data":{"result":503}}`, "", nil
 					}
 					return `{"success":true,"data":{"result":200}}`, "", nil
@@ -241,6 +247,9 @@ func TestBrowserPage_BPDevsup_AStartingServersHoldIsWaitedOut(t *testing.T) {
 					holds++
 					if holds < 2 {
 						return `{"success":true,"data":{"result":{"mark":"hold","says":"web is starting."}}}`, "", nil
+					}
+					if holds < appAt {
+						return "", "", errors.New("CDP command timed out")
 					}
 					if tc.after == "" {
 						return `{"success":true,"data":{"result":{"mark":"","says":"the shop"}}}`, "", nil

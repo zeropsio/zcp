@@ -320,7 +320,7 @@ func uniqueDescriptionCopy(candidates []descriptionCopy) (descriptionCopy, error
 // target's repository other than it, the copies beside it that run the
 // branch's work, and the addressed lease's own acquisition time; none for a
 // copy that is no lease.
-func branchLeases(stateDir string, target changeTarget, addressed descriptionCopy) ([]descriptionCopy, string, error) {
+func branchLeases(stateDir, appID, repo string, addressed descriptionCopy) ([]descriptionCopy, string, error) {
 	if !addressed.lease {
 		return nil, addressed.acquiredAt, nil
 	}
@@ -332,7 +332,7 @@ func branchLeases(stateDir string, target changeTarget, addressed descriptionCop
 	acquiredAt := addressed.acquiredAt
 	for _, lease := range leases {
 		ref, placed := copyRepo(nil, &lease)
-		if !placed || ref.AppID != target.AppID || ref.Repo != target.Repo || lease.Branch != addressed.branch {
+		if !placed || ref.AppID != appID || ref.Repo != repo || lease.Branch != addressed.branch {
 			continue
 		}
 		if lease.Alias == addressed.name {
@@ -346,7 +346,7 @@ func branchLeases(stateDir string, target changeTarget, addressed descriptionCop
 
 func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change, []descriptionCopy) {
 	ssh := deps.SSH
-	others, acquiredAt, err := branchLeases(deps.StateDir, target, addressed)
+	others, acquiredAt, err := branchLeases(deps.StateDir, target.AppID, target.Repo, addressed)
 	if err != nil {
 		return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil, nil
 	}

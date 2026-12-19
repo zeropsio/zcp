@@ -197,7 +197,7 @@ func TestLeaseRelease_HQRepo_HintNamesHQsBranchRule(t *testing.T) {
 // LP-HQ-HINT — A lease of an HQ repository answers git outside zcp with its
 // hint alone: its checkout's helper list starts empty, so a helper the
 // Mate's own git config holds for HQ never answers ahead of it.
-// witness: internal/ops/lease_checkout.go | git config --add " + key → git config --replace-all " + key
+// witness: internal/ops/lease_checkout.go | && git config --add " + shellQuote(key) → && git config --replace-all " + shellQuote(key)
 func TestLeaseCheckout_LPHQHint_GlobalHQHelperNeverAnswersAhead(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -230,5 +230,47 @@ func TestLeaseCheckout_LPHQHint_GlobalHQHelperNeverAnswersAhead(t *testing.T) {
 	out, _ := fill.CombinedOutput()
 	if strings.Contains(string(out), "around-zcp-git") || !strings.Contains(string(out), "zcp git <alias>") {
 		t.Fatalf("git credential fill in the lease = %q, want the hint and no password", out)
+	}
+}
+
+// witness: internal/ops/lease_checkout.go | "config", "--replace-all", key, "") → "config", "--get-all", key)
+func TestLeaseCheckout_LPHQHint_ALeaseFromBeforeTheResetIsRefreshed(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	const hqURL = "https://hq.example.com"
+	dir, stateDir, mountBase := t.TempDir(), t.TempDir(), t.TempDir()
+	lease := writeAppLease(t, stateDir, "webpool", 1, "app-1", "web")
+	global := filepath.Join(dir, ".gitconfig")
+	globalKey, _, _ := HQGitHelper(hqURL)
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_GLOBAL=" + global, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+	repo := filepath.Join(mountBase, lease.Alias)
+	key, helper, ok := leaseHQHint(lease.Repo, hqURL)
+	if !ok {
+		t.Fatalf("leaseHQHint(%s): no hint", lease.Repo)
+	}
+	// The checkout as an acquire before the reset left it: the hint alone;
+	// then the Mate's own HQ helper, one that answers outright.
+	for _, args := range [][]string{{"init", "-q", repo}, {"-C", repo, "config", "--add", key, helper},
+		{"config", "--file", global, globalKey, "!f() { echo username=mate; echo password=around-zcp-git; }; f"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	for range 2 {
+		written, err := RefreshLeaseHQHints(t.Context(), stateDir, mountBase, hqURL)
+		if err != nil || len(written) != 1 || written[0] != lease.Alias {
+			t.Fatalf("RefreshLeaseHQHints = %v, %v; want [%s]", written, err, lease.Alias)
+		}
+	}
+	fill := exec.CommandContext(t.Context(), "git", "credential", "fill")
+	fill.Dir, fill.Env = repo, env
+	fill.Stdin = strings.NewReader("protocol=https\nhost=hq.example.com\npath=git/org-1/app-1/web\n\n")
+	out, _ := fill.CombinedOutput()
+	if strings.Contains(string(out), "around-zcp-git") || !strings.Contains(string(out), "zcp git <alias>") {
+		t.Fatalf("git credential fill in the refreshed lease = %q, want the hint and no password", out)
 	}
 }

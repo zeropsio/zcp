@@ -77,9 +77,8 @@ func withDraftShots(ctx context.Context, deps ops.LeaseDeps, change changeTarget
 		return text, "", nil
 	}
 	copies := []descriptionCopy{workcopy}
-	if others, acquiredAt, err := branchLeases(deps.StateDir, change, workcopy); err == nil {
-		copies[0].acquiredAt = acquiredAt
-		copies = append(copies, others...)
+	if workcopy.lease {
+		copies = append(copies, draftLeases(ctx, deps, change.AppID, change.Repo, workcopy.branch, workcopy.head, workcopy.name)...)
 	}
 	shown, ids, err := shootDraft(ctx, deps, copies, shots, pictureTarget)
 	if err != nil {
@@ -90,6 +89,33 @@ func withDraftShots(ctx context.Context, deps ops.LeaseDeps, change changeTarget
 		return "", "", refusal
 	}
 	return text, "zcp pictured " + strings.Join(ids, ", ") + " and shows them at the end of the description. ", nil
+}
+
+// draftLeases is the leases of branch in the app's repo beside the addressed
+// one whose checkout is the described head, clean, on that branch: a
+// sibling's server pictures the Draft only then, since one a commit behind
+// would pin an older page to the new head.
+func draftLeases(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch, head, addressed string) []descriptionCopy {
+	if deps.SSH == nil || head == "" {
+		return nil
+	}
+	leases, err := ops.LeaseBranches(deps.StateDir)
+	if err != nil {
+		return nil
+	}
+	var same []descriptionCopy
+	for _, lease := range leases {
+		ref, placed := copyRepo(nil, &lease)
+		if !placed || ref.AppID != appID || ref.Repo != repo || lease.Branch != branch || lease.Alias == addressed {
+			continue
+		}
+		at, on, dirty, err := ops.ReadEditHead(ctx, deps.SSH, lease.Alias, ops.LeaseWorkDir)
+		if err != nil || dirty || on != branch || at != head {
+			continue
+		}
+		same = append(same, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: branch, head: at, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
+	}
+	return same
 }
 
 // shootDraft pictures each page shots names on the first running dev server

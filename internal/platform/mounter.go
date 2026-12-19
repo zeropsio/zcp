@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strings"
@@ -129,6 +130,8 @@ func (m *SystemMounter) Mount(ctx context.Context, hostname, localPath string) e
 		return err
 	}
 
+	_, statErr := os.Stat(localPath)
+	made := errors.Is(statErr, fs.ErrNotExist)
 	if err := os.MkdirAll(localPath, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", localPath, err)
 	}
@@ -159,8 +162,12 @@ func (m *SystemMounter) Mount(ctx context.Context, hostname, localPath string) e
 			return fmt.Errorf("mount readiness: %w; its unit could not be removed: %w", err, cleanErr)
 		}
 		// Nor the empty directory made for it above: an unmount finds no
-		// mount and no unit, so nothing else would remove it.
-		_ = os.Remove(localPath)
+		// mount and no unit, so nothing else would remove it. One that was
+		// there before stays: a shell may stand in it, as in a released
+		// lease's kept directory (ops LP-KEEP-DIR).
+		if made {
+			_ = os.Remove(localPath)
+		}
 		return fmt.Errorf("mount readiness: %w", err)
 	}
 	return nil
