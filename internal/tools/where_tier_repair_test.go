@@ -40,7 +40,7 @@ func TestTierRepairDue_NPAskedDue_OnlyAnAskedRecipeOnlyClashIsDue(t *testing.T) 
 // The where a turn reads is where zcp first sees a person's ask-mate press,
 // so it says the asked recipe repair is due, and an unasked clash is not.
 // witness: internal/tools/where.go | repairDue: state != nil && tierRepairDue(*state), → repairDue: state == nil && tierRepairDue(hq.MateState{}),
-// witness: internal/tools/where.go | 	if notices := slices.Concat(g.repairFailed, g.notices()); → 	if notices := g.notices();
+// witness: internal/tools/where.go | 	if notices := slices.Concat(g.repairFailed, g.notices()); → 	if notices := slices.Concat(g.notices());
 func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
