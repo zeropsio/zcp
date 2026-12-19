@@ -335,12 +335,29 @@ func openDescriptionResult(opened changeOpenResult, described *mcp.CallToolResul
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, IsError: true}
 }
 
+// stillCombined is the declared combination as the open sends it: only the
+// changes the state still reads as this Mate's open ones. A member merged or
+// landed meanwhile is on main, and HQ would refuse every open naming it
+// (combine_not_own); nil stays undeclared.
+func stillCombined(combine []int, state hq.MateState) []int {
+	if combine == nil {
+		return nil
+	}
+	kept := make([]int, 0, len(combine))
+	for _, n := range combine {
+		if c, err := state.Change(n); err == nil && c != nil && hq.ChangeIsOpen(c.State) && !c.OnMain() {
+			kept = append(kept, n)
+		}
+	}
+	return kept
+}
+
 // openChangeAtHQ sends the write and resolves its answer against the state
 // read before the write.
 func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState) (hq.OpenedChange, string, error) {
 	branch := target.Branch
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base, opening.Combine)
+	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base, stillCombined(opening.Combine, state))
 	cancel()
 	if err == nil || openBaseRefusal(err) != "" {
 		return opened, "", err

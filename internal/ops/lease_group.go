@@ -217,12 +217,12 @@ type LeaseStartOffer struct {
 	Repo       string
 	Candidates []hq.StartCandidate
 	Ask        *LeaseStartAsk
-	// Places are the card's rows for a placed ask (decidePlace); Into and
-	// Wait answer a placement that starts no branch: the work goes into an
-	// open Draft, or waits for the person's Accept of the Draft it needs.
+	// Why and Places are the card's for a placed ask (decidePlace); Into
+	// answers a placement that starts no branch: the work goes into an open
+	// Draft.
+	Why    string
 	Places []LeaseStartPlace
 	Into   *LeaseStartInto
-	Wait   *LeaseStartWait
 }
 
 type LeaseAcquireOutcome struct {
@@ -330,11 +330,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	hqBranch := onHQ && hqRepo != hq.RecipeRepo
 	choosesStart := request != nil && d.StartSource.State != nil && hqBranch
 	if !choosesStart {
-		if request != nil && (request.Base != nil || request.Ask != nil || request.Combine != nil) {
-			return LeaseAcquireOutcome{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-				"Base, ask and combine are for new work in a Mate's HQ repository.", "Use an HQ repository of this Mate.")
-		}
-		if err := validateLeaseFrom(branch, from); err != nil {
+		if err := startOutsideHQ(request, branch, from); err != nil {
 			return LeaseAcquireOutcome{}, err
 		}
 	}
@@ -368,7 +364,10 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		if slices.ContainsFunc(group, func(r leaseRecord) bool { return r.StartRefused }) {
 			return LeaseAcquireOutcome{}, LeaseBaseMoved()
 		}
-		decision = leaseStartDecision{Start: r.Start, Head: r.StartHead, Merge: r.Combine}
+		var offer *LeaseStartOffer
+		if decision, offer, err = heldGroupStart(d.StartSource, r, choosesStart, branch, app, hqRepo, request); err != nil || offer != nil {
+			return LeaseAcquireOutcome{Offer: offer}, err
+		}
 	} else if err == nil && choosesStart {
 		var offer *LeaseStartOffer
 		decision, offer, err = planLeaseStart(startCtx, d.StartSource, repoURL, branch, app, hqRepo, from, *request)
@@ -513,6 +512,34 @@ func finishLeaseAcquire(ctx context.Context, d LeaseDeps, groupKey, branch strin
 		}
 	}
 	return rewired
+}
+
+// startOutsideHQ checks an acquire that chooses no start: base, place, ask
+// and combine are only for new work in a Mate's HQ repository, and from
+// must name a valid start.
+func startOutsideHQ(request *LeaseStartRequest, branch, from string) error {
+	if request != nil && (request.Base != nil || request.Ask != nil || request.Combine != nil || request.Place != nil) {
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			"Base, place, ask and combine are for new work in a Mate's HQ repository.", "Use an HQ repository of this Mate.")
+	}
+	return validateLeaseFrom(branch, from)
+}
+
+// heldGroupStart is the start of a branch the group already holds: its kept
+// start, and work placed into a Draft answered as on a pushed branch, which
+// names another Draft's branch or is the card of a Draft set to merge
+// (LP-PLACE-HELD).
+func heldGroupStart(source LeaseStartSource, r leaseRecord, choosesStart bool, branch, app, repo string, request *LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {
+	decision := leaseStartDecision{Start: r.Start, Head: r.StartHead, Merge: r.Combine}
+	if !choosesStart {
+		return decision, nil, nil
+	}
+	placed, offer, err := placeOnPushedBranch(source, branch, app, repo, *request)
+	if err != nil || offer != nil {
+		return leaseStartDecision{}, offer, err
+	}
+	decision.Said = placed.Said
+	return decision, nil, nil
 }
 
 func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch, app, repo, from string, request LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {

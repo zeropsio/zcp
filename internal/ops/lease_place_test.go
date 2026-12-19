@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -22,7 +23,7 @@ type placeCase struct {
 	setting    string
 	newDraft   string
 	place      LeasePlace
-	// want: "into:N", "into:N!merge", "wait:N", "main", "on:N@v", "card", or "refused".
+	// want: "into:N", "main", "on:N@v", "card" (same files), "card:<why>", or "refused".
 	want string
 	said string
 }
@@ -45,12 +46,10 @@ func placeOutcome(d placeDecision, err error) string {
 			return "refused"
 		}
 		return "error: " + err.Error()
-	case d.Into != nil && d.Into.SetToMerge:
-		return fmt.Sprintf("into:%d!merge", d.Into.Number)
 	case d.Into != nil:
 		return fmt.Sprintf("into:%d", d.Into.Number)
-	case d.Wait != nil:
-		return fmt.Sprintf("wait:%d", d.Wait.Number)
+	case d.Ask && d.Why != PlaceWhySameFiles:
+		return "card:" + d.Why
 	case d.Ask:
 		return "card"
 	case d.Start != nil && d.Start.Base != nil:
@@ -82,21 +81,31 @@ func runPlaceCases(t *testing.T, cases []placeCase) {
 }
 
 // Rows 1, 5 and 11: work the person judges with an open Draft goes into it,
-// a Draft set to merge says the added work ends that wish, and another
-// Mate's or a teammate's Draft is never added to.
+// a Draft set to merge is the person's card (into it, or main while HQ
+// admits a new Draft), and another Mate's or a teammate's Draft is never
+// added to.
 // witness: internal/ops/lease_place.go | if !ok { → if !ok && false {
+// witness: internal/ops/lease_place.go | if DraftSetToMerge(c) { → if false {
 func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	t.Parallel()
 	same := LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "Cake filter"}
 	runPlaceCases(t, []placeCase{
 		{name: "row 1 follow-up on an open Draft", own: []hq.MateChange{ownDraft(3, hq.DraftReady)}, place: same, want: "into:3"},
-		{name: "row 5 Draft accepting", own: []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, place: same, want: "into:3!merge"},
-		{name: "row 5 Draft whose failed build kept the Accept", own: []hq.MateChange{ownDraft(3, hq.DraftFailed)}, place: same, want: "into:3!merge"},
+		{name: "row 5 Draft accepting", own: []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, place: same, want: "card:set-to-merge"},
+		{name: "row 5 Draft whose failed build kept the Accept", own: []hq.MateChange{ownDraft(3, hq.DraftFailed)}, place: same, want: "card:set-to-merge"},
 		{name: "row 11 teammate's Draft", own: []hq.MateChange{ownDraft(4, "")}, candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 1}}, place: same, want: "refused", said: "never added"},
 		{name: "merged Draft", own: []hq.MateChange{{Number: 3, State: hq.ChangeMerged}}, place: same, want: "refused"},
 	})
-	if got := IntoDraftWords(LeaseStartInto{Number: 3, SetToMerge: true}); !strings.HasPrefix(got, "Adding this to #3.") || !strings.Contains(got, "ends that wish") {
-		t.Fatalf("set-to-merge words = %q", got)
+	if got := IntoDraftWords(LeaseStartInto{Number: 3}); got != "Adding this to #3." {
+		t.Fatalf("into words = %q", got)
+	}
+	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, "")
+	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3"}, {Place: "main", Without: []int{3}}}
+	if !reflect.DeepEqual(d.Places, want) {
+		t.Fatalf("set-to-merge card = %+v, want %+v", d.Places, want)
+	}
+	if d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, "too_many_open"); len(d.Places) != 1 {
+		t.Fatalf("set-to-merge card while HQ admits no new Draft = %+v, want into alone", d.Places)
 	}
 }
 
@@ -126,16 +135,17 @@ func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testi
 		{name: "no open Draft", place: separate, want: "main"},
 	})
 	d, _ := decidePlace([]hq.StartCandidate{{Number: 2, AcceptedVersion: 3}}, hq.NewWorkAsk, separate, []hq.MateChange{ownDraft(7, "")}, "")
-	want := []LeaseStartPlace{{Place: "into", Change: 7}, {Place: "on", Change: 2, Version: 3}, {Place: "main", Without: []int{7}}}
+	want := []LeaseStartPlace{{Place: "into", Change: 7, Branch: "work-7"}, {Place: "on", Change: 2, Version: 3}, {Place: "main", Without: []int{7}}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("card places = %+v, want %+v", d.Places, want)
 	}
 }
 
 // Rows 3, 6, 7, 11 and 13: work that needs a change starts on its Accepted
-// version only while that version holds its current work; otherwise it
-// waits for the person's Accept, a merged change starts from main, a
-// multi-repository change and a teammate's unaccepted Draft are refused.
+// version only while that version holds its current work; otherwise the
+// person's card offers into it or on it once accepted; a change on main
+// (merged, or landed with another) starts from main; a multi-repository
+// change and a teammate's unaccepted Draft are refused.
 // witness: internal/ops/lease_place.go | if ready { → if ready || i >= 0 {
 func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T) {
 	t.Parallel()
@@ -149,15 +159,52 @@ func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T)
 	multi := ownDraft(3, "")
 	multi.StartPlace = hq.StartPlaceMultiRepository
 	runPlaceCases(t, []placeCase{
-		{name: "row 3 unaccepted Draft waits", own: []hq.MateChange{unaccepted}, place: needs3, want: "wait:3"},
+		{name: "row 3 unaccepted Draft asks", own: []hq.MateChange{unaccepted}, place: needs3, want: "card:needs"},
 		{name: "row 6 Accepted at the needed revision", own: []hq.MateChange{accepted}, candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 1}}, place: needs3, want: "on:3@1", said: "#3's Accepted version 1"},
 		{name: "row 6 setting main never drops the need", setting: hq.NewWorkMain, own: []hq.MateChange{accepted}, candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 1}}, place: needs3, want: "on:3@1"},
-		{name: "row 6 newer revision than accepted", own: []hq.MateChange{newer}, candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 1, NewerThanAccepted: true}}, place: needs3, want: "wait:3"},
-		{name: "row 7 merged", own: []hq.MateChange{{Number: 3, State: hq.ChangeMerged}}, place: needs3, want: "main", said: "since it merged"},
+		{name: "row 6 newer revision than accepted", own: []hq.MateChange{newer}, candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 1, NewerThanAccepted: true}}, place: needs3, want: "card:needs"},
+		{name: "row 7 merged", own: []hq.MateChange{{Number: 3, State: hq.ChangeMerged}}, place: needs3, want: "main", said: "since it landed"},
+		{name: "row 7 landed with another", own: []hq.MateChange{{Number: 3, State: hq.ChangeClosed, LandedWith: 5}}, place: needs3, want: "main", said: "since it landed"},
+		{name: "closed", own: []hq.MateChange{{Number: 3, State: hq.ChangeClosed}}, place: needs3, want: "refused", said: "was closed"},
 		{name: "row 11 teammate's Accepted version", candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 2}}, place: needs3, want: "on:3@2"},
 		{name: "row 11 teammate's unaccepted Draft", place: needs3, want: "refused"},
 		{name: "row 13 several repositories", own: []hq.MateChange{multi}, place: needs3, want: "refused", said: "several repositories"},
 	})
+	d, _ := decidePlace(nil, hq.NewWorkAsk, needs3, []hq.MateChange{unaccepted}, "")
+	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3"}, {Place: "on", Change: 3}}
+	if !reflect.DeepEqual(d.Places, want) {
+		t.Fatalf("needs card = %+v, want %+v", d.Places, want)
+	}
+}
+
+// A held branch keeps its start, and a placement into a Draft is answered as
+// on a pushed branch: another Draft's branch is named, the Draft whose branch
+// it is says one sentence, and a Draft set to merge is the person's card.
+// witness: internal/ops/lease_group.go | placed, offer, err := placeOnPushedBranch(source, branch, app, repo, *request) → placed, offer, err := leaseStartDecision{}, (*LeaseStartOffer)(nil), error(nil)
+func TestLeaseStart_LPPlaceHeld_HeldBranchAnswersItsPlace(t *testing.T) {
+	t.Parallel()
+	gf, state := newStartGroup(t)
+	gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return groupBase, nil }
+	held := ownDraft(3, "")
+	held.Branch = startTestBranch
+	state.Changes = []hq.MateChange{held, ownDraft(4, "")}
+	acquire := func(into int) (LeaseAcquireOutcome, error) {
+		return LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "",
+			LeaseStartRequest{Place: &LeasePlace{Grouping: PlaceSameDraft, Into: into, Work: "x"}})
+	}
+	if got, err := acquire(3); err != nil || got.Offer != nil || got.Placed != "Adding this to #3." {
+		t.Fatalf("first acquire into #3 = %+v, %v; want the lease and its sentence", got, err)
+	}
+	if got, err := acquire(4); err != nil || got.Offer == nil || got.Offer.Into == nil || got.Offer.Into.Number != 4 || got.Offer.Into.Branch != "work-4" {
+		t.Fatalf("held branch placed into #4 = %+v, %v; want #4's branch named", got.Offer, err)
+	}
+	if got, err := acquire(3); err != nil || got.Offer != nil || got.Placed != "Adding this to #3." {
+		t.Fatalf("held branch placed into #3 = %+v, %v; want its sentence", got, err)
+	}
+	state.Changes[0].Standing.Draft = &hq.StandingSide{Kind: hq.DraftAccepting}
+	if got, err := acquire(3); err != nil || got.Offer == nil || got.Offer.Why != PlaceWhySetToMerge {
+		t.Fatalf("held branch placed into #3 set to merge = %+v, %v; want the card", got.Offer, err)
+	}
 }
 
 // A placement that opens a new Draft while HQ admits none is refused naming

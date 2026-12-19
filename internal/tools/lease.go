@@ -202,11 +202,8 @@ type leaseStartChoices struct {
 }
 
 func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
-	switch {
-	case offer.Into != nil:
+	if offer.Into != nil {
 		return leaseIntoAnswer(*offer.Into)
-	case offer.Wait != nil:
-		return leaseWaitAnswer(*offer.Wait)
 	}
 	choices := leaseStartChoices{Repo: offer.Repo, Candidates: make([]leaseStartCandidate, 0, len(offer.Candidates))}
 	for _, c := range offer.Candidates {
@@ -237,15 +234,38 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 		Places []leaseStartPlace `json:"places,omitempty"`
 	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason}
 	if len(offer.Places) > 0 {
-		question.Why = ops.StartSameFiles
+		question.Why = offer.Why
 		for _, p := range offer.Places {
 			question.Places = append(question.Places, leaseStartPlace{Place: p.Place, Change: p.Change, Version: p.Version, Without: p.Without})
 		}
 	}
 	return jsonResult(map[string]any{
 		"requested":   map[string]any{"start": question},
-		"nextActions": `Say one sentence that you asked where to start in the card, then end your turn. When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed. For into:<number>, acquire with place grouping="same-draft:<number>".`,
+		"nextActions": placedCardActions(offer),
 	})
+}
+
+// placedCardActions tells the agent what to say beside the card and how each
+// answer acquires (LP-PLACE-ANSWERS): a card on a Draft set to merge says the
+// added work ends its merge wish, and a card waiting on a Draft's Accept
+// hands that Draft over first.
+func placedCardActions(offer *ops.LeaseStartOffer) string {
+	answers := `When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`
+	into := ` For into:<number>, acquire with place grouping="same-draft:<number>".`
+	var first string
+	for _, p := range offer.Places {
+		switch {
+		case p.Place == "into" && offer.Why == ops.PlaceWhySetToMerge:
+			first = fmt.Sprintf("Say one sentence: #%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again; the card asks whether it goes into #%d or becomes a Draft of its own. End your turn. ", p.Change, p.Change, p.Change)
+			into = fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place) and hand it over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".", p.Change, p.Change, p.Branch, p.Branch)
+		case p.Place == "on" && p.Version == 0:
+			first = fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on its branch), so the person can accept it. Then say one sentence: accept #%d first and this work starts as its own Draft on it, or it goes into #%d; the card asks. End your turn. ", p.Change, p.Change, p.Change, p.Change)
+		}
+	}
+	if first == "" {
+		first = "Say one sentence that you asked where to start in the card, then end your turn. "
+	}
+	return first + answers + into
 }
 
 // leaseStartPlace is one row of the placed card, as z3 draws it.
@@ -261,24 +281,9 @@ type leaseStartPlace struct {
 // (LP-PLACE-ANSWERS).
 func leaseIntoAnswer(into ops.LeaseStartInto) *mcp.CallToolResult {
 	return jsonResult(map[string]any{
-		"placed": map[string]any{"into": into.Number, "branch": into.Branch, "setToMerge": into.SetToMerge},
+		"placed": map[string]any{"into": into.Number, "branch": into.Branch},
 		"nextActions": fmt.Sprintf("Say to the person: %s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".",
 			ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number),
-	})
-}
-
-// leaseWaitAnswer is new work that needs a Draft's work no Accepted version
-// holds yet: it starts on the Draft once the person accepts it
-// (LP-PLACE-ANSWERS).
-func leaseWaitAnswer(wait ops.LeaseStartWait) *mcp.CallToolResult {
-	why := fmt.Sprintf("#%d is not accepted yet", wait.Number)
-	if wait.Newer {
-		why = fmt.Sprintf("#%d's newest work is not in its Accepted version", wait.Number)
-	}
-	return jsonResult(map[string]any{
-		"placed": map[string]any{"waitsFor": wait.Number, "branch": wait.Branch},
-		"nextActions": fmt.Sprintf("Nothing was acquired: this work needs #%d's code and %s. Finish #%d and hand it over first if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on %q). Then tell the person in one sentence: accept #%d first, and this work starts as its own Draft on it; or it can go into #%d instead. End your turn. Once #%d is accepted, acquire again with the same place.",
-			wait.Number, why, wait.Number, wait.Branch, wait.Number, wait.Number, wait.Number),
 	})
 }
 

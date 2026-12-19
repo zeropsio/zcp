@@ -36,8 +36,9 @@ its containers away from the app.
    name in a few words. Say the answer's `placed` sentence. On `placed.into`,
    work on that branch and hand over with `handoverScope: added` (a fix of
    that Draft's own work is `repair`; on a Draft set to merge every handover
-   says one of them, also in a lease you already hold). On `placed.waitsFor`, say to accept
-   #N first and end your turn. When the person names a starting base, pass
+   says one of them, also in a lease you already hold). Work that needs an
+   unaccepted Draft, or goes into a Draft set to merge, answers `requested.start`:
+   do what its `nextActions` says. When the person names a starting base, pass
    `base` with `main` or the chosen `change` and `version` instead. On
    `candidates.start` with no Draft open, call acquire with `ask`, `work`,
    `likely` (a change's number or `main`) and `reason` (`same-files` or

@@ -35,26 +35,23 @@ type LeasePlace struct {
 }
 
 // LeaseStartInto is a placement into an open Draft of this Mate: the work
-// goes onto that Draft's branch, never onto a new one. SetToMerge is a Draft
-// whose Accept is open or kept, which the added work ends.
+// goes onto that Draft's branch, never onto a new one.
 type LeaseStartInto struct {
-	Number     int
-	Branch     string
-	SetToMerge bool
-}
-
-// LeaseStartWait is new work that needs a Draft's work no Accepted version
-// holds yet: it starts on that Draft once the person accepts it.
-type LeaseStartWait struct {
 	Number int
 	Branch string
-	// Newer is an Accepted Draft whose handed-over revision is past its
-	// Accepted version.
-	Newer bool
 }
 
-// ownOpenDrafts are the open changes of this Mate in the repository that
-// are not handed to it from a gone Mate, lowest number first.
+// The card's why (LP-PLACE-*): separate work on an open Draft's files, work
+// that needs a Draft no Accepted version holds yet, and work into a Draft
+// set to merge.
+const (
+	PlaceWhySameFiles  = "same-files"
+	PlaceWhyNeeds      = "needs"
+	PlaceWhySetToMerge = "set-to-merge"
+)
+
+// ownOpenDrafts are the open code changes of this Mate in the repository
+// (no recipe change), lowest number first.
 func ownOpenDrafts(own []hq.MateChange) []hq.MateChange {
 	var open []hq.MateChange
 	for _, c := range own {
@@ -130,24 +127,26 @@ func newDraftRefusal(newDraft string, open []hq.MateChange) error {
 }
 
 // placeDecision is decidePlace's answer: a start (Start, with Said, its one
-// sentence), the person's card (Ask), or an answer that starts nothing
-// (Into, Wait).
+// sentence), the person's card (Ask, with Why and Places), or work into an
+// open Draft that starts nothing (Into).
 type placeDecision struct {
 	leaseStartDecision
 	Said   string
 	Into   *LeaseStartInto
-	Wait   *LeaseStartWait
+	Why    string
 	Places []LeaseStartPlace
 }
 
 // LeaseStartPlace is one row of the person's start card: into an open
-// Draft, on a change's Accepted version, or a new Draft from main without
-// the listed changes' work.
+// Draft (on its Branch), on a change's Accepted version (no Version: on the
+// version the person's Accept of the change makes), or a new Draft from main
+// without the listed changes' work.
 type LeaseStartPlace struct {
 	Place   string
 	Change  int
 	Version int
 	Without []int
+	Branch  string
 }
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md
@@ -164,7 +163,10 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 				fmt.Sprintf("Nothing was acquired: #%d is not an open Draft of this Mate in this repository, and work is never added to another Mate's or a teammate's Draft.", place.Into),
 				"Place it separate: with needs change:N it starts on that change's Accepted version, otherwise from main.")
 		}
-		return placeDecision{Into: &LeaseStartInto{Number: c.Number, Branch: c.Branch, SetToMerge: DraftSetToMerge(c)}}, nil
+		if DraftSetToMerge(c) {
+			return setToMergeCard(c, open, newDraft), nil
+		}
+		return placeDecision{Into: &LeaseStartInto{Number: c.Number, Branch: c.Branch}}, nil
 	case PlaceUnrelated:
 		if place.Needs != 0 {
 			return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -204,9 +206,9 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 		return placeDecision{leaseStartDecision: startOn(candidates, nil),
 			Said: fmt.Sprintf("A new Draft from main, as the person's setting says: it will not show %s's work.", changeNumbers(open))}, nil
 	}
-	d := placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}}
+	d := placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhySameFiles}
 	for _, c := range open {
-		d.Places = append(d.Places, LeaseStartPlace{Place: "into", Change: c.Number})
+		d.Places = append(d.Places, LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch})
 	}
 	for _, c := range candidates {
 		d.Places = append(d.Places, LeaseStartPlace{Place: "on", Change: c.Number, Version: c.AcceptedVersion})
@@ -215,16 +217,33 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 	return d, nil
 }
 
+// setToMergeCard is work placed into an own Draft whose Accept is open or
+// kept: the added work would end that merge wish, so it goes in only on the
+// person's word, beside a new Draft from main while HQ admits one (synthesis
+// §2.3, line 60).
+func setToMergeCard(c hq.MateChange, open []hq.MateChange, newDraft string) placeDecision {
+	d := placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhySetToMerge,
+		Places: []LeaseStartPlace{{Place: "into", Change: c.Number, Branch: c.Branch}}}
+	if newDraftRefusal(newDraft, open) == nil {
+		without := make([]int, 0, len(open))
+		for _, o := range open {
+			without = append(without, o.Number)
+		}
+		d.Places = append(d.Places, LeaseStartPlace{Place: "main", Without: without})
+	}
+	return d
+}
+
 // placeOnNeeded starts work that needs change n's code: on n's Accepted
-// version while that version holds n's current work, from main once n has
-// landed, and otherwise waits for the person's Accept of n.
+// version while that version holds n's current work, from main once n is on
+// main, and otherwise asks the person: into n, or on n once they accept it.
 func placeOnNeeded(candidates []hq.StartCandidate, n int, own []hq.MateChange) (placeDecision, error) {
 	c, mine := ownChange(own, n)
+	if mine && c.OnMain() {
+		return placeDecision{leaseStartDecision: startOn(candidates, nil),
+			Said: fmt.Sprintf("A new Draft from main, which holds #%d's work since it landed.", n)}, nil
+	}
 	if mine && !hq.ChangeIsOpen(c.State) {
-		if c.State == hq.ChangeMerged {
-			return placeDecision{leaseStartDecision: startOn(candidates, nil),
-				Said: fmt.Sprintf("A new Draft from main, which holds #%d's work since it merged.", n)}, nil
-		}
 		return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Nothing was acquired: #%d was closed, so no work starts on it.", n),
 			"Tell the person the work needs #"+fmt.Sprint(n)+"'s code, which no Draft holds now; ask whether to start from main.")
@@ -243,10 +262,12 @@ func placeOnNeeded(candidates []hq.StartCandidate, n int, own []hq.MateChange) (
 	}
 	if !mine {
 		return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("Nothing was acquired: #%d has no Accepted version holding its current work, and it is not this Mate's Draft.", n),
-			fmt.Sprintf("Tell the person the work needs #%d accepted first; a teammate's Draft is never added to.", n))
+			fmt.Sprintf("Nothing was acquired: #%d is not this Mate's open Draft, and no Accepted version of it holds its current work.", n),
+			fmt.Sprintf("If #%d has merged, its work is on main: acquire again with needs none. If it is a teammate's open Draft, tell the person it needs accepting first; a teammate's Draft is never added to.", n))
 	}
-	return placeDecision{Wait: &LeaseStartWait{Number: n, Branch: c.Branch, Newer: i >= 0 || c.NewerThanAccepted}}, nil
+	return placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhyNeeds, Places: []LeaseStartPlace{
+		{Place: "into", Change: n, Branch: c.Branch}, {Place: "on", Change: n},
+	}}, nil
 }
 
 // leasePlacementsDir keeps each new branch's placement past its leases'
@@ -325,20 +346,10 @@ func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference
 	switch {
 	case err != nil:
 		return leaseStartDecision{}, nil, true, err
-	case placed.Into != nil || placed.Wait != nil:
-		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into, Wait: placed.Wait}, true, nil
+	case placed.Into != nil:
+		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into}, true, nil
 	case placed.Ask:
-		ask := &LeaseStartAsk{Work: request.Place.Work, Reason: StartSameFiles}
-		for _, p := range placed.Places {
-			if p.Place == "on" {
-				ask.Likely = p.Change
-				break
-			}
-		}
-		if ask.Likely == 0 {
-			ask.Reason = StartNothingInCommon
-		}
-		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Candidates: candidates, Ask: ask, Places: placed.Places}, true, nil
+		return leaseStartDecision{}, placedCard(repo, candidates, request.Place.Work, placed), true, nil
 	}
 	decision := placed.leaseStartDecision
 	decision.Said = placed.Said
@@ -362,8 +373,11 @@ func placeOnPushedBranch(source LeaseStartSource, branch, app, repo string, requ
 		return leaseStartDecision{}, nil, leaseStartUnavailable(err.Error())
 	}
 	placed, err := decidePlace(candidates, preference, *request.Place, own, "")
-	if err != nil {
+	switch {
+	case err != nil:
 		return leaseStartDecision{}, nil, err
+	case placed.Ask:
+		return leaseStartDecision{}, placedCard(repo, candidates, request.Place.Work, placed), nil
 	}
 	if placed.Into.Branch != branch {
 		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into}, nil
@@ -371,14 +385,24 @@ func placeOnPushedBranch(source LeaseStartSource, branch, app, repo string, requ
 	return leaseStartDecision{Said: IntoDraftWords(*placed.Into)}, nil, nil
 }
 
-// IntoDraftWords is the one sentence of work added to an open Draft: a
-// Draft set to merge says the added work ends that merge wish.
-func IntoDraftWords(into LeaseStartInto) string {
-	words := fmt.Sprintf("Adding this to #%d.", into.Number)
-	if into.SetToMerge {
-		words += fmt.Sprintf(" #%d is set to merge: this added work ends that wish, so the person accepts #%d again once it is handed over.", into.Number, into.Number)
+// placedCard is the person's card for a placement (decidePlace's Ask). Its
+// likely mark, which an older card draws, names a change only where the
+// placement does: the Accepted version of the change the work needs.
+func placedCard(repo string, candidates []hq.StartCandidate, work string, placed placeDecision) *LeaseStartOffer {
+	ask := &LeaseStartAsk{Work: work, Reason: StartNothingInCommon}
+	if placed.Why == PlaceWhyNeeds {
+		for _, p := range placed.Places {
+			if p.Place == "on" && startCandidate(candidates, p.Change) >= 0 {
+				ask.Likely, ask.Reason = p.Change, StartSameFiles
+			}
+		}
 	}
-	return words
+	return &LeaseStartOffer{Repo: repo, Candidates: candidates, Ask: ask, Why: placed.Why, Places: placed.Places}
+}
+
+// IntoDraftWords is the one sentence of work added to an open Draft.
+func IntoDraftWords(into LeaseStartInto) string {
+	return fmt.Sprintf("Adding this to #%d.", into.Number)
 }
 
 // keepLeasePlacement keeps the start the first fresh lease of branch was cut

@@ -536,8 +536,8 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 		if len(leases) == 0 && route.pool != "" {
 			where = "in a new dev copy of it (" + route.take(branch) + ")"
 		}
-		return fmt.Sprintf("%s on %q no longer merges cleanly with main, and its repair is yours with no person to ask: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s: it builds again under the person's kept acceptance",
-			name, branch, where, merge, push, sync, describe)
+		return fmt.Sprintf("%s on %q no longer merges cleanly with main, and its repair is yours with no person to ask: %s, merge origin/main in (%s), resolve the conflicts, check it works, commit and push it (%s)%s — never rebase, never force-push — and hand it over again (%s): it builds again under the person's kept acceptance",
+			name, branch, where, merge, push, sync, workflow.HandoverRepairCall("", branch, ""))
 	case labelPushed:
 		return fmt.Sprintf("%s on %q holds a push a person made to it through HQ's git, which your checkout lacks and Mate has not described: %s, fetch it and merge it in (%s) — a fast-forward where your branch has nothing of its own — resolve any conflicts so the branch keeps what both sides should, check it works, commit and push it (%s)%s — never rebase, never force-push — and %s",
 			name, branch, where, route.git("fetch origin", "merge origin/"+branch), push, sync, describe)

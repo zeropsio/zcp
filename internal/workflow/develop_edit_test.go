@@ -200,7 +200,7 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 				for _, instruction := range []string{
 					"pass `base` with `main` or the chosen `change` and `version`",
 					"For new work pass `place`: `grouping` `same-draft:<N>`",
-					"On `placed.waitsFor`, say to accept #N first and end your turn.",
+					"answers `requested.start`: do what its `nextActions` says.",
 					"`candidates.start` with no Draft open, call acquire with `ask`",
 					"On `requested.start`, say one sentence and end your turn.",
 				} {

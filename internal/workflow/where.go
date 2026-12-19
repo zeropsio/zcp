@@ -408,13 +408,13 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
-		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and its repair is yours with no person to ask: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverCall("", step.Branch, ""))
+		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and its repair is yours with no person to ask: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverRepairCall("", step.Branch, ""))
 	}
 	if step.Action == editRepairRecipeConflict {
-		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverCall("", step.Branch, ""))
+		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverRepairCall("", step.Branch, ""))
 	}
 	if step.Action == editFixRecipe {
-		return fmt.Sprintf("HQ will not land change #%d at %s: %s. Fix it in %s, commit and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Reason, step.Copy, HandoverCall("", step.Branch, ""))
+		return fmt.Sprintf("HQ will not land change #%d at %s: %s. Fix it in %s, commit and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Reason, step.Copy, HandoverRepairCall("", step.Branch, ""))
 	}
 	if step.Action == EditRecipeWaits {
 		return fmt.Sprintf("HQ has not judged change #%d at %s: %s. Nothing in it is yours to fix; Mate shows when HQ lands it or a person is asked to. End your turn", step.Number, ShortEditHead(step.Head), step.Reason)
@@ -429,7 +429,7 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("before editing change #%d, fetch origin and merge origin/main into its branch in %s", step.Number, step.Copy)
 	}
 	if step.Action == editRepairPreview {
-		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and hand it over: %s. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy, HandoverCall("", step.Branch, ""))
+		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and hand it over: %s. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy, HandoverRepairCall("", step.Branch, ""))
 	}
 	if step.Action == editDescribe && step.Branch != "" {
 		return fmt.Sprintf("Hand the pushed revision of change #%d over with %s", step.Number, HandoverCall(step.Copy, step.Branch, step.Head))
@@ -457,6 +457,13 @@ func HandoverCall(service, branch, head string) string {
 		return call + fmt.Sprintf(" expectedHead=%q description=\"…\"", head)
 	}
 	return call + ` expectedHead=<the commit you pushed> description="…"`
+}
+
+// HandoverRepairCall is HandoverCall for a repair of the change's own work
+// (a failed check, a clash with main): the scope that keeps a kept merge
+// wish.
+func HandoverRepairCall(service, branch, head string) string {
+	return HandoverCall(service, branch, head) + ` handoverScope="repair"`
 }
 
 func ShortEditHead(head string) string {

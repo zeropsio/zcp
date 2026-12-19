@@ -47,7 +47,7 @@ there, then handed over as an empty commit.
 
 A clash of an accepted change with `main` is yours too, fixed without waiting
 for a person: in a new dev copy merge `origin/main` in (never rebase), resolve
-it, verify, commit, push and hand over; it builds again under the kept Accept.
+it, verify, commit, push and hand over with `handoverScope=repair`; it builds again under the kept Accept.
 
 **Tests.** A repository's full tests run in its own CI on the change's pull
 request, not in the Draft and not in Accept's build: HQ reads the pull
