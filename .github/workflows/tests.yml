@@ -47,7 +47,8 @@ jobs:
       # is never saved again, so it never holds a -race build of today's code.
       # This one is saved by every main run under its commit and restored by
       # prefix, so a run starts from the last main run's -race builds. Each
-      # shard keeps its own, holding the builds of its own packages.
+      # shard keeps its own, holding the builds of its own packages; the last
+      # prefix restores another shard's or the unsharded cache when it has none.
       - uses: actions/setup-go@v6
         with:
           go-version-file: "go.mod"
@@ -63,6 +64,7 @@ jobs:
           restore-keys: |
             go-race-${{ runner.os }}-shard${{ matrix.shard }}-${{ hashFiles('go.sum') }}-
             go-race-${{ runner.os }}-shard${{ matrix.shard }}-
+            go-race-${{ runner.os }}-
 
       # The saved cache holds only what this run used. Every restored build entry
       # is dated two hours back here; go marks an entry it uses by setting its
