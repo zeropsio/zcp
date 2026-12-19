@@ -18,6 +18,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -110,8 +112,16 @@ func runCases(root string, cases []unit.Case) error {
 	started := time.Now()
 	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Dir = root
+	// The repository scans list the tracked files with git, which go test's
+	// cache does not see; a digest of the list in their environment does, so
+	// a file added to the repository reruns them.
+	tracked, err := gitOut(root, "ls-files", "-z")
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256([]byte(tracked))
 	// the fake HQ lab replays its recorded git; a case without one fails
-	cmd.Env = append(os.Environ(), "ZCP_LAB_GIT=replay")
+	cmd.Env = append(os.Environ(), "ZCP_LAB_GIT=replay", "ZCP_TRACKED_FILES="+hex.EncodeToString(digest[:]))
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

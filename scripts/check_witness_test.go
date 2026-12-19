@@ -247,15 +247,26 @@ func TestReplay_TableDrivenFunctionWitness_RedThroughSubtest(t *testing.T) {
 	}
 }
 
-// witness: scripts/check-witness.go | if err := os.WriteFile(owner, original, perm); err != nil { → if err := error(nil); err != nil {
+// witness: scripts/check-witness.go | if err := os.WriteFile(copied, original, info.Mode().Perm()); err != nil { → if err := error(nil); err != nil {
 func TestReplay_RuntimeReadOwner_RestoredByteIdentical(t *testing.T) {
-	root, problems := replayOne(t, "TestLabel", "calc/label.txt | zcp → mcp")
+	// The second item's mutation leaves TestLabel green: it reads red only if
+	// the first left its mutant in the replay's copy of label.txt.
+	root := fixtureModule(t)
+	items := make([]replayItem, 0, 2)
+	for _, text := range []string{"calc/label.txt | zcp → mcp", `scan/scan.go | "zcp" → "mcp"`} {
+		w, _ := parseWitness(text)
+		items = append(items, replayItem{file: "calc/calc_test.go", title: "TestLabel", text: text, line: 5, witness: w})
+	}
+	problems, _, err := runner{root: root, env: os.Environ(), bound: hungBound}.replay(t.Context(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
 	label, err := os.ReadFile(filepath.Join(root, "calc/label.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(problems) != 0 || string(label) != "zcp" {
-		t.Fatalf("want TestLabel replayed red and label.txt restored to %q, got %q and %q", "zcp", problems, label)
+	if len(problems) != 1 || !problemWith(problems, `scan/scan.go | \"zcp\" → \"mcp\"" is not witnessed`) || string(label) != "zcp" {
+		t.Fatalf("want label.txt restored in the copy before the next item and the checkout untouched, got %q and %q", problems, label)
 	}
 }
 
@@ -463,27 +474,19 @@ func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {
 	}
 }
 
-// witness: scripts/check-witness.go | if !bytes.Equal(now, mutant) { → if false {
-func TestRestoreOwner_EditSavedDuringTheReplay_Kept(t *testing.T) {
-	owner := filepath.Join(t.TempDir(), "owner.md")
-	original, mutant, edited := []byte("old\n"), []byte("new\n"), []byte("new\nthe developer's line\n")
-	if err := os.WriteFile(owner, mutant, 0o600); err != nil {
+// witness: scripts/check-witness.go | copied := filepath.Join(tree, filepath.FromSlash(item.witness.owner)) → copied := owner
+func TestReplay_WRCopy_OnDiskOwnerRewrittenInACopyNeverTheCheckout(t *testing.T) {
+	root := fixtureModule(t)
+	owner := filepath.Join(root, "calc/label.txt")
+	// A checkout the replay cannot write: a rewrite of it fails the replay.
+	if err := os.Chmod(owner, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if err := restoreOwner(owner, mutant, original, 0o600); err != nil {
-		t.Fatalf("an owner still holding the mutant is restored: %v", err)
-	}
-	if got, _ := os.ReadFile(owner); string(got) != string(original) {
-		t.Fatalf("restored %q, want %q", got, original)
-	}
-	if err := os.WriteFile(owner, edited, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	err := restoreOwner(owner, mutant, original, 0o600)
-	if err == nil || !strings.Contains(err.Error(), owner) {
-		t.Fatalf("a file changed during the replay must fail naming it, got %v", err)
-	}
-	if got, _ := os.ReadFile(owner); string(got) != string(edited) {
-		t.Fatalf("the edit saved during the replay was overwritten: %q", got)
+	t.Cleanup(func() { _ = os.Chmod(owner, 0o600) })
+	w, _ := parseWitness("calc/label.txt | zcp → mcp")
+	problems, _, err := runner{root: root, env: os.Environ(), bound: hungBound}.replay(t.Context(),
+		[]replayItem{{file: "calc/calc_test.go", title: "TestLabel", text: "calc/label.txt | zcp → mcp", line: 5, witness: w}})
+	if err != nil || len(problems) != 0 {
+		t.Fatalf("want TestLabel replayed red in the copy, got %v and %q", err, problems)
 	}
 }

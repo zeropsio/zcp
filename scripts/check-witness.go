@@ -649,9 +649,9 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string,
 // replay applies each witness to its owner in the working tree's build and
 // requires the witnessed case, passing unmutated, to fail with the package
 // built. A Go owner in the case's own package is mutated through -overlay,
-// so the tree is never touched; any other owner is rewritten in place and
-// restored before the next item, since a case that reads it from disk (a
-// repository scan) never sees an overlay (WR-SCAN).
+// so the tree is never touched; any other owner is rewritten in the replay's
+// copy of the tree and the case runs there, since a case that reads it from
+// disk (a repository scan) never sees an overlay (WR-SCAN, WR-COPY).
 func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes []string, err error) {
 	scratch, err := os.MkdirTemp("", "check-witness-")
 	if err != nil {
@@ -738,35 +738,119 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 		}
 		return r.goTest(ctx, pkg, runPattern(item.title), overlay, cache, bound)
 	}
-	info, err := os.Stat(owner)
+	tree, err := r.tree(scratch)
+	if err != nil {
+		return testRun{}, err
+	}
+	copied := filepath.Join(tree, filepath.FromSlash(item.witness.owner))
+	info, err := os.Stat(copied)
 	if err != nil {
 		return testRun{}, fmt.Errorf("replay owner: %w", err)
 	}
-	if err := os.WriteFile(owner, changed, info.Mode().Perm()); err != nil {
+	if err := os.WriteFile(copied, changed, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay mutate owner: %w", err)
 	}
-	run, runErr := r.goTest(ctx, pkg, runPattern(item.title), "", cache, bound)
-	if err := restoreOwner(owner, changed, original, info.Mode().Perm()); err != nil {
-		return testRun{}, err
+	run, runErr := runner{root: tree, env: r.env, cacheProg: r.cacheProg, bound: r.bound}.goTest(ctx, pkg, runPattern(item.title), "", cache, bound)
+	if err := os.WriteFile(copied, original, info.Mode().Perm()); err != nil {
+		return testRun{}, fmt.Errorf("replay restore %s: %w", item.witness.owner, err)
 	}
 	return run, runErr
 }
 
-// restoreOwner puts an owner rewritten on disk for a replay back, only while
-// it still holds the mutant: an edit saved during the replay is kept, and the
-// replay fails naming the file, whose mutation the edit may now carry.
-func restoreOwner(owner string, mutant, original []byte, perm os.FileMode) error {
-	now, err := os.ReadFile(owner)
+// tree is the replay's copy of the working tree, made at the first owner
+// rewritten on disk and reused by every later one: a replay never writes the
+// checkout, so an edit saved while it runs is never lost (WR-COPY). The copy
+// takes every file but the repository's own .git, which it points at for the
+// scans that ask git which files are tracked, and links each node_modules,
+// which nothing mutates.
+func (r runner) tree(scratch string) (string, error) {
+	tree := filepath.Join(scratch, "tree")
+	if _, err := os.Stat(tree); err == nil {
+		return tree, nil
+	}
+	started := time.Now()
+	files, err := copyTree(r.root, tree)
 	if err != nil {
-		return fmt.Errorf("replay restore %s: %w", owner, err)
+		return "", fmt.Errorf("replay copy of the tree: %w", err)
 	}
-	if !bytes.Equal(now, mutant) {
-		return fmt.Errorf("replay restore %s: the file changed during the replay; kept as it is now, check that it holds no witness mutation", owner)
+	fmt.Fprintf(os.Stderr, "check-witness: copied the tree for the on-disk witnesses: %d files in %s\n",
+		files, time.Since(started).Round(time.Millisecond))
+	return tree, nil
+}
+
+func copyTree(root, tree string) (int, error) {
+	files := 0
+	err := filepath.WalkDir(root, func(src string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, src)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(tree, rel)
+		switch {
+		case rel == ".git":
+			if d.IsDir() {
+				return writeGitPointer(src, dst, filepath.SkipDir)
+			}
+			gitDir, err := gitDirOf(root, src)
+			if err != nil {
+				return err
+			}
+			return writeGitPointer(gitDir, dst, nil)
+		case d.IsDir() && d.Name() == "node_modules":
+			if err := os.Symlink(src, dst); err != nil {
+				return err
+			}
+			return filepath.SkipDir
+		case d.IsDir():
+			return os.MkdirAll(dst, 0o755)
+		case d.Type()&os.ModeSymlink != 0:
+			target, err := os.Readlink(src)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, dst)
+		case !d.Type().IsRegular():
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		body, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		files++
+		// The copy is the replay's own: writable whatever the checkout's mode.
+		return os.WriteFile(dst, body, info.Mode().Perm()|0o200)
+	})
+	return files, err
+}
+
+// gitDirOf reads the gitdir a worktree's .git file names.
+func gitDirOf(root, dotGit string) (string, error) {
+	body, err := os.ReadFile(dotGit)
+	if err != nil {
+		return "", err
 	}
-	if err := os.WriteFile(owner, original, perm); err != nil {
-		return fmt.Errorf("replay restore %s: %w", owner, err)
+	dir, ok := strings.CutPrefix(strings.TrimSpace(string(body)), "gitdir: ")
+	if !ok {
+		return "", fmt.Errorf("%s names no gitdir", dotGit)
 	}
-	return nil
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	return dir, nil
+}
+
+func writeGitPointer(gitDir, dst string, then error) error {
+	if err := os.WriteFile(dst, []byte("gitdir: "+gitDir+"\n"), 0o600); err != nil {
+		return err
+	}
+	return then
 }
 
 // repo reads revisions through git.

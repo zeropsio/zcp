@@ -36,6 +36,7 @@ jobs:
     name: verdict
     if: ${{ inputs.reuse-ci || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     outputs:
       run-id: ${{ steps.proof.outputs.run-id }}
       artifact: ${{ steps.proof.outputs.artifact }}
