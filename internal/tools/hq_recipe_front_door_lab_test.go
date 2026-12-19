@@ -230,7 +230,7 @@ func TestGroupRecipePass_RPDoorPass_SeveralPublicPartsNoFrontDoorTellsTheAgent(t
 // TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen: once the
 // Mate proposed a front door, its passes say no call until the change
 // settles, since the proposal already names one.
-// witness: internal/tools/hq_recipe.go | 		return recipeWithNewParts(ctx, comp, outcome) → 		outcome = recipeWithNewParts(ctx, comp, outcome)
+// witness: internal/tools/hq_recipe.go | 		return recipeWithLinks(ctx, comp, recipeWithNewParts(ctx, comp, outcome)) → 		outcome = recipeWithLinks(ctx, comp, recipeWithNewParts(ctx, comp, outcome))
 func TestGroupRecipePass_RPDoorOpen_NoSteerWhileItsProposalIsOpen(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
