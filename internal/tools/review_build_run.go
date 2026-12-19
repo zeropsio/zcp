@@ -300,7 +300,7 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 		}
 		if !retry {
 			result.Outcome = hq.PreviewBuildUnavailable
-			result.Reason = "a part's preview did not answer"
+			result.Reason = previewUnansweredReason(parts)
 			if result.Snapshot == nil {
 				result.Reason = "the Preview environment snapshot could not be read"
 			}
@@ -657,6 +657,27 @@ type previewPart struct {
 }
 
 func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
+
+// previewUnansweredReason is the end of a build whose tries are spent: each
+// part still waiting, why, and the Zerops process it waited on (RB-RETRY).
+func previewUnansweredReason(parts []previewPart) string {
+	var said []string
+	for i := range parts {
+		part := &parts[i]
+		if part.settled() || part.reason == "" {
+			continue
+		}
+		line := part.result.Part + ": " + part.reason
+		if id := part.found.process; id != "" && !strings.Contains(line, id) {
+			line += " (Zerops process " + id + ")"
+		}
+		said = append(said, line)
+	}
+	if len(said) == 0 {
+		return "a part's preview did not answer"
+	}
+	return previewReason("a part's preview did not answer: " + strings.Join(said, "; "))
+}
 
 // wait is an observation that leaves the part to another pass, and why.
 func (p *previewPart) wait(seen previewSeen, reason string) previewSeen {

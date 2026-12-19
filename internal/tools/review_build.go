@@ -390,15 +390,16 @@ func limitPreviewReason(reason string) string {
 	return string(runes)
 }
 
-// reviewRetryDelay bounds the retries of one thing that does not answer.
+// reviewRetryDelay bounds the retries of one thing that does not answer: a
+// service we do not own is retried after 10 s, 1 min and 5 min.
 func reviewRetryDelay(tries int) time.Duration {
 	switch tries {
 	case 0:
-		return time.Minute
+		return 10 * time.Second
 	case 1:
-		return 5 * time.Minute
+		return time.Minute
 	case 2:
-		return 15 * time.Minute
+		return 5 * time.Minute
 	default:
 		return 0
 	}

@@ -2670,8 +2670,8 @@ two causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
-| W2 | Zerops or a part's service does not answer | 1, 5 and 15 minutes | unavailable |
-| W3 | HQ does not answer | its own 1, 5 and 15 minutes | unavailable |
+| W2 | Zerops or a part's service does not answer | 10 s, 1 min and 5 min | unavailable |
+| W3 | HQ does not answer | its own 10 s, 1 min and 5 min | unavailable |
 
 A wait spends no try of the other. Every part a run did not see failed is read again when its wait
 ends.

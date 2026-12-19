@@ -11,7 +11,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence. (B4)
 - RB-PROGRESSRECEIPT — Only the first progress report of a run can be resent above a higher receipt sequence, and at a resumed take above an equal one. Every other receipt must match the report. Breaks: HQ keeps the report of the run before a restart and drops this run’s. (B4)
 - RB-HQPROGRESS — An unavailable HQ write retries the same progress on the observer’s clock. If HQ’s retries run out, the reporting error is journaled and the take ends unavailable. (W3)
-- RB-RETRY — When Zerops or a part's preview does not answer, the build reports the wait as unavailable with its retry time and tries again at one, five and fifteen minutes, then ends unavailable. (W2)
+- RB-RETRY — When Zerops or a part's preview does not answer, the build reports the wait as unavailable with its retry time and tries again after 10 s, 1 min and 5 min, then ends unavailable naming each part still waiting, why, and the Zerops process it waited on. Breaks: a short Zerops outage holds a build a minute or more, and its end after twenty minutes names no process to look up. (W2)
 - RB-OWNTRIES — A wait for HQ spends no try of Zerops, and a wait for Zerops none of HQ. Breaks: one outage ends a build that the other one could still finish. (W2, W3)
 - RB-OUTCOME — A single failed part fails the build even when other parts passed or were unavailable. (B5)
 - RB-SNAPSHOT — Finish carries service identities and the vault revision digest; vault keys and values are absent. (B5)

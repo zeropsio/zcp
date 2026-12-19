@@ -1056,13 +1056,13 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 				if (err != nil) != tc.wantErr || !tc.wantErr && receipt.TakeID != "take-1" {
 					t.Fatalf("Take = %+v, %v", receipt, err)
 				}
-				wantWaits := []time.Duration{time.Minute}
+				wantWaits := []time.Duration{10 * time.Second}
 				switch tc.body {
 				case hqtest.Change(t, "take.build-taken"):
 					wantWaits = nil
 				case hqUnavailableBody:
 					if tc.wantErr {
-						wantWaits = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+						wantWaits = []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}
 						if !errors.Is(err, errPreviewRetriesSpent) {
 							t.Fatalf("exhausted Take = %v, want unavailable", err)
 						}
@@ -1131,7 +1131,7 @@ func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	last := hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{{Part: "apistage", Phase: "build", State: "started"}}}
-	for tries, retryAt := range []string{"2026-11-28T12:01:00Z", "2026-11-28T12:05:00Z", "2026-11-28T12:15:00Z", ""} {
+	for tries, retryAt := range []string{"2026-11-28T12:00:10Z", "2026-11-28T12:01:00Z", "2026-11-28T12:05:00Z", ""} {
 		next, outcome := previewNextReport(last, previewObservation{unavailable: true, tries: tries, now: at})
 		switch {
 		case retryAt == "":
@@ -2850,8 +2850,8 @@ func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
 			}
 		}
 		again, err := report.unavailableWait(t.Context())
-		if want := []time.Duration{time.Minute, time.Minute, 5 * time.Minute, 15 * time.Minute}; err != nil || again || !slices.Equal(waits, want) {
-			t.Errorf("waits %v, again %t, %v; want HQ's one minute and Zerops's own three %v", waits, again, err, want)
+		if want := []time.Duration{10 * time.Second, 10 * time.Second, time.Minute, 5 * time.Minute}; err != nil || again || !slices.Equal(waits, want) {
+			t.Errorf("waits %v, again %t, %v; want HQ's 10 s and Zerops's own three %v", waits, again, err, want)
 		}
 	})
 }
@@ -2923,8 +2923,8 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 		reportAt          []time.Duration
 		outcome           hq.PreviewBuildState
 	}{
-		{"progress recovers", "failed", false, 1, []time.Duration{0, time.Minute}, hq.PreviewBuildFailed},
-		{"Take and progress share the retry budget", "not_run", true, 3, []time.Duration{time.Minute, 6 * time.Minute, 21 * time.Minute}, hq.PreviewBuildUnavailable},
+		{"progress recovers", "failed", false, 1, []time.Duration{0, 10 * time.Second}, hq.PreviewBuildFailed},
+		{"Take and progress share the retry budget", "not_run", true, 3, []time.Duration{10 * time.Second, 70 * time.Second, 370 * time.Second}, hq.PreviewBuildUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3088,7 +3088,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 				if tc.failures == 4 {
 					want = hq.PreviewBuildUnavailable
 				}
-				delays := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+				delays := []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}
 				if err != nil || finished.Outcome != want || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
 					t.Errorf("Finish settled %q, retries %v, error %v", settled, waits, err)
 				}
@@ -4259,4 +4259,18 @@ func TestPreviewBuild_RBStuck_AProcessPastItsLimitFailsByItsId(t *testing.T) {
 			t.Fatalf("an ended build read %q, %v", outcome, err)
 		}
 	})
+}
+
+// witness: internal/tools/review_build_run.go | line += " (Zerops process " + id + ")" → line += ""
+func TestReviewRetry_RBRetry_TheEndNamesEachWaitingPartAndItsZeropsProcess(t *testing.T) {
+	t.Parallel()
+	parts := []previewPart{
+		{state: partBuilding, reason: "Zerops did not answer about the candidate's build",
+			found: reviewVersion{process: "proc-7"}, result: &hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Part: "apistage"}}},
+		{state: partPassed, result: &hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Part: "webstage"}}},
+	}
+	want := "a part's preview did not answer: apistage: Zerops did not answer about the candidate's build (Zerops process proc-7)"
+	if got := previewUnansweredReason(parts); got != want {
+		t.Errorf("end = %q, want %q", got, want)
+	}
 }
