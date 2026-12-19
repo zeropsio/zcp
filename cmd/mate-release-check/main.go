@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 )
 
 func main() {
 	// The release workflow passes its token; a maintainer's `make release` stays anonymous.
-	os.Exit(run(context.Background(), nil, os.Getenv("GITHUB_TOKEN"), os.Stderr))
+	os.Exit(run(context.Background(), httpc.ByContext(), os.Getenv("GITHUB_TOKEN"), os.Stderr))
 }
 
 func run(ctx context.Context, client *http.Client, githubToken string, output io.Writer) int {

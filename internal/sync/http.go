@@ -27,7 +27,7 @@ var (
 )
 
 // syncHTTPClient is a package-level client with a per-request timeout. Go's
-// httpc.ByContext() has no timeout — a stalled connection hangs indefinitely.
+// http.DefaultClient has no timeout — a stalled connection hangs indefinitely.
 var syncHTTPClient = httpc.Within(httpRequestTimeout)
 
 // httpStatusError carries a non-2xx status so the retry layer can decide
