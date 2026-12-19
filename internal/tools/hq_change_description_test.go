@@ -92,7 +92,8 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		wantMessage  string
 		wantLabels   []string
 	}{
-		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | " Its Preview builds only when the person accepts it in Mate. Leave → " Leave
+		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
 		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},

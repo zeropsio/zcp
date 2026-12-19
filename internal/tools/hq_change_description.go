@@ -495,7 +495,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as your instructions' \"Words for the person\" say; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
-		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
+		r.Message += " Its Preview builds only when the person accepts it in Mate. Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil && repo == hq.RecipeRepo:
 		r.Message = prefix + ". " + recipeHandover(current.Next, current.Verdict) + ". End your turn."
 	case step.Action == workflow.EditRecipeWaitsSetup && current != nil:
