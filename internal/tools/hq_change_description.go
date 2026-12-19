@@ -919,7 +919,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		return "", nil
 	}
 	unchecked := func(what string, err error) string {
-		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the Accept build meets it.",
+		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the build that takes it in meets it.",
 			what, maskReviewLogCredentials(platform.WordsOf(err)), file)
 	}
 	services, err := ops.ListProjectServices(ctx, deps.Client, deps.ProjectID)
