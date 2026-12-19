@@ -421,7 +421,7 @@ func devPortPublicChecks(ctx context.Context, client platform.Client, probe http
 			continue
 		}
 		check := CheckResult{Name: checkNameHTTPRoot, Status: CheckSkip, Detail: "cannot resolve subdomain URL"}
-		if url := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, d.Port, nil); url != "" {
+		if url, _ := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, d.Port, nil); url != "" {
 			check = probe.probe(ctx, url+probePath(d.HealthPath), checkNameHTTPRoot)
 			check.URL = url + probePath(d.HealthPath)
 		}

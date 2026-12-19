@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -18,7 +19,8 @@ func SubdomainURLForPort(ctx context.Context, client platform.Client, projectID 
 	if err != nil || proj.SubdomainHost == "" {
 		return ""
 	}
-	return subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil)
+	address, _ := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil)
+	return address
 }
 
 // ProjectSubdomainHost is the project's subdomain host as an address is
@@ -52,32 +54,34 @@ func ProjectSubdomainHost(ctx context.Context, client platform.Client, subdomain
 // from the service's advertised list (a bare host prefix, or none). Port 0
 // takes a single advertised address. "" while none is known.
 func SubdomainAddress(ctx context.Context, client platform.Client, subdomainHost string, svc *platform.ServiceStack, port int) string {
-	return subdomainURLForPort(ctx, client, subdomainHost, svc, port, nil)
+	address, _ := subdomainURLForPort(ctx, client, subdomainHost, svc, port, nil)
+	return address
 }
 
 // subdomainURLForPort is the public-address projection for a selected port.
 // Full project hosts can be built without reading envs. Bare hosts and env-only
 // discovery use the same platform URL-list projection. A missing cached key
 // is refetched because the platform injects zeropsSubdomain asynchronously.
-func subdomainURLForPort(ctx context.Context, client platform.Client, subdomainHost string, svc *platform.ServiceStack, port int, rawEnvs []platform.ServiceEnvVar) string {
+// err: that refetch failed, so the address is unread, never absent.
+func subdomainURLForPort(ctx context.Context, client platform.Client, subdomainHost string, svc *platform.ServiceStack, port int, rawEnvs []platform.ServiceEnvVar) (string, error) {
 	if built := BuildSubdomainURL(svc.Name, subdomainHost, port); built != "" {
-		return built
+		return built, nil
 	}
 	for _, env := range rawEnvs {
 		if env.Key == envKeyZeropsSubdomain {
-			return projectSubdomainURL(svc.Name, subdomainHost, port, env.Content)
+			return projectSubdomainURL(svc.Name, subdomainHost, port, env.Content), nil
 		}
 	}
 	envs, err := client.GetServiceEnv(ctx, svc.ID)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read %s's advertised addresses: %w", svc.Name, err)
 	}
 	for _, env := range envs {
 		if env.Key == envKeyZeropsSubdomain {
-			return projectSubdomainURL(svc.Name, subdomainHost, port, env.Content)
+			return projectSubdomainURL(svc.Name, subdomainHost, port, env.Content), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // projectSubdomainURL projects an advertised list onto the selected HTTP port.

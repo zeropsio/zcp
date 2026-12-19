@@ -580,7 +580,8 @@ func FillSubdomainURLs(ctx context.Context, client platform.Client, result *Disc
 // present; a missing key is refetched to preserve asynchronous propagation.
 func ExtractSubdomainURL(ctx context.Context, client platform.Client, svc *platform.ServiceStack, rawEnvs []platform.ServiceEnvVar) string {
 	port, _ := PreferredHTTPPort(svc.Ports)
-	return subdomainURLForPort(ctx, client, "", svc, port.Port, rawEnvs)
+	address, _ := subdomainURLForPort(ctx, client, "", svc, port.Port, rawEnvs)
+	return address
 }
 
 // addEnvRefNotes appends an explanatory note if any service env contains

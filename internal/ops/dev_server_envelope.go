@@ -125,7 +125,11 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 		if s.Port == 0 || ds.LoopbackOnly[s.Port] || !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == s.Port && (p.HTTPSupport || IsHTTPScheme(p)) }) {
 			continue
 		}
-		if u := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, s.Port, nil); u != "" {
+		u, err := subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, s.Port, nil)
+		if err != nil {
+			return nil, err
+		}
+		if u != "" {
 			urls[s.Port] = u
 		}
 	}
@@ -189,5 +193,5 @@ func leasePreviewAddress(ctx context.Context, client platform.Client, projectID,
 	if proj.SubdomainHost == "" {
 		return "", nil
 	}
-	return subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil), nil
+	return subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil)
 }

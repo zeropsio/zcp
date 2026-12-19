@@ -38,7 +38,7 @@ func TestPublicAddress_TwoHTTPPorts_SelectsOneURI(t *testing.T) {
 					WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: "zeropsSubdomain", Content: content}})
 				ctx := context.Background()
 				t.Run("projection", func(t *testing.T) {
-					got := subdomainURLForPort(ctx, mock, "a009", &svc, selected, nil)
+					got, _ := subdomainURLForPort(ctx, mock, "a009", &svc, selected, nil)
 					if got != want {
 						t.Errorf("ASSERTION: selected port %d address = %q, want %q", selected, got, want)
 					}

@@ -397,10 +397,16 @@ func TestMateCopies_MCAddressKept_AReadThatCouldNotGetTheAddressKeepsIt(t *testi
 		read         func(context.Context, *mateCopyObserver, ops.LeaseDeps, string) error
 		projectFails bool
 		subdomainOff bool
-		want         string
+		// envFails: the project names its subdomain host by its bare label,
+		// so the address comes from the pool's advertised list, whose read
+		// fails.
+		envFails bool
+		want     string
 	}{
 		{name: "the observer's read, the platform not answering", read: observerRead, projectFails: true, want: previewURL},
 		{name: "a held wait's answer, the platform not answering", read: heldWait, projectFails: true, want: previewURL},
+		{name: "the observer's read, the pool's advertised addresses not answering", read: observerRead, envFails: true, want: previewURL},
+		{name: "a held wait's answer, the pool's advertised addresses not answering", read: heldWait, envFails: true, want: previewURL},
 		{name: "a held wait's answer, the pool's subdomain switched off", read: heldWait, subdomainOff: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -428,13 +434,18 @@ func TestMateCopies_MCAddressKept_AReadThatCouldNotGetTheAddressKeepsIt(t *testi
 				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
 					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
 					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
+				var zerops platform.Client = client
+				if tc.envFails {
+					client.WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1"})
+					zerops = &advertFailingClient{Mock: client}
+				}
 				if tc.projectFails {
 					client.WithError("GetProject", platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""))
 				}
 				container := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
 				container.StableNumber = 3
 				container.WaitFinds = map[string]devsup.ServerState{"web": {Status: devsup.StatusRunning}}
-				deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: container,
+				deps := ops.LeaseDeps{Client: zerops, ProjectID: "proj-1", StateDir: dir, SSH: container,
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
 				observer := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }}
 				if err := tc.read(t.Context(), observer, deps, path); err != nil {
@@ -481,6 +492,21 @@ func (c *replacingClient) ListServices(ctx context.Context, projectID string) ([
 	case <-time.After(time.Second):
 	}
 	return c.Mock.ListServices(ctx, projectID)
+}
+
+// advertFailingClient is the platform answering a service's variables once,
+// for the lease check's orchestrator token, and not answering after: the
+// read of the pool's advertised addresses that follows fails.
+type advertFailingClient struct {
+	*platform.Mock
+	reads atomic.Int32
+}
+
+func (c *advertFailingClient) GetServiceEnv(ctx context.Context, serviceID string) ([]platform.ServiceEnvVar, error) {
+	if c.reads.Add(1) > 1 {
+		return nil, platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", "")
+	}
+	return c.Mock.GetServiceEnv(ctx, serviceID)
 }
 
 // heldWaitSSH is a dev container whose held copy-state wait does not answer.
