@@ -191,9 +191,8 @@ func TestDescribe_HCTryShape_RefusesATryNoCardOpens(t *testing.T) {
 
 // HC-TRY-SETUP — a Try item of the described repository whose setup its
 // zerops.yaml does not declare is refused, naming the setups it declares.
-// witness: internal/tools/hq_change_try.go | 		if in != "" && in != repo || slices.Contains(setups, setup) { → 		if true {
-// witness: internal/tools/hq_change_try.go | 	return doc.SetupNames() → 	return nil
-// witness: internal/tools/hq_change_description.go | 		if refusal := trySetupRefusal(input.Try, target.Repo, knownSetups(ctx, deps.SSH, workcopy, input.Try)); refusal != nil { → 		if refusal := trySetupRefusal(input.Try, target.Repo, nil); refusal != nil {
+// witness: internal/tools/hq_change_try.go | 		if in != "" && in != repo || slices.Contains(setups, setup) { → 		if in != "" && in != repo || slices.Contains(setups, setup) || true {
+// witness: internal/tools/hq_change_try.go | 	return doc.SetupNames() → 	return doc.SetupNames()[:0]
 func TestDescribe_HCTrySetup_RefusesASetupItsZeropsYamlLacks(t *testing.T) {
 	t.Parallel()
 	ssh := &stubSSH{output: []byte("@@zcp-file zerops.yaml\nzerops:\n  - setup: app\n    run:\n      base: nodejs@22\n  - setup: appdev\n    run:\n      base: nodejs@22\n")}
