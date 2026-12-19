@@ -651,6 +651,9 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 		w.page.serverStatus = documentStatus(ctx, w.run)
 		if w.page.serverStatus >= 500 {
 			mark, says := devsupDocument(ctx, w.run)
+			if mark == devsup.PageMarkHold {
+				mark, says = w.waitOutHold(ctx, says)
+			}
 			if _, ok := devsupPageFailure(mark, says); ok {
 				if words, err := json.Marshal(devsupPageWords{Says: says}); err == nil {
 					// Page text rides Result, which the env redactor reads; Note
@@ -671,6 +674,53 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 		}
 	}
 	return loading
+}
+
+// browserHoldWait bounds how long a walk waits on the supervisor's holding
+// page for a dev server that is starting, and browserHoldPoll how often it
+// looks: the page reloads into the app once the server answers (devsup
+// HoldPath), so a call made while the server starts walks the app rather
+// than refusing — as a customer's call did, on a server that answered
+// seconds later (2026-12-13).
+const (
+	browserHoldWait = 90 * time.Second
+	browserHoldPoll = time.Second
+)
+
+// waitOutHold waits, within browserHoldWait and the call's own deadline, while
+// the page is the supervisor's holding page. A page that became the app's
+// answers no mark, its status read again and the paint waited for, so the walk
+// continues on it; one that became the supervisor's final page answers its
+// mark and words; a page still holding at the end answers hold and its words.
+func (w *browserWalk) waitOutHold(ctx context.Context, says string) (string, string) {
+	timer := time.NewTimer(browserHoldWait)
+	defer timer.Stop()
+	tick := time.NewTicker(browserHoldPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return devsup.PageMarkHold, says
+		case <-timer.C:
+			return devsup.PageMarkHold, says
+		case <-tick.C:
+		}
+		mark, now := devsupDocument(ctx, w.run)
+		switch mark {
+		case devsup.PageMarkHold:
+			says = now
+			continue
+		case devsup.PageMarkFinal:
+			return mark, now
+		}
+		status := documentStatus(ctx, w.run)
+		if status == 0 {
+			continue // between the reload and the app's document
+		}
+		w.page.serverStatus = status
+		_, _, _ = w.run(ctx, browserPaintWait)
+		return "", ""
+	}
 }
 
 // browserClosedUnderNote ends the error of a step that may have acted and

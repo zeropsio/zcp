@@ -316,26 +316,44 @@ func uniqueDescriptionCopy(candidates []descriptionCopy) (descriptionCopy, error
 
 // readHandoverStep reads each copy and HQ through the same owners as where,
 // then lets the shared planner decide what remains for the branch group.
+// branchLeases is every lease of the addressed lease's branch in the
+// target's repository other than it, the copies beside it that run the
+// branch's work, and the addressed lease's own acquisition time; none for a
+// copy that is no lease.
+func branchLeases(stateDir string, target changeTarget, addressed descriptionCopy) ([]descriptionCopy, string, error) {
+	if !addressed.lease {
+		return nil, addressed.acquiredAt, nil
+	}
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		return nil, "", err
+	}
+	var others []descriptionCopy
+	acquiredAt := addressed.acquiredAt
+	for _, lease := range leases {
+		ref, placed := copyRepo(nil, &lease)
+		if !placed || ref.AppID != target.AppID || ref.Repo != target.Repo || lease.Branch != addressed.branch {
+			continue
+		}
+		if lease.Alias == addressed.name {
+			acquiredAt = lease.AcquiredAt
+			continue
+		}
+		others = append(others, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, acquiredAt: lease.AcquiredAt})
+	}
+	return others, acquiredAt, nil
+}
+
 func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change, []descriptionCopy) {
 	ssh := deps.SSH
-	group := []descriptionCopy{addressed}
-	if addressed.lease {
-		leases, err := ops.LeaseBranches(deps.StateDir)
-		if err != nil {
-			return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil, nil
-		}
-		for _, lease := range leases {
-			ref, placed := copyRepo(nil, &lease)
-			if !placed || ref.AppID != target.AppID || ref.Repo != target.Repo || lease.Branch != addressed.branch {
-				continue
-			}
-			if lease.Alias == addressed.name {
-				group[0].acquiredAt = lease.AcquiredAt
-				continue
-			}
-			group = append(group, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, acquiredAt: lease.AcquiredAt})
-		}
+	others, acquiredAt, err := branchLeases(deps.StateDir, target, addressed)
+	if err != nil {
+		return workflow.EditStep{Action: workflow.EditUnknown, Reason: "branch leases were not read"}, nil, nil
 	}
+	group := make([]descriptionCopy, 0, 1+len(others))
+	group = append(group, addressed)
+	group[0].acquiredAt = acquiredAt
+	group = append(group, others...)
 	copies := make([]workflow.EditCopy, 0, len(group))
 	for _, copy := range group {
 		item := workflow.EditCopy{Name: copy.name}
@@ -676,7 +694,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// at once. The pages the caller names are pictured then too: a page that
 	// does not answer writes nothing.
 	known, _ := target.pick(nil, kept, changeVerbDescribe)
-	text, shotWords, err := describeKnownPictures(ctx, deps, workcopy, input.Shoot, text, workflow.PictureTarget(target.AppID, known.Number))
+	text, shotWords, err := describeKnownPictures(ctx, deps, target, workcopy, input.Shoot, text, workflow.PictureTarget(target.AppID, known.Number))
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -1246,11 +1264,11 @@ func describeLengthRefusal(text string) *platform.PlatformError {
 
 // describeKnownPictures checks the pictures text shows for the change
 // target, then pictures the pages shots names (withDraftShots).
-func describeKnownPictures(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, shots []DraftShot, text, target string) (string, string, error) {
+func describeKnownPictures(ctx context.Context, deps ops.LeaseDeps, change changeTarget, workcopy descriptionCopy, shots []DraftShot, text, target string) (string, string, error) {
 	if refusal := describePicturesRefusal(deps.StateDir, text, target); refusal != nil {
 		return "", "", refusal
 	}
-	return withDraftShots(ctx, deps, workcopy, shots, text, target)
+	return withDraftShots(ctx, deps, change, workcopy, shots, text, target)
 }
 
 // describePicturesRefusal refuses words that show a picture the change target

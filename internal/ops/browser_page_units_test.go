@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -205,6 +207,64 @@ func TestBrowserPage_BPDevsup_TheSupervisorsPageFailsTheCall(t *testing.T) {
 		if !tt.wait && (!strings.Contains(got.Suggestion, "exit") || !strings.Contains(got.Suggestion, "log")) {
 			t.Errorf("mark %q: suggestion = %q, want exit and log", tt.mark, got.Suggestion)
 		}
+	}
+}
+
+// BP-DEVSUP — the holding page of a server that is starting is waited out: a
+// page that becomes the app's is walked, one that becomes the supervisor's
+// final page fails in its words.
+// witness: internal/ops/browser_warm.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
+func TestBrowserPage_BPDevsup_AStartingServersHoldIsWaitedOut(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, after string
+		wantNote    string
+	}{
+		{"the server answers", "", ""},
+		{"the server exits", devsup.PageMarkFinal, devsupPageNotePrefix + devsup.PageMarkFinal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := &tabsBrowser{tabs: []string{"t1"}, active: "t1"}
+			var mu sync.Mutex
+			holds := 0
+			run := func(ctx context.Context, args []string) (string, string, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case slices.Equal(args, browserDocumentStatusProbe):
+					if holds < 2 {
+						return `{"success":true,"data":{"result":503}}`, "", nil
+					}
+					return `{"success":true,"data":{"result":200}}`, "", nil
+				case len(args) == 2 && args[0] == browserCmdEval && strings.Contains(args[1], devsup.PageMarkName):
+					holds++
+					if holds < 2 {
+						return `{"success":true,"data":{"result":{"mark":"hold","says":"web is starting."}}}`, "", nil
+					}
+					if tc.after == "" {
+						return `{"success":true,"data":{"result":{"mark":"","says":"the shop"}}}`, "", nil
+					}
+					return `{"success":true,"data":{"result":{"mark":"final","says":"web exited with code 1."}}}`, "", nil
+				}
+				return b.run(ctx, args)
+			}
+			steps := [][]string{{"open", "https://example.invalid/"}, browserPaintWait, {"wait", "#app"}}
+			out, _, _, err := walkBrowserSteps(t.Context(), steps, run, false, []bool{false, false, true})
+			if err != nil {
+				t.Fatalf("walk: %v", err)
+			}
+			var got []BrowserStepResult
+			if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) < 2 {
+				t.Fatalf("steps = %s (%v)", out, err)
+			}
+			if got[1].Note != tc.wantNote {
+				t.Errorf("paint step note = %q, want %q", got[1].Note, tc.wantNote)
+			}
+			if tc.after == "" && (len(got) != 3 || !got[2].Success) {
+				t.Errorf("steps = %+v, want the caller's wait walked on the app", got)
+			}
+		})
 	}
 }
 

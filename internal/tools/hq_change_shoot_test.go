@@ -157,6 +157,61 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 	}
 }
 
+// HC-SHOOT — a describe addressed to a lease that serves no page, a worker's,
+// pictures the Draft where another lease of its branch serves it (a
+// customer's was refused, 2026-12-18).
+// witness: internal/tools/hq_change_shoot.go | 	urls := runningDraftURLs(readDraftServers(ctx, deps, copies)) → 	urls := runningDraftURLs(readDraftServers(ctx, deps, copies[:1]))
+func TestDescribe_HCShoot_AWorkersLeasePicturesTheWebLeaseOfItsBranch(t *testing.T) {
+	// non-parallel: overrides the ops browser runner.
+	const draft = "https://devpool-abc1-9003.prg1.zerops.app"
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, img); err != nil {
+		t.Fatalf("encode test PNG: %v", err)
+	}
+	runner := &draftPageRunner{png: shot.Bytes(), status: 200}
+	defer ops.OverrideBrowserRunnerForTest(runner)()
+	d := previewTestDeps(t)
+	writeDraftState(t, &d)
+	deps := runningDraftLease(t, d.stateDir, d.rt.HQ.Origin, true)
+	web := swarmPoolService("svc-pool", "devpool", "ACTIVE")
+	web.SubdomainAccess, web.Ports = true, []platform.Port{{Port: 9003, HTTPSupport: true}}
+	worker := swarmPoolService("svc-worker", "workerpool", "ACTIVE")
+	mock, ok := deps.Client.(*platform.Mock)
+	if !ok {
+		t.Fatalf("deps.Client is %T, want *platform.Mock", deps.Client)
+	}
+	// Each pool is read by its own id: the worker's has no HTTP port.
+	mock.WithServices([]platform.ServiceStack{web, worker}).WithService(nil)
+	writeContractLeaseRecord(t, d.stateDir, worker.Name, worker.ID, "c-w", 2, "feature", d.rt.HQ.Origin+"/git/org/app/code", "", &hq.RepoRef{AppID: "app", Repo: "code"})
+	if err := workflow.WriteServiceMeta(d.stateDir, &workflow.ServiceMeta{Hostname: worker.Name, DevPool: &workflow.DevPoolRef{ServiceID: worker.ID}, HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}}); err != nil {
+		t.Fatal(err)
+	}
+	deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
+	}
+	input := WorkflowInput{Action: actionDescribeChange, Service: "workerpool-2", Description: "Texts reach each customer.",
+		Shoot: []DraftShot{{Path: "/owner", Caption: "The owner's list"}}}
+	doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		switch req.Method + " " + req.URL.Path {
+		case "GET /api/mate/changes":
+			return previewTestAnswer(`{"change":` + recordedOpenChange(t, "draft.ready") + `}`), nil
+		case "POST /api/mate/changes/7/attachments":
+			return previewTestAnswer(`{"id":"att-1","path":"/api/apps/app/changes/7/attachments/att-1"}`), nil
+		case "PATCH /api/mate/changes/7":
+			return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
+		}
+		return nil, fmt.Errorf("unexpected change request %s %s", req.Method, req.URL.Path)
+	})
+	result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, serverWork{}, input)
+	if err != nil || result == nil {
+		t.Fatalf("describe result = %v, %v", result, err)
+	}
+	if body := resultText(t, result); result.IsError || len(runner.opened) != 1 || runner.opened[0] != draft+"/owner" {
+		t.Fatalf("describe = %s, opened %v; want %s/owner pictured", body, runner.opened, draft)
+	}
+}
+
 // witness: internal/tools/hq_change_description.go | workcopy.atPushed = head == pushed && !dirty → workcopy.atPushed = !dirty
 func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBranch(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.

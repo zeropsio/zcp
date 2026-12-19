@@ -72,11 +72,16 @@ func draftShotPath(path string) (*url.URL, error) {
 // withDraftShots is text with the pages shots names pictured at its end
 // (shootDraft), and the words that tell the caller which picture each is;
 // text as it is when shots names none.
-func withDraftShots(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, shots []DraftShot, text, pictureTarget string) (string, string, error) {
+func withDraftShots(ctx context.Context, deps ops.LeaseDeps, change changeTarget, workcopy descriptionCopy, shots []DraftShot, text, pictureTarget string) (string, string, error) {
 	if len(shots) == 0 {
 		return text, "", nil
 	}
-	shown, ids, err := shootDraft(ctx, deps, workcopy, shots, pictureTarget)
+	copies := []descriptionCopy{workcopy}
+	if others, acquiredAt, err := branchLeases(deps.StateDir, change, workcopy); err == nil {
+		copies[0].acquiredAt = acquiredAt
+		copies = append(copies, others...)
+	}
+	shown, ids, err := shootDraft(ctx, deps, copies, shots, pictureTarget)
 	if err != nil {
 		return "", "", err
 	}
@@ -87,13 +92,16 @@ func withDraftShots(ctx context.Context, deps ops.LeaseDeps, workcopy descriptio
 	return text, "zcp pictured " + strings.Join(ids, ", ") + " and shows them at the end of the description. ", nil
 }
 
-// shootDraft pictures each page shots names on the addressed copy's first
-// running dev server — the copy that serves the Draft — keeps each as one
+// shootDraft pictures each page shots names on the first running dev server
+// with an address of the copies — the addressed copy first, then the other
+// leases of its branch, so a describe addressed to a worker's lease pictures
+// the web lease beside it (a customer's was refused, 2026-12-18) — keeps each as one
 // of the Mate's pictures, as a screenshot the caller took, and answers the
 // markdown that shows them, in the order asked. A page that does not answer
 // refuses the describe naming it and why; so does a copy that serves no
 // Draft, naming the pictures kept for pictureTarget instead.
-func shootDraft(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCopy, shots []DraftShot, pictureTarget string) (string, []string, error) {
+func shootDraft(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCopy, shots []DraftShot, pictureTarget string) (string, []string, error) {
+	workcopy := copies[0]
 	noCopy := func(why string) error {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("No copy serves the Draft on %q, so its pages cannot be pictured: %s. Nothing was written. %s",
@@ -103,9 +111,13 @@ func shootDraft(ctx context.Context, deps ops.LeaseDeps, workcopy descriptionCop
 	if !workcopy.servesDraft() {
 		return "", nil, noCopy(fmt.Sprintf("%s holds %q", workcopy.name, workcopy.checkout))
 	}
-	urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{workcopy}))
+	urls := runningDraftURLs(readDraftServers(ctx, deps, copies))
 	if len(urls) == 0 {
-		return "", nil, noCopy(fmt.Sprintf("no dev server of %s runs with an address", workcopy.name))
+		names := make([]string, 0, len(copies))
+		for _, c := range copies {
+			names = append(names, c.name)
+		}
+		return "", nil, noCopy(fmt.Sprintf("no dev server of %s runs with an address", strings.Join(names, " or ")))
 	}
 	base, err := url.Parse(urls[0])
 	if err != nil {
