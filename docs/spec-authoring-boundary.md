@@ -144,7 +144,7 @@ same commit and re-verifies the authoring flow (recipe unit tests +
 recipe-sim + a recipe flow-eval).
 
 Statelessness: authoring tool-handler packages without a deliberate store
-(publish, analyze, port) are scanned by `TestNoCrossCallHandlerState`
+(publish, analyze, port) are scanned by `TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage`
 (add new packages to its roots when they land); `authoring/recipe` is exempt
 by design — its Store IS deliberate cross-call session state with the
 plan.json-rehydration recovery model, pinned by its own tests. The port

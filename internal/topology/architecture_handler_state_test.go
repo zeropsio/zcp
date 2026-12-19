@@ -114,7 +114,7 @@ func scanForHandlerState(roots []string) ([]handlerStateViolation, error) {
 	return violations, nil
 }
 
-// TestNoCrossCallHandlerState pins CLAUDE.md "Stateless STDIO tools —
+// TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage (AR-HANDLER-STATE) pins CLAUDE.md "Stateless STDIO tools —
 // each MCP call is a fresh operation." Package-level mutable state in
 // handler files lets one MCP call's data leak into the next, breaking
 // the canonical recovery contract (every call computes its envelope
@@ -136,7 +136,10 @@ func scanForHandlerState(roots []string) ([]handlerStateViolation, error) {
 // per-call state.
 //
 // witness: internal/tools/env.go | var platformReadKeys = map[string]bool{"sshIsolation": true} → var platformReadKeys map[string]bool
-func TestNoCrossCallHandlerState(t *testing.T) {
+func TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage(t *testing.T) {
+	if raceEnabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 	t.Parallel()
 
 	roots := []string{"../tools", "../authoring/publish", "../authoring/analyze", "../authoring/port"}
@@ -157,7 +160,7 @@ func TestNoCrossCallHandlerState(t *testing.T) {
 }
 
 // TestHandlerStateScanner_FiresOnFixture is the lint engine's self-test:
-// TestNoCrossCallHandlerState only proves the production tree is clean.
+// TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage only proves the production tree is clean.
 // If the AST walker misses ValueSpec, miscounts initializer presence, or
 // errs on multi-name declarations, a future regression would slip
 // silently. This fixture asserts every forbidden form is flagged.

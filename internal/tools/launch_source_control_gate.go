@@ -413,7 +413,7 @@ func readLaunchLiveRemote(ctx context.Context, sshDeployer ops.SSHDeployer, rt r
 // without a real repo or container — the stub returns whatever the
 // fixture seeded into ServiceMeta.RemoteURL, making check 3 pass.
 //
-// Initialized at package load (allowed by TestNoCrossCallHandlerState
+// Initialized at package load (allowed by TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage
 // — initialized vars are fine, only zero-value vars are forbidden).
 //
 //nolint:gochecknoglobals // test-injection point for the live-remote read; documented above

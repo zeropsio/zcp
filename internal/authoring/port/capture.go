@@ -278,7 +278,7 @@ func portAppReadme(plan *recipe.Plan, fc FitCeiling) (string, []string, error) {
 // (livePortPublishRecipe) drives the real publish lifecycle; tests swap it
 // for a hermetic stub so they never make a live `gh` call (the real publish
 // funcs hit GitHub for existence/template reads even in dry-run). Initialized
-// var — allowed by TestNoCrossCallHandlerState (it carries no per-call state;
+// var — allowed by TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage (it carries no per-call state;
 // tests restore it via t.Cleanup).
 type portPublishFunc func(projectRoot string, plan *recipe.Plan, fc FitCeiling, outputDir string, dryRun bool) portPublishResult
 
