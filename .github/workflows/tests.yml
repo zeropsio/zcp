@@ -12,7 +12,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: tests-${{ github.event_name }}-${{ github.ref }}
+  # A push keeps its own run (a release of its commit waits for it), so its
+  # group is the commit; a dispatch replaces the last one of its ref.
+  group: tests-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -77,8 +79,10 @@ jobs:
           ZCP_JS_REQUIRED: '1'
         run: go test -race ./... -count=1 -json | tee "$RUNNER_TEMP/go-test.json" | node .github/scripts/go-test-text.cjs
 
+      # Diagnostic only: a failed upload never fails the run.
       - name: Test timings
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: go-test-json

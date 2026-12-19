@@ -14,18 +14,13 @@ const repo = { owner: 'zeropsio', repo: 'zcp' };
 const run = (id, status, conclusion, more = {}) => ({ id, status, conclusion, head_sha: sha, head_branch: 'main',
   event: 'push', head_repository: { full_name: 'zeropsio/zcp' }, html_url: `https://github.com/zeropsio/zcp/actions/runs/${id}`, ...more });
 
-// listed: what each listing answers in turn (the last repeats); updates: what each read of a run answers.
-async function release({ listed, updates = [] }) {
+// listed: what each listing answers in turn (the last repeats).
+async function release({ listed }) {
   const lists = [...listed];
   const infos = [];
   let clock = 0;
   const github = {
-    rest: { actions: { listWorkflowRuns: 'runs', getWorkflowRun: async ({ run_id }) => {
-      const data = updates.shift();
-      assert.ok(data, 'no read past the supplied verdicts');
-      assert.equal(data.id, run_id);
-      return { data };
-    } } },
+    rest: { actions: { listWorkflowRuns: 'runs' } },
     paginate: async (method, params) => {
       assert.equal(method, 'runs');
       assert.equal(params.workflow_id, 'tests.yml');
@@ -52,13 +47,18 @@ test('a red Tests run of the commit refuses the release and names the run', asyn
 });
 
 test('a running Tests run is waited for and its verdict decides', async () => {
-  await release({ listed: [[run(9, 'in_progress', null)]], updates: [run(9, 'in_progress', null), run(9, 'completed', 'success')] });
-  await assert.rejects(release({ listed: [[run(9, 'queued', null)]], updates: [run(9, 'completed', 'cancelled')] }), /ended cancelled/);
+  await release({ listed: [[run(9, 'in_progress', null)], [run(9, 'in_progress', null)], [run(9, 'completed', 'success')]] });
+  await assert.rejects(release({ listed: [[run(9, 'queued', null)], [run(9, 'completed', 'cancelled')]] }), /ended cancelled/);
+});
+
+test('a dispatch that fails beside the push run that passes lets the release go on', async () => {
+  const dispatch = (status, conclusion) => run(14, status, conclusion, { event: 'workflow_dispatch' });
+  await release({ listed: [[dispatch('in_progress', null), run(15, 'in_progress', null)],
+    [dispatch('completed', 'failure'), run(15, 'in_progress', null)], [dispatch('completed', 'failure'), run(15, 'completed', 'success')]] });
 });
 
 test('a run past the bound, or no run of the commit on main, refuses the release', async () => {
-  const forever = Array.from({ length: 100 }, () => run(10, 'in_progress', null));
-  await assert.rejects(release({ listed: [[run(10, 'in_progress', null)]], updates: forever }), /still run after 20 minutes: .*runs\/10/);
+  await assert.rejects(release({ listed: [[run(10, 'in_progress', null)]] }), /still run after 20 minutes: .*runs\/10/);
   const branch = run(11, 'completed', 'success', { head_branch: 'f/x', event: 'workflow_dispatch' });
   await assert.rejects(release({ listed: [[branch]] }), /No Tests run of a+ on main within 20 minutes/);
 });
