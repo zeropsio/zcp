@@ -99,7 +99,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	}
 	for _, preview := range read.previews {
 		svc, mark := preview.Service, preview.Mark
-		run := mate.Run{Slot: mate.RunPreview, Repo: parts[mark.Part].repo, Part: mark.Part, Host: svc.Name,
+		run := mate.Run{Slot: mate.RunPreview, Repo: parts[mark.Part].repo, Part: mark.Part, Setup: parts[mark.Part].setup, Host: svc.Name,
 			Change: mark.Number, Role: string(mark.Role), ServiceID: svc.ID}
 		if svc.ActiveAppVersion != nil {
 			run.AppVersionID = svc.ActiveAppVersion.ID
@@ -118,7 +118,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 			continue
 		}
 		svc := read.services[i]
-		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Host: stage, ServiceID: svc.ID,
+		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Setup: part.setup, Host: stage, ServiceID: svc.ID,
 			// Main's pages are read at its active version's commit, which
 			// this read does not prove: unknown, never undescribed.
 			Pages: &links.ServicePages{State: links.StateUnknown}}
@@ -233,7 +233,7 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 		if !ok || lease.Branch == "" || lease.Branch == leaseMainBranch {
 			continue
 		}
-		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: lease.Alias, Branch: lease.Branch,
+		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Setup: part.setup, Host: lease.Alias, Branch: lease.Branch,
 			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers),
 			ServiceID: ids[lease.Pool], AcquiredAt: lease.AcquiredAt}
 		if lease.Caller {
@@ -254,7 +254,7 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 		if !ok || dev.Branch == nil || *dev.Branch == "" || *dev.Branch == leaseMainBranch {
 			continue
 		}
-		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Host: dev.Hostname, Branch: *dev.Branch,
+		run := mate.Run{Slot: mate.RunDev, Repo: part.repo, Part: stage, Setup: part.setup, Host: dev.Hostname, Branch: *dev.Branch,
 			State: devRunState(dev.State), Address: devRunAddress(dev.State, dev.DevServers), ServiceID: ids[dev.Hostname]}
 		run.Listeners = devListeners(run.State, dev.DevServers)
 		devCheckout(&run, dev.Checkout, part.setup)

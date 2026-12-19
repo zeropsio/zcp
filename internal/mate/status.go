@@ -92,9 +92,12 @@ const (
 // how it stands. Branch is a dev run's only, Change and Role a preview's
 // only; a nil Commit is one zcp cannot tell.
 type Run struct {
-	Slot   string  `json:"slot"`
-	Repo   string  `json:"repo"`
-	Part   string  `json:"part"`
+	Slot string `json:"slot"`
+	Repo string `json:"repo"`
+	Part string `json:"part"`
+	// Setup is the part's zeropsSetup, for a dev copy its stage's: what a
+	// Try item names beside its repository (spec-mate §2.8g).
+	Setup  string  `json:"setup,omitempty"`
 	Host   string  `json:"host"`
 	Branch string  `json:"branch,omitempty"`
 	Change int     `json:"change,omitempty"`

@@ -47,7 +47,7 @@ func TestMateRuns_MRPlaces_ARunNamesItsServiceCheckoutAndPlaces(t *testing.T) {
 		{"a lease with two servers, one stopped", mateRunsRead{metas: []*workflow.ServiceMeta{web},
 			copies:   lease(mate.CopyRunning, []topology.DevServerState{served("web", 4003, webURL, "running"), served("worker", 5173, "", "stopped")}, checkout(false, &shop, false)),
 			services: []platform.ServiceStack{runsTestService("webpool", 4003, "v-pool")}},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":"` + head + `","address":"` + webURL + `","state":"running",
+			`[{"slot":"dev","repo":"app","part":"webstage","setup":"app","host":"webpool-3","branch":"feature/cart","commit":"` + head + `","address":"` + webURL + `","state":"running",
 			  "serviceId":"webpool-id","acquiredAt":"2026-12-16T09:00:00Z",
 			  "listeners":[{"server":"web","port":4003,"state":"running"},{"server":"worker","port":5173,"state":"asleep"}],
 			  "pages":{"state":"described","pages":[{"key":"store","label":"Store","purpose":"app","path":"/"}]},"pagesAt":{"commit":"` + head + `"}}]`},
@@ -55,26 +55,26 @@ func TestMateRuns_MRPlaces_ARunNamesItsServiceCheckoutAndPlaces(t *testing.T) {
 			copies: &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "apidev", State: mate.CopyRunning, Branch: &fix,
 				DevServers: &[]topology.DevServerState{served("api", 3000, "", "running")}, Checkout: checkout(false, nil, false)}}},
 			services: []platform.ServiceStack{{ID: "apidev-id", Name: "apidev"}}},
-			`[{"slot":"dev","repo":"api","part":"apistage","host":"apidev","branch":"fix","commit":"` + head + `","state":"running",
+			`[{"slot":"dev","repo":"api","part":"apistage","setup":"api","host":"apidev","branch":"fix","commit":"` + head + `","state":"running",
 			  "serviceId":"apidev-id","listeners":[{"server":"api","port":3000,"state":"running"}],
 			  "pages":{"state":"undescribed"},"pagesAt":{"commit":"` + head + `"}}]`},
 		{"a listener no subdomain maps", mateRunsRead{metas: []*workflow.ServiceMeta{web},
 			copies: lease(mate.CopyRunning, []topology.DevServerState{served("admin", 9000, "", "running")}, nil)},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":null,"state":"running",
+			`[{"slot":"dev","repo":"app","part":"webstage","setup":"app","host":"webpool-3","branch":"feature/cart","commit":null,"state":"running",
 			  "acquiredAt":"2026-12-16T09:00:00Z","listeners":[{"server":"admin","port":9000,"state":"running"}]}]`},
 		{"a dirty checkout", mateRunsRead{metas: []*workflow.ServiceMeta{web},
 			copies: lease(mate.CopyStopped, nil, checkout(true, &shop, false))},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":"` + head + `","state":"asleep",
+			`[{"slot":"dev","repo":"app","part":"webstage","setup":"app","host":"webpool-3","branch":"feature/cart","commit":"` + head + `","state":"asleep",
 			  "acquiredAt":"2026-12-16T09:00:00Z","listeners":[],
 			  "pages":{"state":"described","pages":[{"key":"store","label":"Store","purpose":"app","path":"/"}]},"pagesAt":{"commit":"` + head + `","dirty":true}}]`},
 		{"a page file that could not be read", mateRunsRead{metas: []*workflow.ServiceMeta{web},
 			copies: lease(mate.CopyStopped, nil, checkout(false, nil, true))},
-			`[{"slot":"dev","repo":"app","part":"webstage","host":"webpool-3","branch":"feature/cart","commit":"` + head + `","state":"asleep",
+			`[{"slot":"dev","repo":"app","part":"webstage","setup":"app","host":"webpool-3","branch":"feature/cart","commit":"` + head + `","state":"asleep",
 			  "acquiredAt":"2026-12-16T09:00:00Z","listeners":[],"pages":{"state":"unknown"}}]`},
 		{"a main whose active version is not main's head", mateRunsRead{metas: []*workflow.ServiceMeta{api},
 			services: []platform.ServiceStack{runsTestService("apistage", 3000, "v-older")},
 			names:    map[string]string{"apistage-id": "zcp " + older}},
-			`[{"slot":"main","repo":"api","part":"apistage","host":"apistage","commit":"` + older + `","state":"running",
+			`[{"slot":"main","repo":"api","part":"apistage","setup":"api","host":"apistage","commit":"` + older + `","state":"running",
 			  "serviceId":"apistage-id","appVersionId":"v-older","listeners":[{"port":3000,"state":"running"}],"pages":{"state":"unknown"}}]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestMateRuns_MRDevPortion_EachSaveAndAReleaseSayTheDevRunAgain(t *testing.T
 		t.Fatal(err)
 	}
 	mainCommit := strings.Repeat("c", 40)
-	main := mate.Run{Slot: mate.RunMain, Repo: "app", Part: "webstage", Host: "webstage", Commit: &mainCommit, State: mate.RunRunning,
+	main := mate.Run{Slot: mate.RunMain, Repo: "app", Part: "webstage", Setup: "app", Host: "webstage", Commit: &mainCommit, State: mate.RunRunning,
 		ServiceID: "webstage-id", AppVersionID: "v-main", Pages: &links.ServicePages{State: links.StateUnknown}}
 	served := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-a001-4003.prg1.zerops.app", Status: "running"}}
 	lease := mate.LeaseCopyStatus{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart", State: mate.CopyRunning,
@@ -244,7 +244,7 @@ func TestMateRuns_MRAwake_ACopyStartedAgainRunsWithNoZeropsEvent(t *testing.T) {
 			t.Parallel()
 			copies := &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart",
 				State: tc.state, AcquiredAt: "2026-12-16T09:00:00Z", DevServers: &servers}}}
-			asleep := mate.Run{Slot: mate.RunDev, Repo: "app", Part: "webstage", Host: "webpool-3", Branch: "feature/cart", State: mate.RunAsleep}
+			asleep := mate.Run{Slot: mate.RunDev, Repo: "app", Part: "webstage", Setup: "app", Host: "webpool-3", Branch: "feature/cart", State: mate.RunAsleep}
 			read := mateRunsRead{metas: []*workflow.ServiceMeta{runsTestPair("app", "webpool", "webstage")}, copies: copies, err: errZeropsNotAsked}
 			runs := mateRunsOf(read, []mate.Run{asleep})
 			if len(runs) != 1 || runs[0].State != tc.want {

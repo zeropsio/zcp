@@ -12,7 +12,7 @@ import (
 // entryTestPreview is change #15's preview host of part, serving HTTP when
 // http; it calls the parts its record names.
 func entryTestPreview(host, part string, http bool) mate.Run {
-	run := mate.Run{Slot: mate.RunPreview, Repo: "code", Part: part, Host: host, Change: 15, ServiceID: host + "-id"}
+	run := mate.Run{Slot: mate.RunPreview, Repo: "code", Part: part, Setup: "code", Host: host, Change: 15, ServiceID: host + "-id"}
 	if http {
 		run.Listeners = &[]mate.RunListener{{Port: 80, State: mate.RunRunning}}
 	}
@@ -82,7 +82,7 @@ func TestRunsValue_ENDraft_ADraftsCopiesOrderByTheCallsItsLeasesKeep(t *testing.
 	// The app calls the api; both copies serve HTTP, and the api's host
 	// sorts first.
 	copyOf := func(host, part string) mate.Run {
-		return mate.Run{Slot: mate.RunDev, Repo: "code", Part: part, Host: host, Branch: "feature/cart",
+		return mate.Run{Slot: mate.RunDev, Repo: "code", Part: part, Setup: "code", Host: host, Branch: "feature/cart",
 			Listeners: &[]mate.RunListener{{Port: 8080, State: mate.RunRunning}}}
 	}
 	runs := []mate.Run{copyOf("apipool-1", "apistage"), copyOf("apppool-1", "appstage")}

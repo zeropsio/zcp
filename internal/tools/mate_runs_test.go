@@ -75,6 +75,8 @@ func runsJSON(t *testing.T, runs any) any {
 // witness: internal/tools/mate_runs.go | record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" → record.Commit != ""
 // witness: internal/tools/mate_runs.go | lease.Branch == "" || lease.Branch == leaseMainBranch → lease.Branch == ""
 // witness: internal/tools/mate_runs.go | case !r.unread[svc.ID]: → case true:
+// witness: internal/tools/mate_runs.go | Part: stage, Setup: part.setup, Host: lease.Alias, → Part: stage, Host: lease.Alias,
+// witness: internal/tools/mate_runs.go | Part: mark.Part, Setup: parts[mark.Part].setup, → Part: mark.Part,
 // witness: internal/tools/mate_runs.go | stage, part, ok := partOf(func(p mateRunPart) bool { return p.dev == dev.Hostname }) → stage, part, ok := partOf(func(p mateRunPart) bool { return p.pool == dev.Hostname })
 func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 	t.Parallel()
@@ -137,9 +139,9 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 			addresses: map[string]string{"apic15-id": "https://apic15-a001-3000.prg1.zerops.app",
 				"apistage-id": "https://apistage-a001-3000.prg1.zerops.app"},
 		}, want: json.RawMessage(`[
-			{"slot":"preview","repo":"api","part":"apistage","host":"apic15","change":15,"role":"changed","commit":null,"address":"https://apic15-a001-3000.prg1.zerops.app","state":"running",
+			{"slot":"preview","repo":"api","part":"apistage","setup":"api","host":"apic15","change":15,"role":"changed","commit":null,"address":"https://apic15-a001-3000.prg1.zerops.app","state":"running",
 			 "serviceId":"apic15-id","appVersionId":"v-apic15","listeners":[{"port":3000,"state":"running"}]},
-			{"slot":"main","repo":"api","part":"apistage","host":"apistage","commit":null,"address":"https://apistage-a001-3000.prg1.zerops.app","state":"running",
+			{"slot":"main","repo":"api","part":"apistage","setup":"api","host":"apistage","commit":null,"address":"https://apistage-a001-3000.prg1.zerops.app","state":"running",
 			 "serviceId":"apistage-id","appVersionId":"v-api-main","listeners":[{"port":3000,"state":"running"}],"pages":{"state":"unknown"}}
 		]`)},
 		{name: "a classic dev service off main", read: mateRunsRead{
@@ -149,7 +151,7 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 			}},
 			failed: map[string]bool{}, unread: map[string]bool{},
 		}, want: json.RawMessage(`[
-			{"slot":"dev","repo":"api","part":"apistage","host":"apidev","branch":"fix","commit":null,"state":"asleep"}
+			{"slot":"dev","repo":"api","part":"apistage","setup":"api","host":"apidev","branch":"fix","commit":null,"state":"asleep"}
 		]`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,7 +179,7 @@ func TestMateRuns_MRFailedCommit_AFailedMainsPreviewNamesTheCommitThatFailed(t *
 		}
 	}
 	main := func(state, failedCommit string) mate.Run {
-		return mate.Run{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &older,
+		return mate.Run{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", Commit: &older,
 			FailedCommit: failedCommit, State: state, ServiceID: "apistage-id", AppVersionID: "v-api-main",
 			Listeners: &[]mate.RunListener{{Port: 3000, State: state}}, Pages: &links.ServicePages{State: links.StateUnknown}}
 	}
@@ -272,9 +274,9 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	// Main's preview failed before the restart: an unknown run names no
 	// failed commit, which HQ refuses on any run but a failed main.
 	before := []mate.Run{
-		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed",
+		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: "apic15", Change: 15, Role: "changed",
 			Commit: &commit, Address: "https://apic15-a001-3000.prg1.zerops.app", State: mate.RunRunning},
-		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, FailedCommit: failed,
+		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", Commit: &commit, FailedCommit: failed,
 			Address: "https://apistage-a001-3000.prg1.zerops.app", State: mate.RunFailed},
 	}
 	if err := mate.UpdateRuns(path, func(*mate.CopyStatus, []mate.Run) []mate.Run { return before }); err != nil {
@@ -285,8 +287,8 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	cancel()
 	PublishMateRunsAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(string) {})
 	want := []mate.Run{
-		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed", State: mate.RunUnknown},
-		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", State: mate.RunUnknown},
+		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: "apic15", Change: 15, Role: "changed", State: mate.RunUnknown},
+		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", State: mate.RunUnknown},
 	}
 	status, err := mate.ReadStatus(path)
 	if err != nil || status.Runs == nil || !reflect.DeepEqual(runsJSON(t, *status.Runs), runsJSON(t, want)) {
@@ -335,12 +337,12 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 	served := "https://apipool-a001-4003.prg1.zerops.app"
 	servers := []topology.DevServerState{{Name: "api", Port: 4003, URL: served, Status: "running"}}
 	draft := func(state string) mate.Run {
-		return mate.Run{Slot: mate.RunDev, Repo: "api", Part: "apistage", Host: "apipool-1", Branch: "fix", Address: served, State: state}
+		return mate.Run{Slot: mate.RunDev, Repo: "api", Part: "apistage", Setup: "api", Host: "apipool-1", Branch: "fix", Address: served, State: state}
 	}
 	before := []mate.Run{
 		draft(mate.RunAsleep),
-		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: "apic15", Change: 15, Role: "changed", Address: address("apic15"), State: mate.RunFailed},
-		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, Address: address("apistage"), State: mate.RunRunning},
+		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: "apic15", Change: 15, Role: "changed", Address: address("apic15"), State: mate.RunFailed},
+		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", Commit: &commit, Address: address("apistage"), State: mate.RunRunning},
 	}
 	// What runs read again: the Draft's places from its copy, a service's
 	// identity, active version and ports from Zerops.
@@ -360,10 +362,10 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 	kept := []mate.Run{heard(draft(mate.RunAsleep)), before[1], before[2]}
 	preview := func(number int, state, address string) mate.Run {
 		host := fmt.Sprintf("apic%d", number)
-		return heard(mate.Run{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Host: host, Change: number, Role: "changed", Address: address, State: state})
+		return heard(mate.Run{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: host, Change: number, Role: "changed", Address: address, State: state})
 	}
 	main := func(state string) mate.Run {
-		return heard(mate.Run{Slot: mate.RunMain, Repo: "api", Part: "apistage", Host: "apistage", Commit: &commit, Address: address("apistage"), State: state})
+		return heard(mate.Run{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", Commit: &commit, Address: address("apistage"), State: state})
 	}
 	for _, tc := range []struct {
 		name      string

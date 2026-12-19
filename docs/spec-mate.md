@@ -3174,7 +3174,7 @@ contract 2: a release that does not read a capability advertises nothing of it.
 
 **The runs value.** zcp composes the status file's `runs` (§1.0a): what runs for the Mate's
 application in its project, whole, one entry per run; the Mate server sends it to HQ unchanged as
-its `runs` up value (HQ's protocol, *Runs*). A run is `{slot, repo, part, host, branch?, change?,
+its `runs` up value (HQ's protocol, *Runs*). A run is `{slot, repo, part, setup?, host, branch?, change?,
 role?, commit, failedCommit?, address?, state, serviceId?, appVersionId?, acquiredAt?, listeners?,
 pages?, pagesAt?}`:
 
@@ -3183,6 +3183,7 @@ pages?, pagesAt?}`:
 | `slot` | `dev` (a copy of §1.0a holding a branch other than `main`), `preview` (a change's preview service) or `main` (a part's main's preview) |
 | `repo` | the part's repository, by its name in HQ |
 | `part` | the hostname of the part's main's preview |
+| `setup` | the part's `zeropsSetup` (its stage's, for a `dev` run): what a Try item names beside `repo` (§2.8g); absent when the pair records none |
 | `host` | the lease alias or dev service hostname (`dev`), the preview service's hostname (`preview`), the stage's hostname (`main`) |
 | `branch` | `dev` only: the copy's branch |
 | `change` | `preview`: the change's number from its mark; `dev`: on a caller's copy (`docs/spec-workflows.md` §8 DP-44), the number of the change its branch's group serves (zcp's change ledger, DP-33), absent while the branch has none |
