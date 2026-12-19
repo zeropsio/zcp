@@ -113,8 +113,9 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 	if reused && stateDir != "" && !keptSignInLetsReuse(ctx, h.step, browserPresencePath) {
 		reused, signInHeld = false, false
 	}
+	why := ""
 	if !reused {
-		logBrowserFresh(browserFreshReason(warm, isolation, budget, settled, signInHeld))
+		why = browserFreshReason(warm, isolation, budget, settled, signInHeld)
 	}
 	fresh := false
 	note := ""
@@ -147,6 +148,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 		err = setup()
 		if err != nil {
 			// The warm browser did not answer; one fresh start is the retry.
+			why = "the warm browser did not answer its setup"
 			err = ready(true)
 		}
 	} else {
@@ -183,7 +185,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 		err := releaseBrowser(ctx, reuse, browserReleaseTimeout, handBack, stopBrowser)
 		return saveNote, err
 	}
-	return BrowserTurn{Release: release, Fresh: fresh, Note: note, Queue: queue}, nil
+	return BrowserTurn{Release: release, Fresh: fresh, Why: why, Note: note, Queue: queue}, nil
 }
 
 // setup marks the browser busy (a caller that dies mid-call leaves it so,
@@ -290,15 +292,9 @@ func browserServiceCPU(ctx context.Context) (time.Duration, error) {
 	return w.CPU, err
 }
 
-// logBrowserFresh says why a call starts a fresh browser, on the call's
-// stderr and in the container's system log, where it can be read from
-// outside the agent's session.
-func logBrowserFresh(reason string) {
-	if reason == "" {
-		return
-	}
-	line := "zerops_browser: a fresh browser for this call: " + reason
-	fmt.Fprintln(os.Stderr, line)
+// writeBrowserCallLog writes a call's line to the container's system log as
+// zcp-browser, where it can be read from outside the agent's session.
+func writeBrowserCallLog(line string) {
 	if w, err := syslog.New(syslog.LOG_INFO|syslog.LOG_USER, "zcp-browser"); err == nil {
 		_ = w.Info(line)
 		_ = w.Close()

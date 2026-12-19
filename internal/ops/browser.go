@@ -291,8 +291,10 @@ type browserRunner interface {
 type BrowserTurn struct {
 	Release func(reuse bool) (note string, err error)
 	Fresh   bool
-	Note    string
-	Queue   BrowserQueue
+	// Why is why the call got a fresh browser; "" when the warm one served.
+	Why   string
+	Note  string
+	Queue BrowserQueue
 }
 
 // Isolation levels, from cheapest. A tab shares cookies, storage, HTTP cache
@@ -658,20 +660,30 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 		)
 	}
 
+	record := browserCallRecord{Call: input.Call.ID, Isolation: isolation}
+	acquireStart := time.Now()
 	turn, err := browserRun.Acquire(withBrowserCall(ctx, input.Call), isolation)
+	record.Acquire = time.Since(acquireStart)
 	if err != nil {
+		record.Failed = err.Error()
+		browserCallLog(record.line())
 		return nil, fmt.Errorf("acquire browser: %w", err)
 	}
 	release, fresh, note := turn.Release, turn.Fresh, turn.Note
+	record.Queued, record.Behind, record.Fresh, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), fresh, turn.Why
+	record.FreeBefore, record.CeilingBefore = readBrowserRAM()
 
 	// Grant the Chrome renderer RAM headroom before the page loads — on a
 	// tightly provisioned agent container the 300-700 MB spike otherwise
 	// thrashes the cgroup ceiling and every CDP command times out.
 	// Best-effort + auto-reverting (see browserScale); a scale failure never
 	// blocks the browser, it just degrades to the pre-fix behaviour.
+	grantStart := time.Now()
 	if err := browserScale(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "zerops_browser: RAM pre-scale failed (continuing): %v\n", err)
 	}
+	record.Grant = time.Since(grantStart)
+	_, record.CeilingAfter = readBrowserRAM()
 
 	start := time.Now()
 	stdout, stderr, truncated, runErr := browserRun.Run(ctx, string(stdinBytes), timeout, caller)
@@ -697,10 +709,15 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	result.BrowserRecycled = !reuse
 	// agent-browser cannot dispose a browser context, so the browser that
 	// holds a fresh context ends with the call instead of keeping it.
+	releaseStart := time.Now()
 	releaseNote, err := release(reuse && isolation != BrowserIsolationFreshContext)
+	record.Release = time.Since(releaseStart)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "zerops_browser: browser release: %v\n", err)
 	}
+	record.Walk, record.Steps, record.FailedSteps = duration, len(result.Steps), countFailedSteps(result.Steps)
+	record.HandBack = browserHandBack(reuse, isolation, err)
+	browserCallLog(record.line())
 	if !done && runErr == nil {
 		for _, step := range result.Steps {
 			if !slices.Equal(step.Command, browserPaintWait) || !strings.HasPrefix(step.Note, devsupPageNotePrefix) {
@@ -1299,4 +1316,112 @@ func isForkExhausted(stderr string) bool {
 	return strings.Contains(lc, "resource temporarily unavailable") ||
 		strings.Contains(lc, "pthread_create") ||
 		strings.Contains(lc, "fork failed")
+}
+
+// browserCallLog writes one line per call where it can be read from outside
+// the agent's session: the container's system log in a Linux container.
+var browserCallLog = writeBrowserCallLog
+
+// OverrideBrowserCallLogForTest swaps the call line's writer and returns a
+// restore func.
+func OverrideBrowserCallLogForTest(fn func(string)) func() {
+	old := browserCallLog
+	browserCallLog = fn
+	return func() { browserCallLog = old }
+}
+
+// browserCallRecord is what one call spent where: its wait for the browser,
+// how it got one and why, the RAM it found and the grant, its walk and the
+// hand-back. Bytes are -1 where the container's memory could not be read and
+// a ceiling is 0 where it is unbounded.
+type browserCallRecord struct {
+	Call, Isolation                         string
+	Queued, Acquire, Grant, Walk, Release   time.Duration
+	Behind, Steps, FailedSteps              int
+	Fresh                                   bool
+	Why, HandBack, Failed                   string
+	FreeBefore, CeilingBefore, CeilingAfter int64
+}
+
+// line is the record as one key=value line.
+func (r browserCallRecord) line() string {
+	call := r.Call
+	if call == "" {
+		call = "-"
+	}
+	acquire := "reused"
+	switch {
+	case r.Failed != "":
+		acquire = "failed " + strconv.Quote(r.Failed)
+	case r.Fresh && r.Why != "":
+		acquire = "fresh " + strconv.Quote(r.Why)
+	case r.Fresh:
+		acquire = "fresh"
+	}
+	ms := func(d time.Duration) int64 { return d.Milliseconds() }
+	line := fmt.Sprintf("zerops_browser call=%s isolation=%s queuedMs=%d behind=%d acquireMs=%d acquire=%s",
+		call, r.Isolation, ms(r.Queued), r.Behind, ms(r.Acquire), acquire)
+	if r.Failed != "" {
+		return line
+	}
+	return line + fmt.Sprintf(" freeBefore=%s ceiling=%s grantMs=%d grant=%s walkMs=%d steps=%d failedSteps=%d handBack=%s releaseMs=%d",
+		browserBytes(r.FreeBefore), browserBytes(r.CeilingBefore), ms(r.Grant), browserGrantBytes(r.CeilingBefore, r.CeilingAfter),
+		ms(r.Walk), r.Steps, r.FailedSteps, r.HandBack, ms(r.Release))
+}
+
+// readBrowserRAM is the container's free memory and ceiling as the RAM grant
+// reads them, -1 each where unreadable.
+func readBrowserRAM() (free, ceiling int64) {
+	free, ceiling = -1, -1
+	if f, ok := containerFreeRAMBytes(); ok {
+		free = f
+	}
+	if c, ok := containerMemoryMax(); ok {
+		ceiling = c
+	}
+	return free, ceiling
+}
+
+// browserBytes words a byte count in MiB: "unknown" when unread, "max" for an
+// unbounded ceiling (or its free memory).
+func browserBytes(b int64) string {
+	switch {
+	case b < 0:
+		return "unknown"
+	case b == 0 || b >= 1<<62:
+		return browserRAMUnbounded
+	}
+	return strconv.FormatInt(b>>20, 10) + "MiB"
+}
+
+// The words of a call line for an unbounded ceiling and a grant that raised
+// nothing.
+const (
+	browserRAMUnbounded = "max"
+	browserGrantNone    = "none"
+)
+
+// browserGrantBytes is how far the ceiling rose around the grant: "none"
+// when it did not, "unknown" when either read failed.
+func browserGrantBytes(before, after int64) string {
+	switch {
+	case before < 0 || after < 0:
+		return "unknown"
+	case before == 0 || after <= before:
+		return browserGrantNone
+	}
+	return "+" + strconv.FormatInt((after-before)>>20, 10) + "MiB"
+}
+
+// browserHandBack words how the call left the browser.
+func browserHandBack(reuse bool, isolation string, err error) string {
+	switch {
+	case err != nil:
+		return "failed " + strconv.Quote(err.Error())
+	case !reuse:
+		return "recycled"
+	case isolation == BrowserIsolationFreshContext:
+		return "stopped"
+	}
+	return "warm"
 }

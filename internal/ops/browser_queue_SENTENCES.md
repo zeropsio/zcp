@@ -1,3 +1,4 @@
 # A browser call's wait for the container's one browser (`browser_queue.go`)
 
 - BQ-WAIT — A browser call that waited for another call's turn says in its result how long it waited (`queuedMs`) and the tool calls it waited behind by their ids (`queuedBehind`), apart from its own walk's `durationMs`; a call that took the browser at once carries neither. Breaks: an agent reads minutes spent queued behind its own parallel calls as a slow page and lengthens its waits.
+- BQ-LOG — Every browser call writes one line to the container's system log (`zcp-browser`): its wait for the browser and how many calls it waited behind, how it got the browser (the warm one reused, a fresh one and why, or the failure), the free memory and ceiling before the RAM grant and how far the grant raised the ceiling, its walk, its steps and failed steps, and how it left the browser. Breaks: a slow call or a RAM grant cannot be explained from outside the agent's session.

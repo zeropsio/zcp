@@ -2,8 +2,10 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -14,12 +16,18 @@ import (
 // once its lock wait ends.
 type queueRunner struct {
 	queue BrowserQueue
+	fresh bool
+	why   string
+	err   error
 }
 
 func (*queueRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
 
 func (q *queueRunner) Acquire(context.Context, string) (BrowserTurn, error) {
-	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Queue: q.queue}, nil
+	if q.err != nil {
+		return BrowserTurn{}, q.err
+	}
+	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Fresh: q.fresh, Why: q.why, Queue: q.queue}, nil
 }
 
 func (*queueRunner) Run(context.Context, string, time.Duration, []bool) (string, string, bool, error) {
@@ -71,4 +79,53 @@ func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testi
 			t.Errorf("result queuedMs %d, queuedBehind %v; want %d, %v", r.QueuedMs, r.QueuedBehind, q.Waited.Milliseconds(), q.Behind)
 		}
 	})
+}
+
+// witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, isolation, err) → 	record.HandBack = ""
+// witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Fresh, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), fresh, turn.Why → 	record.Queued, record.Behind, record.Fresh, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), fresh, ""
+// witness: internal/ops/browser.go | 	case before == 0 || after <= before: → 	case before == 0:
+func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.T) {
+	line := browserCallRecord{
+		Call: "toolu_1", Isolation: BrowserIsolationTab, Queued: 3 * time.Second, Behind: 1, Acquire: 5500 * time.Millisecond,
+		Fresh: true, Why: "no browser was running", FreeBefore: 930 << 20, CeilingBefore: 2048 << 20, CeilingAfter: 4096 << 20,
+		Grant: 4 * time.Second, Walk: 9 * time.Second, Steps: 7, FailedSteps: 1, HandBack: "warm", Release: 200 * time.Millisecond,
+	}.line()
+	for _, want := range []string{"call=toolu_1", "isolation=tab", "queuedMs=3000", "behind=1", "acquireMs=5500", `acquire=fresh "no browser was running"`,
+		"freeBefore=930MiB", "ceiling=2048MiB", "grantMs=4000", "grant=+2048MiB", "walkMs=9000", "steps=7", "failedSteps=1", "handBack=warm", "releaseMs=200"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line %q lacks %q", line, want)
+		}
+	}
+	if got := browserGrantBytes(2048<<20, 2048<<20); got != "none" {
+		t.Errorf("grant on an unchanged ceiling = %q, want none", got)
+	}
+	if got := browserBytes(-1); got != "unknown" {
+		t.Errorf("unread bytes = %q, want unknown", got)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		runner *queueRunner
+		want   []string
+	}{
+		{"fresh", &queueRunner{queue: BrowserQueue{Waited: 2 * time.Second, Behind: []string{"toolu_0"}}, fresh: true, why: "it idled 21m0s, past its idle exit"},
+			[]string{"call=toolu_2", "queuedMs=2000", "behind=1", `acquire=fresh "it idled 21m0s, past its idle exit"`, "handBack=warm", "steps=0"}},
+		{"reused", &queueRunner{}, []string{"call=toolu_2", "queuedMs=0", "acquire=reused", "handBack=warm"}},
+		{"acquire failed", &queueRunner{err: errors.New("browser lock: busy")}, []string{"call=toolu_2", `acquire=failed "browser lock: busy"`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lines []string
+			defer OverrideBrowserCallLogForTest(func(l string) { lines = append(lines, l) })()
+			defer OverrideBrowserRunnerForTest(tc.runner)()
+			_, _ = BrowserBatch(context.Background(), BrowserBatchInput{URL: "https://example.com", Call: BrowserCall{ID: "toolu_2"}})
+			if len(lines) != 1 {
+				t.Fatalf("lines = %q, want one per call", lines)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(lines[0], want) {
+					t.Errorf("line %q lacks %q", lines[0], want)
+				}
+			}
+		})
+	}
 }
