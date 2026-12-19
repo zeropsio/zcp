@@ -356,6 +356,22 @@ func AgoWords(d time.Duration) string {
 // writeAnswer writes one HTTP/1.1 answer that ends the connection and is never
 // cached, with the header lines given: each request the preview port answers
 // itself comes on a connection of its own, decided again.
+// writeHoldingAnswer writes the holding page for v, with 503 and its mark in
+// PageMarkHeader, as a whole answer on a connection (PV-MARKHEAD).
+func writeHoldingAnswer(w io.Writer, v previewView) error {
+	return writeAnswer(w, http.StatusServiceUnavailable, []string{"Content-Type: text/html; charset=utf-8", PageMarkHeader + ": " + pageMark(v)}, holdingPage(v))
+}
+
+// serveHoldingPage is writeHoldingAnswer through an HTTP handler.
+func serveHoldingPage(w http.ResponseWriter, v previewView) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set(PageMarkHeader, pageMark(v))
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write(holdingPage(v))
+}
+
 func writeAnswer(w io.Writer, code int, header []string, body []byte) error {
 	var head strings.Builder
 	fmt.Fprintf(&head, "HTTP/1.1 %d %s\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: %d\r\n", code, http.StatusText(code), len(body))

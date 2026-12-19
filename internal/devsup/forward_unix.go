@@ -348,7 +348,7 @@ func (f *forward) heldAnswer(w io.Writer) error {
 	if v.kind == previewForward {
 		v.kind = previewHold
 	}
-	return writeAnswer(w, http.StatusServiceUnavailable, []string{"Content-Type: text/html; charset=utf-8", PageMarkHeader + ": " + pageMark(v)}, holdingPage(v))
+	return writeHoldingAnswer(w, v)
 }
 
 // now is what the port answers for its server now: its view, except that a

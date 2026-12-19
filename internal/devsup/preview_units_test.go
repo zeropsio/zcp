@@ -1,7 +1,10 @@
 package devsup
 
 import (
+	"bufio"
+	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -416,5 +419,34 @@ func TestPreview_PVFraming_AnHTMLAnswerThatLimitsFramingIsRecorded(t *testing.T)
 	plain.Set("Content-Type", "text/html")
 	if _, ok := framingOf(plain, at); ok {
 		t.Error("an HTML answer that limits nothing was recorded")
+	}
+}
+
+// witness: internal/devsup/preview.go | "Content-Type: text/html; charset=utf-8", PageMarkHeader + ": " + pageMark(v)} → "Content-Type: text/html; charset=utf-8"}
+// witness: internal/devsup/preview.go | 	h.Set(PageMarkHeader, pageMark(v)) → 	h.Set(PageMarkHeader, "")
+func TestPreview_PVMarkHead_TheHoldingPagesAnswerCarriesItsMark(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []previewKind{previewHold, previewFinal} {
+		v := previewView{kind: kind}
+		want := pageMark(v)
+
+		var raw bytes.Buffer
+		if err := writeHoldingAnswer(&raw, v); err != nil {
+			t.Fatalf("writeHoldingAnswer: %v", err)
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(&raw), nil)
+		if err != nil {
+			t.Fatalf("read the answer: %v", err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get(PageMarkHeader); resp.StatusCode != http.StatusServiceUnavailable || got != want {
+			t.Errorf("connection answer = %d %s %q, want 503 with %q", resp.StatusCode, PageMarkHeader, got, want)
+		}
+
+		rec := httptest.NewRecorder()
+		serveHoldingPage(rec, v)
+		if got := rec.Header().Get(PageMarkHeader); rec.Code != http.StatusServiceUnavailable || got != want {
+			t.Errorf("HTTP answer = %d %s %q, want 503 with %q", rec.Code, PageMarkHeader, got, want)
+		}
 	}
 }

@@ -134,12 +134,7 @@ func (f *forward) heldPage(w http.ResponseWriter) {
 	if v.kind == previewForward {
 		v.kind = previewHold
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set(PageMarkHeader, pageMark(v))
-	w.WriteHeader(http.StatusServiceUnavailable)
-	_, _ = w.Write(holdingPage(v))
+	serveHoldingPage(w, v)
 }
 
 // dialServer is the HTTP side's dial to the server: its connections are the
