@@ -403,24 +403,23 @@ func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseR
 	return unparkStarted(ctx, d, verdict.rp, rec, true, true, nil)
 }
 
-// startPoolAndWait reads the pool's service every poolWakeEvery until it
-// runs, at most poolWakeWait, and answers it then: it starts the service once
-// it reads it stopped — a stop still ending reads STOPPING first, for up to
-// half a minute (live, 2026-12-10) — and waits out a start already running.
+// startPoolAndWait starts the pool's service and follows the start's
+// process by its id, then the service until it settles, and answers it
+// running. A stop still ending reads STOPPING first, for up to half a minute
+// (live, 2026-12-10): the service is read every poolWakeEvery until it reads
+// stopped, then started once; a start already running is waited out the same
+// way. All of it is bounded by poolWakeWait; a start whose follow stops before
+// its process ends is named by its id.
 func startPoolAndWait(ctx context.Context, d LeaseDeps, id string) (*platform.ServiceStack, error) {
 	ctx, cancel := context.WithTimeout(ctx, poolWakeWait)
 	defer cancel()
-	started := false
 	for {
 		svc, err := d.Client.GetService(ctx, id)
 		switch {
 		case err == nil && svc != nil && svc.IsLive():
 			return svc, nil
-		case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started:
-			if _, err := d.Client.StartService(ctx, id); err != nil {
-				return nil, fmt.Errorf("its start was refused (%w)", err)
-			}
-			started = true
+		case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped):
+			return startAndFollow(ctx, d, id)
 		}
 		select {
 		case <-ctx.Done():
@@ -435,6 +434,34 @@ func startPoolAndWait(ctx context.Context, d LeaseDeps, id string) (*platform.Se
 		case <-time.After(poolWakeEvery):
 		}
 	}
+}
+
+// startAndFollow starts stopped service id, follows the start's process to
+// its end and then the service to its settled status, which must be running.
+func startAndFollow(ctx context.Context, d LeaseDeps, id string) (*platform.ServiceStack, error) {
+	proc, err := d.Client.StartService(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("its start was refused (%w)", err)
+	}
+	if proc != nil && proc.ID != "" {
+		ended, err := FollowProcess(ctx, d.Client, proc.ID, nil)
+		if err != nil {
+			return nil, fmt.Errorf("its start %w", err)
+		}
+		if ended != nil && ended.Status != platform.ProcessStatusFinished {
+			return nil, fmt.Errorf("its start, Zerops process %s, ended %s", proc.ID, ended.Status)
+		}
+	}
+	svc, err := AwaitServiceSettled(ctx, d.Client, id, poolWakeWait)
+	switch {
+	case errors.Is(err, ErrServiceSettling):
+		return nil, fmt.Errorf("its service was still %s after its start ended", svc.Status)
+	case err != nil:
+		return nil, fmt.Errorf("its service could not be read after its start (%w)", err)
+	case !svc.IsLive():
+		return nil, fmt.Errorf("its service read %s after its start ended", svc.Status)
+	}
+	return svc, nil
 }
 
 // PoolSlept is what SleepPool did: whether the pool sleeps now, and why not.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -74,6 +75,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 	pf := newParkFixture(t, false)
 	mock := pf.deps.Client.(*platform.Mock)
 	mock.WithProcess(&platform.Process{ID: "proc-stop-svc-pool", Status: platform.ProcessStatusFinished})
+	mock.WithProcess(&platform.Process{ID: "proc-start-svc-pool", Status: platform.ProcessStatusFinished})
 	client := &poolPowerClient{Mock: mock, status: status, events: pf.sink()}
 	pf.deps.Client, pf.deps.MateEnabled, pf.deps.Env = client, true, mateLiveEnv
 	if status == "STOPPED" {
@@ -83,7 +85,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 }
 
 // witness: internal/ops/pool_sleep.go | case svc.IsLive(): → case false:
-// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started: → case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped) && !started && false:
+// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped): → case false:
 // witness: internal/ops/pool_sleep.go | return unparkStarted(ctx, d, rp, rec, true, false, nil) → return rec.view(LeaseStateHeld), nil
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
@@ -128,6 +130,34 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 			}
 			if _, marked, _ := PoolUsedAt(pf.stateDir, testPoolHost); marked != tc.marked {
 				t.Errorf("use marked = %t, want %t", marked, tc.marked)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/pool_sleep.go | if ended != nil && ended.Status != platform.ProcessStatusFinished { → if false {
+// witness: internal/ops/pool_sleep.go | ended, err := FollowProcess(ctx, d.Client, proc.ID, nil) → ended, err := proc, error(nil)
+func TestPoolWake_LPWakeFollow_AWakeFollowsItsStartsProcess(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status string
+		want   string
+	}{
+		{"a start that failed", platform.ProcessStatusFailed, "proc-start-svc-pool, ended FAILED"},
+		{"a start not seen to end", platform.ProcessStatusRunning, "proc-start-svc-pool may still be running"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, client := newPoolSleepFixture(t, "STOPPED")
+			client.WithProcess(&platform.Process{ID: "proc-start-svc-pool", Status: tc.status})
+			var err error
+			synctest.Test(t, func(t *testing.T) {
+				client.WithPushes(make(chan struct{})) // Zerops pushes nothing: the start never ends
+				_, err = WakePool(context.Background(), pf.deps, testPoolHost)
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("WakePool: %v, want it to say %q", err, tc.want)
 			}
 		})
 	}
