@@ -215,7 +215,7 @@ func TestBrowserPage_BPDevsup_TheSupervisorsPageFailsTheCall(t *testing.T) {
 // final page fails in its words.
 // witness: internal/ops/browser_warm.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
 // witness: internal/ops/browser_warm.go | 		if !read { → 		if false {
-func TestBrowserPage_BPDevsup_AStartingServersHoldIsWaitedOut(t *testing.T) {
+func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, after string

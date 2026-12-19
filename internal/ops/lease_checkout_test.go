@@ -439,7 +439,7 @@ func TestLeaseCheckout_CredentialNeverInCommand(t *testing.T) {
 }
 
 // witness: internal/ops/lease_group.go | 	if branch == "" { → 	if branch == "-" {
-func TestLeaseCheckout_EmptyBranch_IsRefused(t *testing.T) {
+func TestLeaseCheckout_LPNoBranch_AnAcquireNamingNoBranchIsRefused(t *testing.T) {
 	t.Parallel()
 	fx := newLeaseFixture(t)
 	ssh := &leaseSSH{}

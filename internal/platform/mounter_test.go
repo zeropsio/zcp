@@ -366,7 +366,7 @@ func writeProbe(path string) bool {
 }
 
 // witness: internal/platform/mounter.go | 		if made { → 		if true {
-func TestMount_ReadinessFailure_KeepsADirectoryThatWasThere(t *testing.T) {
+func TestMount_MountKeep_AFailedMountKeepsADirectoryThatWasThere(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string

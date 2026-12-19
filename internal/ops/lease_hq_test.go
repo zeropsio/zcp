@@ -234,7 +234,7 @@ func TestLeaseCheckout_LPHQHint_GlobalHQHelperNeverAnswersAhead(t *testing.T) {
 }
 
 // witness: internal/ops/lease_checkout.go | "config", "--replace-all", key, "") → "config", "--get-all", key)
-func TestLeaseCheckout_LPHQHint_ALeaseFromBeforeTheResetIsRefreshed(t *testing.T) {
+func TestLeaseCheckout_LPHQHintOld_ALeaseFromBeforeTheResetIsRefreshed(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")

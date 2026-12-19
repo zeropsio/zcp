@@ -163,7 +163,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 // pictures nothing.
 // witness: internal/tools/hq_change_shoot.go | 	urls := runningDraftURLs(readDraftServers(ctx, deps, copies)) → 	urls := runningDraftURLs(readDraftServers(ctx, deps, copies[:1]))
 // witness: internal/tools/hq_change_shoot.go | 		if err != nil || dirty || on != branch || at != head { → 		if err != nil || dirty || on != branch {
-func TestDescribe_HCShoot_AWorkersLeasePicturesTheWebLeaseOfItsBranch(t *testing.T) {
+func TestDescribe_HCShootSibling_AWorkersLeasePicturesTheWebLeaseAtItsHead(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.
 	for _, tc := range []struct {
 		name, webHead string
