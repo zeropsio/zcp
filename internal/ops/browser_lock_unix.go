@@ -13,58 +13,44 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	// browserLockPoll is how often a waiting call retries the browser lock.
-	browserLockPoll = 50 * time.Millisecond
-	// browserWalkShare: a waiting call gives up while 1/browserWalkShare of
-	// its time is left (20 s of the default 120 s). One that got the browser
-	// with less would be cut mid-walk and recycle the browser every call
-	// shares, so it answers busy without touching it.
-	browserWalkShare = 6
-)
+// browserWalkShare: a waiting call gives up while 1/browserWalkShare of its
+// time is left (20 s of the default 120 s). One that got the browser with
+// less would be cut mid-walk and recycle the browser every call shares, so
+// it answers busy without touching it.
+const browserWalkShare = 6
 
 // waitBrowserLock takes the exclusive lock at path, waiting until ctx ends
-// or only its walk's share of the time is left. flock is per open file, so
-// it serialises calls in one process and across processes alike, and the
-// kernel drops it when its holder dies. While it waits it reads the call
-// file at callPath (publishBrowserCall) on every retry, and it answers its
-// wait: how long and behind which calls.
+// or only its walk's share of the time is left, and answers the call's wait
+// (waitBrowserTurn). flock is per open file, so it serialises calls in one
+// process and across processes alike, and the kernel drops it when its
+// holder dies.
 func waitBrowserLock(ctx context.Context, path, callPath string) (func(), BrowserQueue, error) {
-	begun := time.Now()
-	var queue BrowserQueue
 	if deadline, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/browserWalkShare))
 		defer cancel()
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, queue, fmt.Errorf("browser lock directory: %w", err)
+		return nil, BrowserQueue{}, fmt.Errorf("browser lock directory: %w", err)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, queue, fmt.Errorf("browser lock: %w", err)
+		return nil, BrowserQueue{}, fmt.Errorf("browser lock: %w", err)
 	}
-	blocked := false
-	for {
+	queue, err := waitBrowserTurn(ctx, func() (bool, error) {
 		err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-		if err == nil {
-			if blocked {
-				queue.Waited = time.Since(begun)
-			}
-			return func() { _ = f.Close() }, queue, nil
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, unix.EWOULDBLOCK):
+			return false, nil
+		default:
+			return false, fmt.Errorf("browser lock: %w", err)
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) {
-			_ = f.Close()
-			return nil, queue, fmt.Errorf("browser lock: %w", err)
-		}
-		blocked = true
-		queue.saw(readBrowserCallID(callPath))
-		select {
-		case <-ctx.Done():
-			_ = f.Close()
-			queue.Waited = time.Since(begun)
-			return nil, queue, fmt.Errorf("the browser is busy with %s for longer than this call can wait: %w", queue.holderWords(), ctx.Err())
-		case <-time.After(browserLockPoll):
-		}
+	}, callPath)
+	if err != nil {
+		_ = f.Close()
+		return nil, queue, err
 	}
+	return func() { _ = f.Close() }, queue, nil
 }

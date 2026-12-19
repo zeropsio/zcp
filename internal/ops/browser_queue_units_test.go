@@ -1,60 +1,74 @@
-//go:build unix
-
 package ops
 
 import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 )
 
-// witness: internal/ops/browser_lock_unix.go | 				queue.Waited = time.Since(begun) → 				queue.Waited = 0
+// queueRunner answers the turn its queue says, as the production runner does
+// once its lock wait ends.
+type queueRunner struct {
+	queue BrowserQueue
+}
+
+func (*queueRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
+
+func (q *queueRunner) Acquire(context.Context, string) (BrowserTurn, error) {
+	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Queue: q.queue}, nil
+}
+
+func (*queueRunner) Run(context.Context, string, time.Duration, []bool) (string, string, bool, error) {
+	return `[]`, "", false, nil
+}
+
+// witness: internal/ops/browser_queue.go | 		queue.saw(readBrowserCallID(callPath)) → 		queue.saw("")
 func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testing.T) {
-	dir := t.TempDir()
-	lock, call := filepath.Join(dir, "lock"), filepath.Join(dir, "default.call")
-	defer OverrideBrowserRunnerForTest(&lockingRunner{lock: lock, call: call})()
+	call := filepath.Join(t.TempDir(), "default.call")
 	synctest.Test(t, func(t *testing.T) {
-		alone, err := BrowserBatch(context.Background(), BrowserBatchInput{URL: "https://example.com"})
-		if err != nil {
-			t.Fatalf("uncontended call: %v", err)
-		}
-		if alone.QueuedMs != 0 || alone.QueuedBehind != nil {
-			t.Errorf("a call that took the browser at once: queuedMs %d, queuedBehind %v, want neither", alone.QueuedMs, alone.QueuedBehind)
+		alone, err := waitBrowserTurn(context.Background(), func() (bool, error) { return true, nil }, call)
+		if err != nil || alone.Waited != 0 || alone.Behind != nil {
+			t.Errorf("a call that took the browser at once: %+v, %v; want no wait", alone, err)
 		}
 
-		unlock, _, err := waitBrowserLock(context.Background(), lock, call)
-		if err != nil {
-			t.Fatal(err)
-		}
+		var held atomic.Bool
+		held.Store(true)
 		withdraw, err := publishBrowserCall(call, BrowserCall{ID: "toolu_first", Client: "claude-code"}, "", time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
-		queued := make(chan *BrowserBatchResult, 1)
+		got := make(chan BrowserQueue, 1)
 		go func() {
-			r, err := BrowserBatch(context.Background(), BrowserBatchInput{URL: "https://second.example.com"})
+			q, err := waitBrowserTurn(context.Background(), func() (bool, error) { return !held.Load(), nil }, call)
 			if err != nil {
 				t.Errorf("queued call: %v", err)
 			}
-			queued <- r
+			got <- q
 		}()
 		// The holder lets go between two of the waiter's retries.
-		const held = 3*time.Second + browserLockPoll/2
-		time.Sleep(held)
+		const holding = 3*time.Second + browserLockPoll/2
+		time.Sleep(holding)
 		withdraw()
-		unlock()
-		r := <-queued
-		if r == nil {
-			return
+		held.Store(false)
+		q := <-got
+		if q.Waited < holding || q.Waited > holding+browserLockPoll {
+			t.Errorf("waited %v, want the %v the call waited", q.Waited, holding)
 		}
-		if lo, hi := held.Milliseconds(), (held + browserLockPoll).Milliseconds(); r.QueuedMs < lo || r.QueuedMs > hi {
-			t.Errorf("queuedMs = %d, want the %d-%d ms the call waited", r.QueuedMs, lo, hi)
+		if !slices.Equal(q.Behind, []string{"toolu_first"}) {
+			t.Errorf("behind %v, want [toolu_first]", q.Behind)
 		}
-		if !slices.Equal(r.QueuedBehind, []string{"toolu_first"}) {
-			t.Errorf("queuedBehind = %v, want [toolu_first]", r.QueuedBehind)
+
+		defer OverrideBrowserRunnerForTest(&queueRunner{queue: q})()
+		r, err := BrowserBatch(context.Background(), BrowserBatchInput{URL: "https://example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.QueuedMs != q.Waited.Milliseconds() || !slices.Equal(r.QueuedBehind, q.Behind) {
+			t.Errorf("result queuedMs %d, queuedBehind %v; want %d, %v", r.QueuedMs, r.QueuedBehind, q.Waited.Milliseconds(), q.Behind)
 		}
 	})
 }
