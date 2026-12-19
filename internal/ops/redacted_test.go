@@ -101,7 +101,7 @@ func TestExportProject_EXRedacted_TheExportNamesEachMaskedValue(t *testing.T) {
 }
 
 // witness: internal/ops/export.go | if notice := RedactedNotice(redacted); notice != "" { → if notice := RedactedNotice(redacted); false && notice != "" {
-func TestExportService_EXRedacted_TheServiceExportSaysItAbove(t *testing.T) {
+func TestExportService_EXRedactedSvc_TheServiceExportSaysItAbove(t *testing.T) {
 	t.Parallel()
 	serviceYAML := "services:\n  - hostname: api\n    type: nodejs@22\n    vault:\n      JWT_SECRET:\n        value: REDACTED\n        sensitive: true\n"
 	mock := platform.NewMock().
