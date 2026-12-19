@@ -69,6 +69,7 @@ import (
 // Adding a new retired token: extend `retiredIdentifiers` below + run
 // `go test ./internal/content -run TestNoRetiredVocab` to surface every
 // site that needs sweeping.
+// witness: internal/content/atoms_lint.go | "git-push", → "git-push-retired",
 func TestNoRetiredVocabAcrossRepo(t *testing.T) {
 	t.Parallel()
 

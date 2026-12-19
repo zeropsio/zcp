@@ -16,6 +16,7 @@ import (
 // rule's pattern. A text that tells the agent to run an action names hostname
 // too, never the bare action an agent would call without one (a Go comment
 // reaches no agent).
+// witness: internal/content/atoms_lint.go | (action=[a-z]+ [a-gi-zA-Z]| → (action=[a-z]+ [a-zA-Z]|
 func TestEveryAgentFacingDevServerCallInGoAndKnowledgeNamesHostname(t *testing.T) {
 	t.Parallel()
 	var rule *atomLintRule

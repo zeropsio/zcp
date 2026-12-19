@@ -87,6 +87,7 @@ var agentGitContentAllowed = map[string]map[string]string{
 // pruned; index.lock is never deleted; a substitution of `zcp git` is an
 // assignment chained with && (docs/spec-mate.md §6.8). What runs git so on
 // purpose is allowed by name, with why.
+// witness: internal/content/templates/agents_git_host.md | Commit, run `zcp git <host> push origin <branch>`, then → Commit, run `git push origin <branch>`, then
 func TestNoMountGitInAgentContent(t *testing.T) {
 	t.Parallel()
 	used := map[string]bool{}
