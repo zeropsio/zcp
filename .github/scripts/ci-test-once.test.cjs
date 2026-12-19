@@ -14,6 +14,6 @@ test('CI runs delegated JS files once with dependencies required', () => {
   const delegated = runs.filter(step => !liveGit.includes(step));
   assert.equal(delegated.length, 1, 'one Go test invocation owns the delegated JS files');
   assert.match(delegated[0], /ZCP_JS_REQUIRED: ['"]?1['"]?/, 'the first invocation requires node and jsdom');
-  assert.match(delegated[0], /go test -race \.\/\.\.\. -count=1/);
+  assert.match(delegated[0], /go test -race -count=1 "\$\{args\[@\]\}"/, 'each shard runs its own packages once (test-shards.cjs)');
   assert.ok(workflow.indexOf('npm ci --prefix internal/dataconsole/console/webui') < workflow.indexOf('go test -race'), 'dependencies precede tests');
 });

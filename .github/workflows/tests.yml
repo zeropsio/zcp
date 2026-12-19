@@ -1,17 +1,22 @@
 name: Tests
 
 # Every test suite runs after each push to main, so a test that rots shows on
-# main the same day; a red run is fixed forward like any CI red. It blocks
-# nothing: no release needs it, and the landing gate runs T1 only. It can
-# also be dispatched by hand.
+# main the same day; a red run is fixed forward like any CI red. A release
+# requires the green Tests run of its exact commit (release.yml). It can also
+# be dispatched by hand.
+#
+# The suites run in shards side by side (.github/scripts/test-shards.cjs holds
+# the one layout), so the run lasts as long as its slowest shard.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+# Every push to main keeps its own run, so every commit a release may tag has its
+# verdict; a dispatched branch's newer run replaces its older one.
 concurrency:
-  group: tests-${{ github.event_name }}-${{ github.ref }}
+  group: tests-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -22,19 +27,53 @@ jobs:
   knowledge:
     uses: ./.github/workflows/knowledge.yml
 
-  test:
-    name: test
-    needs: knowledge
+  shards:
     runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.layout.outputs.matrix }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          # The witness replay reads the commit range and its merge base.
-          fetch-depth: 0
 
       - uses: actions/setup-go@v6
         with:
           go-version-file: "go.mod"
+          cache: false
+
+      - name: Shard layout
+        id: layout
+        run: echo "matrix=$(node .github/scripts/test-shards.cjs matrix)" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: test ${{ matrix.shard.name }}
+    needs: [knowledge, shards]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The witness replay reads the commit range and its merge base.
+          fetch-depth: ${{ matrix.shard.rest && 0 || 1 }}
+
+      - uses: actions/setup-go@v6
+        id: go
+        with:
+          go-version-file: "go.mod"
+          cache: false
+
+      # Keyed on Go and go.sum only and saved on a miss, as ci.yml's caches; one per shard,
+      # since each shard builds its own packages with the race detector.
+      - name: Restore Go module and build caches
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-tests-${{ strategy.job-index }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
 
       - uses: ./.github/actions/restore-knowledge
         with:
@@ -49,19 +88,25 @@ jobs:
           node-version: '22'
 
       - name: Data Console webui deps (npm ci)
+        if: matrix.shard.rest
         run: npm ci --prefix internal/dataconsole/console/webui
 
       - name: Test
         env:
           CGO_ENABLED: '1'
           ZCP_JS_REQUIRED: '1'
-        run: go test -race ./... -count=1
+          SHARD: ${{ matrix.shard.name }}
+        run: |
+          set -euo pipefail
+          mapfile -t args < <(node .github/scripts/test-shards.cjs args "$SHARD")
+          go test -race -count=1 "${args[@]}"
 
       # Replay of new short-test witnesses since main (scripts/check-witness.go --replay);
       # a dispatched branch only: a push to main leaves no range to replay.
       - name: Witness replay
-        if: github.event_name == 'workflow_dispatch'
+        if: matrix.shard.rest && github.event_name == 'workflow_dispatch'
         run: go run scripts/check-witness.go --base origin/main --head "$GITHUB_SHA" --replay
 
       - name: Live Git transport bounds
+        if: matrix.shard.livegit
         run: go test -race -tags livegit ./internal/ops -run '^(TestHQGit_AnHQThatNeverAcceptsEndsWithinTheBound|TestHQGit_ATransferIsBoundedByItsStallNotItsLength|TestReadOriginTip_StallingOrigin_EndsWithinItsBound)$'
