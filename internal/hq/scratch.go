@@ -35,6 +35,10 @@ type Scratch struct {
 	// each of its checks (two git processes a read).
 	mu    sync.Mutex
 	files map[[2]string]scratchFile
+	// trees holds the tree each commit Tree read names, and empty the empty
+	// tree treeish wrote: what an id names never changes either.
+	trees map[string]string
+	empty string
 }
 
 type scratchFile struct {
@@ -213,7 +217,20 @@ func (s *Scratch) treeish(ctx context.Context, rev string) (string, error) {
 	if rev != unborn {
 		return rev, nil
 	}
-	return s.git(ctx, strings.NewReader(""), "hash-object", "-w", "-t", "tree", "--stdin")
+	s.mu.Lock()
+	empty := s.empty
+	s.mu.Unlock()
+	if empty != "" {
+		return empty, nil
+	}
+	empty, err := s.git(ctx, strings.NewReader(""), "hash-object", "-w", "-t", "tree", "--stdin")
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.empty = empty
+	s.mu.Unlock()
+	return empty, nil
 }
 
 // Paths are the files rev holds, relative to its root.
@@ -250,24 +267,71 @@ func (s *Scratch) File(ctx context.Context, rev, path string) (body string, foun
 			return held.body, held.found, nil
 		}
 	}
-	entry, err := s.git(ctx, nil, "ls-tree", "-z", rev, "--", path)
+	if strings.ContainsAny(rev+path, "\n") {
+		return "", false, fmt.Errorf("read %q: a line break in a path or rev", path)
+	}
+	// One git process reads both: rev's tree, which fails a rev the scratch
+	// does not hold, and the object rev holds at path.
+	out, err := s.gitRaw(ctx, s.env, strings.NewReader(rev+"^{tree}\n"+rev+":"+path+"\n"), "cat-file", "--batch")
 	if err != nil {
 		return "", false, err
 	}
-	if entry != "" {
-		if body, err = s.gitRaw(ctx, s.env, nil, "cat-file", "blob", rev+":"+path); err != nil {
-			return "", false, err
-		}
+	body, found, err = scratchBatchFile(out)
+	if err != nil {
+		return "", false, fmt.Errorf("read %q at %s: %w", path, rev, err)
 	}
 	if isObjectID(rev) {
 		s.mu.Lock()
 		if s.files == nil {
 			s.files = map[[2]string]scratchFile{}
 		}
-		s.files[key] = scratchFile{body: body, found: entry != ""}
+		s.files[key] = scratchFile{body: body, found: found}
 		s.mu.Unlock()
 	}
-	return body, entry != "", nil
+	return body, found, nil
+}
+
+// scratchBatchFile reads File's answer from git cat-file --batch: first the
+// rev's tree, which must be there, then the file, a blob or missing.
+func scratchBatchFile(out string) (body string, found bool, err error) {
+	next := func() (kind, content string, err error) {
+		header, rest, ok := strings.Cut(out, "\n")
+		if !ok {
+			return "", "", errors.New("git cat-file answered no header")
+		}
+		// A missing object is named back as it was asked, spaces and all.
+		if strings.HasSuffix(header, " missing") {
+			out = rest
+			return "missing", "", nil
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 {
+			return "", "", fmt.Errorf("git cat-file answered %q", header)
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || size < 0 || len(rest) < size+1 {
+			return "", "", fmt.Errorf("git cat-file answered %q and %d bytes", header, len(rest))
+		}
+		out = rest[size+1:]
+		return fields[1], rest[:size], nil
+	}
+	kind, _, err := next()
+	if err != nil {
+		return "", false, err
+	}
+	if kind != "tree" {
+		return "", false, errors.New("the scratch holds no such commit or tree")
+	}
+	kind, content, err := next()
+	switch {
+	case err != nil:
+		return "", false, err
+	case kind == "missing":
+		return "", false, nil
+	case kind != "blob":
+		return "", false, fmt.Errorf("a %s, not a file", kind)
+	}
+	return content, true, nil
 }
 
 // Tree is rev's tree.
@@ -276,7 +340,24 @@ func (s *Scratch) Tree(ctx context.Context, rev string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.git(ctx, nil, "rev-parse", "--verify", rev+"^{tree}")
+	s.mu.Lock()
+	tree, ok := s.trees[rev]
+	s.mu.Unlock()
+	if ok {
+		return tree, nil
+	}
+	if tree, err = s.git(ctx, nil, "rev-parse", "--verify", rev+"^{tree}"); err != nil {
+		return "", err
+	}
+	if isObjectID(rev) {
+		s.mu.Lock()
+		if s.trees == nil {
+			s.trees = map[string]string{}
+		}
+		s.trees[rev] = tree
+		s.mu.Unlock()
+	}
+	return tree, nil
 }
 
 // TreeWith is base's tree with files, path to body, written over it.
@@ -296,16 +377,49 @@ func (s *Scratch) TreeWith(ctx context.Context, base string, files map[string]st
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	for _, path := range paths {
-		blob, err := s.git(ctx, strings.NewReader(files[path]), "hash-object", "-w", "--stdin")
+	if len(paths) > 0 {
+		// Every file is hashed by one git process and entered by another,
+		// however many there are.
+		blobs, err := s.hashBlobs(ctx, paths, files)
 		if err != nil {
 			return "", err
 		}
-		if _, err := s.gitEnv(ctx, withIndex, nil, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+path); err != nil {
+		var entries strings.Builder
+		for i, path := range paths {
+			entries.WriteString("100644 " + blobs[i] + "\t" + path + "\x00")
+		}
+		if _, err := s.gitEnv(ctx, withIndex, strings.NewReader(entries.String()), "update-index", "-z", "--index-info"); err != nil {
 			return "", err
 		}
 	}
 	return s.gitEnv(ctx, withIndex, nil, "write-tree")
+}
+
+// hashBlobs writes each file of paths as a blob, byte for byte, and answers
+// their ids in the same order.
+func (s *Scratch) hashBlobs(ctx context.Context, paths []string, files map[string]string) ([]string, error) {
+	dir, err := os.MkdirTemp(s.dir, "blobs-")
+	if err != nil {
+		return nil, fmt.Errorf("scratch blobs: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	var list strings.Builder
+	for i, path := range paths {
+		name := filepath.Join(dir, strconv.Itoa(i))
+		if err := os.WriteFile(name, []byte(files[path]), 0o600); err != nil {
+			return nil, fmt.Errorf("scratch blobs: %w", err)
+		}
+		list.WriteString(name + "\n")
+	}
+	out, err := s.git(ctx, strings.NewReader(list.String()), "hash-object", "-w", "--no-filters", "--stdin-paths")
+	if err != nil {
+		return nil, err
+	}
+	blobs := strings.Split(out, "\n")
+	if len(blobs) != len(paths) {
+		return nil, fmt.Errorf("git hash-object answered %d ids for %d files", len(blobs), len(paths))
+	}
+	return blobs, nil
 }
 
 // IsAncestor reports whether ancestor is rev or one of its ancestors.

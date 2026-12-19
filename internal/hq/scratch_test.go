@@ -3,6 +3,7 @@
 package hq
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,7 +136,10 @@ func TestGitEnv_CarriesTheCredentialScopedToHQ(t *testing.T) {
 }
 
 // TestScratch_File: a file is read as rev holds it, byte for byte; a path rev
-// does not hold is absent, not an error.
+// does not hold is absent, not an error; a directory, or a rev the scratch
+// does not hold, is an error, never an absent file.
+// witness: internal/hq/scratch.go | if kind != "tree" { → if false {
+// witness: internal/hq/scratch.go | case kind != "blob": → case false:
 func TestScratch_File(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -163,21 +167,64 @@ func TestScratch_File(t *testing.T) {
 	}
 	tests := []struct {
 		name      string
+		rev       string
 		path      string
 		wantBody  string
 		wantFound bool
+		wantErr   bool
 	}{
-		{"a file rev holds", "3 — Stage/import.yaml", body, true},
-		{"a path rev does not hold", "4 — Small Production/import.yaml", "", false},
+		{"a file rev holds", rev, "3 — Stage/import.yaml", body, true, false},
+		{"a path rev does not hold", rev, "4 — Small Production/import.yaml", "", false, false},
+		{"a directory rev holds", rev, "3 — Stage", "", false, true},
+		{"a rev the scratch does not hold", strings.Repeat("ab", 20), "3 — Stage/import.yaml", "", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, found, err := scratch.File(t.Context(), rev, tt.path)
-			if err != nil || found != tt.wantFound || got != tt.wantBody {
-				t.Errorf("File(%q) = %q, %v, %v; want %q, %v", tt.path, got, found, err, tt.wantBody, tt.wantFound)
+			got, found, err := scratch.File(t.Context(), tt.rev, tt.path)
+			if (err != nil) != tt.wantErr || found != tt.wantFound || got != tt.wantBody {
+				t.Errorf("File(%q) = %q, %v, %v; want %q, %v, error %v", tt.path, got, found, err, tt.wantBody, tt.wantFound, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte: files
+// written over a base land each at its own path, byte for byte, beside what
+// the base held, however many are written at once.
+// witness: internal/hq/scratch.go | entries.WriteString("100644 " + blobs[i] + "\t" + path + "\x00") → entries.WriteString("100644 " + blobs[len(blobs)-1-i] + "\t" + path + "\x00")
+func TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	ctx := t.Context()
+	c := Client{id: Identity{Origin: "https://hq.example.com", Key: "the-key", OrgID: "org-1"}}
+	scratch, err := c.OpenScratch(ctx, "app-1", RecipeRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(scratch.Close)
+	base, err := scratch.TreeWith(ctx, unborn, map[string]string{"README.md": "kept\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := map[string]string{
+		"3 — Stage/import.yaml":            "services:\r\n  - hostname: api\r\n",
+		"4 — Small Production/import.yaml": "services: []\n",
+		"zerops.yaml":                      "",
+	}
+	tree, err := scratch.TreeWith(ctx, base, written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"README.md": "kept\n"}
+	maps.Copy(want, written)
+	for path, body := range want {
+		got, found, err := scratch.File(ctx, tree, path)
+		if err != nil || !found || got != body {
+			t.Errorf("File(%q) = %q, %v, %v; want %q", path, got, found, err, body)
+		}
 	}
 }
 
