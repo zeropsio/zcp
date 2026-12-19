@@ -353,7 +353,9 @@ func TestBrowserTool_FullPageReturnsOneImageOfTheWholePage(t *testing.T) {
 
 // TestBrowserTool_DescriptionTeachesTheCall pins what the description tells
 // an agent — which may call the tool from a script, not directly: the paint
-// wait is done, so wait for something, not for a time; fresh-context costs a
+// wait is done, so a view it does not know it reads first and waits only for
+// what it knows will appear, not for a time; calls run one at a time, and a
+// cut call's actions are checked before they repeat; fresh-context costs a
 // cold Chrome and pays only on the first check after a deploy; the result's
 // timing facts are the ones to report; find's --name is a substring match
 // unless --exact; a refused command comes back as a failed step.
@@ -365,14 +367,16 @@ func TestBrowserTool_DescriptionTeachesTheCall(t *testing.T) {
 	desc := tl.Tools[0].Description
 	for _, want := range []string{
 		"The call already waits for the page's first paint",
-		`wait for what should appear — ["wait","<sel>"] or ["wait","--text","<text>"] — never for a fixed time`,
+		`A view you do not know you read first (["snapshot","-i","-c"], ["get","count","<sel>"])`,
+		`wait only for what you know will appear — ["wait","<sel>"] or ["wait","--text","<text>"] — never for a fixed time; a wait that runs out skips your later commands`,
+		"returns its finished steps and recycles the browser: check what took effect before repeating an action",
+		"One warm Chrome serves every call, one at a time;",
 		`"fresh-context" starts with none of them — only for the first check after a deploy that changed sign-in, storage, a service worker or long-cached assets, or for a signed-out view`,
 		"it stops Chrome as the call ends, so the next call starts a cold one",
 		`Every other call stays on "tab"`,
 		"fullPage=true for the whole page as one image",
 		"browserRecycled: true means the call ended unclean and the browser was stopped",
 		"To say how a call ran, report durationMs, freshBrowser and browserRecycled; a script that summarises results keeps them.",
-		"never send two in parallel",
 		"click, fill, check, find, get and is look once and fail at once on an element that is not there yet",
 		`["is","checked","<sel>"]`,
 		`["find","label","<text>","check"]`,
@@ -389,7 +393,7 @@ func TestBrowserTool_DescriptionTeachesTheCall(t *testing.T) {
 			t.Errorf("description lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"for a first visit", `["click","@e1"]`} {
+	for _, gone := range []string{"for a first visit", `["click","@e1"]`, "never send two in parallel"} {
 		if strings.Contains(desc, gone) {
 			t.Errorf("description still says %q", gone)
 		}

@@ -63,12 +63,13 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_browser",
 		Description: "Drive Chrome in ONE bounded batch, lifecycle included: [open url] + your commands + [screenshot] + errors, console and network requests. " +
-			"The call already waits for the page's first paint; after a click, scroll, reload or navigation, wait for what should appear — " +
-			"[\"wait\",\"<sel>\"] or [\"wait\",\"--text\",\"<text>\"] — never for a fixed time. " +
+			"The call already waits for the page's first paint. A view you do not know you read first ([\"snapshot\",\"-i\",\"-c\"], [\"get\",\"count\",\"<sel>\"]); " +
+			"wait only for what you know will appear — " +
+			"[\"wait\",\"<sel>\"] or [\"wait\",\"--text\",\"<text>\"] — never for a fixed time; a wait that runs out skips your later commands. " +
 			"Only wait polls (25 s, or [\"wait\",\"<sel>\",\"--timeout\",\"<ms>\"] up to 120000; on a dev server, text that has not come by then: read zerops_dev_server action=logs hostname=\"<host>\", then wait again); click, fill, check, find, get and is look once " +
 			"and fail at once on an element that is not there yet. " +
-			"One warm Chrome serves every call, one at a time: never send two in parallel (the second waits within timeoutSeconds); a call's tabs close when it ends. A call that times out, is cancelled " +
-			"or wedges Chrome returns its finished steps and recycles the browser. " +
+			"One warm Chrome serves every call, one at a time; a call's tabs close when it ends. A call that times out, is cancelled " +
+			"or wedges Chrome returns its finished steps and recycles the browser: check what took effect before repeating an action. " +
 			"isolation: \"tab\" (default) keeps cookies, storage, HTTP cache and service workers from earlier calls, and the sign-in across browser restarts. " +
 			"\"fresh-context\" starts with none of them — only for the first check after a deploy that changed sign-in, storage, " +
 			"a service worker or long-cached assets, or for a signed-out view; it stops Chrome as the call ends, so the next call starts a cold one. " +
@@ -83,9 +84,8 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			"[\"find\",\"role\",\"button\",\"click\",\"--name\",\"Submit\"], [\"find\",\"label\",\"<text>\",\"check\"], " +
 			"[\"find\",\"label\",\"<text>\",\"fill\",\"<value>\"], [\"find\",\"text\",\"<text>\",\"click\"], " +
 			"[\"click\",\"<sel>\"], [\"fill\",\"<sel>\",\"<value>\"], [\"check\",\"<sel>\"], " +
-			"[\"get\",\"text\",\"<sel>\"], [\"get\",\"value\",\"<sel>\"], [\"get\",\"count\",\"<sel>\"], " +
+			"[\"get\",\"text\",\"<sel>\"], [\"get\",\"value\",\"<sel>\"], " +
 			"[\"is\",\"visible\",\"<sel>\"], [\"is\",\"enabled\",\"<sel>\"], [\"is\",\"checked\",\"<sel>\"], " +
-			"[\"wait\",\"<sel>\"], [\"wait\",\"--text\",\"<text>\"], [\"snapshot\",\"-i\",\"-c\"], " +
 			"[\"set\",\"viewport\",\"<w>\",\"<h>\"], [\"set\",\"device\",\"<name>\"], [\"set\",\"media\",\"dark|light\"], " +
 			"[\"eval\",\"<js>\"] (value as JSON text; only for what get/is/find cannot read, e.g. localStorage). " +
 			"find's action follows its value and is only click, fill, check, hover or text; a role's name goes in --name after the action, " +
