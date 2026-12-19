@@ -153,6 +153,11 @@ func PollBuild(
 	return pollBuildFollowing(ctx, client, result.TargetServiceID, result.buildFrom, result.pushEnd, onProgress, buildWait)
 }
 
+// pushEndJoin bounds how long a returning wait waits for its cancelled push
+// reader: a killed ssh client returns at once, one held open by a child it
+// left is not waited for longer.
+const pushEndJoin = 5 * time.Second
+
 // pollBuildFollowing is pollBuild beside the push's own end (pushEnd, nil for
 // none): until the build appears, zcli's exit wakes the wait too, and a
 // non-zero one ends it as a PushEndedError with zcli's words; once the build
@@ -171,13 +176,22 @@ func pollBuildFollowing(
 	stopEnd := func(string) {}
 	if pushEnd != nil {
 		endCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
+		ended := make(chan struct{})
+		// The push's reader ends before the wait returns: cancelled, its SSH
+		// read returns, so no call of the caller's SSH runs after its deploy
+		// (an ssh client that outlives its kill is left after pushEndJoin).
+		defer func() {
+			cancel()
+			select {
+			case <-ended:
+			case <-time.After(pushEndJoin):
+			}
+		}()
 		var appeared atomic.Pointer[string]
 		stopEnd = func(status string) {
 			appeared.CompareAndSwap(nil, &status)
 			cancel()
 		}
-		ended := make(chan struct{})
 		started := time.Now()
 		go func() {
 			w := pushEnd(endCtx)
