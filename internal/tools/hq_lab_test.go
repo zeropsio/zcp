@@ -884,8 +884,17 @@ func (f *fakeHQ) ensureRepo(ctx context.Context, app, name string) {
 func (f *fakeHQ) initRepo(ctx context.Context, app, name string) string {
 	dir := f.repoDir(app, name)
 	f.git(ctx, "", "init", "--bare", "-q", "-b", "main", dir)
-	for _, kv := range [][2]string{{"http.receivepack", "true"}, {"receive.denyNonFastForwards", "true"}, {"receive.denyDeletes", "true"}} {
-		f.git(ctx, dir, "config", kv[0], kv[1])
+	// HQ's repository settings, written into the config git init made rather
+	// than by three more git processes per repository.
+	config, err := os.OpenFile(filepath.Join(dir, "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err == nil {
+		_, err = config.WriteString("[http]\n\treceivepack = true\n[receive]\n\tdenyNonFastForwards = true\n\tdenyDeletes = true\n")
+		if closeErr := config.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if err != nil {
+		f.t.Fatal(err)
 	}
 	// HQ's ref rules for a Mate's push (mate-hq spec/protocol.md
 	// § Applications, repositories, Git), in every
