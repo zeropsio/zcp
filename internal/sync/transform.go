@@ -100,45 +100,6 @@ func InjectFragment(readme, fragmentName, fragment string) string {
 	return readme + "\n\n" + startMarker + "\n" + fragment + "\n" + endMarker
 }
 
-// ExtractZeropsYAML extracts the YAML code block from "## zerops.yaml" or
-// "## zerops.yml" (legacy) section.
-func ExtractZeropsYAML(recipeContent string) string {
-	lines := strings.Split(recipeContent, "\n")
-
-	found := false
-	inYAML := false
-	var out []string
-
-	for _, line := range lines {
-		if strings.HasPrefix(line, "## zerops.yml") ||
-			strings.HasPrefix(line, "## zerops.yaml") {
-			found = true
-			continue
-		}
-		if !found {
-			continue
-		}
-		if found && strings.HasPrefix(line, "## ") {
-			break // next section
-		}
-		if strings.HasPrefix(line, "```yaml") {
-			inYAML = true
-			continue
-		}
-		if inYAML && strings.HasPrefix(line, "```") {
-			break
-		}
-		if inYAML {
-			out = append(out, line)
-		}
-	}
-
-	if len(out) == 0 {
-		return ""
-	}
-	return strings.Join(out, "\n")
-}
-
 // ExtractIntegrationGuide extracts the integration-guide section from a recipe .md.
 // This is everything from the first integration-guide heading (## zerops.yaml,
 // ## 1. Adding zerops.yaml, etc.) to the end, demoted H2→H3.

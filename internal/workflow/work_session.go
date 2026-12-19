@@ -422,27 +422,10 @@ func TouchWorkSession(stateDir string) error {
 	return SaveWorkSession(stateDir, ws)
 }
 
-// HasSuccessfulDeploy reports whether ws has any deploy attempt with a
-// non-empty SucceededAt. Distinct from EvaluateAutoClose, which requires
-// every in-scope service to be both deployed and verified.
-func HasSuccessfulDeploy(ws *WorkSession) bool {
-	if ws == nil {
-		return false
-	}
-	for _, attempts := range ws.Deploys {
-		for _, a := range attempts {
-			if a.SucceededAt != "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // HasSuccessfulDeployFor reports whether ws recorded a successful deploy for
-// the specific hostname. Used by envelope derivation to decide Deployed —
-// a per-host projection of HasSuccessfulDeploy. Empty hostname or nil ws
-// returns false.
+// the specific hostname: a deploy attempt with a non-empty SucceededAt. Used
+// by envelope derivation to decide Deployed. Empty hostname or nil ws returns
+// false.
 func HasSuccessfulDeployFor(ws *WorkSession, hostname string) bool {
 	if ws == nil || hostname == "" {
 		return false

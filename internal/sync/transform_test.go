@@ -98,42 +98,6 @@ func TestInjectFragment_New(t *testing.T) {
 	}
 }
 
-func TestExtractZeropsYAML(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input string
-		want  string
-	}{
-		{
-			"extracts_yaml_block",
-			"## Base\n\nContent\n\n## zerops.yml\n\n> Reference\n\n```yaml\nzerops:\n  - setup: prod\n```\n\n## Other\n",
-			"zerops:\n  - setup: prod",
-		},
-		{
-			"no_zerops_section",
-			"## Base\n\nContent\n",
-			"",
-		},
-		{
-			"zerops_yaml_variant",
-			"## zerops.yaml\n\n```yaml\nzerops:\n  - setup: dev\n```\n",
-			"zerops:\n  - setup: dev",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := ExtractZeropsYAML(tt.input)
-			if got != tt.want {
-				t.Errorf("ExtractZeropsYAML():\ngot:  %q\nwant: %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestExtractFragments_StopAtTakeoverHeading(t *testing.T) {
 	t.Parallel()
 
