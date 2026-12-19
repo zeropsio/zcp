@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -308,6 +310,103 @@ func TestMateCopies_MCReread_AnUnknownCopyIsReadUntilAReadAnswers(t *testing.T) 
 			})
 		})
 	}
+}
+
+// witness: internal/tools/mate_copies.go | ctx = context.WithoutCancel(ctx) → _ = context.WithoutCancel(ctx)
+func TestMateCopies_MCRereadServes_AReReadDraftStoresItsAddress(t *testing.T) {
+	t.Parallel()
+	const previewURL = "https://devpool-abc1-9003.prg1.zerops.app"
+	for _, tc := range []struct{ name, decl string }{
+		{name: "a declared preview server", decl: `{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`},
+		{name: "the one ported server", decl: `{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "status.json")
+				writeDevpoolLeaseFile(t, dir)
+				if err := ops.PublishMateLeases(dir, path); err != nil {
+					t.Fatal(err)
+				}
+				if err := mate.UpdateStatus(path, func(s *mate.Status) {
+					lease := &s.Copies.Leases[0]
+					lease.State, lease.StateAt = mate.CopyUnknown, time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				// The pool as the platform answers it live: subdomain on, active,
+				// its preview ports declared tcp with an http scheme.
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
+					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", Scheme: "http"}},
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+				changed := make(chan struct{}, 1)
+				client := &replacingClient{Mock: platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
+					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}}), changed: changed}
+				container := devservertest.NewSupervised(tc.decl)
+				container.StableNumber = 3
+				ssh := heldWaitSSH{container}
+				o := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }, ssh: ssh,
+					done: make(chan mateCopyWaited, 4), scanDone: make(chan struct{}, 1),
+					active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{}, checkoutRead: map[mateCopyWaitKey]bool{},
+					deps: func(context.Context) (devGitDeps, bool) {
+						return devGitDeps{client: client, ssh: ssh, swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} },
+							rt: runtime.Info{ProjectID: "proj-1"}}, true
+					}}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				watcher := &fsnotify.Watcher{Events: make(chan fsnotify.Event), Errors: make(chan error)}
+				o.observe(ctx)
+				go o.run(ctx, watcher, changed)
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				status, err := mate.ReadStatus(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lease := status.Copies.Leases[0]
+				var urls []string
+				if lease.DevServers != nil {
+					for _, server := range *lease.DevServers {
+						urls = append(urls, server.URL)
+					}
+				}
+				if lease.State != mate.CopyRunning || !slices.Equal(urls, []string{previewURL}) {
+					t.Fatalf("after its re-read the Draft is %s at %q, want running at %q", lease.State, urls, previewURL)
+				}
+			})
+		})
+	}
+}
+
+// replacingClient is the platform as the observer meets it: each project
+// read takes a second, honours its context as a real call does, and the
+// status file's replacement reaches the observer (changed) meanwhile.
+type replacingClient struct {
+	*platform.Mock
+	changed chan<- struct{}
+}
+
+func (c *replacingClient) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
+	select {
+	case c.changed <- struct{}{}:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("list services: %w", ctx.Err())
+	case <-time.After(time.Second):
+	}
+	return c.Mock.ListServices(ctx, projectID)
+}
+
+// heldWaitSSH is a dev container whose held copy-state wait does not answer.
+type heldWaitSSH struct{ *devservertest.Container }
+
+func (heldWaitSSH) ExecSSHStdio(ctx context.Context, _, _ string, _ io.Reader, _, _ io.Writer) (int, error) {
+	<-ctx.Done()
+	return 1, ctx.Err()
 }
 
 // downSSH is a dev container whose SSH fails while down.

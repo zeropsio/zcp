@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -448,7 +447,7 @@ func (o *mateCopyObserver) readUnknown(ctx context.Context, target ops.MateCopyT
 			lookMateDevService(ctx, o.stateDir, o.statusPath, d.ssh, d.client, d.rt.ProjectID, target.Hostname, o.log)
 			continue
 		}
-		o.readLease(ctx, LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt), target)
+		o.readLease(ctx, LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, d.swarm, nil, d.ssh, d.rt), target)
 	}
 }
 
@@ -636,7 +635,7 @@ func (o *mateCopyObserver) startWait(ctx context.Context, key mateCopyWaitKey, t
 	o.seen[key] = target.StateAt
 	go func() {
 		defer cancel()
-		ld := LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
+		ld := LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, d.swarm, nil, d.ssh, d.rt)
 		root := supervisorRoot(o.stateDir, target.Hostname)
 		next, err := ops.AwaitMateServer(waitCtx, ld, o.statusPath, root, target)
 		result := mateCopyWaited{key: key}

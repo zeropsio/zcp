@@ -412,7 +412,7 @@ func pruneSettledBranches(ctx context.Context, d devGitDeps, address string, rea
 	if err != nil {
 		return fmt.Errorf("find dev checkouts: %w", err)
 	}
-	deps := LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
+	deps := LeaseDepsFor(d.client, d.rt.ProjectID, d.stateDir, d.swarm, nil, d.ssh, d.rt)
 	if err := ops.PruneInventoryBranches(ctx, deps, read, services); err != nil {
 		return fmt.Errorf("prune local refs: %w", err)
 	}
