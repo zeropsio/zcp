@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,9 +58,11 @@ type LeasePrepare struct {
 // repository's prepare command, then the supervisor's start when none
 // answers, the servers' overlay when the supervisor takes it
 // (sendCheckoutOverlay, under the group's lock), and — for a supervisor that
-// answered before the checkout, run.start's in a container the platform just
-// created, which booted on an empty /var/www — a reload after that overlay,
-// so the declared servers start under it. It fills v's prepare report, the
+// answered before the checkout, whose boot may have started the declared
+// servers on the files /var/www held then — a reload after that overlay, so
+// the declared servers start under it, and a restart of each server the
+// reload left running as it found it, so every server runs the checked-out
+// files (restartPreCheckoutServers). It fills v's prepare report, the
 // overlay the supervisor took, the supervisor step's time on a lease the
 // acquire reserved (v.Timings) and the notes, and answers whether a supervisor
 // answers on the lease now — one zcp found or started — whose dev servers the
@@ -88,9 +92,11 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 			v.Reaches = &env
 		}
 		if r.outcome == leaseSupervisorRunning {
-			if _, rerr := supervisorCtl(ctx, d.SSH, alias, "reload"); rerr != nil {
+			reloaded, rerr := supervisorCtl(ctx, d.SSH, alias, "reload")
+			if rerr != nil {
 				r.reloadErr = rerr
 			}
+			v.PreCheckout = restartPreCheckoutServers(ctx, d.SSH, alias, r.found, reloaded, rerr)
 		}
 	} else {
 		wireNote = checkoutOverlayNote(ctx, d, alias, read)
@@ -98,8 +104,53 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 	if v.Timings != nil {
 		v.Timings.SupervisorMs = d.sinceMs(supervisorBegun)
 	}
-	v.Note = joinNotes(v.Note, note, wireNote, scrubSecrets(leaseSupervisorNote(alias, r, err), secrets), refused, d.supervisorCurrencyNote(alias, r.version))
+	v.Note = joinNotes(v.Note, note, wireNote, scrubSecrets(leaseSupervisorNote(alias, r, err), secrets), refused, preCheckoutNote(alias, v.PreCheckout), d.supervisorCurrencyNote(alias, r.version))
 	return supervised
+}
+
+// restartPreCheckoutServers restarts, on the checked-out files, each server a
+// supervisor that answered before the checkout ran then (found) and still
+// runs as that same process after the reload: a reload restarts only a server
+// whose declared run changed, so every other one would go on serving the
+// files from before the checkout — those a warm container's boot started on
+// the image's /var/www among them (DP-13). A refused reload restarts nothing
+// (the supervisor did not take the checked-out declaration). It
+// answers, sorted, the servers left on the files from before the checkout:
+// each the supervisor did not restart, every one it ran when the reload was
+// refused.
+func restartPreCheckoutServers(ctx context.Context, ssh SSHDeployer, alias string, found map[string]serverProcess, reloaded devsup.State, reloadErr error) []string {
+	var left []string
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		before := found[name]
+		if !before.live() {
+			continue
+		}
+		if reloadErr == nil {
+			now, ok := reloaded.Servers[name]
+			if !ok || now.Pid != before.Pid || now.LeaderStart != before.LeaderStart {
+				continue
+			}
+			if _, err := supervisorCtl(ctx, ssh, alias, "restart", name); err == nil {
+				continue
+			}
+		}
+		left = append(left, name)
+	}
+	return left
+}
+
+// preCheckoutNote names the servers an acquire left on the files from before
+// its checkout and the call that restarts each on the branch's; "" for none.
+func preCheckoutNote(alias string, left []string) string {
+	if len(left) == 0 {
+		return ""
+	}
+	calls := make([]string, 0, len(left))
+	for _, name := range left {
+		calls = append(calls, fmt.Sprintf("zerops_dev_server action=restart hostname=%q name=%q", alias, name))
+	}
+	return fmt.Sprintf("dev server(s) %s still run the files from before the checkout: the supervisor did not restart them on the checked-out ones; restart each: %s",
+		strings.Join(left, ", "), strings.Join(calls, "; "))
 }
 
 // staleImageNote is what an acquire says when the repository's prepare

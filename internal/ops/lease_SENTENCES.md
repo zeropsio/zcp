@@ -1,4 +1,4 @@
-# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_overlay.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_supervisor.go`, `pool_memory.go`, `pool_sleep.go`, `env.go`)
+# Lease and pool decisions (`lease_ownership.go`, `lease_group.go`, `lease_overlay.go`, `lease_park.go`, `pool_preview_ports.go`, `lease_warm_clone.go`, `lease_checkout.go`, `lease_prepare.go`, `lease_supervisor.go`, `pool_memory.go`, `pool_sleep.go`, `env.go`)
 
 - LP-HQ-REPO — A lease answers its recorded HQ application and repository after an address move. The release's move at zcp's start places an older lease only when its saved remote names a repository on the current HQ. Breaks: the Mate loses the change for its held copy after HQ moves.
 - LP-UNLINKED — In a Mate an acquire while zcp names no HQ address is refused before any pool is read or woken, saying the Mate is not linked to HQ yet; outside a Mate it goes on. Breaks: a lease is taken with no HQ placement and its change cannot be described.
@@ -55,6 +55,7 @@
 - LP-SUP-WARM — An acquire's warm top-up leaves its new free container with the acquiring zcp's release binary.
 - LP-SUP-FALLBACK — A missing release asset or a failed copy leaves a fresh lease held with its image supervisor and a note naming the failure.
 - LP-SUP-ACTIVE — An answering supervisor with running declared servers is left in place on an acquire, and the lease reports its version and why it was kept.
+- LP-CHECKOUT-RUNS — An acquire whose supervisor already answered before its checkout restarts, on the checked-out files, each server it ran then that the reload left running as it found it, and none the reload restarted or that was stopped; a server it cannot restart is named in the lease's view and note with the call that restarts it. Breaks: a warm container's copy keeps serving the code its boot started from the image while the acquire, and a Draft's handover, say it runs the branch.
 - LP-SUP-DEV — A development build leaves a new lease on its image supervisor without a version probe for delivery or a binary copy.
 - LP-SUP-CHECKSUM — zcp holds only a companion binary verified by its exact release checksum, and an acquire can use those held bytes without fetching them again.
 - LP-POOL-MEMORY — An acquire and its warm top-up raise a pool's lower `minRam` to 0.5 GB once, before the orchestrator is asked for a container, and keep its other bounds; a higher one is left alone, and a refused raise of a running pool asks for no container. Breaks: a newborn container is killed for memory and the pool is left failed.

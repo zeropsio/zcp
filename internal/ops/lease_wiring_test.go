@@ -125,7 +125,7 @@ func supervisorStep(t *testing.T, s *leaseSSH, host string) string {
 // TestLeaseAcquire_SiblingEnv_SentWithTheSupervisorStep: an acquire's
 // supervisor step hands each lease its group's overlay as a call of its own
 // after the supervisor is ensured — before the reload of one that answered
-// (run.start's, booted on an empty /var/www), right after the start of one
+// (run.start's, whose boot may have started the declared servers), right after the start of one
 // zcp started — so the declared servers run under it (DP-22). The ensure
 // itself carries no overlay: the overlay is computed and sent under the
 // group's lock, which the ensure, whose start may wait, never holds (DP-26).

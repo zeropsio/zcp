@@ -65,7 +65,21 @@ type leaseSupervisorResult struct {
 	// reloadErr is a running supervisor's refusal of the reload an acquire
 	// asked for after its overlay (an invalid declaration, say).
 	reloadErr error
+	// found is the process of each server a supervisor that already
+	// answered held when the ensure found it; nil for one it started.
+	found map[string]serverProcess
 }
+
+// serverProcess is the process a supervisor's answer names for one server:
+// its group leader's pid and start time (0 for none), which together tell
+// one process from a later one with the same pid.
+type serverProcess struct {
+	Pid         int   `json:"pid"`
+	LeaderStart int64 `json:"leaderStart"`
+}
+
+// live reports whether the answer named a running process.
+func (p serverProcess) live() bool { return p.Pid > 0 }
 
 // leaseSupervisorLog is where a supervisor zcp starts writes its own output,
 // beside its state in the zerops user's home ($HOME/.zcp/devsup), as the
@@ -424,7 +438,8 @@ func ensureOutcome(alias string, out []byte, check devsupAnswer, sections map[st
 	case devsupCodeAbsent:
 		return leaseSupervisorResult{outcome: leaseSupervisorAbsent}, nil
 	case devsupCodeOK:
-		return leaseSupervisorResult{outcome: leaseSupervisorRunning, version: runningSupervisorVersion(check)}, nil
+		state := answeredState(check)
+		return leaseSupervisorResult{outcome: leaseSupervisorRunning, version: state.Supervisor.Version, found: state.Servers}, nil
 	case devsupCodeUnresponsive:
 		return leaseSupervisorResult{outcome: leaseSupervisorUnresponsive}, nil
 	case devsupCodeNoSupervisor:
@@ -437,21 +452,28 @@ func ensureOutcome(alias string, out []byte, check devsupAnswer, sections map[st
 	}
 	switch started.code {
 	case devsupCodeOK:
-		return leaseSupervisorResult{outcome: leaseSupervisorStarted, version: runningSupervisorVersion(started)}, nil
+		return leaseSupervisorResult{outcome: leaseSupervisorStarted, version: answeredState(started).Supervisor.Version}, nil
 	case devsupCodeUnresponsive:
 		return leaseSupervisorResult{outcome: leaseSupervisorUnresponsive}, nil
 	}
 	return leaseSupervisorResult{outcome: leaseSupervisorFailed, log: sections["log"].body}, nil
 }
 
-func runningSupervisorVersion(answer devsupAnswer) string {
-	var state struct {
-		Supervisor devsup.SupervisorInfo `json:"supervisor"`
-	}
+// supervisorRead is what zcp reads of a supervisor's state: its version
+// and each server's process.
+type supervisorRead struct {
+	Supervisor devsup.SupervisorInfo    `json:"supervisor"`
+	Servers    map[string]serverProcess `json:"servers"`
+}
+
+// answeredState is what a supervisor's status answer carries; empty when it
+// carries nothing that reads.
+func answeredState(answer devsupAnswer) supervisorRead {
+	var state supervisorRead
 	if json.Unmarshal([]byte(answer.body), &state) != nil {
-		return ""
+		return supervisorRead{}
 	}
-	return state.Supervisor.Version
+	return state
 }
 
 // leaseSupervisorNote is what an acquire says about the lease's supervisor:

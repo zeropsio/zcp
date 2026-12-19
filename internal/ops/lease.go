@@ -307,6 +307,12 @@ type LeaseView struct {
 	// class — for a caller that passes it on as a wire (zcp lease release);
 	// nil wherever Error is "".
 	Failure error `json:"-"`
+	// PreCheckout names the dev servers of a lease this acquire took that
+	// still run the files from before its checkout (DP-13): its supervisor
+	// answered before the checkout with them running and did not restart
+	// them on the checked-out files. nil on every other view and when every
+	// server runs, or starts on, what the lease checked out.
+	PreCheckout []string `json:"-"`
 	// Prepare is what the repository's prepare command did after an
 	// acquire's checkout (DP-14); nil when none ran.
 	Prepare *LeasePrepare `json:"prepare,omitempty"`

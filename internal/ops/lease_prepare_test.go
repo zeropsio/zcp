@@ -291,3 +291,62 @@ func TestLeaseAcquire_FailedPrepareAndSupervisor_NameNoSecretZcpHolds(t *testing
 		t.Errorf("prepare output %q: want the rest of the tail kept", view.Prepare.Output)
 	}
 }
+
+// witness: internal/ops/lease_prepare.go | if !ok || now.Pid != before.Pid || now.LeaderStart != before.LeaderStart { → if !ok || now.Pid == before.Pid || now.LeaderStart != before.LeaderStart {
+func TestLeaseAcquire_LPCheckoutRuns_RestartsTheServersTheReloadLeftOnTheOldFiles(t *testing.T) {
+	t.Parallel()
+	// The warm container's boot started api and web on the image's files;
+	// worker is declared stopped. The reload restarts web (its declared run
+	// changed on the branch) and leaves api running as it found it.
+	const found = `{"supervisor":{"version":"v1"},"servers":{` +
+		`"api":{"pid":100,"leaderStart":5},"web":{"pid":101,"leaderStart":6},"worker":{"pid":0}}}`
+	const reloaded = `{"servers":{"api":{"pid":100,"leaderStart":5},"web":{"pid":201,"leaderStart":9},"worker":{"pid":0}}}` +
+		"\n@@zcp-devsup ctl 0\n"
+	tests := []struct {
+		name     string
+		restart  string // the supervisor's answer to api's restart
+		wantLeft []string
+	}{
+		{name: "the restart is taken", restart: ctlTook},
+		{name: "the restart is refused", restart: "{\"code\":1,\"error\":\"spawn failed\"}\n@@zcp-devsup ctl 1\n", wantLeft: []string{"api"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newLeaseFixture(t)
+			fx.swarm.acquired = acquiredAs(3)
+			ssh := &leaseSSH{}
+			acquire := acquireContainer("", "", nil, found+"\n@@zcp-devsup check 0\n")
+			ssh.setHandler(func(host, command string) ([]byte, error) {
+				switch {
+				case strings.Contains(command, "zcp-devsup ctl 'reload'"):
+					return []byte(reloaded), nil
+				case strings.Contains(command, "zcp-devsup ctl 'restart'"):
+					return []byte(tt.restart), nil
+				}
+				return acquire(host, command)
+			})
+			fx.deps.SSH = ssh
+
+			view, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, testRepo, "feature")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var restarted []string
+			for _, c := range ssh.commands() {
+				if strings.Contains(c, "zcp-devsup ctl 'restart'") {
+					restarted = append(restarted, c)
+				}
+			}
+			if len(restarted) != 1 || !strings.Contains(restarted[0], "'api'") {
+				t.Errorf("restarts = %q, want api's alone: the server the reload left running on the files from before the checkout", restarted)
+			}
+			if strings.Join(view.PreCheckout, ",") != strings.Join(tt.wantLeft, ",") {
+				t.Errorf("servers left on the old files = %q, want %q", view.PreCheckout, tt.wantLeft)
+			}
+			if len(tt.wantLeft) > 0 && !strings.Contains(view.Note, `name="api"`) {
+				t.Errorf("note %q does not name the restart api needs", view.Note)
+			}
+		})
+	}
+}
