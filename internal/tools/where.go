@@ -43,6 +43,7 @@ type whereEvent struct {
 	standing          string
 	read              ops.DevServerRead
 	dirty, lease      bool
+	repairDue         bool
 	err               error
 }
 
@@ -67,16 +68,28 @@ type whereGatherer struct {
 	standing     string
 	refs         map[string]whereEvent
 	hqReads      map[string]whereEvent
+	repairDue    bool
 }
 
 // WhereAnswer reads the facts for a turn without changing a checkout or a
 // supervisor. The caller supplies the shared deadline and the read time.
 func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) (string, error) {
+	answer, _, err := WhereAnswerRepairDue(ctx, deps, rt, aliases, now, active)
+	return answer, err
+}
+
+// WhereAnswerRepairDue is WhereAnswer, and whether its read of the Mate's
+// state in HQ holds a clash a person asked this Mate about that zcp repairs
+// itself in the recipe repository (tierRepairDue): the where a turn reads is
+// where zcp first sees the person's ask-mate notice, and the repair is zcp's
+// own, never the agent's, so the caller starts it (RunTierRepair) and the
+// agent only ends its turn. The answer itself changes nothing.
+func WhereAnswerRepairDue(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) (string, bool, error) {
 	g := newWhereGatherer(deps, rt, aliases, now, active)
 	if err := g.gather(ctx); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return g.render(), nil
+	return g.render(), g.repairDue, nil
 }
 
 func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) *whereGatherer {
@@ -153,7 +166,8 @@ func (g *whereGatherer) start(ctx context.Context) {
 	}()
 	go func() {
 		changes, _, _, standing, _ := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
-		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing})
+		state, err := read().State()
+		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: err == nil && tierRepairDue(state)})
 	}()
 }
 
@@ -221,7 +235,7 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.startLeases(ctx)
 	case "changes":
 		g.pending--
-		g.changes, g.standing = event.changes, event.standing
+		g.changes, g.standing, g.repairDue = event.changes, event.standing, event.repairDue
 	case whereVersionEvent:
 		g.pending--
 		g.versions[event.host] = event

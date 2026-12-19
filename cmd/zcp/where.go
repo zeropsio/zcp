@@ -63,9 +63,12 @@ func runWhereCmd(args []string) int {
 	if !ok {
 		return whereError(jsonOutput, fmt.Errorf("where: no platform client"))
 	}
-	answer, err := tools.WhereAnswer(ctx, deps, rt, aliases, started, client.ActiveAppVersionName)
+	answer, repairDue, err := tools.WhereAnswerRepairDue(ctx, deps, rt, aliases, started, client.ActiveAppVersionName)
 	if err != nil {
 		return whereError(jsonOutput, err)
+	}
+	if repairDue {
+		startTierRepair(deps.StateDir)
 	}
 	if jsonOutput {
 		whereJSON(struct {

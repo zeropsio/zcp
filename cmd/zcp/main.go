@@ -77,7 +77,7 @@ func run(args []string) int {
 	}
 	if dispatch, ok := cliDispatch()[args[0]]; ok {
 		// The Mate consumes these answers as one JSON document.
-		if args[0] == "where" || args[0] == "preview" || args[0] == inventoryVerb || args[0] == "links" {
+		if args[0] == "where" || args[0] == tierRepairVerb || args[0] == "preview" || args[0] == inventoryVerb || args[0] == "links" {
 			return dispatch(args[1:], telemetry.Config{})
 		}
 		return runCLI(args, dispatch)
@@ -100,19 +100,20 @@ const serveVerb = "serve"
 // after construction either way.
 func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 	return map[string]func(rest []string, cfg telemetry.Config) int{
-		"init":      func(rest []string, _ telemetry.Config) int { return runInitCmd(rest) },
-		"service":   func(rest []string, _ telemetry.Config) int { return runServiceCmd(rest) },
-		"version":   func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
-		"--version": func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
-		"-v":        func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
-		helpVerb:    func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
-		"--help":    func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
-		"-h":        func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
-		"update":    func(rest []string, _ telemetry.Config) int { return runUpdate(rest) },
-		"mate":      func(rest []string, _ telemetry.Config) int { return runMateCmd(rest) },
-		"hq":        func(rest []string, _ telemetry.Config) int { return runHQCmd(rest) },
-		"lease":     func(rest []string, _ telemetry.Config) int { return runLeaseCmd(rest, os.Stdout, resolveLiveLeaseDeps) },
-		"where":     func(rest []string, _ telemetry.Config) int { return runWhereCmd(rest) },
+		"init":         func(rest []string, _ telemetry.Config) int { return runInitCmd(rest) },
+		"service":      func(rest []string, _ telemetry.Config) int { return runServiceCmd(rest) },
+		"version":      func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
+		"--version":    func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
+		"-v":           func(_ []string, _ telemetry.Config) int { printVersion(); return 0 },
+		helpVerb:       func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
+		"--help":       func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
+		"-h":           func(_ []string, _ telemetry.Config) int { printUsage(os.Stdout); return 0 },
+		"update":       func(rest []string, _ telemetry.Config) int { return runUpdate(rest) },
+		"mate":         func(rest []string, _ telemetry.Config) int { return runMateCmd(rest) },
+		"hq":           func(rest []string, _ telemetry.Config) int { return runHQCmd(rest) },
+		"lease":        func(rest []string, _ telemetry.Config) int { return runLeaseCmd(rest, os.Stdout, resolveLiveLeaseDeps) },
+		"where":        func(rest []string, _ telemetry.Config) int { return runWhereCmd(rest) },
+		tierRepairVerb: func(rest []string, _ telemetry.Config) int { return runTierRepairCmd(rest) },
 		"links": func(rest []string, _ telemetry.Config) int {
 			cwd, _ := os.Getwd() // an unknown folder finds no checkout and says so
 			return runLinksCmd(rest, os.Stdout, os.Stderr, cwd, time.Now())

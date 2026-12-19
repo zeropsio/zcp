@@ -222,7 +222,7 @@ func TestWhere_WGBaseRead_ReadsMainBesideTheClassicRef(t *testing.T) {
 }
 
 // WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.
-// witness: internal/tools/where.go | return g.render(), nil → return "", ctx.Err()
+// witness: internal/tools/where.go | return g.render(), g.repairDue, nil → return "", false, ctx.Err()
 func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

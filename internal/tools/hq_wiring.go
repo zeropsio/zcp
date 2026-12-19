@@ -318,7 +318,7 @@ func reconcileHQPairs(
 		}
 		if _, err := frame.Changes(hq.RecipeRepo); err == nil {
 			report = append(report, recipeChangeTurn(ctx, client, httpClient, rt, stateDir, hqc, state, cfg.recipeFollows, cfg.schemas)...)
-			report = append(report, draftTierRepairTurn(ctx, hqc, state)...)
+			report = append(report, lockedTierRepairTurn(ctx, hqc, stateDir, 0, func() (hq.MateState, error) { return state, nil })...)
 		}
 		report = append(report, droppedDraftPoolsTurn(ctx, client, rt.ProjectID, stateDir, hqc, state)...)
 	}

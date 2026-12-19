@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // draftTierRepairTurn is a Mate pass's turn for its open changes the recipe
@@ -75,6 +78,58 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// tierRepairLock names the lock one repair of the recipe repository's
+// branches holds (workflow.LockPair), so the pass of a develop start and the
+// one a turn's where starts (RunTierRepair) never merge and hand over the
+// same change twice.
+const tierRepairLock = "group-tier-repair"
+
+// lockedTierRepairTurn is draftTierRepairTurn under tierRepairLock, waiting
+// up to wait for another holder; a repair another process runs is left to
+// it.
+func lockedTierRepairTurn(ctx context.Context, hqc hq.Client, stateDir string, wait time.Duration, state func() (hq.MateState, error)) []string {
+	release, err := workflow.LockPair(ctx, stateDir, tierRepairLock, wait)
+	if err != nil {
+		return nil
+	}
+	defer release()
+	read, err := state()
+	if err != nil {
+		return nil
+	}
+	return draftTierRepairTurn(ctx, hqc, read)
+}
+
+// tierRepairDue is whether state holds a change the pass repairs
+// (tierRepairOf): an Accepted version clashing in the recipe repository
+// alone whose side carries a person's ask-mate notice.
+func tierRepairDue(state hq.MateState) bool {
+	changes, err := state.Changes(hq.RecipeRepo)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(changes, func(c hq.MateChange) bool {
+		repair, _ := tierRepairOf(c)
+		return repair
+	})
+}
+
+// RunTierRepair is the repair of the recipe repository's branches a person
+// asked for, outside any agent's call: the where a turn reads starts it when
+// it sees the ask (WhereAnswerRepairDue), since the ask-mate press is the
+// event and the notice turn's agent only ends its turn. It reads the Mate's
+// state afresh under tierRepairLock, so a repair already done or under way
+// is not done again, and returns the pass's lines.
+func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string) []string {
+	hqc, linked := openHQ(httpClient, rt)
+	if !linked {
+		return nil
+	}
+	return lockedTierRepairTurn(ctx, hqc, stateDir, time.Minute, func() (hq.MateState, error) {
+		return hqIdentity(rt).ReadMate(hq.MatePartChanges, hq.MatePartRepos).State()
+	})
 }
 
 // tierRepairOf is whether the pass repairs c's branch in the recipe
