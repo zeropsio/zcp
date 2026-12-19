@@ -298,7 +298,7 @@ func corePushed(t *testing.T, head string, push bool, behind bool) hq.MateChange
 // service otherwise — push and hand it over, which builds again under the
 // person's kept Accept. Never a rebase, never a force.
 // witness: internal/tools/hq_change.go | if len(leases) == 0 && route.pool != "" { → if false {
-// witness: internal/tools/hq_change.go | and %s: it builds again under the person's kept acceptance", → and %s",
+// witness: internal/tools/hq_change.go | (%s): it builds again under the person's kept acceptance", → (%s)",
 func TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver(t *testing.T) {
 	t.Parallel()
 	const handover = `action="describe-change" handover=true branch="badge"`
