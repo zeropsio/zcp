@@ -224,7 +224,7 @@ func TestBrowserBatch_EnvPlaceholder_RefusedBeforeTheBrowserOpens(t *testing.T) 
 // A step's note carries the page's own words (the fault it threw), so a
 // value that came back in it is its placeholder again.
 // witness: internal/ops/browser_env.go | 		step.Note = u.note(step.Note) →
-func TestBrowserBatch_EnvPlaceholder_AStepsNoteKeepsThePlaceholder(t *testing.T) {
+func TestBrowserPage_BPNote_AStepsNoteKeepsThePlaceholder(t *testing.T) {
 	written := [][]string{{"fill", "#password", "{{env:TEST_PASSWORD}}"}, {"wait", "--text", "Welcome"}}
 	run, use, err := substituteBrowserEnv(written, fenEnvStore(t), false)
 	if err != nil {
@@ -253,7 +253,7 @@ func TestBrowserBatch_EnvPlaceholder_AStepsNoteKeepsThePlaceholder(t *testing.T)
 // without a placeholder has its long note cut too.
 // witness: internal/ops/browser_env.go | 	return cutBrowserNote(u.redactor.text(note)) → 	return u.redactor.text(cutBrowserNote(note))
 // witness: internal/ops/browser_env.go | 		return browserTakenBack{stdout: cutBrowserNotes(stdout), stderr: stderr}, runErr → 		return browserTakenBack{stdout: stdout, stderr: stderr}, runErr
-func TestBrowserBatch_EnvPlaceholder_ANoteIsRedactedBeforeItIsCut(t *testing.T) {
+func TestBrowserPage_BPNote_ANoteIsRedactedBeforeItIsCut(t *testing.T) {
 	written := [][]string{{"fill", "#password", "{{env:TEST_PASSWORD}}"}, {"wait", "--text", "Welcome"}}
 	run, use, err := substituteBrowserEnv(written, fenEnvStore(t), false)
 	if err != nil {
