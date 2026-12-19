@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -582,34 +583,52 @@ func descriptionOutcome(hqc hq.Client, ref changeRef) *hq.MateChange {
 	return change
 }
 
+// draftServersReadBudget is each copy's own budget for its address read: a
+// slow supervisor or platform read cannot hold open a description that HQ has
+// already saved, nor spend another copy's read (HC-SHOOT-EACH).
+var draftServersReadBudget = 3 * time.Second
+
+// readDraftServers reads the dev servers of every copy that serves the Draft,
+// side by side, each within its own draftServersReadBudget, and answers them
+// in the copies' order, so the addressed copy's come first. One shared budget
+// spent in turn let a slow first copy, a worker's lease whose supervisor did
+// not answer, leave the web lease beside it unread.
 func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCopy) []topology.DevServerState {
 	if deps.Client == nil {
 		return nil
 	}
-	// One budget for the address read. A slow supervisor or platform read
-	// cannot hold open a description that HQ has already saved.
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	var servers []topology.DevServerState
-	for _, copy := range copies {
-		if ctx.Err() != nil {
-			break
-		}
-		if !copy.servesDraft() {
+	read := make([][]topology.DevServerState, len(copies))
+	var wg sync.WaitGroup
+	for i, one := range copies {
+		if !one.servesDraft() {
 			continue // its servers run another branch's work
 		}
-		pool := ""
-		if copy.lease {
-			lease, ok, err := ops.LeaseTargetChecked(ctx, deps, copy.name, "read for the Draft's address")
-			if err != nil || !ok || lease.Parked || lease.AcquiredAt != copy.acquiredAt || lease.Branch != copy.branch {
-				continue
-			}
-			pool = lease.Pool
-		}
-		read := ops.ReadDevServerStates(ctx, deps.SSH, deps.Client, deps.ProjectID, copy.name, copy.root, pool)
-		servers = append(servers, read.Servers...)
+		wg.Go(func() {
+			cctx, cancel := context.WithTimeout(ctx, draftServersReadBudget)
+			defer cancel()
+			read[i] = readCopyServers(cctx, deps, one)
+		})
+	}
+	wg.Wait()
+	var servers []topology.DevServerState
+	for _, each := range read {
+		servers = append(servers, each...)
 	}
 	return servers
+}
+
+// readCopyServers is one copy's dev servers; a lease that is no longer the
+// one described (parked, taken again, or on another branch) has none.
+func readCopyServers(ctx context.Context, deps ops.LeaseDeps, one descriptionCopy) []topology.DevServerState {
+	pool := ""
+	if one.lease {
+		lease, ok, err := ops.LeaseTargetChecked(ctx, deps, one.name, "read for the Draft's address")
+		if err != nil || !ok || lease.Parked || lease.AcquiredAt != one.acquiredAt || lease.Branch != one.branch {
+			return nil
+		}
+		pool = lease.Pool
+	}
+	return ops.ReadDevServerStates(ctx, deps.SSH, deps.Client, deps.ProjectID, one.name, one.root, pool).Servers
 }
 
 func runningDraftURLs(servers []topology.DevServerState) []string {

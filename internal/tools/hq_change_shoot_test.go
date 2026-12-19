@@ -172,24 +172,63 @@ func TestDescribe_HCShootSibling_AWorkersLeasePicturesTheWebLeaseAtItsHead(t *te
 		{"the web lease at the described head is pictured", hqtest.PreviewHead, true},
 		{"a web lease a commit behind pictures nothing", "1111111111111111111111111111111111111111", false},
 	} {
-		t.Run(tc.name, func(t *testing.T) { workersLeaseShoot(t, tc.webHead, tc.pictured) })
+		t.Run(tc.name, func(t *testing.T) { workersLeaseShoot(t, tc.webHead, tc.pictured, false) })
 	}
 }
 
-// behindSSH answers the checkout read of one host with its own head.
+// HC-SHOOT-EACH — a worker's lease whose supervisor never answers spends its
+// own read budget, not the web lease's beside it: the Draft is pictured there
+// (one 3 s budget spent in turn read the worker only).
+// witness: internal/tools/hq_change_description.go | 			cctx, cancel := context.WithTimeout(ctx, draftServersReadBudget) → 			cctx, cancel := context.WithCancel(ctx)
+func TestDescribe_HCShootEach_ASlowCopySpendsOnlyItsOwnReadBudget(t *testing.T) {
+	// non-parallel: overrides the ops browser runner and the read budget.
+	defer func(was time.Duration) { draftServersReadBudget = was }(draftServersReadBudget)
+	draftServersReadBudget = 300 * time.Millisecond
+	workersLeaseShoot(t, hqtest.PreviewHead, true, true)
+}
+
+// behindSSH answers the checkout read of one host with its own head; a slow
+// host answers no dev-server read until that read's deadline.
 type behindSSH struct {
 	ops.SSHDeployer
-	host, head string
+	host, head, slow string
 }
 
 func (s behindSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	if host == s.host && strings.Contains(command, "checkout-head:") {
 		return []byte("checkout-head:" + s.head + "\ncheckout-branch:feature\ncheckout-clean"), nil
 	}
+	if host == s.slow && strings.Contains(command, "zcp-devsup ctl status") {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	return s.SSHDeployer.ExecSSH(ctx, host, command)
 }
 
-func workersLeaseShoot(t *testing.T, webHead string, pictured bool) {
+// slowSwarm is an orchestrator that answers nothing about one container
+// until the read's deadline.
+type slowSwarm struct {
+	ops.SwarmAPI
+	container string
+}
+
+func (s slowSwarm) Renew(ctx context.Context, id, lease string) (platform.SwarmContainer, error) {
+	if id == s.container {
+		<-ctx.Done()
+		return platform.SwarmContainer{}, ctx.Err()
+	}
+	return s.SwarmAPI.Renew(ctx, id, lease)
+}
+
+func (s slowSwarm) Container(ctx context.Context, id string) (platform.SwarmContainer, error) {
+	if id == s.container {
+		<-ctx.Done()
+		return platform.SwarmContainer{}, ctx.Err()
+	}
+	return s.SwarmAPI.Container(ctx, id)
+}
+
+func workersLeaseShoot(t *testing.T, webHead string, pictured, slowWorker bool) {
 	t.Helper()
 	const draft = "https://devpool-abc1-9003.prg1.zerops.app"
 	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
@@ -215,7 +254,18 @@ func workersLeaseShoot(t *testing.T, webHead string, pictured bool) {
 	if err := workflow.WriteServiceMeta(d.stateDir, &workflow.ServiceMeta{Hostname: worker.Name, DevPool: &workflow.DevPoolRef{ServiceID: worker.ID}, HQ: &workflow.HQRepoRef{AppID: "app", Repo: "code"}}); err != nil {
 		t.Fatal(err)
 	}
-	deps.SSH = behindSSH{SSHDeployer: deps.SSH, host: "devpool-3", head: webHead}
+	slow := ""
+	if slowWorker {
+		slow = "workerpool-2"
+	}
+	deps.SSH = behindSSH{SSHDeployer: deps.SSH, host: "devpool-3", head: webHead, slow: slow}
+	if slowWorker {
+		mock.WithServiceEnv(worker.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
+		swarm := deps.Swarm
+		deps.Swarm = func(service, token string) ops.SwarmAPI {
+			return slowSwarm{SwarmAPI: swarm(service, token), container: "c-w"}
+		}
+	}
 	deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
 		return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
 	}
@@ -232,9 +282,15 @@ func workersLeaseShoot(t *testing.T, webHead string, pictured bool) {
 		}
 		return nil, fmt.Errorf("unexpected change request %s %s", req.Method, req.URL.Path)
 	})
-	result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, serverWork{}, input)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	began := time.Now()
+	result, _, err := handleDescribeChange(ctx, doer, deps, d.rt, serverWork{}, input)
 	if err != nil || result == nil {
 		t.Fatalf("describe result = %v, %v", result, err)
+	}
+	if took := time.Since(began); slowWorker && took > 2*time.Second {
+		t.Errorf("describe took %s; a copy's read ends within its own %s", took, draftServersReadBudget)
 	}
 	body := resultText(t, result)
 	if !pictured {
