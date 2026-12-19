@@ -51,7 +51,10 @@ var _ SwarmAPI = (*platform.SwarmClient)(nil)
 // LeaseDeps are what the lease operations need.
 type LeaseDeps struct {
 	mateAcquire bool
-	// callerAcquire: the acquire is zcp's own, for a Draft's caller (DP-44).
+	// draftAcquire: the acquire is zcp's own, for a Draft (DP-44), refused
+	// once the branch's group holds no copy of the agent's.
+	draftAcquire bool
+	// callerAcquire: the acquire is for a Draft's caller, recorded as zcp's.
 	callerAcquire bool
 	// reserveBy is the latest start of a Mate acquire's reservation (DP-39);
 	// zero for no bound.

@@ -95,13 +95,13 @@ const handoverCallersBound = 10 * time.Minute
 // server's own work, within handoverCallersBound, each caller it leases
 // joining the Draft's runs as its copy runs, and its lines go to the log;
 // the line returned says so.
-func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, stated []hq.PartRef) []string {
+func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, handover *handoverAsk) []string {
 	if c == nil {
 		return nil
 	}
 	done, gaveUp := make(chan []string), make(chan struct{})
 	c.beside(ctx, func(passCtx context.Context) {
-		lines := c.pass(passCtx, app, branch, stated)
+		lines := c.pass(passCtx, app, branch, handover)
 		select {
 		case done <- lines:
 		case <-gaveUp:
@@ -171,24 +171,25 @@ func readDraftCopies(stateDir, app, branch string) (draftCopies, error) {
 	return copies, nil
 }
 
-// pass computes the Draft's affected set on branch and leases each caller
-// the group holds no lease of; a caller copy whose part left the set is
-// released through the unforced guard. Each lease of the branch then keeps
-// the calls the set found for its part, which order the Draft's runs. stated are the parts the Mate stated
-// at its handover, none before: then the parts the agent leases are the
-// changed ones. It returns a line for each copy it leased, released or could
-// not lease; it never fails the call it runs in. Asked for while another pass
-// of the branch runs, it returns at once, saying so, and runs after that one
-// as the server's own work (draftPasses).
-func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq.PartRef) []string {
+// pass computes the Draft's affected set on branch and leases each part of
+// it the group lacks: a changed part no copy of the agent's runs for the
+// agent, a caller no copy runs for the caller; a caller copy whose part left
+// the set is released through the unforced guard. Each lease of the branch
+// then keeps the calls the set found for its part, which order the Draft's
+// runs. handover is the Mate's handover the pass readies, nil at an acquire
+// or a push (affected). It returns a line for each copy it leased, released
+// or could not lease; it never fails the call it runs in. Asked for while
+// another pass of the branch runs, it returns at once, saying so, and runs
+// after that one as the server's own work (draftPasses).
+func (c *draftCallers) pass(ctx context.Context, app, branch string, handover *handoverAsk) []string {
 	if c == nil || app == "" || branch == "" || branch == hqBase {
 		return nil
 	}
 	key := c.lease.StateDir + "\x00" + app + "\x00" + branch
-	if !startDraftPass(key, stated) {
+	if !startDraftPass(key, handover) {
 		return []string{fmt.Sprintf("A callers pass of branch %s is still running (a pool can take minutes to wake), so zcp runs this one once it ends, beside your call: each caller it leases joins the Draft once its copy runs.", branch)}
 	}
-	lines := c.passOnce(ctx, app, branch, stated)
+	lines := c.passOnce(ctx, app, branch, handover)
 	if next, ok := endDraftPass(key); ok {
 		c.beside(ctx, func(ctx context.Context) {
 			for asked := true; asked; next, asked = endDraftPass(key) {
@@ -205,7 +206,7 @@ func (c *draftCallers) pass(ctx context.Context, app, branch string, stated []hq
 
 // passOnce is one pass of the branch, run while it holds its turn
 // (startDraftPass).
-func (c *draftCallers) passOnce(ctx context.Context, app, branch string, stated []hq.PartRef) []string {
+func (c *draftCallers) passOnce(ctx context.Context, app, branch string, handover *handoverAsk) []string {
 	copies, err := readDraftCopies(c.lease.StateDir, app, branch)
 	if err != nil {
 		return []string{fmt.Sprintf("The callers of branch %s were not read: zcp could not read its lease records (%v).", branch, err)}
@@ -222,7 +223,7 @@ func (c *draftCallers) passOnce(ctx context.Context, app, branch string, stated 
 	for part, pool := range values.pools {
 		partOf[pool] = part
 	}
-	affected, unread, err := c.affected(ctx, app, branch, values, metas, partOf, copies, stated)
+	affected, unread, err := c.affected(ctx, app, branch, values, metas, partOf, copies, handover)
 	if err != nil {
 		return []string{fmt.Sprintf("The callers of branch %s were not read, so none was leased: %v.", branch, err)}
 	}
@@ -234,25 +235,24 @@ func (c *draftCallers) passOnce(ctx context.Context, app, branch string, stated 
 	for pool, part := range partOf {
 		poolOf[part] = pool
 	}
-	held := map[string]bool{}
-	for _, lease := range append(slices.Clone(copies.agent), copies.callers...) {
+	agents, held := map[string]bool{}, map[string]bool{}
+	for _, lease := range copies.agent {
+		agents[lease.Pool], held[lease.Pool] = true, true
+	}
+	for _, lease := range copies.callers {
 		held[lease.Pool] = true
 	}
 	wanted := map[string]bool{}
 	calls := map[string][]string{}
 	for _, a := range affected {
 		pool, ok := poolOf[a.Part]
-		if ok {
-			calls[pool] = a.Calls
-		}
-		if a.Role == topology.PreviewChanged || !ok {
+		if !ok {
 			continue
 		}
-		wanted[pool] = true
-		if held[pool] {
-			continue
+		calls[pool], wanted[pool] = a.Calls, true
+		if changed := a.Role == topology.PreviewChanged; (changed && !agents[pool]) || (!changed && !held[pool]) {
+			lines = append(lines, c.acquire(ctx, a.Part, pool, branch, changed))
 		}
-		lines = append(lines, c.acquire(ctx, a.Part, pool, branch))
 	}
 	for _, lease := range copies.callers {
 		if !wanted[lease.Pool] {
@@ -277,15 +277,15 @@ var draftPasses = struct {
 	running map[string]*draftPassAsk
 }{running: map[string]*draftPassAsk{}}
 
-type draftPassAsk struct{ stated []hq.PartRef }
+type draftPassAsk struct{ handover *handoverAsk }
 
 // startDraftPass takes key's turn; false while a pass of key runs, which
-// then runs one more with stated once it ends.
-func startDraftPass(key string, stated []hq.PartRef) bool {
+// then runs one more for handover once it ends.
+func startDraftPass(key string, handover *handoverAsk) bool {
 	draftPasses.Lock()
 	defer draftPasses.Unlock()
 	if _, running := draftPasses.running[key]; running {
-		draftPasses.running[key] = &draftPassAsk{stated: stated}
+		draftPasses.running[key] = &draftPassAsk{handover: handover}
 		return false
 	}
 	draftPasses.running[key] = nil
@@ -293,8 +293,8 @@ func startDraftPass(key string, stated []hq.PartRef) bool {
 }
 
 // endDraftPass ends key's turn, or hands it to the pass asked for meanwhile,
-// whose stated parts it returns.
-func endDraftPass(key string) ([]hq.PartRef, bool) {
+// whose handover it returns.
+func endDraftPass(key string) (*handoverAsk, bool) {
 	draftPasses.Lock()
 	defer draftPasses.Unlock()
 	ask := draftPasses.running[key]
@@ -303,26 +303,31 @@ func endDraftPass(key string) ([]hq.PartRef, bool) {
 		return nil, false
 	}
 	draftPasses.running[key] = nil
-	return ask.stated, true
+	return ask.handover, true
 }
 
 // affected is the Draft's part set out of every part of app's pool pairs,
 // read as a build reads its set (previewValues.affectedBy): the touched
 // repositories are the ones the agent's leases hold the branch in and those
-// zcp's change ledger names for the branch; stated are the handover's parts,
-// before one the parts the agent leases. Each part's values are its
+// zcp's change ledger names for the branch. The changed parts are those
+// HQ's build reads (ops.Affecting.Changed): at a handover the parts it
+// states, every part of a touched repository where it states none; before
+// one the parts the agent leases. Each part's values are its
 // repository's zerops.yaml where its copy runs: the agent's checkout in a
 // repository a lease holds the branch in, else its main in HQ. unread names
 // each part outside the changed set that could not be read and so points at
 // nothing.
-func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, stated []hq.PartRef) (out []hq.PreviewPart, unread []string, err error) {
+func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, handover *handoverAsk) (out []hq.PreviewPart, unread []string, err error) {
 	checkouts := map[string]string{} // repository → an agent lease holding the branch there
-	leased := len(stated) == 0
+	var stated []hq.PartRef
+	if handover != nil {
+		stated = handover.Parts
+	}
 	for _, lease := range copies.agent {
 		if _, ok := checkouts[lease.HQ.Repo]; !ok {
 			checkouts[lease.HQ.Repo] = lease.Alias
 		}
-		if part, ok := partOf[lease.Pool]; ok && leased {
+		if part, ok := partOf[lease.Pool]; ok && handover == nil {
 			stated = append(stated, hq.PartRef{Repo: lease.HQ.Repo, Part: part})
 		}
 	}
@@ -381,23 +386,33 @@ func (c *draftCallers) mainYaml(ctx context.Context, values *previewValues, read
 }
 
 // acquire leases part's pool on branch for the Draft: in its repository the
-// pool's recorded one. A full pool leaves the caller at its main's preview.
-func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string) string {
-	change, err := ops.LeaseAcquireCaller(ctx, c.lease, pool, "", branch)
+// pool's recorded one. A part the Draft changes is leased as the agent's
+// copy, a caller as zcp's. A full pool leaves the part at its main's
+// preview.
+func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string, changed bool) string {
+	acquire, role := ops.LeaseAcquireCaller, "calls"
+	if changed {
+		acquire, role = ops.LeaseAcquireChanged, "changes in"
+	}
+	change, err := acquire(ctx, c.lease, pool, "", branch)
 	var full *ops.LeasePoolFullError
 	switch {
 	case errors.As(err, &full):
-		return fmt.Sprintf("%s calls this Draft, but pool %s is full (all-reserved): the Draft reaches %s at its main's preview, and the values pointing at it keep the container's own value.", part, pool, part)
+		return fmt.Sprintf("%s %s this Draft, but pool %s is full (all-reserved): the Draft reaches %s at its main's preview, and the values pointing at it keep the container's own value.", part, role, pool, part)
 	case errors.Is(err, ops.ErrDraftCopiesGone):
-		return fmt.Sprintf("%s called this Draft, but branch %s holds no copy of the agent's any more (accepted, merged, dropped or released meanwhile), so zcp leased none for it.", part, branch)
+		return fmt.Sprintf("%s %s this Draft, but branch %s holds no copy of the agent's any more (accepted, merged, dropped or released meanwhile), so zcp leased none for it.", part, role, branch)
 	case err != nil:
-		return fmt.Sprintf("%s calls this Draft, but zcp could not lease it on pool %s, so the Draft reaches %s at its main's preview: %v", part, pool, part, err)
+		return fmt.Sprintf("%s %s this Draft, but zcp could not lease it on pool %s, so the Draft reaches %s at its main's preview: %v", part, role, pool, part, err)
 	}
 	aliases := make([]string, 0, len(change.Leases))
 	for _, lease := range change.Leases {
 		aliases = append(aliases, lease.Alias)
 	}
-	return fmt.Sprintf("%s calls this Draft: zcp leased %s on branch %s for it, running %s's files wired to the Draft's copies.", part, cmp.Or(strings.Join(aliases, ", "), pool), branch, part)
+	leased := cmp.Or(strings.Join(aliases, ", "), pool)
+	if changed {
+		return fmt.Sprintf("%s changes in this Draft and no copy of yours ran it: zcp leased %s on branch %s for you, running the branch's %s wired to the Draft's copies, as its Preview will build it.", part, leased, branch, part)
+	}
+	return fmt.Sprintf("%s calls this Draft: zcp leased %s on branch %s for it, running %s's files wired to the Draft's copies.", part, leased, branch, part)
 }
 
 // release returns a caller copy whose part no longer calls the Draft,

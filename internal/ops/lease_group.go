@@ -109,14 +109,24 @@ func LeaseAcquireForMate(ctx context.Context, d LeaseDeps, pool, repo, branch st
 // Accept's release of the branch frees it with the agent's. A key the agent
 // already holds is reused as it is.
 func LeaseAcquireCaller(ctx context.Context, d LeaseDeps, pool, repo, branch string) (LeaseChange, error) {
-	d.callerAcquire = true
+	d.draftAcquire, d.callerAcquire = true, true
 	return LeaseAcquireGroupChange(ctx, d, []string{pool}, repo, branch)
 }
 
-// ErrDraftCopiesGone refuses a caller's acquire (LeaseAcquireCaller) on a
-// branch whose group holds no copy of the agent's any more: the Draft it
-// would serve was released (accepted, merged or dropped), so a caller's copy
-// would serve nothing and nothing would release it.
+// LeaseAcquireChanged leases pool on branch for a part the Draft changes
+// that no copy of the agent's runs (DP-44): zcp's own acquire, refused as a
+// caller's is, its lease recorded as the agent's, so it ends with the
+// Draft's other copies and a later pass counts its part among the changed.
+// A caller's copy of its key is taken over, as an agent's acquire takes it.
+func LeaseAcquireChanged(ctx context.Context, d LeaseDeps, pool, repo, branch string) (LeaseChange, error) {
+	d.draftAcquire = true
+	return LeaseAcquireGroupChange(ctx, d, []string{pool}, repo, branch)
+}
+
+// ErrDraftCopiesGone refuses zcp's acquire for a Draft (LeaseAcquireCaller,
+// LeaseAcquireChanged) on a branch whose group holds no copy of the agent's
+// any more: the Draft it would serve was released (accepted, merged or
+// dropped), so the copy would serve nothing and nothing would release it.
 var ErrDraftCopiesGone = errors.New("the branch holds no copy of the agent's any more")
 
 // ErrCallerCopyTaken refuses a release of a caller's copy (LeaseReleaseCaller,
@@ -139,12 +149,12 @@ func callerCopyTaken(stateDir string, rec leaseRecord) bool {
 }
 
 // acquireGroupRecords are the records of the branch's group an acquire
-// reads under the group's lock. A caller's copy serves the agent's (DP-44):
-// under that lock, which every release of the branch takes too, a caller's
-// acquire on a branch the agent holds no copy of any more is refused.
+// reads under the group's lock. zcp's copies for a Draft serve the agent's
+// (DP-44): under that lock, which every release of the branch takes too,
+// zcp's acquire on a branch the agent holds no copy of any more is refused.
 func acquireGroupRecords(d LeaseDeps, key, branch string) ([]leaseRecord, error) {
 	group, err := leaseGroupRecords(d.StateDir, key, branch)
-	if err == nil && d.callerAcquire && !slices.ContainsFunc(group, agentCopy) {
+	if err == nil && d.draftAcquire && !slices.ContainsFunc(group, agentCopy) {
 		return nil, ErrDraftCopiesGone
 	}
 	return group, err

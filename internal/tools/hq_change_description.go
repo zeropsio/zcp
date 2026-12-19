@@ -859,7 +859,8 @@ const describeWriteBound = 2 * time.Minute
 
 // handoverCallers readies a handover's Draft before HQ hears it, past every
 // refusal zcp makes itself: the handover's parts decide the Draft's set
-// (DP-44) and its callers are leased within a budget (reportHandoverCopies
+// (DP-44), and its changed parts the agent holds no copy of and its callers
+// are leased within a budget (reportHandoverCopies
 // then reads the copies). It returns the callers pass's lines; none for a
 // working note.
 func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.LeaseDeps, rt runtime.Info, work serverWork, target changeTarget, ask *handoverAsk) []string {
@@ -870,7 +871,7 @@ func handoverCallers(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Leas
 	if callers != nil {
 		callers.work = work
 	}
-	return callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask.Parts)
+	return callers.passWithin(ctx, handoverCallersBudget, target.AppID, target.Branch, ask)
 }
 
 // reportHandoverCopies reads each copy of a handover's branch once its

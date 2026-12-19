@@ -211,7 +211,7 @@ func (r *callersRig) leases(t *testing.T) map[string]bool {
 }
 
 // witness: internal/tools/lease_callers.go | lines = append(lines, c.pass(ctx, lease.HQ.AppID, lease.Branch, nil)...) → lines = append(lines, c.pass(ctx, lease.HQ.AppID, "other", nil)...)
-// witness: internal/tools/lease_callers.go | 		if held[pool] { → 		if true {
+// witness: internal/tools/lease_callers.go | (!changed && !held[pool]) → (!changed && true)
 // witness: internal/tools/lease_callers.go | ops.RecordDraftCalls(c.lease.StateDir, app, branch, calls) → ops.RecordDraftCalls(c.lease.StateDir, app, branch, nil)
 func TestLeaseCallers_DC1_AnAcquireLeasesEachCallerTheGroupLacks(t *testing.T) {
 	t.Parallel()
@@ -235,7 +235,42 @@ func TestLeaseCallers_DC1_AnAcquireLeasesEachCallerTheGroupLacks(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/lease_callers.go | change, err := ops.LeaseAcquireCaller(ctx, c.lease, pool, "", branch) → change, err := ops.LeaseAcquireCaller(ctx, c.lease, pool, "", branch+"-caller")
+// witness: internal/tools/lease_callers.go | if part, ok := partOf[lease.Pool]; ok && handover == nil { → if part, ok := partOf[lease.Pool]; ok {
+// witness: internal/tools/lease_callers.go | (changed && !agents[pool]) → (changed && false)
+// witness: internal/tools/lease_callers.go | stated = handover.Parts → stated = nil
+// witness: internal/tools/lease_callers.go | acquire, role = ops.LeaseAcquireChanged, "changes in" → acquire, role = ops.LeaseAcquireCaller, "changes in"
+func TestLeaseCallers_DCChanged_AHandoverLeasesEachChangedPartForTheAgent(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+
+	// Stating the api alone, the worker beside it in the repository is no
+	// part of the Draft: it stays at its main's preview.
+	r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true, Parts: []hq.PartRef{{Repo: "api", Part: "apistage"}}})
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases after a handover stating the api = %v, want the api's copy and its caller's, no worker", r.leases(t))
+	}
+
+	// Stating none, the Preview builds every part of the api's repository,
+	// so the Draft runs the worker too, as the agent's copy.
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true})
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": false}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases after a handover stating none = %v, lines %q; want the worker leased as the agent's copy", r.leases(t), lines)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "workerstage changes in this Draft") || !strings.Contains(lines[0], "workerpool-2") {
+		t.Errorf("lines = %q, want one naming the worker's new copy", lines)
+	}
+
+	// A push's pass after the handover reads the worker's copy as the
+	// agent's: it keeps it and leases nothing more.
+	if again := r.c.pass(t.Context(), callersApp, callersBranch, nil); len(again) != 0 {
+		t.Errorf("the pass after the handover said %q, want nothing leased or released", again)
+	}
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": false}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases after a push = %v, want the worker's copy kept", r.leases(t))
+	}
+}
+
+// witness: internal/tools/lease_callers.go | change, err := acquire(ctx, c.lease, pool, "", branch) → change, err := acquire(ctx, c.lease, pool, "", branch+"-caller")
 func TestLeaseCallers_DC2_ACallerOfAnotherRepositoryHoldsTheBranchCutFromItsMain(t *testing.T) {
 	t.Parallel()
 	r := newCallersRig(t)
@@ -540,7 +575,7 @@ func TestLeaseCallers_DC11_ACopyTheHandoverCannotReadKeepsItsLastState(t *testin
 	}
 }
 
-// witness: internal/ops/lease_group.go | 	if err == nil && d.callerAcquire && !slices.ContainsFunc(group, agentCopy) { → 	if false {
+// witness: internal/ops/lease_group.go | 	if err == nil && d.draftAcquire && !slices.ContainsFunc(group, agentCopy) { → 	if false {
 func TestLeaseCallers_DC12_NoCallerIsLeasedOnceTheAgentsCopiesAreGone(t *testing.T) {
 	t.Parallel()
 	r := newCallersRig(t)
@@ -557,7 +592,7 @@ func TestLeaseCallers_DC12_NoCallerIsLeasedOnceTheAgentsCopiesAreGone(t *testing
 	if leases := r.leases(t); len(leases) != 0 {
 		t.Errorf("leases of %s = %v, want none", callersBranch, leases)
 	}
-	if line := r.c.acquire(t.Context(), "webstage", "webpool", callersBranch); !strings.Contains(line, "holds no copy of the agent's any more") {
+	if line := r.c.acquire(t.Context(), "webstage", "webpool", callersBranch, false); !strings.Contains(line, "holds no copy of the agent's any more") {
 		t.Errorf("the pass's line = %q, want it to say why no caller was leased", line)
 	}
 }
