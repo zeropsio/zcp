@@ -95,8 +95,9 @@ const valueRedactJSONDepth = 3
 // character moves and one per reading it makes — a second or two of
 // work. An ordinary megabyte takes a few million; only a text that keeps
 // hundreds of readings alive at once — a value of one repeated character
-// against a text of that character — comes near it.
-const valueRedactBudget int64 = 100_000_000
+// against a text of that character — comes near it. A variable only so a
+// test of the bound running out can spend a smaller one (lowerRedactBudget).
+var valueRedactBudget int64 = 100_000_000
 
 // valueRedactor replaces the known values of one call.
 type valueRedactor struct {
