@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -28,6 +29,30 @@ type Scratch struct {
 	dir string
 	url string
 	env []string
+
+	// files holds what File read at an object id: what an id names never
+	// changes, and one pass reads the same tier file at the same commit from
+	// each of its checks (two git processes a read).
+	mu    sync.Mutex
+	files map[[2]string]scratchFile
+}
+
+type scratchFile struct {
+	body  string
+	found bool
+}
+
+// isObjectID is rev written as a full object id, which names one object for good.
+func isObjectID(rev string) bool {
+	if len(rev) != 40 && len(rev) != 64 {
+		return false
+	}
+	for _, c := range rev {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // CommitSpec is a commit a scratch makes: its tree, its parents in order,
@@ -216,12 +241,33 @@ func (s *Scratch) File(ctx context.Context, rev, path string) (body string, foun
 	if rev, err = s.treeish(ctx, rev); err != nil {
 		return "", false, err
 	}
+	key := [2]string{rev, path}
+	if isObjectID(rev) {
+		s.mu.Lock()
+		held, ok := s.files[key]
+		s.mu.Unlock()
+		if ok {
+			return held.body, held.found, nil
+		}
+	}
 	entry, err := s.git(ctx, nil, "ls-tree", "-z", rev, "--", path)
-	if err != nil || entry == "" {
+	if err != nil {
 		return "", false, err
 	}
-	body, err = s.gitRaw(ctx, s.env, nil, "cat-file", "blob", rev+":"+path)
-	return body, err == nil, err
+	if entry != "" {
+		if body, err = s.gitRaw(ctx, s.env, nil, "cat-file", "blob", rev+":"+path); err != nil {
+			return "", false, err
+		}
+	}
+	if isObjectID(rev) {
+		s.mu.Lock()
+		if s.files == nil {
+			s.files = map[[2]string]scratchFile{}
+		}
+		s.files[key] = scratchFile{body: body, found: entry != ""}
+		s.mu.Unlock()
+	}
+	return body, entry != "", nil
 }
 
 // Tree is rev's tree.
