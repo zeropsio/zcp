@@ -34,7 +34,7 @@ func RunGit(ctx context.Context, id Identity, args []string, stdin io.Reader, st
 	cmd.Env = append(project.GitEnv(), "LC_ALL=C", "GIT_ASKPASS=", "SSH_ASKPASS=")
 	// Let Git remove its lock files on wrapper cancellation before forcing exit.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = GitWaitDelay
 	var failure bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, safeOut, io.MultiWriter(safeErr, &failure)
 	if err := cmd.Run(); err != nil {

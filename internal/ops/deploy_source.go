@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -280,24 +279,16 @@ type sourceGit struct {
 
 // git runs git with args in the scratch, stdin its input.
 func (g sourceGit) git(ctx context.Context, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
-	if g.runner != nil {
-		return g.runner.RunGit(ctx, g.dir, g.env, stdin, args) //nolint:wrapcheck // failure classes git's words
+	run := g.runner
+	if run == nil {
+		run = hq.ProcessGit{}
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.WaitDelay = g.dir, g.env, stdin, gitWaitDelay
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	err = cmd.Run()
-	return out.Bytes(), errOut.Bytes(), err //nolint:wrapcheck // failure classes git's words
+	return run.RunGit(ctx, g.dir, g.env, stdin, args) //nolint:wrapcheck // failure classes git's words
 }
 
 // deployIgnore is the root file whose lines, in gitignore syntax, leave
 // paths out of a deploy (HQ internal/deploys/source).
 const deployIgnore = ".deployignore"
-
-// gitWaitDelay bounds how long git may hold its pipes after the caller's
-// stop.
-const gitWaitDelay = 5 * time.Second
 
 // fetchLowSpeed is the fetch's bound, zcp's bound on git against HQ: a
 // fetch HQ stopped answering ends (hq.GitStallSeconds).
@@ -469,7 +460,7 @@ func (g sourceGit) archive(ctx context.Context, tree, empty string) (io.ReadClos
 	}
 	cmd := exec.CommandContext(ctx, "git", "-c", "core.bare=false", "-c", "tar.umask=0022",
 		"archive", "--worktree-attributes", "--format=tar.gz", tree)
-	cmd.Dir, cmd.WaitDelay = g.dir, gitWaitDelay
+	cmd.Dir, cmd.WaitDelay = g.dir, hq.GitWaitDelay
 	cmd.Env = append(append([]string(nil), g.env...),
 		"GIT_DIR="+g.dir, "GIT_WORK_TREE="+empty, "GIT_INDEX_FILE="+filepath.Join(empty, "index"))
 	stdout, err := cmd.StdoutPipe()

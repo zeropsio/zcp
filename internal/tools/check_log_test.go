@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,28 @@ import (
 type checkLogDoer func(*http.Request) (*http.Response, error)
 
 func (d checkLogDoer) Do(r *http.Request) (*http.Response, error) { return d(r) }
+
+// RunGit is git against an HQ whose repositories hold nothing these units
+// read: a scratch starts empty, a branch fetch finds no branch and a commit
+// fetch no such commit, so a hand-over carries no removal of parts and a
+// preview's values read fails, without a git process.
+func (checkLogDoer) RunGit(_ context.Context, _ string, _ []string, _ io.Reader, args []string) (stdout, stderr []byte, err error) {
+	switch {
+	case !slices.Contains(args, "fetch"):
+		return nil, nil, nil
+	case strings.Contains(args[len(args)-1], "refs/heads/"):
+		_, ref, _ := strings.Cut(args[len(args)-1], ":")
+		return nil, []byte("fatal: couldn't find remote ref " + ref), checkLogGitExitError(128)
+	default:
+		return nil, []byte("fatal: remote error: upload-pack: not our ref " + args[len(args)-1]), checkLogGitExitError(128)
+	}
+}
+
+// checkLogGitExitError is a git exit as RunGit answers it.
+type checkLogGitExitError int
+
+func (e checkLogGitExitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+func (e checkLogGitExitError) ExitCode() int { return int(e) }
 
 // witness: internal/tools/hq_check_log.go | client.FailingChecks(ctx, in.Change) → client.FailingChecks(ctx, in.Change+1)
 func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {

@@ -3,13 +3,17 @@
 package hq
 
 import (
+	"context"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // TestScratchPush_SCPush_SendsWholeHistory: a Draft's setups read main with
@@ -186,6 +190,52 @@ func TestScratch_File(t *testing.T) {
 				t.Errorf("File(%q) = %q, %v, %v; want %q, %v, error %v", tt.path, got, found, err, tt.wantBody, tt.wantFound, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestProcessGit_SCHung_EndsWithinItsBoundAfterAStop: a git stopped by its
+// caller whose child (a credential helper, ssh, a hook) keeps the output
+// pipe open returns once the bound after the stop passes, not when the
+// child ends. The stand-in git is a shell script, so no git runs.
+// witness: internal/hq/scratch.go | cmd.WaitDelay = cmp.Or(p.wait, GitWaitDelay) → cmd.WaitDelay = 0
+func TestProcessGit_SCHung_EndsWithinItsBoundAfterAStop(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin, pidFile := filepath.Join(dir, "git"), filepath.Join(dir, "child.pid")
+	script := "#!/bin/sh\nsleep 30 &\necho $! > \"$CHILD_PID\"\nwait\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := ProcessGit{bin: bin, wait: 100 * time.Millisecond}.RunGit(ctx, dir, []string{"CHILD_PID=" + pidFile}, nil, []string{"fetch"})
+		done <- err
+	}()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if raw, err := os.ReadFile(pidFile); err == nil && len(raw) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the stand-in git never started its child")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a stopped git returned no error")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a stopped git still holds its caller 3 s after the stop")
 	}
 }
 

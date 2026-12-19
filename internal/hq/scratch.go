@@ -2,6 +2,7 @@ package hq
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -544,7 +546,7 @@ func (s *Scratch) gitEnv(ctx context.Context, env []string, stdin *strings.Reade
 func (s *Scratch) gitRaw(ctx context.Context, env []string, stdin *strings.Reader, args ...string) (string, error) {
 	run := s.run
 	if run == nil {
-		run = processGit{}
+		run = ProcessGit{}
 	}
 	var in io.Reader
 	if stdin != nil {
@@ -568,14 +570,22 @@ type ScratchGit interface {
 	RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error)
 }
 
-// processGit runs git as a process.
-type processGit struct{}
+// GitWaitDelay bounds how long a git zcp stopped may hold its pipes: a
+// process git started that keeps its output open no longer holds the caller
+// past it. Every git zcp runs as a process takes it.
+const GitWaitDelay = 5 * time.Second
 
-func (processGit) RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdin = stdin
+// ProcessGit runs git as a process, bounded after the caller's stop by
+// GitWaitDelay.
+type ProcessGit struct {
+	bin  string        // the git binary, "" for git on PATH
+	wait time.Duration // the bound after a stop, 0 for GitWaitDelay
+}
+
+func (p ProcessGit) RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
+	cmd := exec.CommandContext(ctx, cmp.Or(p.bin, "git"), args...) //nolint:gosec // git, or a unit's stand-in for it, with zcp's own arguments
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, stdin
+	cmd.WaitDelay = cmp.Or(p.wait, GitWaitDelay)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = cmd.Run()
