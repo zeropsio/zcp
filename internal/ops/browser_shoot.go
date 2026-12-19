@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -20,16 +22,48 @@ const browserShotTimeoutSeconds = 60
 var browserShotStatusProbe = []string{browserCmdEval,
 	"location.protocol.startsWith('http')?((performance.getEntriesByType('navigation')[0]||{}).responseStatus||0):-1"}
 
+// browserShotImagesWait waits, after the page's own probe, until its
+// document has loaded and every image in the frame has loaded or failed: a
+// picture taken at commit shows the empty boxes of images still on their way.
+// Images below the frame are not waited for; the screenshot shows the frame.
+var browserShotImagesWait = []string{"wait", "--fn",
+	"document.readyState==='complete'&&[...document.images].every(i=>{const r=i.getBoundingClientRect();" +
+		"return i.complete||r.width===0||r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth})",
+	"--timeout", "10000"}
+
+// browserShotWaitForTimeout bounds the wait for the text a caller names as
+// the app's own result (ShootPage's waitFor).
+const browserShotWaitForTimeout = 20 * time.Second
+
+// PageShot is the picture ShootPage took and Awaited, the words saying what
+// it waited for before it: the page's load, its in-frame images, and the
+// text the caller named or that the app's own content went unchecked.
+type PageShot struct {
+	*BrowserScreenshotResult
+	Awaited string
+}
+
 // ShootPage pictures the page at url with the container's browser, as
 // zerops_browser screenshot=true does, and answers the screenshot only when
 // the page answered: a page the browser could not open, one whose document
 // answered HTTP 4xx or 5xx, or one that gave no screenshot is an error that
 // says which of these it was. A document whose status the browser cannot
-// tell (0) counts as answered.
-func ShootPage(ctx context.Context, url string) (*BrowserScreenshotResult, error) {
+// tell (0) counts as answered. Before the picture it waits for the page's
+// load and in-frame images (browserShotImagesWait), and with waitFor for that
+// text on the page: a page that does not show it in
+// browserShotWaitForTimeout is an error, since its picture would not show
+// what the caller named.
+func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
+	commands := [][]string{browserShotStatusProbe}
+	var named []string
+	if waitFor != "" {
+		named = []string{"wait", "--text", waitFor, "--timeout", strconv.Itoa(int(browserShotWaitForTimeout / time.Millisecond))}
+		commands = append(commands, named)
+	}
+	commands = append(commands, browserShotImagesWait)
 	result, err := BrowserBatch(ctx, BrowserBatchInput{
 		URL:            url,
-		Commands:       [][]string{browserShotStatusProbe},
+		Commands:       commands,
 		TimeoutSeconds: browserShotTimeoutSeconds,
 		Screenshot:     true,
 	})
@@ -43,7 +77,25 @@ func ShootPage(ctx context.Context, url string) (*BrowserScreenshotResult, error
 	if why := shotFailure(result); why != "" {
 		return nil, errors.New(why)
 	}
-	return result.Screenshot, nil
+	imagesSeen := false
+	for _, step := range result.Steps {
+		switch {
+		case named != nil && slices.Equal(step.Command, named) && !step.Success:
+			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout)
+		case slices.Equal(step.Command, browserShotImagesWait):
+			imagesSeen = step.Success
+		}
+	}
+	awaited := "the page's load and its in-frame images"
+	if !imagesSeen {
+		awaited = "the page's load and in-frame images, unconfirmed after 10 s"
+	}
+	if named != nil {
+		awaited += fmt.Sprintf(" and %q", waitFor)
+	} else {
+		awaited += "; the app's own content unchecked"
+	}
+	return &PageShot{BrowserScreenshotResult: result.Screenshot, Awaited: awaited}, nil
 }
 
 // shotFailure says why a walk gives no picture of its page, "" when it does.

@@ -640,15 +640,36 @@ func readDraftServers(ctx context.Context, deps ops.LeaseDeps, copies []descript
 // readCopyServers is one copy's dev servers; a lease that is no longer the
 // one described (parked, taken again, or on another branch) has none.
 func readCopyServers(ctx context.Context, deps ops.LeaseDeps, one descriptionCopy) []topology.DevServerState {
+	_, servers := readCopyDevServers(ctx, deps, one)
+	return servers
+}
+
+// readCopyDevServers is one copy's supervisor read and its dev servers; nil
+// for a lease that is no longer the one described (parked, taken again, or
+// on another branch) and for a supervisor that could not be read.
+func readCopyDevServers(ctx context.Context, deps ops.LeaseDeps, one descriptionCopy) (*ops.DevServers, []topology.DevServerState) {
 	pool := ""
 	if one.lease {
 		lease, ok, err := ops.LeaseTargetChecked(ctx, deps, one.name, "read for the Draft's address")
 		if err != nil || !ok || lease.Parked || lease.AcquiredAt != one.acquiredAt || lease.Branch != one.branch {
-			return nil
+			return nil, nil
 		}
 		pool = lease.Pool
 	}
-	return ops.ReadDevServerStates(ctx, deps.SSH, deps.Client, deps.ProjectID, one.name, one.root, pool).Servers
+	ds, err := ops.ReadDevServers(ctx, deps.SSH, one.name, one.root)
+	if err != nil || ds == nil {
+		return nil, nil
+	}
+	ds.Service = pool
+	return ds, ops.DevServerStates(ctx, deps.Client, deps.ProjectID, &ops.DevServerResult{Hostname: one.name, Pool: pool, Read: ds})
+}
+
+// stillAt is whether the copy's checkout is still the one described: at the
+// described head, on its branch or at that branch's pushed head, with no
+// uncommitted work it did not already hold.
+func (c descriptionCopy) stillAt(ctx context.Context, ssh ops.SSHDeployer) bool {
+	at, on, dirty, err := ops.ReadEditHead(ctx, ssh, c.name, c.root)
+	return err == nil && at == c.head && (on == c.branch || c.atPushed) && (!dirty || c.dirty)
 }
 
 func runningDraftURLs(servers []topology.DevServerState) []string {

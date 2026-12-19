@@ -6852,7 +6852,7 @@ If the request may have reached HQ and the answer was lost, its outcome is unkno
 description is kept for the addressed head.
 
 **A change's pictures.** A description may show the Mate's kept pictures; none is required.
-`describe-change` takes `shoot=[{path, caption}]`, at most 4, so a caller with no browser
+`describe-change` takes `shoot=[{path, caption, waitFor?}]`, at most 4, so a caller with no browser
 (a crew's lead) names the pages and zcp takes the pictures: each `path` a page on the Draft's
 address, starting with a single `/` (a query allowed), each `caption` one line of at most 200
 characters without `]`. zcp opens each with its own browser (`zerops_browser`'s walk, a minute at
@@ -6861,7 +6861,15 @@ the Draft, keeps it as one of the Mate's pictures exactly as a screenshot the ca
 appends `![<caption>](shot-N)` to the description in the order asked, before HQ is asked anything;
 the answer names each page's picture. A page that does not answer (the browser could not open it,
 its document answered HTTP 4xx or 5xx, the supervisor's page answered instead of the app, or no
-screenshot came) refuses the describe naming that path and why. A copy serves the Draft when it
+screenshot came) refuses the describe naming that path and why. Before each picture zcp waits for the
+page's load and its in-frame images (10 s at most) and, with `waitFor` (one line of at most 200
+characters), for that text on the page within 20 s, refusing the describe when it does not appear;
+the answer says per picture what was awaited, "the app's own content unchecked" without `waitFor`.
+With no running dev server with an address, the first copy whose server with an address is starting
+under a supervisor whose `ctl version` lists `wait` is waited for through `ctl wait` within a
+minute (an older supervisor is sent no wait); the copy's lease, branch and head are then checked again
+and its servers read again, and the answer says how long zcp waited for which server. A copy that
+moved meanwhile, or a server still starting, refuses saying which. A copy serves the Draft when it
 holds the Draft's branch, or when it is a classic dev service whose HEAD is the Draft's pushed head
 with no uncommitted changes, whatever branch it is on. Any other copy, or one that runs no dev server
 with an address, refuses saying no copy serves the Draft and names the pictures kept for it, those

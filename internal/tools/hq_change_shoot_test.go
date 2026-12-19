@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +31,8 @@ type draftPageRunner struct {
 	png    []byte
 	status int
 	opened []string
+	// absent is text the page never shows: a wait for it times out.
+	absent string
 }
 
 func (*draftPageRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
@@ -45,6 +48,10 @@ func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, 
 	out := make([]map[string]any, 0, len(batch))
 	for _, cmd := range batch {
 		result := map[string]any{}
+		if r.absent != "" && strings.Join(cmd, " ") == "wait --text "+r.absent+" --timeout 20000" {
+			out = append(out, map[string]any{"command": cmd, "success": false, "error": "Timeout 20000ms exceeded"})
+			continue
+		}
 		switch cmd[0] {
 		case "open":
 			r.opened = append(r.opened, cmd[len(cmd)-1])
@@ -402,4 +409,158 @@ func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBra
 			}
 		})
 	}
+}
+
+// startingSSH is a lease's container whose dev server web is starting: its
+// supervisor answers `ctl version` with capabilities, and `ctl wait` answers
+// with the server running once it came (started), after which status reads
+// running too. moveTo is the head the checkout holds after the wait.
+type startingSSH struct {
+	mu           sync.Mutex
+	capabilities string
+	started      bool
+	waited       int
+	moveTo       string
+}
+
+func (s *startingSSH) ExecSSH(_ context.Context, _, command string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := "starting"
+	if s.waited > 0 && s.started {
+		status = "running"
+	}
+	server := `{"format":1,"servers":{"web":{"status":"` + status + `","previewPort":9003}}}`
+	switch {
+	case strings.Contains(command, "zcp-devsup ctl status --json"):
+		return []byte(`{"version":"1.0","formats":[1],"capabilities":` + s.capabilities + "}\n@@zcp-devsup version 0\n" +
+			server + "\n@@zcp-devsup status 0\n@@zcp-devsup declaration 1\n"), nil
+	case strings.Contains(command, "'wait' 'web'"):
+		s.waited++
+		if s.started {
+			server = `{"format":1,"servers":{"web":{"status":"running","previewPort":9003}}}`
+		}
+		return []byte(server + "\n@@zcp-devsup ctl 0\n"), nil
+	case strings.Contains(command, "checkout-head:"):
+		head := hqtest.PreviewHead
+		if s.waited > 0 && s.moveTo != "" {
+			head = s.moveTo
+		}
+		return []byte("checkout-head:" + head + "\ncheckout-branch:feature\ncheckout-clean"), nil
+	}
+	return nil, fmt.Errorf("startingSSH: unexpected command %s", command)
+}
+
+func (s *startingSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+func (s *startingSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+// HC-SHOOT-START — a describe whose Draft's dev server is starting waits for
+// it through the supervisor's own wait when `ctl version` lists wait, checks
+// the copy again and pictures the started page; an older supervisor, a copy
+// moved meanwhile or a server that did not come refuses, saying which.
+// witness: internal/tools/hq_change_shoot.go | 		urls, started, why = awaitDraftStart(ctx, deps, copies) → 		urls, started, why = nil, "", ""
+// witness: internal/tools/hq_change_shoot.go | 		if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityWait) { → 		if ds == nil {
+// witness: internal/tools/hq_change_shoot.go | 		if !one.stillAt(ctx, deps.SSH) { → 		if false {
+func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *testing.T) {
+	// non-parallel: overrides the ops browser runner.
+	for _, tc := range []struct {
+		name, capabilities, moveTo string
+		started                    bool
+		waits                      int
+		refusal                    string
+	}{
+		{name: "a wait-capable supervisor's server that starts is pictured", capabilities: `["wait"]`, started: true, waits: 1},
+		{name: "an older supervisor is sent no wait", capabilities: `[]`, started: true, refusal: "no dev server of devpool-3 runs with an address"},
+		{name: "a copy moved while its server started is not pictured", capabilities: `["wait"]`, started: true, waits: 1,
+			moveTo: "1111111111111111111111111111111111111111", refusal: "no longer holds feature at the described head"},
+		{name: "a server still starting after the wait is not pictured", capabilities: `["wait"]`, waits: 1, refusal: "is still starting after the wait"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ssh := &startingSSH{capabilities: tc.capabilities, started: tc.started, moveTo: tc.moveTo}
+			body, isErr, runner := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook"}, "")
+			if ssh.waited != tc.waits {
+				t.Errorf("ctl wait sent %d times, want %d", ssh.waited, tc.waits)
+			}
+			if tc.refusal != "" {
+				if !isErr || !strings.Contains(body, tc.refusal) || len(runner.opened) != 0 {
+					t.Fatalf("describe = %s, opened %v; want a refusal saying %q", body, runner.opened, tc.refusal)
+				}
+				return
+			}
+			if isErr || len(runner.opened) != 1 || !strings.Contains(body, "zcp waited") || !strings.Contains(body, "devpool-3's dev server web to start") {
+				t.Fatalf("describe = %s, opened %v; want the started page pictured and the wait named", body, runner.opened)
+			}
+		})
+	}
+}
+
+// HC-SHOOT-AWAITED — the answer says what zcp waited for before each picture:
+// the page's load and in-frame images, and the caller's waitFor text or that
+// the app's own content went unchecked; a waitFor the page never shows
+// refuses the describe naming it.
+// witness: internal/ops/browser_shoot.go | 		awaited += "; the app's own content unchecked" → 		awaited += ""
+// witness: internal/ops/browser_shoot.go | 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout) → 			continue
+func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing.T) {
+	// non-parallel: overrides the ops browser runner.
+	for _, tc := range []struct {
+		name, waitFor, absent, want string
+		refused                     bool
+	}{
+		{name: "no waitFor leaves the app's content unchecked", want: "after the page's load and its in-frame images; the app's own content unchecked"},
+		{name: "a waitFor the page shows is named", waitFor: "Two lines", want: `after the page's load and its in-frame images and \"Two lines\"`},
+		{name: "a waitFor the page never shows refuses", waitFor: "Two lines", absent: "Two lines", want: `did not show \"Two lines\" within 20s`, refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ssh := &startingSSH{capabilities: `["wait"]`, started: true, waited: 1}
+			body, isErr, _ := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: tc.waitFor}, tc.absent)
+			if isErr != tc.refused || !strings.Contains(body, tc.want) {
+				t.Fatalf("describe = %s (refused %t), want it to say %q", body, isErr, tc.want)
+			}
+		})
+	}
+}
+
+// shootWith describes the Draft of the lease devpool-3, whose container is
+// ssh, with one page to picture, and answers the result's text, whether it
+// was refused, and the browser that took it.
+func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string) (string, bool, *draftPageRunner) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
+	var png1 bytes.Buffer
+	if err := png.Encode(&png1, img); err != nil {
+		t.Fatalf("encode test PNG: %v", err)
+	}
+	runner := &draftPageRunner{png: png1.Bytes(), status: 200, absent: absent}
+	t.Cleanup(ops.OverrideBrowserRunnerForTest(runner))
+	d := previewTestDeps(t)
+	writeDraftState(t, &d)
+	deps := runningDraftLease(t, d.stateDir, d.rt.HQ.Origin, true)
+	deps.SSH = ssh
+	deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
+	}
+	input := WorkflowInput{Action: actionDescribeChange, Service: "devpool-3", Description: "The guestbook keeps each line.", Shoot: []DraftShot{shot}}
+	doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		switch req.Method + " " + req.URL.Path {
+		case "GET /api/mate/changes":
+			return previewTestAnswer(`{"change":` + recordedOpenChange(t, "draft.ready") + `}`), nil
+		case "POST /api/mate/changes/7/attachments":
+			return previewTestAnswer(`{"id":"att-1","path":"/api/apps/app/changes/7/attachments/att-1"}`), nil
+		case "PATCH /api/mate/changes/7":
+			return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
+		}
+		return nil, fmt.Errorf("unexpected change request %s %s", req.Method, req.URL.Path)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result, _, err := handleDescribeChange(ctx, doer, deps, d.rt, serverWork{}, input)
+	if err != nil || result == nil {
+		t.Fatalf("describe result = %v, %v", result, err)
+	}
+	return resultText(t, result), result.IsError, runner
 }
