@@ -15,11 +15,11 @@ func (z *ZeropsClient) StartService(ctx context.Context, serviceID string) (*Pro
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PutServiceStackStart(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "start service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "start service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -29,11 +29,11 @@ func (z *ZeropsClient) StopService(ctx context.Context, serviceID string) (*Proc
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PutServiceStackStop(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "stop service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "stop service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -43,11 +43,11 @@ func (z *ZeropsClient) RestartService(ctx context.Context, serviceID string) (*P
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PutServiceStackRestart(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "restart service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "restart service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -57,11 +57,11 @@ func (z *ZeropsClient) ReloadService(ctx context.Context, serviceID string) (*Pr
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PutServiceStackReload(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "reload service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "reload service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -107,11 +107,11 @@ func (z *ZeropsClient) SetAutoscaling(ctx context.Context, serviceID string, par
 	autoscalingBody := buildAutoscalingBody(params)
 	resp, err := z.handler.PutServiceStackAutoscaling(ctx, pathParam, autoscalingBody)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "set autoscaling of service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "set autoscaling of service "+serviceID, "service "+serviceID)
 	}
 	if out.Process == nil {
 		return nil, nil //nolint:nilnil // intentional: nil process means sync (no async process)

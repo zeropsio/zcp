@@ -157,11 +157,11 @@ func (z *ZeropsClient) MintDelegatedLaunchTokenIn(ctx context.Context, clientID,
 
 	resp, err := z.handler.PostClientIntegrationToken(ctx, path.ClientId{Id: uuid.ClientId(clientID)}, reqBody)
 	if err != nil {
-		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint delegated launch token: %w", mapSDKError(err, "client")))
+		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint delegated launch token: %w", mapWriteError(err, "client", "mint token "+name+" in organization "+clientID, "the tokens of organization "+clientID)))
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint delegated launch token output: %w", mapSDKError(err, "client")))
+		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint delegated launch token output: %w", mapWriteError(err, "client", "mint token "+name+" in organization "+clientID, "the tokens of organization "+clientID)))
 	}
 
 	return MintedToken{

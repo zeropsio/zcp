@@ -3,13 +3,13 @@
 Rule: zeropsio/zcp failures reach the agent with the source's own words and one class (`unreachable`, `refused`,
 `failed`, or none for an arbitrary command's own exit); only `unreachable` is waited on, bounded. Owner:
 `internal/platform/errors.go` (`ClassOf`, `WaitedOn`, `SSHExitCode`); its wait consumer `internal/ops/ssh_ready.go`.
-Cases E1, E2, E4–E6, E10–E12 live in `internal/platform/errors_class_test.go`; E3 and E7 in `internal/ops/ssh_ready_test.go`.
+Cases E1, E2, E4–E6, E10–E12 live in `internal/platform/errors_class_test.go`; E16 in `internal/platform/zerops_write_uncertain_test.go`; E3 and E7 in `internal/ops/ssh_ready_test.go`.
 
 E1 — ssh's own exit 255 with "Connection refused" (a container stopping or starting) is unreachable, so a wait waits on it.
 E2 — ssh's own exit 255 whose connect timed out (a container stopped or restarting) is unreachable, so a wait waits on it (lead decision 2026-11-16 22:35: a wrong wait costs one bound, a wrong refusal tells the agent to give up).
 E3 — The readiness probe's non-255 exit (the platform's SSH admission refusal, exit 2) is refused and returned at once, with the platform's words.
 E4 — An arbitrary command's own non-255 exit is passed on unclassified: zcp calls it neither unreachable, refused nor failed.
-E5 — The platform's 5xx and 429 answers are unreachable, so a wait waits on them.
+E5 — The platform's 5xx and 429 answers to a read, and its 429 to a write, are unreachable, so a wait waits on them (a write's 5xx is uncertain, E16).
 E6 — The platform's 403 is refused: no wait spends its bound on it.
 E7 — A readiness wait whose bound runs out says it waited the bound and carries the last cause verbatim.
 E8 — Every tool error the agent receives carries the failure's class and, for an ssh failure, ssh's whole output (case in `internal/tools/convert_test.go`).
@@ -21,3 +21,4 @@ E12 — zcp's own refusal of its input (a PlatformError the API did not answer) 
 E13 — A refusal of the platform that names fields keeps them in its words: each field and its reason follow the message. Breaks: "Invalid parameter provided." alone reaches the agent and the person, who cannot tell what to change.
 E14 — A platform process that ended FAILED or CANCELED is an error of class failed whose words say what Zerops did not do, its id, action, status and reason in the diagnostic; any other process stays a success (case in `internal/tools/convert_test.go`). Breaks: the chat's work row shows the process as raw JSON, or a failed change reads as done.
 E15 — An HQ refusal no caller worded reads "HQ refused this" with HQ's reason in words, never its log line, which the diagnostic keeps beside HQ's reason as apiCode; a caller's own words stay (case in `internal/tools/convert_test.go`). Breaks: the chat's work row reads "hq refused: 409 conflict (main_moved)".
+E16 — A Zerops write whose answer was lost (a timeout, a connection that failed once open, a cancel, a 5xx, an answer that cannot be read) is uncertain: never transient and of no class, so no wait or retry sends it again; its words name the operation and its object and say to read the object's state before sending it again. A write that never left (no connection, no address) or that Zerops refused (a 4xx, 429 among them) keeps its code. Breaks: an agent told "Retry the operation" creates a second project, service, variable or token.

@@ -526,9 +526,9 @@ func TestIsTransient(t *testing.T) {
 }
 
 // TestIsTransient_GatewayAnswers: a gateway in front of the API answers 5xx
-// with an HTML page, not the platform's JSON error. Whatever the body, every
-// 5xx is worth sending again; a
-// JSON 4xx is not.
+// with an HTML page, not the platform's JSON error. Whatever the body, a read
+// that got a 5xx is worth sending again; a JSON 4xx is not. A write that got a
+// 5xx is uncertain, not transient (E16).
 func TestIsTransient_GatewayAnswers(t *testing.T) {
 	t.Parallel()
 	answers := []struct {
@@ -548,10 +548,6 @@ func TestIsTransient_GatewayAnswers(t *testing.T) {
 		name string
 		do   func(*ZeropsClient) error
 	}{
-		{"ImportServices", func(z *ZeropsClient) error {
-			_, err := z.ImportServices(context.Background(), "proj-1", "services: []")
-			return err
-		}},
 		{"GetProcess", func(z *ZeropsClient) error { _, err := z.GetProcess(context.Background(), "proc-1"); return err }},
 		{"GetProjectProcessesDirect", func(z *ZeropsClient) error {
 			_, err := z.GetProjectProcessesDirect(context.Background(), "proj-1")

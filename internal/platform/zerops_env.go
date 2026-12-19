@@ -75,7 +75,7 @@ func (z *ZeropsClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, 
 	reqBody := userDataPostBody{Key: key, Content: content, Sensitive: sensitive}
 	sdkResp := sdkBase.Post(ctx, z.env, u, reqBody)
 	if sdkResp.Err != nil {
-		return nil, fmt.Errorf("create service env var %q: %w", key, mapSDKError(sdkResp.Err, "service"))
+		return nil, fmt.Errorf("create service env var %q: %w", key, mapWriteError(sdkResp.Err, "service", "create variable "+key+" in service "+serviceID, "service "+serviceID))
 	}
 
 	status := sdkResp.HttpResponse.StatusCode
@@ -101,7 +101,7 @@ func (z *ZeropsClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, 
 	if sensitive {
 		scrubAPIError(&apiErrResp.Error, content)
 	}
-	return nil, fmt.Errorf("create service env var %q: %w", key, mapSDKError(apiErrResp.Error, "service"))
+	return nil, fmt.Errorf("create service env var %q: %w", key, mapWriteError(apiErrResp.Error, "service", "create variable "+key+" in service "+serviceID, "service "+serviceID))
 }
 
 // scrubAPIError removes secret from what a well-formed refusal echoed back —
@@ -179,11 +179,11 @@ func (z *ZeropsClient) DeleteUserData(ctx context.Context, userDataID string) (*
 	pathParam := path.UserDataId{Id: uuid.UserDataId(userDataID)}
 	resp, err := z.handler.DeleteUserData(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "delete variable "+userDataID, "the variables of its service")
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "delete variable "+userDataID, "the variables of its service")
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -251,11 +251,11 @@ func (z *ZeropsClient) CreateProjectEnv(ctx context.Context, projectID, key, con
 	}
 	resp, err := z.handler.PostProjectEnv(ctx, pathParam, envBody)
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "create project variable "+key+" in project "+projectID, "project "+projectID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "create project variable "+key+" in project "+projectID, "project "+projectID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -265,11 +265,11 @@ func (z *ZeropsClient) DeleteProjectEnv(ctx context.Context, envID string) (*Pro
 	pathParam := path.ProjectEnvId{Id: uuid.EnvId(envID)}
 	resp, err := z.handler.DeleteProjectEnv(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "delete project variable "+envID, "the project variables")
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "delete project variable "+envID, "the project variables")
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -284,11 +284,11 @@ func (z *ZeropsClient) UpdateProjectEnv(ctx context.Context, envID, key, content
 	}
 	resp, err := z.handler.PutProjectEnv(ctx, pathParam, envBody)
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "update project variable "+key, "the project variables")
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "update project variable "+key, "the project variables")
 	}
 	proc := mapProcess(out)
 	return &proc, nil

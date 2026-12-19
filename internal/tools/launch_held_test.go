@@ -248,6 +248,8 @@ func TestExecuteLaunchMutation_UnansweredCreate_ReadsItsHandleNext(t *testing.T)
 			topology.LaunchStatusLaunching, "did not answer"},
 		{"the call timed out", platform.NewPlatformError(platform.ErrAPITimeout, "API request timed out", ""),
 			topology.LaunchStatusLaunching, "did not answer"},
+		{"its answer was lost", platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer \"create and import a project\" (API request timed out): it may or may not have been done", ""),
+			topology.LaunchStatusLaunching, "did not answer"},
 		{"Zerops refused it", &platform.PlatformError{Code: platform.ErrInvalidParameter, Message: "projectNameInvalid", APICode: "projectNameInvalid"},
 			topology.LaunchStatusFailed, "CreateAndImportProject failed"},
 	}

@@ -43,11 +43,11 @@ func (z *ZeropsClient) MintProjectScopedToken(ctx context.Context, clientID, pro
 
 	resp, err := z.handler.PostClientIntegrationToken(ctx, path.ClientId{Id: uuid.ClientId(clientID)}, reqBody)
 	if err != nil {
-		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint project scoped token: %w", mapSDKError(err, "client")))
+		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint project scoped token: %w", mapWriteError(err, "client", "mint token "+name+" for project "+projectID, "the tokens of organization "+clientID)))
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint project scoped token output: %w", mapSDKError(err, "client")))
+		return MintedToken{}, translateDelegationUnavailable(fmt.Errorf("mint project scoped token output: %w", mapWriteError(err, "client", "mint token "+name+" for project "+projectID, "the tokens of organization "+clientID)))
 	}
 
 	return MintedToken{

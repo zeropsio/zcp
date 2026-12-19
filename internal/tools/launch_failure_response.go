@@ -138,7 +138,7 @@ func blockerCategoryFromPlatformCode(code string) topology.BlockerCategory {
 		return topology.BlockerCategoryAuth
 	case platform.ErrPermissionDenied:
 		return topology.BlockerCategoryAuth
-	case platform.ErrNetworkError, platform.ErrAPITimeout:
+	case platform.ErrNetworkError, platform.ErrAPITimeout, platform.ErrZeropsWriteUncertain:
 		return topology.BlockerCategoryOther
 	case platform.ErrAPIRateLimited:
 		return topology.BlockerCategoryOther

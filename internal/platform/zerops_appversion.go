@@ -331,11 +331,11 @@ func (z *ZeropsClient) RedeployAppVersion(ctx context.Context, appVersionID, zer
 	}
 	resp, err := z.handler.PutAppVersionDeploy(ctx, pathParam, bodyParam)
 	if err != nil {
-		return nil, mapSDKError(err, "appVersion")
+		return nil, mapWriteError(err, "appVersion", "redeploy app version "+appVersionID, "app version "+appVersionID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "appVersion")
+		return nil, mapWriteError(err, "appVersion", "redeploy app version "+appVersionID, "app version "+appVersionID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -356,11 +356,11 @@ func (z *ZeropsClient) CreateAppVersion(ctx context.Context, serviceID, name str
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PostServiceStackAppVersion(ctx, pathParam, body.PostAppVersion{Name: types.NewStringNull(name)})
 	if err != nil {
-		return "", mapSDKError(err, "appVersion")
+		return "", mapWriteError(err, "appVersion", "create app version "+name+" of service "+serviceID, "service "+serviceID+"'s app versions")
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return "", mapSDKError(err, "appVersion")
+		return "", mapWriteError(err, "appVersion", "create app version "+name+" of service "+serviceID, "service "+serviceID+"'s app versions")
 	}
 	return out.Id.TypedString().String(), nil
 }
@@ -378,7 +378,7 @@ func (z *ZeropsClient) UploadAppVersion(ctx context.Context, appVersionID string
 	defer body.timer.Stop()
 	req, err := z.env.Request(ctx, http.MethodPut, "/api/rest/public/app-version/"+url.PathEscape(appVersionID)+"/upload", body)
 	if err != nil {
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "upload app version "+appVersionID, "app version "+appVersionID)
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.ContentLength = -1 // chunked (ZEROPS-004)
@@ -397,12 +397,12 @@ func (z *ZeropsClient) UploadAppVersion(ctx context.Context, appVersionID string
 			return withCause(NewPlatformError(ErrAPITimeout,
 				fmt.Sprintf("upload: nothing moved for %s", UploadStall), "Retry the deploy"), errUploadStalled)
 		}
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "upload app version "+appVersionID, "app version "+appVersionID)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "upload app version "+appVersionID, "app version "+appVersionID)
 	}
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		return appVersionAnswerError(resp.StatusCode, raw)
@@ -463,11 +463,11 @@ func (z *ZeropsClient) BuildAndDeployAppVersion(ctx context.Context, appVersionI
 	}
 	resp, err := z.handler.PutAppVersionBuildAndDeploy(ctx, pathParam, bodyParam)
 	if err != nil {
-		return nil, mapSDKError(err, "appVersion")
+		return nil, mapWriteError(err, "appVersion", "build and deploy app version "+appVersionID, "app version "+appVersionID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "appVersion")
+		return nil, mapWriteError(err, "appVersion", "build and deploy app version "+appVersionID, "app version "+appVersionID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -477,10 +477,10 @@ func (z *ZeropsClient) BuildAndDeployAppVersion(ctx context.Context, appVersionI
 func (z *ZeropsClient) DeleteAppVersion(ctx context.Context, appVersionID string) error {
 	resp, err := z.handler.DeleteAppVersion(ctx, path.AppVersionId{Id: uuid.AppVersionId(appVersionID)})
 	if err != nil {
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "delete app version "+appVersionID, "app version "+appVersionID)
 	}
 	if _, err := resp.Output(); err != nil {
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "delete app version "+appVersionID, "app version "+appVersionID)
 	}
 	return nil
 }
@@ -489,10 +489,10 @@ func (z *ZeropsClient) DeleteAppVersion(ctx context.Context, appVersionID string
 func (z *ZeropsClient) CancelAppVersionBuild(ctx context.Context, appVersionID string) error {
 	resp, err := z.handler.PutAppVersionCancelBuild(ctx, path.AppVersionId{Id: uuid.AppVersionId(appVersionID)})
 	if err != nil {
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "cancel the build of app version "+appVersionID, "app version "+appVersionID)
 	}
 	if _, err := resp.Output(); err != nil {
-		return mapSDKError(err, "appVersion")
+		return mapWriteError(err, "appVersion", "cancel the build of app version "+appVersionID, "app version "+appVersionID)
 	}
 	return nil
 }

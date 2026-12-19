@@ -1288,7 +1288,7 @@ type importTimesOut struct {
 
 func (c *importTimesOut) ImportServices(context.Context, string, string) (*platform.ImportResult, error) {
 	c.imports++
-	return nil, platform.NewPlatformError(platform.ErrAPITimeout, "API request timed out", "Retry the operation")
+	return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer \"import services into project p\" (API request timed out): it may or may not have been done", "")
 }
 
 // TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain: an import the
@@ -1297,7 +1297,7 @@ func (c *importTimesOut) ImportServices(context.Context, string, string) (*platf
 // was sent — answers with those processes, ended ones too, to be polled as the
 // import's answer would be; one listed with none was there before it and one
 // not listed was not made, each named.
-// witness: internal/ops/import.go | if isAPITimeout(err) { → if false {
+// witness: internal/ops/import.go | if platform.IsUncertain(err) { → if false {
 func TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain(t *testing.T) {
 	t.Parallel()
 	content := "services:\n  - hostname: api\n    type: nodejs@22\n  - hostname: db\n    type: postgresql@16\n    mode: NON_HA\n  - hostname: web\n    type: nodejs@22\n"
@@ -1342,8 +1342,8 @@ func TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain(t *testing.T)
 		client := &importTimesOut{Mock: platform.NewMock()}
 		_, err := Import(t.Context(), client, "proj-1", content, "", false, "")
 		var pe *platform.PlatformError
-		if !errors.As(err, &pe) || pe.Code != platform.ErrAPITimeout || !strings.Contains(pe.Message, "api, db, web") {
-			t.Fatalf("err = %v, want API_TIMEOUT naming api, db, web as not made", err)
+		if !errors.As(err, &pe) || pe.Code != platform.ErrZeropsWriteUncertain || !strings.Contains(pe.Message, "api, db, web") {
+			t.Fatalf("err = %v, want ZEROPS_WRITE_UNCERTAIN naming api, db, web as not made", err)
 		}
 		if client.imports != 1 {
 			t.Errorf("imports sent = %d, want 1", client.imports)

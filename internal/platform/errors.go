@@ -42,14 +42,18 @@ const (
 	ErrAPITimeout             = "API_TIMEOUT"
 	ErrAPIRateLimited         = "API_RATE_LIMITED"
 	ErrNetworkError           = "NETWORK_ERROR"
-	ErrInvalidUsage           = "INVALID_USAGE"
-	ErrMountFailed            = "MOUNT_FAILED"
-	ErrUnmountFailed          = "UNMOUNT_FAILED"
-	ErrNotImplemented         = "NOT_IMPLEMENTED"
-	ErrWorkflowActive         = "WORKFLOW_ACTIVE"
-	ErrSessionNotFound        = "SESSION_NOT_FOUND"
-	ErrBootstrapNotActive     = "BOOTSTRAP_NOT_ACTIVE"
-	ErrSSHDeployFailed        = "SSH_DEPLOY_FAILED"
+	// ErrZeropsWriteUncertain is a write to Zerops whose answer was lost: it
+	// may or may not have been done, so it is never sent again before the
+	// object's state is read (mapWriteError).
+	ErrZeropsWriteUncertain = "ZEROPS_WRITE_UNCERTAIN"
+	ErrInvalidUsage         = "INVALID_USAGE"
+	ErrMountFailed          = "MOUNT_FAILED"
+	ErrUnmountFailed        = "UNMOUNT_FAILED"
+	ErrNotImplemented       = "NOT_IMPLEMENTED"
+	ErrWorkflowActive       = "WORKFLOW_ACTIVE"
+	ErrSessionNotFound      = "SESSION_NOT_FOUND"
+	ErrBootstrapNotActive   = "BOOTSTRAP_NOT_ACTIVE"
+	ErrSSHDeployFailed      = "SSH_DEPLOY_FAILED"
 	// ErrSSHFailed is an ssh call that failed outside a deploy, as
 	// tools/convert.go codes an *SSHExecError no caller coded: ssh's exit
 	// and output ride its diagnostic, its class beside it.
@@ -220,6 +224,14 @@ func IsTransient(err error) bool {
 	return pe.serverSide
 }
 
+// IsUncertain reports a write to Zerops whose answer was lost
+// (ErrZeropsWriteUncertain): it may have been done, so its object's state is
+// read before anything is sent again.
+func IsUncertain(err error) bool {
+	var pe *PlatformError
+	return errors.As(err, &pe) && pe.Code == ErrZeropsWriteUncertain
+}
+
 // APIMetaItem mirrors one element of the Zerops API's `error.meta[]` array.
 // The server emits this shape for every 4xx response; ZCP surfaces it to the
 // LLM so the failing field and reason are visible without trial-and-error.
@@ -345,7 +357,8 @@ const (
 // Refused only on a positive marker — the platform API's own 4xx answer
 // (APICode); unreachable on a 5xx, a 429, a timeout, a dropped connection
 // (EOF) or a network error; failed on a failed deploy. "" for nil, a stop the
-// caller asked for (context.Canceled), and anything zcp does not classify —
+// caller asked for (context.Canceled), a write whose answer was lost
+// (ErrZeropsWriteUncertain), and anything zcp does not classify —
 // an arbitrary command's own exit, zcp's own refusal of its input — passed on
 // verbatim: zcp never matches the platform's text.
 func ClassOf(err error) ErrorClass {
@@ -369,6 +382,9 @@ func ClassOf(err error) ErrorClass {
 	var pe *PlatformError
 	if errors.As(err, &pe) {
 		switch {
+		case pe.Code == ErrZeropsWriteUncertain:
+			// A write that may have been done: no wait or retry resends it.
+			return ""
 		case IsTransient(pe):
 			return ClassUnreachable
 		case pe.Code == ErrDeployFailed:

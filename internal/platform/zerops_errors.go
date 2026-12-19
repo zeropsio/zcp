@@ -60,6 +60,46 @@ func mapSDKError(err error, entityType string) error {
 	return pe
 }
 
+// mapWriteError is mapSDKError for a call that changes something in Zerops:
+// op says what it does ("start service <id>") and object whose state tells
+// whether it was done ("service <id>"). A write whose answer was lost (a
+// timeout, a connection that failed once open, a cancel, a 5xx, an answer
+// that could not be read) may have been done, so it is uncertain
+// (ErrZeropsWriteUncertain): never transient, of no class, and its words send
+// the agent to read the object before anything else. A write that never left
+// (writeSettled) keeps the mapping mapSDKError gives it.
+func mapWriteError(err error, entityType, op, object string) error {
+	mapped := mapSDKError(err, entityType)
+	var pe *PlatformError
+	if mapped == nil || !errors.As(mapped, &pe) || writeSettled(err, pe) {
+		return mapped
+	}
+	return withCause(NewPlatformError(ErrZeropsWriteUncertain,
+		fmt.Sprintf("Zerops did not answer %q (%s): it may or may not have been done", op, pe.Message),
+		fmt.Sprintf("Do not send it again yet. Read the current state of %s first (zerops_discover, and zerops_events for a process it started), then act on what it shows", object)), err)
+}
+
+// writeSettled reports a write's failure that settles whether it was done:
+// Zerops refused it (a 4xx, 429 among them, JSON or not), or the request
+// never left (no connection, no address).
+func writeSettled(err error, pe *PlatformError) bool {
+	if pe.APICode != "" && !pe.serverSide {
+		return true
+	}
+	if code := leadingStatus(err.Error()); code >= http.StatusBadRequest && code < http.StatusInternalServerError {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return op.Op == "dial"
+	}
+	return false
+}
+
 // leadingStatus reads the HTTP status the SDK's non-JSON error starts with
 // ("502 Bad Gateway: …"); 0 when it starts with none.
 func leadingStatus(s string) int {

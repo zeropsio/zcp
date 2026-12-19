@@ -59,11 +59,11 @@ func (z *ZeropsClient) ImportServices(ctx context.Context, projectID, yamlConten
 	}
 	resp, err := z.importing.PostProjectServiceStackImport(ctx, pathParam, importBody)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "import services into project "+projectID, "project "+projectID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "import services into project "+projectID, "project "+projectID)
 	}
 
 	result := &ImportResult{
@@ -94,11 +94,11 @@ func (z *ZeropsClient) DeleteService(ctx context.Context, serviceID string) (*Pr
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.DeleteServiceStack(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "delete service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "delete service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -138,11 +138,11 @@ func (z *ZeropsClient) CancelProcess(ctx context.Context, processID string) (*Pr
 	pathParam := path.ProcessId{Id: uuid.ProcessId(processID)}
 	resp, err := z.handler.PutProcessCancel(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "process")
+		return nil, mapWriteError(err, "process", "cancel process "+processID, "process "+processID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "process")
+		return nil, mapWriteError(err, "process", "cancel process "+processID, "process "+processID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -156,11 +156,11 @@ func (z *ZeropsClient) EnableSubdomainAccess(ctx context.Context, serviceID stri
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PutServiceStackEnableSubdomainAccess(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "enable the subdomain of service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "enable the subdomain of service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -170,11 +170,11 @@ func (z *ZeropsClient) DisableSubdomainAccess(ctx context.Context, serviceID str
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
 	resp, err := z.handler.PutServiceStackDisableSubdomainAccess(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "disable the subdomain of service "+serviceID, "service "+serviceID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "service")
+		return nil, mapWriteError(err, "service", "disable the subdomain of service "+serviceID, "service "+serviceID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil

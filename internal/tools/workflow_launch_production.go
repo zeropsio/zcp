@@ -624,14 +624,14 @@ func launchOrphanResponse(state *launchState) *mcp.CallToolResult {
 // createRefused is whether CreateAndImportProject's error is an answer that
 // nothing was created: Zerops refusing what it carried (a 4xx, the rate
 // limit among them), or a failure before any request went out (not a
-// PlatformError). The network, a timeout, a cancelled call or Zerops' own
-// 5xx leave it unknown.
+// PlatformError). A lost answer (platform.IsUncertain), the network, a
+// cancelled call or Zerops' own 5xx leave it unknown.
 func createRefused(err error) bool {
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) {
 		return true
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if platform.IsUncertain(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
 	return pe.Code == platform.ErrAPIRateLimited || !platform.IsTransient(err)

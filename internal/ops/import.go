@@ -207,7 +207,7 @@ func Import(
 
 	sent := time.Now()
 	result, err := client.ImportServices(ctx, projectID, yamlContent)
-	if isAPITimeout(err) {
+	if platform.IsUncertain(err) {
 		out, err := readBackImport(ctx, client, projectID, hostnames, sent, warnings, projectEnvsSet)
 		if err != nil {
 			return nil, err
@@ -280,8 +280,8 @@ func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID
 	}
 }
 
-// readBackImport answers an import the platform did not answer within
-// platform.ImportTimeout (IM-READ-BACK) from the project, read back once and
+// readBackImport answers an import whose answer was lost (platform.IsUncertain:
+// no answer within platform.ImportTimeout, among others; IM-READ-BACK) from the project, read back once and
 // never by sending the import again: Zerops answers an import only after it
 // wrote the stacks, so one cut off may still be made. An imported hostname is
 // this import's when its stack carries a create (importMakes) since the import
@@ -294,13 +294,13 @@ func readBackImport(ctx context.Context, client platform.Client, projectID strin
 	notAnswered := fmt.Sprintf("The platform did not answer the import of %s within %s", named, platform.ImportTimeout)
 	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
-		return nil, platform.NewPlatformError(platform.ErrAPITimeout,
+		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
 			fmt.Sprintf("%s, and the project could not be read back: %v.", notAnswered, err),
 			"Nothing was sent again: the platform may still be creating them. Read the project with zerops_discover before importing anything again.")
 	}
 	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
 	if err != nil {
-		return nil, platform.NewPlatformError(platform.ErrAPITimeout,
+		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
 			fmt.Sprintf("%s, and the project's processes could not be read back: %v.", notAnswered, err),
 			"Nothing was sent again: the platform may still be creating them. Read the project with zerops_discover before importing anything again.")
 	}
@@ -331,7 +331,7 @@ func readBackImport(ctx context.Context, client platform.Client, projectID strin
 		}
 	}
 	if len(out.Processes) == 0 {
-		return nil, platform.NewPlatformError(platform.ErrAPITimeout,
+		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
 			fmt.Sprintf("%s, and the project shows none of them made by it.", notAnswered),
 			"Nothing was sent again. Read the project with zerops_discover; import a service again only when it is still not there.")
 	}
@@ -350,13 +350,6 @@ const importClockSkew = 5 * time.Second
 func createdSince(created string, sent time.Time) bool {
 	at, err := time.Parse(time.RFC3339Nano, created)
 	return err == nil && !at.Before(sent.Add(-importClockSkew))
-}
-
-// isAPITimeout reports whether err is a request the platform did not answer
-// within its bound.
-func isAPITimeout(err error) bool {
-	var pe *platform.PlatformError
-	return errors.As(err, &pe) && pe.Code == platform.ErrAPITimeout
 }
 
 // listExistingHostnames returns the set of hostnames currently provisioned

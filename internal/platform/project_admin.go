@@ -377,10 +377,10 @@ func (p *projectAdminClient) GrantSelfRole(ctx context.Context, projectID string
 	bodyParam := body.ClientUserProjectRoleList{ProjectRoleList: merged}
 	putResp, err := p.zerops.handler.PutClientUserRoles(ctx, pathParam, bodyParam)
 	if err != nil {
-		return fmt.Errorf("put roles: %w", mapSDKError(err, "client-user"))
+		return fmt.Errorf("put roles: %w", mapWriteError(err, "client-user", "grant role "+roleCode+" on project "+projectID, "the roles on project "+projectID))
 	}
 	if _, err := putResp.Output(); err != nil {
-		return fmt.Errorf("put roles output: %w", mapSDKError(err, "client-user"))
+		return fmt.Errorf("put roles output: %w", mapWriteError(err, "client-user", "grant role "+roleCode+" on project "+projectID, "the roles on project "+projectID))
 	}
 	return nil
 }
@@ -405,11 +405,11 @@ func (p *projectAdminClient) CreateAndImportProject(ctx context.Context, yaml st
 	}
 	resp, err := p.zerops.handler.PostClientProjectImport(ctx, pathParam, bodyParam)
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "create and import a project", "the projects of organization "+p.clientID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "create and import a project", "the projects of organization "+p.clientID)
 	}
 
 	result := &ImportResult{
@@ -505,11 +505,11 @@ func (p *projectAdminClient) DeleteProject(ctx context.Context, projectID string
 	pathParam := path.ProjectId{Id: uuid.ProjectId(projectID)}
 	resp, err := p.zerops.handler.DeleteProject(ctx, pathParam)
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "delete project "+projectID, "project "+projectID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapSDKError(err, "project")
+		return nil, mapWriteError(err, "project", "delete project "+projectID, "project "+projectID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil

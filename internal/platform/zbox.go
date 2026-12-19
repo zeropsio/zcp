@@ -81,7 +81,7 @@ func (z *ZeropsClient) MintBoxAccess(ctx context.Context, serviceID string) (Box
 	u := "/api/rest/public/service-stack/" + url.PathEscape(serviceID) + "/ui-access"
 	resp := sdkBase.Post(ctx, z.env, u, struct{}{})
 	if resp.Err != nil {
-		return BoxAccess{}, fmt.Errorf("mint box access: %w", mapSDKError(resp.Err, "service"))
+		return BoxAccess{}, fmt.Errorf("mint box access: %w", mapWriteError(resp.Err, "service", "mint Box access to service "+serviceID, "service "+serviceID))
 	}
 	status := resp.HttpResponse.StatusCode
 	raw := resp.ResponseData.Bytes()
@@ -94,7 +94,7 @@ func (z *ZeropsClient) MintBoxAccess(ctx context.Context, serviceID string) (Box
 			return BoxAccess{}, pe
 		}
 		apiErrResp.Error.HttpStatusCode = status
-		return BoxAccess{}, fmt.Errorf("mint box access: %w", mapSDKError(apiErrResp.Error, "service"))
+		return BoxAccess{}, fmt.Errorf("mint box access: %w", mapWriteError(apiErrResp.Error, "service", "mint Box access to service "+serviceID, "service "+serviceID))
 	}
 	var out boxUIAccessAnswer
 	if err := json.Unmarshal(raw, &out); err != nil {
