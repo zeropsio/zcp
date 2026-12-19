@@ -3238,7 +3238,7 @@ func TestBrokeredGit_Relay_PushToAGitHubRepositoryHQDoesNotMirror_ToldNoPushToOr
 // GitHub's tip with HQ's merged in, pushed to HQ. Nothing is pushed to
 // GitHub.
 //
-// witness: internal/ops/git_brokered_relay.go | call := newRelayCall(relay, host, args.Subcommand == "push", stderr) → call := newRelayCall(relay, host, true, stderr)
+// witness: internal/ops/git_brokered_relay.go | call := newRelayCall(relay, host, args.Subcommand == "push", stall) → call := newRelayCall(relay, host, true, stall)
 func TestBrokeredGit_Relay_Realignment_GitHubsTipReadByAddress_PushedToHQ(t *testing.T) {
 	t.Parallel()
 	for _, sh := range relayShellsFor(t) {

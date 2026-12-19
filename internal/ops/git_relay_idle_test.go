@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // A relayed fetch whose transfer stalls: the dev service's git (a stand-in
@@ -25,7 +26,7 @@ func TestBrokeredGit_GRIDLE_AStalledTransferEndsWithOneLineNamingTheStall(t *tes
 		"for a in \"$@\"; do printf '%s\\n' \"$a\"; done > '" + seen + "'\n" +
 		"echo 'error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 30 seconds' >&2\n" +
 		"exit 128\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	args, err := ParseBrokeredGitArgs([]string{"fetch", "origin"})

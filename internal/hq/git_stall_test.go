@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // staleGit is a git on PATH whose transfer stalled: it says so in curl's
@@ -19,7 +21,7 @@ func staleGit(t *testing.T) (bin, seen string) {
 		"echo 'error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 30 seconds' >&2\n" +
 		"echo 'fatal: expected flush after ref listing' >&2\n" +
 		"exit 128\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin, seen
@@ -48,7 +50,7 @@ func TestRunGit_GSIDLE_AStalledTransferEndsWithOneLineNamingTheStall(t *testing.
 }
 
 // witness: internal/hq/git_stall.go | w.tail = bytes.Clone(seen[max(0, len(seen)-len(gitStallLine)+1):]) → w.tail = nil
-func TestStallWatch_GSIDLE_SeesTheStallSplitAcrossWritesAndPassesEveryByte(t *testing.T) {
+func TestStallWatch_GSWords_SeesTheStallSplitAcrossWritesAndPassesEveryByte(t *testing.T) {
 	t.Parallel()
 	line := "error: RPC failed; curl 28 " + string(gitStallLine) + " the last 30 seconds\n"
 	for cut := 1; cut < len(line); cut += 7 {
