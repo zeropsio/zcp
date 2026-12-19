@@ -167,7 +167,10 @@ values from the pool's last deploy: once the change declaring one is on
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname
 (`zerops_env action=set serviceHostname="<stage>"`). The change's previews
-get the stage's variables wired to the change's version of each part.
+get the stage's variables wired to the change's version of each part. zcp
+proposes it to the app's environment tiers, wired to each environment's
+hostnames, so a Mate or an environment made from them afterwards starts
+with it; one made before keeps its own variables.
 
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls
