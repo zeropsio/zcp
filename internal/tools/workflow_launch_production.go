@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -366,6 +367,14 @@ func handleLaunchProduction(
 			// the launch-window token from the staged secret when the
 			// call carries no launchKey (single-token lifecycle T2) —
 			// the agent never re-sends the value.
+			// A launch whose processes were not all seen to end follows the
+			// recorded ones again; launched only when every one has ended.
+			if existing.Status == topology.LaunchStatusLaunching && len(launchProcessIDs(existing)) > 0 {
+				followKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken))
+				if tokErr == nil && followKey != "" {
+					return executeLaunchFollowResume(ctx, client, followKey, input, corpus, stateDir, existing, apiHost)
+				}
+			}
 			if existing.Status == topology.LaunchStatusLaunched &&
 				(pendingPipelineConfigurations(existing) || (input.SkipPipelineSetup.Bool() && !pipelineSkipRecorded(existing))) {
 				// Stage-first (P-LP-14): prefer the staged secret, explicit
@@ -798,6 +807,50 @@ func executeLaunchPipelineResume(
 	return launchLaunchedResponse(corpus, state, stateDir), nil, nil
 }
 
+// executeLaunchFollowResume follows a launching launch's recorded processes
+// again with the launch-window token, and finishes it the way the first
+// publish would have: failed, still not confirmed, or launched.
+func executeLaunchFollowResume(
+	ctx context.Context,
+	client platform.Client,
+	launchKey string,
+	input WorkflowInput,
+	corpus []workflow.KnowledgeAtom,
+	stateDir string,
+	state *launchState,
+	apiHost string,
+) (*mcp.CallToolResult, any, error) {
+	admin, err := newLaunchAdmin(ctx, client, state, launchKey, apiHost)
+	if err != nil {
+		return launchFailedAuthResponse(corpus, err), nil, nil
+	}
+	defer admin.Close()
+
+	outcome, seen := finalizeImportedRuntimes(ctx, admin, admin, state, pipelineCheckInputs{
+		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
+		TagRegexOverride:  input.PipelineTagRegex,
+		Runtimes:          pipelineRuntimesForState(stateDir, input, state),
+	})
+	_ = writeLaunchState(stateDir, state)
+	_ = appendAuditLog(stateDir, launchAuditEntry{
+		LaunchID:          state.LaunchID,
+		Action:            "follow-recheck",
+		SourceProjectID:   state.SourceProjectID,
+		TargetProjectID:   state.TargetProjectID,
+		TargetProjectName: state.TargetProjectName,
+		Result:            launchOutcomeResult(outcome),
+		ErrorMessage:      stringIf(outcome == launchFinalizePollFailed, state.LastError),
+	})
+	switch outcome {
+	case launchFinalizePollFailed:
+		return launchFirstDeployFailedResponse(state, state.TargetProjectID), nil, nil
+	case launchFinalizeUnconfirmed:
+		return launchUnconfirmedResponse(state, seen), nil, nil
+	case launchFinalizeLaunched:
+	}
+	return launchLaunchedResponse(corpus, state, stateDir), nil, nil
+}
+
 // executeLaunchMutation runs the read-modify-write mutation pipeline:
 //  1. Construct ProjectAdminClient from launchKey (validates key).
 //  2. Build LaunchBundle from source state.
@@ -1107,7 +1160,7 @@ func executeLaunchMutation(
 			SourceYAMLSHA256:  launchBundle.SourceSnapshot.ZeropsYAMLSHA256,
 			Classifications:   classifications,
 			HAOptOut:          input.KeepNonHA,
-			Result:            "unknown",
+			Result:            launchAuditUnknown,
 			ErrorMessage:      state.LastError,
 		})
 		return convertError(platform.NewPlatformError(
@@ -1179,7 +1232,7 @@ func executeLaunchMutation(
 	_ = writeLaunchState(stateDir, state) // pre-finalize snapshot for resume
 
 	// Shared post-import tail: poll → pipeline check. Same helper the existing-project path uses (LAUNCH-2 parity).
-	outcome := finalizeImportedRuntimes(ctx, admin, admin, state, pipelineCheckInputs{
+	outcome, seen := finalizeImportedRuntimes(ctx, admin, admin, state, pipelineCheckInputs{
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
 		Runtimes:          state.RuntimeProds,
@@ -1196,14 +1249,19 @@ func executeLaunchMutation(
 		SourceYAMLSHA256:  launchBundle.SourceSnapshot.ZeropsYAMLSHA256,
 		Classifications:   classifications,
 		HAOptOut:          input.KeepNonHA,
-		Result:            boolStr(outcome == launchFinalizeLaunched, "success", "failure"),
-		ErrorMessage:      stringIf(outcome != launchFinalizeLaunched, state.LastError),
+		Result:            launchOutcomeResult(outcome),
+		ErrorMessage:      stringIf(outcome == launchFinalizePollFailed, state.LastError),
 	})
 
 	switch outcome {
 	case launchFinalizePollFailed:
 		_ = corpus // launchFirstDeployFailedResponse is corpus-independent
 		return launchFirstDeployFailedResponse(state, result.ProjectID), nil, nil
+	case launchFinalizeUnconfirmed:
+		// The project and its services exist either way: the back-reference
+		// says so, and is idempotent for the publish that confirms them.
+		recordProdLaunchBackRefs(stateDir, state, resolved)
+		return launchUnconfirmedResponse(state, seen), nil, nil
 	case launchFinalizeLaunched:
 		recordProdLaunchBackRefs(stateDir, state, resolved)
 		return launchLaunchedResponse(corpus, state, stateDir), nil, nil
@@ -1248,28 +1306,40 @@ func recordProdLaunchBackRefs(stateDir string, state *launchState, runtimes []re
 	}
 }
 
+// launchFollowSeen is what one follow of a launch's imported processes saw:
+// each process seen to end, and each one still running when the follow
+// stopped (ops.StillRunningError). Nothing of it is stored: a later publish
+// follows the recorded ProcessIDs again.
+type launchFollowSeen struct {
+	Ended       []string // "<process id> (<service>)"
+	Running     []string // process ids
+	RunningSaid []string // "<service>: <the follow's words>"
+}
+
 // pollImportedServices follows every recorded service-stack process to
 // its end. Any FAILED process surfaces as an error with the offending
-// process ID + reason; success returns nil. A follow that stopped while
-// processes may still run is no failure: they are named in the state's
-// warnings (ops.StillRunningError) and the launch goes on.
+// process ID + reason. A follow that stopped while a process may still run
+// is no failure and no success: the process is returned as running, and the
+// launch is not confirmed yet.
 //
 // Uses ops.PollProcess via the ProcessGetter interface — same poll
 // machinery as deploy_ssh / deploy_local / scale / manage, including
 // the "no progress notification before response" race-avoidance pattern.
 // Launch passes nil onProgress because the launch workflow returns a
 // summary response per call, not interactive progress.
-func pollImportedServices(ctx context.Context, admin ops.ProcessGetter, state *launchState) error {
+func pollImportedServices(ctx context.Context, admin ops.ProcessGetter, state *launchState) (launchFollowSeen, error) {
+	var seen launchFollowSeen
 	for _, svc := range state.ImportedServices {
 		for _, pid := range svc.ProcessIDs {
 			proc, err := ops.FollowProcess(ctx, admin, pid, nil)
 			var running *ops.StillRunningError
 			if errors.As(err, &running) {
-				state.Warnings = append(state.Warnings, fmt.Sprintf("service %s: %v", svc.Name, running))
+				seen.Running = append(seen.Running, pid)
+				seen.RunningSaid = append(seen.RunningSaid, fmt.Sprintf("%s: %v", svc.Name, running))
 				continue
 			}
 			if err != nil {
-				return fmt.Errorf("poll process %s (service %s): %w", pid, svc.Name, err)
+				return seen, fmt.Errorf("poll process %s (service %s): %w", pid, svc.Name, err)
 			}
 			if proc == nil {
 				continue
@@ -1282,11 +1352,12 @@ func pollImportedServices(ctx context.Context, admin ops.ProcessGetter, state *l
 				if proc.FailReason != nil {
 					reason = *proc.FailReason
 				}
-				return fmt.Errorf("service %s: process %s terminal status %s (%s)", svc.Name, pid, proc.Status, reason)
+				return seen, fmt.Errorf("service %s: process %s terminal status %s (%s)", svc.Name, pid, proc.Status, reason)
 			}
+			seen.Ended = append(seen.Ended, fmt.Sprintf("%s (%s)", pid, svc.Name))
 		}
 	}
-	return nil
+	return seen, nil
 }
 
 // isProcessSuccess reports whether the process finished (ops.ProcessOutcome).
@@ -1299,9 +1370,27 @@ func isProcessSuccess(proc *platform.Process) bool {
 type launchFinalizeOutcome int
 
 const (
-	launchFinalizeLaunched   launchFinalizeOutcome = iota // all services imported + deployed
-	launchFinalizePollFailed                              // import OK but a build/start process failed
+	launchFinalizeLaunched    launchFinalizeOutcome = iota // all services imported + deployed
+	launchFinalizePollFailed                               // import OK but a build/start process failed
+	launchFinalizeUnconfirmed                              // a process was not seen to end: still launching
 )
+
+// launchAuditUnknown is the audit Result of a write whose outcome is not
+// known: Zerops may or may not have done it.
+const launchAuditUnknown = "unknown"
+
+// launchOutcomeResult is the audit Result of a finalize outcome: a launch
+// with a process not seen to end is neither success nor failure.
+func launchOutcomeResult(outcome launchFinalizeOutcome) string {
+	switch outcome {
+	case launchFinalizeLaunched:
+		return "success"
+	case launchFinalizeUnconfirmed:
+		return launchAuditUnknown
+	case launchFinalizePollFailed:
+	}
+	return "failure"
+}
 
 // finalizeImportedRuntimes runs the post-import tail shared by the new-
 // and existing-project mutation paths. LAUNCH-2: the existing-project
@@ -1317,17 +1406,24 @@ func finalizeImportedRuntimes(
 	integ pipelineIntegrationReader,
 	state *launchState,
 	pipelineInputs pipelineCheckInputs,
-) launchFinalizeOutcome {
+) (launchFinalizeOutcome, launchFollowSeen) {
 	state.Status = topology.LaunchStatusLaunching
-	if err := pollImportedServices(ctx, prober, state); err != nil {
+	seen, err := pollImportedServices(ctx, prober, state)
+	if err != nil {
 		state.Status = topology.LaunchStatusFailed
 		state.LastError = formatPlatformErrorForAudit(err)
-		return launchFinalizePollFailed
+		return launchFinalizePollFailed, seen
+	}
+	// Launched is set only when every process was seen to end; one still
+	// running keeps the launch at launching, and a later publish follows
+	// the recorded processes again.
+	if len(seen.Running) > 0 {
+		return launchFinalizeUnconfirmed, seen
 	}
 	state.Status = topology.LaunchStatusConfiguringPipeline
 	executeLaunchPipelineCheck(ctx, integ, state, pipelineInputs)
 	state.Status = topology.LaunchStatusLaunched
-	return launchFinalizeLaunched
+	return launchFinalizeLaunched, seen
 }
 
 // readAndValidateSourceState runs source-control gate before the
@@ -2108,6 +2204,12 @@ func launchResumeResponse(corpus []workflow.KnowledgeAtom, state *launchState, s
 		// stateless), so this branch is defensive: any future writer
 		// of the status to a state file lands here.
 		resp.Guidance = "Launch in progress. State file shows targetProjectID " + state.TargetProjectID + "."
+		if ids := launchProcessIDs(state); state.Status == topology.LaunchStatusLaunching && len(ids) > 0 {
+			resp.Guidance = launchUnconfirmedWords(state.TargetProjectID, nil, nil, ids) +
+				" This call had no launch-window token to follow them with."
+			resp.ProductionProjectID = state.TargetProjectID
+			resp.ImportedServices = state.ImportedServices
+		}
 	case topology.LaunchStatusLaunched:
 		// Handled by the early-return above; case kept for exhaustiveness.
 	}

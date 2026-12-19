@@ -1126,64 +1126,27 @@ func (c *importTimesOut) ImportServices(context.Context, string, string) (*platf
 	return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer \"import services into project p\" (API request timed out): it may or may not have been done", "")
 }
 
-// TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain: an import the
-// platform did not answer in time is read back from the project once and never
-// sent again. Each service it made — a process created on it since the import
-// was sent — answers with those processes, ended ones too, to be polled as the
-// import's answer would be; one listed with none was there before it and one
-// not listed was not made, each named.
+// TestImport_IMUnanswered_AnImportWithoutAnAnswerSaysSoAndIsNotSentAgain: an
+// import the platform did not answer in time is sent once; its answer says
+// Zerops did not answer and the import may or may not be running, and zcp
+// reads nothing to guess what it did.
 // witness: internal/ops/import.go | if platform.IsUncertain(err) { → if false {
-func TestImport_IMReadBack_ATimedOutImportIsReadBackNeverSentAgain(t *testing.T) {
+func TestImport_IMUnanswered_AnImportWithoutAnAnswerSaysSoAndIsNotSentAgain(t *testing.T) {
 	t.Parallel()
-	content := "services:\n  - hostname: api\n    type: nodejs@22\n  - hostname: db\n    type: postgresql@16\n    mode: NON_HA\n  - hostname: web\n    type: nodejs@22\n"
-	t.Run("some services there", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			now, before := time.Now().UTC().Format(time.RFC3339Nano), time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
-			on := func(id, name string) []platform.ServiceStackRef {
-				return []platform.ServiceStackRef{{ID: id, Name: name}}
-			}
-			client := &importTimesOut{Mock: platform.NewMock().
-				WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("CREATING")}, {ID: "svc-web", Name: "web", Status: platform.ReadServiceStatus("ACTIVE")}}).
-				WithProjectProcesses([]platform.Process{
-					{ID: "proc-create", ActionName: "stack.create", Status: platform.ProcessStatusFailed, Created: now, ServiceStacks: on("svc-api", "api")},
-					{ID: "proc-earlier", ActionName: "stack.create", Status: platform.ProcessStatusFinished, Created: before, ServiceStacks: on("svc-api", "api")},
-					{ID: "proc-web", ActionName: "stack.restart", Status: platform.ProcessStatusRunning, Created: now, ServiceStacks: on("svc-web", "web")},
-				})}
-			result, err := Import(t.Context(), client, "proj-1", content, "", false, "")
-			if err != nil {
-				t.Fatalf("a timed-out import that made api failed: %v", err)
-			}
-			if client.imports != 1 {
-				t.Errorf("imports sent = %d, want 1", client.imports)
-			}
-			want := []ImportProcessOutput{{ProcessID: "proc-create", ActionName: "stack.create", Status: platform.ProcessStatusFailed, Service: "api", ServiceID: "svc-api"}}
-			if !reflect.DeepEqual(result.Processes, want) {
-				t.Errorf("processes = %+v, want %+v", result.Processes, want)
-			}
-			var named []string
-			for _, se := range result.ServiceErrors {
-				if se.Code == platform.ErrAPITimeout {
-					named = append(named, se.Service)
-				}
-			}
-			if !slices.Equal(named, []string{"db", "web"}) {
-				t.Errorf("service errors = %+v, want db (not made) and web (there before) named", result.ServiceErrors)
-			}
-		})
-	})
-	t.Run("nothing there", func(t *testing.T) {
-		t.Parallel()
-		client := &importTimesOut{Mock: platform.NewMock()}
-		_, err := Import(t.Context(), client, "proj-1", content, "", false, "")
-		var pe *platform.PlatformError
-		if !errors.As(err, &pe) || pe.Code != platform.ErrZeropsWriteUncertain || !strings.Contains(pe.Message, "api, db, web") {
-			t.Fatalf("err = %v, want ZEROPS_WRITE_UNCERTAIN naming api, db, web as not made", err)
-		}
-		if client.imports != 1 {
-			t.Errorf("imports sent = %d, want 1", client.imports)
-		}
-	})
+	client := &importTimesOut{Mock: platform.NewMock()}
+	_, err := Import(t.Context(), client, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", false, "")
+	var pe *platform.PlatformError
+	if !errors.As(err, &pe) || pe.Code != platform.ErrZeropsWriteUncertain ||
+		!strings.Contains(pe.Message, "did not answer the import of api") || !strings.Contains(pe.Message, "may or may not be running") ||
+		!strings.Contains(pe.Suggestion, "Nothing was sent again") {
+		t.Fatalf("err = %v, want ZEROPS_WRITE_UNCERTAIN saying Zerops did not answer, nothing sent again", err)
+	}
+	if client.imports != 1 {
+		t.Errorf("imports sent = %d, want 1", client.imports)
+	}
+	if n := client.CallCount("GetProjectProcessesDirect"); n != 0 {
+		t.Errorf("project processes read %d times, want none", n)
+	}
 }
 
 // witness: internal/ops/import.go | 	if selfID == "" { → 	if true {

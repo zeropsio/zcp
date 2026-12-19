@@ -216,12 +216,12 @@ func Import(
 	result, err := client.ImportServices(ctx, projectID, yamlContent)
 	fmt.Fprintf(os.Stderr, "[zcp] import of %s into project %s answered in %d ms (err %v)\n", strings.Join(hostnames, ", "), projectID, time.Since(sent).Milliseconds(), err)
 	if platform.IsUncertain(err) {
-		out, err := readBackImport(ctx, client, projectID, hostnames, sent, warnings, projectEnvsSet)
-		if err != nil {
-			return nil, err
-		}
-		writeCreatedPoolBearers(ctx, client, bearerOn, doc, out)
-		return out, nil
+		// No answer within the request bound (IM-UNANSWERED): the answer says
+		// so and nothing else. zcp looks nothing up and sends nothing again;
+		// the import may or may not be running.
+		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
+			fmt.Sprintf("Zerops did not answer the import of %s into project %s within %s (%v). The import may or may not be running.", strings.Join(hostnames, ", "), projectID, platform.DefaultAPITimeout, err),
+			"Nothing was sent again. Read the project's services with zerops_discover before any new import.")
 	}
 	if err != nil {
 		return nil, err
@@ -275,77 +275,6 @@ func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID
 			out.Warnings = append(out.Warnings, fmt.Sprintf("The pool %s was created, but its bearer reference %s was not written on this zcp service: %s. Its leases are refused until zcp writes it at its next start.", pool, key, platform.WordsOf(err)))
 		}
 	}
-}
-
-// readBackImport answers an import whose answer was lost (platform.IsUncertain:
-// no answer within platform.DefaultAPITimeout, among others; IM-READ-BACK) from the project, read back once and
-// never by sending the import again: an import cut off may still be made. An imported hostname is
-// this import's when its stack carries a create (importMakes) since the import
-// was sent; that stack's processes since then answer, live or ended, and are
-// polled as the import's own answer would be. A hostname listed with no such process was there before
-// it, and one not listed was not made: each is a service error. None made is
-// the timeout, naming them.
-func readBackImport(ctx context.Context, client platform.Client, projectID string, hostnames []string, sent time.Time, warnings, projectEnvsSet []string) (*ImportResult, error) {
-	named := strings.Join(hostnames, ", ")
-	notAnswered := fmt.Sprintf("The platform did not answer the import of %s within %s", named, platform.DefaultAPITimeout)
-	services, err := client.ListServicesDirect(ctx, projectID)
-	if err != nil {
-		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
-			fmt.Sprintf("%s, and the project could not be read back: %v.", notAnswered, err),
-			"Nothing was sent again: the platform may still be creating them. Read the project with zerops_discover before importing anything again.")
-	}
-	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
-	if err != nil {
-		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
-			fmt.Sprintf("%s, and the project's processes could not be read back: %v.", notAnswered, err),
-			"Nothing was sent again: the platform may still be creating them. Read the project with zerops_discover before importing anything again.")
-	}
-	out := &ImportResult{ProjectID: projectID, ProjectEnvsSet: projectEnvsSet,
-		Warnings: append(warnings, fmt.Sprintf("The platform did not answer the import within %s; the project was read back once and nothing was sent again.", platform.DefaultAPITimeout))}
-	for _, hostname := range hostnames {
-		i := slices.IndexFunc(services, func(s platform.ServiceStack) bool { return s.Name == hostname })
-		if i < 0 {
-			out.ServiceErrors = append(out.ServiceErrors, ServiceImportError{Service: hostname, Code: platform.ErrAPITimeout,
-				Message: fmt.Sprintf("the platform did not answer the import within %s and %s is not in the project; it was not sent again", platform.DefaultAPITimeout, hostname)})
-			continue
-		}
-		id := services[i].ID
-		var since []platform.Process
-		for _, p := range processes {
-			if createdSince(p.Created, sent) && slices.ContainsFunc(p.ServiceStacks, func(ref platform.ServiceStackRef) bool { return ref.ID == id }) {
-				since = append(since, p)
-			}
-		}
-		if slices.ContainsFunc(since, func(p platform.Process) bool { return slices.Contains(importMakes, p.ActionName) }) {
-			for _, p := range since {
-				out.Processes = append(out.Processes, ImportProcessOutput{ProcessID: p.ID, ActionName: p.ActionName, Status: p.Status,
-					Service: hostname, ServiceID: id, FailReason: p.FailReason})
-			}
-		} else {
-			out.ServiceErrors = append(out.ServiceErrors, ServiceImportError{Service: hostname, Code: platform.ErrAPITimeout,
-				Message: fmt.Sprintf("the platform did not answer the import within %s, and %s was in the project with nothing started on it since; it was not sent again", platform.DefaultAPITimeout, hostname)})
-		}
-	}
-	if len(out.Processes) == 0 {
-		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
-			fmt.Sprintf("%s, and the project shows none of them made by it.", notAnswered),
-			"Nothing was sent again. Read the project with zerops_discover; import a service again only when it is still not there.")
-	}
-	return out, nil
-}
-
-// importMakes are the actions of the process an import makes a stack with.
-var importMakes = []string{"stack.create", "stack.import"}
-
-// importClockSkew is how far a process's creation, on the platform's clock,
-// may read before the moment zcp sent the import that made it.
-const importClockSkew = 5 * time.Second
-
-// createdSince reports whether a process created at created (RFC 3339) was
-// created since sent, give or take importClockSkew.
-func createdSince(created string, sent time.Time) bool {
-	at, err := time.Parse(time.RFC3339Nano, created)
-	return err == nil && !at.Before(sent.Add(-importClockSkew))
 }
 
 // listExistingHostnames returns the set of hostnames currently provisioned

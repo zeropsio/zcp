@@ -442,7 +442,7 @@ func TestPollImportedServices_AllSuccess(t *testing.T) {
 			{ID: "svc1", Name: "app", ProcessIDs: []string{"p1"}},
 		},
 	}
-	if err := pollImportedServices(context.Background(), mock, state); err != nil {
+	if _, err := pollImportedServices(context.Background(), mock, state); err != nil {
 		t.Fatalf("expected nil, got %v", err)
 	}
 }
@@ -460,7 +460,7 @@ func TestPollImportedServices_FailedProcess(t *testing.T) {
 			{ID: "svc1", Name: "app", ProcessIDs: []string{"p1"}},
 		},
 	}
-	err := pollImportedServices(context.Background(), mock, state)
+	_, err := pollImportedServices(context.Background(), mock, state)
 	if err == nil {
 		t.Fatal("expected error for FAILED process")
 	}
@@ -483,7 +483,7 @@ func TestPollImportedServices_NoProcessesNoOp(t *testing.T) {
 			{ID: "svc1", Name: "db"}, // ProcessIDs empty
 		},
 	}
-	if err := pollImportedServices(context.Background(), mock, state); err != nil {
+	if _, err := pollImportedServices(context.Background(), mock, state); err != nil {
 		t.Fatalf("expected nil for empty process list, got %v", err)
 	}
 }

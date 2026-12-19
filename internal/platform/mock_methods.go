@@ -636,10 +636,10 @@ func (m *Mock) GetServiceStackExport(_ context.Context, _ string) (string, error
 }
 
 func (m *Mock) ImportServices(_ context.Context, projectID string, yamlContent string) (*ImportResult, error) {
+	m.trackCall("ImportServices") // a refused import was still sent
 	if err := m.getError("ImportServices"); err != nil {
 		return nil, err
 	}
-	m.trackCall("ImportServices")
 	m.mu.Lock()
 	m.CapturedImportYAML = yamlContent
 	m.CapturedImportProjectID = projectID

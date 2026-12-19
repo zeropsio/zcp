@@ -786,3 +786,9 @@ func (c *countedReads) GetProcess(ctx context.Context, id string) (*platform.Pro
 	c.reads.Add(1)
 	return c.Mock.GetProcess(ctx, id)
 }
+
+// pollBuild is pollBuildFollowing with no push to read, on svc-1, the one
+// service these tests name.
+func pollBuild(ctx context.Context, client platform.Client, _ string, buildFrom int, onProgress ProgressCallback, cfg waitConfig) (*platform.AppVersionEvent, error) {
+	return pollBuildFollowing(ctx, client, "svc-1", buildFrom, nil, onProgress, cfg)
+}

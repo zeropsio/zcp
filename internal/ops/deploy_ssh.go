@@ -407,7 +407,7 @@ func deploySSH(
 	}
 	// uploaded is the push's output up to its upload, when the build is
 	// awaited in a call of its own; output is the call that ends with the build.
-	versionName, uploaded, output, err := sshPush(ctx, sshDeployer, authInfo, sshPushSource{
+	versionName, pushDir, uploaded, output, err := sshPush(ctx, sshDeployer, authInfo, sshPushSource{
 		name: sourceName, gitRunner: gitRunner, workingDir: sourceWorkingDir, unlockGit: unlockGit,
 		sha: sha, resolvedSHA: resolvedSHA, branch: branch, dirty: dirty,
 	}, target.ID, workingDir, setup, includeGit)
@@ -420,6 +420,9 @@ func deploySSH(
 		warnings:   withUploadWarning(warnings, upload),
 		notCarried: notCarried, envFiles: envFiles, repoState: repoState, toPool: toPool, poolLease: poolLease,
 		upload: upload.size, buildFrom: buildFrom,
+	}
+	if pushDir != "" {
+		outcome.pushEnd = func(ctx context.Context) pushWord { return readPushEnd(ctx, sshDeployer, sourceName, pushDir) }
 	}
 	if err != nil {
 		// A self-deploy's build replaces the source, dropping the wait's
@@ -437,8 +440,9 @@ func deploySSH(
 
 // pushWorkingTree runs a working-tree push in pushDir (buildSSHCommand) and
 // returns once zcli said it is deploying: from there the build is a Zerops
-// process PollBuild follows on pushes, so no ssh call waits for zcli's exit
-// beside it (it held the deploy up to 5 min with no progress said). The
+// process PollBuild follows on pushes, and zcli's exit is read beside it only
+// until the build appears (readPushEnd, BW-PUSH-END), never for the build's
+// length (an ssh call held the deploy up to 5 min with no progress said). The
 // detached zcli runs on to its end; buildSSHCommand's sweep removes its run
 // directory after an hour. uploaded is the push's output up to its upload,
 // output the failed call's. unlockGit runs once zcli's git work is done or
@@ -501,6 +505,9 @@ type sshDeployOutcome struct {
 	upload *UploadSize
 	// buildFrom is the first sequence the push's build can have.
 	buildFrom int
+	// pushEnd waits for the detached zcli's exit (nil for a push that is
+	// not detached).
+	pushEnd func(context.Context) pushWord
 }
 
 // result is the BUILD_TRIGGERED DeployResult carrying message.
@@ -528,6 +535,7 @@ func (o sshDeployOutcome) result(message string) *DeployResult {
 
 		ReachesNewContainersOnly: o.toPool,
 		buildFrom:                o.buildFrom,
+		pushEnd:                  o.pushEnd,
 	}
 }
 
@@ -844,23 +852,25 @@ type sshPushSource struct {
 }
 
 // sshPush runs zcli push on the source and names the version it builds.
-func sshPush(ctx context.Context, sshDeployer SSHDeployer, authInfo auth.Info, src sshPushSource, targetID, workingDir, setup string, includeGit bool) (versionName string, uploaded, output []byte, err error) {
+// pushDir is the detached push's run directory ("" for a commit's push,
+// which is not detached).
+func sshPush(ctx context.Context, sshDeployer SSHDeployer, authInfo auth.Info, src sshPushSource, targetID, workingDir, setup string, includeGit bool) (versionName, pushDir string, uploaded, output []byte, err error) {
 	if src.sha != "" {
 		headSHA, headBranch, _, _, _ := git.HeadStatus(ctx, src.gitRunner, src.workingDir)
 		versionName = commitVersionName(src.resolvedSHA, headSHA, headBranch)
 		// The commit's tree is already extracted and the push reads no git.
 		src.unlockGit()
 		output, err = execPush(ctx, sshDeployer, src.name, buildSSHCommandSHA(targetID, workingDir, setup, versionName), pushKeyInput(authInfo))
-		return versionName, nil, output, err
+		return versionName, "", nil, output, err
 	}
 	// GF-10: a plain working-tree deploy also passes --version-name when the
 	// source has a reachable HEAD — its branch and short sha, with a "-dirty"
 	// suffix on top of an uncommitted working tree (versionNameFor).
 	versionName = versionNameFor(src.branch, src.resolvedSHA, src.dirty)
-	pushDir := "/tmp/zcp-push-" + rand.Text()
+	pushDir = "/tmp/zcp-push-" + rand.Text()
 	uploaded, output, err = pushWorkingTree(ctx, sshDeployer, src.name, pushDir,
 		buildSSHCommand(targetID, workingDir, setup, includeGit, versionName, pushDir), pushKeyInput(authInfo), src.unlockGit)
-	return versionName, uploaded, output, err
+	return versionName, pushDir, uploaded, output, err
 }
 
 func buildSSHCommand(targetServiceID, workingDir, setup string, includeGit bool, versionName, pushDir string) string {

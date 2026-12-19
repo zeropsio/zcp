@@ -123,6 +123,9 @@ type DeployResult struct {
 	// target, read before its push (readBuildFrom): PollBuild follows only
 	// a version from it on.
 	buildFrom int
+	// pushEnd waits for a detached push's exit, read until its build appears
+	// (BW-PUSH-END); nil for a push that is not detached.
+	pushEnd func(context.Context) pushWord
 }
 
 // GitPushResult contains the outcome of a git-push deploy operation.

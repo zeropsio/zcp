@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -148,23 +150,67 @@ func PollBuild(
 	result *DeployResult,
 	onProgress ProgressCallback,
 ) (*platform.AppVersionEvent, error) {
-	return pollBuild(ctx, client, result.TargetServiceID, result.buildFrom, onProgress, buildWait)
+	return pollBuildFollowing(ctx, client, result.TargetServiceID, result.buildFrom, result.pushEnd, onProgress, buildWait)
 }
 
-func pollBuild(
+// pollBuildFollowing is pollBuild beside the push's own end (pushEnd, nil for
+// none): until the build appears, zcli's exit wakes the wait too, and a
+// non-zero one ends it as a PushEndedError with zcli's words; once the build
+// appears the push's wait is stopped (BW-PUSH-END).
+func pollBuildFollowing(
 	ctx context.Context,
 	client platform.Client,
 	serviceStackID string,
 	buildFrom int,
+	pushEnd func(context.Context) pushWord,
 	onProgress ProgressCallback,
 	cfg waitConfig,
 ) (*platform.AppVersionEvent, error) {
+	var word atomic.Pointer[pushWord]
+	open := client.Pushes
+	stopEnd := func(string) {}
+	if pushEnd != nil {
+		endCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var appeared atomic.Pointer[string]
+		stopEnd = func(status string) {
+			appeared.CompareAndSwap(nil, &status)
+			cancel()
+		}
+		ended := make(chan struct{})
+		started := time.Now()
+		go func() {
+			w := pushEnd(endCtx)
+			word.Store(&w)
+			close(ended)
+			said := "no exit read"
+			switch {
+			case appeared.Load() != nil:
+				said = "stopped: the build appeared at " + *appeared.Load()
+			case w.seen:
+				said = fmt.Sprintf("zcli exit %d", w.rc)
+			}
+			fmt.Fprintf(os.Stderr, "[zcp] push end on service %s after %d ms: %s\n", serviceStackID, time.Since(started).Milliseconds(), said)
+		}()
+		open = func(session context.Context) (<-chan struct{}, error) {
+			pushes, err := client.Pushes(session)
+			if err != nil {
+				return nil, err
+			}
+			return wakeAlso(session, pushes, ended), nil
+		}
+	}
 	read := func() (*platform.AppVersionEvent, bool, error) {
 		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
 		if err != nil {
 			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
 		build := deployBuild(versions, buildFrom)
+		if buildAppeared(build) {
+			stopEnd(build.Status)
+		} else if w := word.Load(); w != nil && w.seen && w.rc != 0 {
+			return build, false, &PushEndedError{ServiceID: serviceStackID, ExitCode: w.rc, Words: w.words}
+		}
 		return build, build != nil && isBuildTerminal(build), nil
 	}
 	var waiting func(*platform.AppVersionEvent, time.Duration)
@@ -177,7 +223,7 @@ func pollBuild(
 			onProgress(fmt.Sprintf("Build %s: %s", serviceStackID, status), waitProgress(elapsed, cfg), 100)
 		}
 	}
-	build, err := awaitPushes(ctx, client.Pushes, cfg, read, waiting)
+	build, err := awaitPushes(ctx, open, cfg, read, waiting)
 	if errors.Is(err, errWaitUp) {
 		return build, platform.NewPlatformError(
 			platform.ErrAPITimeout,
@@ -186,6 +232,38 @@ func pollBuild(
 		)
 	}
 	return build, err
+}
+
+// buildAppeared reports whether build is past its upload: Zerops has a build
+// process for it, so zcli's request for the build was taken.
+func buildAppeared(build *platform.AppVersionEvent) bool {
+	return build != nil && (build.Build != nil || build.Status != platform.AppVersionStatusUploading)
+}
+
+// wakeAlso is pushes, woken once more when also closes.
+func wakeAlso(ctx context.Context, pushes, also <-chan struct{}) <-chan struct{} {
+	out := make(chan struct{})
+	go func() {
+		defer close(out)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-pushes:
+				if !ok {
+					return
+				}
+			case <-also:
+				also = nil
+			}
+			select {
+			case out <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
 }
 
 // deployBuild is the deploy's build among a service's versions: the newest

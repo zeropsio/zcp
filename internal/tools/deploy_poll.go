@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -45,6 +46,21 @@ func pollDeployBuild(
 	}
 
 	event, err := ops.PollBuild(ctx, client, result, onProgress)
+	var pushEnded *ops.PushEndedError
+	if errors.As(err, &pushEnded) {
+		// zcli's own exit, before Zerops showed a build: the deploy failed
+		// with zcli's words (BW-PUSH-END).
+		result.Status = deployStatusPushFailed
+		result.FailedPhase = "push"
+		result.Message = pushEnded.Error()
+		result.Suggestion = "Zerops showed no build of this deploy: fix what zcli names and deploy again. When zcli says Zerops did not answer, read zerops_events first: a build of this version may still start."
+		result.NextActions = result.Suggestion
+		if event != nil {
+			result.AppVersionID = event.ID
+			result.BuildStatus = event.Status
+		}
+		return
+	}
 	if err != nil {
 		// Timeout or context cancellation — keep original BUILD_TRIGGERED status,
 		// naming the build that runs on so the client follows it.
@@ -183,6 +199,10 @@ func pollDeployBuild(
 		}
 	}
 }
+
+// deployStatusPushFailed is a deploy whose zcli push failed after its upload
+// and before Zerops showed its build.
+const deployStatusPushFailed = "PUSH_FAILED"
 
 // platformBuildToken is the Zerops platform's canonical "build" identifier —
 // the same wire string surfaces as a failure-PHASE id (here), a timeline

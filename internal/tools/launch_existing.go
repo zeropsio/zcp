@@ -373,14 +373,24 @@ func executeExistingProjectMutation(
 	// block; the API rejects yaml with project: blocks on this endpoint.
 	importResult, err := target.ImportServices(ctx, input.ExistingProjectID, launchBundle.ImportYAML)
 	if err != nil {
+		uncertain := platform.IsUncertain(err)
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
 			Action:            "import-services-failed",
 			SourceProjectID:   sourceProjectID,
 			TargetProjectName: input.ProductionProjectName,
-			Result:            "failure",
+			Result:            boolStr(uncertain, launchAuditUnknown, "failure"),
 			ErrorMessage:      fmt.Sprintf("ImportServices: %v", err),
 		})
+		if uncertain {
+			// No answer within the request bound: Zerops may have taken the
+			// import. Nothing reconciles it here and nothing sends it again;
+			// the agent reads the project before any new import.
+			return convertError(platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
+				fmt.Sprintf("The import of this launch's services into project %s is not confirmed: Zerops did not answer within %s and may have taken it (%v).", input.ExistingProjectID, platform.DefaultAPITimeout, err),
+				"Nothing was sent again. Read the project's services with zerops_discover before any new import; call publish again only when none of this launch's services is in the project."),
+				WithRecovery(&RecoveryHint{Tool: "zerops_discover"}))
+		}
 		return convertError(fmt.Errorf("existing-project services import: %w", err), WithRecoveryStatus())
 	}
 	if importResult == nil {
@@ -419,7 +429,7 @@ func executeExistingProjectMutation(
 	// the same finalize helper the new-project path uses. `target` (the
 	// existing-project-scoped client) satisfies both ops.ProcessGetter and
 	// pipelineIntegrationReader.
-	outcome := finalizeImportedRuntimes(ctx, target, target, state, pipelineCheckInputs{
+	outcome, seen := finalizeImportedRuntimes(ctx, target, target, state, pipelineCheckInputs{
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
 		Runtimes:          state.RuntimeProds,
@@ -429,6 +439,18 @@ func executeExistingProjectMutation(
 			fmt.Sprintf("write launched state: %v", writeErr))
 	}
 
+	if outcome == launchFinalizeUnconfirmed {
+		_ = appendAuditLog(stateDir, launchAuditEntry{
+			LaunchID:          launchID,
+			Action:            "publish-unconfirmed",
+			SourceProjectID:   sourceProjectID,
+			TargetProjectName: input.ProductionProjectName,
+			TargetProjectID:   input.ExistingProjectID,
+			Result:            launchOutcomeResult(outcome),
+		})
+		recordProdLaunchBackRefs(stateDir, state, resolved)
+		return launchUnconfirmedResponse(state, seen)
+	}
 	if outcome != launchFinalizeLaunched {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,

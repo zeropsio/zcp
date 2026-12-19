@@ -38,16 +38,3 @@ func TestImportTool_PFImport_AProcessNotSeenToEndIsNamed(t *testing.T) {
 		t.Errorf("next = %q, want the follow of the unseen processes", parsed.NextActions)
 	}
 }
-
-// witness: internal/tools/workflow_launch_production.go | proc, err := ops.FollowProcess(ctx, admin, pid, nil) → proc, err := ops.PollProcess(ctx, admin, pid, nil)
-func TestPollImportedServices_PFLaunch_AStoppedFollowIsAWarningNotAFailure(t *testing.T) {
-	t.Parallel()
-	mock := platform.NewMock().WithError("GetProcess", platform.NewPlatformError(platform.ErrAPITimeout, "no answer", ""))
-	state := &launchState{ImportedServices: []importedServiceEntry{{ID: "svc1", Name: "app", ProcessIDs: []string{"p1"}}}}
-	if err := pollImportedServices(t.Context(), mock, state); err != nil {
-		t.Fatalf("a follow that stopped failed the launch: %v", err)
-	}
-	if len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "p1") || !strings.Contains(state.Warnings[0], "app") {
-		t.Errorf("warnings = %v, want app's p1 named as still running", state.Warnings)
-	}
-}
