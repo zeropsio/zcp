@@ -50,6 +50,9 @@ func run(m *testing.M) (int, error) {
 	if err := isolate(dir); err != nil {
 		return 0, err
 	}
+	if err := resolveGit(); err != nil {
+		return 0, err
+	}
 	code := m.Run()
 	after, err := os.ReadFile(path)
 	if err != nil {
@@ -59,6 +62,27 @@ func run(m *testing.M) (int, error) {
 		return 0, fmt.Errorf("package tests changed enclosing checkout Git config: %s", path)
 	}
 	return code, nil
+}
+
+// resolveGit puts git's own directory ahead on PATH when the git found there
+// is macOS's /usr/bin/git, an xcrun shim that resolves the developer tools
+// before it execs the real git: a package's thousands of git processes cost
+// 8% more CPU through it. Any other git on PATH (a wrapper, Homebrew's,
+// Linux's) is left as found.
+func resolveGit() error {
+	found, err := exec.LookPath("git")
+	if err != nil || found != "/usr/bin/git" {
+		return nil //nolint:nilerr // no git, or not the shim: nothing to resolve
+	}
+	out, err := exec.CommandContext(context.Background(), "git", "--exec-path").Output()
+	if err != nil {
+		return fmt.Errorf("locate git's exec path: %w", err)
+	}
+	dir := strings.TrimSpace(string(out))
+	if info, err := os.Stat(filepath.Join(dir, "git")); err != nil || info.IsDir() {
+		return nil //nolint:nilerr // no git binary there: keep the shim
+	}
+	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // isolate removes hook bindings as well as inherited config/identity overrides.
