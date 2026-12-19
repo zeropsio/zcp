@@ -32,6 +32,11 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	dir, err := os.MkdirTemp("", "check-witness-test-")
+	if err == nil {
+		// go resolves a module's files through symlinks (macOS's /var is /private/var), and an
+		// overlay names a file by the path go resolves: a symlinked fixture is never mutated.
+		dir, err = filepath.EvalSymlinks(dir)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
