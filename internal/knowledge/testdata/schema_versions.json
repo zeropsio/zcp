@@ -6,6 +6,7 @@
     "alpine/bun@canary",
     "alpine/bun@latest",
     "alpine/bun@nightly",
+    "alpine/deno@2.7",
     "alpine/docker@26",
     "alpine/docker@26.1",
     "alpine/docker@26.1.5",
@@ -58,6 +59,7 @@
     "alpine/php@latest",
     "alpine/python@3.11",
     "alpine/python@3.12",
+    "alpine/python@3.14",
     "alpine/python@latest",
     "alpine/ruby@3.3",
     "alpine/ruby@3.4",
@@ -133,8 +135,7 @@
     "ubuntu/bun@latest",
     "ubuntu/bun@nightly",
     "ubuntu/deno@2",
-    "ubuntu/deno@2.0",
-    "ubuntu/deno@2.0.0",
+    "ubuntu/deno@2.9",
     "ubuntu/deno@latest",
     "ubuntu/dotnet@10",
     "ubuntu/dotnet@8",
@@ -213,6 +214,7 @@
     "valkey:single@8.1",
     "valkey:single@9.0",
     "zcp@1",
+    "zcp@1.1",
     "zcp@latest"
   ]
 }

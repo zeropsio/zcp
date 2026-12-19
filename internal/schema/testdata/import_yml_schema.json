@@ -368,6 +368,7 @@
                     "alpine/bun@canary",
                     "alpine/bun@latest",
                     "alpine/bun@nightly",
+                    "alpine/deno@2.7",
                     "alpine/docker@26",
                     "alpine/docker@26.1",
                     "alpine/docker@26.1.5",
@@ -415,6 +416,7 @@
                     "alpine/php-nginx@latest",
                     "alpine/python@3.11",
                     "alpine/python@3.12",
+                    "alpine/python@3.14",
                     "alpine/python@latest",
                     "alpine/ruby@3.3",
                     "alpine/ruby@3.4",
@@ -484,8 +486,7 @@
                     "ubuntu/bun@latest",
                     "ubuntu/bun@nightly",
                     "ubuntu/deno@2",
-                    "ubuntu/deno@2.0",
-                    "ubuntu/deno@2.0.0",
+                    "ubuntu/deno@2.9",
                     "ubuntu/deno@latest",
                     "ubuntu/dotnet@10",
                     "ubuntu/dotnet@8",
@@ -555,6 +556,7 @@
                     "ubuntu@26.04",
                     "ubuntu@latest",
                     "zcp@1",
+                    "zcp@1.1",
                     "zcp@latest"
                   ]
                 }
@@ -869,6 +871,7 @@
                     "alpine/bun@canary",
                     "alpine/bun@latest",
                     "alpine/bun@nightly",
+                    "alpine/deno@2.7",
                     "alpine/dotnet@10",
                     "alpine/dotnet@8",
                     "alpine/dotnet@9",
@@ -912,6 +915,7 @@
                     "alpine/php-nginx@latest",
                     "alpine/python@3.11",
                     "alpine/python@3.12",
+                    "alpine/python@3.14",
                     "alpine/python@latest",
                     "alpine/ruby@3.3",
                     "alpine/ruby@3.4",
@@ -942,8 +946,7 @@
                     "ubuntu/bun@latest",
                     "ubuntu/bun@nightly",
                     "ubuntu/deno@2",
-                    "ubuntu/deno@2.0",
-                    "ubuntu/deno@2.0.0",
+                    "ubuntu/deno@2.9",
                     "ubuntu/deno@latest",
                     "ubuntu/dotnet@10",
                     "ubuntu/dotnet@8",
@@ -1011,6 +1014,7 @@
                     "ubuntu@26.04",
                     "ubuntu@latest",
                     "zcp@1",
+                    "zcp@1.1",
                     "zcp@latest"
                   ]
                 }
@@ -2145,6 +2149,7 @@
               "alpine/bun@canary",
               "alpine/bun@latest",
               "alpine/bun@nightly",
+              "alpine/deno@2.7",
               "alpine/docker@26",
               "alpine/docker@26.1",
               "alpine/docker@26.1.5",
@@ -2192,6 +2197,7 @@
               "alpine/php-nginx@latest",
               "alpine/python@3.11",
               "alpine/python@3.12",
+              "alpine/python@3.14",
               "alpine/python@latest",
               "alpine/ruby@3.3",
               "alpine/ruby@3.4",
@@ -2267,8 +2273,7 @@
               "ubuntu/bun@latest",
               "ubuntu/bun@nightly",
               "ubuntu/deno@2",
-              "ubuntu/deno@2.0",
-              "ubuntu/deno@2.0.0",
+              "ubuntu/deno@2.9",
               "ubuntu/deno@latest",
               "ubuntu/dotnet@10",
               "ubuntu/dotnet@8",
@@ -2342,6 +2347,7 @@
               "valkey:single@8.1",
               "valkey:single@9.0",
               "zcp@1",
+              "zcp@1.1",
               "zcp@latest"
             ],
             "type": "string"
@@ -2514,6 +2520,7 @@
                                 "alpine/bun@canary",
                                 "alpine/bun@latest",
                                 "alpine/bun@nightly",
+                                "alpine/deno@2.7",
                                 "alpine/dotnet@10",
                                 "alpine/dotnet@8",
                                 "alpine/dotnet@9",
@@ -2545,6 +2552,7 @@
                                 "alpine/php@latest",
                                 "alpine/python@3.11",
                                 "alpine/python@3.12",
+                                "alpine/python@3.14",
                                 "alpine/python@latest",
                                 "alpine/ruby@3.3",
                                 "alpine/ruby@3.4",
@@ -2567,8 +2575,7 @@
                                 "ubuntu/bun@latest",
                                 "ubuntu/bun@nightly",
                                 "ubuntu/deno@2",
-                                "ubuntu/deno@2.0",
-                                "ubuntu/deno@2.0.0",
+                                "ubuntu/deno@2.9",
                                 "ubuntu/deno@latest",
                                 "ubuntu/dotnet@10",
                                 "ubuntu/dotnet@8",
@@ -2628,6 +2635,7 @@
                                   "alpine/bun@canary",
                                   "alpine/bun@latest",
                                   "alpine/bun@nightly",
+                                  "alpine/deno@2.7",
                                   "alpine/dotnet@10",
                                   "alpine/dotnet@8",
                                   "alpine/dotnet@9",
@@ -2659,6 +2667,7 @@
                                   "alpine/php@latest",
                                   "alpine/python@3.11",
                                   "alpine/python@3.12",
+                                  "alpine/python@3.14",
                                   "alpine/python@latest",
                                   "alpine/ruby@3.3",
                                   "alpine/ruby@3.4",
@@ -2681,8 +2690,7 @@
                                   "ubuntu/bun@latest",
                                   "ubuntu/bun@nightly",
                                   "ubuntu/deno@2",
-                                  "ubuntu/deno@2.0",
-                                  "ubuntu/deno@2.0.0",
+                                  "ubuntu/deno@2.9",
                                   "ubuntu/deno@latest",
                                   "ubuntu/dotnet@10",
                                   "ubuntu/dotnet@8",
@@ -2856,7 +2864,13 @@
                             },
                             "failureTimeout": {
                               "description": "Time until container is marked as failed.",
-                              "type": "integer"
+                              "examples": [
+                                "30s",
+                                "5m",
+                                "1h30m"
+                              ],
+                              "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                              "type": "string"
                             },
                             "httpGet": {
                               "additionalProperties": false,
@@ -2887,7 +2901,13 @@
                             },
                             "retryPeriod": {
                               "description": "Time interval between readiness check attempts.",
-                              "type": "integer"
+                              "examples": [
+                                "30s",
+                                "5m",
+                                "1h30m"
+                              ],
+                              "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                              "type": "string"
                             }
                           },
                           "type": "object"
@@ -3000,6 +3020,7 @@
                                   "alpine/bun@canary",
                                   "alpine/bun@latest",
                                   "alpine/bun@nightly",
+                                  "alpine/deno@2.7",
                                   "alpine/docker@26",
                                   "alpine/docker@26.1",
                                   "alpine/docker@26.1.5",
@@ -3031,6 +3052,7 @@
                                   "alpine/nodejs@latest",
                                   "alpine/python@3.11",
                                   "alpine/python@3.12",
+                                  "alpine/python@3.14",
                                   "alpine/python@latest",
                                   "alpine/ruby@3.3",
                                   "alpine/ruby@3.4",
@@ -3057,8 +3079,7 @@
                                   "ubuntu/bun@latest",
                                   "ubuntu/bun@nightly",
                                   "ubuntu/deno@2",
-                                  "ubuntu/deno@2.0",
-                                  "ubuntu/deno@2.0.0",
+                                  "ubuntu/deno@2.9",
                                   "ubuntu/deno@latest",
                                   "ubuntu/dotnet@10",
                                   "ubuntu/dotnet@8",
@@ -3105,6 +3126,7 @@
                                   "ubuntu@26.04",
                                   "ubuntu@latest",
                                   "zcp@1",
+                                  "zcp@1.1",
                                   "zcp@latest"
                                 ]
                               }
@@ -3133,6 +3155,7 @@
                             "alpine/bun@canary",
                             "alpine/bun@latest",
                             "alpine/bun@nightly",
+                            "alpine/deno@2.7",
                             "alpine/docker@26",
                             "alpine/docker@26.1",
                             "alpine/docker@26.1.5",
@@ -3180,6 +3203,7 @@
                             "alpine/php-nginx@latest",
                             "alpine/python@3.11",
                             "alpine/python@3.12",
+                            "alpine/python@3.14",
                             "alpine/python@latest",
                             "alpine/ruby@3.3",
                             "alpine/ruby@3.4",
@@ -3212,8 +3236,7 @@
                             "ubuntu/bun@latest",
                             "ubuntu/bun@nightly",
                             "ubuntu/deno@2",
-                            "ubuntu/deno@2.0",
-                            "ubuntu/deno@2.0.0",
+                            "ubuntu/deno@2.9",
                             "ubuntu/deno@latest",
                             "ubuntu/dotnet@10",
                             "ubuntu/dotnet@8",
@@ -3279,6 +3302,7 @@
                             "ubuntu@26.04",
                             "ubuntu@latest",
                             "zcp@1",
+                            "zcp@1.1",
                             "zcp@latest"
                           ],
                           "type": "string"
@@ -3381,7 +3405,13 @@
                           "properties": {
                             "disconnectTimeout": {
                               "description": "Time until container is disconnected and becomes publicly unavailable.",
-                              "type": "integer"
+                              "examples": [
+                                "30s",
+                                "5m",
+                                "1h30m"
+                              ],
+                              "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                              "type": "string"
                             },
                             "exec": {
                               "additionalProperties": false,
@@ -3399,11 +3429,23 @@
                             },
                             "execPeriod": {
                               "description": "Time interval between health check attempts.",
-                              "type": "integer"
+                              "examples": [
+                                "30s",
+                                "5m",
+                                "1h30m"
+                              ],
+                              "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                              "type": "string"
                             },
                             "failureTimeout": {
                               "description": "Time until container fails after consecutive health check failures (reset by success).",
-                              "type": "integer"
+                              "examples": [
+                                "30s",
+                                "5m",
+                                "1h30m"
+                              ],
+                              "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                              "type": "string"
                             },
                             "httpGet": {
                               "additionalProperties": false,
@@ -3434,7 +3476,13 @@
                             },
                             "recoveryTimeout": {
                               "description": "Time until container is connected and becomes publicly available.",
-                              "type": "integer"
+                              "examples": [
+                                "30s",
+                                "5m",
+                                "1h30m"
+                              ],
+                              "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+                              "type": "string"
                             },
                             "restart": {
                               "description": "What Zerops restarts after the failure timeout: the whole container (default) or only the start commands inside it.",
