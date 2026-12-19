@@ -134,11 +134,12 @@ from `main` at the Mate's birth; `zerops_standup` gives each one's state,
 cause and `next` step.
 
 **Data.** Every lease of a part uses the part's dev database. The part
-reaches it through a value its zerops.yaml declares from the database's
-references (a `DATABASE_URL` built from `${db_hostname}`, `${db_port}`,
-`${db_user}`, `${db_password}`, `${db_dbName}`), in its pool setup and its
-stage setup alike: a lease runs the pool setup, the part's previews the
-stage setup. A migration one branch runs is
+reaches it through a value built from the database's own references (a
+`DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
+`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
+setup, which production builds too, carries the same value only where the
+database has the same hostname in every environment that setup builds. A
+migration one branch runs is
 seen by every other branch at once. Keep migrations additive (new tables and
 columns; nothing renamed or dropped), and agree a destructive one with
 whoever works on the other branches before running it — branches whose
@@ -146,25 +147,27 @@ migrations conflict break each other. No lease gets a database or schema of
 its own.
 
 **A part that calls another.** A call from one part to another is a value
-of the calling part that points at the called part, declared in the calling
-part's zerops.yaml, in `run.envVariables` (or `build.envVariables`) of its
-pool setup and its stage setup alike: the called part's stage hostname
-(`<stage>`, `http://<stage>:<port>`, `${<stage>_hostname}`), never its
-pool's, for a call from its server, the stage's public address
+of the calling part that points at the called part: the called part's stage
+hostname (`<stage>`, `http://<stage>:<port>`, `${<stage>_hostname}`), never
+its pool's, for a call from its server, the stage's public address
 (`https://<stage>-${zeropsSubdomainHost}-<port>.<domain>`) for code that
-runs in the browser. zcp wires each such value in the branch's leases
-and the change's previews to the called part's version of the change; a
-call written only in code reaches `main`'s version of that part, so a
-change to it is tried without its callers. A reference to any other key of
-the called part (a secret, a port) keeps reading its main's preview's
-value. Never set a link, or a database value, as a service variable: that
-belongs to this project's service, not the code, so another Mate of the
-application, or an environment made from it, can start without it and its
-calls or its database connection fail there; the zerops.yaml reaches them
-all.
-A pool's containers hold its setup's values from the pool's last deploy:
-once the change declaring them is on `main`, deploy the pool from `main`
-and roll it out (Pitfalls).
+runs in the browser. Declare it in the calling part's pool setup, in
+`run.envVariables` (or `build.envVariables`) — never in the pool's service
+variables, which stay with this project's pool (another Mate of the
+application can build its pool without them), and never in its stage
+setup: production builds that setup too, and runs no stage hostname. zcp
+wires each such value in the branch's leases to the called part's version
+of the change; a call written only in code reaches `main`'s
+version of that part, so a change to it is tried without its callers. A
+reference to any other key of the called part (a secret, a port) keeps
+reading its main's preview's value. A pool's containers hold its setup's
+values from the pool's last deploy: once the change declaring one is on
+`main`, deploy the pool from `main` and roll it out (Pitfalls).
+
+The stage's own call is wiring of its environment: a service variable of
+the calling part's stage at the called part's stage hostname
+(`zerops_env action=set serviceHostname="<stage>"`). The change's previews
+get the stage's variables wired to the change's version of each part.
 
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls
