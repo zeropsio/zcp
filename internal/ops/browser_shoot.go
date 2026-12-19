@@ -22,14 +22,17 @@ const browserShotTimeoutSeconds = 60
 var browserShotStatusProbe = []string{browserCmdEval,
 	"location.protocol.startsWith('http')?((performance.getEntriesByType('navigation')[0]||{}).responseStatus||0):-1"}
 
-// browserShotImagesWait waits, after the page's own probe, until its
-// document has loaded and every image in the frame has loaded or failed: a
-// picture taken at commit shows the empty boxes of images still on their way.
-// Images below the frame are not waited for; the screenshot shows the frame.
-var browserShotImagesWait = []string{"wait", "--fn",
-	"document.readyState==='complete'&&[...document.images].every(i=>{const r=i.getBoundingClientRect();" +
-		"return i.complete||r.width===0||r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth})",
-	"--timeout", "10000"}
+// browserShotImagesWait waits, before the picture, until the page's document
+// has loaded and every image in the frame has loaded or failed, at most 10 s:
+// a picture taken at commit shows the empty boxes of images still on their
+// way. Images below the frame are not waited for; the screenshot shows the
+// frame. It answers true when they came and false at the bound, never an
+// error, so the walk's later steps (the status probe) still run.
+var browserShotImagesWait = []string{browserCmdEval,
+	"new Promise(done=>{const end=Date.now()+10000;const seen=()=>document.readyState==='complete'&&" +
+		"[...document.images].every(i=>{const r=i.getBoundingClientRect();" +
+		"return i.complete||r.width===0||r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth});" +
+		"const tick=()=>{let ok=false;try{ok=seen()}catch(e){}if(ok||Date.now()>=end){done(ok)}else{setTimeout(tick,100)}};tick()})"}
 
 // browserShotWaitForTimeout bounds the wait for the text a caller names as
 // the app's own result (ShootPage's waitFor).
@@ -54,13 +57,15 @@ type PageShot struct {
 // browserShotWaitForTimeout is an error, since its picture would not show
 // what the caller named.
 func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
-	commands := [][]string{browserShotStatusProbe}
+	// The status is read last, on the document the waits ended on: a page
+	// that answered 200 and then went to an error page is pictured as that.
+	var commands [][]string
 	var named []string
 	if waitFor != "" {
 		named = []string{"wait", "--text", waitFor, "--timeout", strconv.Itoa(int(browserShotWaitForTimeout / time.Millisecond))}
 		commands = append(commands, named)
 	}
-	commands = append(commands, browserShotImagesWait)
+	commands = append(commands, browserShotImagesWait, browserShotStatusProbe)
 	result, err := BrowserBatch(ctx, BrowserBatchInput{
 		URL:            url,
 		Commands:       commands,
@@ -74,17 +79,17 @@ func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
 		}
 		return nil, err
 	}
-	if why := shotFailure(result); why != "" {
-		return nil, errors.New(why)
-	}
 	imagesSeen := false
 	for _, step := range result.Steps {
 		switch {
 		case named != nil && slices.Equal(step.Command, named) && !step.Success:
 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout)
 		case slices.Equal(step.Command, browserShotImagesWait):
-			imagesSeen = step.Success
+			imagesSeen = step.Success && string(step.Result) == `"true"` // evalValuesAsText: the value as JSON text
 		}
+	}
+	if why := shotFailure(result); why != "" {
+		return nil, errors.New(why)
 	}
 	awaited := "the page's load and its in-frame images"
 	if !imagesSeen {

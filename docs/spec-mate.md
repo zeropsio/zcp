@@ -6864,11 +6864,13 @@ its document answered HTTP 4xx or 5xx, the supervisor's page answered instead of
 screenshot came) refuses the describe naming that path and why. Before each picture zcp waits for the
 page's load and its in-frame images (10 s at most) and, with `waitFor` (one line of at most 200
 characters), for that text on the page within 20 s, refusing the describe when it does not appear;
-the answer says per picture what was awaited, "the app's own content unchecked" without `waitFor`.
+the answer says per picture what was awaited, "the app's own content unchecked" without `waitFor`;
+the document's status is read after the waits, so a page that went to an error page meanwhile refuses.
 With no running dev server with an address, the first copy whose server with an address is starting
 under a supervisor whose `ctl version` lists `wait` is waited for through `ctl wait` within a
 minute (an older supervisor is sent no wait); the copy's lease, branch and head are then checked again
-and its servers read again, and the answer says how long zcp waited for which server. A copy that
+and its servers read again; only the server waited for is pictured, once it runs, and the answer says
+how long zcp waited for it. A copy that
 moved meanwhile, or a server still starting, refuses saying which. A copy serves the Draft when it
 holds the Draft's branch, or when it is a classic dev service whose HEAD is the Draft's pushed head
 with no uncommitted changes, whatever branch it is on. Any other copy, or one that runs no dev server

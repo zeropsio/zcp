@@ -33,6 +33,10 @@ type draftPageRunner struct {
 	opened []string
 	// absent is text the page never shows: a wait for it times out.
 	absent string
+	// lateStatus, when set, is the status the document answers once the
+	// images were waited for: a page that went to an error page meanwhile.
+	lateStatus int
+	waited     bool
 }
 
 func (*draftPageRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
@@ -57,6 +61,13 @@ func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, 
 			r.opened = append(r.opened, cmd[len(cmd)-1])
 		case "eval":
 			result["result"] = r.status
+			if r.waited && r.lateStatus != 0 {
+				result["result"] = r.lateStatus
+			}
+			if strings.HasPrefix(cmd[len(cmd)-1], "new Promise(") {
+				result["result"] = true
+				r.waited = true
+			}
 		case "screenshot":
 			if err := os.WriteFile(cmd[len(cmd)-1], r.png, 0o600); err != nil {
 				return "", "", false, fmt.Errorf("draftPageRunner: write PNG: %w", err)
@@ -421,18 +432,35 @@ type startingSSH struct {
 	started      bool
 	waited       int
 	moveTo       string
+	// api adds a second server, worker, on the same port, starting until the
+	// wait and running after it, while web follows started.
+	api bool
+	// readyAt is the status read from which web runs without a wait.
+	readyAt, reads int
 }
 
 func (s *startingSSH) ExecSSH(_ context.Context, _, command string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := "starting"
-	if s.waited > 0 && s.started {
+	if s.waited > 0 && s.started || s.readyAt > 0 && s.reads >= s.readyAt {
 		status = "running"
 	}
-	server := `{"format":1,"servers":{"web":{"status":"` + status + `","previewPort":9003}}}`
+	servers := `"web":{"status":"` + status + `","previewPort":9003}`
+	if s.api {
+		api := "starting"
+		if s.waited > 0 {
+			api = "running"
+		}
+		servers += `,"worker":{"status":"` + api + `","previewPort":9003}`
+	}
+	server := `{"format":1,"servers":{` + servers + `}}`
 	switch {
 	case strings.Contains(command, "zcp-devsup ctl status --json"):
+		s.reads++
+		if s.readyAt > 0 && s.reads >= s.readyAt {
+			server = `{"format":1,"servers":{"web":{"status":"running","previewPort":9003}}}`
+		}
 		return []byte(`{"version":"1.0","formats":[1],"capabilities":` + s.capabilities + "}\n@@zcp-devsup version 0\n" +
 			server + "\n@@zcp-devsup status 0\n@@zcp-devsup declaration 1\n"), nil
 	case strings.Contains(command, "'wait' 'web'"):
@@ -466,12 +494,14 @@ func (s *startingSSH) ExecSSHBackground(ctx context.Context, host, command strin
 // witness: internal/tools/hq_change_shoot.go | 		urls, started, why = awaitDraftStart(ctx, deps, copies) → 		urls, started, why = nil, "", ""
 // witness: internal/tools/hq_change_shoot.go | 		if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityWait) { → 		if ds == nil {
 // witness: internal/tools/hq_change_shoot.go | 		if !one.stillAt(ctx, deps.SSH) { → 		if false {
+// witness: internal/tools/hq_change_shoot.go | 			if urls := runningDraftURLs(servers[i : i+1]); len(urls) > 0 { → 			if urls := runningDraftURLs(servers); len(urls) > 0 {
+// witness: internal/tools/hq_change_shoot.go | 			return urls, "", "" // it came between the first read and this one → 			_ = urls
 func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.
 	for _, tc := range []struct {
 		name, capabilities, moveTo string
-		started                    bool
-		waits                      int
+		started, api               bool
+		waits, readyAt             int
 		refusal                    string
 	}{
 		{name: "a wait-capable supervisor's server that starts is pictured", capabilities: `["wait"]`, started: true, waits: 1},
@@ -479,9 +509,11 @@ func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *test
 		{name: "a copy moved while its server started is not pictured", capabilities: `["wait"]`, started: true, waits: 1,
 			moveTo: "1111111111111111111111111111111111111111", refusal: "no longer holds feature at the described head"},
 		{name: "a server still starting after the wait is not pictured", capabilities: `["wait"]`, waits: 1, refusal: "is still starting after the wait"},
+		{name: "another server that came during the wait is not pictured", capabilities: `["wait"]`, api: true, waits: 1, refusal: "web is still starting after the wait"},
+		{name: "a server that came between the reads is pictured without a wait", capabilities: `["wait"]`, readyAt: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ssh := &startingSSH{capabilities: tc.capabilities, started: tc.started, moveTo: tc.moveTo}
+			ssh := &startingSSH{capabilities: tc.capabilities, started: tc.started, moveTo: tc.moveTo, api: tc.api, readyAt: tc.readyAt}
 			body, isErr, runner := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook"}, "")
 			if ssh.waited != tc.waits {
 				t.Errorf("ctl wait sent %d times, want %d", ssh.waited, tc.waits)
@@ -489,6 +521,12 @@ func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *test
 			if tc.refusal != "" {
 				if !isErr || !strings.Contains(body, tc.refusal) || len(runner.opened) != 0 {
 					t.Fatalf("describe = %s, opened %v; want a refusal saying %q", body, runner.opened, tc.refusal)
+				}
+				return
+			}
+			if tc.waits == 0 {
+				if isErr || len(runner.opened) != 1 || strings.Contains(body, "zcp waited") {
+					t.Fatalf("describe = %s, opened %v; want the page pictured with no wait", body, runner.opened)
 				}
 				return
 			}
@@ -505,19 +543,22 @@ func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *test
 // refuses the describe naming it.
 // witness: internal/ops/browser_shoot.go | 		awaited += "; the app's own content unchecked" → 		awaited += ""
 // witness: internal/ops/browser_shoot.go | 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout) → 			continue
+// witness: internal/ops/browser_shoot.go | 	commands = append(commands, browserShotImagesWait, browserShotStatusProbe) → 	commands = append([][]string{browserShotStatusProbe}, append(commands, browserShotImagesWait)...)
 func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.
 	for _, tc := range []struct {
 		name, waitFor, absent, want string
 		refused                     bool
+		late                        int
 	}{
 		{name: "no waitFor leaves the app's content unchecked", want: "after the page's load and its in-frame images; the app's own content unchecked"},
 		{name: "a waitFor the page shows is named", waitFor: "Two lines", want: `after the page's load and its in-frame images and \"Two lines\"`},
 		{name: "a waitFor the page never shows refuses", waitFor: "Two lines", absent: "Two lines", want: `did not show \"Two lines\" within 20s`, refused: true},
+		{name: "a page that went to an error page during the waits refuses", late: 404, want: "HTTP 404", refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ssh := &startingSSH{capabilities: `["wait"]`, started: true, waited: 1}
-			body, isErr, _ := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: tc.waitFor}, tc.absent)
+			body, isErr, _ := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: tc.waitFor}, tc.absent, tc.late)
 			if isErr != tc.refused || !strings.Contains(body, tc.want) {
 				t.Fatalf("describe = %s (refused %t), want it to say %q", body, isErr, tc.want)
 			}
@@ -528,7 +569,7 @@ func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing
 // shootWith describes the Draft of the lease devpool-3, whose container is
 // ssh, with one page to picture, and answers the result's text, whether it
 // was refused, and the browser that took it.
-func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string) (string, bool, *draftPageRunner) {
+func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string, lateStatus ...int) (string, bool, *draftPageRunner) {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
 	var png1 bytes.Buffer
@@ -536,6 +577,9 @@ func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string)
 		t.Fatalf("encode test PNG: %v", err)
 	}
 	runner := &draftPageRunner{png: png1.Bytes(), status: 200, absent: absent}
+	if len(lateStatus) > 0 {
+		runner.lateStatus = lateStatus[0]
+	}
 	t.Cleanup(ops.OverrideBrowserRunnerForTest(runner))
 	d := previewTestDeps(t)
 	writeDraftState(t, &d)

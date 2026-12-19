@@ -218,6 +218,9 @@ func awaitDraftStart(ctx context.Context, deps ops.LeaseDeps, copies []descripti
 		rctx, cancel := context.WithTimeout(ctx, draftServersReadBudget)
 		ds, servers := readCopyDevServers(rctx, deps, one)
 		cancel()
+		if urls := runningDraftURLs(servers); len(urls) > 0 {
+			return urls, "", "" // it came between the first read and this one
+		}
 		if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityWait) {
 			continue
 		}
@@ -241,12 +244,14 @@ func awaitDraftStart(ctx context.Context, deps ops.LeaseDeps, copies []descripti
 		if ds == nil {
 			return nil, "", fmt.Sprintf("%s's dev server %s started, but the copy could not be read again", one.name, name)
 		}
-		if urls := runningDraftURLs(servers); len(urls) > 0 {
-			waited := time.Since(began).Round(time.Second)
-			return urls, fmt.Sprintf("zcp waited %s for %s's dev server %s to start. ", waited, one.name, name), ""
-		}
+		// Only the server waited for is pictured: another of the copy's
+		// servers that came meanwhile (an API beside the web) is not the page.
 		state := string(devsup.StatusStarting)
 		if i := slices.IndexFunc(servers, func(s topology.DevServerState) bool { return s.Name == name }); i >= 0 {
+			if urls := runningDraftURLs(servers[i : i+1]); len(urls) > 0 {
+				waited := time.Since(began).Round(time.Second)
+				return urls, fmt.Sprintf("zcp waited %s for %s's dev server %s to start. ", waited, one.name, name), ""
+			}
 			state = servers[i].Status
 		}
 		return nil, "", fmt.Sprintf("%s's dev server %s is still %s after the wait of up to %s, so no picture is confirmed", one.name, name, state, draftStartWait)
