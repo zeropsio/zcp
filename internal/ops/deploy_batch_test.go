@@ -14,14 +14,15 @@ import (
 // non-parallel: these tests inspect the package-level per-source deploy git locks.
 
 // TestDeployBatchSSH_SameSourceBuildsOverlap_GitSectionExclusive: two stages
-// fed from one dev service wait on their builds at the same time, while every
-// git round trip and upload against the source's shared tree runs alone.
+// fed from one dev service each end their ssh work once zcli asked for the
+// build, no call awaiting it, while every git round trip and upload against
+// the source's shared tree runs alone.
+// witness: internal/ops/deploy_ssh.go | 	return output, nil, nil → 	_, _ = sshDeployer.ExecSSH(ctx, sourceName, "until [ -e "+pushDir+"/rc ]; do sleep 1; done"); return output, nil, nil
 func TestDeployBatchSSH_SameSourceBuildsOverlap_GitSectionExclusive(t *testing.T) {
 	source := "batch-f4-source"
 	mock := platform.NewMock().
 		WithServices(deployBatchTestServices(source, "batch-f4-stage", "batch-f4-worker"))
 	ssh := newBatchConcurrencySSH()
-	ssh.waitForBuilds = 2
 
 	result := DeployBatchSSH(
 		context.Background(),
@@ -42,8 +43,8 @@ func TestDeployBatchSSH_SameSourceBuildsOverlap_GitSectionExclusive(t *testing.T
 	)
 
 	assertDeployBatchNoKickoffErrors(t, result)
-	if got := ssh.peakForSource(source); got != 2 {
-		t.Errorf("peak concurrent ExecSSH calls for source %q = %d, want 2 (both builds awaited at once)", source, got)
+	if ssh.builds != 0 {
+		t.Errorf("%d ssh calls awaited a build zcli already asked for; PollBuild follows it", ssh.builds)
 	}
 	if got := ssh.peakGitForSource(source); got != 1 {
 		t.Errorf("peak concurrent git/upload ExecSSH calls for source %q = %d, want 1", source, got)
@@ -89,13 +90,12 @@ func TestDeployBatchSSH_DistinctSourcesOverlap(t *testing.T) {
 // is a recorded lease alias deploys as DeploySSHWithLeases does from it
 // (docs/spec-workflows.md §8 DP-1): the alias is never looked up as a
 // service, every round trip runs inside the leased container, and two entries
-// from it share the alias's git lock while their builds are awaited at once.
+// from it share the alias's git lock.
 // The entry to the lease's own pool reaches only new containers (DP-7).
 func TestDeployBatchSSH_LeaseSource_PushesFromAlias(t *testing.T) {
 	stateDir, alias := leaseDeployState(t, 51)
 	mock := platform.NewMock().WithServices(leaseDeployServices())
 	ssh := newBatchConcurrencySSH()
-	ssh.waitForBuilds = 2
 
 	result := DeployBatchSSH(
 		context.Background(),
@@ -171,11 +171,8 @@ type batchConcurrencySSH struct {
 	peakInFlight     int
 	inFlightBySource map[string]int
 	peakBySource     map[string]int
-	// waitForBuilds holds each build wait until that many have entered;
-	// git/upload calls never wait on it.
-	waitForBuilds   int
+	// builds counts calls that only await a build already asked for.
 	builds          int
-	buildsEntered   chan struct{}
 	gitBySource     map[string]int
 	peakGitBySource map[string]int
 	unlockedGit     map[string]int
@@ -192,7 +189,6 @@ func newBatchConcurrencySSH() *batchConcurrencySSH {
 		allEntered:       make(chan struct{}),
 		inFlightBySource: make(map[string]int),
 		peakBySource:     make(map[string]int),
-		buildsEntered:    make(chan struct{}),
 		gitBySource:      make(map[string]int),
 		peakGitBySource:  make(map[string]int),
 		unlockedGit:      make(map[string]int),
@@ -205,13 +201,6 @@ func (s *batchConcurrencySSH) ExecSSH(ctx context.Context, hostname, command str
 	defer s.leave(hostname, build)
 
 	if build {
-		if s.waitForBuilds > 0 {
-			select {
-			case <-s.buildsEntered:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
 		return []byte("ok"), nil
 	}
 
@@ -239,9 +228,6 @@ func (s *batchConcurrencySSH) enter(hostname string, build bool) {
 
 	if build {
 		s.builds++
-		if s.builds == s.waitForBuilds {
-			close(s.buildsEntered)
-		}
 	} else {
 		lock, ok := deploySourceGitLocks.locks.Load(hostname)
 		if !ok {
@@ -284,12 +270,6 @@ func (s *batchConcurrencySSH) leave(hostname string, build bool) {
 
 	s.inFlight--
 	s.inFlightBySource[hostname]--
-}
-
-func (s *batchConcurrencySSH) peakForSource(hostname string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.peakBySource[hostname]
 }
 
 func (s *batchConcurrencySSH) peakGitForSource(hostname string) int {

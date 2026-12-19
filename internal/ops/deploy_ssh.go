@@ -435,10 +435,14 @@ func deploySSH(
 	return outcome.result(fmt.Sprintf("Build triggered from %s to %s via SSH", sourceService, targetService)), nil
 }
 
-// pushWorkingTree runs a working-tree push in pushDir (buildSSHCommand) and,
-// once zcli said it is deploying, awaits its build in a call of its own:
-// uploaded is the push's output up to its upload, output the call that ended
-// last. unlockGit runs once zcli's git work is done or stopped.
+// pushWorkingTree runs a working-tree push in pushDir (buildSSHCommand) and
+// returns once zcli said it is deploying: from there the build is a Zerops
+// process PollBuild follows on pushes, so no ssh call waits for zcli's exit
+// beside it (it held the deploy up to 5 min with no progress said). The
+// detached zcli runs on to its end; buildSSHCommand's sweep removes its run
+// directory after an hour. uploaded is the push's output up to its upload,
+// output the failed call's. unlockGit runs once zcli's git work is done or
+// stopped.
 func pushWorkingTree(ctx context.Context, sshDeployer SSHDeployer, sourceName, pushDir, command string, key []byte, unlockGit func()) (uploaded, output []byte, err error) {
 	output, err = execPush(ctx, sshDeployer, sourceName, command, key)
 	if err != nil && !isSSHBuildTriggered(string(output)) {
@@ -450,9 +454,7 @@ func pushWorkingTree(ctx context.Context, sshDeployer SSHDeployer, sourceName, p
 	if err != nil {
 		return nil, output, err
 	}
-	uploaded = output
-	output, err = sshDeployer.ExecSSH(ctx, sourceName, buildWaitCommand(pushDir))
-	return uploaded, output, err
+	return output, nil, nil
 }
 
 // resolveDeployHosts is the host a deploy's push runs on and its target
@@ -955,15 +957,6 @@ const pushKeyName = "zcp_key"
 // pushKeyInput is the stdin a push call writes for pushKeyRead.
 func pushKeyInput(authInfo auth.Info) []byte {
 	return []byte(authInfo.Key() + "\n")
-}
-
-// buildWaitCommand awaits the push buildSSHCommand started in pushDir: it
-// prints zcli's whole output and exits with zcli's status, as the push
-// itself would have, and removes pushDir. Without pushDir — the call reached
-// another container of the source, or a replaced one — it exits 254 at once.
-func buildWaitCommand(pushDir string) string {
-	q := shellQuote(pushDir)
-	return fmt.Sprintf("until [ -e %s/rc ]; do [ -d %s ] || exit 254; sleep 1; done; cat %s/log; rc=$(cat %s/rc); rm -rf %s; exit \"$rc\"", q, q, q, q, q)
 }
 
 // pushStopTimeout bounds stopPush's call: zcli ends on SIGTERM, and

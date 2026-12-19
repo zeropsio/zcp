@@ -151,12 +151,12 @@ func TestDeploy_SSHMode_Success(t *testing.T) {
 			if result.SourceService != tt.sourceService {
 				t.Errorf("sourceService = %s, want %s", result.SourceService, tt.sourceService)
 			}
-			// 3 calls: HeadStatus (item 4's working-
+			// 2 calls: HeadStatus (item 4's working-
 			// tree recording — the mock's canned "ok" output satisfies
 			// HeadStatus's rev-parse, so the source "has a repo" from the
-			// mock's perspective) + the push itself + its build wait.
-			if len(ssh.calls) != 3 {
-				t.Fatalf("ssh calls = %d, want 3", len(ssh.calls))
+			// mock's perspective) + the push itself; no call waits for zcli's exit.
+			if len(ssh.calls) != 2 {
+				t.Fatalf("ssh calls = %d, want 2", len(ssh.calls))
 			}
 			for _, c := range ssh.calls {
 				if c.hostname != "builder" {
@@ -396,10 +396,10 @@ func TestDeploy_SSHMode_WithRegion(t *testing.T) {
 		t.Errorf("mode = %s, want ssh", result.Mode)
 	}
 	// Verify the token rides the push's stdin into its environment,
-	// without --zeropsRegion. 3 calls: the self-deploy preflight read
-	// (item 4) + the push itself + its build wait.
-	if len(ssh.calls) != 3 {
-		t.Fatalf("ssh calls = %d, want 3", len(ssh.calls))
+	// without --zeropsRegion. 2 calls: the self-deploy preflight read
+	// (item 4) + the push itself; no call waits for zcli's exit.
+	if len(ssh.calls) != 2 {
+		t.Fatalf("ssh calls = %d, want 2", len(ssh.calls))
 	}
 	cmd := ssh.calls[1].command
 	if !containsSubstring(cmd, "zcli push") || ssh.calls[1].stdin != "test-token\n" {
@@ -1029,9 +1029,9 @@ func TestDeploy_SelfDeploy_AutoInfer(t *testing.T) {
 	if result.TargetService != "app" {
 		t.Errorf("targetService = %s, want app", result.TargetService)
 	}
-	// 3 calls: HeadStatus (item 4) + the push itself + its build wait.
-	if len(ssh.calls) != 3 {
-		t.Fatalf("ssh calls = %d, want 3", len(ssh.calls))
+	// 3 calls: HeadStatus (item 4) + the push itself; no call waits for zcli's exit.
+	if len(ssh.calls) != 2 {
+		t.Fatalf("ssh calls = %d, want 2", len(ssh.calls))
 	}
 	for _, c := range ssh.calls {
 		if c.hostname != "app" {
@@ -1060,9 +1060,9 @@ func TestDeploy_SelfDeploy_IncludesGit(t *testing.T) {
 	if result.Mode != "ssh" {
 		t.Errorf("mode = %s, want ssh", result.Mode)
 	}
-	// 3 calls: HeadStatus (item 4) + the push itself + its build wait.
-	if len(ssh.calls) != 3 {
-		t.Fatalf("ssh calls = %d, want 3", len(ssh.calls))
+	// 3 calls: HeadStatus (item 4) + the push itself; no call waits for zcli's exit.
+	if len(ssh.calls) != 2 {
+		t.Fatalf("ssh calls = %d, want 2", len(ssh.calls))
 	}
 	cmd := ssh.calls[1].command
 	if !containsSubstring(cmd, " -g") {
@@ -1088,9 +1088,9 @@ func TestDeploy_CrossDeploy_OmitsGit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// 3 calls: HeadStatus (item 4) + the push itself + its build wait.
-	if len(ssh.calls) != 3 {
-		t.Fatalf("ssh calls = %d, want 3", len(ssh.calls))
+	// 3 calls: HeadStatus (item 4) + the push itself; no call waits for zcli's exit.
+	if len(ssh.calls) != 2 {
+		t.Fatalf("ssh calls = %d, want 2", len(ssh.calls))
 	}
 	cmd := ssh.calls[1].command
 	if containsSubstring(cmd, " -g") {
@@ -1873,4 +1873,13 @@ func TestDeploySSH_PushStoppedBeforeItsUpload_StopsZcliAndSaysNoBuild(t *testing
 			}
 		})
 	}
+}
+
+// buildWaitCommand awaits, in a test, the push buildSSHCommand started in
+// pushDir: it prints zcli's whole output, exits with zcli's status and
+// removes pushDir; without pushDir it exits 254 at once. zcp itself never
+// waits for zcli's exit: PollBuild follows the build.
+func buildWaitCommand(pushDir string) string {
+	q := shellQuote(pushDir)
+	return fmt.Sprintf("until [ -e %s/rc ]; do [ -d %s ] || exit 254; sleep 1; done; cat %s/log; rc=$(cat %s/rc); rm -rf %s; exit \"$rc\"", q, q, q, q, q)
 }
