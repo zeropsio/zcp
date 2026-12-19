@@ -802,11 +802,10 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		stated, err := statedParts(stateDir, target.AppID, state, number, heads, input.Parts)
+		ask, err = handoverAskOf(stateDir, target.AppID, state, number, heads, input)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		ask = &handoverAsk{Heads: heads, Parts: stated, Handover: true, Scope: input.HandoverScope}
 	}
 	if input.Combine != nil && ask != nil {
 		combine := slices.Clone(input.Combine)
@@ -1781,6 +1780,32 @@ func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch str
 		}
 	}
 	return "", false, false
+}
+
+// handoverAskOf is a handover's ask: its heads, the parts it states and its
+// scope, refused when a Draft set to merge hears no scope.
+func handoverAskOf(stateDir, appID string, state hq.MateState, number int, heads map[string]string, input WorkflowInput) (*handoverAsk, error) {
+	stated, err := statedParts(stateDir, appID, state, number, heads, input.Parts)
+	if err != nil {
+		return nil, err
+	}
+	if refusal := unsaidScopeRefusal(input.HandoverScope, state, number); refusal != nil {
+		return nil, refusal
+	}
+	return &handoverAsk{Heads: heads, Parts: stated, Handover: true, Scope: input.HandoverScope}, nil
+}
+
+// unsaidScopeRefusal refuses a handover that says no scope on a Draft set to
+// merge, before HQ is asked: HQ reads an unsaid scope as a repair and merges
+// it under the kept wish, so added work would land unjudged.
+func unsaidScopeRefusal(scope string, state hq.MateState, number int) *platform.PlatformError {
+	before, _ := state.Change(number)
+	if scope != "" || before == nil || !ops.DraftSetToMerge(*before) {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("#%d is set to merge, so its handover says what it holds: a repair keeps the merge wish, added work ends it. Nothing was handed over.", number),
+		fmt.Sprintf(`Call describe-change again with handoverScope="repair" when the work only fixes #%d's failed check or clash with main, handoverScope="added" for anything new; tell the person in one sentence that added work waits for them to judge #%d again.`, number, number))
 }
 
 // describeScopeRefusal refuses a scope HQ does not take, or one said

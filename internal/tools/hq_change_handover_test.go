@@ -234,7 +234,7 @@ func TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain(t *testing.
 			})
 			state := hqtest.DraftState("code")
 			rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(state, `"previewBuild":null`, `"standing":`+hqtest.Standing(t, tc.before)+`,"previewBuild":null`, 1))
-			body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Repairs the item count.", "handover": true})
+			body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Repairs the item count.", "handover": true, "handoverScope": hq.ScopeRepair})
 			var answer changeDescriptionResult
 			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil {
 				t.Fatalf("repair handover = %s, want HQ's acknowledgement", body)
@@ -694,8 +694,10 @@ func (s callSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, err
 // A handover states its scope: added work is sent as scope added and, on a
 // Draft set to merge, the answer says the merge wish ended; a repair is sent
 // as repair; a scope off a handover or of another word is refused before HQ
-// is asked. The declared combination is sent as stated.
+// is asked, as is a handover saying no scope on a Draft set to merge. The
+// declared combination is sent as stated.
 // witness: internal/tools/hq_change_description.go | edit.Scope = ask.Scope → edit.Scope = ""
+// witness: internal/tools/hq_change_description.go | if scope != "" || before == nil || !ops.DraftSetToMerge(*before) { → if true {
 // witness: internal/tools/hq_change_description.go | if scope != hq.ScopeAdded || before == nil || !ops.DraftSetToMerge(*before) { → if true {
 func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.T) {
 	t.Parallel()
@@ -712,6 +714,7 @@ func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.
 		{name: "combination", handover: true, combine: []int{4}},
 		{name: "scope without a handover", scope: hq.ScopeAdded, refused: true},
 		{name: "another word", scope: "more", handover: true, refused: true},
+		{name: "no scope on a Draft set to merge", handover: true, state: accepting, refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
