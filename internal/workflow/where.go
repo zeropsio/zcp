@@ -469,6 +469,10 @@ func ShortEditHead(head string) string {
 // WhereStage is a stage's active version, or the reason it was not read.
 type WhereStage struct {
 	Hostname, Part, Version, Unread string
+	// MainRun is the state the runs value holds for the stage's main run
+	// (mate.Run.State), "" when it holds none; MainFailed is a failed main
+	// run's newest version's commit.
+	MainRun, MainFailed string
 }
 
 // WhereNoPart is where's line for a project with no part yet, the turn on
@@ -521,6 +525,12 @@ func RenderWhere(facts WhereFacts) string {
 			version = "version not read (" + stage.Unread + ")"
 		} else if stage.Version == "" {
 			version = "runs no deployed version"
+		}
+		if stage.MainRun != "" {
+			version += "; main run " + stage.MainRun
+			if stage.MainFailed != "" {
+				version += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))]
+			}
 		}
 		lines = append(lines, fmt.Sprintf("stage %s (part %s) %s", stage.Hostname, stage.Part, version))
 	}

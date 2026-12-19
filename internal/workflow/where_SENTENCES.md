@@ -6,6 +6,7 @@
 - WH-DETACHED — A detached working copy's branch is named as detached, while a named branch keeps its name.
 - WH-UNREAD — A fact that was not read says not read with why, never clean, none or nothing. Breaks: a copy whose container did not answer reads clean and its unsaved work is released.
 - WH-STAGE — A stage's line says the name of the version it runs exactly as the platform holds it, and says when it runs none. Breaks: the agent rebuilds a stage that already runs its commit, or tests one that runs another branch.
+- WH-MAINRUN — A stage's line adds its main run's state as the Mate's runs value holds it (building, running, asleep, failed, …), and for a failed main run the commit it failed at. Breaks: an agent judges a stage's page while main's new version still builds, or calls a failed build's page the new one.
 - WH-SIZE — Where stays within 1024 bytes and preserves the header and the conversation's lease headings when they fit. Unnamed lines give way first and the answer counts omitted lines. Breaks: one Draft with many servers hides another Draft of the same conversation.
 - WH-ACQUIRE — With no pool copy on a branch, the next edit step is to acquire one.
 - WH-CHECKOUT — With no copy of a change's branch on a classic pair, a clean dev half can check it out when handed over, on main with nothing unpushed, or on a branch whose head origin's main holds.

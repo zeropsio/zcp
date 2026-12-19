@@ -1,6 +1,7 @@
 # Where answers (`where.go`, `where_notices.go`)
 
 - WG-PART — A paired copy and its stage use the part named by status even when its dev server has another name; a separate dev server remains visible.
+- WG-MAINRUN — On a Mate, where reads each stage's main run from the runs value zcp last stored, never sweeping it; outside a Mate, or with no readable status file, it reads none. Breaks: a stage's line hides that main's new version is still building, or a where call sweeps Zerops to say it.
 - WG-TASK — Where names the task bound to each of the conversation's leases. Breaks: a conversation with two Drafts loses the task for one or acts on the wrong task.
 
 - WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.

@@ -155,6 +155,28 @@ func TestWhere_WHSTAGE_PreservesActiveVersionName(t *testing.T) {
 	}
 }
 
+// WH-MAINRUN — A stage's line adds its main run's state as the runs value holds it, and the commit a failed main run failed at.
+// witness: internal/workflow/where.go | 			version += "; main run " + stage.MainRun → 			version += ""
+// witness: internal/workflow/where.go | 				version += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))] → 				version += ""
+func TestWhere_WHMAINRUN_StageLineSaysItsMainRunsState(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ state, failed, want string }{
+		{"building", "", "runs main 7e2d4c1; main run building"},
+		{"running", "", "runs main 7e2d4c1; main run running"},
+		{"failed", "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432", "runs main 7e2d4c1; main run failed at 9f8e7d6"},
+		{"", "", "runs main 7e2d4c1"},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			t.Parallel()
+			facts := WhereFacts{ReadAt: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC), Stages: []WhereStage{{Hostname: "apistage", Part: "api", Version: "main 7e2d4c1", MainRun: tc.state, MainFailed: tc.failed}}}
+			want := "Where the work stands, read by zcp at 2026-11-25T12:00:00Z. A tool result you received after that is newer.\nstage apistage (part api) " + tc.want
+			if got := RenderWhere(facts); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // witness: internal/workflow/where.go | return fitWhereLines(lines, copies[:named]) → return fitWhereLines(lines, copies[:min(named, 1)])
 func TestWhere_WHSIZE_KeepsNamedCopyAndWholeLines(t *testing.T) {
 	t.Parallel()

@@ -11,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/httpc"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -441,6 +442,26 @@ func (g *whereGatherer) waitRead(ctx context.Context, kind, host string, receipt
 	}
 }
 
+// whereMainRuns is, by stage host, the main runs the Mate's runs value holds
+// as zcp last stored it (docs/spec-mate.md §2.8e): where draws their state
+// and never sweeps them. A Mate's only; an unread file holds none.
+func whereMainRuns(rt runtime.Info, statusPath string) map[string]mate.Run {
+	if !rt.MateEnabled {
+		return nil
+	}
+	status, err := mate.ReadStatus(statusPath)
+	if err != nil || status.Runs == nil {
+		return nil
+	}
+	runs := map[string]mate.Run{}
+	for _, run := range *status.Runs {
+		if run.Slot == mate.RunMain {
+			runs[run.Host] = run
+		}
+	}
+	return runs
+}
+
 func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) string {
 	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, aliases, now, refs, hqReads))
 }
@@ -465,6 +486,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 	repos := map[string]string{}
 	classicDevs := map[string]string{}
 	unreadClassic := map[string]string{}
+	mainRuns := whereMainRuns(rt, mate.StatusFilePath())
 	for _, service := range env.Services {
 		if len(service.WireStages) == 0 {
 			continue
@@ -485,6 +507,9 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 				item.Unread = got.value
 			default:
 				item.Version = got.value
+			}
+			if run, ok := mainRuns[stage.Hostname]; ok {
+				item.MainRun, item.MainFailed = run.State, run.FailedCommit
 			}
 			facts.Stages = append(facts.Stages, item)
 		}

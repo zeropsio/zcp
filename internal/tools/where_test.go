@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -56,6 +59,33 @@ func TestWhere_WGPart_UsesTheStatusPartName(t *testing.T) {
 				t.Errorf("stages = %+v, want part %q", facts.Stages, tc.want)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/where.go | 		if run.Slot == mate.RunMain { → 		if run.Slot == mate.RunDev {
+// witness: internal/tools/where.go | 	if !rt.MateEnabled { → 	if false {
+func TestWhere_WGMainRun_ReadsTheStoredMainRunsOfAMate(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "mate-status.json")
+	runs := []mate.Run{
+		{Slot: mate.RunMain, Host: "apistage", State: mate.RunBuilding},
+		{Slot: mate.RunDev, Host: "apistage", State: mate.RunRunning},
+	}
+	raw, err := json.Marshal(mate.Status{Runs: &runs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := whereMainRuns(runtime.Info{MateEnabled: true}, path); len(got) != 1 || got["apistage"].State != mate.RunBuilding {
+		t.Errorf("main runs = %+v, want apistage building", got)
+	}
+	if got := whereMainRuns(runtime.Info{}, path); got != nil {
+		t.Errorf("outside a Mate, main runs = %+v, want none", got)
+	}
+	if got := whereMainRuns(runtime.Info{MateEnabled: true}, filepath.Join(t.TempDir(), "absent.json")); got != nil {
+		t.Errorf("an absent status file gives %+v, want none", got)
 	}
 }
 
