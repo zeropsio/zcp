@@ -72,12 +72,15 @@ jobs:
 
       # -json keeps every test's timing (the go-test-json artifact); the log
       # shows what go test prints without -json: package lines and failures.
+      # The two longest packages are named before ./... (go test lists each
+      # package once): go test starts test binaries in the order it lists
+      # them, so they start first instead of last and the step ends with them.
       - name: Test
         shell: bash
         env:
           CGO_ENABLED: '1'
           ZCP_JS_REQUIRED: '1'
-        run: go test -race ./... -count=1 -json | tee "$RUNNER_TEMP/go-test.json" | node .github/scripts/go-test-text.cjs
+        run: go test -race ./internal/tools ./internal/ops ./... -count=1 -json | tee "$RUNNER_TEMP/go-test.json" | node .github/scripts/go-test-text.cjs
 
       # Diagnostic only: a failed upload never fails the run.
       - name: Test timings
