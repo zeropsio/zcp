@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// witness: internal/ops/deploy_source.go | case errors.As(err, &exit) && exit.ExitCode() == 1: → case errors.As(err, &exit) && exit.ExitCode() == 2:
+// witness: internal/ops/deploy_source.go | case exited && code == 1: → case exited && code == 2:
 func TestMergeTree_PWJoined_AHeadOfItsOwnHistoryOntoAnEmptyMainIsItsOwnTree(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
