@@ -45,8 +45,9 @@ its containers away from the app.
    `nothing-in-common`). On `requested.start`, say one sentence and end your turn.
    For `main`, acquire with `base="main"`. For `change:<number>@<version>`, pass
    those `change` and `version` values in `base`; the version can be newer than
-   the one listed. To put this Mate's open drafts or changes together, pass their
-   numbers in `combine`. The repository defaults to the pool's recorded repository.
+   the one listed. To put this Mate's open changes whose current work the person
+   accepted together, pass their numbers in `combine`; work that needs an
+   unaccepted Draft states `place` instead. The repository defaults to the pool's recorded repository.
    The clone uses the pool's `GIT_TOKEN` service secret; zcp clones a
    repository on this Mate's HQ itself with the Mate's project key, storing
    nothing in the pool. You never type a credential. Each lease taken

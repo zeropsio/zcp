@@ -182,6 +182,7 @@ func TestLeaseStart_LPStartMoved_HandsBackEveryReservationBeforeCut(t *testing.T
 }
 
 // witness: internal/ops/lease_checkout.go | for _, src := range sources { → for _, src := range sources[:len(sources)-1] {
+// witness: internal/ops/lease_start_decide.go | if own[i].AcceptedVersion == 0 || own[i].NewerThanAccepted { → if false {
 func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -193,13 +194,19 @@ func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *tes
 		{name: "other Mate", numbers: []int{1, 9}, refused: true},
 		{name: "settled", numbers: []int{1, 6}, refused: true},
 		{name: "unknown", numbers: []int{1, 21}, refused: true},
+		{name: "an unaccepted Draft", numbers: []int{1, 7}, refused: true},
+		{name: "a Draft newer than its Accepted version", numbers: []int{1, 8}, refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gf, state := newStartGroup(t)
 			for i := 1; i <= 4; i++ {
 				head := fmt.Sprintf("%040d", i)
-				state.Changes = append(state.Changes, hq.MateChange{Number: i, Branch: fmt.Sprintf("work-%d", i), State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web", Head: &head}}})
+				state.Changes = append(state.Changes, hq.MateChange{Number: i, Branch: fmt.Sprintf("work-%d", i), State: hq.ChangeOpen, AcceptedVersion: 1, Repos: []hq.ChangeRepo{{Repo: "web", Head: &head}}})
+			}
+			for _, n := range []int{7, 8} {
+				head := fmt.Sprintf("%040d", n)
+				state.Changes = append(state.Changes, hq.MateChange{Number: n, Branch: fmt.Sprintf("work-%d", n), State: hq.ChangeOpen, AcceptedVersion: n - 7, NewerThanAccepted: n == 8, Repos: []hq.ChangeRepo{{Repo: "web", Head: &head}}})
 			}
 			state.Changes = append(state.Changes, hq.MateChange{Number: 6, Branch: "settled", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "web"}}})
 			gf.ssh.setHandler(func(_, command string) ([]byte, error) {
