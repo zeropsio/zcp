@@ -30,7 +30,7 @@ var dependencyAliases = map[string]string{
 	"valkey": "valkey",
 	"redis":  "valkey", // valkey is a redis-compatible fork; recipes use either token
 
-	"keydb": "keydb",
+	"keydb": "valkey", // Zerops has no KeyDB service any more; a KeyDB ask gets valkey
 
 	"mongodb": "mongodb",
 	"mongo":   "mongodb",
@@ -173,7 +173,7 @@ func (m StackMismatch) HasMissing() bool { return len(m.MissingFromRecipe) > 0 }
 //nolint:gochecknoglobals // value-only enum table.
 var conflictGroups = [][]string{
 	{"postgresql", "mariadb", "mongodb"}, // primary database
-	{"valkey", "keydb"},                  // cache/store
+	{"valkey"},                           // cache/store
 	{"meilisearch"},                      // search (single-engine for now)
 	{"object-storage"},                   // blob storage (single-engine for now)
 }

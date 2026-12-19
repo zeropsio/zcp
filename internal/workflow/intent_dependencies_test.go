@@ -39,7 +39,9 @@ func TestExtractIntentDependencies_RecognizesValkeyRedisMariaDBMySQL(t *testing.
 		want   []string
 	}{
 		{"valkey cache", []string{"valkey"}},
-		{"redis backed sessions", []string{"valkey"}},    // redis → valkey family
+		{"redis backed sessions", []string{"valkey"}}, // redis → valkey family
+		// witness: internal/workflow/intent_dependencies.go | "keydb": "valkey", → "keydb": "keydb",
+		{"keydb for the cache", []string{"valkey"}},      // Zerops dropped KeyDB: valkey
 		{"mysql for the dashboard", []string{"mariadb"}}, // mysql → mariadb family
 		{"mariadb with replication", []string{"mariadb"}},
 		{"laravel + mariadb + valkey", []string{"mariadb", "valkey"}},

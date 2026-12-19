@@ -24,10 +24,10 @@ Canonical hostnames:
 | Hostname | Types |
 |---|---|
 | `db` | postgresql, mariadb |
-| `cache` | valkey (also for Redis and KeyDB) |
+| `cache` | valkey (a Redis or KeyDB ask too: Zerops has no KeyDB) |
 | `queue` | nats (also for RabbitMQ), kafka |
 | `search` | elasticsearch, meilisearch, typesense |
-| `storage` | object-storage, local-storage, seaweedfs |
+| `storage` | object-storage, local-storage (files via `run.volume`, not the retired shared storage), seaweedfs |
 
 **Deployment variant + scaling.** HA vs single node is encoded in the
 service `type`, not a separate field: `<svc>:single@<ver>` (default) or
