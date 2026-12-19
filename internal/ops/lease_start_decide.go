@@ -123,11 +123,6 @@ func decideCombine(candidates []hq.StartCandidate, numbers []int, repo string, o
 				fmt.Sprintf("Change #%d is not an open change with a working head of this Mate in the repository.", number),
 				"Combine only this Mate's own open changes with pushed work.")
 		}
-		if own[i].AcceptedVersion == 0 || own[i].NewerThanAccepted {
-			return leaseStartDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Nothing was acquired: #%d's current work is not accepted, so no new Draft combines it.", number),
-				fmt.Sprintf("Acquire again with place={\"grouping\":\"separate\",\"needs\":\"change:%[1]d\",\"work\":\"its name in a few words\"}: the person's card offers adding the work to #%[1]d, or a Draft on it once they accept #%[1]d.", number))
-		}
 		head := leaseStartHead{Branch: own[i].Branch, Head: *in.Head}
 		if !slices.Contains(decision.Merge, head) {
 			decision.Merge = append(decision.Merge, head)

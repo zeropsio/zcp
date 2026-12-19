@@ -569,6 +569,15 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 			request.Base = &topology.ChangeVersion{Number: c.Number, Version: c.AcceptedVersion}
 		}
 	}
+	if request.Place == nil && (request.Base != nil || request.Ask != nil || request.Combine != nil) {
+		own, err := read.Changes(repo)
+		if err != nil {
+			return leaseStartDecision{}, nil, leaseStartUnavailable(err.Error())
+		}
+		if implied := impliedNeedsPlace(candidates, own, branch, request); implied != nil {
+			request = LeaseStartRequest{Place: implied}
+		}
+	}
 	if request.Place != nil || (request.Base == nil && request.Ask == nil && request.Combine == nil) {
 		if decision, offer, placed, err := placeNewBranch(read, candidates, preference, repo, from, request); placed || err != nil {
 			return decision, offer, err

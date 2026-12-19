@@ -182,20 +182,21 @@ func TestLeaseStart_LPStartMoved_HandsBackEveryReservationBeforeCut(t *testing.T
 }
 
 // witness: internal/ops/lease_checkout.go | for _, src := range sources { → for _, src := range sources[:len(sources)-1] {
-// witness: internal/ops/lease_start_decide.go | if own[i].AcceptedVersion == 0 || own[i].NewerThanAccepted { → if false {
+// witness: internal/ops/lease_place.go | 		if slices.Contains(named, c.Number) && !accepted { → 		if false && !accepted {
 func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		numbers []int
 		refused bool
+		card    int
 	}{
 		{name: "four own changes", numbers: []int{1, 2, 3, 4}},
 		{name: "other Mate", numbers: []int{1, 9}, refused: true},
 		{name: "settled", numbers: []int{1, 6}, refused: true},
 		{name: "unknown", numbers: []int{1, 21}, refused: true},
-		{name: "an unaccepted Draft", numbers: []int{1, 7}, refused: true},
-		{name: "a Draft newer than its Accepted version", numbers: []int{1, 8}, refused: true},
+		{name: "an unaccepted Draft", numbers: []int{1, 7}, card: 7},
+		{name: "a Draft newer than its Accepted version", numbers: []int{1, 8}, card: 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -213,6 +214,13 @@ func TestLeaseStart_LPStartCombine_CombinesOnlyWholeOpenChangesOfThisMate(t *tes
 				return leaseCheckoutAnswer(command, leaseBaseMarker+groupBase+"\n"), nil
 			})
 			got, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{Combine: tc.numbers})
+			if tc.card != 0 {
+				if err != nil || got.Offer == nil || got.Offer.Why != PlaceWhyNeeds || len(got.Offer.Places) != 2 || got.Offer.Places[1].Change != tc.card {
+					t.Fatalf("combining unaccepted #%d = %+v, %v; want the person's needs card on it", tc.card, got.Offer, err)
+				}
+				assertStartNothingHeld(t, gf)
+				return
+			}
 			if tc.refused {
 				var pe *platform.PlatformError
 				if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || len(got.Leases) != 0 {

@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -318,6 +319,30 @@ func ForgetLeasePlacement(stateDir, appID, repo, branch string) error {
 	err := os.Remove(leasePlacementPath(stateDir, appID, repo, branch))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("forget the branch's placement: %w", err)
+	}
+	return nil
+}
+
+// impliedNeedsPlace is the place an unplaced acquire states by naming an
+// own open Draft whose current work is not accepted, in combine, ask's likely
+// or base: work that needs that Draft, whose card asks the person whatever the
+// agent says (nil: it names none such).
+func impliedNeedsPlace(candidates []hq.StartCandidate, own []hq.MateChange, branch string, request LeaseStartRequest) *LeasePlace {
+	named := slices.Clone(request.Combine)
+	work := branch
+	if request.Ask != nil {
+		named = append(named, request.Ask.Likely)
+		work = cmp.Or(request.Ask.Work, branch)
+	}
+	if request.Base != nil {
+		named = append(named, request.Base.Number)
+	}
+	for _, c := range ownOpenDrafts(own) {
+		i := startCandidate(candidates, c.Number)
+		accepted := (c.AcceptedVersion != 0 || i >= 0) && !c.NewerThanAccepted && (i < 0 || !candidates[i].NewerThanAccepted)
+		if slices.Contains(named, c.Number) && !accepted {
+			return &LeasePlace{Grouping: PlaceSeparate, Needs: c.Number, Work: work}
+		}
 	}
 	return nil
 }
