@@ -98,6 +98,10 @@ const valueRedactJSONDepth = 3
 // against a text of that character — comes near it.
 const valueRedactBudget int64 = 100_000_000
 
+// valueRedactSteps is the budget a new redactor gets: valueRedactBudget, a
+// smaller one only in a sequential test that spends it whole on purpose.
+var valueRedactSteps = valueRedactBudget
+
 // valueRedactor replaces the known values of one call.
 type valueRedactor struct {
 	matcher      *matcher
@@ -112,7 +116,7 @@ type valueRedactor struct {
 func newValueRedactor(masks []valueMask) *valueRedactor {
 	redactor := &valueRedactor{
 		matcher: &matcher{tries: map[rune]*runeTrie{}, entityStarts: map[rune][]int32{}},
-		budget:  valueRedactBudget,
+		budget:  valueRedactSteps,
 	}
 	var seen []string
 	for _, mask := range masks {

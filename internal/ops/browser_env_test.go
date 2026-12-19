@@ -836,8 +836,12 @@ func TestBrowserBatch_EnvPlaceholder_AValueOverTheLengthLimitIsRefused(t *testin
 // witness: internal/ops/browser.go | recycle = recycle || answer.endBrowser →
 func TestBrowserBatch_EnvPlaceholder_ASearchThatCannotFinishWithholdsTheText(t *testing.T) {
 	if testing.Short() {
-		t.Skip("spends the whole search bound, a second or two")
+		t.Skip("spends the whole search bound")
 	}
+	// The whole bound is a second or two of work, 22 s under -race in CI;
+	// what is read here is what a spent bound does, so a smaller one is spent.
+	valueRedactSteps = 2_000_000
+	t.Cleanup(func() { valueRedactSteps = valueRedactBudget })
 	// A value of one repeated character against megabytes of that character
 	// keeps a reading alive for every place it could have begun.
 	value := strings.Repeat("a", 4000)
