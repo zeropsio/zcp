@@ -422,3 +422,27 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 		})
 	}
 }
+
+// witness: internal/ops/browser.go | 			sig, browserCheckWhatTookEffect, → 			sig, "",
+// witness: internal/ops/browser.go | 			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, int(browserMaxTimeout.Seconds())) → 			timeout, runErr, len(result.Steps), "", int(browserMaxTimeout.Seconds()))
+func TestBrowserPage_BPRetry_ACutCallSaysCheckWhatTookEffectFirst(t *testing.T) {
+	wedged := `[{"command":["click","#save"],"success":false,"error":"CDP command timed out: Runtime.callFunctionOn"}]`
+	for _, tc := range []struct {
+		name, stdout string
+		runErr       error
+	}{
+		{"deadline", `[{"command":["click","#save"],"success":true}]`, context.DeadlineExceeded},
+		{"wedge", wedged, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var result BrowserBatchResult
+			_, recycled := classifyRunResult(&result, tc.stdout, "", tc.runErr, time.Minute)
+			if !recycled {
+				t.Fatalf("message = %q, want a recycled browser", result.Message)
+			}
+			if !strings.Contains(result.Message, browserCheckWhatTookEffect) {
+				t.Errorf("message = %q, want it to say check what took effect before repeating", result.Message)
+			}
+		})
+	}
+}

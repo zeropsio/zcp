@@ -890,6 +890,10 @@ const browserOpenUnloaded = "The page had not finished loading when agent-browse
 // Returns done=true when the reporting fields must stay empty (every branch
 // except "steps parsed cleanly, keep going"), and recycle=true when the
 // browser must not be handed to the next call.
+// browserCheckWhatTookEffect is the retry advice of a call cut short: an
+// action it sent may have reached the app before its answer was lost.
+const browserCheckWhatTookEffect = "A step that acts may have taken effect before the call was cut: check what took effect before repeating it."
+
 func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr error, timeout time.Duration) (done, recycle bool) {
 	// Fork-exhaustion detection runs BEFORE exit-code checks — a step
 	// sometimes answers after logging the error, sometimes not at all.
@@ -911,8 +915,8 @@ func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr
 			classifyStepErrors(result.Steps)
 		}
 		result.Message = fmt.Sprintf("agent-browser timed out after %s (%v); %d steps finished. The browser is recycled. "+
-			"Retry with a shorter command sequence, or raise timeoutSeconds (max %ds).",
-			timeout, runErr, len(result.Steps), int(browserMaxTimeout.Seconds()))
+			"%s Then retry with a shorter command sequence, or raise timeoutSeconds (max %ds).",
+			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, int(browserMaxTimeout.Seconds()))
 		return true, true
 	}
 
@@ -949,9 +953,8 @@ func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr
 	// alive; Chrome isn't responding. The next call must get a fresh one.
 	if sig, hit := scanStepsForCDPWedge(result.Steps); hit {
 		result.Message = fmt.Sprintf(
-			"Chrome wedged behind CDP (signal: %s). The browser is recycled. "+
-				"Retry with a new batch.",
-			sig,
+			"Chrome wedged behind CDP (signal: %s). The browser is recycled. %s",
+			sig, browserCheckWhatTookEffect,
 		)
 		if runErr != nil {
 			result.Message += fmt.Sprintf("\nBatch error: %v", runErr)
