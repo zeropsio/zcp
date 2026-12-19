@@ -844,7 +844,8 @@ func storeClassicLook(statusPath, host string, branch *string, checkout *mate.Co
 				}
 			}
 			if servers != nil && serversAt.After(oldServersAt) {
-				dev.DevServers, dev.DevServersReadAt = servers, serversAt.UTC().Format(time.RFC3339Nano)
+				kept := topology.KeepUnreadURLs(dev.DevServers, *servers)
+				dev.DevServers, dev.DevServersReadAt = &kept, serversAt.UTC().Format(time.RFC3339Nano)
 			}
 			return
 		}

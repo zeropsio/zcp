@@ -150,7 +150,8 @@ type mateCopyServerRead struct {
 
 func (read *mateCopyServerRead) store(servers **[]topology.DevServerState, at *string) {
 	if read != nil && read.at.After(parseCopyTime(*at)) {
-		*servers, *at = &read.servers, read.at.UTC().Format(time.RFC3339Nano)
+		kept := topology.KeepUnreadURLs(*servers, read.servers)
+		*servers, *at = &kept, read.at.UTC().Format(time.RFC3339Nano)
 	}
 }
 

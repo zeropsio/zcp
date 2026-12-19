@@ -1,6 +1,9 @@
 package topology
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // DevServerState is one declared dev server on its dev service's envelope
 // snapshot (docs/spec-mate.md §2.8a.3): the supervisor's status verbatim, as
@@ -13,6 +16,31 @@ type DevServerState struct {
 	ReadAt   time.Time       `json:"readAt"`
 	Verify   *DevServerProbe `json:"verify,omitempty"`
 	LastExit *DevServerExit  `json:"lastExit,omitempty"`
+	// URLUnread: the read could not learn the server's address (a platform
+	// read it needs failed), so URL is no answer; never stored or sent.
+	URLUnread bool `json:"-"`
+}
+
+// KeepUnreadURLs is fresh, each server whose address its read could not
+// learn keeping the address old holds for it: a read that failed to get an
+// address never takes a known one away, one that found none does.
+func KeepUnreadURLs(old *[]DevServerState, fresh []DevServerState) []DevServerState {
+	out := slices.Clone(fresh)
+	if old == nil {
+		return out
+	}
+	for i := range out {
+		if !out[i].URLUnread {
+			continue
+		}
+		for _, prev := range *old {
+			if prev.Name == out[i].Name {
+				out[i].URL = prev.URL
+				break
+			}
+		}
+	}
+	return out
 }
 
 // DevServerProbe is zcp's HTTP probe of a dev server's port, set only when

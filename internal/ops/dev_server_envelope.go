@@ -2,6 +2,8 @@ package ops
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -26,14 +28,19 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 	if ds == nil {
 		return nil
 	}
-	urls := devServerPublicURLs(ctx, client, projectID, ds)
-	previews := map[int]string{}
-	previewOf := func(port int) string {
+	urls, urlsErr := devServerPublicURLs(ctx, client, projectID, ds)
+	type preview struct {
+		url    string
+		unread bool
+	}
+	previews := map[int]preview{}
+	previewOf := func(port int) preview {
 		if port == result.PreviewPort && result.PreviewURL != "" {
-			return result.PreviewURL // built by the caller, who has just enabled the subdomain
+			return preview{url: result.PreviewURL} // built by the caller, who has just enabled the subdomain
 		}
 		if _, ok := previews[port]; !ok {
-			previews[port] = leasePreviewURL(ctx, client, projectID, result.Pool, port, !result.subdomainOn)
+			url, err := leasePreviewAddress(ctx, client, projectID, result.Pool, port, !result.subdomainOn)
+			previews[port] = preview{url: url, unread: err != nil}
 		}
 		return previews[port]
 	}
@@ -61,16 +68,18 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 		st := ds.State.Servers[name]
 		declared, _ := ds.Server(name)
 		entry := topology.DevServerState{
-			Name:   name,
-			Port:   max(declared.Port, st.Port),
-			URL:    urls[max(declared.Port, st.Port)],
-			Status: string(st.Status),
-			ReadAt: ds.ReadAt.UTC(),
+			Name:      name,
+			Port:      max(declared.Port, st.Port),
+			URL:       urls[max(declared.Port, st.Port)],
+			URLUnread: urlsErr != nil,
+			Status:    string(st.Status),
+			ReadAt:    ds.ReadAt.UTC(),
 		}
 		if result.Pool != "" && st.PreviewPort > 0 {
 			// A lease's server is public on its preview port, at its pool's
 			// subdomain; the alias is no service to look the address up by.
-			entry.URL = previewOf(st.PreviewPort)
+			address := previewOf(st.PreviewPort)
+			entry.URL, entry.URLUnread = address.url, address.unread
 		}
 		if name == reported && result.HealthPath != "" {
 			entry.Verify = &topology.DevServerProbe{OK: result.HealthOK, HTTPStatus: result.HealthStatus, At: ds.ReadAt.UTC()}
@@ -90,24 +99,28 @@ func DevServerStates(ctx context.Context, client platform.Client, projectID stri
 
 // devServerPublicURLs maps each declared port to its public subdomain URL —
 // while the subdomain is on, the port has HTTP support, and its listener
-// can be reached outside loopback.
-func devServerPublicURLs(ctx context.Context, client platform.Client, projectID string, ds *DevServers) map[int]string {
+// can be reached outside loopback. err says a read it needs failed, so the
+// addresses are unknown rather than absent.
+func devServerPublicURLs(ctx context.Context, client platform.Client, projectID string, ds *DevServers) (map[int]string, error) {
 	if client == nil {
-		return nil
+		return nil, errNoPlatformClient
 	}
 	services, err := client.ListServices(ctx, projectID)
 	if err != nil {
-		return nil
-	}
-	svc, err := FindService(services, ds.Hostname)
-	if err != nil || !svc.SubdomainAccess {
-		return nil
-	}
-	proj, err := client.GetProject(ctx, projectID)
-	if err != nil || proj.SubdomainHost == "" {
-		return nil
+		return nil, fmt.Errorf("list services: %w", err)
 	}
 	urls := map[int]string{}
+	svc := findServiceByHostname(services, ds.Hostname)
+	if svc == nil || !svc.SubdomainAccess {
+		return urls, nil
+	}
+	proj, err := client.GetProject(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("read project: %w", err)
+	}
+	if proj.SubdomainHost == "" {
+		return urls, nil
+	}
 	for _, s := range ds.Servers() {
 		if s.Port == 0 || ds.LoopbackOnly[s.Port] || !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == s.Port && (p.HTTPSupport || IsHTTPScheme(p)) }) {
 			continue
@@ -116,8 +129,10 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 			urls[s.Port] = u
 		}
 	}
-	return urls
+	return urls, nil
 }
+
+var errNoPlatformClient = errors.New("no platform client")
 
 // LeasePreviewURL is a lease's public address: the pool's subdomain on the
 // lease's preview port (docs/spec-mate.md §2.8a.1 previewPortBase). The pool,
@@ -136,23 +151,43 @@ func LeasePreviewURL(ctx context.Context, client platform.Client, projectID, poo
 // detail. requireOn false trusts a caller that has just enabled the subdomain
 // (the flag takes a moment to show).
 func leasePreviewURL(ctx context.Context, client platform.Client, projectID, pool string, port int, requireOn bool) string {
-	if port <= 0 || client == nil {
-		return ""
+	url, _ := leasePreviewAddress(ctx, client, projectID, pool, port, requireOn)
+	return url
+}
+
+// leasePreviewAddress is leasePreviewURL with why it is "": err when a read
+// it needs failed, so the address is unknown rather than absent.
+func leasePreviewAddress(ctx context.Context, client platform.Client, projectID, pool string, port int, requireOn bool) (string, error) {
+	if port <= 0 {
+		return "", nil
+	}
+	if client == nil {
+		return "", errNoPlatformClient
 	}
 	services, err := client.ListServices(ctx, projectID)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("list services: %w", err)
 	}
-	svc, err := FindService(services, pool)
-	if err != nil {
-		return ""
+	svc := findServiceByHostname(services, pool)
+	if svc == nil {
+		return "", nil
 	}
 	detail, err := client.GetService(ctx, svc.ID)
-	if err != nil || (requireOn && !detail.SubdomainAccess) {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("read pool %s: %w", pool, err)
+	}
+	if requireOn && !detail.SubdomainAccess {
+		return "", nil
 	}
 	if !slices.ContainsFunc(detail.Ports, func(p platform.Port) bool { return p.Port == port }) {
-		return ""
+		return "", nil
 	}
-	return SubdomainURLForPort(ctx, client, projectID, svc, port)
+	proj, err := client.GetProject(ctx, projectID)
+	if err != nil {
+		return "", fmt.Errorf("read project: %w", err)
+	}
+	if proj.SubdomainHost == "" {
+		return "", nil
+	}
+	return subdomainURLForPort(ctx, client, proj.SubdomainHost, svc, port, nil), nil
 }

@@ -159,7 +159,9 @@ drops an answer for an earlier lease or older report. The latest status file sup
 replacements.
 
 Each entry may also carry `devServers` and `devServersReadAt`: the envelope's per-server details
-and their read time; an absent array means unread and an empty one means read and none. A supervisor
+and their read time; an absent array means unread and an empty one means read and none. A server's
+`url` that a read could not learn, because a platform read it needs failed, keeps the one stored for
+that server; a read that found none removes it. A supervisor
 transition refreshes this observation independently of tool results. With `copy-servers`, a server's
 status change can refresh the observation while the copy's state stays the same. A supervisor
 supporting only `copy-state` wakes the wait for the preview server's transitions. `running` means

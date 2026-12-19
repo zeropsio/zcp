@@ -380,6 +380,88 @@ func TestMateCopies_MCRereadServes_AReReadDraftStoresItsAddress(t *testing.T) {
 	}
 }
 
+// witness: internal/topology/dev_server_state.go | if !out[i].URLUnread { → if true {
+func TestMateCopies_MCAddressKept_AReadThatCouldNotGetTheAddressKeepsIt(t *testing.T) {
+	t.Parallel()
+	const previewURL = "https://devpool-abc1-9003.prg1.zerops.app"
+	observerRead := func(ctx context.Context, observer *mateCopyObserver, deps ops.LeaseDeps, path string) error {
+		observer.readLease(ctx, deps, heldLeaseTarget(t, path))
+		return nil
+	}
+	heldWait := func(ctx context.Context, _ *mateCopyObserver, deps ops.LeaseDeps, path string) error {
+		_, err := ops.AwaitMateServer(ctx, deps, path, "", heldLeaseTarget(t, path))
+		return err
+	}
+	for _, tc := range []struct {
+		name         string
+		read         func(context.Context, *mateCopyObserver, ops.LeaseDeps, string) error
+		projectFails bool
+		subdomainOff bool
+		want         string
+	}{
+		{name: "the observer's read, the platform not answering", read: observerRead, projectFails: true, want: previewURL},
+		{name: "a held wait's answer, the platform not answering", read: heldWait, projectFails: true, want: previewURL},
+		{name: "a held wait's answer, the pool's subdomain switched off", read: heldWait, subdomainOff: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "status.json")
+				writeDevpoolLeaseFile(t, dir)
+				if err := ops.PublishMateLeases(dir, path); err != nil {
+					t.Fatal(err)
+				}
+				// The address as the dev-server tool stored it a minute ago.
+				previous := time.Now().UTC().Add(-time.Minute)
+				if err := mate.UpdateStatus(path, func(s *mate.Status) {
+					lease := &s.Copies.Leases[0]
+					lease.State, lease.StateAt = mate.CopyRunning, previous.Format(time.RFC3339Nano)
+					lease.DevServers = &[]topology.DevServerState{{Name: "web", Port: 3000, Status: "running", URL: previewURL, ReadAt: previous}}
+					lease.DevServersReadAt = lease.StateAt
+				}); err != nil {
+					t.Fatal(err)
+				}
+				pool := platform.ServiceStack{ID: "svc-pool", Name: "devpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: !tc.subdomainOff,
+					Ports:                []platform.Port{{Port: 9003, Protocol: "tcp", Scheme: "http"}},
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+				client := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+					WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
+					WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test-bearer"}})
+				if tc.projectFails {
+					client.WithError("GetProject", platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""))
+				}
+				container := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
+				container.StableNumber = 3
+				container.WaitFinds = map[string]devsup.ServerState{"web": {Status: devsup.StatusRunning}}
+				deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: container,
+					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
+				observer := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }}
+				if err := tc.read(t.Context(), observer, deps, path); err != nil {
+					t.Fatal(err)
+				}
+				status, err := mate.ReadStatus(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lease := status.Copies.Leases[0]
+				if lease.DevServersReadAt == previous.Format(time.RFC3339Nano) {
+					t.Fatalf("the read stored no servers")
+				}
+				var urls []string
+				if lease.DevServers != nil {
+					for _, server := range *lease.DevServers {
+						urls = append(urls, server.URL)
+					}
+				}
+				if !slices.Equal(urls, []string{tc.want}) {
+					t.Fatalf("after the read the Draft's addresses are %q, want %q", urls, tc.want)
+				}
+			})
+		})
+	}
+}
+
 // replacingClient is the platform as the observer meets it: each project
 // read takes a second, honours its context as a real call does, and the
 // status file's replacement reaches the observer (changed) meanwhile.
