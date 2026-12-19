@@ -318,12 +318,41 @@ func TierCallerValues(mainBody, composedBody string, added []string) map[string]
 	if len(added) == 0 {
 		return nil
 	}
+	var callers []string
+	for _, host := range TierHostnames(mainBody) {
+		if !slices.Contains(added, host) {
+			callers = append(callers, host)
+		}
+	}
+	return tierReachValues(mainBody, composedBody, callers, func(string) []string { return added })
+}
+
+// TierLinkValues names, for each runtime mainBody holds built from a
+// repository (HeldRuntimes), the vault values its composed entry in
+// composedBody gives it that name another such runtime of mainBody — the
+// links between the app's parts, each wired for the tier — and main's entry
+// lacks. A dev pool, built from nothing, is neither a caller nor called, and
+// neither is a managed service. A key main's entry already has, or main's
+// project vault sets, stays as main has it.
+func TierLinkValues(mainBody, composedBody string) map[string][]string {
+	held := HeldRuntimes(mainBody)
+	parts := make([]string, 0, len(held))
+	for _, h := range held {
+		parts = append(parts, h.Hostname)
+	}
+	return tierReachValues(mainBody, composedBody, parts, func(caller string) []string {
+		return slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return part == caller })
+	})
+}
+
+// tierReachValues is, for each of callers, the keys of the vault values its
+// entry in composedBody reaches one of its targets by and its entry in
+// mainBody lacks, leaving out a key main's project vault sets.
+func tierReachValues(mainBody, composedBody string, callers []string, targets func(caller string) []string) map[string][]string {
 	mainVaults, composedVaults, project := tierVaults(mainBody), tierVaults(composedBody), tierProjectVault(mainBody)
 	out := map[string][]string{}
-	for _, host := range TierHostnames(mainBody) {
-		if slices.Contains(added, host) {
-			continue
-		}
+	for _, host := range callers {
+		reached := targets(host)
 		for key, value := range composedVaults[host] {
 			if _, kept := mainVaults[host][key]; kept {
 				continue
@@ -331,7 +360,7 @@ func TierCallerValues(mainBody, composedBody string, added []string) map[string]
 			if _, shared := project[key]; shared {
 				continue // main's project vault sets it for every service
 			}
-			if slices.ContainsFunc(added, func(part string) bool { return valueNamesHost(vaultText(value), part) }) {
+			if slices.ContainsFunc(reached, func(part string) bool { return valueNamesHost(vaultText(value), part) }) {
 				out[host] = append(out[host], key)
 			}
 		}

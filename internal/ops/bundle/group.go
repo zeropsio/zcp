@@ -1133,8 +1133,9 @@ func rankTierEntries(plan groupPlan, entries []tierEntry, addresses *tierAddress
 // (StampTier), and that it is the group's to change — zcp adds only a whole tier the group repo's main lacks
 // (D30), and into one main carries proposes nothing but a service's scale
 // (D34), a managed service the Mate's project gained, for every app, and, for
-// an app of several parts, a part's service added or removed (spec-mate
-// §2.8a.5), as the Mate's change, so a person's edit is never written over.
+// an app of several parts, a part's service added or removed and a link
+// between its parts a runtime lacks (spec-mate §2.8a.5), as the Mate's
+// change, so a person's edit is never written over.
 // It says nothing of who lands that change: that is HQ's rule (D37), which a
 // file on main outlives. Right after what the tier is, it names each value
 // it left out for a person to set before the environment can work
@@ -1143,7 +1144,7 @@ func rankTierEntries(plan groupPlan, entries []tierEntry, addresses *tierAddress
 func groupTierHeader(inputs GroupRecipeInputs, policy groupTierPolicy, unset []unsetValue) []string {
 	proposes := "only a service's scale (group-recipe scaling=<hostname>) or a managed service added to the Mate's project (group-recipe service=<hostname>)"
 	if groupHasSeveralParts(inputs.Runtimes) {
-		proposes = "only a service's scale (group-recipe scaling=<hostname>), a managed service added to the Mate's project or a part's service added or removed (group-recipe service=<hostname>)"
+		proposes = "only a service's scale (group-recipe scaling=<hostname>), a managed service added to the Mate's project, a part's service added or removed (group-recipe service=<hostname>) or a link between the app's parts a runtime lacks"
 	}
 	marked := strings.TrimSpace(inputs.MateProjectID) != ""
 	anew := ""

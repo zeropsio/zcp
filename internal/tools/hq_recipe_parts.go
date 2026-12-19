@@ -360,22 +360,27 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 		// The tier's runtimes that call an added part reach it by the values
 		// the composer wires for this tier, or an environment made from it
 		// starts them pointing at nothing.
-		callers := bundle.TierCallerValues(tier.body, file.Body, tier.added)
-		for _, host := range slices.Sorted(maps.Keys(callers)) {
-			edited, err := bundle.AddTierServiceVault(tier.body, file.Body, host, callers[host])
-			if err != nil {
-				for _, key := range callers[host] {
-					tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(file.Body, host, key)))
-				}
-				continue
-			}
-			tier.body = edited
-			tier.wired = append(tier.wired, host+" "+strings.Join(callers[host], ", "))
-		}
+		tier.wire(file.Body, bundle.TierCallerValues(tier.body, file.Body, tier.added))
 		tier.refused = strings.Join(refused, "; ")
 		tiers = append(tiers, tier)
 	}
 	return tiers
+}
+
+// wire adds to the tier's body each of values — keys by runtime — as
+// composedBody writes it, naming each one the edit cannot write in unwired.
+func (tier *recipeServiceTier) wire(composedBody string, values map[string][]string) {
+	for _, host := range slices.Sorted(maps.Keys(values)) {
+		edited, err := bundle.AddTierServiceVault(tier.body, composedBody, host, values[host])
+		if err != nil {
+			for _, key := range values[host] {
+				tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(composedBody, host, key)))
+			}
+			continue
+		}
+		tier.body = edited
+		tier.wired = append(tier.wired, host+" "+strings.Join(values[host], ", "))
+	}
 }
 
 // newParts are this Mate's new parts: each no tier on main holds, in a

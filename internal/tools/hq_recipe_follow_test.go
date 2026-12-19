@@ -310,10 +310,10 @@ func TestNewRecipeFollower_OutsideAMate_FollowsNothing(t *testing.T) {
 	}
 }
 
-// followRecipe is one tool call of tool over the lab, watched by a Mate's
-// follower whose pass composes from client: it answers what the pass said
-// once it ran.
-func (l *hqLab) followRecipe(client platform.Client, tool string) []string {
+// followRecipe is one tool call of tool over the lab, with args when given,
+// watched by a Mate's follower whose pass composes from client: it answers
+// what the pass said once it ran.
+func (l *hqLab) followRecipe(client platform.Client, tool string, args ...json.RawMessage) []string {
 	l.t.Helper()
 	var (
 		wg   sync.WaitGroup
@@ -328,7 +328,11 @@ func (l *hqLab) followRecipe(client platform.Client, tool string) []string {
 		said = append(said, line)
 	}, 0, time.Second)
 	l.snapshotMate(l.t.Context())
-	f.Watch(tool, nil)(false)
+	var raw json.RawMessage
+	if len(args) > 0 {
+		raw = args[0]
+	}
+	f.Watch(tool, raw)(false)
 	wg.Wait()
 	l.snapshotMate(l.t.Context())
 	mu.Lock()

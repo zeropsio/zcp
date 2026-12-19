@@ -250,7 +250,8 @@ func groupRecipePass(
 
 // groupRecipeProposals is what a pass that composed proposes from comp, over
 // outcome: the tiers main lacks or zcp's own anew, else the Mate's new parts
-// (recipeNewPartsTurn), and the steers to what only a call proposes.
+// (recipeNewPartsTurn), else the links main's tiers lack (recipeLinksTurn),
+// and the steers to what only a call proposes.
 func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outcome recipeOutcome) recipeOutcome {
 	open := openRecipeChange(comp.state)
 	if open != nil {
@@ -311,7 +312,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 				hq.RecipeRepo, strings.Join(outcome.Proposed, ", "), written.other.number, written.other.title)
 			return outcome
 		}
-		return recipeWithNewParts(ctx, comp, outcome)
+		return recipeWithLinks(ctx, comp, recipeWithNewParts(ctx, comp, outcome))
 	}
 	outcome.Committed = written.pushed
 	if written.number != 0 {
@@ -341,7 +342,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	if len(replaced) > 0 {
 		return outcome
 	}
-	outcome = recipeWithNewParts(ctx, comp, outcome)
+	outcome = recipeWithLinks(ctx, comp, recipeWithNewParts(ctx, comp, outcome))
 	// A part the environments' tiers lack or still carry leaves an
 	// environment made from them without it, or with one the Mate dropped:
 	// required, until a proposal brings the tiers in line.

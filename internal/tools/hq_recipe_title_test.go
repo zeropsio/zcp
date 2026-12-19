@@ -47,6 +47,7 @@ func TestRecipeServiceTitle_NPTitle_SaysWhatTheProposalDoes(t *testing.T) {
 // witness: internal/tools/hq_recipe_own.go | |Add \S+(?:(?:, | and )\S+)* to the app's environments| → |
 // witness: internal/tools/hq_recipe_own.go | |Remove \S+(?:(?:, | and )\S+)* from the app's environments →
 // witness: internal/tools/hq_recipe_own.go | |Update \S+(?:(?:, | and )\S+)* in the app's environments| → |
+// witness: internal/tools/hq_recipe_own.go | regexp.QuoteMeta(recipeLinksTitle) → regexp.QuoteMeta(recipeLinksTitle+"!")
 func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -60,6 +61,7 @@ func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
 		{"Update cache in the app's environments (#6)", true},
 		{"Update api and web in the app's environments (#7)", true},
 		{"Update db's size in the app's environments (#8)", true},
+		{"Link the app's parts in its environments (#11)", true},
 		{"Add a lean production to the app's environments (#9)", false},
 		{"Remove cache from production (#10)", false},
 	}
