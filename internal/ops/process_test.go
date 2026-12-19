@@ -286,7 +286,6 @@ func TestCancelProcess_ErrorPropagation(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/process.go | phase = current.AppVersion.Status → phase = version.Status
 // witness: internal/ops/process.go | Message:      fmt.Sprintf("Zerops accepted the build cancel request; read right after it, the process is %s and app version %s is %s. Use %s to see how the process ends.", status, version.ID, phase, wait), → Message:      "Build cancellation requested.",
 func TestCancelProcess_BWCancel_ARunningBuildSaysOnlyWhatIsKnown(t *testing.T) {
 	t.Parallel()
