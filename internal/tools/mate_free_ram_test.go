@@ -10,7 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/tools/mate_free_ram.go | if _, err := os.Stat(marker); err == nil || !errors.Is(err, os.ErrNotExist) { → if _, err := os.Stat(marker); false && err == nil {
+// witness: internal/tools/mate_free_ram.go | if _, err := os.Stat(marker); err == nil || !errors.Is(err, os.ErrNotExist) { → if _, err := os.Stat(marker); errors.Is(err, os.ErrClosed) {
 func TestHoldMateFreeRAMOnce_MSFreeRAM_OnceThenMarked(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
