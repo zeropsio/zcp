@@ -74,7 +74,7 @@ func leaseInputSchema() *jsonschema.Schema {
 		"action": {Type: "string", Description: "acquire, status, release, rollout, sync, park or unpark."},
 		"pool":   {Type: "string", Description: "Pool service hostname. acquire (or pools), rollout: required. status: optional (default every pool)."},
 		"pools":  {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "acquire: one lease per pool on the branch, all or none."},
-		"branch": {Type: "string", Description: "acquire: required, the branch of your own the lease holds, never main; base, from, ask and combine only say where it starts. release: every lease of it, all or none."},
+		"branch": {Type: "string", Description: "acquire: required, the branch of your own the lease holds, never main; place, base, from, ask and combine only say where it starts (new work beside an open Draft of this Mate states place). release: every lease of it, all or none."},
 		"from":   {Type: "string", Description: "acquire: a current Accepted commit in the Mate's repository, or an origin branch outside HQ. Prefer base for the person's choice."},
 		"base": {Description: "acquire, beside branch: where branch starts, the person's choice of main or an Accepted version.", AnyOf: []*jsonschema.Schema{
 			main(), objectSchema(map[string]*jsonschema.Schema{"change": {Type: "integer"}, "version": {Type: "integer"}}, "change", "version"),
@@ -84,16 +84,22 @@ func leaseInputSchema() *jsonschema.Schema {
 			"reason": {Type: "string", Enum: []any{"same-files", "nothing-in-common"}},
 			"work":   {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
 		}, "likely", "reason", "work"),
-		"combine": {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "acquire: combine these open changes of this Mate on a new branch from main."},
-		"place": objectSchema(map[string]*jsonschema.Schema{
+		"combine": {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "acquire: combine these open changes of this Mate, each with its current work accepted, on a new branch from main; work that needs an unaccepted Draft states place instead."},
+		"place": described("acquire: where new work goes while this Mate has an open Draft in the repository, before its first edit; the answer starts it, adds it to a Draft, or is the person's card.", objectSchema(map[string]*jsonschema.Schema{
 			"grouping": {Type: "string", Description: "same-draft:N when the person judges the work together with open Draft N, separate for a Draft of its own, unrelated when it shares nothing with any open Draft."},
 			"needs":    {Type: "string", Description: "change:N when the work needs code of change N, else none."},
 			"work":     {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
-		}, "grouping", "needs", "work"),
+		}, "grouping", "needs", "work")),
 		"repo":  {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
 		"lease": {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
 		"force": flexBoolSchema("release: discard unpushed commits and uncommitted files (default false: refused while any exist)."),
 	}, "action")
+}
+
+// described gives schema s its description.
+func described(description string, s *jsonschema.Schema) *jsonschema.Schema {
+	s.Description = description
+	return s
 }
 
 func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
