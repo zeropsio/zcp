@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -178,9 +179,8 @@ func TestBuildSSHCommand_UploadPastItsBudget_StoppedNoBuild(t *testing.T) {
 	r.env = append(r.env, "ZCLI_STARTED="+zcliStarted, "ZCLI_DONE="+zcliDone, "ZCLI_GATE="+zcliGate,
 		"DATE_FIRST="+filepath.Join(dir, "date-first"), "DATE_WAITING="+dateWaiting, "DATE_GATE="+dateGate,
 		"WATCH_READY="+watchReady, "WATCH_DONE="+watchDone, "WATCH_GATE="+watchGate)
-	zcliEnded, watchEnded := make(chan error, 1), make(chan error, 1)
-	go func() { _, err := os.ReadFile(zcliDone); zcliEnded <- err }()
-	go func() { _, err := os.ReadFile(watchDone); watchEnded <- err }()
+	zcliEnded, watchEnded := fifoSignal(t, zcliDone), fifoSignal(t, watchDone)
+	zcliStartedSignal, dateWaitingSignal := fifoSignal(t, zcliStarted), fifoSignal(t, dateWaiting)
 	type result struct {
 		out  string
 		code int
@@ -190,12 +190,23 @@ func TestBuildSSHCommand_UploadPastItsBudget_StoppedNoBuild(t *testing.T) {
 		out, code := r.run(ctx, buildSSHCommandWithin("svc-1", r.dir, "", false, "", r.pushDir, uploadBudget{base: time.Second, cap: time.Second}))
 		run <- result{out, code}
 	}()
-	if _, err := os.ReadFile(zcliStarted); err != nil {
-		t.Fatal(err)
+	// Each wait ends with the push: a push that ends before it reaches the
+	// step fails the case with its output instead of holding the run.
+	pushRunning := func(what string, signal <-chan error) {
+		t.Helper()
+		select {
+		case err := <-signal:
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+		case got := <-run:
+			t.Fatalf("the push ended (exit %d) before %s:\n%s", got.code, what, got.out)
+		case <-ctx.Done():
+			t.Fatalf("%s: %v", what, ctx.Err())
+		}
 	}
-	if _, err := os.ReadFile(dateWaiting); err != nil {
-		t.Fatal(err)
-	}
+	pushRunning("zcli started", zcliStartedSignal)
+	pushRunning("the budget's clock waited", dateWaitingSignal)
 	if err := held[1].Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +219,15 @@ func TestBuildSSHCommand_UploadPastItsBudget_StoppedNoBuild(t *testing.T) {
 	if err := held[2].Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-zcliEnded; err != nil {
-		t.Fatalf("zcli completion: %v", err)
-	}
-	if err := <-watchEnded; err != nil {
-		t.Fatalf("watchdog completion: %v", err)
+	for what, ended := range map[string]<-chan error{"zcli completion": zcliEnded, "watchdog completion": watchEnded} {
+		select {
+		case err := <-ended:
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%s: %v", what, ctx.Err())
+		}
 	}
 	if code != uploadUnfinishedExit {
 		t.Errorf("push = exit %d, want %d (upload unfinished): %s", code, uploadUnfinishedExit, out)
@@ -233,6 +248,22 @@ func TestBuildSSHCommand_UploadPastItsBudget_StoppedNoBuild(t *testing.T) {
 	if _, err := os.Stat(r.pushDir); err == nil {
 		t.Error("the stopped push's run directory is still there")
 	}
+}
+
+// fifoSignal reads the FIFO at path to its end in the background: the
+// returned channel answers once a writer opened it and closed it. Cleanup
+// opens it for writing without blocking, which ends a read still waiting for
+// a writer, so no goroutine outlives the case.
+func fifoSignal(t *testing.T, path string) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { _, err := os.ReadFile(path); done <- err }()
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+		}
+	})
+	return done
 }
 
 // TestSplitUploadReport: the push's report lines become the upload's size,

@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -183,16 +184,26 @@ func orphanedReservation(t *testing.T, o *orphanOrchestrator, url string) (child
 	stateDir = t.TempDir()
 	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1") //nolint:gosec // G204: this test binary, run again as the child zcp
 	cmd.Env = append(os.Environ(), orphanChildEnv+"="+url, orphanChildEnv+"_STATE="+stateDir)
+	var childOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &childOut, &childOut
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	exited := make(chan struct{})
+	var err error
 	o.mu.Lock()
-	o.kill = func() { _ = cmd.Process.Kill() }
+	// The handler returns only once the child is gone: a handler that
+	// returned at once let net/http answer an empty 200 that a loaded child
+	// read before the signal landed.
+	o.kill = func() { _ = cmd.Process.Kill(); <-exited }
 	o.mu.Unlock()
-	err := cmd.Wait()
+	err = <-waited
+	close(exited)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.Success() || exit.ExitCode() != -1 {
-		t.Fatalf("child = %v, want it killed by a signal mid-reservation", err)
+		t.Fatalf("child = %v, want it killed by a signal mid-reservation:\n%s", err, childOut.String())
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
