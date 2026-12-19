@@ -30,10 +30,14 @@ func PublishMateLeases(stateDir, statusPath string) error {
 }
 
 // PublishMateRuns replaces the status file's runs value with what compose
-// makes of the stored one. The lock spans the reads compose makes, so a value
-// read earlier never lands over one read later; compose reads the copies of
-// the same update.
-func PublishMateRuns(ctx context.Context, stateDir, statusPath string, compose func(ctx context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run) error {
+// makes of the stored one. The runs lock spans read and compose, so a value
+// read earlier never lands over one read later. read (nil for none) is the
+// network part and runs before the status file's lock: a Zerops read may take
+// its whole timeout, and every other writer of the file (a copy's state, its
+// servers and address) would wait on it past statusLockWait and lose its
+// write. compose runs under the status file's lock, reads local files only,
+// and gets the copies of the same update.
+func PublishMateRuns(ctx context.Context, stateDir, statusPath string, read func(ctx context.Context), compose func(ctx context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run) error {
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
 		return fmt.Errorf("publish the runs: create the state directory: %w", err)
 	}
@@ -42,6 +46,9 @@ func PublishMateRuns(ctx context.Context, stateDir, statusPath string, compose f
 		return fmt.Errorf("publish the runs: %w", err)
 	}
 	defer release()
+	if read != nil {
+		read(ctx)
+	}
 	if err := mate.UpdateRuns(statusPath, func(copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		return compose(ctx, copies, stored)
 	}); err != nil {

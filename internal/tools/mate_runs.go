@@ -665,16 +665,21 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 func (p mateRuns) publish(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, platform.DefaultAPITimeout)
 	defer cancel()
-	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, func(ctx context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
-		read := mateRunsRead{copies: copies}
+	var zerops mateRunsRead
+	readZerops := func(ctx context.Context) {
+		zerops.metas, _ = workflow.ListServiceMetas(p.stateDir)
+		p.read(ctx, &zerops)
+		if zerops.err != nil {
+			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", zerops.err)
+		}
+	}
+	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, readZerops, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
+		read := zerops
+		read.copies = copies
 		read.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
 		read.changes, _ = workflow.ListHQChanges(p.stateDir)
 		read.copyCalls = draftCopyCalls(p.stateDir)
-		p.read(ctx, &read)
-		if read.err != nil {
-			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", read.err)
-		}
 		if p.launch {
 			stored = forgotten(stored)
 		}
@@ -698,7 +703,7 @@ var errZeropsNotAsked = errors.New("composing the copies' runs only")
 // sleep and service as its run before held them. A value never published is
 // left for the launch's publish. Its failure is the caller's to log.
 func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error {
-	if err := ops.PublishMateRuns(ctx, stateDir, statusPath, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
+	if err := ops.PublishMateRuns(ctx, stateDir, statusPath, nil, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		if stored == nil {
 			return nil
 		}

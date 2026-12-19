@@ -503,20 +503,17 @@ func (o *mateCopyObserver) readLease(ctx context.Context, d ops.LeaseDeps, targe
 
 // reportLeaseCopy publishes one read of a held lease's supervisor into the
 // Mate's status file: the copy's state, and from a read that answered its dev
-// servers with their addresses. A read that failed (readErr) reports the link
-// lost.
+// servers with their addresses, in one write, so a write that does not land
+// leaves an unknown copy unknown for the observer's next read. A read that
+// failed (readErr) reports the link lost.
 func reportLeaseCopy(ctx context.Context, d ops.LeaseDeps, statusPath string, info ops.LeaseTargetInfo, read *ops.DevServers, readErr error) error {
 	target := ops.MateCopyTarget{Hostname: info.Alias, Pool: info.Pool, Branch: info.Branch, AcquiredAt: info.AcquiredAt}
 	if readErr != nil {
-		read = nil
-	}
-	reportErr := ops.ReportMateCopy(ctx, d, statusPath, target, read)
-	if read == nil {
-		return reportErr
+		return ops.ReportMateCopy(ctx, d, statusPath, target, nil)
 	}
 	read.Service = info.Pool
 	states := ops.DevServerStates(ctx, d.Client, d.ProjectID, &ops.DevServerResult{Hostname: info.Alias, Pool: info.Pool, Read: read})
-	return errors.Join(reportErr, ops.StoreMateLeaseServers(d.StateDir, statusPath, info, states, read.ReadAt))
+	return ops.ReportMateLeaseCopy(ctx, d, statusPath, target, read, states)
 }
 
 func (o *mateCopyObserver) observe(ctx context.Context) {

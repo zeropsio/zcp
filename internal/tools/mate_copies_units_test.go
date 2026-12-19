@@ -120,7 +120,7 @@ func TestMateCopies_MCBoot_ClassicCopiesStartUnknown(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_copies.go | ops.StoreMateLeaseServers(d.StateDir, statusPath, info, states, read.ReadAt) → ops.StoreMateLeaseServers(d.StateDir, statusPath, info, states, time.Time{})
+// witness: internal/ops/mate_server_wait.go | &mateCopyServerRead{servers, ds.ReadAt} → &mateCopyServerRead{servers: servers}
 func TestMateCopies_MCBootLeaseServers_PublishesCurrentServers(t *testing.T) {
 	t.Parallel()
 	const previewURL = "https://devpool-abc1-9003.prg1.zerops.app"
@@ -921,4 +921,50 @@ func TestMateCopies_MCLeaseLife_TerminalChangeReleasesCleanCopyWhileConversation
 			}
 		})
 	}
+}
+
+// witness: internal/tools/mate_runs.go | p.statusPath, readZerops, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run { → p.statusPath, nil, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run { readZerops(ctx)
+func TestMateCopies_MCRunsReadUnlocked_ACopyWriteLandsWhileWhatRunsIsRead(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		stateDir := t.TempDir()
+		path := filepath.Join(stateDir, "status.json")
+		if err := mate.UpdateStatus(path, func(s *mate.Status) {
+			s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: "hqpool-12", Pool: "hqpool", Branch: "fix", State: mate.CopyRunning}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const address = "https://hqpool-abc1-9003.prg1.zerops.app"
+		var during error
+		client := &copyWriteDuringRunsRead{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}), write: func() {
+			// The copy observer storing a re-read Draft's servers while
+			// Zerops is still answering what runs.
+			during = mate.UpdateStatus(path, func(s *mate.Status) {
+				s.Copies.Leases[0].DevServers = &[]topology.DevServerState{{Name: "hq", Port: 5555, URL: address, Status: "running"}}
+			})
+		}}
+		p := mateRuns{client: client, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+		p.publish(t.Context())
+		if during != nil {
+			t.Fatalf("the copy's servers could not be stored while what runs was read: %v", during)
+		}
+		status, err := mate.ReadStatus(path)
+		if err != nil || status.Copies == nil || status.Copies.Leases[0].DevServers == nil ||
+			(*status.Copies.Leases[0].DevServers)[0].URL != address || status.Runs == nil {
+			raw, _ := json.Marshal(status)
+			t.Fatalf("status = %s (%v), want the copy at %s and the runs published", raw, err, address)
+		}
+	})
+}
+
+// copyWriteDuringRunsRead runs write while the project's processes are read,
+// the first of the runs value's Zerops reads.
+type copyWriteDuringRunsRead struct {
+	*platform.Mock
+	write func()
+}
+
+func (c *copyWriteDuringRunsRead) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
+	c.write()
+	return c.Mock.GetProjectProcessesDirect(ctx, projectID)
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 type copyStateSSH interface {
@@ -91,6 +92,19 @@ func copyWaitAfter(state mate.CopyState) devsup.Status {
 // verb is reported from the status ds read. A read that holds no status means
 // link lost.
 func ReportMateCopy(ctx context.Context, d LeaseDeps, statusPath string, target MateCopyTarget, ds *DevServers) error {
+	return reportMateCopy(ctx, d, statusPath, target, ds, nil)
+}
+
+// ReportMateLeaseCopy is ReportMateCopy for a held lease's read, its servers
+// (with their addresses, read before) stored in the same write as its state.
+// A write that does not land leaves the copy as it was, unknown after a lost
+// link, so the observer reads it again; never running with servers it could
+// not store.
+func ReportMateLeaseCopy(ctx context.Context, d LeaseDeps, statusPath string, target MateCopyTarget, ds *DevServers, servers []topology.DevServerState) error {
+	return reportMateCopy(ctx, d, statusPath, target, ds, &mateCopyServerRead{servers, ds.ReadAt})
+}
+
+func reportMateCopy(ctx context.Context, d LeaseDeps, statusPath string, target MateCopyTarget, ds *DevServers, servers *mateCopyServerRead) error {
 	at := d.now().UTC()
 	event := mate.CopyEvent{Kind: mate.CopyLinkLost}
 	var readErr error
@@ -107,7 +121,7 @@ func ReportMateCopy(ctx context.Context, d LeaseDeps, statusPath string, target 
 			event = mate.CopyEvent{Kind: mate.CopyReport, Report: string(status)}
 		}
 	}
-	if err := StoreMateCopyEvent(d.StateDir, statusPath, target, event, at, ""); err != nil {
+	if err := storeMateCopyEvent(d.StateDir, statusPath, target, event, at, "", servers); err != nil {
 		return fmt.Errorf("publish copy report: %w", err)
 	}
 	if readErr != nil {
