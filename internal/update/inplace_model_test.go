@@ -564,18 +564,28 @@ func TestInplace_IPModel_EveryInterleavingHolds(t *testing.T) {
 			})
 		}
 	}
-	// Each construction is load-bearing: removing it makes the checker find a violation.
-	for _, mu := range []mutation{"noscope", "nostart", "noputback", "noclock", "nofence", "livelock", "staledrain"} {
-		t.Run(string(mu), func(t *testing.T) {
+	// Each construction is load-bearing: removing it makes the checker find a violation, in the
+	// smallest model that shows it (the zcp candidate's is about half the Mate's); the mutants of
+	// liveness explore that whole model.
+	mutants := []struct {
+		mu mutation
+		z  bool
+		q  mQual
+	}{
+		{"noscope", false, qGood},
+		{"nostart", true, qFails},
+		{"noputback", true, qLoops},
+		{"noclock", true, qHangs},
+		{"nofence", false, qGood},
+		{"livelock", false, qGood},
+		{"staledrain", true, qLoops},
+	}
+	for _, m := range mutants {
+		t.Run(string(m.mu), func(t *testing.T) {
 			t.Parallel()
-			for z := range parts {
-				for q := range quals {
-					if bad, _ := explore(mu, q, z); bad != "" {
-						return
-					}
-				}
+			if bad, _ := explore(m.mu, m.q, m.z); bad == "" {
+				t.Fatalf("mutant %s: every invariant still held for the %s candidate %s", m.mu, parts[m.z], quals[m.q])
 			}
-			t.Fatalf("mutant %s: every invariant still held", mu)
 		})
 	}
 }
