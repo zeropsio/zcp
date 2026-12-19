@@ -98,10 +98,10 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
 		{name: "waiting while offline", answer: waitingDraft, wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | "%s. Its Preview build was %s at this read. Mate shows its outcome. End your turn." → "%s. Its Preview build is %s at this read. Mate shows its outcome. End your turn."
 		{name: "observed pending at this read", answer: waitingDraft, build: &active, wantBuild: hq.PreviewBuildBuilding, wantMessage: "was building at this read", wantTurnEnd: true},
 		{name: "same attempt passed", answer: waitingDraft, build: &active, heard: &accepted, wantBuild: hq.PreviewBuildPassed, wantMessage: "Preview build result is passed", wantLabels: []string{"accepted version 1"}, wantTurnEnd: true},
 		{name: "previous attempt passed", answer: waitingDraft, build: &active, heard: &hq.MateChange{PreviewBuild: &superseded, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}, wantBuild: hq.PreviewBuildBuilding, wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | "%s. Its build was %s at this read. Mate shows its outcome. End your turn." → "%s. Its stage check was %s at this read. Mate shows its outcome. End your turn."
 		{name: "this revision merged while answering", heard: &merged, wantMessage: "merged into main", wantTurnEnd: true},
 		{name: "another revision merged", heard: &hq.MateChange{State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr, LandedHead: &olderHead}}}, wantMessage: "Check the revision's current standing"},
 	} {
