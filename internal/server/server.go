@@ -158,7 +158,7 @@ func (s *Server) Stop() {
 // tel is the telemetry emitter (spec-telemetry.md §5.3); nil is a legal
 // no-op — callers that haven't wired telemetry yet (most tests) pass nil.
 func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store knowledge.Provider, logFetcher platform.LogFetcher, sshDeployer ops.SSHDeployer, mounter ops.Mounter, rtInfo runtime.Info, tel telemetry.Emitter) *Server {
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel()}))
+	logger := newLogger(os.Stderr)
 
 	// Resolved here as registerTools() resolves it, so the MCP init payload
 	// can include a state hint without depending on tool registration. Empty
@@ -388,7 +388,7 @@ func (s *Server) followRepos() mcp.Middleware {
 // of this project — acts on the Chief's own empty project and is not
 // registered; no write-capable client exists in org mode.
 func NewOrg(_ context.Context, org ops.OrgSource, store knowledge.Provider, rtInfo runtime.Info, tel telemetry.Emitter) *Server {
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel()}))
+	logger := newLogger(os.Stderr)
 	stateDir := stateDirOf(rtInfo)
 	refreshAgentContext(stateDir, rtInfo, logger)
 
