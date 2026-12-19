@@ -58,6 +58,7 @@ func (e *retireEvents) index(prefix string) int {
 type retireSSH struct {
 	*poolMigrateSSH
 	repo      string
+	lab       *labGit
 	events    *retireEvents
 	leaseDown bool
 	// leases are the aliases of further leases that answer like apppool-1,
@@ -72,11 +73,19 @@ type retireSSH struct {
 
 const retireLeaseAlias = "apppool-1"
 
-func (s *retireSSH) local(ctx context.Context, command string) *exec.Cmd {
+// sh runs command on the dev service, in a local shell against repo, through
+// the case's lab: a replayed case answers it from its recording and starts no
+// shell. With stdout set the command streams there, its stderr to stderr;
+// without, its combined output is answered.
+func (s *retireSSH) sh(ctx context.Context, command string, stdout, stderr io.Writer) ([]byte, error) {
 	command = strings.ReplaceAll(command, "'"+topology.CodeMountRoot+"'", "'"+s.repo+"'")
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
-	return cmd
+	r := labRun{kind: "dev", dir: s.repo, argv: []string{"sh", "-c", command},
+		env: append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"), combined: stdout == nil}
+	if stdout != nil {
+		r.stdio = &labStdio{out: stdout, err: stderr}
+	}
+	out, _, err := s.lab.run(ctx, r)
+	return out, err
 }
 
 func (s *retireSSH) ExecSSH(ctx context.Context, hostname, command string) ([]byte, error) {
@@ -106,7 +115,7 @@ func (s *retireSSH) ExecSSH(ctx context.Context, hostname, command string) ([]by
 			kind = "fingerprint"
 		}
 		s.events.add("ssh " + kind)
-		out, err := s.local(ctx, command).CombinedOutput()
+		out, err := s.sh(ctx, command, nil, nil)
 		if err != nil {
 			return out, &platform.SSHExecError{Hostname: hostname, Output: string(out), Err: err}
 		}
@@ -122,11 +131,8 @@ func (s *retireSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []
 
 func (s *retireSSH) StreamSSH(ctx context.Context, hostname, command string, stdout io.Writer) error {
 	s.events.add("ssh stream")
-	cmd := s.local(ctx, command)
-	cmd.Stdout = stdout
 	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	_, err := s.sh(ctx, command, stdout, &stderr)
 	if s.afterStream != nil {
 		s.afterStream()
 		s.afterStream = nil
@@ -328,18 +334,21 @@ func (s retireSwarm) Start(context.Context, string, string) (platform.SwarmConta
 	return platform.SwarmContainer{}, errRetireSwarmUnused
 }
 
-// retireGit runs git in dir with a fixed identity and no user config.
+// retireGit runs git in dir with a fixed identity, date and no user config,
+// through the case's lab.
 func retireGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(context.Background(), "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	if out, err := retireGitRun(t, dir, args...); err != nil {
 		t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
 	}
+}
+
+func retireGitRun(t *testing.T, dir string, args ...string) ([]byte, error) {
+	t.Helper()
+	env := append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		"GIT_AUTHOR_DATE="+labDate, "GIT_COMMITTER_DATE="+labDate, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	return labGitFor(t).combined(t.Context(), dir, env, append([]string{"git"}, args...)...)
 }
 
 // retireRepo is the dev service's repository: main committed and pushed to a
@@ -420,7 +429,7 @@ func newRetireRig(t *testing.T, mutate func(*poolMigrateFixture)) *retireRig {
 	rig := &retireRig{
 		f:       f,
 		client:  &retireClient{Mock: f.mock, events: events, devState: devLive, afterDelete: devGone},
-		ssh:     &retireSSH{poolMigrateSSH: f.ssh, repo: retireRepo(t), events: events},
+		ssh:     &retireSSH{poolMigrateSSH: f.ssh, repo: retireRepo(t), lab: labGitFor(t), events: events},
 		mounter: &retireMounter{events: events, mounted: map[string]bool{"appdev": true}},
 		events:  events,
 		work:    filepath.Join(t.TempDir(), "zcp-pool-migrate"),
@@ -924,11 +933,7 @@ func TestPoolMigrateRetire_BundleFails_NamesTheCause_SafeToRepeat(t *testing.T) 
 			t.Fatal(err)
 		}
 		retireGit(t, r.ssh.repo, "commit", "-q", "-am", "mine")
-		cmd := exec.CommandContext(context.Background(), "git", "merge", "other")
-		cmd.Dir = r.ssh.repo
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
-		if out, err := cmd.CombinedOutput(); err == nil {
+		if out, err := retireGitRun(t, r.ssh.repo, "merge", "other"); err == nil {
 			t.Fatalf("the merge was meant to stop on a conflict:\n%s", out)
 		}
 	}

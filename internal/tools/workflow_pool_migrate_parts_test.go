@@ -432,7 +432,7 @@ func newMultiPartRetireRig(t *testing.T, api partProgress) *retireRig {
 	rig := &retireRig{
 		f:       f,
 		client:  &retireClient{Mock: f.mock, events: events, devState: devLive, afterDelete: devGone},
-		ssh:     &retireSSH{poolMigrateSSH: f.ssh, repo: retireRepo(t), events: events, leases: []string{"webpool-1", "apipool-1"}, down: map[string]bool{}},
+		ssh:     &retireSSH{poolMigrateSSH: f.ssh, repo: retireRepo(t), lab: labGitFor(t), events: events, leases: []string{"webpool-1", "apipool-1"}, down: map[string]bool{}},
 		mounter: &retireMounter{events: events, mounted: map[string]bool{"appdev": true}},
 		events:  events,
 		work:    filepath.Join(t.TempDir(), "zcp-pool-migrate"),

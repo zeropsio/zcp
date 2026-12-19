@@ -202,7 +202,7 @@ func (s *codeVolumeSSH) ExecSSH(ctx context.Context, hostname, command string) (
 	switch {
 	case strings.Contains(command, "zcp-code-volume-config 1"):
 		s.events.add("config on " + hostname)
-		out, err := s.local(ctx, s.rooted(command)).CombinedOutput()
+		out, err := s.sh(ctx, s.rooted(command), nil, nil)
 		if err != nil {
 			return out, &platform.SSHExecError{Hostname: hostname, Output: string(out), Err: err}
 		}
