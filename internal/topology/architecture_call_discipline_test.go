@@ -304,6 +304,7 @@ func use(ctx context.Context) {
 // bypass the classification (re-surfacing intrinsics/ZEROPS_YAML or losing the
 // Sensitive derivation — the F7/E6 bug class). Consumers route through the
 // gated+classified ops.AppVersionEnvVars, never the raw client method.
+// witness: internal/ops/deploy_appversion.go | yaml, err := client.GetAppVersionZeropsYaml(ctx, av.ID) → _, _ = client.GetAppVersionUserData(ctx, av.ID); yaml, err := client.GetAppVersionZeropsYaml(ctx, av.ID)
 func TestGetAppVersionUserData_SingleCanonicalCaller(t *testing.T) {
 	t.Parallel()
 

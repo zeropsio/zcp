@@ -32,6 +32,7 @@ import (
 // believe you truly need a new kind of inline pattern, amend this test
 // deliberately and document the exemption — E8 violations cascade into
 // scope / auto-close / strategy bugs that are hard to debug downstream.
+// witness: internal/tools/mate_copies.go | hosts[meta.Hostname] = true → hosts[meta.StageHostname] = true
 func TestNoInlineManagedRuntimeIndex(t *testing.T) {
 	t.Parallel()
 

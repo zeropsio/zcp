@@ -31,6 +31,7 @@ import (
 // First-run policy per spec: surfaced drift goes into the verdict-table
 // or test name, not into a skip list. Reconciliations land in the same
 // commit as this lint.
+// witness: docs/zcprecipator3/system.md | TestBrief_TeachesProjectLevelShadowTrap → TestBrief_TeachesProjectLevelShadowTrapGone
 func TestSystemMD_VerdictTableTestNames_Resolve(t *testing.T) {
 	t.Parallel()
 

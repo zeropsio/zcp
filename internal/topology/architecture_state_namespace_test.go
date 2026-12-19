@@ -31,6 +31,7 @@ var authoringStateNamespaces = map[string]bool{
 	"port-recipes": true, // capture-stage emitted recipe output
 }
 
+// witness: internal/tools/workflow_pool_migrate_retire.go | return filepath.Join(stateDir, "migrate", dev+".json") → return filepath.Join(stateDir, "port", dev+".json")
 func TestAuthoringBoundary_StateNamespaces(t *testing.T) {
 	t.Parallel()
 
