@@ -770,7 +770,9 @@ func TestPages_RunLiveStatusDistinguishesQueuedFromRunning(t *testing.T) {
 			t.Fatalf("Enqueue filler %d: %v", i, err)
 		}
 	}
-	if !wkEventually(t, func() bool { return q.State(fmt.Sprintf("lq1-filler%d", wkMaxConcurrent-1)) == JobRunning }) {
+	// Each filler takes its slot in its own goroutine, so the last one
+	// running says nothing of the others: wait for every slot to be held.
+	if !wkEventually(t, func() bool { _, running := q.Stats(); return running == wkMaxConcurrent }) {
 		t.Fatal("filler jobs never all started running")
 	}
 	if err := q.Enqueue(context.Background(), Job{RunID: "lq1-a", Batch: "lq1", Model: "claude-sonnet-5"}); err != nil {
