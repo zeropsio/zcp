@@ -297,7 +297,7 @@ func scratchBatchFile(out string) (body string, found bool, err error) {
 	next := func() (kind, content string, err error) {
 		header, rest, ok := strings.Cut(out, "\n")
 		if !ok {
-			return "", "", errors.New("git cat-file answered no header")
+			return "", "", errors.New("the scratch's object reader answered no header")
 		}
 		// A missing object is named back as it was asked, spaces and all.
 		if strings.HasSuffix(header, " missing") {
@@ -306,11 +306,11 @@ func scratchBatchFile(out string) (body string, found bool, err error) {
 		}
 		fields := strings.Fields(header)
 		if len(fields) != 3 {
-			return "", "", fmt.Errorf("git cat-file answered %q", header)
+			return "", "", fmt.Errorf("the scratch's object reader answered %q", header)
 		}
 		size, err := strconv.Atoi(fields[2])
 		if err != nil || size < 0 || len(rest) < size+1 {
-			return "", "", fmt.Errorf("git cat-file answered %q and %d bytes", header, len(rest))
+			return "", "", fmt.Errorf("the scratch's object reader answered %q and %d bytes", header, len(rest))
 		}
 		out = rest[size+1:]
 		return fields[1], rest[:size], nil
@@ -417,7 +417,7 @@ func (s *Scratch) hashBlobs(ctx context.Context, paths []string, files map[strin
 	}
 	blobs := strings.Split(out, "\n")
 	if len(blobs) != len(paths) {
-		return nil, fmt.Errorf("git hash-object answered %d ids for %d files", len(blobs), len(paths))
+		return nil, fmt.Errorf("the scratch's blob writer answered %d ids for %d files", len(blobs), len(paths))
 	}
 	return blobs, nil
 }
