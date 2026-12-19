@@ -3037,8 +3037,9 @@ to the table's address, its path or query kept; an item of a list alone. A port 
 host (`http://apistage:8080`, `apistage:8080`) that is one of the part's stage HTTP ports becomes the
 table's port for it; any other port is kept. A value pointing at a part
 the table does not hold keeps its value and reaches that part's main's preview. In a copy beside main's
-previews (a Draft, a change's previews) only addresses move: a reference `${<host>_hostname}` moves to
-the table's host, a reference `${<host>_zeropsSubdomain}` is written as the table's address itself
+previews (a Draft, a change's previews) only addresses move: a reference `${<host>_hostname}` is written as the table's hostname
+itself (the copy's service may start after its caller's, and a reference whose service appears after a
+container started stays literal in what already runs, *spec-zerops-env-lifecycle.md*), a reference `${<host>_zeropsSubdomain}` is written as the table's address itself
 (the copy's own subdomain variable exists only after its first deploy, while a sibling's build may
 bake the value in before), and one to any other key
 (`${apistage_API_TOKEN}`, a port) moves nothing and keeps reading main's preview's value, whose

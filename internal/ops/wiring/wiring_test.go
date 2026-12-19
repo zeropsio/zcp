@@ -97,7 +97,7 @@ var previews = Place{Rows: map[string]Row{
 
 // witness: internal/ops/wiring/wiring.go | case kindHostPort: → case -1:
 // witness: internal/ops/wiring/wiring.go | if address := row.Addresses[o.port]; address != "" { → if address := row.Addresses[o.port]; false {
-// witness: internal/ops/wiring/wiring.go | return "${" + refHost(row.Host) + "_" + o.key + o.ref.Raw[2+len(o.ref.Name):] + beside → return written
+// witness: internal/ops/wiring/wiring.go | if o.key == keyHostname && !p.Environment { → if o.key == keyHostname && p.Resolve {
 // witness: internal/ops/wiring/wiring.go | if o.key == keySubdomain && !p.Environment { → if o.key == keySubdomain && p.Resolve {
 func TestWire_WRForms_EachFormMovesToTheTablesPlace(t *testing.T) {
 	t.Parallel()
@@ -108,7 +108,8 @@ func TestWire_WRForms_EachFormMovesToTheTablesPlace(t *testing.T) {
 		{"redis://:pw@apistage:3000", "redis://:pw@apic15:3000"},
 		{"https://apistage-a012-3000.prg1.zerops.app/admin?x=1", "https://apic15-a012-3000.prg1.zerops.app/admin?x=1"},
 		{"https://appstage-a012.prg1.zerops.app,https://example.com", "https://appc15-a012.prg1.zerops.app,https://example.com"},
-		{"http://${apistage_hostname}:3000", "http://${apic15_hostname}:3000"},
+		{"http://${apistage_hostname}:3000", "http://apic15:3000"},
+		{"${apistage_hostname|upper}", "APIC15"},
 		{"${appstage_zeropsSubdomain}", "https://appc15-a012.prg1.zerops.app"},
 	}
 	for _, tt := range tests {
@@ -140,6 +141,7 @@ func TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing(t *testing.T) {
 }
 
 // witness: internal/ops/wiring/wiring.go | occurrences := n.scan(value, place.Environment) → occurrences := n.scan(value, false)
+// witness: internal/ops/wiring/wiring.go | return "${" + refHost(row.Host) + "_" + o.key + o.ref.Raw[2+len(o.ref.Name):] + beside → return written
 // witness: internal/ops/wiring/wiring.go | return "https://" + row.Host + value[o.hostEnd:o.end] → return written
 // witness: internal/ops/wiring/wiring.go | key, ok := strings.CutPrefix(ref.Name, refHost(part)+"_") → key, ok := strings.CutPrefix(ref.Name, part+"_")
 // witness: internal/ops/wiring/wiring.go | parts := byLength(n.Parts) → parts := n.Parts

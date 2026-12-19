@@ -328,10 +328,15 @@ func (p Place) wire(value string, o occurrence, row Row, written string) string 
 				return o.ref.Modify(address)
 			}
 		}
+		// Beside main's previews and in a Draft a hostname reference is
+		// written as the table's hostname: the copy's service may start
+		// after its caller, and a reference whose service appears after a
+		// container started stays literal in what already runs there
+		// (spec-zerops-env-lifecycle). A hostname is fixed at import.
+		if o.key == keyHostname && !p.Environment {
+			return o.ref.Modify(row.Host) + beside
+		}
 		if p.Resolve {
-			if o.key == keyHostname {
-				return o.ref.Modify(row.Host) + beside
-			}
 			return written
 		}
 		return "${" + refHost(row.Host) + "_" + o.key + o.ref.Raw[2+len(o.ref.Name):] + beside
