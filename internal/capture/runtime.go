@@ -162,7 +162,6 @@ func (r *Runtime) ShutdownRequested() <-chan struct{} { return r.shutdownCh }
 func (r *Runtime) ProxyURL() string                   { return r.proxy.URL() }
 func (r *Runtime) ControlSocket() string              { return r.control.SocketPath() }
 func (r *Runtime) SessionDir() string                 { return r.sessionDir }
-func (r *Runtime) CaptureID() string                  { return r.captureID }
 
 // Close bounded-drains listeners, closes all raw streams, and writes the
 // terminal daemon manifest. Returned status is downgraded to partial on any

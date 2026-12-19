@@ -250,14 +250,3 @@ func (d *SystemSSHDeployer) ExecSSHBackground(parent context.Context, hostname, 
 	}
 	return output, nil
 }
-
-// IsSpawnTimeout reports whether an error returned by ExecSSHBackground
-// is a bounded-deadline spawn-timeout (as opposed to an auth/connection
-// failure or a remote shell exit error). Exposed so ops callers can
-// classify failure modes without string-matching.
-func IsSpawnTimeout(err error) bool {
-	if err == nil {
-		return false
-	}
-	return errors.Is(err, context.DeadlineExceeded)
-}

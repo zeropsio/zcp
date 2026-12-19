@@ -414,38 +414,11 @@ func buildAskWhenObservation(code string, calls []capture.MCPToolCall, turns []U
 	return AskWhenObservation{ErrorCode: code, ErrorSeen: true, UserSimTurnAsked: false}
 }
 
-// LoadScenarioMCPCalls locates and reads every mcp/zcp-<pid>.jsonl capture
-// file under sessionDir whose records are tagged with evalRunID/
-// scenarioRunID, and returns their tool calls concatenated in chronological
-// order (one file per agent invocation — the initial run plus every
-// resume, each spawning its own MCP server process with its own pid).
-// present is false only when sessionDir is empty or no file under it
-// belongs to this scenario run — the "no captured stream" case the
-// decision rows must block on, never silently pass.
-func LoadScenarioMCPCalls(sessionDir, evalRunID, scenarioRunID string) (calls []capture.MCPToolCall, present bool, err error) {
-	paths, err := ScenarioMCPStreamPaths(sessionDir, evalRunID, scenarioRunID)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(paths) == 0 {
-		return nil, false, nil
-	}
-	for _, path := range paths {
-		fileCalls, readErr := capture.ReadMCPStream(path)
-		if readErr != nil {
-			return nil, false, fmt.Errorf("read MCP stream %s: %w", path, readErr)
-		}
-		calls = append(calls, fileCalls...)
-	}
-	return calls, true, nil
-}
-
 // ScenarioMCPStreamPaths locates every mcp/zcp-<pid>.jsonl capture file
 // under sessionDir whose records are tagged with evalRunID/scenarioRunID,
 // returned in chronological order (one file per agent invocation — the
 // initial run plus every resume, each spawning its own MCP server process
-// with its own pid). Shared by LoadScenarioMCPCalls (which reads and
-// concatenates the calls) and behavioral_run.go's RuntimeInputs assembly
+// with its own pid), for behavioral_run.go's RuntimeInputs assembly
 // (which needs the raw paths for O6/O8's own reads). An empty sessionDir or
 // no owning file returns a nil, non-error result.
 func ScenarioMCPStreamPaths(sessionDir, evalRunID, scenarioRunID string) ([]string, error) {

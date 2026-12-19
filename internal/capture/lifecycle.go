@@ -213,8 +213,6 @@ func validateLifecycleMarker(marker LifecycleMarker) error {
 	}
 }
 
-func (r *LifecycleRecorder) Path() string { return r.path }
-
 func ReadLifecycleRecords(path string) ([]LifecycleRecord, error) {
 	file, err := os.Open(path)
 	if err != nil {

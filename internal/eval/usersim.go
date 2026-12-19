@@ -959,12 +959,6 @@ type claudeUserSimRunner struct {
 	environment []string
 }
 
-// NewClaudeUserSimRunner returns a UserSimRunner that exec's `claude` with
-// the given model. Empty model → defaultUserSimModel.
-func NewClaudeUserSimRunner(model string) UserSimRunner {
-	return newClaudeUserSimRunner(model, nil)
-}
-
 func newClaudeUserSimRunner(model string, environment []string) UserSimRunner {
 	if model == "" {
 		model = defaultUserSimModel

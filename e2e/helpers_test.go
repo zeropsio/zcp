@@ -426,29 +426,6 @@ func writeAppViaSSH(t *testing.T, hostname, targetDir, zeropsYml, serverJS strin
 	}
 }
 
-// deployAndVerifyHTTP enables subdomain on a service and polls for HTTP 200.
-func deployAndVerifyHTTP(t *testing.T, s *e2eSession, hostname string) {
-	t.Helper()
-	enableText := s.mustCallSuccess("zerops_subdomain", map[string]any{
-		"serviceHostname": hostname,
-		"action":          "enable",
-	})
-	var result struct {
-		SubdomainUrls []string `json:"subdomainUrls"`
-	}
-	if err := json.Unmarshal([]byte(enableText), &result); err != nil || len(result.SubdomainUrls) == 0 {
-		t.Fatalf("%s: no subdomain URL from enable response", hostname)
-	}
-	url := result.SubdomainUrls[0]
-	t.Logf("  %s subdomain: %s", hostname, url)
-
-	code, ok := pollHTTPHealth(url+"/health", 5*time.Second, 90*time.Second)
-	if !ok {
-		t.Fatalf("%s: HTTP health check failed (last=%d), want 200", hostname, code)
-	}
-	t.Logf("  %s: HTTP %d OK", hostname, code)
-}
-
 // startDevServerForSubdomain starts command on port on a dev-mode dynamic
 // runtime through zerops_dev_server and returns the subdomain URL its start
 // enabled — PA-1's second hook (docs/spec-workflows.md §8 O3): such a runtime

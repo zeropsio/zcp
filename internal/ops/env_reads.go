@@ -238,16 +238,6 @@ func (p *ProjectEnvScopes) Readers(target VaultKey) []string {
 	return EnvKeyReaders(target, p.Services, p.Project)
 }
 
-// Service returns the named service's scope, or false.
-func (p *ProjectEnvScopes) Service(hostname string) (ServiceEnvScope, bool) {
-	for _, s := range p.Services {
-		if s.Hostname == hostname {
-			return s, true
-		}
-	}
-	return ServiceEnvScope{}, false
-}
-
 // ReadProjectEnvScopes reads the scopes from the platform: the Shared rows
 // (GET project env), each service's own rows (GET service env — its vault,
 // the platform intrinsics and the read-only mirror of its entries) and its

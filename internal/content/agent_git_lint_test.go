@@ -32,7 +32,6 @@ var agentGitSourceAllowed = map[string][]agentGitAllow{
 	},
 	"internal/ops/hq_main_sync.go": {
 		{"BuildMainSyncCommand", "", "zcp's own builder, executed in the dev service over ssh — no agent runs it"},
-		{"BuildMainCheckoutCommand", "", "zcp's own builder, executed over ssh in a pool pair's stage for the pool's first image — no agent runs it"},
 	},
 	"internal/ops/hq_project.go": {{"*", "", "the plain-project door's builders, executed in the dev service over ssh — no agent runs them"}},
 	"internal/hq/recipe.go": {

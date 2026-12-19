@@ -106,13 +106,3 @@ func IsGitHubRepository(origin string) bool {
 	u, err := url.Parse(origin)
 	return err == nil && strings.EqualFold(u.Host, hq.GitHubHost)
 }
-
-// GitHubRepositoryPath is origin's `<owner>/<name>`, the path git names to a
-// credential helper for it.
-func GitHubRepositoryPath(origin string) string {
-	u, err := url.Parse(origin)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimPrefix(u.Path, "/")
-}

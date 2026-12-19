@@ -20,7 +20,6 @@ type APIHarness struct {
 	projectID string
 	ctx       context.Context
 	cancel    context.CancelFunc
-	cleanups  []func()
 }
 
 // New creates an APIHarness. It skips the test if ZCP_API_KEY is not set.
@@ -69,12 +68,7 @@ func New(t *testing.T) *APIHarness {
 		cancel:    cancel,
 	}
 
-	t.Cleanup(func() {
-		for i := len(h.cleanups) - 1; i >= 0; i-- {
-			h.cleanups[i]()
-		}
-		cancel()
-	})
+	t.Cleanup(cancel)
 
 	return h
 }
@@ -92,9 +86,4 @@ func (h *APIHarness) Ctx() context.Context {
 // ProjectID returns the discovered project ID.
 func (h *APIHarness) ProjectID() string {
 	return h.projectID
-}
-
-// Cleanup registers a cleanup function to run after the test.
-func (h *APIHarness) Cleanup(fn func()) {
-	h.cleanups = append(h.cleanups, fn)
 }
