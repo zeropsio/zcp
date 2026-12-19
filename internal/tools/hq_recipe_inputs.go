@@ -125,10 +125,10 @@ func composeGroupRecipeInputs(
 			// nothing to contribute and must not stall the others.
 			continue
 		}
-		if onMain, err := groupRecipePoolOnMain(ctx, mains, m, dev, live); err != nil {
+		if offMain, err := groupRecipePartOffMain(ctx, mains, m, dev, live); err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
-		} else if !onMain {
-			warnings = append(warnings, fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup))
+		} else if offMain != "" {
+			warnings = append(warnings, offMain)
 			continue
 		}
 		// An unread scale is the composer's to warn about.
@@ -312,23 +312,43 @@ func (p recipeMainsOfPass) of(ctx context.Context, repo string) (recipeMainSetup
 	return got.setup, got.err
 }
 
-// groupRecipePoolOnMain reports whether the dev pool keying the wired pair m
-// is a part main knows. A pool with no stage running whose setup main of its
-// repository does not declare is a Draft's new part (docs/spec-mate.md §2.8b
-// B-10): its stage comes with the Draft's merge, and its tier entries ride on
-// that Draft, never on a recipe change of their own. A pair keyed by a dev
-// service, one with a stage running, or a pass reading no main, answers true.
-func groupRecipePoolOnMain(ctx context.Context, mains recipeMainsOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (bool, error) {
-	staged := slices.ContainsFunc(m.Stages, func(s topology.StageRef) bool { _, running := live[s.Hostname]; return running })
-	if !dev.pool || staged || mains.read == nil {
-		return true, nil
+// groupRecipePartOffMain says why the dev pool keying the wired pair m is
+// a part main of its repository does not know, "" when main knows it. A
+// pool with no stage running whose setup main does not declare is a Draft's
+// new part (docs/spec-mate.md §2.8b B-10): its stage comes with the Draft's
+// merge, and its tier entries ride on that Draft, never on a recipe change
+// of their own. A pool whose stage runs — built from main, as a pool's
+// stage comes only with a merge — while main, holding a zerops file, no
+// longer declares a setup of any of its stages is a part taken out of the
+// app: the change that dropped its setups carried its tier entries' removal,
+// so it is no part to propose back, and the Mate's own pool and stages are
+// what is left of it. A pair keyed by a dev service, or a pass reading no
+// main, is known.
+func groupRecipePartOffMain(ctx context.Context, mains recipeMainsOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (string, error) {
+	if !dev.pool || mains.read == nil {
+		return "", nil
 	}
+	staged := slices.ContainsFunc(m.Stages, func(s topology.StageRef) bool { _, running := live[s.Hostname]; return running })
 	setup, err := mains.of(ctx, m.HQ.Repo)
 	if err != nil {
-		return false, fmt.Errorf("whether main declares the setup of %s cannot be told: %w", m.Hostname, err)
+		return "", fmt.Errorf("whether main declares the setup of %s cannot be told: %w", m.Hostname, err)
 	}
 	doc, err := ops.ParseZeropsYmlContent([]byte(setup.ZeropsYAML), "zerops.yaml")
-	return err == nil && doc.FindEntry(dev.setup) != nil, nil
+	switch {
+	case !staged && (err != nil || doc.FindEntry(dev.setup) == nil):
+		return fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup), nil
+	case !staged || setup.ZeropsYAML == "" || err != nil:
+		return "", nil
+	}
+	var stages, setups []string
+	for _, s := range m.Stages {
+		if s.SetupName == "" || doc.FindEntry(s.SetupName) != nil {
+			return "", nil
+		}
+		stages, setups = append(stages, s.Hostname), append(setups, s.SetupName)
+	}
+	return fmt.Sprintf("%s is left out: main of %q no longer declares its stages' setups (%s), so its part was taken out of the app, and the change that took it out carried its tier entries' removal. Its dev pool %s and its stages %s are this Mate's own leftovers: ask the person, and with their consent delete each with zerops_delete, once no lease holds the pool — unless a Draft of yours adds the part back.",
+		m.Hostname, m.HQ.Repo, strings.Join(setups, ", "), m.Hostname, strings.Join(stages, ", ")), nil
 }
 
 // groupRecipePairYAML is the zerops.yaml of the wired pair m: its dev

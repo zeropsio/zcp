@@ -5537,6 +5537,11 @@ a time: a group's first recipe whole, a tier `main` lacks on any later pass, and
 lands as the first `main`. A part a Draft adds is no proposal: its tier entries ride on that
 Draft's branch in `group` (§2.8b B-10), so a pass leaves out of every proposal a part whose setups
 `main` does not declare yet (`TestGroupRecipePass_NPDraftPart_NeverProposesADraftsNewPartOnItsOwn`).
+A part a merged change took out — a pool-keyed pair whose stage still runs while `main`, holding a
+zerops file, declares none of its stages' setups — is left out the same way and never proposed back:
+that change carried its tier entries' removal (§2.8b B-10), and the pass tells the agent the pool and
+stages are the Mate's own leftovers, deleted with the person's consent
+(`TestGroupRecipePass_NPTakenOut_APartMainDroppedIsNeverProposedBack`).
 A proposal is the Mate's own change in `group`, titled
 exactly "Set up the app's environments" with no description (the client knows that proposal by this
 title): HQ shows a setup change by its own title,

@@ -648,7 +648,7 @@ func TestGroupRecipeInputs_ZeropsYAMLFromHQ(t *testing.T) {
 // is left out of the recipe a pass composes, and said; the same pair once
 // main declares the setup is carried. The pass never proposes a Draft's new
 // part on its own.
-// witness: internal/tools/hq_recipe_inputs.go | return err == nil && doc.FindEntry(dev.setup) != nil, nil → return err == nil || doc.FindEntry(dev.setup) != nil, nil
+// witness: internal/tools/hq_recipe_inputs.go | case !staged && (err != nil || doc.FindEntry(dev.setup) == nil): → case !staged && (err != nil && doc.FindEntry(dev.setup) == nil):
 func TestGroupRecipePass_NPDraftPart_NeverProposesADraftsNewPartOnItsOwn(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -680,6 +680,44 @@ func TestGroupRecipePass_NPDraftPart_NeverProposesADraftsNewPartOnItsOwn(t *test
 			}
 			if !tt.carried && !warningsHave(warnings, testPool+" is left out") {
 				t.Errorf("warnings %v do not say the Draft's part is left out", warnings)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/hq_recipe_inputs.go | if s.SetupName == "" || doc.FindEntry(s.SetupName) != nil { → if s.SetupName == "" {
+func TestGroupRecipePass_NPTakenOut_APartMainDroppedIsNeverProposedBack(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, mainYAML string
+		carried        bool
+	}{
+		{name: "main declares the stage's setup", mainYAML: "zerops:\n  - setup: pool\n    run:\n      start: zcp-devsup run\n  - setup: prod\n    run:\n      start: node .\n", carried: true},
+		{name: "main took the part out", mainYAML: "zerops:\n  - setup: other\n    run:\n      start: node .\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			writeHQWiredPairMeta(t, stateDir)
+			keyOnPool(t, stateDir)
+			metas, err := workflow.ListServiceMetas(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			readMain := func(context.Context, string) (recipeMainSetup, error) {
+				return recipeMainSetup{ZeropsYAML: tt.mainYAML}, nil
+			}
+			// The part's pool and its stage still run: the change that took
+			// the part out merged, and the Mate has not deleted them.
+			running := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-appstage", "appstage", "nodejs@22"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
+			project := poolPairProject().WithServicesDirect(running).WithServices(running)
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain)
+			carried := err == nil && slices.ContainsFunc(inputs.Runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == testPool })
+			if carried != tt.carried {
+				t.Fatalf("the pool carried = %v (err %v, warnings %v), want %v", carried, err, warnings, tt.carried)
+			}
+			if !tt.carried && (!warningsHave(warnings, testPool+" is left out") || !warningsHave(warnings, "taken out of the app") || !warningsHave(warnings, "zerops_delete")) {
+				t.Errorf("warnings %v do not say the part was taken out and its leftovers are the Mate's to delete", warnings)
 			}
 		})
 	}
