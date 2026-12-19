@@ -79,7 +79,7 @@ func writeBearerReference(ctx context.Context, client platform.Client, selfID, k
 	if proc == nil || proc.ID == "" {
 		return nil
 	}
-	done, err := PollProcess(ctx, client, proc.ID, nil)
+	done, err := FollowProcess(ctx, client, proc.ID, nil)
 	if err != nil {
 		return fmt.Errorf("write %s on this zcp service: %w", key, err)
 	}

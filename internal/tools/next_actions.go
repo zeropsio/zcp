@@ -21,6 +21,7 @@ const (
 	nextActionDeploySuccess = "Run zerops_verify for runtime state."
 	nextActionImportSuccess = "Verify services: zerops_discover. Continue workflow: mount dev, discover env vars, write code, then deploy."
 	nextActionImportPartial = "Check failed processes: zerops_events. Fix and re-import via zerops_workflow."
+	nextActionImportUnseen  = "Zerops is still running the processes named in the summary: follow them with zerops_process action=wait processIds=[...]; import nothing again."
 	// nextActionEnvSetSuccess + nextActionEnvDeleteSuccess removed — zerops_env
 	// now auto-restarts affected services and crafts its own per-call message
 	// listing what was restarted (see envChangeResult.NextActions).

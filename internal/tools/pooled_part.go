@@ -981,7 +981,10 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 		waited, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback())
 		b.timings.DependenciesMs = time.Since(begun).Milliseconds()
 		if err == nil && waited.TimedOut {
-			err = errors.New(waited.Message)
+			running := &ops.StillRunningError{ProcessIDs: waited.Pending, Cause: errors.New(waited.Message)}
+			return causedError(running, platform.ErrAPITimeout,
+				fmt.Sprintf("Zerops is still creating the plan's %s: %v", strings.Join(created, ", "), running),
+				"Nothing failed. Send the same plan again once they end; it continues from here.")
 		}
 		for i := 0; err == nil && i < len(waited.Processes); i++ {
 			if endErr := ops.ProcessEndError(waited.Processes[i].Status, waited.Processes[i].FailReason); endErr != nil {

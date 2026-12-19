@@ -417,14 +417,16 @@ func pollImportProcesses(
 ) {
 	finished := 0
 	failed := 0
+	var unseen []string
 	for i := range result.Processes {
 		proc := &result.Processes[i]
 		if proc.ProcessID == "" {
 			continue
 		}
-		finalProc, err := ops.PollProcess(ctx, client, proc.ProcessID, onProgress)
+		finalProc, err := ops.FollowProcess(ctx, client, proc.ProcessID, onProgress)
 		if err != nil {
-			// On timeout/error, keep original status.
+			// Not seen to end: its last status stays and the summary names it.
+			unseen = append(unseen, fmt.Sprintf("%s (%s %s: %s)", proc.ProcessID, proc.ActionName, proc.Service, platform.WordsOf(err)))
 			continue
 		}
 		proc.Status = finalProc.Status
@@ -442,10 +444,18 @@ func pollImportProcesses(
 	if total == 0 {
 		return
 	}
-	if failed > 0 {
-		result.Summary = fmt.Sprintf("%d/%d processes completed, %d failed", finished, total, failed)
+	notSeen := ""
+	if len(unseen) > 0 {
+		notSeen = fmt.Sprintf("; %d not seen to end, still running at Zerops: %s", len(unseen), strings.Join(unseen, "; "))
+	}
+	switch {
+	case failed > 0:
+		result.Summary = fmt.Sprintf("%d/%d processes completed, %d failed%s", finished, total, failed, notSeen)
 		result.NextActions = nextActionImportPartial
-	} else {
+	case len(unseen) > 0:
+		result.Summary = fmt.Sprintf("%d/%d processes completed%s", finished, total, notSeen)
+		result.NextActions = nextActionImportUnseen
+	default:
 		result.Summary = fmt.Sprintf("All %d processes completed successfully", total)
 		result.NextActions = nextActionImportSuccess
 	}

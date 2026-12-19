@@ -1258,11 +1258,11 @@ func recordProdLaunchBackRefs(stateDir string, state *launchState, runtimes []re
 	}
 }
 
-// pollImportedServices polls every recorded service-stack process to
-// terminal state. Aggregates: any FAILED process surfaces as an error
-// with the offending process ID + reason; success returns nil. Timeouts
-// also surface as errors (caller treats as failed for now; future
-// follow-up may distinguish launching-timeout from outright failure).
+// pollImportedServices follows every recorded service-stack process to
+// its end. Any FAILED process surfaces as an error with the offending
+// process ID + reason; success returns nil. A follow that stopped while
+// processes may still run is no failure: they are named in the state's
+// warnings (ops.StillRunningError) and the launch goes on.
 //
 // Uses ops.PollProcess via the ProcessGetter interface — same poll
 // machinery as deploy_ssh / deploy_local / scale / manage, including
@@ -1272,7 +1272,12 @@ func recordProdLaunchBackRefs(stateDir string, state *launchState, runtimes []re
 func pollImportedServices(ctx context.Context, admin ops.ProcessGetter, state *launchState) error {
 	for _, svc := range state.ImportedServices {
 		for _, pid := range svc.ProcessIDs {
-			proc, err := ops.PollProcess(ctx, admin, pid, nil)
+			proc, err := ops.FollowProcess(ctx, admin, pid, nil)
+			var running *ops.StillRunningError
+			if errors.As(err, &running) {
+				state.Warnings = append(state.Warnings, fmt.Sprintf("service %s: %v", svc.Name, running))
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("poll process %s (service %s): %w", pid, svc.Name, err)
 			}

@@ -2,7 +2,9 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -71,7 +73,13 @@ func waitMemoryScale(ctx context.Context, client platform.Client, process *platf
 	if process == nil || process.ID == "" {
 		return nil
 	}
-	proc, err := PollProcess(ctx, client, process.ID, nil)
+	proc, err := FollowProcess(ctx, client, process.ID, nil)
+	var running *StillRunningError
+	if errors.As(err, &running) {
+		// Zerops accepted the raise and its process applies it: no failure.
+		fmt.Fprintf(os.Stderr, "[zcp] memory scale: %v\n", running)
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("wait for scaling: %w", err)
 	}

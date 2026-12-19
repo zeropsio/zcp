@@ -242,7 +242,7 @@ func enablePublicSubdomain(ctx context.Context, client platform.Client, projectI
 		// A failed operation must leave the enable-once stamp unset, and one
 		// that succeeds sets it however long it took: the wait ends with the
 		// process, within PollProcess's own bound.
-		process, err = ops.PollProcess(ctx, client, process.ID, nil)
+		process, err = ops.FollowProcess(ctx, client, process.ID, nil)
 		if err != nil {
 			return nil, fmt.Errorf("wait for subdomain enable: %w", err)
 		}

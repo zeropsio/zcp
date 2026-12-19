@@ -184,7 +184,10 @@ type WaitResult struct {
 	Processes []ProcessStatusResult `json:"processes"`
 	Settled   bool                  `json:"settled"`
 	TimedOut  bool                  `json:"timedOut,omitempty"`
-	Message   string                `json:"message"`
+	// Pending names, on a TimedOut wait, every process not seen to end: the
+	// one the wait was on and those it never reached.
+	Pending []string `json:"pending,omitempty"`
+	Message string   `json:"message"`
 }
 
 // WaitProcesses blocks until each given process reaches a terminal state
@@ -203,13 +206,13 @@ func WaitProcesses(ctx context.Context, client ProcessGetter, processIDs []strin
 	ctx, cancel := context.WithTimeout(ctx, waitTotalBudget)
 	defer cancel()
 
-	results, timedOut, blockingID, err := waitForProcessSet(ctx, client, ids, onProgress)
+	results, pending, err := waitForProcessSet(ctx, client, ids, onProgress)
 	if err != nil {
 		return nil, err
 	}
-	if timedOut {
-		return timedOutWait(results,
-			fmt.Sprintf("Process %s still running after the wait budget — re-call wait, or check zerops_process action=\"status\".", blockingID)), nil
+	if len(pending) > 0 {
+		return timedOutWait(results, pending,
+			fmt.Sprintf("Process %s still running after the wait budget — not a failure; re-call wait, or check zerops_process action=\"status\".", strings.Join(pending, ", "))), nil
 	}
 	return &WaitResult{
 		Processes: results,
@@ -242,7 +245,7 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 		// same soft contract the poll path honors (a hard error here would break
 		// the wait primitive's no-error promise on a transient API hiccup).
 		if isWaitTimeout(err) {
-			return timedOutWait(nil, fmt.Sprintf("Service %q — read timed out before resolving its work; re-call wait, or re-run zerops_discover.", hostname)), nil
+			return timedOutWait(nil, nil, fmt.Sprintf("Service %q — read timed out before resolving its work; re-call wait, or re-run zerops_discover.", hostname)), nil
 		}
 		return nil, fmt.Errorf("wait service %s: list services: %w", hostname, err)
 	}
@@ -262,7 +265,7 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 	activity, err := ProjectActivity(ctx, client, projectID, map[string]string{targetID: hostname})
 	if err != nil {
 		if isWaitTimeout(err) {
-			return timedOutWait(nil, fmt.Sprintf("Service %q — activity read timed out; re-call wait, or re-run zerops_discover.", hostname)), nil
+			return timedOutWait(nil, nil, fmt.Sprintf("Service %q — activity read timed out; re-call wait, or re-run zerops_discover.", hostname)), nil
 		}
 		return nil, fmt.Errorf("wait service %s: %w", hostname, err)
 	}
@@ -286,13 +289,13 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 	for _, op := range live {
 		ids = append(ids, op.ProcessID)
 	}
-	results, timedOut, blockingID, err := waitForProcessSet(ctx, client, ids, onProgress)
+	results, pending, err := waitForProcessSet(ctx, client, ids, onProgress)
 	if err != nil {
 		return nil, fmt.Errorf("wait service %s: %w", hostname, err)
 	}
-	if timedOut {
-		return timedOutWait(results,
-			fmt.Sprintf("Service %q still has work in flight (processId=%s) after the wait budget — re-call wait, or re-run zerops_discover.", hostname, blockingID)), nil
+	if len(pending) > 0 {
+		return timedOutWait(results, pending,
+			fmt.Sprintf("Service %q still has work in flight (processId=%s) after the wait budget — re-call wait, or re-run zerops_discover.", hostname, strings.Join(pending, ", "))), nil
 	}
 	return &WaitResult{
 		Processes: results,
@@ -305,18 +308,18 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 // the per-process final statuses, whether the wait timed out (soft — caller turns
 // it into a TimedOut result), and the id that was still in flight at timeout.
 // ids must already be deduped/non-empty.
-func waitForProcessSet(ctx context.Context, client ProcessGetter, ids []string, onProgress ProgressCallback) (results []ProcessStatusResult, timedOut bool, blockingID string, err error) {
-	for _, id := range ids {
+func waitForProcessSet(ctx context.Context, client ProcessGetter, ids []string, onProgress ProgressCallback) (results []ProcessStatusResult, pending []string, err error) {
+	for i, id := range ids {
 		proc, perr := PollProcess(ctx, client, id, onProgress)
 		if perr != nil {
 			if isWaitTimeout(perr) {
-				return results, true, id, nil
+				return results, ids[i:], nil
 			}
-			return nil, false, "", fmt.Errorf("wait process %s: %w", id, perr)
+			return nil, nil, fmt.Errorf("wait process %s: %w", id, perr)
 		}
 		results = append(results, toStatusResult(proc))
 	}
-	return results, false, "", nil
+	return results, nil, nil
 }
 
 // newestFailedProcessForService returns the service's newest process when that
@@ -393,8 +396,8 @@ func isWaitTimeout(err error) bool {
 	return errors.As(err, &pe) && pe.Code == platform.ErrAPITimeout
 }
 
-func timedOutWait(results []ProcessStatusResult, msg string) *WaitResult {
-	return &WaitResult{Processes: results, Settled: false, TimedOut: true, Message: msg}
+func timedOutWait(results []ProcessStatusResult, pending []string, msg string) *WaitResult {
+	return &WaitResult{Processes: results, Settled: false, TimedOut: true, Pending: pending, Message: msg}
 }
 
 // settledMessage flags any process that did not finish so the agent never

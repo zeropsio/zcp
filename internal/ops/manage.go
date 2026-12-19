@@ -265,6 +265,9 @@ type DevContainerHold struct {
 	Changed              bool
 	BeforeMin, BeforeMax int32
 	AfterMin, AfterMax   int32
+	// Pending is the scaling process still applying the counts when the
+	// follow stopped; "" once it ended.
+	Pending string
 }
 
 // Line is the hold as one sentence of a step's result; "" when nothing changed.
@@ -272,8 +275,12 @@ func (h DevContainerHold) Line() string {
 	if !h.Changed {
 		return ""
 	}
-	return fmt.Sprintf("%s set from minContainers %d, maxContainers %d to minContainers %d, maxContainers %d — %s.",
+	line := fmt.Sprintf("%s set from minContainers %d, maxContainers %d to minContainers %d, maxContainers %d — %s.",
 		h.Hostname, h.BeforeMin, h.BeforeMax, h.AfterMin, h.AfterMax, devOneContainerWhy)
+	if h.Pending != "" {
+		line += fmt.Sprintf(" Zerops process %s still applies it.", h.Pending)
+	}
+	return line
 }
 
 // HoldDevAtOneContainer sets a dev service's horizontal autoscaling to
@@ -301,7 +308,12 @@ func HoldDevAtOneContainer(ctx context.Context, client platform.Client, projectI
 		return hold, fmt.Errorf("hold %s at one container: %w", hostname, err)
 	}
 	if result.Process != nil && result.Process.ID != "" {
-		proc, err := PollProcess(ctx, client, result.Process.ID, nil)
+		proc, err := FollowProcess(ctx, client, result.Process.ID, nil)
+		var running *StillRunningError
+		if errors.As(err, &running) {
+			hold.Changed, hold.AfterMin, hold.AfterMax, hold.Pending = true, 1, 1, result.Process.ID
+			return hold, nil
+		}
 		if err != nil {
 			return hold, fmt.Errorf("hold %s at one container: %w", hostname, err)
 		}

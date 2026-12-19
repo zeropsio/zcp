@@ -119,11 +119,6 @@ func pollMayStillRun(err error) bool {
 	return errors.Is(err, context.Canceled) || platform.ClassOf(err).WaitedOn()
 }
 
-// pollStoppedMessage says a process was left running unobserved, and why.
-func pollStoppedMessage(processID string, err error) string {
-	return fmt.Sprintf("process %s may still be running: zcp stopped following it%s: %v. Its outcome is in zerops_events.", processID, platform.ClassOf(err).Note(), err)
-}
-
 // lastLines returns the last n non-empty lines from s.
 func lastLines(s string, n int) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")

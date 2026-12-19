@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -150,14 +151,15 @@ func ReactivateAppVersion(
 		AppVersionID:    appVersionID,
 	}
 
-	final, err := PollProcess(ctx, client, proc.ID, nil)
-	if err != nil {
-		if !pollMayStillRun(err) {
-			return nil, fmt.Errorf("reactivate app version: follow process %s: %w", proc.ID, err)
-		}
+	final, err := FollowProcess(ctx, client, proc.ID, nil)
+	var running *StillRunningError
+	if errors.As(err, &running) {
 		result.TimedOut = true
-		result.Message = pollStoppedMessage(proc.ID, err)
+		result.Message = running.Error()
 		return result, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reactivate app version: follow process %s: %w", proc.ID, err)
 	}
 
 	if ProcessOutcomeOf(final.Status) == ProcessFinished {
