@@ -33,6 +33,7 @@ func (z *ZeropsClient) MintProjectScopedToken(ctx context.Context, clientID, pro
 		CanViewFinances:   types.NewBool(false),
 		CanEditFinances:   types.NewBool(false),
 		CanCreateProjects: types.NewBool(false),
+		Sudo:              types.NewBool(false), // zerops-go v1.0.24 sends sudo; false is what an absent one meant
 		Projects: body.ClientIntegrationTokenProjects{
 			{
 				ProjectId: uuid.ProjectId(projectID),

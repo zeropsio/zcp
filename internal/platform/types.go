@@ -331,6 +331,9 @@ func KnownStatusStrings() map[string]bool {
 	set := make(map[string]bool)
 	for _, s := range []string{
 		ProcessStatusPending, ProcessStatusRunning, ProcessStatusFinished, ProcessStatusFailed, ProcessStatusCanceled,
+		// CANCELING left the SDK's ProcessStatusEnum in zerops-go v1.0.31;
+		// it stays a known word so the set (and the prose lint) is unchanged.
+		"CANCELING",
 		BuildStatusBuilding, BuildStatusBuildFailed, BuildStatusDeployFailed, BuildStatusPreparingRuntimeFail, BuildStatusDeployed,
 	} {
 		set[s] = true
@@ -487,7 +490,11 @@ type ImportedServiceStack struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Processes []Process `json:"processes,omitempty"`
-	Error     *APIError `json:"error,omitempty"`
+	// Error is never set from the platform: the import answer carries no
+	// per-stack error (zerops-go v1.0.21 dropped it; none on a live import,
+	// 2026-12-19). A stack's failure arrives on its process. Kept for the
+	// callers and fakes that read it; removing it is a follow-up.
+	Error *APIError `json:"error,omitempty"`
 }
 
 // APIError represents an error from the Zerops API.
@@ -628,12 +635,11 @@ type UserRef struct {
 // HTTP routing list (docs/spec-workflows.md §8 O3). The service-stack DTO and
 // /service-stack/{id}/export carry no domain field — this is the only read
 // that surfaces a service's public domain(s). A routing is "present" the
-// moment it exists on the platform, regardless of DNS sync state (IsSynced
-// false / a domain's DNSCheckStatus PENDING is a valid, existing routing).
+// moment it exists on the platform, regardless of DNS sync state (a domain's
+// DNSCheckStatus PENDING is a valid, existing routing).
 type PublicHTTPRouting struct {
 	ID         string
 	SSLEnabled bool
-	IsSynced   bool
 	Domains    []PublicHTTPDomain
 	Locations  []PublicHTTPLocation
 }

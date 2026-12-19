@@ -64,8 +64,8 @@ type Client interface {
 	// time (delete-then-create on collision, mirroring the project path).
 	// sensitive is REQUIRED by the platform on every write (masked for
 	// read-only roles; spec §7) — hand-rolled on the
-	// SDK's authorized transport because the pinned SDK's generated body
-	// lacks the field (see TestSDKUserDataBody_StillLacksSensitive).
+	// SDK's authorized transport so a refusal echoing the secret is
+	// scrubbed (scrubAPIError), which the SDK handler does not do.
 	// Errors with userDataDuplicateKey when the key is owned by yaml
 	// run.envVariables (incl. the read-only mirror on this same slim env).
 	CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*Process, error)

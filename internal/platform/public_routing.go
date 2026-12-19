@@ -62,7 +62,6 @@ func mapPublicHTTPRouting(r output.PublicHttpRouting) PublicHTTPRouting {
 	return PublicHTTPRouting{
 		ID:         r.Id.Native(),
 		SSLEnabled: r.SslEnabled.Native(),
-		IsSynced:   r.IsSynced.Native(),
 		Domains:    domains,
 		Locations:  locations,
 	}

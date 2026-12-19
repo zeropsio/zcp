@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/zeropsio/zerops-go/dto/input/path"
+	"github.com/zeropsio/zerops-go/dto/input/query"
+	"github.com/zeropsio/zerops-go/types"
 	"github.com/zeropsio/zerops-go/types/uuid"
 )
 
@@ -73,7 +75,9 @@ func (z *ZeropsClient) ReloadService(ctx context.Context, serviceID string) (*Pr
 
 func (z *ZeropsClient) GetProjectExport(ctx context.Context, projectID string) (string, error) {
 	pathParam := path.ProjectId{Id: uuid.ProjectId(projectID)}
-	resp, err := z.handler.GetProjectExport(ctx, pathParam)
+	// reveal=false answers byte-for-byte what no reveal did (2026-12-19,
+	// live); reveal=true is refused for a Mate's token.
+	resp, err := z.handler.GetProjectExport(ctx, pathParam, query.GetProjectExport{Reveal: types.NewBool(false)})
 	if err != nil {
 		return "", mapSDKError(err, "project")
 	}
@@ -86,7 +90,7 @@ func (z *ZeropsClient) GetProjectExport(ctx context.Context, projectID string) (
 
 func (z *ZeropsClient) GetServiceStackExport(ctx context.Context, serviceID string) (string, error) {
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}
-	resp, err := z.handler.GetServiceStackExport(ctx, pathParam)
+	resp, err := z.handler.GetServiceStackExport(ctx, pathParam, query.GetServiceStackExport{Reveal: types.NewBool(false)})
 	if err != nil {
 		return "", mapSDKError(err, "service")
 	}

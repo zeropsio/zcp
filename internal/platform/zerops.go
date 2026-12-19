@@ -312,6 +312,10 @@ func (z *ZeropsClient) GetProject(ctx context.Context, projectID string) (*Proje
 		subdomainHost = sh.String()
 	}
 
+	var locationID, locationName string
+	if loc := out.PrimaryInstanceLocation; loc != nil {
+		locationID, locationName = loc.Id.Native(), loc.Name.Native()
+	}
 	return &Project{
 		ID:            out.Id.TypedString().String(),
 		Name:          out.Name.String(),
@@ -319,8 +323,8 @@ func (z *ZeropsClient) GetProject(ctx context.Context, projectID string) (*Proje
 		ClientID:      out.ClientId.TypedString().String(),
 		SubdomainHost: subdomainHost,
 		Mode:          string(out.Mode),
-		LocationID:    out.PrimaryInstanceLocation.Id.Native(),
-		LocationName:  out.PrimaryInstanceLocation.Name.Native(),
+		LocationID:    locationID,
+		LocationName:  locationName,
 		Tags:          []string(out.TagList),
 	}, nil
 }

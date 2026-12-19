@@ -47,10 +47,10 @@ func (z *ZeropsClient) GetServiceEnv(ctx context.Context, serviceID string) ([]S
 }
 
 // userDataPostBody is the hand-rolled POST /service-stack/{id}/user-data
-// wire body. The pinned zerops-go SDK's generated body.UserDataPost has no
-// Sensitive field (TestSDKUserDataBody_StillLacksSensitive) even though the
-// platform's 2026-08 model requires it on every write, so CreateServiceEnvVar
-// sends this directly on the SDK's own authorized transport (sdkBase.Post)
+// wire body. zerops-go v1.0.31's body.UserDataPost has Sensitive too, but its
+// handler surfaces a refusal unscrubbed, and a refusal can echo the secret;
+// so CreateServiceEnvVar keeps this hand-rolled body (sensitive required by
+// the platform's 2026-08 model on every write) and scrubs, sending it directly on the SDK's own authorized transport (sdkBase.Post)
 // instead of going through the SDK's generated per-endpoint handler. No
 // omitempty on Sensitive: false must land on the wire, never be silently
 // dropped.

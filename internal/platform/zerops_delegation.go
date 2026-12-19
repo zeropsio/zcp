@@ -49,9 +49,9 @@ const (
 )
 
 // tokenDelegationListResponse mirrors the hand-rolled GET
-// .../integration-token/{tokenId}/delegation response body (F2). Not in the
-// zerops-go SDK (verified absent in v1.0.20 and v1.0.21) — decoded by hand
-// on the SDK's own transport (sdkBase.Get) so host normalization + bearer
+// .../integration-token/{tokenId}/delegation response body (F2). zerops-go
+// v1.0.31 has GetClientIntegrationTokenDelegationList; this stays decoded by hand
+// until that decode is proven equal to tokenDelegationDTO, on the SDK's own transport (sdkBase.Get) so host normalization + bearer
 // auth stay single-owner with every other call.
 type tokenDelegationListResponse struct {
 	List []tokenDelegationDTO `json:"list"`
@@ -152,6 +152,7 @@ func (z *ZeropsClient) MintDelegatedLaunchTokenIn(ctx context.Context, clientID,
 		CanViewFinances:   types.NewBool(false),
 		CanEditFinances:   types.NewBool(false),
 		CanCreateProjects: types.NewBool(true),
+		Sudo:              types.NewBool(false), // zerops-go v1.0.24 sends sudo; false is what an absent one meant
 		Projects:          body.ClientIntegrationTokenProjects{},
 	}
 

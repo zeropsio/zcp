@@ -421,13 +421,6 @@ func (p *projectAdminClient) CreateAndImportProject(ctx context.Context, yaml st
 			ID:   stack.Id.TypedString().String(),
 			Name: stack.Name.String(),
 		}
-		if stack.Error != nil {
-			imported.Error = &APIError{
-				Code:    stack.Error.Code.String(),
-				Message: stack.Error.Message.String(),
-				Meta:    decodeAPIMetaJSON(stack.Error.Meta.Native()),
-			}
-		}
 		for _, proc := range stack.Processes {
 			imported.Processes = append(imported.Processes, mapProcess(proc))
 		}

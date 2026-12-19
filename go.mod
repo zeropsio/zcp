@@ -24,7 +24,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v5 v5.3.1
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/zeropsio/zParser/v2 v2.1.3
-	github.com/zeropsio/zerops-go v1.0.20
+	github.com/zeropsio/zerops-go v1.0.31
 	golang.org/x/image v0.40.0
 	golang.org/x/mod v0.39.0
 	golang.org/x/sys v0.46.0

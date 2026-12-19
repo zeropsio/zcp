@@ -84,7 +84,6 @@ func TestObservePublicAccess_Domains_FilteredByServiceID(t *testing.T) {
 		platform.PublicHTTPRouting{
 			ID:         "routing-1",
 			SSLEnabled: true,
-			IsSynced:   false,
 			Domains: []platform.PublicHTTPDomain{
 				{Name: "probe.example.com", DNSCheckStatus: "PENDING", SSLStatus: "PENDING"},
 			},

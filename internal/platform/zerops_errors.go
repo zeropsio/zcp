@@ -2,7 +2,6 @@ package platform
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -12,12 +11,6 @@ import (
 
 	"github.com/zeropsio/zerops-go/apiError"
 )
-
-// jsonUnmarshal is a package-level alias kept for symmetry — decodeAPIMetaJSON
-// is the only consumer. Using the alias lets test code override it if a
-// future hermetic test ever needs to simulate unmarshal failure without
-// feeding malformed bytes (not currently required).
-var jsonUnmarshal = json.Unmarshal
 
 // mapSDKError converts SDK/API errors to ZCP platform errors.
 func mapSDKError(err error, entityType string) error {
@@ -325,22 +318,6 @@ func WordsOf(err error) string {
 		}
 	}
 	return err.Error()
-}
-
-// decodeAPIMetaJSON is the JSON-bytes entrypoint used by per-service error
-// mapping (zerops_search.go). The import endpoint's `ErrorObject.Meta` is
-// `JsonRawMessage` rather than `any`; unmarshal first, then share
-// the same typed decoder so the output shape is identical whether meta
-// arrived as a top-level 4xx body or as a per-service-stack error.
-func decodeAPIMetaJSON(raw []byte) []APIMetaItem {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil
-	}
-	var v any
-	if err := jsonUnmarshal(raw, &v); err != nil {
-		return nil
-	}
-	return decodeAPIMeta(v)
 }
 
 // decodeAPIMeta converts the SDK's untyped meta (`any`) into typed

@@ -62,9 +62,6 @@ func TestListPublicHTTPRoutings_MapsListAndIgnoresTotalCount_ReturnsRoutings(t *
 	if !got.SSLEnabled {
 		t.Errorf("SSLEnabled = false, want true")
 	}
-	if got.IsSynced {
-		t.Errorf("IsSynced = true, want false")
-	}
 	if len(got.Domains) != 1 {
 		t.Fatalf("expected 1 domain, got %d", len(got.Domains))
 	}
@@ -132,7 +129,6 @@ func TestMock_ListPublicHTTPRoutings_ReturnsConfigured(t *testing.T) {
 		{
 			ID:         "routing-1",
 			SSLEnabled: true,
-			IsSynced:   false,
 			Domains:    []PublicHTTPDomain{{Name: "probe.example.com", DNSCheckStatus: "PENDING", SSLStatus: "NONE"}},
 			Locations:  []PublicHTTPLocation{{Path: "/", Port: 3000, ServiceID: "svc-1"}},
 		},
