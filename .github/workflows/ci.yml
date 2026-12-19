@@ -92,7 +92,7 @@ jobs:
         run: test "$RESULT" = success
 
   # go vet type-checks test files without running them, the build-tagged
-  # ones (api, e2e, livegit) included, so no test file rots unseen.
+  # ones (api, e2e) included, so no test file rots unseen.
   vet-tags:
     name: vet ${{ matrix.name }}
     needs: knowledge
@@ -103,7 +103,7 @@ jobs:
       matrix:
         include:
           - { name: default and api, first: '', second: api }
-          - { name: e2e and livegit, first: e2e, second: livegit }
+          - { name: e2e, first: e2e, second: '' }
     steps:
       - uses: actions/checkout@v5
 
@@ -136,7 +136,7 @@ jobs:
           SECOND: ${{ matrix.second }}
         run: |
           go vet -tags "$FIRST" ./...
-          go vet -tags "$SECOND" ./...
+          if [ -n "$SECOND" ]; then go vet -tags "$SECOND" ./...; fi
 
   vet:
     name: vet

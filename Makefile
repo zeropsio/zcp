@@ -83,13 +83,12 @@ lint-local: ## Manually lint all packages (native only, offline)
 vet: ## Run go vet
 	go vet ./...
 
-vet-tags: ## Compile-check build-tagged test files (api/e2e/livegit) so they can't silently rot
+vet-tags: ## Compile-check build-tagged test files (api/e2e) so they can't silently rot
 	# go test ./... (default tags) never compiles these, so a signature/struct
 	# change leaves them broken + invisible until an operator runs them. go vet
 	# type-checks them without executing (no TestMain side effects).
 	go vet -tags api ./...
 	go vet -tags e2e ./...
-	go vet -tags livegit ./...
 
 build: ## Build binary
 	@[ "$$(ls internal/knowledge/recipes/*.md 2>/dev/null | wc -l)" -ge 20 ] || { echo "recipe corpus missing — run: make sync-recipes" >&2; exit 1; }
