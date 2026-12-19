@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -479,6 +480,13 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 	request, err := leaseStartInput(input)
 	if err != nil {
 		return convertError(err), nil, nil
+	}
+	if rt.MateEnabled {
+		// A first ask can arrive while the Mate stands up: its dev copy
+		// waits for the pools the stand-up makes, never builds beside it.
+		if err := awaitPooledStandup(ctx, mate.StatusFilePath(), standupWaitBound, standupWaitTick); err != nil {
+			return convertError(err), nil, nil
+		}
 	}
 	change, err := ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, request)
 	if err != nil {

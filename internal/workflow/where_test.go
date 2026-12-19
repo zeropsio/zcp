@@ -51,7 +51,7 @@ func TestWhere_WHCOPY_NamesWorkingCopies(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | if len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 { → if len(facts.Copies)+len(facts.Changes)+len(facts.Waiting) == 0 {
+// witness: internal/workflow/where.go | len(facts.Copies)+len(facts.Stages)+len(facts.Changes) → len(facts.Copies)+len(facts.Changes)
 func TestWhere_WHNoPart_SaysBuildOnZerops(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
@@ -72,6 +72,66 @@ func TestWhere_WHNoPart_SaysBuildOnZerops(t *testing.T) {
 				t.Errorf("where text:\n%s\nwant:\n%s", got, tc.want)
 			}
 		})
+	}
+}
+
+// witness: internal/workflow/where.go | 	if facts.EditSteps && len(facts.Uncopied) > 0 { → 	if len(facts.Uncopied) > 0 {
+// witness: internal/workflow/where.go | strings.Join(calls, ", or ") → strings.Join(calls[:1], ", or ")
+func TestWhere_WHPoolCopy_NamesTheAcquireOutsideTheAppFolder(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	header := "Where the work stands, read by zcp at 2026-12-20T00:00:00Z. A tool result you received after that is newer."
+	stage := WhereStage{Hostname: "appstage", Part: "app", Version: "v1"}
+	app := WherePool{Pool: "apppool", Part: "app"}
+	web := WherePool{Pool: "webpool", Part: "web"}
+	one := "This conversation holds no dev copy yet. /var/www is zcp's own folder, outside the app: write no file the person asks for there, however small. " +
+		"Every change they ask for, a new file included, is made in a dev copy (zerops_lease action=\"acquire\" pool=\"apppool\" branch=\"<a new branch>\" for part app) " +
+		"and handed over as a Draft: that is the change itself, not extra work."
+	two := strings.Replace(one, "for part app)", "for part app, or zerops_lease action=\"acquire\" pool=\"webpool\" branch=\"<a new branch>\" for part web)", 1)
+	for _, tc := range []struct {
+		name  string
+		facts WhereFacts
+		want  string
+	}{
+		{"a Mate's pool with no copy", WhereFacts{ReadAt: at, EditSteps: true, Stages: []WhereStage{stage}, Uncopied: []WherePool{app}}, header + "\nstage appstage (part app) runs v1\n" + one},
+		{"two pools", WhereFacts{ReadAt: at, EditSteps: true, Stages: []WhereStage{stage}, Uncopied: []WherePool{app, web}}, header + "\nstage appstage (part app) runs v1\n" + two},
+		{"outside a Mate", WhereFacts{ReadAt: at, Stages: []WhereStage{stage}, Uncopied: []WherePool{app}}, header + "\nstage appstage (part app) runs v1"},
+		{"every pool copied", WhereFacts{ReadAt: at, EditSteps: true, Stages: []WhereStage{stage}}, header + "\nstage appstage (part app) runs v1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RenderWhere(tc.facts); got != tc.want {
+				t.Errorf("where text:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/workflow/where.go | 	if facts.StandupSince == "" && len(facts.Copies) → 	if len(facts.Copies)
+// witness: internal/workflow/where.go | 	if facts.StandupSince != "" { → 	if false {
+func TestWhere_WHStandup_SaysTheWorkWaitsForIt(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	header := "Where the work stands, read by zcp at 2026-12-20T00:00:00Z. A tool result you received after that is newer."
+	standing := WhereStandingUp("2026-12-19T23:58:01Z")
+	for _, tc := range []struct {
+		name  string
+		facts WhereFacts
+		want  string
+	}{
+		{"before any part", WhereFacts{ReadAt: at, EditSteps: true, StandupSince: "2026-12-19T23:58:01Z"}, header + "\n" + standing},
+		{"a stage being made", WhereFacts{ReadAt: at, EditSteps: true, StandupSince: "2026-12-19T23:58:01Z", Stages: []WhereStage{{Hostname: "appstage", Part: "app"}}}, header + "\nstage appstage (part app) runs no deployed version\n" + standing},
+		{"after it", WhereFacts{ReadAt: at, EditSteps: true}, header + "\n" + WhereNoPart},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RenderWhere(tc.facts); got != tc.want {
+				t.Errorf("where text:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+	if !strings.Contains(standing, "2026-12-19T23:58:01Z") || !strings.Contains(standing, "zerops_lease action=\"acquire\" waits") {
+		t.Errorf("stand-up line = %q, want its start and the acquire's wait", standing)
 	}
 }
 

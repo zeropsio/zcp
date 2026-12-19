@@ -78,6 +78,48 @@ func (s *standupStatus) begin() {
 	})
 }
 
+// pooledStandupRunning is whether st is a pooled stand-up still making the
+// app's parts: running with a verdict, not waiting for an agent's stage call,
+// in a process that still lives (a gone one is a stand-up that died).
+func pooledStandupRunning(st mate.StandupStatus) bool {
+	return st.State == mate.StandupRunning && st.Verdict != nil && st.Phase != mate.PhaseStage && st.EndedAt == "" &&
+		st.Process != nil && workflow.ProcessAlive(st.Process.PID, st.Process.Start)
+}
+
+// standupWaitBound bounds an acquire's wait on a running pooled stand-up.
+const standupWaitBound = 10 * time.Minute
+
+// standupWaitTick is how often that wait reads the status file again.
+const standupWaitTick = 2 * time.Second
+
+// awaitPooledStandup waits while the status file at path holds a pooled
+// stand-up that still runs: until it ends, ctx ends or bound passes, which is
+// a refusal naming the stand-up's start. The status file has no completion
+// event zcp can wait on, so it is read every tick.
+func awaitPooledStandup(ctx context.Context, path string, bound, tick time.Duration) error {
+	deadline := time.Now().Add(bound)
+	for {
+		status, err := mate.ReadStatus(path)
+		if err != nil {
+			// An unreadable status file is no stand-up to wait for.
+			return nil //nolint:nilerr // the acquire goes on and says its own answer
+		}
+		if !pooledStandupRunning(status.Standup) {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("The Mate's stand-up, running since %s, has not ended after %s: the app's dev pools are not ready yet", status.Standup.StartedAt, bound),
+				"Its run card shows what it builds; call again once it has ended")
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the stand-up: %w", ctx.Err())
+		case <-time.After(tick):
+		}
+	}
+}
+
 // carried is a section a first call of this MCP server left running for the
 // stages: one MCP server holds one stand-up across its calls, and a section
 // another process left is not this stand-up.

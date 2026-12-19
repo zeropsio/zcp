@@ -478,6 +478,25 @@ func whereMainRuns(rt runtime.Info, statusPath string) map[string]mate.Run {
 	return runs
 }
 
+// holdsPoolCopy is whether one of this conversation's leases (aliases) is a
+// copy of pool.
+func holdsPoolCopy(leases []workflow.LeaseSnapshot, pool string, aliases []string) bool {
+	return slices.ContainsFunc(leases, func(lease workflow.LeaseSnapshot) bool {
+		return lease.Pool == pool && slices.Contains(aliases, lease.Alias)
+	})
+}
+
+// whereStandupSince is when the Mate's pooled stand-up that still runs
+// started, as the status file at statusPath holds it (pooledStandupRunning),
+// "" outside a Mate or while none runs.
+func whereStandupSince(rt runtime.Info, statusPath string) string {
+	status, err := mate.ReadStatus(statusPath)
+	if !rt.MateEnabled || err != nil || !pooledStandupRunning(status.Standup) {
+		return ""
+	}
+	return status.Standup.StartedAt
+}
+
 func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) string {
 	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, aliases, now, refs, hqReads))
 }
@@ -498,7 +517,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 			}
 		}
 	}
-	facts := workflow.WhereFacts{ReadAt: now, LeaseAliases: aliases, EditSteps: rt.MateEnabled}
+	facts := workflow.WhereFacts{ReadAt: now, LeaseAliases: aliases, EditSteps: rt.MateEnabled, StandupSince: whereStandupSince(rt, mate.StatusFilePath())}
 	repos := map[string]string{}
 	classicDevs := map[string]string{}
 	unreadClassic := map[string]string{}
@@ -530,6 +549,9 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 			facts.Stages = append(facts.Stages, item)
 		}
 		if service.DevIsPool {
+			if !holdsPoolCopy(env.LeaseList(), service.Hostname, aliases) {
+				facts.Uncopied = append(facts.Uncopied, workflow.WherePool{Pool: service.Hostname, Part: service.WireStages[0].Part})
+			}
 			continue
 		}
 		if service.HQRepo != "" && (classicDevs[service.HQRepo] == "" || service.Hostname < classicDevs[service.HQRepo]) {

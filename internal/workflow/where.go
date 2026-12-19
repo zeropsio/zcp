@@ -66,6 +66,16 @@ type WhereFacts struct {
 	Stages       []WhereStage
 	Changes      []WhereChange // open changes without a working copy
 	Waiting      []HQWaitingLine
+	// Uncopied are the dev pools of which this conversation holds no copy.
+	Uncopied []WherePool
+	// StandupSince is when the Mate's pooled stand-up that still runs
+	// started, "" while none runs.
+	StandupSince string
+}
+
+// WherePool is a part's dev pool.
+type WherePool struct {
+	Pool, Part string
 }
 
 // WhereChange names the step to get a copy of an open change's branch.
@@ -502,6 +512,26 @@ type WhereStage struct {
 const WhereNoPart = "No part of the app exists in this project yet, so there is no dev copy: what the person asks for is built on Zerops, " +
 	"and its part and dev copy come from zerops_workflow workflow=\"bootstrap\"."
 
+// WhereStandingUp is where's line while the Mate's pooled stand-up runs: the
+// app's parts and dev pools are still being made, so a turn's work on the app
+// waits for it in zerops_lease, never beside it.
+func WhereStandingUp(since string) string {
+	return "The Mate's stand-up has run since " + since + " and still makes the app's parts and dev pools: " +
+		"work on the app waits for it, and zerops_lease action=\"acquire\" waits until it ends."
+}
+
+// WhereNoCopy is where's line for dev pools this conversation holds no copy
+// of: the turn's own folder is zcp's, outside the app, so a change to the app
+// starts by acquiring its copy.
+func WhereNoCopy(pools []WherePool) string {
+	calls := make([]string, 0, len(pools))
+	for _, pool := range pools {
+		calls = append(calls, fmt.Sprintf("zerops_lease action=\"acquire\" pool=%q branch=\"<a new branch>\" for part %s", pool.Pool, pool.Part))
+	}
+	return "This conversation holds no dev copy yet. /var/www is zcp's own folder, outside the app: write no file the person asks for there, however small. " +
+		"Every change they ask for, a new file included, is made in a dev copy (" + strings.Join(calls, ", or ") + ") and handed over as a Draft: that is the change itself, not extra work."
+}
+
 // RenderWhere is the one wording of the facts sent to an agent starting work.
 func RenderWhere(facts WhereFacts) string {
 	copies := slices.Clone(facts.Copies)
@@ -530,7 +560,7 @@ func RenderWhere(facts WhereFacts) string {
 
 	header := "Where the work stands, read by zcp at " + facts.ReadAt.UTC().Format(time.RFC3339) + ". A tool result you received after that is newer."
 	lines := []string{header}
-	if len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
+	if facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
 		lines = append(lines, WhereNoPart)
 	}
 	named := 0
@@ -555,6 +585,12 @@ func RenderWhere(facts WhereFacts) string {
 			}
 		}
 		lines = append(lines, fmt.Sprintf("stage %s (part %s) %s", stage.Hostname, stage.Part, version))
+	}
+	if facts.EditSteps && len(facts.Uncopied) > 0 {
+		lines = append(lines, WhereNoCopy(facts.Uncopied))
+	}
+	if facts.StandupSince != "" {
+		lines = append(lines, WhereStandingUp(facts.StandupSince))
 	}
 	for _, change := range changes {
 		copyState := "no working copy"
