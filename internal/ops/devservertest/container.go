@@ -304,6 +304,13 @@ func (c *Container) ExecSSHBackground(ctx context.Context, hostname, command str
 	return c.ExecSSH(ctx, hostname, command)
 }
 
+// SetYAML replaces the repository's zerops.yaml, as a push does, while zcp may read it.
+func (c *Container) SetYAML(yaml string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.YAML = yaml
+}
+
 // Sent returns the recorded commands.
 func (c *Container) Sent() []string {
 	c.mu.Lock()

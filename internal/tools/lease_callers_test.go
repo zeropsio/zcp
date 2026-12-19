@@ -383,9 +383,7 @@ func TestLeaseCallers_DC6_APushThatAddsALinkLeasesTheNewCaller(t *testing.T) {
 	r.c.pass(t.Context(), callersApp, callersBranch, nil)
 	// The pushed commit gives the worker, in the api's own repository, a
 	// value reaching the api.
-	r.ssh.rewireToolSSH.mu.Lock()
-	r.ssh.containers["apipool-1"].YAML = strings.Replace(callersAPIYaml, "QUEUE: jobs", "QUEUE: jobs\n        API_HOST: apistage", 1)
-	r.ssh.rewireToolSSH.mu.Unlock()
+	r.ssh.containers["apipool-1"].SetYAML(strings.Replace(callersAPIYaml, "QUEUE: jobs", "QUEUE: jobs\n        API_HOST: apistage", 1))
 
 	lines := r.c.afterPush(t.Context(), "apipool-1")
 	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": true}; !maps.Equal(r.leases(t), want) {
@@ -707,9 +705,7 @@ func TestLeaseCallers_DC17_APassAskedForWhileAnotherRunsNeverWaitsForIt(t *testi
 
 	// A push gives the worker a value reaching the api, and the agent's
 	// call on the branch asks for a pass while the outlived one waits.
-	r.ssh.rewireToolSSH.mu.Lock()
-	r.ssh.containers["apipool-1"].YAML = strings.Replace(callersAPIYaml, "QUEUE: jobs", "QUEUE: jobs\n        API_HOST: apistage", 1)
-	r.ssh.rewireToolSSH.mu.Unlock()
+	r.ssh.containers["apipool-1"].SetYAML(strings.Replace(callersAPIYaml, "QUEUE: jobs", "QUEUE: jobs\n        API_HOST: apistage", 1))
 	answered := make(chan []string, 1)
 	go func() { answered <- r.c.afterPush(t.Context(), "apipool-1") }()
 	select {
