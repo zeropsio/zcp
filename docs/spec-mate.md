@@ -148,8 +148,9 @@ was lost. An older supervisor can remain on a held lease or a classic dev servic
 declares none; it holds no transition wait, so its copy keeps the state its last read gave until
 zcp reads it again (an acquire, a dev-server call, `zcp preview`, an unpark, boot). On zcp's own
 boot every
-held copy first becomes `unknown`, then the supervisor's snapshot reports its state; a failed read
-leaves it `unknown`. `gone` is terminal: release or replacement removes the entry, with no stored
+held copy first becomes `unknown`, then the supervisor's snapshot reports its state. zcp reads a
+held copy that is `unknown` until a read answers: at once, then after 10 s, 30 s and 90 s, then
+every five minutes, also after a read that failed. `gone` is terminal: release or replacement removes the entry, with no stored
 tombstone. The lease owner records, parks, wakes and releases the lease; the supervisor reports
 starts, listening, stops and exits. An identity-checked park is authoritative even from `starting`
 or `unknown`, and release is authoritative from every state. A report, including `zcp preview`,

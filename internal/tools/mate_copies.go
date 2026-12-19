@@ -250,7 +250,8 @@ func previewCopy(ctx context.Context, d ops.LeaseDeps, req MatePreviewRequest, h
 }
 
 // KeepMateCopies keeps the Mate-wide projection beside the supervised server.
-// File replacement is the event; there is no periodic liveness check.
+// File replacement is the event; only a copy whose state is unknown is read
+// again on a timer (readUnknown), never a liveness check of a known one.
 func KeepMateCopies(ctx context.Context, env func() func(string) string, statusPath string, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
@@ -294,12 +295,8 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 		done: make(chan mateCopyWaited, 64), scanDone: make(chan struct{}, 1), runs: make(chan struct{}, 1),
 		active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{},
 		checkoutRead: map[mateCopyWaitKey]bool{}}
-	if d, ok := o.deps(ctx); ok {
-		leaseDeps := LeaseDepsFor(d.client, d.rt.ProjectID, stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt)
-		o.bootLeases(ctx, leaseDeps)
-	}
 	go o.keepMateDevRuns(ctx)
-	o.scan(ctx)
+	// Every held copy is unknown now: observe reads each (readUnknown).
 	o.observe(ctx)
 	o.run(ctx, watcher, changed)
 }
@@ -327,8 +324,11 @@ type mateCopyWaited struct {
 	key    mateCopyWaitKey
 	target ops.MateCopyTarget
 }
+
+// mateCopyActive is a copy's held wait, or with read its reads while unknown.
 type mateCopyActive struct {
 	at     string
+	read   bool
 	cancel context.CancelFunc
 }
 
@@ -425,48 +425,76 @@ func (o *mateCopyObserver) scan(ctx context.Context) {
 	}()
 }
 
-// bootLeases reads each held lease once after publishing unknown.
-func (o *mateCopyObserver) bootLeases(ctx context.Context, d ops.LeaseDeps) {
-	status, err := mate.ReadStatus(o.statusPath)
-	if err != nil || status.Copies == nil {
+// readUnknown reads an unknown copy until observe sees it leave unknown and
+// cancels: at once, then after each pause of copyRereads, then every
+// copyRereadEvery. A read that fails, or one the platform client is not yet
+// built for, leaves the copy unknown for the next.
+func (o *mateCopyObserver) readUnknown(ctx context.Context, target ops.MateCopyTarget) {
+	for reads := 0; ; reads++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(copyRereadAfter(reads)):
+		}
+		d, ok := o.deps(ctx)
+		if !ok {
+			continue
+		}
+		if target.Pool == "" {
+			lookMateDevService(ctx, o.stateDir, o.statusPath, d.ssh, d.client, d.rt.ProjectID, target.Hostname, o.log)
+			continue
+		}
+		o.readLease(ctx, LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, ops.NewSwarmFactory(&http.Client{Timeout: ops.LeaseCallTimeout}), nil, d.ssh, d.rt), target)
+	}
+}
+
+// copyRereads are the pauses before an unknown copy's second, third and
+// fourth reads; copyRereadEvery is the pause before each later one.
+var copyRereads = [...]time.Duration{0, 10 * time.Second, 30 * time.Second, 90 * time.Second}
+
+const copyRereadEvery = 5 * time.Minute
+
+func copyRereadAfter(reads int) time.Duration {
+	if reads < len(copyRereads) {
+		return copyRereads[reads]
+	}
+	return copyRereadEvery
+}
+
+// readLease reads a held lease the copies hold as unknown: whether it is still
+// the acquisition target names, parked, or its supervisor's state and servers.
+func (o *mateCopyObserver) readLease(ctx context.Context, d ops.LeaseDeps, target ops.MateCopyTarget) {
+	info, exists, checkErr := ops.LeaseTargetChecked(ctx, d, target.Hostname, "observed")
+	if _, asleep := ops.PoolAsleep(checkErr); asleep {
+		// Its pool sleeps: the copy is parked, also when the sleep's
+		// own record of it was cut by zcp's exit (docs/spec-mate.md
+		// §2.8f).
+		checkErr = nil
+		info.Parked = true
+	}
+	if checkErr != nil {
+		// The copy stays unknown until a later read: say why this one failed.
+		o.log(fmt.Sprintf("copy observer cannot read lease %s: %v", target.Hostname, checkErr))
 		return
 	}
-	for _, lease := range status.Copies.Leases {
-		target := ops.MateCopyTarget{Hostname: lease.Alias, Pool: lease.Pool, Branch: lease.Branch, AcquiredAt: lease.AcquiredAt, State: lease.State, StateAt: lease.StateAt}
-		go func() {
-			info, exists, checkErr := ops.LeaseTargetChecked(ctx, d, target.Hostname, "observed")
-			if _, asleep := ops.PoolAsleep(checkErr); asleep {
-				// Its pool sleeps: the copy is parked, also when the sleep's
-				// own record of it was cut by zcp's exit (docs/spec-mate.md
-				// §2.8f).
-				checkErr = nil
-				info.Parked = true
-			}
-			if checkErr != nil {
-				// The copy stays unknown until its next read: say why this one did not happen.
-				o.log(fmt.Sprintf("copy observer cannot read lease %s at boot: %v", target.Hostname, checkErr))
-				return
-			}
-			if !exists || info.AcquiredAt != target.AcquiredAt || info.Branch != target.Branch {
-				return
-			}
-			if info.Parked {
-				if err := ops.StoreMateCopyEvent(o.stateDir, o.statusPath, target, mate.CopyEvent{Kind: mate.CopyPark}, time.Now().UTC(), ""); err != nil {
-					o.log("copy observer cannot store parked lease")
-				}
-				return
-			}
-			read, readErr := ops.ReadDevServers(ctx, d.SSH, target.Hostname, supervisorRoot(d.StateDir, target.Hostname))
-			if err := reportLeaseCopy(ctx, d, o.statusPath, info, read, readErr); err != nil {
-				o.log(fmt.Sprintf("copy observer cannot publish lease %s: %v", target.Hostname, err))
-			}
-			if readErr != nil {
-				return
-			}
-			if _, _, err := ops.ObserveMateLeaseCheckout(ctx, d.SSH, d.StateDir, o.statusPath, target.Hostname); err != nil {
-				o.log("copy observer cannot read lease checkout")
-			}
-		}()
+	if !exists || info.AcquiredAt != target.AcquiredAt || info.Branch != target.Branch {
+		return
+	}
+	if info.Parked {
+		if err := ops.StoreMateCopyEvent(o.stateDir, o.statusPath, target, mate.CopyEvent{Kind: mate.CopyPark}, time.Now().UTC(), ""); err != nil {
+			o.log("copy observer cannot store parked lease")
+		}
+		return
+	}
+	read, readErr := ops.ReadDevServers(ctx, d.SSH, target.Hostname, supervisorRoot(d.StateDir, target.Hostname))
+	if err := reportLeaseCopy(ctx, d, o.statusPath, info, read, readErr); err != nil {
+		o.log(fmt.Sprintf("copy observer cannot publish lease %s: %v", target.Hostname, err))
+	}
+	if readErr != nil {
+		return
+	}
+	if _, _, err := ops.ObserveMateLeaseCheckout(ctx, d.SSH, d.StateDir, o.statusPath, target.Hostname); err != nil {
+		o.log("copy observer cannot read lease checkout")
 	}
 }
 
@@ -504,16 +532,24 @@ func (o *mateCopyObserver) observe(ctx context.Context) {
 		key := mateCopyWaitKey{target.Hostname, target.AcquiredAt, target.Branch}
 		present[key] = true
 		active, running := o.active[key]
-		if target.State == mate.CopyUnknown || target.State == mate.CopyParked || target.State == mate.CopyGone || target.State == "" {
+		if target.State == mate.CopyParked || target.State == mate.CopyGone || target.State == "" {
 			if running {
 				active.cancel()
 			}
 			return
 		}
 		if running {
+			if active.read && target.State == mate.CopyUnknown {
+				// A failed read writes unknown again: the reads go on.
+				return
+			}
 			if active.at != target.StateAt {
 				active.cancel()
 			}
+			return
+		}
+		if target.State == mate.CopyUnknown {
+			o.startRead(ctx, key, target)
 			return
 		}
 		if o.seen[key] == target.StateAt {
@@ -577,9 +613,22 @@ func (o *mateCopyObserver) readCheckouts(ctx context.Context, leases []mate.Leas
 	}
 }
 
+func (o *mateCopyObserver) startRead(ctx context.Context, key mateCopyWaitKey, target ops.MateCopyTarget) {
+	readCtx, cancel := context.WithCancel(ctx)
+	o.active[key] = mateCopyActive{at: target.StateAt, read: true, cancel: cancel}
+	go func() {
+		defer cancel()
+		o.readUnknown(readCtx, target)
+		select {
+		case o.done <- mateCopyWaited{key: key}:
+		case <-ctx.Done():
+		}
+	}()
+}
+
 func (o *mateCopyObserver) startWait(ctx context.Context, key mateCopyWaitKey, target ops.MateCopyTarget, d devGitDeps) {
 	waitCtx, cancel := context.WithCancel(ctx)
-	o.active[key] = mateCopyActive{target.StateAt, cancel}
+	o.active[key] = mateCopyActive{at: target.StateAt, cancel: cancel}
 	o.seen[key] = target.StateAt
 	go func() {
 		defer cancel()
@@ -658,36 +707,42 @@ func lookMateDevServices(ctx context.Context, stateDir, statusPath string, ssh o
 		return
 	}
 	for _, dev := range status.Copies.DevServices {
-		lookCtx, cancel := context.WithTimeout(ctx, devGitSSHWithin)
-		root := supervisorRoot(stateDir, dev.Hostname)
-		if root == "" {
-			root = ops.DevRepoRoot
-		}
-		checkout, branch, branchErr := ops.ReadCopyCheckout(lookCtx, ssh, dev.Hostname, root, time.Now())
-		read, serverErr := ops.ReadDevServers(lookCtx, ssh, dev.Hostname, root)
-		var servers *[]topology.DevServerState
-		var serversAt time.Time
-		if serverErr == nil {
-			states := ops.DevServerStates(lookCtx, client, projectID, &ops.DevServerResult{Hostname: dev.Hostname, Read: read})
-			servers = &states
-			serversAt = read.ReadAt
-		}
-		cancel()
-		if branchErr != nil || serverErr != nil {
-			log("copy observer could not read every fact for " + dev.Hostname)
-		}
-		ld := ops.LeaseDeps{StateDir: stateDir, SSH: ssh, Client: client, ProjectID: projectID}
-		if err := ops.ReportMateCopy(ctx, ld, statusPath, ops.MateCopyTarget{Hostname: dev.Hostname}, read); err != nil {
-			log("copy observer could not report " + dev.Hostname)
-		}
-		var branchRead *string
-		var checkoutRead *mate.CopyCheckout
-		if branchErr == nil {
-			branchRead, checkoutRead = &branch, &checkout
-		}
-		if err := storeClassicLook(statusPath, dev.Hostname, branchRead, checkoutRead, servers, serversAt); err != nil {
-			log("copy observer could not store the observation for " + dev.Hostname)
-		}
+		lookMateDevService(ctx, stateDir, statusPath, ssh, client, projectID, dev.Hostname, log)
+	}
+}
+
+// lookMateDevService reads classic dev service host's branch, checkout, dev
+// servers and copy state into the status file.
+func lookMateDevService(ctx context.Context, stateDir, statusPath string, ssh ops.SSHDeployer, client platform.Client, projectID, host string, log func(string)) {
+	lookCtx, cancel := context.WithTimeout(ctx, devGitSSHWithin)
+	root := supervisorRoot(stateDir, host)
+	if root == "" {
+		root = ops.DevRepoRoot
+	}
+	checkout, branch, branchErr := ops.ReadCopyCheckout(lookCtx, ssh, host, root, time.Now())
+	read, serverErr := ops.ReadDevServers(lookCtx, ssh, host, root)
+	var servers *[]topology.DevServerState
+	var serversAt time.Time
+	if serverErr == nil {
+		states := ops.DevServerStates(lookCtx, client, projectID, &ops.DevServerResult{Hostname: host, Read: read})
+		servers = &states
+		serversAt = read.ReadAt
+	}
+	cancel()
+	if branchErr != nil || serverErr != nil {
+		log("copy observer could not read every fact for " + host)
+	}
+	ld := ops.LeaseDeps{StateDir: stateDir, SSH: ssh, Client: client, ProjectID: projectID}
+	if err := ops.ReportMateCopy(ctx, ld, statusPath, ops.MateCopyTarget{Hostname: host}, read); err != nil {
+		log("copy observer could not report " + host)
+	}
+	var branchRead *string
+	var checkoutRead *mate.CopyCheckout
+	if branchErr == nil {
+		branchRead, checkoutRead = &branch, &checkout
+	}
+	if err := storeClassicLook(statusPath, host, branchRead, checkoutRead, servers, serversAt); err != nil {
+		log("copy observer could not store the observation for " + host)
 	}
 }
 

@@ -10,6 +10,7 @@
 - MC-BOOT — Boot publishes a newly discovered or previously held classic copy as unknown, preserving a newer report.
 - MC-BOOT-ASLEEP — Boot records a held Draft whose pool's service is stopped as parked, also when the sleep that stopped it was cut before it recorded so; one whose running pool's orchestrator does not answer stays unknown. Breaks: after zcp's exit cuts a sweep, a sleeping pool's copies stay unknown and each boot reports them as failures.
 - MC-BOOT-LEASE-SERVERS — Boot refreshes a held Draft's dev-server statuses and preview address from a successful supervisor read, so an older Draft whose server is running has its address in Sites.
+- MC-REREAD — A held copy whose state is unknown is read again until a read answers, also after a read that failed or found no platform client: at once, then after 10 s, 30 s and 90 s, then every five minutes. Breaks: a running Draft whose one read failed (a restart's boot read, a dropped wait) stays unknown with no address while it serves.
 - MC-PARKED — Opening a parked Draft wakes its container as `zerops_lease action=unpark` does and goes on to its preview server's address; a wake that fails answers failed with its reason. Breaks: a person opening a Draft whose container was parked gets a refusal they cannot act on, or a failed wake says nothing of why.
 - MC-ENDED — Opening a lease whose recorded identity no longer matches the Draft reports that the Draft ended.
 - MC-BRANCH — Opening a classic dev half refuses a Draft whose branch is no longer checked out there.

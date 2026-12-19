@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -165,7 +166,7 @@ func TestMateCopies_MCBootLeaseServers_PublishesCurrentServers(t *testing.T) {
 					Swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} }, Env: func(string) (string, bool) { return "", false }}
 				observer := &mateCopyObserver{statusPath: path, log: func(message string) { t.Log(message) }}
 				for attempt := range 2 {
-					observer.bootLeases(t.Context(), deps)
+					observer.readLease(t.Context(), deps, heldLeaseTarget(t, path))
 					synctest.Wait()
 					status, err := mate.ReadStatus(path)
 					if err != nil {
@@ -219,7 +220,7 @@ func TestMateCopies_MCBootAsleep_ALeaseOfAStoppedPoolIsParked(t *testing.T) {
 				deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir,
 					Swarm: func(string, string) ops.SwarmAPI { return unansweringSwarm{} }, Env: func(string) (string, bool) { return "", false }}
 				observer := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }}
-				observer.bootLeases(t.Context(), deps)
+				observer.readLease(t.Context(), deps, heldLeaseTarget(t, path))
 				synctest.Wait()
 				status, err := mate.ReadStatus(path)
 				if err != nil {
@@ -233,12 +234,93 @@ func TestMateCopies_MCBootAsleep_ALeaseOfAStoppedPoolIsParked(t *testing.T) {
 	}
 }
 
+// heldLeaseTarget is the first lease the status file at path holds.
+func heldLeaseTarget(t *testing.T, path string) ops.MateCopyTarget {
+	t.Helper()
+	status, err := mate.ReadStatus(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := status.Copies.Leases[0]
+	return ops.MateCopyTarget{Hostname: lease.Alias, Pool: lease.Pool, Branch: lease.Branch, AcquiredAt: lease.AcquiredAt, State: lease.State, StateAt: lease.StateAt}
+}
+
 // unansweringSwarm is an orchestrator that does not answer, as one of a
 // stopped pool does (the address resolves, nothing listens).
 type unansweringSwarm struct{ ops.SwarmAPI }
 
 func (unansweringSwarm) Renew(context.Context, string, string) (platform.SwarmContainer, error) {
 	return platform.SwarmContainer{}, platform.NewPlatformError(platform.ErrNetworkError, "the orchestrator at http://orch.devpool.zerops did not answer: connect: connection refused", "")
+}
+
+// witness: internal/tools/mate_copies.go | for reads := 0; ; reads++ { → for reads := 0; reads < 1; reads++ {
+func TestMateCopies_MCReread_AnUnknownCopyIsReadUntilAReadAnswers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                 string
+		sshDown, depsMissing bool
+	}{
+		{name: "its read failed", sshDown: true},
+		{name: "no platform client yet", depsMissing: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "status.json")
+				if err := mate.UpdateStatus(path, func(s *mate.Status) {
+					s.Copies = &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "appdev", State: mate.CopyUnknown,
+						StateAt: time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)}}}
+				}); err != nil {
+					t.Fatal(err)
+				}
+				ssh := &downSSH{Container: devservertest.NewSupervised(`{"version":1,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)}
+				ssh.down.Store(tc.sshDown)
+				var depsMissing atomic.Bool
+				depsMissing.Store(tc.depsMissing)
+				client := platform.NewMock().WithProject(&platform.Project{ID: "proj-1"})
+				o := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) },
+					done: make(chan mateCopyWaited, 1), active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{},
+					deps: func(context.Context) (devGitDeps, bool) {
+						return devGitDeps{client: client, ssh: ssh, rt: runtime.Info{ProjectID: "proj-1"}}, !depsMissing.Load()
+					}}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				state := func() mate.CopyState {
+					status, err := mate.ReadStatus(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return status.Copies.DevServices[0].State
+				}
+				o.observe(ctx)
+				synctest.Wait()
+				if got := state(); got != mate.CopyUnknown {
+					t.Fatalf("after the first read the copy is %s, want unknown", got)
+				}
+				ssh.down.Store(false)
+				depsMissing.Store(false)
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if got := state(); got != mate.CopyRunning {
+					t.Fatalf("a minute after its first read failed the running copy is %s, want running", got)
+				}
+			})
+		})
+	}
+}
+
+// downSSH is a dev container whose SSH fails while down.
+type downSSH struct {
+	*devservertest.Container
+	down atomic.Bool
+}
+
+func (s *downSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if s.down.Load() {
+		return nil, &platform.SSHExecError{Hostname: host, Err: errors.New("connection reset")}
+	}
+	return s.Container.ExecSSH(ctx, host, command)
 }
 
 // witness: internal/tools/mate_copies.go | o.startWait(ctx, result.key, result.target, d) → _ = d

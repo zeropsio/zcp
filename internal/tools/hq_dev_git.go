@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -85,9 +86,11 @@ func KeepMateDevGit(ctx context.Context, env func() func(string) string, stateRe
 // platform client under the project's key, bound to the organisation that
 // owns the project, built again only when the key changes. No key, or a
 // client that cannot be built, skips the look; a build that failed is tried
-// again at the next look, and said once per key.
+// again at the next look, and said once per key. It may be called from any
+// goroutine.
 func liveDevGitDeps(env func() func(string) string, log func(string)) func(context.Context) (devGitDeps, bool) {
 	var (
+		mu               sync.Mutex
 		key, orgID, said string
 		client           platform.Client
 	)
@@ -97,6 +100,8 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 	mounter := platform.NewSystemMounter()
 	stateDir := runtime.ContainerStateDir
 	return func(ctx context.Context) (devGitDeps, bool) {
+		mu.Lock()
+		defer mu.Unlock()
 		lookup := env()
 		rt := runtime.DetectFrom(lookup)
 		current := lookup(hq.EnvKey)
