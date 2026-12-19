@@ -390,12 +390,20 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 		return nil, false, fmt.Errorf("the setup %q the change adds for %s names no run.base, so nothing types its preview", part.Setup, part.Part)
 	}
 	stage = &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
-		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
-	// A static, nginx or PHP runtime keeps the platform's HTTP port 80,
-	// whether or not its setup declares a port (§2.8a.6): it comes first.
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: newPartPreviewPorts(setup)}
+	return stage, false, nil
+}
+
+// newPartPreviewPorts are the ports the preview of a part a change adds
+// serves on, from the setup the change adds for it. A static, nginx or PHP
+// runtime keeps the platform's HTTP port 80, whether or not its setup
+// declares a port (§2.8a.6): it comes first, and a declared 80 is not listed
+// again. Any other runtime serves on what it declares, HTTP where it says so.
+func newPartPreviewPorts(setup ops.ZeropsYmlEntry) []platform.Port {
+	var ports []platform.Port
 	implicit := ops.IsImplicitWebServerType(setup.Run.Base)
 	if implicit {
-		stage.Ports = append(stage.Ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: "http"})
+		ports = append(ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: "http"})
 	}
 	for _, port := range setup.Run.Ports {
 		if implicit && port.Port == 80 {
@@ -405,9 +413,9 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 		if port.HTTPSupport {
 			declared.Scheme = "http"
 		}
-		stage.Ports = append(stage.Ports, declared)
+		ports = append(ports, declared)
 	}
-	return stage, false, nil
+	return ports
 }
 
 type previewVaultRevision struct {

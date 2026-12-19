@@ -5,6 +5,7 @@ package tools
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -157,35 +158,84 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorTellTheA
 func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotRaisedAgain(t *testing.T) {
 	t.Parallel()
 	title := func(s string) *string { return &s }
-	merged := func(n int, t string) hq.MateChange {
-		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeMerged}
+	recipe := func(head, merged string) []hq.ChangeRepo {
+		r := hq.ChangeRepo{Repo: hq.RecipeRepo}
+		if head != "" {
+			r.Head = &head
+		}
+		if merged != "" {
+			r.MergedSha = &merged
+		}
+		return []hq.ChangeRepo{r}
 	}
-	closed := func(n int, t string) hq.MateChange {
-		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeClosed}
+	merged := func(n int, t, sha string) hq.MateChange {
+		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeMerged, Repos: recipe("", sha)}
+	}
+	closed := func(n int, t, head string) hq.MateChange {
+		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeClosed, Branch: fmt.Sprintf("mate/p/%d", n), Repos: recipe(head, "")}
 	}
 	door, parts := recipeFrontDoorTitle("app"), "Add worker to the app's environments"
-	// No scratch: git cannot tell which parts were public when the no was
-	// said, so it stands; the lab (RP-DOORAGAIN) asks again over real git.
 	tests := []struct {
-		name     string
-		changes  []hq.MateChange
-		named    string
-		declined bool
+		name    string
+		changes []hq.MateChange
+		named   string
+		want    frontDoorNo
+		closed  bool // the closed change's branch is read first
+		earlier int  // merges before it that may have superseded it
 	}{
-		{name: "no front door proposal", changes: []hq.MateChange{merged(1, hq.RecipeProposalTitle)}},
-		{name: "a person closed it unmerged", changes: []hq.MateChange{closed(2, door)}, declined: true},
-		{name: "closed, then another part landed", changes: []hq.MateChange{closed(2, door), merged(3, parts)}, declined: true},
-		{name: "merged, then taken off main", changes: []hq.MateChange{merged(2, door)}, declined: true},
-		{name: "merged, taken off main, then another part landed", changes: []hq.MateChange{merged(2, door), merged(3, parts)}, declined: true},
-		{name: "merged and still named", changes: []hq.MateChange{merged(2, door)}, named: "app"},
-		{name: "merged, a part it named renamed", changes: []hq.MateChange{merged(2, door)}, named: "shop"},
+		{name: "no front door proposal", changes: []hq.MateChange{merged(1, hq.RecipeProposalTitle, "m1")}},
+		{name: "a person closed it unmerged", changes: []hq.MateChange{closed(2, door, "h2")}, want: frontDoorNo{said: true, at: "h2"}, closed: true},
+		{name: "closed, its head unknown: the no stands unread", changes: []hq.MateChange{closed(2, door, "")}, want: frontDoorNo{said: true}, closed: true},
+		{name: "closed after a merge that may have superseded it", changes: []hq.MateChange{merged(1, parts, "m1"), closed(2, door, "h2")},
+			want: frontDoorNo{said: true, at: "h2"}, closed: true, earlier: 1},
+		{name: "closed, then another part landed", changes: []hq.MateChange{closed(2, door, "h2"), merged(3, parts, "m3")}, want: frontDoorNo{said: true, at: "h2"}, closed: true},
+		{name: "merged, then taken off main", changes: []hq.MateChange{merged(2, door, "m2")}, want: frontDoorNo{said: true, at: "m2"}},
+		{name: "merged, taken off main, then another part landed", changes: []hq.MateChange{merged(2, door, "m2"), merged(3, parts, "m3")},
+			want: frontDoorNo{said: true, at: "m2"}},
+		{name: "carried to main by another landing, then taken off", changes: []hq.MateChange{
+			{Number: 2, Title: title(door), State: hq.ChangeClosed, LandedWith: 3}, merged(3, parts, "m3")}, want: frontDoorNo{said: true, at: "m3"}},
+		{name: "merged and still named", changes: []hq.MateChange{merged(2, door, "m2")}, named: "app"},
+		{name: "merged, a part it named renamed", changes: []hq.MateChange{merged(2, door, "m2")}, named: "shop"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			state := recipeState{changes: tt.changes}
-			if got := recipeFrontDoorDeclined(t.Context(), nil, "", state, tt.named, []string{"app", "api"}); got != tt.declined {
-				t.Errorf("declined = %t, want %t", got, tt.declined)
+			got := recipeFrontDoorNoAt(recipeState{changes: tt.changes}, tt.named)
+			if got.said != tt.want.said || got.at != tt.want.at {
+				t.Errorf("no = {said %t, at %q}, want {said %t, at %q}", got.said, got.at, tt.want.said, tt.want.at)
+			}
+			if (got.closed != nil) != tt.closed {
+				t.Errorf("closed = %v, want its branch read: %t", got.closed, tt.closed)
+			}
+			if got.closed != nil && len(got.earlier) != tt.earlier {
+				t.Errorf("earlier merges = %d, want %d", len(got.earlier), tt.earlier)
+			}
+		})
+	}
+}
+
+// TestFrontDoorNoStands_RPDoorNarrowed_OnlyANewPublicPartLiftsTheNo: a no
+// over the parts public then still holds while no part is public that was
+// not; a part made private since keeps it.
+// witness: internal/tools/hq_recipe_front_door.go | 	return !slices.ContainsFunc(public, func(part string) bool { return !slices.Contains(then, part) }) → 	return len(public) == len(then)
+func TestFrontDoorNoStands_RPDoorNarrowed_OnlyANewPublicPartLiftsTheNo(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		public, then []string
+		stands       bool
+	}{
+		{name: "the same parts", public: []string{"app", "api"}, then: []string{"app", "api"}, stands: true},
+		{name: "a part made public since", public: []string{"app", "api", "admin"}, then: []string{"app", "api"}},
+		{name: "a part made private since", public: []string{"app", "api"}, then: []string{"app", "api", "admin"}, stands: true},
+		{name: "one part swapped for another", public: []string{"app", "admin"}, then: []string{"app", "api"}},
+		{name: "the tiers then opened nothing", public: []string{"app", "api"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := frontDoorNoStands(tt.public, tt.then); got != tt.stands {
+				t.Errorf("stands = %t, want %t", got, tt.stands)
 			}
 		})
 	}

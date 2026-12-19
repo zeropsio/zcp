@@ -7,7 +7,6 @@ package tools
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -261,32 +260,6 @@ func (l *hqLab) turnDownFrontDoor(how string) {
 	l.hq.nameFrontDoor("")
 }
 
-// TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown: a
-// person who closed the Mate's front door proposal unmerged, or took away
-// the front door it merged, is not asked again by the passes after, nor
-// once a later recipe change of the Mate adds a part the tiers open to
-// nobody.
-// witness: internal/tools/hq_recipe_front_door.go | 	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named, public) { → 	if line == "" {
-func TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown(t *testing.T) {
-	t.Parallel()
-	requireGitForLab(t)
-	for _, how := range []string{"closed unmerged", "taken off main"} {
-		for _, worker := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, a worker landed after: %t", how, worker), func(t *testing.T) {
-				t.Parallel()
-				lab := newFrontDoorLab(t, labTwoPublic)
-				lab.turnDownFrontDoor(how)
-				if worker {
-					lab.landPart("worker", false)
-				}
-				if line := lab.proposeRecipe(lab.mock).Line; strings.Contains(line, `frontDoor="<part>"`) {
-					t.Errorf("pass line after the front door was %s = %q, want no call", how, line)
-				}
-			})
-		}
-	}
-}
-
 // TestGroupRecipePass_RPDoorAgain_ANewPublicPartTellsTheAgentAgain: once a person
 // turned the front door down, a later recipe change that opens another
 // part to the internet asks which part people open again, naming it.
@@ -307,14 +280,17 @@ func TestGroupRecipePass_RPDoorAgain_ANewPublicPartTellsTheAgentAgain(t *testing
 	}
 }
 
-// TestGroupRecipePass_RPDoorNarrowed_APartMadePrivateKeepsTheNo: a person's
-// no over three public parts still holds once a later recipe change of the
-// Mate opens one of them to nobody, since no part is public that was not.
-// witness: internal/tools/hq_recipe_front_door.go | 	return !slices.ContainsFunc(public, func(part string) bool { return !slices.Contains(then, part) }) → 	return len(public) == len(then)
-func TestGroupRecipePass_RPDoorNarrowed_APartMadePrivateKeepsTheNo(t *testing.T) {
+// TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown: over
+// real git, no pass says the front door call once a person turned it down,
+// here a no over three public parts after a later recipe change of the Mate
+// opens one of them to nobody. Which no HQ names, and when it stands, are
+// decided on values (TestRecipeFrontDoorDeclined_RPDoorDecline,
+// TestFrontDoorNoStands_RPDoorNarrowed).
+// witness: internal/tools/hq_recipe_front_door.go | 	if line == "" || recipeFrontDoorDeclined(ctx, comp.scratch, comp.main, comp.state, named, public) { → 	if line == "" {
+func TestGroupRecipePass_RPDoorDeclined_NoSteerOnceAPersonTurnedItDown(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
-	for _, how := range []string{"closed unmerged", "taken off main"} {
+	for _, how := range []string{"closed unmerged"} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			lab := newFrontDoorLab(t, labTwoPublic)

@@ -146,59 +146,88 @@ func recipeFrontDoorSteer(ctx context.Context, comp groupRecipeComposition) (str
 }
 
 // recipeFrontDoorDeclined reports whether a person turned the front door
-// down over the public parts the group tiers on main open now (public): the
-// Mate's latest front door change was closed unmerged — a duplicate an
-// earlier merge superseded is no decline (recipeSuperseded) — or, while HQ
-// reads none on main, it reached main and was taken away, and every part
-// public now was public when that change was said. A part made public since
-// tells the agent again; any other recipe change — a worker added, a part
-// made private, a tier edited — does not. Whatever git cannot tell leaves
-// the no standing. scratch holds main of the recipe repository at main.
+// down over the public parts the group tiers on main open now (public): HQ's
+// state names the no (recipeFrontDoorNoAt), and the group tiers at the commit
+// it was said over opened every part public now (frontDoorNoStands). A part
+// made public since tells the agent again; any other recipe change — a
+// worker added, a part made private, a tier edited — does not. Whatever git
+// cannot tell leaves the no standing. scratch holds main of the recipe
+// repository at main.
 func recipeFrontDoorDeclined(ctx context.Context, scratch *hq.Scratch, main string, state recipeState, named string, public []string) bool {
+	no := recipeFrontDoorNoAt(state, named)
+	if !no.said {
+		return false
+	}
+	if no.closed != nil {
+		// The no was said over the closed change's head: recipeSuperseded
+		// reads its branch into scratch when a merge came before it, and
+		// it is read here otherwise.
+		if len(no.earlier) > 0 {
+			if recipeSuperseded(ctx, scratch, main, *no.closed, no.earlier) {
+				return false
+			}
+		} else if _, found, err := scratch.Fetch(ctx, no.closed.Branch); err != nil || !found {
+			return true
+		}
+	}
+	if no.at == "" {
+		return true
+	}
+	_, then, _, err := recipeGroupParts(ctx, scratch, no.at)
+	if err != nil {
+		return true
+	}
+	return frontDoorNoStands(public, then)
+}
+
+// frontDoorNo is a person's no over the front door as HQ's state names it.
+type frontDoorNo struct {
+	// said: the Mate's latest front door change was closed unmerged, or,
+	// while HQ reads no front door on main, it reached main and was taken
+	// away.
+	said bool
+	// at is the commit whose group tiers the no was said over: the closed
+	// change's head, else the landing that carried it; "" when HQ names
+	// none, and the no stands.
+	at string
+	// closed is the change closed unmerged, whose branch is read before at;
+	// earlier are the merges before it, which may have superseded it
+	// (recipeSuperseded): a duplicate an earlier merge superseded is no
+	// decline.
+	closed  *hq.MateChange
+	earlier []hq.MateChange
+}
+
+// recipeFrontDoorNoAt reads the person's no over the front door from HQ's
+// state alone, given the hostname HQ reads as the front door on main.
+func recipeFrontDoorNoAt(state recipeState, named string) frontDoorNo {
 	var latest *hq.MateChange
 	for i := range state.changes {
 		if c := &state.changes[i]; c.Title != nil && recipeFrontDoorTitled(*c.Title) && (latest == nil || c.Number > latest.Number) {
 			latest = c
 		}
 	}
-	var at string
 	switch {
 	case latest == nil:
-		return false
+		return frontDoorNo{}
 	case latest.State == hq.ChangeClosed && !latest.OnMain():
-		// The no was said over the closed change's head: recipeSuperseded
-		// reads its branch into scratch when a merge came before it, and
-		// it is read here otherwise.
-		if earlier := recipeEarlierMerges(state, *latest); len(earlier) > 0 {
-			if recipeSuperseded(ctx, scratch, main, *latest, earlier) {
-				return false
-			}
-		} else if scratch == nil {
-			return true
-		} else if _, found, err := scratch.Fetch(ctx, latest.Branch); err != nil || !found {
-			return true
+		no := frontDoorNo{said: true, closed: latest, earlier: recipeEarlierMerges(state, *latest)}
+		if in, _ := latest.In(hq.RecipeRepo); in.Head != nil {
+			no.at = *in.Head
 		}
-		in, _ := latest.In(hq.RecipeRepo)
-		if in.Head == nil {
-			return true
-		}
-		at = *in.Head
+		return no
 	case named != "" || !latest.OnMain():
-		return false
+		return frontDoorNo{}
 	default:
-		landing, ok := recipeFrontDoorLanding(state, *latest)
-		if !ok {
-			return true
-		}
-		at = landing
+		landing, _ := recipeFrontDoorLanding(state, *latest)
+		return frontDoorNo{said: true, at: landing}
 	}
-	if scratch == nil {
-		return true
-	}
-	_, then, _, err := recipeGroupParts(ctx, scratch, at)
-	if err != nil {
-		return true
-	}
+}
+
+// frontDoorNoStands reports whether a no said while the group tiers opened
+// the parts then still holds over the parts public now: no part is public
+// that was not then.
+func frontDoorNoStands(public, then []string) bool {
 	return !slices.ContainsFunc(public, func(part string) bool { return !slices.Contains(then, part) })
 }
 

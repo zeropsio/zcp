@@ -256,12 +256,28 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 	}
 }
 
+// TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts: the
+// Draft's build of a part it adds carries the ports newPartPreviewPorts
+// names for the setup the change adds (the runtimes: NP-IMPLICIT-PORT).
+// witness: internal/tools/review_build_take.go | ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: newPartPreviewPorts(setup)} → ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
+func TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartPreviewLab(t, nil, "      base: static\n")
+	prepared := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead}})
+	i := slices.IndexFunc(prepared.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+	if i < 0 {
+		t.Fatalf("the Draft's build = %+v, want the part it adds", prepared.bindings)
+	}
+	if port, _ := ops.PreferredHTTPPort(prepared.bindings[i].stage.Ports); port.Port != 80 || !ops.IsHTTPPort(port) {
+		t.Errorf("the new static part's preview ports = %+v, want HTTP on the platform's port 80", prepared.bindings[i].stage.Ports)
+	}
+}
+
 // witness: internal/tools/review_build_take.go | implicit := ops.IsImplicitWebServerType(setup.Run.Base) → implicit := false
 // witness: internal/tools/review_build_take.go | implicit := ops.IsImplicitWebServerType(setup.Run.Base) → implicit := true
 // witness: internal/tools/review_build_take.go | if implicit && port.Port == 80 { → if false {
-func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *testing.T) {
+func TestNewPartPreviewPorts_NPImplicitPort_TheRuntimeDecidesThePlatformsPort(t *testing.T) {
 	t.Parallel()
-	// One case, so the lab's skip under -short is the case's.
 	for _, c := range []struct {
 		run    string
 		port80 bool
@@ -278,19 +294,17 @@ func TestPreviewTake_NPImplicitPort_AStaticNewPartServesOnThePlatformsPort(t *te
 		// A dynamic runtime serves on what it declares: none, no HTTP.
 		{"      base: bun@1.2\n      start: bun worker.js\n", false},
 	} {
-		lab := newNewPartPreviewLab(t, nil, c.run)
-		prepared := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead}})
-		i := slices.IndexFunc(prepared.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
-		if i < 0 {
-			t.Fatalf("%q: the Draft's build = %+v, want the part it adds", c.run, prepared.bindings)
+		doc, err := ops.ParseZeropsYmlContent([]byte("zerops:\n  - setup: site\n    run:\n"+c.run), "")
+		if err != nil {
+			t.Fatalf("%q: %v", c.run, err)
 		}
-		stage := prepared.bindings[i].stage
-		port, _ := ops.PreferredHTTPPort(stage.Ports)
+		ports := newPartPreviewPorts(*doc.FindEntry("site"))
+		port, _ := ops.PreferredHTTPPort(ports)
 		if served := port.Port == 80 && ops.IsHTTPPort(port); served != c.port80 {
-			t.Errorf("%q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, stage.Ports, c.port80)
+			t.Errorf("%q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, ports, c.port80)
 		}
-		if n := len(slices.DeleteFunc(slices.Clone(stage.Ports), func(p platform.Port) bool { return p.Port != 80 })); n > 1 {
-			t.Errorf("%q: the new part's preview lists port 80 %d times: %+v", c.run, n, stage.Ports)
+		if n := len(slices.DeleteFunc(slices.Clone(ports), func(p platform.Port) bool { return p.Port != 80 })); n > 1 {
+			t.Errorf("%q: the new part's preview lists port 80 %d times: %+v", c.run, n, ports)
 		}
 	}
 }
