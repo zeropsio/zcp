@@ -6,14 +6,11 @@ import (
 	"github.com/zeropsio/zerops-go/types/enum"
 )
 
-// DefaultAPITimeout is the global timeout for each API call.
-const DefaultAPITimeout = 30 * time.Second
-
-// ImportTimeout bounds a service import's request instead of
-// DefaultAPITimeout: Zerops answers an import only once it has written the
-// stacks, and that answer carries the processes zcp then polls; an import of
-// a few services has gone unanswered past 30 s.
-const ImportTimeout = 2 * time.Minute
+// DefaultAPITimeout bounds each request to Zerops, a service import
+// included: a clear request answers well inside it (the slowest measured, a
+// mint, 5.1 s; a service import 0.6 s), and work that takes longer runs in a
+// process the answer names and the caller follows by its id.
+const DefaultAPITimeout = 10 * time.Second
 
 // UserInfo contains user details from auth/info endpoint.
 //

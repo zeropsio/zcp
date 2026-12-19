@@ -660,10 +660,16 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 	}
 }
 
+// mateRunsPublishBound bounds one publish, which reads the project and then
+// each service's app versions: a request is bounded by
+// platform.DefaultAPITimeout, and a project of a few dozen services at the
+// measured read p99 (0.25 s) fits well inside 30 s.
+const mateRunsPublishBound = 30 * time.Second
+
 // publish reads and publishes the runs value with one read. Its failure is
 // only logged.
 func (p mateRuns) publish(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, platform.DefaultAPITimeout)
+	ctx, cancel := context.WithTimeout(ctx, mateRunsPublishBound)
 	defer cancel()
 	var zerops mateRunsRead
 	readZerops := func(ctx context.Context) {
