@@ -580,7 +580,7 @@ func taskOpenAnswer(status int, body string) *http.Response {
 // openChangeFrom is zerops_workflow action="open-change" in the lab.
 func (l *hqLab) openChangeFrom(branch, title string) (changeOpenResult, string, bool) {
 	l.t.Helper()
-	res, typed, err := handleOpenChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: "appdev", Branch: branch, Title: title})
+	res, typed, err := handleOpenChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: "appdev", Branch: branch, Title: title})
 	if err != nil {
 		l.t.Fatalf("handleOpenChange: %v", err)
 	}
@@ -633,7 +633,7 @@ func TestOpenChange_OpensTheChangeOnTheAgentsOwnBranch(t *testing.T) {
 	if kept := lab.kept(1); kept == nil || kept.Branch != "fix-login" {
 		t.Errorf("the ledger keeps %+v, want change #1 on fix-login", kept)
 	}
-	hqc, _ := openHQ(lab.hq.srv.Client(), lab.rt)
+	hqc, _ := openHQ(lab.hq.client(), lab.rt)
 	lab.snapshotMate(t.Context())
 	read := hqc.ReadMate(hq.MatePartChanges)
 	state, err := read.State()

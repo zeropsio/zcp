@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -29,7 +28,7 @@ func TestGitPushSetup_ACodeVolumePairWiredAfterTheFillSetsUpTheVolumesRepository
 		t.Fatalf("git-push = %s, want configured", meta.GitPushState)
 	}
 	inVolume := func(args ...string) string {
-		out, _ := exec.CommandContext(t.Context(), "git", append([]string{"-C", volume, "config", "--local"}, args...)...).Output() //nolint:gosec // G204: a test's own git
+		out, _ := lab.hq.lab.output(t.Context(), append([]string{"git", "-C", volume, "config", "--local"}, args...)...)
 		return strings.TrimSpace(string(out))
 	}
 	if got := inVolume("--get", "remote.origin.url"); got != meta.RemoteURL {
@@ -44,10 +43,10 @@ func TestGitPushSetup_ACodeVolumePairWiredAfterTheFillSetsUpTheVolumesRepository
 	if got := lab.git("-C", volume, "rev-parse", "--abbrev-ref", "HEAD"); got != "main" {
 		t.Errorf("the volume is on %q, want main", got)
 	}
-	if exec.CommandContext(t.Context(), "git", "-C", volume, "merge-base", "--is-ancestor", lab.remoteHead("main"), "HEAD").Run() != nil {
+	if _, err := lab.hq.lab.output(t.Context(), "git", "-C", volume, "merge-base", "--is-ancestor", lab.remoteHead("main"), "HEAD"); err != nil {
 		t.Errorf("the volume's main does not descend from HQ's main")
 	}
-	if out, _ := exec.CommandContext(t.Context(), "git", "-C", lab.pair, "config", "--local", "--get", "remote.origin.url").Output(); len(out) != 0 { //nolint:gosec // G204: a test's own git
+	if out, _ := lab.hq.lab.output(t.Context(), "git", "-C", lab.pair, "config", "--local", "--get", "remote.origin.url"); len(out) != 0 {
 		t.Errorf("/var/www got origin %q: the setup ran there, not on the volume", strings.TrimSpace(string(out)))
 	}
 }

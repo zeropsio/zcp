@@ -16,7 +16,7 @@ import (
 func (l *hqLab) status() string {
 	l.t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, l.mock, l.hq.srv.Client(), labMate, nil,
+	RegisterWorkflow(srv, l.mock, l.hq.client(), labMate, nil,
 		workflow.NewEngine(l.stateDir, workflow.EnvContainer, nil), nil, l.stateDir, "", nil, l.ssh, l.rt, "")
 	return getTextContent(l.t, callTool(l.t, srv, "zerops_workflow", map[string]any{"action": "status"}))
 }

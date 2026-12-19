@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,7 +54,7 @@ func TestReconcileHQRepositories_ADevHoldingAWiredPairsRepository_GetsNoReposito
 			labHistory(t, web, tt.web...)
 			ssh := &rootsUnreadableSSH{labSSH: lab.ssh, host: tt.unreadable}
 
-			report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), ssh, lab.rt, lab.stateDir, hqPassBackedOff)
+			report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), ssh, lab.rt, lab.stateDir, hqPassBackedOff)
 
 			if app := lab.meta(); app.HQ == nil || app.HQ.Repo != "appdev" {
 				t.Fatalf("appdev is wired to %+v, want its repository appdev; report %q", app.HQ, report)
@@ -92,7 +91,7 @@ func TestReconcileHQRepositories_ADevHoldingAWiredPairsRepository_GetsNoReposito
 
 			// The next pass refuses it again: it never asks HQ for the repository.
 			writeHQPairState(lab.stateDir, "webdev", hqPairState{})
-			again := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), ssh, lab.rt, lab.stateDir, hqPassBackedOff)
+			again := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), ssh, lab.rt, lab.stateDir, hqPassBackedOff)
 			if !strings.Contains(reportLine(again, "webdev"), "a monorepo is one repository") || lab.hq.hasRepo(labApp, "webdev") {
 				t.Errorf("the next pass did not refuse webdev again: %q", again)
 			}
@@ -133,9 +132,7 @@ func labHistory(t *testing.T, dir string, commits ...map[string]string) {
 	}
 	git := func(env []string, args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // G204: a test's own git
-		cmd.Env = append(os.Environ(), append(env, "GIT_CONFIG_NOSYSTEM=1")...)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := labGitFor(t).combined(t.Context(), "", append(os.Environ(), append(env, "GIT_CONFIG_NOSYSTEM=1")...), append([]string{"git", "-C", dir}, args...)...); err != nil {
 			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}

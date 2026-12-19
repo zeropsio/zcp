@@ -49,7 +49,7 @@ func TestGroupRecipe_RPSchema_ProposesAgainstPublishedSchema(t *testing.T) {
 	lab.schemas = newRecipeSchemaCache(t, false)
 
 	lab.hq.seed(hq.RecipeRepo)
-	result, _, err := handleGroupRecipe(t.Context(), kioskRecipeClient(2), lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+	result, _, err := handleGroupRecipe(t.Context(), kioskRecipeClient(2), lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 	if err != nil || result.IsError {
 		t.Fatalf("group recipe failed: %v %s", err, getTextContent(t, result))
 	}
@@ -72,7 +72,7 @@ func TestGroupRecipe_SchemaUnavailable_ReportsUnavailableWithoutProposal(t *test
 	t.Parallel()
 	lab := newRecipeLab(t)
 	lab.hq.seed(hq.RecipeRepo)
-	result, _, err := handleGroupRecipe(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, nil)
+	result, _, err := handleGroupRecipe(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

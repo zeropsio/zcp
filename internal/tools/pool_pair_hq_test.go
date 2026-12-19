@@ -110,7 +110,7 @@ func (l *hqLab) keyPairOnPool() *hostLogSSH {
 // poolPass runs a repository pass with ssh.
 func (l *hqLab) poolPass(ssh ops.SSHDeployer) []string {
 	l.t.Helper()
-	return reconcileHQRepositories(l.t.Context(), l.mock, l.hq.srv.Client(), ssh, l.rt, l.stateDir, hqPassBackedOff)
+	return reconcileHQRepositories(l.t.Context(), l.mock, l.hq.client(), ssh, l.rt, l.stateDir, hqPassBackedOff)
 }
 
 // poolMeta is the pool-keyed pair as it is on disk.

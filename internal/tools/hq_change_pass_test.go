@@ -607,7 +607,7 @@ func TestDevelopStart_ListsEveryOpenChangeOfTheMate_RecordedOrNot(t *testing.T) 
 		{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 		{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
 	})
-	hqc, ok := openHQ(lab.hq.srv.Client(), lab.rt)
+	hqc, ok := openHQ(lab.hq.client(), lab.rt)
 	if !ok {
 		t.Fatal("the lab's Mate is not linked")
 	}
@@ -643,7 +643,7 @@ func TestLaunchProduction_ListsEveryOpenChangeOnce(t *testing.T) {
 		}
 	}
 
-	text := resultText(t, hqLaunchProductionRefusal(lab.hq.srv.Client(), lab.rt, lab.stateDir, true))
+	text := resultText(t, hqLaunchProductionRefusal(lab.hq.client(), lab.rt, lab.stateDir, true))
 
 	if !strings.Contains(text, "appdev draft #1 and draft #2") {
 		t.Errorf("the refusal does not name appdev draft #1 and draft #2: %s", text)
@@ -669,7 +669,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 	other := lab.leaseOf("webpool", 5, "add-signup")
 	lab.hq.mergeChange("appdev", 1)
 	lab.snapshotMate(t.Context())
-	hqc, ok := openHQ(lab.hq.srv.Client(), lab.rt)
+	hqc, ok := openHQ(lab.hq.client(), lab.rt)
 	if !ok {
 		t.Fatal("the lab's Mate is not linked")
 	}
@@ -760,7 +760,7 @@ func TestHandleRelease_NamesTheOpenChangesItLeavesOut(t *testing.T) {
 func (l *hqLab) release() string {
 	l.t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, l.mock, l.hq.srv.Client(), labMate, nil,
+	RegisterWorkflow(srv, l.mock, l.hq.client(), labMate, nil,
 		workflow.NewEngine(l.stateDir, workflow.EnvContainer, nil), nil, l.stateDir, "", nil, l.ssh, l.rt, "")
 	return getTextContent(l.t, callTool(l.t, srv, "zerops_workflow", map[string]any{"action": "release"}))
 }

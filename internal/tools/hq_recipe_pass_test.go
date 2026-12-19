@@ -86,11 +86,11 @@ func TestGroupRecipePass_TwoAtOnceOntoUnbornMain_OpensOneChange(t *testing.T) {
 	outcomes := make([]recipeOutcome, 2)
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		outcomes[0] = groupRecipeOutcome(passCtx, lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+		outcomes[0] = groupRecipeOutcome(passCtx, lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 	})
 	<-firstOpen
 	wg.Go(func() {
-		outcomes[1] = groupRecipeOutcome(passCtx, lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+		outcomes[1] = groupRecipeOutcome(passCtx, lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 	})
 	wg.Wait()
 
@@ -137,7 +137,7 @@ func TestGroupRecipePass_AnotherPassRunning_ChangesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 		defer cancel()
-		outcome = groupRecipeOutcome(ctx, lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+		outcome = groupRecipeOutcome(ctx, lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 	})
 
 	if lab.hq.changeIn(hq.RecipeRepo, 1) != nil || outcome.Created || outcome.Committed {
@@ -153,7 +153,7 @@ func TestGroupRecipePass_AnotherPassRunning_ChangesNothing(t *testing.T) {
 	if err := unlockFile(lock); err != nil {
 		t.Fatal(err)
 	}
-	if next := groupRecipeOutcome(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas); !next.Created || next.Change != 1 {
+	if next := groupRecipeOutcome(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas); !next.Created || next.Change != 1 {
 		t.Errorf("the pass after the other is done = %+v, want it to propose change #1", next)
 	}
 }

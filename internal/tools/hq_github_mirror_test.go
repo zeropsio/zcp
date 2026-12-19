@@ -107,7 +107,7 @@ func TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment(t *testing.T) 
 		"+main:refs/remotes/hq/main",
 		"zcp git appdev checkout -b realign-github refs/remotes/github/default",
 		"zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main",
-		"zcp git appdev push " + lab.hq.srv.URL + "/git/" + labOrg + "/" + labApp + "/appdev.git realign-github",
+		"zcp git appdev push " + lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev.git realign-github",
 		`action="open-change" branch="realign-github"`,
 		"squash",
 	} {
@@ -144,11 +144,11 @@ func TestDivergedWords_RunsGitInTheService(t *testing.T) {
 	const github = "https://github.com/acme/app"
 	lab := newHQLab(t)
 	lab.wire()
-	hqc, linked := openHQ(lab.hq.srv.Client(), lab.rt)
+	hqc, linked := openHQ(lab.hq.client(), lab.rt)
 	if !linked {
 		t.Fatal("the lab's Mate is not linked")
 	}
-	address := lab.hq.srv.URL + "/git/" + labOrg + "/" + labApp + "/appdev.git"
+	address := lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev.git"
 
 	free := func(string, string) workflow.WhereCopy { return *handedOverCopy() }
 	route := repoDevHost(lab.stateDir, labApp, "appdev").readingCopy(free, "appdev")

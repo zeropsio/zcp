@@ -67,7 +67,7 @@ func addWorker(t *testing.T, lab *hqLab) platform.Client {
 func (l *hqLab) proposeService(client platform.Client, host string) (*hqServiceAnswer, string) {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	result, _, _ := handleGroupRecipeService(l.t.Context(), client, l.hq.srv.Client(), l.rt, l.stateDir, host, l.schemas)
+	result, _, _ := handleGroupRecipeService(l.t.Context(), client, l.hq.client(), l.rt, l.stateDir, host, l.schemas)
 	l.snapshotMate(l.t.Context())
 	text := getTextContent(l.t, result)
 	if result.IsError {
@@ -321,7 +321,7 @@ func TestGroupRecipe_RPDraftRuns_ADraftPartTheProjectRunsComposesOnce(t *testing
 	lab, _ := newPartsLab(t)
 	lab.snapshotMate(t.Context())
 	again := bundle.GroupRuntime{DevHostname: "appdev", ServiceType: "nodejs@22", RepoURL: "https://example.invalid/acme/app", SetupName: "appdev"}
-	comp, outcome, ok := composeGroupRecipePass(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas, false, []bundle.GroupRuntime{again})
+	comp, outcome, ok := composeGroupRecipePass(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas, false, []bundle.GroupRuntime{again})
 	if !ok {
 		t.Fatalf("compose with the Draft's part the project runs: %+v", outcome)
 	}
@@ -336,7 +336,7 @@ func TestGroupRecipe_RPDraftRuns_ADraftPartTheProjectRunsComposesOnce(t *testing
 func composeLabWithYAML(t *testing.T, lab *hqLab, client platform.Client, yaml string) groupRecipeComposition {
 	t.Helper()
 	lab.snapshotMate(t.Context())
-	comp, outcome, ok := composeGroupRecipe(t.Context(), client, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+	comp, outcome, ok := composeGroupRecipe(t.Context(), client, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 	if !ok {
 		t.Fatalf("compose: %+v", outcome)
 	}

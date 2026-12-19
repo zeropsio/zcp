@@ -11,7 +11,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -74,7 +73,7 @@ func labPairWired(stateDir string) bool {
 func (l *hqLab) proposeRecipe(client platform.Client) recipeOutcome {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	outcome := groupRecipeOutcome(l.t.Context(), client, l.hq.srv.Client(), l.rt, l.stateDir, l.schemas)
+	outcome := groupRecipeOutcome(l.t.Context(), client, l.hq.client(), l.rt, l.stateDir, l.schemas)
 	l.snapshotMate(l.t.Context())
 	return outcome
 }
@@ -111,11 +110,8 @@ func (f *fakeHQ) recipeFiles(ref string) map[string]string {
 	if len(blobs) == 0 {
 		return files
 	}
-	cmd := exec.CommandContext(f.t.Context(), "git", "cat-file", "--batch")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	cmd.Stdin = strings.NewReader(objects.String())
-	out, err := cmd.CombinedOutput()
+	out, _, err := f.lab.run(f.t.Context(), labRun{kind: "test", dir: dir, argv: []string{"git", "cat-file", "--batch"},
+		env: append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1"), stdin: []byte(objects.String()), combined: true})
 	if err != nil {
 		f.t.Fatalf("git cat-file --batch: %v\n%s", err, out)
 	}
@@ -211,7 +207,7 @@ func TestGroupRecipe_ProposedAsTheMatesChange(t *testing.T) {
 	if outcome.Blocked != "" || !outcome.Created || !outcome.Committed || outcome.Change != 1 {
 		t.Fatalf("outcome = %+v", outcome)
 	}
-	if want := lab.hq.srv.URL + "/changes/" + labApp + "/1"; outcome.ChangeURL != want || !strings.Contains(outcome.Line, want) {
+	if want := lab.hq.url + "/changes/" + labApp + "/1"; outcome.ChangeURL != want || !strings.Contains(outcome.Line, want) {
 		t.Errorf("change address = %q in %q, want %q", outcome.ChangeURL, outcome.Line, want)
 	}
 	if change := lab.hq.changeIn(hq.RecipeRepo, 1); change == nil || change.Title != hq.RecipeProposalTitle || change.Body != "" {
@@ -234,7 +230,7 @@ func TestGroupRecipe_ProposedAsTheMatesChange(t *testing.T) {
 		t.Errorf("the proposal adds %v, want %v", got, want)
 	}
 	for _, path := range hq.RecipeTierPaths {
-		if repo := lab.hq.srv.URL + "/git/" + labOrg + "/" + labApp + "/appdev"; !strings.Contains(branch[path], "buildFromGit: "+repo) {
+		if repo := lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev"; !strings.Contains(branch[path], "buildFromGit: "+repo) {
 			t.Errorf("%s builds the pair from somewhere else than %s:\n%s", path, repo, branch[path])
 		}
 	}
@@ -333,7 +329,7 @@ func TestGroupRecipeAtStart_ReopensNothingAPersonDeclined(t *testing.T) {
 			}
 			lab.snapshotMate(t.Context())
 
-			line := GroupRecipeAtStart(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+			line := GroupRecipeAtStart(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 
 			open := 0
 			for number := 1; number <= 2; number++ {
@@ -373,10 +369,8 @@ func (f *fakeHQ) recipeTreeWith(base, path, body string) string {
 	f.t.Helper()
 	index := filepath.Join(f.t.TempDir(), "index")
 	git := func(stdin string, args ...string) string {
-		cmd := exec.CommandContext(f.t.Context(), "git", append([]string{"-C", f.repoDir(labApp, hq.RecipeRepo)}, args...)...) //nolint:gosec // G204: a test's own git
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_INDEX_FILE="+index)
-		cmd.Stdin = strings.NewReader(stdin)
-		out, err := cmd.CombinedOutput()
+		out, _, err := f.lab.run(f.t.Context(), labRun{kind: "test", argv: append([]string{"git", "-C", f.repoDir(labApp, hq.RecipeRepo)}, args...),
+			env: append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_INDEX_FILE="+index), stdin: []byte(stdin), combined: true})
 		if err != nil {
 			f.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
@@ -450,7 +444,7 @@ func TestGroupRecipeAtStart_RacedDuplicateClosed_IsNoDecline(t *testing.T) {
 
 			// The project changed shape since: a reason to propose zcp's own
 			// tiers anew, unless a person declined the recipe.
-			line := GroupRecipeAtStart(t.Context(), recipeReconcileClient(cache), lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+			line := GroupRecipeAtStart(t.Context(), recipeReconcileClient(cache), lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 
 			open := 0
 			for number := 1; number <= 3; number++ {

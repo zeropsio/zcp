@@ -18,7 +18,7 @@ import (
 func (l *hqLab) gitPushTool() *mcp.Server {
 	l.t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDeploySSH(srv, l.mock, l.hq.srv.Client(), labMate, l.ssh,
+	RegisterDeploySSH(srv, l.mock, l.hq.client(), labMate, l.ssh,
 		&auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}, nil,
 		l.rt, l.stateDir, testDeployEngine(l.t), nil, DevsupSource{})
 	return srv
@@ -79,7 +79,7 @@ func TestGitPushToHQ_PlainProject_KeepsTheCheckoutPushWords(t *testing.T) {
 	lab.rt.MateEnabled = false
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(meta *workflow.ServiceMeta) error {
 		meta.GitPushState = topology.GitPushConfigured
-		meta.RemoteURL = lab.hq.srv.URL + "/git/" + labOrg + "/" + labApp + "/appdev.git"
+		meta.RemoteURL = lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev.git"
 		return nil
 	}); err != nil {
 		t.Fatal(err)

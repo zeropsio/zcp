@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"sync"
@@ -28,11 +27,9 @@ func (s projectLabSSH) ExecSSHStdin(ctx context.Context, hostname, command strin
 	s.mu.Lock()
 	s.commands = append(s.commands, command)
 	s.mu.Unlock()
-	cmd := exec.CommandContext(ctx, "sh", "-c", strings.ReplaceAll(command, "/var/www", s.dirs[hostname])) //nolint:gosec // The lab executes the production SSH command against its temporary checkout.
-	cmd.Dir = s.dirs[hostname]
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + s.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_SSL_CAINFO=" + s.caFile, "GIT_TRACE=1", "GIT_TRACE_CURL=1", "GIT_TRACE_REDACT=0"}
-	cmd.Stdin = bytes.NewReader(input)
-	out, err := cmd.CombinedOutput()
+	out, _, err := s.lab.run(ctx, labRun{kind: "ssh", dir: s.dirs[hostname], argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", s.dirs[hostname])},
+		env:   []string{"PATH=" + os.Getenv("PATH"), "HOME=" + s.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_SSL_CAINFO=" + s.caFile, "GIT_TRACE=1", "GIT_TRACE_CURL=1", "GIT_TRACE_REDACT=0"},
+		stdin: input, combined: true})
 	if bytes.Contains(out, []byte(labKey)) {
 		s.t.Error("project Git traced its authorization")
 	}
@@ -78,11 +75,11 @@ func TestReconcileHQRepositories_PlainProject_UsesProjectDoor(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
+	report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
 	if want := []string{"GET /api/project/self", "POST /api/project/repos"}; !reflect.DeepEqual(calls, want) {
 		t.Fatalf("plain project calls = %v, want %v; report=%v", calls, want, report)
 	}
-	want := lab.hq.srv.URL + "/git/" + labOrg + "/" + labApp + "/appdev.git"
+	want := lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev.git"
 	if got := lab.git("remote", "get-url", "origin"); got != want {
 		t.Errorf("origin = %q, want %q", got, want)
 	}
@@ -118,7 +115,7 @@ func TestReconcileHQRepositories_PlainProject_PreservesExternalOrigin(t *testing
 					t.Fatal(err)
 				}
 			}
-			report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
+			report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
 			if got := lab.git("remote", "get-url", "origin"); got != external {
 				t.Errorf("external origin changed to %q", got)
 			}
@@ -192,7 +189,7 @@ func TestReconcileHQRepositories_PlainProject_BranchRefusalWaitsForCheckoutChang
 			lab, count := plainProjectLab(t, "", 0, "")
 			tc.prepare(lab)
 			pass := func() []string {
-				return reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
+				return reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
 			}
 			report := strings.Join(pass(), " ")
 			if !strings.Contains(report, tc.refusal) {
@@ -239,7 +236,7 @@ func TestReconcileHQRepositories_PlainProject_RefusalIsBoundedPerPass(t *testing
 			}
 			lab.ssh.dirs["webdev"] = lab.pair
 			pass := func() []string {
-				return reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassBackedOff)
+				return reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassBackedOff)
 			}
 			report := pass()
 			if got := count("/api/project/key-recheck"); got != tc.checks {
@@ -262,7 +259,7 @@ func TestReconcileHQRepositories_PlainProject_HeldPairDoesNoIO(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
+	report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
 	if len(lab.ssh.commands) != 0 || count("/api/project/self") != 0 || len(report) != 0 {
 		t.Fatalf("held pair performed IO: commands=%d, report=%v", len(lab.ssh.commands), report)
 	}
@@ -272,7 +269,7 @@ func TestReconcileHQRepositories_PlainProject_WiredPairBacksOffOriginReads(t *te
 	t.Parallel()
 	lab, _ := plainProjectLab(t, "", 0, "")
 	pass := func() {
-		reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassBackedOff)
+		reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassBackedOff)
 	}
 	pass()
 	before := len(lab.ssh.commands)
@@ -288,9 +285,9 @@ func TestReconcileHQRepositories_PlainProject_KeepsOtherHQRepositoryBeforeCreati
 		t.Run(remotePath, func(t *testing.T) {
 			t.Parallel()
 			lab, count := plainProjectLab(t, "", 0, "")
-			remote := lab.hq.srv.URL + remotePath
+			remote := lab.hq.url + remotePath
 			lab.git("remote", "add", "origin", remote)
-			reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
+			reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), projectLabSSH{lab.ssh}, lab.rt, lab.stateDir, hqPassNow)
 			if count("/api/project/repos") != 0 {
 				t.Fatalf("created an unused repository before keeping origin %s", remotePath)
 			}
@@ -314,7 +311,7 @@ func TestReconcileHQRepositories_PlainProject_SkipsAPairKeyedByItsDevPool(t *tes
 	before := keyOnPool(t, lab.stateDir)
 	ssh := &hostLogSSH{inner: projectLabSSH{lab.ssh}}
 
-	report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.srv.Client(), ssh, lab.rt, lab.stateDir, hqPassNow)
+	report := reconcileHQRepositories(t.Context(), lab.mock, lab.hq.client(), ssh, lab.rt, lab.stateDir, hqPassNow)
 
 	if n := ssh.reached(testPool); n != 0 {
 		t.Errorf("the plain-project pass reached the pool %s over ssh %d time(s): %v", testPool, n, report)

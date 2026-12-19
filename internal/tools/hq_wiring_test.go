@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -43,7 +42,7 @@ func TestReconcileHQRepositories_GivesThePairItsRepositoryOnMain(t *testing.T) {
 	if meta.HQ == nil || meta.HQ.AppID != labApp || meta.HQ.Repo != "appdev" {
 		t.Fatalf("the pair's HQ record = %+v", meta.HQ)
 	}
-	if meta.GitPushState != topology.GitPushConfigured || meta.RemoteURL != lab.hq.srv.URL+"/git/"+labOrg+"/"+labApp+"/appdev.git" {
+	if meta.GitPushState != topology.GitPushConfigured || meta.RemoteURL != lab.hq.url+"/git/"+labOrg+"/"+labApp+"/appdev.git" {
 		t.Errorf("git-push = %s to %q", meta.GitPushState, meta.RemoteURL)
 	}
 	if got := lab.git("rev-parse", "--abbrev-ref", "HEAD"); got != "main" {
@@ -247,7 +246,7 @@ func TestReconcileHQRepositories_AShallowCloneIsCompletedFromWhereItCame(t *test
 			t.Parallel()
 			lab := newHQLab(t)
 			recipe := t.TempDir()
-			if out, err := exec.CommandContext(t.Context(), "git", "-C", recipe, "init", "-q", "-b", "main").CombinedOutput(); err != nil {
+			if out, err := lab.hq.lab.combined(t.Context(), "", os.Environ(), "git", "-C", recipe, "init", "-q", "-b", "main"); err != nil {
 				t.Fatalf("recipe git init: %v\n%s", err, out)
 			}
 			for i, body := range []string{"one\n", "two\n"} {
@@ -258,7 +257,7 @@ func TestReconcileHQRepositories_AShallowCloneIsCompletedFromWhereItCame(t *test
 					{"add", "-A"},
 					{"-c", "user.name=recipe", "-c", "user.email=recipe@example.invalid", "commit", "-qm", fmt.Sprintf("recipe %d", i)},
 				} {
-					if out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", recipe}, args...)...).CombinedOutput(); err != nil { //nolint:gosec // G204: a test's own git
+					if out, err := lab.hq.lab.combined(t.Context(), "", os.Environ(), append([]string{"git", "-C", recipe}, args...)...); err != nil {
 						t.Fatalf("recipe git %v: %v\n%s", args, err, out)
 					}
 				}
@@ -266,7 +265,7 @@ func TestReconcileHQRepositories_AShallowCloneIsCompletedFromWhereItCame(t *test
 			if err := os.RemoveAll(lab.pair); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := exec.CommandContext(t.Context(), "git", "clone", "-q", "--depth", "1", "file://"+recipe, lab.pair).CombinedOutput(); err != nil { //nolint:gosec // G204: a test's own git
+			if out, err := lab.hq.lab.combined(t.Context(), "", os.Environ(), "git", "clone", "-q", "--depth", "1", "file://"+recipe, lab.pair); err != nil {
 				t.Fatalf("shallow clone: %v\n%s", err, out)
 			}
 			if lab.git("rev-parse", "--is-shallow-repository") != "true" {
@@ -411,9 +410,9 @@ func TestWireHQPair_TheRecipeRepositoryIsNoServicesRepository(t *testing.T) {
 				t.Fatal(err)
 			}
 			m, _ := workflow.FindServiceMeta(lab.stateDir, tt.hostname)
-			hqc, _ := openHQ(lab.hq.srv.Client(), lab.rt)
+			hqc, _ := openHQ(lab.hq.client(), lab.rt)
 
-			outcome := rewireHQPair(t.Context(), lab.hq.srv.Client(), lab.ssh, lab.rt, lab.stateDir, hqc, m, tt.repoName)
+			outcome := rewireHQPair(t.Context(), lab.hq.client(), lab.ssh, lab.rt, lab.stateDir, hqc, m, tt.repoName)
 
 			if outcome.wired || !strings.Contains(outcome.remedy, tt.wantRemedy) || !strings.Contains(outcome.line, "recipe repository") {
 				t.Errorf("outcome = %+v, want a refusal whose remedy says %q", outcome, tt.wantRemedy)
@@ -433,7 +432,7 @@ func TestWireHQPair_TheRecipeRepositoryIsNoServicesRepository(t *testing.T) {
 func (l *hqLab) developStart() string {
 	l.t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, l.mock, l.hq.srv.Client(), labMate, nil,
+	RegisterWorkflow(srv, l.mock, l.hq.client(), labMate, nil,
 		workflow.NewEngine(l.stateDir, workflow.EnvContainer, nil), nil, l.stateDir, "", nil, l.ssh, l.rt, "")
 	result := callTool(l.t, srv, "zerops_workflow", map[string]any{
 		"action": "start", "workflow": "develop", "intent": "fix the login", "scope": []string{"appdev"},
@@ -819,7 +818,7 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 				lab.snapshotMate(t.Context())
 			}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterWorkflow(srv, lab.mock, lab.hq.srv.Client(), labMate, nil,
+			RegisterWorkflow(srv, lab.mock, lab.hq.client(), labMate, nil,
 				workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil), nil, lab.stateDir, "", nil, lab.ssh, lab.rt, "")
 
 			text := getTextContent(t, callTool(t, srv, "zerops_workflow", map[string]any{"action": "status"}))
@@ -970,10 +969,10 @@ func TestStatus_TheCheckoutsOriginIsReadBoundedBesideTheRepository(t *testing.T)
 	})
 	ssh := &deadlineSSH{labSSH: lab.ssh, started: make(chan struct{})}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, lab.mock, lab.hq.srv.Client(), labMate, nil,
+	RegisterWorkflow(srv, lab.mock, lab.hq.client(), labMate, nil,
 		workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil), nil, lab.stateDir, "", nil, ssh, lab.rt, "")
 
-	client := lab.hq.srv.Client()
+	client := lab.hq.client()
 	transport := client.Transport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	client.Transport = transport

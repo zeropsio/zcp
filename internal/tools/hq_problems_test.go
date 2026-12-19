@@ -33,7 +33,7 @@ func problemToolResult(t *testing.T, lab *hqLab, fields string, develop bool) st
 	t.Helper()
 	problemState(t, lab, fields)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, lab.mock, lab.hq.srv.Client(), labMate, nil,
+	RegisterWorkflow(srv, lab.mock, lab.hq.client(), labMate, nil,
 		workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil), nil, lab.stateDir, "", nil, lab.ssh, lab.rt, "")
 	input := map[string]any{"action": "status"}
 	if develop {

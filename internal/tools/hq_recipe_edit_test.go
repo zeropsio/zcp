@@ -7,7 +7,6 @@ package tools
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,7 +32,7 @@ type recipeEditAnswer struct {
 func (l *hqLab) editRecipe(client platform.Client, branch, title string) (*recipeEditAnswer, string, bool) {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	result, _, _ := handleGroupRecipeAction(l.t.Context(), client, l.hq.srv.Client(), l.rt, l.stateDir,
+	result, _, _ := handleGroupRecipeAction(l.t.Context(), client, l.hq.client(), l.rt, l.stateDir,
 		WorkflowInput{Action: "group-recipe", Branch: branch, Title: title}, l.schemas)
 	l.snapshotMate(l.t.Context())
 	text := getTextContent(l.t, result)
@@ -70,11 +69,9 @@ func (f *fakeHQ) matePush(base, branch, path string, edit func(string) string) (
 	f.git(f.t.Context(), work, "-c", "user.name="+ops.DeployGitIdentity.Name, "-c", "user.email="+ops.DeployGitIdentity.Email,
 		"commit", "-qm", "recipe: lean production")
 	commit = f.git(f.t.Context(), work, "rev-parse", "HEAD")
-	cmd := exec.CommandContext(f.t.Context(), "git", "-C", work, "-c", "http.sslCAInfo="+f.caFile,
+	output, err := f.lab.combined(f.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1"), "git", "-C", work, "-c", "http.sslCAInfo="+f.caFile,
 		"-c", "http.extraHeader=Authorization: Project "+labKey,
-		"push", f.srv.URL+"/git/"+labOrg+"/"+labApp+"/"+hq.RecipeRepo+".git", "HEAD:refs/heads/"+branch)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	output, err := cmd.CombinedOutput()
+		"push", f.url+"/git/"+labOrg+"/"+labApp+"/"+hq.RecipeRepo+".git", "HEAD:refs/heads/"+branch)
 	return commit, string(output), err
 }
 
@@ -125,7 +122,7 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 	if answer.Branch != wantBranch || !strings.Contains(answer.Message, wantBranch) {
 		t.Errorf("branch = %q, message %q, want the change's branch %q named", answer.Branch, answer.Message, wantBranch)
 	}
-	if answer.ChangeURL != lab.hq.srv.URL+"/changes/"+labApp+"/2" {
+	if answer.ChangeURL != lab.hq.url+"/changes/"+labApp+"/2" {
 		t.Errorf("changeUrl = %q", answer.ChangeURL)
 	}
 	repoURL, err := hq.RepoURLAt(lab.rt.HQ.Origin, labOrg, labApp, hq.RecipeRepo)
@@ -278,7 +275,7 @@ func TestGroupRecipe_NothingToPropose_NamesTheTierEdit(t *testing.T) {
 			t.Parallel()
 			lab := newScalingLab(t)
 
-			result, _, _ := handleGroupRecipeAction(t.Context(), scalingRecipeClient(1, 0.25), lab.hq.srv.Client(), lab.rt, lab.stateDir, tt.input, lab.schemas)
+			result, _, _ := handleGroupRecipeAction(t.Context(), scalingRecipeClient(1, 0.25), lab.hq.client(), lab.rt, lab.stateDir, tt.input, lab.schemas)
 			text := getTextContent(t, result)
 
 			if result.IsError || !strings.Contains(text, `action=\"group-recipe\" branch=`) {

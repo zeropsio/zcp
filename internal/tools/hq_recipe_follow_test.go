@@ -321,7 +321,7 @@ func (l *hqLab) followRecipe(client platform.Client, tool string) []string {
 		said []string
 	)
 	f := newRecipeFollower(l.t.Context(), l.stateDir, func(ctx context.Context) string {
-		return groupRecipeUnasked(ctx, client, l.hq.srv.Client(), l.rt, l.stateDir, l.schemas)
+		return groupRecipeUnasked(ctx, client, l.hq.client(), l.rt, l.stateDir, l.schemas)
 	}, wg.Go, func(line string) {
 		mu.Lock()
 		defer mu.Unlock()

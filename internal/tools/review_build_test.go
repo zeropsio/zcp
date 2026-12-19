@@ -4133,7 +4133,7 @@ func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T
 	state := previewStateFixture{Mate: &hq.MateFacts{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
 		Repos: []hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}}}}
 	d := previewTestDeps(t)
-	d.rt.HQ, d.rt.OrgID, d.httpClient = fake.link(t), labOrg, fake.srv.Client()
+	d.rt.HQ, d.rt.OrgID, d.httpClient = fake.link(t), labOrg, fake.client()
 	web := previewTestMain()
 	web.ID, web.Name = "web", "webstage"
 	previewTestServices(d.client.(*platform.Mock), web)

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ import (
 // maybe a branch.
 func (l *hqLab) openFrom(service, branch, title string) (changeOpenResult, string, bool) {
 	l.t.Helper()
-	res, typed, err := handleOpenChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: service, Branch: branch, Title: title})
+	res, typed, err := handleOpenChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: service, Branch: branch, Title: title})
 	if err != nil {
 		l.t.Fatalf("handleOpenChange: %v", err)
 	}
@@ -54,7 +53,7 @@ func (l *hqLab) pushFromMain(branch string, files map[string]string) {
 // repository in HQ on branch, as an acquire leaves it.
 func (l *hqLab) leaseOf(pool string, number int, branch string) string {
 	l.t.Helper()
-	hqc, ok := openHQ(l.hq.srv.Client(), l.rt)
+	hqc, ok := openHQ(l.hq.client(), l.rt)
 	if !ok {
 		l.t.Fatal("the lab's Mate is not linked")
 	}
@@ -71,9 +70,7 @@ func (l *hqLab) leaseOf(pool string, number int, branch string) string {
 func (l *hqLab) leaseCheckoutOf(alias, branch string) {
 	l.t.Helper()
 	dir := filepath.Join(l.t.TempDir(), alias)
-	cmd := exec.CommandContext(l.t.Context(), "git", "clone", "-q", "--branch", branch, l.pair, dir) //nolint:gosec // G204: a test's own git
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := l.hq.lab.combined(l.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1"), "git", "clone", "-q", "--branch", branch, l.pair, dir); err != nil {
 		l.t.Fatalf("cloning %s for %s: %v\n%s", branch, alias, err, out)
 	}
 	l.ssh.dirs[alias] = dir

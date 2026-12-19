@@ -3,7 +3,6 @@ package tools
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -70,9 +69,7 @@ func (f *fakeHQ) pushAppBranch(branch string, files map[string]string) string {
 	}
 	f.git(f.t.Context(), clone, "add", "-A")
 	f.git(f.t.Context(), clone, "-c", "user.name=Mate", "-c", "user.email=mate@example.invalid", "commit", "-qm", "Add the site part")
-	cmd := exec.CommandContext(f.t.Context(), "git", "-C", clone, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := f.lab.combined(f.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1"), "git", "-C", clone, "push", "-q", "origin", "HEAD:refs/heads/"+branch); err != nil {
 		f.t.Fatalf("push %s: %v\n%s", branch, err, out)
 	}
 	return f.git(f.t.Context(), clone, "rev-parse", "HEAD")
@@ -99,7 +96,7 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, si
 	t.Helper()
 	f := newFakeHQ(t)
 	lab := newHQLabWithHQ(t, f)
-	repoURL := func(repo string) string { return f.srv.URL + "/git/" + labOrg + "/" + labApp + "/" + repo }
+	repoURL := func(repo string) string { return f.url + "/git/" + labOrg + "/" + labApp + "/" + repo }
 	f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
 	f.landAs("web", "Ada", "ada@example.invalid", "The web", map[string]string{
 		"zerops.yaml":           "zerops:\n  - setup: webpool\n    run:\n      start: zcp-devsup run\n  - setup: web\n    run:\n      base: nodejs@22\n      start: node .\n      envVariables:\n        SITE_HOST: sitestage\n",
@@ -131,7 +128,7 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, si
 	client := platform.NewMock().WithProject(&platform.Project{ID: labMate}).WithServices([]platform.ServiceStack{
 		sitePool, liveRuntime("svc-webpool", "webpool", "swarm@1"), liveRuntime("svc-webstage", "webstage", "nodejs@22"),
 	}).WithServiceEnv("svc-sitepool", sitePoolEnv)
-	d := devGitDeps{client: client, stateDir: lab.stateDir, httpClient: f.srv.Client(), rt: lab.rt}
+	d := devGitDeps{client: client, stateDir: lab.stateDir, httpClient: f.client(), rt: lab.rt}
 
 	head := func(repo string) *string {
 		h := f.git(t.Context(), f.repoDir(labApp, repo), "rev-parse", "main")
@@ -145,7 +142,7 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, si
 			{Number: 2, Branch: "fix-index", State: open, Repos: []hq.ChangeRepo{{Repo: "app"}}},
 		},
 	})
-	hqc, err := hq.Open(f.srv.Client(), hqIdentity(lab.rt))
+	hqc, err := hq.Open(f.client(), hqIdentity(lab.rt))
 	if err != nil {
 		t.Fatal(err)
 	}

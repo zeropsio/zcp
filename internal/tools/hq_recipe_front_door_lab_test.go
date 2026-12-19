@@ -97,7 +97,7 @@ type hqFrontDoorAnswer struct {
 func (l *hqLab) proposeFrontDoor(host string) (*hqFrontDoorAnswer, string) {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	result, _, _ := handleGroupRecipeFrontDoor(l.t.Context(), l.mock, l.hq.srv.Client(), l.rt, l.stateDir, host, l.schemas)
+	result, _, _ := handleGroupRecipeFrontDoor(l.t.Context(), l.mock, l.hq.client(), l.rt, l.stateDir, host, l.schemas)
 	l.snapshotMate(l.t.Context())
 	text := getTextContent(l.t, result)
 	if result.IsError {

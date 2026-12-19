@@ -357,7 +357,7 @@ func (l *hqLab) describe(service, words string) (text string, isError bool) {
 // describeTitled is describe-change with a title for the change.
 func (l *hqLab) describeTitled(service, title, words string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: service, Title: title, Description: words})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Service: service, Title: title, Description: words})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -371,7 +371,7 @@ func (l *hqLab) describeTitled(service, title, words string) (text string, isErr
 // describedWords.
 func (l *hqLab) describeOn(branch string) (text string, isError bool) {
 	l.t.Helper()
-	res, typed, err := handleDescribeChange(context.Background(), l.hq.srv.Client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Branch: branch, Description: describedWords})
+	res, typed, err := handleDescribeChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay}, l.rt, serverWork{}, WorkflowInput{Branch: branch, Description: describedWords})
 	if err != nil {
 		l.t.Fatalf("handleDescribeChange: %v", err)
 	}
@@ -591,7 +591,7 @@ func TestDescribeChange_Refusals(t *testing.T) {
 				}
 			}
 
-			res, _, err := handleDescribeChange(context.Background(), fake.srv.Client(), ops.LeaseDeps{StateDir: stateDir}, runtime.Info{HQ: link}, serverWork{},
+			res, _, err := handleDescribeChange(context.Background(), fake.client(), ops.LeaseDeps{StateDir: stateDir}, runtime.Info{HQ: link}, serverWork{},
 				WorkflowInput{Service: tt.service, Title: tt.title, Description: tt.description})
 			if err != nil {
 				t.Fatalf("handleDescribeChange: %v", err)
@@ -727,7 +727,7 @@ func TestDescribeChange_Pictures(t *testing.T) {
 			t.Fatalf("attached %d times, want once per change", len(lab.hq.attachments))
 		}
 		want := `<img alt="The count reads &#34;3 open&#34; &amp; more" width="720" height="405" src="` +
-			lab.hq.srv.URL + `/api/apps/app-1/changes/1/attachments/att-1">`
+			lab.hq.url + `/api/apps/app-1/changes/1/attachments/att-1">`
 		if body := lab.hq.change(1).Body; !strings.Contains(body, want) || strings.Contains(body, "]("+id+")") {
 			t.Errorf("published body = %q, want the picture as %s", body, want)
 		}

@@ -42,7 +42,7 @@ func TestGroupRecipeAtStart_RPOneRead_OneStateReadPerPass(t *testing.T) {
 			}
 			lab.hq.mu.Unlock()
 
-			GroupRecipeAtStart(t.Context(), lab.mock, lab.hq.srv.Client(), lab.rt, lab.stateDir, lab.schemas)
+			GroupRecipeAtStart(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
 
 			if n := reads.Load(); n != 1 {
 				t.Errorf("the start pass read the Mate's state %d times, want 1", n)

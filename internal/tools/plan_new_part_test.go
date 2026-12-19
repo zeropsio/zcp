@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -61,7 +60,7 @@ func newNewPartLab(t *testing.T, tiers, newParts bool) *newPartLab {
 	rt := lab.rt
 	rt.ServiceName = "zcp"
 	birth := &pooledBirth{d: standupDeps{
-		batch:    batchDeployer{client: lab.mock, httpClient: f.srv.Client(), projectID: labMate, rtInfo: rt, stateDir: lab.stateDir},
+		batch:    batchDeployer{client: lab.mock, httpClient: f.client(), projectID: labMate, rtInfo: rt, stateDir: lab.stateDir},
 		identity: func() hq.Identity { return hqIdentity(rt) },
 	}, progress: newStandupProgress(nil), composeDraft: composeNewPartTiers}
 	return &newPartLab{hqLab: lab, birth: birth, parts: pooledPartsFromPlan(pooledParts("site"))}
@@ -97,7 +96,7 @@ func (l *newPartLab) leaseBranch(branch string) {
 // plan runs the birth's step that seeds or checks main for the plan.
 func (l *newPartLab) plan() error {
 	l.t.Helper()
-	hqc, err := hq.Open(l.hq.srv.Client(), l.birth.d.identity())
+	hqc, err := hq.Open(l.hq.client(), l.birth.d.identity())
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -108,7 +107,7 @@ func (l *newPartLab) plan() error {
 // it is not there.
 func (l *newPartLab) refHead(repo, ref string) string {
 	l.t.Helper()
-	out, err := exec.CommandContext(l.t.Context(), "git", "-C", l.hq.repoDir(labApp, repo), "rev-parse", "-q", "--verify", ref).Output() //nolint:gosec // G204: a test's own git
+	out, err := l.hq.lab.output(l.t.Context(), "git", "-C", l.hq.repoDir(labApp, repo), "rev-parse", "-q", "--verify", ref)
 	if err != nil {
 		return ""
 	}
@@ -540,7 +539,7 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}})
-	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -588,7 +587,7 @@ func clashedDraftLab(t *testing.T, words string) (lab *newPartLab, hqc hq.Client
 	lab.hq.mu.Lock()
 	lab.hq.numbered(labApp, 1).Body = words
 	lab.hq.mu.Unlock()
-	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +705,7 @@ func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
 	}
 	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache and the agent tier", later)
 	app := labApp
-	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,7 +777,7 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 		DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}}); err != nil {
 		t.Fatal(err)
 	}
-	hqc, err := hq.Open(lab.hq.srv.Client(), lab.birth.d.identity())
+	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)
 	}

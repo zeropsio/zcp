@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -55,7 +54,7 @@ func hqScopeOf(t *testing.T, remote string) string {
 // gitConfig is every value the pair's checkout holds for key, "" for none.
 func (l *hqLab) gitConfig(key string) string {
 	l.t.Helper()
-	out, _ := exec.CommandContext(l.t.Context(), "git", "-C", l.pair, "config", "--get-all", key).Output() //nolint:gosec // G204: a test's own git
+	out, _ := l.hq.lab.output(l.t.Context(), "git", "-C", l.pair, "config", "--get-all", key)
 	return strings.TrimSpace(string(out))
 }
 
@@ -63,7 +62,7 @@ func (l *hqLab) gitConfig(key string) string {
 func (l *hqLab) mateStart() []string {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	lines, _ := startDevGit(l.t.Context(), l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, lazySelf(func() hq.MateRead {
+	lines, _ := startDevGit(l.t.Context(), l.hq.client(), l.ssh, l.rt, l.stateDir, lazySelf(func() hq.MateRead {
 		return hqIdentity(l.rt).ReadMate(hq.MatePartRepos)
 	}))
 	return lines
@@ -126,7 +125,7 @@ func TestDevService_WiredAtARetiredHQIsMovedToTheCurrentOne(t *testing.T) {
 // devGitDeps is the lab's Mate as its service reaches it.
 func (l *hqLab) devGitDeps(ctx context.Context) (devGitDeps, bool) {
 	l.snapshotMate(ctx)
-	return devGitDeps{client: l.mock, httpClient: l.hq.srv.Client(), ssh: l.ssh, rt: l.rt, stateDir: l.stateDir}, true
+	return devGitDeps{client: l.mock, httpClient: l.hq.client(), ssh: l.ssh, rt: l.rt, stateDir: l.stateDir}, true
 }
 
 // TestMateService_AStartThatDidNotSettleIsTakenAgainOnlyOnceItsWaitIsOver: HQ
@@ -312,7 +311,7 @@ func TestMateService_EveryCommandOnADevServiceIsBounded(t *testing.T) {
 		return d, ok
 	}
 
-	client := lab.hq.srv.Client()
+	client := lab.hq.client()
 	transport := client.Transport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	client.Transport = transport

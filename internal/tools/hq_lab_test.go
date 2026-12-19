@@ -54,6 +54,11 @@ type fakeHQ struct {
 	refsFile string
 	srv      *httptest.Server
 	caFile   string
+	// lab answers every git this fake and the case around it run; url is
+	// the address the fake is named by, and http what reaches it there.
+	lab  *labGit
+	url  string
+	http *http.Client
 
 	mu sync.Mutex
 	// mate is HQ's answer to the Mate's state read; nil answers it 503.
@@ -149,22 +154,27 @@ func newFakeHQReady(t *testing.T) *fakeHQ {
 	}
 	f.refsFile = filepath.Join(t.TempDir(), "open-refs")
 	f.writeRefs()
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &cgi.Handler{
-		Path: gitPath, Args: []string{"http-backend"}, Root: "/git/" + labOrg,
-		Env: []string{
-			"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1", "FAKE_HQ_REFS=" + f.refsFile,
-			"HOME=" + t.TempDir(), "GIT_CONFIG_GLOBAL=" + filepath.Join(t.TempDir(), ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
-		},
-		InheritEnv: []string{"PATH"},
-	}
+	f.lab = labGitFor(t)
+	home := t.TempDir()
+	backend := f.lab.serveBackend(func() http.Handler {
+		gitPath, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &cgi.Handler{
+			Path: gitPath, Args: []string{"http-backend"}, Root: "/git/" + labOrg,
+			Env: []string{
+				"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1", "FAKE_HQ_REFS=" + f.refsFile,
+				"HOME=" + home, "GIT_CONFIG_GLOBAL=" + filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
+			},
+			InheritEnv: []string{"PATH"},
+		}
+	}, f.refRules)
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.serve(w, r, backend)
 	}))
 	t.Cleanup(f.srv.Close)
+	f.url, f.http = f.lab.serving(f.srv)
 	f.caFile = filepath.Join(t.TempDir(), "hq.pem")
 	if err := os.WriteFile(f.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
@@ -181,8 +191,18 @@ func (f *fakeHQ) link(t *testing.T) *runtime.HQLink {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &runtime.HQLink{Origin: f.srv.URL, ProjectID: labMate, Key: labKey,
-		StatePath: filepath.Join(dir, "state.json"), HTTP: f.srv.Client()}
+	return &runtime.HQLink{Origin: f.url, ProjectID: labMate, Key: labKey,
+		StatePath: filepath.Join(dir, "state.json"), HTTP: f.client()}
+}
+
+// client is zcp's client of this HQ: its HTTP, and its scratch git
+// answered by the lab.
+func (f *fakeHQ) client() labDoer { return labDoer{Client: f.http, g: f.lab} }
+
+// refRules are the ref rules the push hook reads now.
+func (f *fakeHQ) refRules() string {
+	body, _ := os.ReadFile(f.refsFile)
+	return string(body)
 }
 
 // answerMate sets HQ's answer to the Mate's state read: mate is the JSON of
@@ -247,6 +267,15 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 	f.mu.Unlock()
 	if before != nil {
 		before(r)
+	}
+	// recording, every git request the lab's git made is noted with HQ's
+	// answer, a refused one too
+	if f.lab.mode == labGitRecord && strings.HasPrefix(r.URL.Path, "/git/") {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		status := &labStatus{ResponseWriter: w}
+		w = status
+		defer func() { f.lab.noteCall(f.lab.index(f.url), r, body, status.status) }()
 	}
 	if after != nil {
 		defer after(r)
@@ -549,7 +578,7 @@ func (f *fakeHQ) recipeTier(ctx context.Context, tier string) hq.RecipeTier {
 	if !known || !f.repos[f.appID+"/"+hq.RecipeRepo] {
 		return hq.RecipeTier{State: hq.RecipeAbsent}
 	}
-	body, err := exec.CommandContext(ctx, "git", "-C", dir, "show", "main:"+path).Output()
+	body, err := f.lab.output(ctx, "git", "-C", dir, "show", "main:"+path)
 	if err != nil {
 		return hq.RecipeTier{State: hq.RecipeAbsent}
 	}
@@ -642,7 +671,7 @@ func (f *fakeHQ) appRepos() []map[string]any {
 		if app != f.appID {
 			continue
 		}
-		repo := map[string]any{"name": name, "url": f.srv.URL + "/git/" + labOrg + "/" + app + "/" + name + ".git", "remote": nil}
+		repo := map[string]any{"name": name, "url": f.url + "/git/" + labOrg + "/" + app + "/" + name + ".git", "remote": nil}
 		if origin, ok := f.origins[name]; ok {
 			remote := map[string]any{"url": origin.URL, "repositoryId": "1", "keptAt": "2026-10-28T09:00:00.000Z", "keptBy": "u-1",
 				"expiresAt": nil, "invalidSince": nil, "via": "token"}
@@ -826,15 +855,18 @@ func (f *fakeHQ) handOver(repo, title, branch string, files map[string]string) i
 		clone := filepath.Join(f.t.TempDir(), "gone")
 		f.git(f.t.Context(), "", "clone", "-q", f.repoDir(f.appID, repo), clone)
 		for name, body := range files {
+			// replayed, git made no clone: the work's directories are Go's
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(clone, name)), 0o700); err != nil {
+				f.t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(clone, name), []byte(body), 0o600); err != nil {
 				f.t.Fatal(err)
 			}
 		}
 		f.git(f.t.Context(), clone, "add", "-A")
 		f.git(f.t.Context(), clone, "-c", "user.name=gone", "-c", "user.email=gone@example.invalid", "commit", "-qm", "The gone Mate's work")
-		cmd := exec.CommandContext(f.t.Context(), "git", "-C", clone, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := f.lab.combined(f.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1"),
+			"git", "-C", clone, "push", "-q", "origin", "HEAD:refs/heads/"+branch); err != nil {
 			f.t.Fatalf("the gone Mate's push: %v\n%s", err, out)
 		}
 	}
@@ -884,6 +916,16 @@ func (f *fakeHQ) ensureRepo(ctx context.Context, app, name string) {
 func (f *fakeHQ) initRepo(ctx context.Context, app, name string) string {
 	dir := f.repoDir(app, name)
 	f.git(ctx, "", "init", "--bare", "-q", "-b", "main", dir)
+	if f.lab.replaying() {
+		// A replayed init made nothing: HQ's settings and hook below are
+		// written for nobody, as they were for the recording's git.
+		if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "config"), nil, 0o600); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 	// HQ's repository settings, written into the config git init made rather
 	// than by three more git processes per repository.
 	config, err := os.OpenFile(filepath.Join(dir, "config"), os.O_APPEND|os.O_WRONLY, 0)
@@ -945,8 +987,7 @@ func (f *fakeHQ) writeRefs() {
 
 // branchHead is where change's branch is, nil while it is not pushed.
 func (f *fakeHQ) branchHead(ctx context.Context, change *labChange) *string {
-	out, err := exec.CommandContext(ctx, "git", "-C", f.repoDir(change.AppID, change.Repo), "rev-parse", "-q", "--verify", //nolint:gosec // G204: a test's own git
-		change.Branch).Output()
+	out, err := f.lab.output(ctx, "git", "-C", f.repoDir(change.AppID, change.Repo), "rev-parse", "-q", "--verify", change.Branch)
 	if err != nil {
 		return nil
 	}
@@ -959,10 +1000,7 @@ func (f *fakeHQ) git(ctx context.Context, dir string, args ...string) string {
 	if dir == "" {
 		dir = f.root
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	out, err := cmd.CombinedOutput()
+	out, err := f.lab.combined(ctx, dir, append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1"), append([]string{"git"}, args...)...)
 	if err != nil {
 		f.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
@@ -1063,7 +1101,7 @@ func (f *fakeHQ) rejudge(repo string) {
 		base := f.git(f.t.Context(), dir, "merge-base", "main", *head)
 		c.Behind = base != main
 		c.Mergeability = hq.MergeClean
-		if err := exec.CommandContext(f.t.Context(), "git", "-C", dir, "merge-tree", "--write-tree", "main", *head).Run(); err != nil {
+		if _, err := f.lab.output(f.t.Context(), "git", "-C", dir, "merge-tree", "--write-tree", "main", *head); err != nil {
 			c.Mergeability = hq.MergeConflict
 		}
 		c.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
@@ -1080,7 +1118,8 @@ func (f *fakeHQ) unbornRecipe() {
 
 // hasMain reports whether the repository at dir has a main.
 func (f *fakeHQ) hasMain(dir string) bool {
-	return exec.CommandContext(f.t.Context(), "git", "-C", dir, "rev-parse", "-q", "--verify", "refs/heads/main").Run() == nil
+	_, err := f.lab.output(f.t.Context(), "git", "-C", dir, "rev-parse", "-q", "--verify", "refs/heads/main")
+	return err == nil
 }
 
 // seed makes repo in the Mate's application, the way HQ makes one asked for.
@@ -1188,6 +1227,7 @@ type labSSH struct {
 	dirs   map[string]string
 	home   string
 	caFile string
+	lab    *labGit
 	// mu guards commands: status reads a checkout concurrently.
 	mu       sync.Mutex
 	commands []string
@@ -1216,13 +1256,8 @@ func (s *labSSH) run(ctx context.Context, hostname, command string, stdin []byte
 	if !ok {
 		return nil, fmt.Errorf("no host %s in the lab", hostname)
 	}
-	cmd := exec.CommandContext(ctx, "sh", "-c", strings.ReplaceAll(command, "/var/www", dir)) //nolint:gosec // G204: the commands under test, in a temp checkout
-	cmd.Dir = dir
-	cmd.Env = s.env(ctx, hostname, command)
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
-	}
-	out, err := cmd.CombinedOutput()
+	out, _, err := s.lab.run(ctx, labRun{kind: "ssh", dir: dir, argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", dir)},
+		env: s.env(ctx, hostname, command), stdin: stdin, combined: true})
 	if err != nil {
 		return out, &platform.SSHExecError{Hostname: hostname, Output: string(out), Err: err}
 	}
@@ -1260,14 +1295,11 @@ func (s *labSSH) ExecSSHStdio(ctx context.Context, hostname, command string, std
 	if !ok {
 		return -1, fmt.Errorf("no host %s in the lab", hostname)
 	}
-	cmd := exec.CommandContext(ctx, "sh", "-c", strings.ReplaceAll(command, "/var/www", dir)) //nolint:gosec // G204: the commands under test, in a temp checkout
-	cmd.Dir = dir
-	cmd.Env = s.env(ctx, hostname, command)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	err := cmd.Run()
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return exitErr.ExitCode(), nil
+	_, _, err := s.lab.run(ctx, labRun{kind: "relayed", dir: dir, argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", dir)},
+		env: s.env(ctx, hostname, command), stdio: &labStdio{in: stdin, out: stdout, err: stderr}})
+	var exited interface{ ExitCode() int }
+	if errors.As(err, &exited) {
+		return exited.ExitCode(), nil
 	}
 	if err != nil {
 		return -1, err
@@ -1334,7 +1366,7 @@ func newHQLabWithHQ(t *testing.T, fake *fakeHQ) *hqLab {
 	tree := lab.git("mktree")
 	lab.git("update-ref", "HEAD", lab.git("-c", "user.name=zcp", "-c", "user.email=zcp@example.invalid", "commit-tree", tree, "-m", "zcp init"))
 	lab.mock = platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev"}, {ID: "svc-appstage", Name: "appstage"}})
-	lab.ssh = &labSSH{t: t, mock: lab.mock, dirs: map[string]string{"appdev": lab.pair}, home: t.TempDir(), caFile: fake.caFile}
+	lab.ssh = &labSSH{t: t, mock: lab.mock, dirs: map[string]string{"appdev": lab.pair}, home: t.TempDir(), caFile: fake.caFile, lab: fake.lab}
 	// A relayed session clears git's TLS variables, so the lab's CA reaches
 	// its git from the global configuration, as a container's own CA store would.
 	if err := os.WriteFile(filepath.Join(lab.ssh.home, ".gitconfig"), []byte("[http]\n\tsslCAInfo = "+fake.caFile+"\n"), 0o600); err != nil {
@@ -1396,9 +1428,7 @@ func newRecipeSchemaCache(t *testing.T, preserveLegacyTypes bool) *schema.Cache 
 // git runs git in the pair's checkout.
 func (l *hqLab) git(args ...string) string {
 	l.t.Helper()
-	cmd := exec.CommandContext(l.t.Context(), "git", append([]string{"-C", l.pair}, args...)...) //nolint:gosec // G204: a test's own git
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
-	out, err := cmd.CombinedOutput()
+	out, err := l.hq.lab.combined(l.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1"), append([]string{"git", "-C", l.pair}, args...)...)
 	if err != nil {
 		l.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
@@ -1423,7 +1453,7 @@ func (l *hqLab) write(files map[string]string) {
 // devGit runs git in the pair's dev service as `zcp git appdev` does, through
 // the relay: the only way a dev service's git reaches HQ.
 func (l *hqLab) devGit() ops.RelayedSSH {
-	return ops.RelayedSSH{SSH: l.ssh, Relay: ops.BrokeredGitRelay{Identity: hqIdentity(l.rt), HTTPClient: l.hq.srv.Client()}}
+	return ops.RelayedSSH{SSH: l.ssh, Relay: ops.BrokeredGitRelay{Identity: hqIdentity(l.rt), HTTPClient: l.hq.client()}}
 }
 
 // gitRelay is the git relay (ops.GitRelay) as `zcp git <alias>` is: git in
@@ -1439,7 +1469,7 @@ func (l *hqLab) gitRelay(ctx context.Context, alias string, args ...string) ([]b
 func (l *hqLab) wire() []string {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
-	report := reconcileHQRepositories(l.t.Context(), l.mock, l.hq.srv.Client(), l.ssh, l.rt, l.stateDir, hqPassBackedOff, withRecipeSchemas(l.schemas))
+	report := reconcileHQRepositories(l.t.Context(), l.mock, l.hq.client(), l.ssh, l.rt, l.stateDir, hqPassBackedOff, withRecipeSchemas(l.schemas))
 	l.snapshotMate(l.t.Context())
 	return report
 }
@@ -1456,7 +1486,7 @@ func (l *hqLab) openChange() hq.Change {
 	if l.git("status", "--porcelain") != "" {
 		l.commit(title)
 	}
-	hqc, ok := openHQ(l.hq.srv.Client(), l.rt)
+	hqc, ok := openHQ(l.hq.client(), l.rt)
 	if !ok {
 		l.t.Fatal("the lab's Mate is not enrolled")
 	}
@@ -1487,8 +1517,7 @@ func (l *hqLab) meta() *workflow.ServiceMeta {
 // remoteHead is the commit a branch of the pair's repository in the
 // application it was first in is at, "" when it is not there.
 func (l *hqLab) remoteHead(branch string) string {
-	out, err := exec.CommandContext(l.t.Context(), "git", "-C", l.hq.repoDir(labApp, "appdev"), //nolint:gosec // G204: a test's own git
-		"rev-parse", "-q", "--verify", "refs/heads/"+branch).Output()
+	out, err := l.hq.lab.output(l.t.Context(), "git", "-C", l.hq.repoDir(labApp, "appdev"), "rev-parse", "-q", "--verify", "refs/heads/"+branch)
 	if err != nil {
 		return ""
 	}
@@ -1546,9 +1575,8 @@ func (f *fakeHQ) landAs(repo, name, email, subject string, files map[string]stri
 	}
 	f.git(f.t.Context(), clone, "add", "-A")
 	f.git(f.t.Context(), clone, "-c", "user.name="+name, "-c", "user.email="+email, "commit", "-qm", subject)
-	cmd := exec.CommandContext(f.t.Context(), "git", "-C", clone, "push", "-q", "origin", "main")
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := f.lab.combined(f.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1"),
+		"git", "-C", clone, "push", "-q", "origin", "main"); err != nil {
 		f.t.Fatalf("land on main: %v\n%s", err, out)
 	}
 }
