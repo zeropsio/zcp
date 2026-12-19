@@ -3,15 +3,15 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
-	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // describeWithTry describes the Draft with try, HQ answering the edit with
@@ -102,8 +102,8 @@ func TestDescribe_HCTry_SendsTheResultsPagesWithItsWords(t *testing.T) {
 	if failed || edit.Try == nil || fmt.Sprint(*edit.Try) != fmt.Sprint(want) {
 		t.Fatalf("describe = %s, sent try %v, want %+v", body, edit.Try, want)
 	}
-	if !strings.Contains(body, "Try opens Mortgage calculator (/hypoteka) on web, orders on admin") {
-		t.Errorf("describe answer = %s, want it to say what the Try opens", body)
+	if !strings.Contains(body, "Try: Mortgage calculator (/hypoteka) on web, orders on admin") {
+		t.Errorf("describe answer = %s, want it to say the Try HQ keeps", body)
 	}
 	edit, body, failed = describeWithTry(t, nil, echoTry)
 	if failed || edit.Try == nil || len(*edit.Try) != 0 || strings.Contains(body, "Try") {
@@ -125,7 +125,7 @@ func TestDescribe_HCTryRecorded_ReadsHQsRevisionTry(t *testing.T) {
 	}
 	sent := []hq.TryItem{{Repo: "code", Setup: "app", Page: "admin"}}
 	held, words := tryAnswer(read("edit.try"), sent, "")
-	if len(held) != 2 || !strings.Contains(words, "Try opens admin on app") || !strings.Contains(words, "(/hypoteka) on app") {
+	if len(held) != 2 || !strings.Contains(words, "Try: admin on app") || !strings.Contains(words, "(/hypoteka) on app") {
 		t.Errorf("edit.try = %+v, %q; want HQ's two pages and their words", held, words)
 	}
 	held, words = tryAnswer(read("edit.try-none"), nil, "")
@@ -145,17 +145,16 @@ func TestDescribe_HCTryAnswer_AnHQKeepingNoTrySaysSo(t *testing.T) {
 	}
 }
 
-// HC-TRY-SHAPE — a Try no card could open is refused before anything is
-// asked; try on another action, or open-change without words, is refused.
+// HC-TRY-SHAPE — a Try out of the shape zcp owns is refused before anything
+// is asked; try on any action but describe-change is refused.
 // witness: internal/tools/hq_change_try.go | 		case (key == "") == (path == ""): → 		case key == "" && path == "":
 // witness: internal/tools/hq_change_try.go | 		if seen[reads] { → 		if false {
-// witness: internal/tools/workflow.go | 	case len(input.Try) > 0 && → 	case false &&
-// witness: internal/tools/hq_change_try.go | 		case !repoIdentity.MatchString(in): → 		case false:
+// witness: internal/tools/workflow.go | 	case len(input.Try) > 0: → 	case false:
 // witness: internal/tools/hq_change_try.go | 			in = repo → 			in = ""
 // witness: internal/tools/hq_change_try.go | 			reads += "|page:" + key → 			reads += ""
-// witness: internal/tools/hq_change_open.go | 	if refusal := tryRefusal(input.Try, target.Repo); refusal != nil { → 	if refusal := tryRefusal(nil, target.Repo); refusal != nil {
+// witness: internal/tools/hq_change_try.go | 		case setup == "": → 		case false:
 func TestDescribe_HCTryShape_RefusesATryNoCardOpens(t *testing.T) {
-	// non-parallel: open-change's openHQ reads the live identity before the supplied link.
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		try  []TryPage
@@ -165,40 +164,69 @@ func TestDescribe_HCTryShape_RefusesATryNoCardOpens(t *testing.T) {
 		{"a path with its caption", []TryPage{{Setup: "web", Path: "/hypoteka?step=2", Caption: "Mortgage"}}, false},
 		{"a path on a second listener", []TryPage{{Setup: "web", Path: "/", Port: 8025}}, false},
 		{"two captioned paths on one service", []TryPage{{Setup: "web", Path: "/a", Caption: "A"}, {Setup: "web", Path: "/c", Caption: "C"}}, false},
+		{"a path HQ judges", []TryPage{{Setup: "web", Path: "/settings#password"}}, false},
 		{"page and path", []TryPage{{Setup: "web", Page: "admin", Path: "/app"}}, true},
 		{"neither", []TryPage{{Setup: "web"}}, true},
 		{"a port beside a declared page", []TryPage{{Setup: "web", Page: "admin", Port: 3000}}, true},
-		{"no leading slash", []TryPage{{Setup: "web", Path: "hypoteka"}}, true},
-		{"another origin", []TryPage{{Setup: "web", Path: "//evil.example/x"}}, true},
 		{"no setup", []TryPage{{Path: "/"}}, true},
 		{"two that read alike", []TryPage{{Setup: "web", Path: "/a"}, {Setup: "web", Path: "/c"}}, true},
-		{"two declared pages, each by its label", []TryPage{{Setup: "web", Page: "admin"}, {Setup: "web", Page: "orders"}}, false},
+		{"two declared pages, each by its key", []TryPage{{Setup: "web", Page: "admin"}, {Setup: "web", Page: "orders"}}, false},
 		{"the described repository named and left out", []TryPage{{Setup: "web", Path: "/a"}, {Repo: "code", Setup: "web", Path: "/c"}}, true},
 		{"another repository's service", []TryPage{{Setup: "web", Path: "/a"}, {Repo: "shop", Setup: "web", Path: "/c"}}, false},
-		{"no repository identity", []TryPage{{Repo: "owner/shop", Setup: "web", Page: "admin"}}, true},
 	} {
 		if got := tryRefusal(tc.try, "code"); (got != nil) != tc.bad {
 			t.Errorf("%s: refusal = %v, want refused: %t", tc.name, got, tc.bad)
 		}
 	}
-	if describeOnlyRefusal(WorkflowInput{Action: "list", Try: []TryPage{{Setup: "web", Path: "/"}}}) == nil {
-		t.Error("try on list was not refused")
+	for _, input := range []WorkflowInput{
+		{Action: "list", Try: []TryPage{{Setup: "web", Path: "/"}}},
+		{Action: "open-change", Try: []TryPage{{Setup: "web", Path: "/"}}},
+		{Action: "open-change", Description: "Adds a page.", Try: []TryPage{{Setup: "web", Path: "/"}}},
+	} {
+		if got := describeOnlyRefusal(input); got == nil || !strings.Contains(got.Suggestion, "describe it with try") {
+			t.Errorf("try on %s = %v, want refused to describe-change", input.Action, got)
+		}
 	}
-	if describeOnlyRefusal(WorkflowInput{Action: "open-change", Try: []TryPage{{Setup: "web", Path: "/"}}}) == nil {
-		t.Error("try on open-change without a description was not refused")
+}
+
+// HC-TRY-SETUP — a Try item of the described repository whose setup its
+// zerops.yaml does not declare is refused, naming the setups it declares.
+// witness: internal/tools/hq_change_try.go | 		if in != "" && in != repo || slices.Contains(setups, setup) { → 		if true {
+// witness: internal/tools/hq_change_try.go | 	return doc.SetupNames() → 	return nil
+// witness: internal/tools/hq_change_description.go | 		if refusal := trySetupRefusal(input.Try, target.Repo, knownSetups(ctx, deps.SSH, workcopy, input.Try)); refusal != nil { → 		if refusal := trySetupRefusal(input.Try, target.Repo, nil); refusal != nil {
+func TestDescribe_HCTrySetup_RefusesASetupItsZeropsYamlLacks(t *testing.T) {
+	t.Parallel()
+	ssh := &stubSSH{output: []byte("@@zcp-file zerops.yaml\nzerops:\n  - setup: app\n    run:\n      base: nodejs@22\n  - setup: appdev\n    run:\n      base: nodejs@22\n")}
+	setups := knownSetups(t.Context(), ssh, descriptionCopy{name: "appdev", branch: "feature"}, []TryPage{{Setup: "web", Path: "/"}})
+	if !slices.Equal(setups, []string{"app", "appdev"}) {
+		t.Fatalf("known setups = %v, want app, appdev", setups)
 	}
-	if got := describeOnlyRefusal(WorkflowInput{Action: "open-change", Description: "Adds a page.", Try: []TryPage{{Setup: "web", Path: "/"}}}); got != nil {
-		t.Errorf("try on open-change with a description was refused: %v", got)
+	got := trySetupRefusal([]TryPage{{Setup: "app", Path: "/a"}, {Setup: "web", Path: "/hypoteka"}}, "code", setups)
+	if got == nil || !strings.Contains(got.Message, "try[1]") || !strings.Contains(got.Message, "app, appdev") {
+		t.Errorf("refusal = %v, want try[1] refused naming app, appdev", got)
 	}
-	// open-change refuses it before HQ opens a Draft the words never reach.
-	stateDir, rt := openTaskState(t, openTaskRepo, "")
-	doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
-		t.Errorf("open-change with a Try no card opens sent %s %s", req.Method, req.URL.Path)
-		return nil, errors.New("unexpected request to HQ")
-	})
-	res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: stateDir, SSH: &stubSSH{}}, rt, serverWork{},
-		WorkflowInput{Service: "devpool-3", Title: "The work", Description: "Adds a page.", Try: []TryPage{{Setup: "web", Page: "admin", Path: "/app"}}})
-	if err != nil || res == nil || !res.IsError || !strings.Contains(resultText(t, res), "try[0]") {
-		t.Errorf("open-change with page and path = %v, %v, want the try refused", res, err)
+	for _, try := range [][]TryPage{{{Setup: "app", Path: "/"}}, {{Repo: "shop", Setup: "web", Path: "/"}}} {
+		if got := trySetupRefusal(try, "code", setups); got != nil {
+			t.Errorf("try %+v refused: %v", try, got)
+		}
+	}
+	if got := trySetupRefusal([]TryPage{{Setup: "web", Path: "/"}}, "code", nil); got != nil {
+		t.Errorf("unread setups refused: %v", got)
+	}
+}
+
+// HC-TRY-REFUSED — an edit HQ refuses as invalid is answered with HQ's
+// reason and, when a Try went with it, that HQ judges the Try; never the
+// same input again.
+// witness: internal/tools/hq_change_description.go | 	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest { → 	if false {
+// witness: internal/tools/hq_change_description.go | 		if tried { → 		if false {
+func TestDescribe_HCTryRefused_RelaysHQsReason(t *testing.T) {
+	t.Parallel()
+	refused := &hq.RefusedError{Status: 400, Code: "invalid", Reason: "invalid"}
+	result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{}, "draft #7", "words", "abc1234", "",
+		refused, nil, func() workflow.EditStep { return workflow.EditStep{} }, false, true, nil)
+	body := resultText(t, result)
+	if !result.IsError || !strings.Contains(body, "HQ judges the Try") || strings.Contains(body, "with the same input") {
+		t.Errorf("answer = %s, want HQ's refusal of the Try relayed, never the same input", body)
 	}
 }

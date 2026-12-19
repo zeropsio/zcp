@@ -3391,18 +3391,20 @@ pages and `· +N` for the rest, at most 160 characters (MR-PAGESLINE, LK-LINE). 
 checkout not read, says nothing. The atom `develop-mate-pages` tells the agent when to record a page:
 when its browser check shows one; a page a recipe usually has is a candidate to confirm.
 
-**The result's Try.** `describe-change`, and `open-change` with a description, take an optional
-ordered `try`: the pages the change's card opens for this result, first the one a person checks
-first. An item is `{setup, page}`, a page the service's file declares, or `{setup, path, port?}`, a
-path for this result only, each with an optional `caption` and `repo` (the described repository when
-left out, else a repository identity as HQ's rule has it). The path follows the file's rule, a port
-goes only with a path, and two paths that would read alike on one service need captions of their own
-(a declared page reads by its own label); anything else is refused before HQ is asked, by open-change
-before it opens the Draft (HC-TRY-SHAPE). zcp sends it as the edit's `try` beside `body`, `{repo, setup, page?, path?, port?,
+**The result's Try.** `describe-change` takes an optional ordered `try`: the pages the change's
+card opens for this result, first the one a person checks first (`try` on any other action, open-change
+included, is refused: open, then describe). An item is `{setup, page}`, a page the service's file
+declares, or `{setup, path, port?}`, a path for this result only, each with an optional `caption` and
+`repo` (the described repository when left out). zcp checks only the shape it owns: a setup, a page or
+a path, a port only with a path, and two items that would read alike on one service need captions of
+their own (a declared page reads apart by its key) (HC-TRY-SHAPE); an item of the described repository
+names a setup its zerops.yaml declares, else the refusal names those (HC-TRY-SETUP). HQ is the one owner
+of what a valid Try is (a path's rule, an identity, a length): its refusal of the edit is relayed with
+its reason, never as "the same input again" (HC-TRY-REFUSED). zcp sends it as the edit's `try` beside `body`, `{repo, setup, page?, path?, port?,
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the
 description it was given with (HC-TRY). In HQ it is part of
 the description's revision (a Try change changes `revision.text`), and a head not yet described opens
-each service's usual page. The result carries the described copy's pages line beside it, when that copy serves the Draft. HQ answers the Try it keeps as `revision.try`, `[]` for none; an answer
+each service's usual page. The result carries the described copy's pages line beside it, when that copy serves the Draft. HQ answers the Try it keeps as `revision.try`, `[]` for none, and the result says which pages HQ keeps; an answer
 without it is an HQ that keeps no Try, and the result says the card opens the usual pages
 (HC-TRY-ANSWER). zcp never asks the page itself: a Try names only what the agent's browser check
 showed. A page every Draft of the service has belongs in the file, not in Try.

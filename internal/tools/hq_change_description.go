@@ -160,19 +160,24 @@ type descriptionCopy struct {
 	atPushed                 bool
 }
 
+// pages is the copy's pages line when it serves the Draft, read from the
+// checkout observed now and only while that is still the described commit: a
+// working note on a branch the service no longer runs, or a copy switched
+// meanwhile, names none, the checkout serving another Draft.
+func (c descriptionCopy) pages(ctx context.Context, ssh ops.SSHDeployer, stateDir string, rt runtime.Info) string {
+	if !rt.MateEnabled || c.name == "" || !c.servesDraft() {
+		return ""
+	}
+	checkout := ObserveMateCheckout(ctx, ssh, stateDir, c.name)
+	if checkout == nil || checkout.Commit != c.head {
+		return ""
+	}
+	return copyPagesLine(stateDir, c.name, checkout)
+}
+
 // servesDraft is whether the copy's dev servers run the described head: it
 // holds the described branch, or its working tree is that branch's pushed
 // head whatever branch it is on.
-// pages is the copy's pages line when it serves the Draft; a working note on
-// a branch the service no longer runs names none, the checkout serving
-// another Draft.
-func (c descriptionCopy) pages(ctx context.Context, ssh ops.SSHDeployer, stateDir string, rt runtime.Info) string {
-	if !c.servesDraft() {
-		return ""
-	}
-	return deployPages(ctx, ssh, stateDir, rt, c.name)
-}
-
 func (c descriptionCopy) servesDraft() bool {
 	return c.checkout == "" || c.atPushed
 }
@@ -820,7 +825,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, callerLines), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, len(try) > 0, callerLines), nil, nil
 	}
 	result := changeDescriptionResult{
 		Service:        service,
@@ -1093,6 +1098,11 @@ func describedTarget(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, tar
 		}
 		workcopy, err = describedCopy(ctx, deps, target, input, openedCopy)
 	}
+	if err == nil {
+		if refusal := trySetupRefusal(input.Try, target.Repo, knownSetups(ctx, deps.SSH, workcopy, input.Try)); refusal != nil {
+			return workcopy, convertError(refusal, WithRecoveryStatus())
+		}
+	}
 	if err != nil {
 		// No copy of zcp's holds the setup repository's own edit, pushed
 		// from the agent's shell: a describe of it is no Draft refusal.
@@ -1225,7 +1235,7 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
-func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover bool, callerLines []string) *mcp.CallToolResult {
+func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover, tried bool, callerLines []string) *mcp.CallToolResult {
 	// The callers pass ran all the same: every answer ends with its lines.
 	callers := ""
 	if len(callerLines) > 0 {
@@ -1257,6 +1267,17 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		return convertError(causedError(err, platform.ErrAPIError,
 			fmt.Sprintf("%s was not handed over: %v.", name, err)+callers,
 			"Tell the person this Mate's HQ cannot take a handover yet; the Draft stays as it is."), WithRecoveryStatus())
+	}
+	// An edit HQ judges invalid is refused again as it stands: HQ owns what a
+	// Try admits, so its reason is the agent's to act on (HC-TRY-REFUSED).
+	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
+		said := ""
+		if tried {
+			said = " HQ judges the Try: change the item it names (its path, setup or caption), or describe without try."
+		}
+		return convertError(causedError(err, platform.ErrInvalidParameter,
+			fmt.Sprintf("HQ refused the description of %s as it stands (%s), so nothing was written onto it; the same input is refused again.%s", name, strings.ReplaceAll(cmp.Or(refused.Reason, refused.Code), "_", " "), said)+callers,
+			"Change what HQ names, then call describe-change again."), WithRecoveryStatus())
 	}
 	if keepErr != nil {
 		return convertError(fmt.Errorf("HQ did not take the description of %s (%w), and it could not be kept either: %w%s", name, err, keepErr, callers), WithRecoveryStatus())

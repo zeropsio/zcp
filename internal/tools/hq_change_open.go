@@ -226,9 +226,6 @@ func openDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 	if _, refusal := describeText(input); refusal != nil {
 		return nil, refusal
 	}
-	if refusal := tryRefusal(input.Try, target.Repo); refusal != nil {
-		return nil, refusal
-	}
 	workcopy := addressed
 	if workcopy == nil {
 		work, err := readDescriptionCopy(ctx, deps, target, input.Service, true)

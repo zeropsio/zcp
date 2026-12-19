@@ -360,7 +360,7 @@ func validPath(p string) error {
 	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
 		return fmt.Errorf("path %q must start with a single /", p)
 	}
-	if strings.ContainsAny(p, "\\") || strings.ContainsFunc(p, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+	if strings.ContainsAny(p, "\\") || strings.ContainsFunc(p, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("path %q holds a backslash, space or control character", p)
 	}
 	u, err := url.Parse(p)
