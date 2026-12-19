@@ -2,6 +2,7 @@ package tools
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,5 +87,41 @@ func TestTierRepair_NPRepairLock_ARepairUnderWayIsLeftToItsHolder(t *testing.T) 
 	})
 	if len(lines) != 0 {
 		t.Errorf("lines = %q, want none", lines)
+	}
+}
+
+// A failed asked repair reaches the agent: the where of a later turn reads
+// its cause while the recipe branch stands where it failed, and the repair
+// that then succeeds forgets it.
+// witness: internal/tools/draft_tier_repair.go | recipeHead, fmt.Sprintf("it could not read → recipeHead+"x", fmt.Sprintf("it could not read
+// witness: internal/tools/draft_tier_repair.go | 		recordTierRepair(stateDir, c.Number, recipeHead, "") → 		_ = recipeHead
+// witness: internal/tools/draft_tier_repair.go | 		change.RecipeRepairFailed = tierRepairFailed(stateDir, current.Number, *in.Head) → 		change.RecipeRepairFailed = ""
+func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	dir := t.TempDir()
+	_, hqc, app, recipe := clashedDraftLab(t, "Adds the site.")
+	asked := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}
+	id := labApp
+	gone := hq.NewMateState(hq.MateFacts{AppID: &id, Changes: []hq.MateChange{{
+		Number: 1, State: hq.ChangeOpen, Branch: "gone", Standing: asked,
+		Repos: []hq.ChangeRepo{{Repo: "app", Head: &app, Mergeability: hq.MergeClean}, {Repo: hq.RecipeRepo, Head: &recipe, Mergeability: hq.MergeConflict}},
+	}}})
+	current := &hq.Change{Number: 1, Branch: "gone", State: hq.ChangeOpen, Standing: asked,
+		Repos: []hq.ChangeRepo{{Repo: "app", Head: &app, Mergeability: hq.MergeClean}, {Repo: hq.RecipeRepo, Head: &recipe, Mergeability: hq.MergeConflict}}}
+
+	draftTierRepairTurn(t.Context(), hqc, gone, dir)
+	change := editChange(current, "app")
+	withTierRepairFailure(change, current, dir)
+	if !strings.Contains(change.RecipeRepairFailed, "gone") {
+		t.Fatalf("the where reads cause %q, want the failed merge's", change.RecipeRepairFailed)
+	}
+	if moved := tierRepairFailed(dir, 1, "0000000"); moved != "" {
+		t.Errorf("a branch since moved still reads failed: %q", moved)
+	}
+
+	draftTierRepairTurn(t.Context(), hqc, clashedDraft(asked, app, recipe, false), dir)
+	if left := tierRepairFailed(dir, 1, recipe); left != "" {
+		t.Errorf("the repair that succeeded left the failure %q", left)
 	}
 }

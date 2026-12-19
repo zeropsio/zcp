@@ -3,8 +3,12 @@ package tools
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,7 +42,7 @@ import (
 // kept Accept again in that write (A failed build keeps the Accept), so the
 // change builds again. A Draft not yet accepted that clashes, or a clash in a
 // code repository as well, is left as it stands.
-func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState) []string {
+func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState, stateDir string) []string {
 	app, err := state.App()
 	if err != nil || app == nil {
 		return nil
@@ -54,9 +58,11 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 			continue
 		}
 		name := mateChangeName(c)
+		recipeHead := c.Heads()[hq.RecipeRepo]
 		var words string
 		if handBack {
 			if words, err = handedOverWords(ctx, hqc, c); err != nil {
+				recordTierRepair(stateDir, c.Number, recipeHead, fmt.Sprintf("it could not read the description it would hand over again (%v)", err))
 				lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp left the handed-over change as it stands: it could not read the description it would hand over again (%v)",
 					name, c.Branch, hq.RecipeRepo, err))
 				continue
@@ -69,10 +75,12 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState)
 			continue
 		}
 		if err != nil {
+			recordTierRepair(stateDir, c.Number, recipeHead, err.Error())
 			lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp could not merge main in (%v): tell the person the Draft merges once a person brings that branch in step with main",
 				name, c.Branch, hq.RecipeRepo, err))
 			continue
 		}
+		recordTierRepair(stateDir, c.Number, recipeHead, "")
 		line := fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflicted with its main: zcp merged main in, keeping them (%s); never edit %q for them",
 			name, c.Branch, hq.RecipeRepo, shortCommit(merged), hq.RecipeRepo)
 		if handBack {
@@ -106,7 +114,84 @@ func lockedTierRepairTurn(ctx context.Context, hqc hq.Client, stateDir string, w
 	if err != nil {
 		return nil
 	}
-	return draftTierRepairTurn(ctx, hqc, read)
+	return draftTierRepairTurn(ctx, hqc, read, stateDir)
+}
+
+// tierRepairFailedFile, beside zcp's state, holds per change the cause the
+// last asked repair of its recipe branch failed on and the head it failed
+// at, so the where of a later turn tells the agent, who tells the person:
+// no HQ write carries a repair's failure to the change.
+const tierRepairFailedFile = "tier-repair-failed.json"
+
+type tierRepairFailure struct {
+	Head  string    `json:"head"`
+	Cause string    `json:"cause"`
+	At    time.Time `json:"at"`
+}
+
+// recordTierRepair keeps cause for change number at the recipe head, or
+// forgets number's failure when cause is "". Callers hold tierRepairLock;
+// a stateDir of "" keeps nothing. A write that fails leaves the agent
+// untold, as before the record existed.
+func recordTierRepair(stateDir string, number int, head, cause string) {
+	if stateDir == "" {
+		return
+	}
+	failures := readTierRepairFailures(stateDir)
+	key := strconv.Itoa(number)
+	if cause == "" {
+		if _, ok := failures[key]; !ok {
+			return
+		}
+		delete(failures, key)
+	} else {
+		failures[key] = tierRepairFailure{Head: head, Cause: cause, At: time.Now().UTC()}
+	}
+	body, err := json.Marshal(failures)
+	if err != nil {
+		return
+	}
+	path := filepath.Join(stateDir, tierRepairFailedFile)
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, body, 0o600) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
+func readTierRepairFailures(stateDir string) map[string]tierRepairFailure {
+	failures := map[string]tierRepairFailure{}
+	body, err := os.ReadFile(filepath.Join(stateDir, tierRepairFailedFile))
+	if err != nil {
+		return failures
+	}
+	_ = json.Unmarshal(body, &failures)
+	return failures
+}
+
+// tierRepairFailed is the cause the last asked repair of change number's
+// recipe branch failed on while that branch still stands at head, "" when
+// none did: a failure at another head is of a branch since moved.
+func tierRepairFailed(stateDir string, number int, head string) string {
+	if stateDir == "" || head == "" {
+		return ""
+	}
+	failure, ok := readTierRepairFailures(stateDir)[strconv.Itoa(number)]
+	if !ok || failure.Head != head {
+		return ""
+	}
+	return failure.Cause
+}
+
+// withTierRepairFailure sets change's RecipeRepairFailed from the record of
+// zcp's asked repair of current's recipe branch.
+func withTierRepairFailure(change *workflow.EditChange, current *hq.Change, stateDir string) {
+	if change == nil || current == nil || !change.Asked || !change.RecipeClashOnly {
+		return
+	}
+	in, _ := current.In(hq.RecipeRepo)
+	if in.Head != nil {
+		change.RecipeRepairFailed = tierRepairFailed(stateDir, current.Number, *in.Head)
+	}
 }
 
 // tierRepairDue is whether state holds a change the pass repairs

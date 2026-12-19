@@ -544,7 +544,7 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 		t.Fatal(err)
 	}
 
-	lines := draftTierRepairTurn(t.Context(), hqc, state)
+	lines := draftTierRepairTurn(t.Context(), hqc, state, "")
 
 	if len(lines) != 1 || !strings.Contains(lines[0], "zcp merged main in") {
 		t.Fatalf("lines = %q, want the repair said", lines)
@@ -563,7 +563,7 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 	}
 	if again := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
 		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: draftStanding(hq.DraftWorking), Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo}},
-	}}})); len(again) != 0 {
+	}}}), ""); len(again) != 0 {
 		t.Errorf("a Draft in step with main was touched: %q", again)
 	}
 }
@@ -635,7 +635,7 @@ func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *tes
 			t.Parallel()
 			lab, hqc, app, recipe := clashedDraftLab(t, "Adds the site.")
 
-			lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(tc.standing, app, recipe, tc.appClash))
+			lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(tc.standing, app, recipe, tc.appClash), "")
 
 			if len(lines) != 0 {
 				t.Errorf("lines = %q, want none", lines)
@@ -671,7 +671,7 @@ func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverA
 			const words = "Adds the site.\n\nIts stage serves the landing page."
 			lab, hqc, app, recipe := clashedDraftLab(t, words)
 
-			lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(tc.standing, app, recipe, false))
+			lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(tc.standing, app, recipe, false), "")
 
 			if len(lines) != 1 || !strings.Contains(lines[0], "over again with its description as it stood") || !strings.Contains(lines[0], "nothing is yours to do") {
 				t.Fatalf("lines = %q, want the repair and the handover said", lines)
@@ -721,7 +721,7 @@ func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
 	lines := draftTierRepairTurn(t.Context(), hqc, hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
 		Number: 1, State: hq.ChangeOpen, Branch: "add-site", Standing: askedWhileWorking(),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
-	}}}))
+	}}}), "")
 
 	if len(lines) != 1 || !strings.Contains(lines[0], "("+tierTitle(agent)+") carry none of its new parts") {
 		t.Fatalf("lines = %q, want the tier main gained named", lines)

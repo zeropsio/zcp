@@ -168,7 +168,7 @@ func TestDraftTierRepair_NPTakeOutClash_TheRepairKeepsWhatTheDraftTookOut(t *tes
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}})
 
-	lines := draftTierRepairTurn(t.Context(), hqc, state)
+	lines := draftTierRepairTurn(t.Context(), hqc, state, "")
 
 	if len(lines) != 1 || !strings.Contains(lines[0], "zcp merged main in") {
 		t.Fatalf("lines = %q, want the repair said", lines)
