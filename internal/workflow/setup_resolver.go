@@ -215,7 +215,7 @@ func writeBackCache(stateDir, targetHostname, value string) error {
 // entry (or zerops.yml fallback), return its body. Empty result OR
 // error → cascade treats as miss and falls through to step 5.
 //
-// 30s timeout matches platform.DefaultAPITimeout. Body capped at 50 MiB
+// 30s timeout: an archive download, not a request answer. Body capped at 50 MiB
 // to bound memory on unexpectedly-large archives; legitimate ZCP
 // archives are well under that.
 var DefaultArchiveFetcher ArchiveFetcher = func(ctx context.Context, url string) (string, error) {

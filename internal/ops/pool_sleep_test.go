@@ -137,15 +137,16 @@ func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *tes
 
 // witness: internal/ops/pool_sleep.go | if ended != nil && ended.Status != platform.ProcessStatusFinished { → if false {
 // witness: internal/ops/pool_sleep.go | ended, err := FollowProcess(ctx, d.Client, proc.ID, nil) → ended, err := proc, error(nil)
+// witness: internal/ops/pool_sleep.go | if svc, readErr := AwaitServiceSettled(ctx, d.Client, id, poolWakeWait); readErr == nil && svc.IsLive() { → if svc, readErr := AwaitServiceSettled(ctx, d.Client, id, poolWakeWait); false && readErr == nil && svc.IsLive() {
 func TestPoolWake_LPWakeFollow_AWakeFollowsItsStartsProcess(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		status string
-		want   string
+		want   string // "" : the pool woke and its lease is mounted again
 	}{
 		{"a start that failed", platform.ProcessStatusFailed, "proc-start-svc-pool, ended FAILED"},
-		{"a start not seen to end", platform.ProcessStatusRunning, "proc-start-svc-pool may still be running"},
+		{"a start not seen to end on a service that reads running", platform.ProcessStatusRunning, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -156,7 +157,12 @@ func TestPoolWake_LPWakeFollow_AWakeFollowsItsStartsProcess(t *testing.T) {
 				client.WithPushes(make(chan struct{})) // Zerops pushes nothing: the start never ends
 				_, err = WakePool(context.Background(), pf.deps, testPoolHost)
 			})
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("WakePool: %v, want the pool woke on its service reading running", err)
+			case tc.want == "" && pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive:
+				t.Error("/var/www/devpool-3 is not mounted again")
+			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 				t.Errorf("WakePool: %v, want it to say %q", err, tc.want)
 			}
 		})

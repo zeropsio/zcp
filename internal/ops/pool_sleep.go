@@ -445,6 +445,14 @@ func startAndFollow(ctx context.Context, d LeaseDeps, id string) (*platform.Serv
 	}
 	if proc != nil && proc.ID != "" {
 		ended, err := FollowProcess(ctx, d.Client, proc.ID, nil)
+		var running *StillRunningError
+		if errors.As(err, &running) {
+			// The start was not seen to end: the service's own status decides
+			// whether the pool woke, so its leases come back on a live one.
+			if svc, readErr := AwaitServiceSettled(ctx, d.Client, id, poolWakeWait); readErr == nil && svc.IsLive() {
+				return svc, nil
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("its start %w", err)
 		}

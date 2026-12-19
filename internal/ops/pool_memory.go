@@ -2,9 +2,7 @@ package ops
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -73,13 +71,9 @@ func waitMemoryScale(ctx context.Context, client platform.Client, process *platf
 	if process == nil || process.ID == "" {
 		return nil
 	}
+	// A follow that stops before the raise ends is no success: its outcome
+	// is unknown, and a migration that reads it so runs again next start.
 	proc, err := FollowProcess(ctx, client, process.ID, nil)
-	var running *StillRunningError
-	if errors.As(err, &running) {
-		// Zerops accepted the raise and its process applies it: no failure.
-		fmt.Fprintf(os.Stderr, "[zcp] memory scale: %v\n", running)
-		return nil
-	}
 	if err != nil {
 		return fmt.Errorf("wait for scaling: %w", err)
 	}

@@ -915,14 +915,14 @@ func buildSSHCommandWithin(targetServiceID, workingDir, setup string, includeGit
 	// zcli push returns only when the build ends, but its git work — the
 	// archive, then the archiver's cleanup — is done once it says it is
 	// deploying. It runs detached into pushDir, and this command returns at
-	// that line (or zcli's exit) with the output so far; buildWaitCommand
-	// awaits the rest outside the source's git lock. With its output and
+	// that line with the output so far, or at zcli's exit before it with
+	// zcli's own exit status; PollBuild follows the build from there,
+	// outside the source's git lock. With its output and
 	// input redirected the background job outlives this session (a
 	// non-pty session signals nothing on close). The push rides as the
 	// wrapper's arguments, so its words keep the quoting above.
-	// zcli's PID lands in pushDir for pushStopCommand. Run directories a
-	// wait never removed — it lost its session or hit its ceiling — go once
-	// their push has been finished for an hour, when no wait reads them.
+	// zcli's PID lands in pushDir for pushStopCommand. Run directories go
+	// once their push has been finished for an hour.
 	q := shellQuote(pushDir)
 	sweep := fmt.Sprintf(`for f in %s/zcp-push-*/rc; do [ -z "$(find "$f" -mmin +60 2>/dev/null)" ] || rm -rf "${f%%/rc}"; done`,
 		shellQuote(path.Dir(pushDir)))
@@ -933,7 +933,7 @@ func buildSSHCommandWithin(targetServiceID, workingDir, setup string, includeGit
 	// ends the call with uploadUnfinishedExit and its mark, for the caller to
 	// stop zcli, so no slow upload is taken for a broken connection.
 	waitUpload := fmt.Sprintf(`{ zcp_end=$(( $(date +%%s) + zcp_budget )); until [ -e %[1]s/rc ] || grep -qF %[2]s %[1]s/log 2>/dev/null; do `+
-		`[ "$(date +%%s)" -lt "$zcp_end" ] || { cat %[1]s/log; echo "%[3]s budget=$zcp_budget"; exit %[4]d; }; sleep 1; done; cat %[1]s/log; }`,
+		`[ "$(date +%%s)" -lt "$zcp_end" ] || { cat %[1]s/log; echo "%[3]s budget=$zcp_budget"; exit %[4]d; }; sleep 1; done; cat %[1]s/log; grep -qF %[2]s %[1]s/log || { zcp_rc=$(cat %[1]s/rc); [ "$zcp_rc" = 0 ] || exit "$zcp_rc"; }; }`,
 		q, shellQuote(zcliDeployingLine), uploadUnfinishedMark, uploadUnfinishedExit)
 	// The key is read after zcp's own git setup, none of which reads stdin,
 	// and before the crew save, which then finds stdin at its end as before.

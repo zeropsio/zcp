@@ -55,7 +55,6 @@ type IntegrationBuildResult struct {
 func WatchIntegrationBuild(
 	ctx context.Context,
 	client platform.Client,
-	_ string,
 	serviceID string,
 	pushedAt time.Time,
 	onProgress ProgressCallback,

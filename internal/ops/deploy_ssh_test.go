@@ -1451,7 +1451,9 @@ func TestDeploySSH_FailingCrewSave_NamesTheSaveAndHoldsTheDeploy(t *testing.T) {
 // TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild: the push
 // command returns once zcli has uploaded the package — zcli still running on
 // the build — and the build wait then reports zcli's own output and exit
-// status, a failure before the upload included.
+// status, a failure before the upload included; the push command itself
+// exits with zcli's status when zcli ended before its upload.
+// witness: internal/ops/deploy_ssh.go | [ "$zcp_rc" = 0 ] || exit "$zcp_rc"; → true;
 func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -1464,6 +1466,7 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 		wantOut   string
 		wantCode  int
 		pushedOut string // what the push command's own output carries
+		pushCode  int    // the push command's own exit: zcli's when it ended before its upload
 	}{
 		{
 			name:      "upload done, the build fails later",
@@ -1474,10 +1477,12 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 			pushedOut: "Deploying service",
 		},
 		{
-			name:     "upload fails",
-			zcli:     "echo 'Package upload failed' >&2\nexit 2\n",
-			wantOut:  "Package upload failed",
-			wantCode: 2,
+			name:      "upload fails",
+			zcli:      "echo 'Package upload failed' >&2\nexit 2\n",
+			wantOut:   "Package upload failed",
+			wantCode:  2,
+			pushedOut: "Package upload failed",
+			pushCode:  2,
 		},
 		{
 			name:     "build passes",
@@ -1518,8 +1523,8 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 			}
 
 			pushOut, pushCode := run(buildSSHCommand("svc-1", dir, "", false, "", pushDir))
-			if pushCode != 0 {
-				t.Fatalf("push command exit %d, want 0: %s", pushCode, pushOut)
+			if pushCode != tt.pushCode {
+				t.Fatalf("push command exit %d, want %d: %s", pushCode, tt.pushCode, pushOut)
 			}
 			if !strings.Contains(pushOut, tt.pushedOut) {
 				t.Errorf("push output %q, want it to carry %q", pushOut, tt.pushedOut)

@@ -980,16 +980,16 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 		begun := time.Now()
 		waited, err := ops.WaitProcesses(ctx, d.batch.client, waitFor, b.progress.callback())
 		b.timings.DependenciesMs = time.Since(begun).Milliseconds()
+		for i := 0; err == nil && i < len(waited.Processes); i++ {
+			if endErr := ops.ProcessEndError(waited.Processes[i].Status, waited.Processes[i].FailReason); endErr != nil {
+				err = fmt.Errorf("process %s: %w", waited.Processes[i].ProcessID, endErr)
+			}
+		}
 		if err == nil && waited.TimedOut {
 			running := &ops.StillRunningError{ProcessIDs: waited.Pending, Cause: errors.New(waited.Message)}
 			return causedError(running, platform.ErrAPITimeout,
 				fmt.Sprintf("Zerops is still creating the plan's %s: %v", strings.Join(created, ", "), running),
 				"Nothing failed. Send the same plan again once they end; it continues from here.")
-		}
-		for i := 0; err == nil && i < len(waited.Processes); i++ {
-			if endErr := ops.ProcessEndError(waited.Processes[i].Status, waited.Processes[i].FailReason); endErr != nil {
-				err = fmt.Errorf("process %s: %w", waited.Processes[i].ProcessID, endErr)
-			}
 		}
 		if err != nil {
 			return platform.NewPlatformError(platform.ErrAPIError,

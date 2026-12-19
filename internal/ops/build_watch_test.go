@@ -36,7 +36,7 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 				{ID: "new", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-06-10T12:00:05.123456Z"},
 				{ID: "other", ServiceStackID: "svc-2", Status: "ACTIVE", Created: "2026-06-10T12:00:06Z"},
 			})
-			res, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
+			res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", pushedAt, nil)
 			if err != nil {
 				t.Fatalf("watch: %v", err)
 			}
@@ -54,7 +54,7 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
 				{ID: "b1", ServiceStackID: "svc-1", Status: "FAILED", Created: "2026-06-10T12:01:00Z"},
 			})
-			res, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
+			res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", pushedAt, nil)
 			if err != nil {
 				t.Fatalf("watch: %v", err)
 			}
@@ -69,7 +69,7 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
 				{ID: "pre", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-06-10T11:59:59Z"},
 			}).WithPushes(make(chan struct{}))
-			res, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
+			res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", pushedAt, nil)
 			if err != nil {
 				t.Fatalf("watch: %v", err)
 			}
@@ -92,7 +92,7 @@ func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListAtPushes(t *testing.T) 
 			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: "ACTIVE", Created: time.Now().Format(time.RFC3339Nano)}})
 			pushes <- struct{}{}
 		}()
-		res, err := WatchIntegrationBuild(context.Background(), client, "proj", "svc-1", pushedAt, nil)
+		res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", pushedAt, nil)
 		if err != nil || !res.Observed || res.Event.ID != "ours" {
 			t.Fatalf("watch = %+v, %v; want the build that appeared a minute after the push", res, err)
 		}

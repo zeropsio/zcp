@@ -952,7 +952,7 @@ func watchIntegrationBuildOn(
 		return
 	}
 
-	watch, watchErr := ops.WatchIntegrationBuild(ctx, client, projectID, svc.ID, pushedAt, onProgress)
+	watch, watchErr := ops.WatchIntegrationBuild(ctx, client, svc.ID, pushedAt, onProgress)
 	if watchErr != nil {
 		// Read failure — the push itself landed; degrade to the bridge.
 		result.Warnings = append(result.Warnings, fmt.Sprintf("build watch read failed: %v", watchErr))

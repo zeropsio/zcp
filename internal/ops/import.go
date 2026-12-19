@@ -439,9 +439,15 @@ func waitForDeletingServices(
 			if !IsProcessLive(p.Status) || !slices.ContainsFunc(p.ServiceStacks, func(ref platform.ServiceStackRef) bool { return first[ref.ID] != "" }) {
 				continue
 			}
-			if _, err := FollowProcess(ctx, client, p.ID, nil); err != nil {
+			_, err := FollowProcess(ctx, client, p.ID, nil)
+			var running *StillRunningError
+			switch {
+			case errors.As(err, &running):
 				return stillDeleting(slices.Sorted(maps.Values(first)), err)
+			case ctx.Err() != nil:
+				return ctx.Err()
 			}
+			// Another read error leaves the services' own status to decide.
 		}
 	}
 	read := func() ([]string, bool, error) {
@@ -449,7 +455,7 @@ func waitForDeletingServices(
 		return slices.Sorted(maps.Values(now)), len(now) == 0, err
 	}
 	names, err := awaitPushes(ctx, client.Pushes, waitConfig{timeout: deletingWait}, read, nil)
-	if errors.Is(err, errWaitUp) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if errors.Is(err, errWaitUp) || errors.Is(err, context.DeadlineExceeded) {
 		return stillDeleting(names, fmt.Errorf("they still read DELETING after %s", deletingWait))
 	}
 	return err
