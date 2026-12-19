@@ -130,7 +130,7 @@ func TestGroupRecipe_ItsOwnTiersFromBeforeAPoolMigration_ProposedAnew(t *testing
 	if len(outcome.Proposed) != 1 || outcome.Proposed[0] != "0 — AI Agent" {
 		t.Errorf("proposed = %v, want the AI Agent tier alone", outcome.Proposed)
 	}
-	for _, want := range []string{"0 — AI Agent", `zerops_workflow action=\"status\" names`, "tell the person nothing of who accepts it"} {
+	for _, want := range []string{"0 — AI Agent", `zerops_workflow action="status" names`, "tell the person nothing of who accepts it"} {
 		if !strings.Contains(outcome.Line, want) {
 			t.Errorf("line %q does not say %q", outcome.Line, want)
 		}
