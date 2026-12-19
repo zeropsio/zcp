@@ -27,7 +27,7 @@ func (s projectLabSSH) ExecSSHStdin(ctx context.Context, hostname, command strin
 	s.mu.Lock()
 	s.commands = append(s.commands, command)
 	s.mu.Unlock()
-	out, _, err := s.lab.run(ctx, labRun{kind: "ssh", dir: s.dirs[hostname], argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", s.dirs[hostname])},
+	out, _, err := s.git().run(ctx, labRun{kind: "ssh", dir: s.dirs[hostname], argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", s.dirs[hostname])},
 		env:   []string{"PATH=" + os.Getenv("PATH"), "HOME=" + s.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_SSL_CAINFO=" + s.caFile, "GIT_TRACE=1", "GIT_TRACE_CURL=1", "GIT_TRACE_REDACT=0"},
 		stdin: input, combined: true})
 	if bytes.Contains(out, []byte(labKey)) {

@@ -36,8 +36,10 @@ import (
 //
 // ZCP_LAB_GIT=record runs real git and writes the recordings of the cases it
 // runs; ZCP_LAB_GIT=live runs real git and writes nothing — the seam check
-// that zcp's cases still hold against real git, run outside CI. With neither,
-// a case with a recording replays it and one without runs real git. A command
+// that zcp's cases still hold against real git, run outside CI, zcp's own
+// scratch git as the process it is in production. ZCP_LAB_GIT=replay, as T1
+// runs, replays and fails a case with no recording. Unset, a case with a
+// recording replays it and one without runs real git. A command
 // the recording does not hold fails the case naming it: re-record.
 
 const labGitEnv = "ZCP_LAB_GIT"
@@ -148,13 +150,16 @@ func newLabGit(t *testing.T) *labGit {
 		g.mode = labGitRecord
 	case "live":
 		g.mode = labGitLive
+	case "replay":
+		// T1's mode: a case without its recording fails, never runs git
+		g.mode = labGitReplay
 	case "":
 		g.mode = labGitLive
 		if _, err := os.Stat(g.path); err == nil {
 			g.mode = labGitReplay
 		}
 	default:
-		t.Fatalf("%s=%q: record, live or unset", labGitEnv, os.Getenv(labGitEnv))
+		t.Fatalf("%s=%q: record, live, replay or unset", labGitEnv, os.Getenv(labGitEnv))
 	}
 	switch g.mode {
 	case labGitReplay:
@@ -191,7 +196,7 @@ func (g *labGit) load() {
 	g.t.Helper()
 	raw, err := os.ReadFile(g.path)
 	if err != nil {
-		g.t.Fatalf("lab git recording: %v", err)
+		g.t.Fatalf("lab git recording: %v (record it with %s=record go test ./internal/tools -run '^%s$')", err, labGitEnv, g.t.Name())
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
@@ -284,6 +289,7 @@ func (g *labGit) norm(s string, nonce string) string {
 		g.mu.Unlock()
 		return n
 	})
+	s = strings.ReplaceAll(s, strings.TrimSuffix(os.TempDir(), "/")+"/", "@TMP@/")
 	s = labScratchDir.ReplaceAllString(s, "zcp-hq-@")
 	s = labDeployDir.ReplaceAllString(s, "zcp-deploy-@")
 	return labBlobsDir.ReplaceAllString(s, "blobs-@")
@@ -341,15 +347,23 @@ func (g *labGit) denorm(b []byte, nonce string) []byte {
 		}
 		g.mu.Unlock()
 	}
-	return []byte(s)
+	return []byte(strings.ReplaceAll(s, "@TMP@/", strings.TrimSuffix(os.TempDir(), "/")+"/"))
 }
 
 // labKeyEnv are the environment entries a process's answer may depend on.
+// What the process inherited from the test binary's own environment is
+// left out: the same in every run of the package, and a shell's GIT_* never
+// reaches a recording's key.
 func labKeyEnv(env []string) []string {
+	inherited := map[string]bool{}
+	for _, e := range os.Environ() {
+		inherited[e] = true
+	}
 	var kept []string
 	for _, e := range env {
 		name, _, _ := strings.Cut(e, "=")
 		switch {
+		case inherited[e]:
 		case name == "GIT_CONFIG_GLOBAL" || name == "GIT_SSL_CAINFO" || name == "GIT_CONFIG_SYSTEM" || strings.HasSuffix(name, "_DATE"):
 		case strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "FAKE_HQ_"):
 			kept = append(kept, e)
@@ -850,7 +864,7 @@ func (w *labStatus) Flush() {
 }
 
 // labDoer is the fake HQ's client as zcp holds it: HTTP to the fake, and
-// zcp's scratch git answered by the lab (hq.GitRunner).
+// zcp's scratch git answered by the lab (hq.ScratchGit).
 type labDoer struct {
 	*http.Client
 	g *labGit

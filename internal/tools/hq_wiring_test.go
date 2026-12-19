@@ -972,7 +972,7 @@ func TestStatus_TheCheckoutsOriginIsReadBoundedBesideTheRepository(t *testing.T)
 	RegisterWorkflow(srv, lab.mock, lab.hq.client(), labMate, nil,
 		workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil), nil, lab.stateDir, "", nil, ssh, lab.rt, "")
 
-	client := lab.hq.client()
+	client := lab.hq.http
 	transport := client.Transport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	client.Transport = transport

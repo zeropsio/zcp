@@ -342,7 +342,7 @@ func TestBootstrapPlan_InAMate_DevServicesHoldingOneRepository_PlannedAsOnePair(
 				})
 			}
 			mock := platform.NewMock().WithServices(services)
-			ssh := &rootsUnreadableSSH{labSSH: &labSSH{t: t, mock: mock, dirs: checkouts, home: t.TempDir()}, host: tt.unreadable}
+			ssh := &rootsUnreadableSSH{labSSH: &labSSH{t: t, mock: mock, dirs: checkouts, home: t.TempDir(), lab: labGitFor(t)}, host: tt.unreadable}
 			dir := t.TempDir()
 			engine := workflow.NewEngine(dir, workflow.EnvContainer, nil)
 			if _, err := engine.BootstrapStartWithRoute("proj-1", "develop box and hq", tt.route, ""); err != nil {

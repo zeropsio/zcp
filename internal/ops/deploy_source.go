@@ -3,7 +3,6 @@ package ops
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -69,24 +68,15 @@ type hqDeploySource struct {
 	project hq.ProjectClient
 	opened  error
 	id      hq.Identity
-	// run runs the scratch's git: the Doer when it is an hq.GitRunner.
-	run hq.GitRunner
+	// run runs the scratch's git: the Doer when it is an hq.ScratchGit.
+	run hq.ScratchGit
 }
 
 // gitRunnerOf is httpClient as the runner of a scratch's git, nil (git as a
 // process) when it is none.
-func gitRunnerOf(httpClient hq.Doer) hq.GitRunner {
-	run, _ := httpClient.(hq.GitRunner)
+func gitRunnerOf(httpClient hq.Doer) hq.ScratchGit {
+	run, _ := httpClient.(hq.ScratchGit)
 	return run
-}
-
-// gitExit is the status git exited with, and whether err is one.
-func gitExit(err error) (int, bool) {
-	var exit interface{ ExitCode() int }
-	if errors.As(err, &exit) {
-		return exit.ExitCode(), true
-	}
-	return 0, false
 }
 
 // scratchPrefix names a deploy source's scratch directory by the process
@@ -191,7 +181,7 @@ func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, er
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("merge stopped: %w", ctx.Err())
 		}
-		if code, exited := gitExit(err); exited && code == 1 {
+		if code, exited := hq.GitExitCode(err); exited && code == 1 {
 			fields := strings.Split(string(stdout), "\x00")
 			var paths []string
 			for _, path := range fields[1:] {
@@ -217,7 +207,7 @@ func (g sourceGit) joined(ctx context.Context, main, head string) (string, bool,
 		return "", false, err
 	}
 	_, err = g.run(ctx, nil, "merge-base", main, head)
-	code, exited := gitExit(err)
+	code, exited := hq.GitExitCode(err)
 	switch {
 	case err == nil:
 		return "", false, nil
@@ -285,7 +275,7 @@ type sourceGit struct {
 	env []string
 	key string
 	// runner runs its git; nil runs git as a process.
-	runner hq.GitRunner
+	runner hq.ScratchGit
 }
 
 // git runs git with args in the scratch, stdin its input.
@@ -396,7 +386,7 @@ func (g sourceGit) deployTree(ctx context.Context, commit, empty string) (string
 	}
 	ignored, err := g.run(ctx, strings.NewReader(paths), "--work-tree="+empty, "-c", "core.excludesFile="+excludes,
 		"-c", "core.ignoreCase=true", "check-ignore", "--no-index", "--stdin", "-z")
-	if code, exited := gitExit(err); exited && code == 1 {
+	if code, exited := hq.GitExitCode(err); exited && code == 1 {
 		return commit, nil // no path matched
 	}
 	if err != nil {
@@ -447,7 +437,7 @@ func (g sourceGit) failure(args []string, said string, err error) error {
 	if step == "git fetch" {
 		class = fetchClass(said)
 	}
-	if _, exited := gitExit(err); !exited {
+	if _, exited := hq.GitExitCode(err); !exited {
 		// git did not run (no process could start): not the source's answer.
 		class = platform.ClassUnreachable
 		said = strings.TrimSpace(said + " " + err.Error())

@@ -197,7 +197,12 @@ func (f *fakeHQ) link(t *testing.T) *runtime.HQLink {
 
 // client is zcp's client of this HQ: its HTTP, and its scratch git
 // answered by the lab.
-func (f *fakeHQ) client() labDoer { return labDoer{Client: f.http, g: f.lab} }
+func (f *fakeHQ) client() hq.Doer {
+	if f.lab.mode == labGitLive {
+		return f.http // the seam check: zcp's scratch git is the process production runs
+	}
+	return labDoer{Client: f.http, g: f.lab}
+}
 
 // refRules are the ref rules the push hook reads now.
 func (f *fakeHQ) refRules() string {
@@ -1245,6 +1250,14 @@ func (s *labSSH) ExecSSH(ctx context.Context, hostname, command string) ([]byte,
 }
 
 // run runs command in hostname's checkout, stdin on its input.
+// git is the case's lab git, a labSSH made without its fake HQ's too.
+func (s *labSSH) git() *labGit {
+	if s.lab == nil {
+		s.lab = labGitFor(s.t)
+	}
+	return s.lab
+}
+
 func (s *labSSH) run(ctx context.Context, hostname, command string, stdin []byte) ([]byte, error) {
 	s.mu.Lock()
 	s.commands = append(s.commands, command)
@@ -1256,7 +1269,7 @@ func (s *labSSH) run(ctx context.Context, hostname, command string, stdin []byte
 	if !ok {
 		return nil, fmt.Errorf("no host %s in the lab", hostname)
 	}
-	out, _, err := s.lab.run(ctx, labRun{kind: "ssh", dir: dir, argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", dir)},
+	out, _, err := s.git().run(ctx, labRun{kind: "ssh", dir: dir, argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", dir)},
 		env: s.env(ctx, hostname, command), stdin: stdin, combined: true})
 	if err != nil {
 		return out, &platform.SSHExecError{Hostname: hostname, Output: string(out), Err: err}
@@ -1295,7 +1308,7 @@ func (s *labSSH) ExecSSHStdio(ctx context.Context, hostname, command string, std
 	if !ok {
 		return -1, fmt.Errorf("no host %s in the lab", hostname)
 	}
-	_, _, err := s.lab.run(ctx, labRun{kind: "relayed", dir: dir, argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", dir)},
+	_, _, err := s.git().run(ctx, labRun{kind: "relayed", dir: dir, argv: []string{"sh", "-c", strings.ReplaceAll(command, "/var/www", dir)},
 		env: s.env(ctx, hostname, command), stdio: &labStdio{in: stdin, out: stdout, err: stderr}})
 	var exited interface{ ExitCode() int }
 	if errors.As(err, &exited) {

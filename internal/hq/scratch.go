@@ -30,9 +30,9 @@ type Scratch struct {
 	dir string
 	url string
 	env []string
-	// run runs its git: the client's Doer when that is a GitRunner, else git
+	// run runs its git: the client's Doer when that is a ScratchGit, else git
 	// as a process.
-	run GitRunner
+	run ScratchGit
 
 	// files holds what File read at an object id: what an id names never
 	// changes, and one pass reads the same tier file at the same commit from
@@ -116,7 +116,7 @@ func (c Client) OpenScratch(ctx context.Context, appID, repo string) (*Scratch, 
 		return nil, fmt.Errorf("scratch repository: %w", err)
 	}
 	s := &Scratch{dir: dir, url: repoURL, env: c.gitEnv()}
-	if run, ok := c.call.http.(GitRunner); ok {
+	if run, ok := c.call.http.(ScratchGit); ok {
 		s.run = run
 	}
 	if _, err := s.git(ctx, nil, "init", "--bare", "-q"); err != nil {
@@ -463,7 +463,7 @@ func (s *Scratch) hashBlobs(ctx context.Context, paths []string, files map[strin
 // IsAncestor reports whether ancestor is rev or one of its ancestors.
 func (s *Scratch) IsAncestor(ctx context.Context, ancestor, rev string) (bool, error) {
 	_, err := s.git(ctx, nil, "merge-base", "--is-ancestor", ancestor, rev)
-	code, exited := gitExitCode(err)
+	code, exited := GitExitCode(err)
 	switch {
 	case err == nil:
 		return true, nil
@@ -480,7 +480,7 @@ func (s *Scratch) MergeBase(ctx context.Context, a, b string) (string, error) {
 		return unborn, nil
 	}
 	base, err := s.git(ctx, nil, "merge-base", a, b)
-	if code, exited := gitExitCode(err); exited && code == 1 {
+	if code, exited := GitExitCode(err); exited && code == 1 {
 		return unborn, nil
 	}
 	return base, err
@@ -561,10 +561,10 @@ func (s *Scratch) gitRaw(ctx context.Context, env []string, stdin *strings.Reade
 	return string(stdout), nil
 }
 
-// GitRunner runs git with args in dir under env, stdin its input, and
+// ScratchGit runs git with args in dir under env, stdin its input, and
 // answers what it wrote; a non-zero exit is an error with ExitCode. A Doer
 // that is one runs a scratch's git: a test answers it from a recording.
-type GitRunner interface {
+type ScratchGit interface {
 	RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error)
 }
 
@@ -582,8 +582,9 @@ func (processGit) RunGit(ctx context.Context, dir string, env []string, stdin io
 	return out.Bytes(), errOut.Bytes(), err //nolint:wrapcheck // the caller says which git failed
 }
 
-// gitExitCode is the status git exited with, and whether err is one.
-func gitExitCode(err error) (int, bool) {
+// GitExitCode is the status git exited with, and whether err is one: an
+// *exec.ExitError or a test's recorded exit.
+func GitExitCode(err error) (int, bool) {
 	var exit interface{ ExitCode() int }
 	if errors.As(err, &exit) {
 		return exit.ExitCode(), true

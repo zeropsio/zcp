@@ -311,7 +311,7 @@ func TestMateService_EveryCommandOnADevServiceIsBounded(t *testing.T) {
 		return d, ok
 	}
 
-	client := lab.hq.client()
+	client := lab.hq.http
 	transport := client.Transport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	client.Transport = transport

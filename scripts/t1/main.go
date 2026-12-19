@@ -110,6 +110,8 @@ func runCases(root string, cases []unit.Case) error {
 	started := time.Now()
 	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Dir = root
+	// the fake HQ lab replays its recorded git; a case without one fails
+	cmd.Env = append(os.Environ(), "ZCP_LAB_GIT=replay")
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
