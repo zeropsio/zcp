@@ -894,11 +894,6 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 	return handoverDeployChecks(ctx, deps, appID, repo, file, body)
 }
 
-// handoverZeropsBound bounds the hand-over's wait on Zerops's check of its
-// zerops.yaml, the 10 s a Zerops answer is given; past it the Draft is handed
-// over unchecked.
-const handoverZeropsBound = 10 * time.Second
-
 // handoverDeployChecks runs on body, the zerops.yaml kept as file, the checks
 // a deploy runs (ops.ValidateZeropsYmlContent, then Zerops's own validation)
 // for each main's preview of repo whose setup its pair records: what Zerops
@@ -912,7 +907,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 	}
 	metas, err := workflow.ListServiceMetas(deps.StateDir)
 	if err != nil {
-		return "", nil // no pair read checks nothing; the Accept build checks the file
+		return "", nil //nolint:nilerr // no pair read checks nothing; the Accept build checks the file
 	}
 	var stages []topology.StageRef
 	for _, stage := range reviewStages(metas, appID, repo) {
@@ -923,13 +918,11 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 	if len(stages) == 0 {
 		return "", nil
 	}
-	check, cancel := context.WithTimeout(ctx, handoverZeropsBound)
-	defer cancel()
 	unchecked := func(what string, err error) string {
 		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the Accept build meets it.",
 			what, maskReviewLogCredentials(platform.WordsOf(err)), file)
 	}
-	services, err := ops.ListProjectServices(check, deps.Client, deps.ProjectID)
+	services, err := ops.ListProjectServices(ctx, deps.Client, deps.ProjectID)
 	if err != nil {
 		return unchecked("which services the project runs", err), nil
 	}
@@ -941,7 +934,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		}
 		warnings, err := ops.ValidateZeropsYmlContent([]byte(body), file, stage.SetupName, target.ServiceStackTypeInfo.ServiceStackTypeVersionName, ops.DeployClassCross)
 		if err == nil {
-			err = ops.ValidatePreDeployContent(check, deps.Client, target, stage.SetupName, body)
+			err = ops.ValidatePreDeployContent(ctx, deps.Client, target, stage.SetupName, body)
 		}
 		var pe *platform.PlatformError
 		refused := platform.ClassOf(err) == platform.ClassRefused || errors.As(err, &pe) && pe.Code == platform.ErrInvalidZeropsYml
