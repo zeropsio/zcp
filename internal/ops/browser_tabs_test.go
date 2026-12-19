@@ -311,12 +311,12 @@ func TestRunCallSteps_APopupOpenedDuringLoadLeavesThePagesOwnLoad(t *testing.T) 
 		},
 	}}
 	run := func(ctx context.Context, args []string) (string, string, error) {
-		if slices.Equal(args, browserDocumentStatusProbe) {
+		if slices.Equal(args, browserDocumentProbe) {
 			b.ran = append(b.ran, tabsBrowserStep{command: args, in: b.active})
 			if b.active == "t3" {
-				return `{"success":true,"data":{"result":503}}`, "", nil
+				return `{"success":true,"data":{"result":{"status":503}}}`, "", nil
 			}
-			return `{"success":true,"data":{"result":200}}`, "", nil
+			return `{"success":true,"data":{"result":{"status":200}}}`, "", nil
 		}
 		return b.run(ctx, args)
 	}
@@ -327,7 +327,7 @@ func TestRunCallSteps_APopupOpenedDuringLoadLeavesThePagesOwnLoad(t *testing.T) 
 	if in := b.ranIn(browserPaintWait...); in != "t2" {
 		t.Errorf("the paint wait ran in %q, want the call's own t2", in)
 	}
-	if in := b.ranIn(browserDocumentStatusProbe...); in != "t2" {
+	if in := b.ranIn(browserDocumentProbe...); in != "t2" {
 		t.Errorf("the document's status was read in %q, want the call's own t2", in)
 	}
 	if in := b.ranIn("get", "title"); in != "t3" {

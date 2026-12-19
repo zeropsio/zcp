@@ -649,9 +649,10 @@ func (w *browserWalk) outlivesWedge(ctx context.Context, last *BrowserStepResult
 func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserStepResult, loading bool) bool {
 	paintWait := slices.Equal(step, browserPaintWait)
 	if paintWait && w.page.serverStatus == 0 {
-		w.page.serverStatus = documentStatus(ctx, w.run)
+		doc := readDocument(ctx, w.run)
+		w.page.serverStatus = doc.status
 		if w.page.serverStatus >= 500 {
-			mark, says, _ := devsupDocument(ctx, w.run)
+			mark, says := doc.mark, doc.says
 			if mark == devsup.PageMarkHold {
 				mark, says = w.waitOutHold(ctx, says)
 			}
@@ -706,22 +707,21 @@ func (w *browserWalk) waitOutHold(ctx context.Context, says string) (string, str
 			return devsup.PageMarkHold, says
 		case <-tick.C:
 		}
-		mark, now, read := devsupDocument(ctx, w.run)
-		if !read {
+		doc := readDocument(ctx, w.run)
+		if !doc.read {
 			continue // an unread page is no answer of the app's
 		}
-		switch mark {
+		switch doc.mark {
 		case devsup.PageMarkHold:
-			says = now
+			says = doc.says
 			continue
 		case devsup.PageMarkFinal:
-			return mark, now
+			return doc.mark, doc.says
 		}
-		status := documentStatus(ctx, w.run)
-		if status == 0 {
+		if doc.status == 0 {
 			continue // between the reload and the app's document
 		}
-		w.page.serverStatus = status
+		w.page.serverStatus = doc.status
 		_, _, _ = w.run(ctx, browserPaintWait)
 		return "", ""
 	}
@@ -760,10 +760,15 @@ const browserNavigationNoAnswer = "navigation did not commit: " + browserNoAnswe
 // open got no answer.
 const browserPageProbeTimeout = 30 * time.Second
 
-// browserDocumentStatusProbe reads the HTTP status of the page's own document
-// from the navigation timing entry (0 when the browser has none). It is no
-// step of the walk.
-var browserDocumentStatusProbe = []string{browserCmdEval, "(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0"}
+// browserDocumentProbe reads one document once: the HTTP status of the
+// page's own document from the navigation timing entry (0 when the browser
+// has none), the supervisor's page mark, and on a marked page its main text.
+// One read answers all three, so a status is never paired with the mark of
+// the document before or after a reload. It is no step of the walk.
+var browserDocumentProbe = []string{browserCmdEval, fmt.Sprintf(
+	`(()=>{const m=document.querySelector('meta[name="%s"]');const main=document.querySelector('main');`+
+		`return {status:(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0,mark:m?m.content:'',says:m&&main?main.innerText:''}})()`,
+	devsup.PageMarkName)}
 
 // browserPage is what a walk learned of the page it opened: its URL, whether
 // its open went unanswered while its server answered (slow), and the HTTP
@@ -782,31 +787,44 @@ type devsupPageWords struct {
 	Says string `json:"says"`
 }
 
-// devsupDocument reads the mark and the main text together, once; read is
-// false when the page did not answer the read, so an unread page is never
-// taken for an unmarked one. An unanswered or unmarked page remains an
-// ordinary server-error page.
-func devsupDocument(ctx context.Context, run browserStepExec) (mark, says string, read bool) {
+// pageDocument is what one browserDocumentProbe read of the page answered:
+// its document's status (0 when the browser cannot tell), the supervisor's
+// mark and words when the page is the supervisor's; read is false when the
+// page did not answer the read, so an unread page is never taken for an
+// unmarked one.
+type pageDocument struct {
+	status     int
+	mark, says string
+	read       bool
+}
+
+// readDocument reads the page's document once (browserDocumentProbe, bounded
+// by browserLivenessTimeout).
+func readDocument(ctx context.Context, run browserStepExec) pageDocument {
 	pctx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
 	defer cancel()
-	script := fmt.Sprintf(`(()=>{const m=document.querySelector('meta[name="%s"]');const main=document.querySelector('main');return {mark:m?m.content:'',says:main?main.innerText:''}})()`, devsup.PageMarkName)
-	out, _, err := run(pctx, []string{browserCmdEval, script})
+	out, _, err := run(pctx, browserDocumentProbe)
 	if err != nil {
-		return "", "", false
+		return pageDocument{}
 	}
 	var answer struct {
 		Success bool `json:"success"`
 		Data    struct {
 			Result struct {
-				Mark string `json:"mark"`
-				Says string `json:"says"`
+				Status json.Number `json:"status"`
+				Mark   string      `json:"mark"`
+				Says   string      `json:"says"`
 			} `json:"result"`
 		} `json:"data"`
 	}
 	if json.Unmarshal([]byte(strings.TrimSpace(out)), &answer) != nil || !answer.Success {
-		return "", "", false
+		return pageDocument{}
 	}
-	return answer.Data.Result.Mark, answer.Data.Result.Says, true
+	status, err := answer.Data.Result.Status.Int64()
+	if err != nil {
+		status = 0
+	}
+	return pageDocument{status: int(status), mark: answer.Data.Result.Mark, says: answer.Data.Result.Says, read: true}
 }
 
 // answeredSlowly stamps a step the daemon did not answer, and reports whether
@@ -860,32 +878,6 @@ func (p *browserPage) notRun() string {
 func isReportingCommand(cmd []string) bool {
 	return isCommand(cmd, browserCmdScreenshot) || isCommand(cmd, browserCmdErrors) ||
 		isCommand(cmd, browserCmdConsole) || isCommand(cmd, browserCmdNetwork)
-}
-
-// documentStatus is the page document's HTTP status as the browser got it
-// (browserDocumentStatusProbe, bounded by browserLivenessTimeout); 0 when it
-// cannot tell.
-func documentStatus(ctx context.Context, run browserStepExec) int {
-	pctx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
-	defer cancel()
-	out, _, err := run(pctx, browserDocumentStatusProbe)
-	if err != nil {
-		return 0
-	}
-	var answer struct {
-		Success bool `json:"success"`
-		Data    struct {
-			Result json.Number `json:"result"`
-		} `json:"data"`
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(out)), &answer) != nil || !answer.Success {
-		return 0
-	}
-	status, err := answer.Data.Result.Int64()
-	if err != nil {
-		return 0
-	}
-	return int(status)
 }
 
 // browserPageProbe sends a page's server one plain request and answers its

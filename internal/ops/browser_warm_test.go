@@ -588,8 +588,8 @@ func TestRunBrowserSteps_ServerErrorPage_SkipsTheCallersCommands(t *testing.T) {
 				switch {
 				case args[0] == "open":
 					return tt.open.stdout, "", nil
-				case args[0] == "eval" && slices.Equal(args, browserDocumentStatusProbe):
-					return `{"success":true,"data":{"origin":"u","result":502},"error":null}`, "", nil
+				case args[0] == "eval" && slices.Equal(args, browserDocumentProbe):
+					return `{"success":true,"data":{"origin":"u","result":{"status":502,"mark":"","says":""}},"error":null}`, "", nil
 				}
 				return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
 			}
@@ -627,8 +627,8 @@ func TestRunBrowserSteps_HealthyPage_RunsEveryCommand(t *testing.T) {
 	var seen [][]string
 	run := func(_ context.Context, args []string) (string, string, error) {
 		seen = append(seen, args)
-		if args[0] == "eval" && slices.Equal(args, browserDocumentStatusProbe) {
-			return `{"success":true,"data":{"origin":"u","result":200},"error":null}`, "", nil
+		if args[0] == "eval" && slices.Equal(args, browserDocumentProbe) {
+			return `{"success":true,"data":{"origin":"u","result":{"status":200,"mark":"","says":""}},"error":null}`, "", nil
 		}
 		return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
 	}

@@ -15,7 +15,7 @@ import (
 const browserShotTimeoutSeconds = 60
 
 // browserShotStatusProbe answers the HTTP status of the page's own document
-// (browserDocumentStatusProbe's read), or -1 when the tab shows no http(s)
+// (browserDocumentProbe's status), or -1 when the tab shows no http(s)
 // document — the browser's own error page for an address that did not answer.
 var browserShotStatusProbe = []string{browserCmdEval,
 	"location.protocol.startsWith('http')?((performance.getEntriesByType('navigation')[0]||{}).responseStatus||0):-1"}

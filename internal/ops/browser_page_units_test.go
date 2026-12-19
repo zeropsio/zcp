@@ -214,7 +214,7 @@ func TestBrowserPage_BPDevsup_TheSupervisorsPageFailsTheCall(t *testing.T) {
 // page that becomes the app's is walked, one that becomes the supervisor's
 // final page fails in its words.
 // witness: internal/ops/browser_warm.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
-// witness: internal/ops/browser_warm.go | 		if !read { → 		if !read && false {
+// witness: internal/ops/browser_warm.go | 		if !doc.read { → 		if !doc.read && false {
 func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -237,24 +237,18 @@ func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) 
 			run := func(ctx context.Context, args []string) (string, string, error) {
 				mu.Lock()
 				defer mu.Unlock()
-				switch {
-				case slices.Equal(args, browserDocumentStatusProbe):
-					if holds < appAt {
-						return `{"success":true,"data":{"result":503}}`, "", nil
-					}
-					return `{"success":true,"data":{"result":200}}`, "", nil
-				case len(args) == 2 && args[0] == browserCmdEval && strings.Contains(args[1], devsup.PageMarkName):
+				if slices.Equal(args, browserDocumentProbe) {
 					holds++
 					if holds < 2 {
-						return `{"success":true,"data":{"result":{"mark":"hold","says":"web is starting."}}}`, "", nil
+						return `{"success":true,"data":{"result":{"status":503,"mark":"hold","says":"web is starting."}}}`, "", nil
 					}
 					if holds < appAt {
 						return "", "", errors.New("CDP command timed out")
 					}
 					if tc.after == "" {
-						return `{"success":true,"data":{"result":{"mark":"","says":"the shop"}}}`, "", nil
+						return `{"success":true,"data":{"result":{"status":200,"mark":"","says":""}}}`, "", nil
 					}
-					return `{"success":true,"data":{"result":{"mark":"final","says":"web exited with code 1."}}}`, "", nil
+					return `{"success":true,"data":{"result":{"status":503,"mark":"final","says":"web exited with code 1."}}}`, "", nil
 				}
 				return b.run(ctx, args)
 			}
