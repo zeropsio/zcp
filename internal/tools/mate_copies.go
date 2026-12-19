@@ -428,11 +428,15 @@ func (o *mateCopyObserver) scan(ctx context.Context) {
 // readUnknown reads an unknown copy until observe sees it leave unknown and
 // cancels: at once, then after each pause of copyRereads, then every
 // copyRereadEvery. A read that fails, or one the platform client is not yet
-// built for, leaves the copy unknown for the next.
+// built for, leaves the copy unknown for the next. The cancel ends only the
+// pause: a read runs to its end, since its own state report is what makes
+// observe cancel, and a lease's servers and address are read after it.
 func (o *mateCopyObserver) readUnknown(ctx context.Context, target ops.MateCopyTarget) {
+	stop := ctx.Done()
+	ctx = context.WithoutCancel(ctx)
 	for reads := 0; ; reads++ {
 		select {
-		case <-ctx.Done():
+		case <-stop:
 			return
 		case <-time.After(copyRereadAfter(reads)):
 		}
