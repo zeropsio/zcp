@@ -614,12 +614,12 @@ func TestPoolMigrateFingerprint_UnchangedEqual_EachChangeNamed(t *testing.T) {
 	}
 }
 
-// TestPoolMigrateBundle_StatDirtyTree_BundlesAsClean: a tracked file
+// TestPoolMigrateBundle_PMStatDirty_ATreeWithStaleStatDataBundlesAsClean: a tracked file
 // rewritten with the same bytes (a tool, a copy) leaves the index's stat data
 // stale; the fingerprint and the bundle read the tree as clean, and the
 // checkout's own index stays as it was.
 // witness: internal/ops/pool_migrate_bundle.go | GIT_INDEX_FILE="$Z/index" git update-index -q --refresh >/dev/null 2>&1 || : → :
-func TestPoolMigrateBundle_StatDirtyTree_BundlesAsClean(t *testing.T) {
+func TestPoolMigrateBundle_PMStatDirty_ATreeWithStaleStatDataBundlesAsClean(t *testing.T) {
 	t.Parallel()
 	root := censusCleanRepo(t, censusBase(t))
 	app := filepath.Join(root, "app.txt")
