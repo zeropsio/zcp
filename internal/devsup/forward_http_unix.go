@@ -137,6 +137,7 @@ func (f *forward) heldPage(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
+	h.Set(PageMarkHeader, pageMark(v))
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = w.Write(holdingPage(v))
 }

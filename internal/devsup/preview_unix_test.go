@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
@@ -908,5 +909,35 @@ func TestPreview_PVDropped_ARequestWhoseMethodCameSplitGetsTheHoldingPage(t *tes
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("a dropped request whose method came split got %d, want the holding page", resp.StatusCode)
+	}
+}
+
+// witness: internal/devsup/forward_unix.go | "Content-Type: text/html; charset=utf-8", PageMarkHeader + ": " + pageMark(v)} → "Content-Type: text/html; charset=utf-8"}
+// witness: internal/devsup/forward_http_unix.go | 	h.Set(PageMarkHeader, pageMark(v)) → 	h.Set(PageMarkHeader, "")
+func TestForward_PVMarkHead_TheHoldingPagesAnswerCarriesItsMark(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []previewKind{previewHold, previewFinal} {
+		view := func() (previewView, <-chan struct{}) { return previewView{kind: kind}, nil }
+		f := &forward{name: "web", view: view}
+		want := pageMark(previewView{kind: kind})
+
+		var raw bytes.Buffer
+		if err := f.heldAnswer(&raw); err != nil {
+			t.Fatalf("heldAnswer: %v", err)
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(&raw), nil)
+		if err != nil {
+			t.Fatalf("read the answer: %v", err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get(PageMarkHeader); resp.StatusCode != http.StatusServiceUnavailable || got != want {
+			t.Errorf("connection answer = %d %s %q, want 503 with %q", resp.StatusCode, PageMarkHeader, got, want)
+		}
+
+		rec := httptest.NewRecorder()
+		f.heldPage(rec)
+		if got := rec.Header().Get(PageMarkHeader); rec.Code != http.StatusServiceUnavailable || got != want {
+			t.Errorf("HTTP answer = %d %s %q, want 503 with %q", rec.Code, PageMarkHeader, got, want)
+		}
 	}
 }

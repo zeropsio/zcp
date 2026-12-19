@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/zeropsio/zcp/internal/devsup"
 )
 
 // The kept sign-in's own way into Chrome (docs/spec-mate.md §2.6c): zcp
@@ -377,11 +379,13 @@ func (p *browserPageSession) observe(msg browserCDPMessage) {
 		var event struct {
 			Type     string `json:"type"`
 			Response struct {
-				Status int    `json:"status"`
-				URL    string `json:"url"`
+				Status  int               `json:"status"`
+				URL     string            `json:"url"`
+				Headers map[string]string `json:"headers"`
 			} `json:"response"`
 		}
-		if json.Unmarshal(msg.Params, &event) == nil && (event.Type == "Document" || event.Type == "Script") && event.Response.Status >= 500 && event.Response.Status < 600 {
+		if json.Unmarshal(msg.Params, &event) == nil && (event.Type == "Document" || event.Type == "Script") && event.Response.Status >= 500 && event.Response.Status < 600 &&
+			!devsupAnswered(event.Response.Headers) {
 			fault = fmt.Sprintf("%s answered HTTP %d: %s", strings.ToLower(event.Type), event.Response.Status, event.Response.URL)
 		}
 	}
@@ -392,6 +396,19 @@ func (p *browserPageSession) observe(msg browserCDPMessage) {
 		}
 		p.mu.Unlock()
 	}
+}
+
+// devsupAnswered tells the dev-server supervisor's own holding page by the
+// mark its answer carries (devsup PV-MARKHEAD): its 503 is no fault of the
+// app's, which the call reports in that page's own words (BP-DEVSUP), so it
+// never stands first ahead of the app's real error once the app answers.
+func devsupAnswered(headers map[string]string) bool {
+	for name, value := range headers {
+		if strings.EqualFold(name, devsup.PageMarkHeader) && (value == devsup.PageMarkHold || value == devsup.PageMarkFinal) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *browserPageSession) failure() string {

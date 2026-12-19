@@ -37,9 +37,15 @@ const holdWait = 25 * time.Second
 // The page reads it across origins (its sandboxed frame gives it an opaque
 // one), so the port's own answers to the held request allow any origin.
 const (
-	holdHeader = "X-Zcp-Devsup"
+	holdHeader = PageMarkHeader
 	holdAgain  = "again"
 )
+
+// PageMarkHeader carries the holding page's mark (PageMarkHold or
+// PageMarkFinal) on the port's own answer with that page, so a program that
+// watches responses, zcp's browser, tells the supervisor's 503 from the
+// app's (PV-MARKHEAD).
+const PageMarkHeader = "X-Zcp-Devsup"
 
 // previewKind is what the preview port does with a connection.
 type previewKind int

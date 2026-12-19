@@ -515,3 +515,22 @@ func TestBrowserPage_BPRetry_ACutCallSaysCheckWhatTookEffectFirst(t *testing.T) 
 		})
 	}
 }
+
+// BP-FAILED-HOLD — the supervisor's holding page answered 503 while the
+// server started; once the app answered, its own first error is the cause a
+// failed step carries, not that 503 (a starting server's 503 hid it).
+// witness: internal/ops/browser_cdp.go | 			!devsupAnswered(event.Response.Headers) { → 			true {
+func TestBrowserPage_BPFailedHold_TheHoldingPagesAnswerIsNoFaultOfTheApps(t *testing.T) {
+	t.Parallel()
+	p := &browserPageSession{session: "s1"}
+	held := `{"type":"Document","response":{"status":503,"url":"https://app.example/","headers":{"x-zcp-devsup":"hold"}}}`
+	app := `{"type":"Document","response":{"status":500,"url":"https://app.example/","headers":{"Content-Type":"text/html"}}}`
+	p.observe(browserCDPMessage{SessionID: "s1", Method: "Network.responseReceived", Params: json.RawMessage(held)})
+	if got := p.failure(); got != "" {
+		t.Fatalf("after the holding page: failure = %q, want none", got)
+	}
+	p.observe(browserCDPMessage{SessionID: "s1", Method: "Network.responseReceived", Params: json.RawMessage(app)})
+	if got, want := p.failure(), "document answered HTTP 500: https://app.example/"; got != want {
+		t.Fatalf("after the app: failure = %q, want %q", got, want)
+	}
+}
