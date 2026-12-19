@@ -67,7 +67,7 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			"[\"wait\",\"<sel>\"] or [\"wait\",\"--text\",\"<text>\"] — never for a fixed time. " +
 			"Only wait polls (25 s, or [\"wait\",\"<sel>\",\"--timeout\",\"<ms>\"] up to 120000; on a dev server, text that has not come by then: read zerops_dev_server action=logs hostname=\"<host>\", then wait again); click, fill, check, find, get and is look once " +
 			"and fail at once on an element that is not there yet. " +
-			"One warm Chrome serves every call, one at a time (waiting within timeoutSeconds); a call's tabs close when it ends. A call that times out, is cancelled " +
+			"One warm Chrome serves every call, one at a time: never send two in parallel (the second waits within timeoutSeconds); a call's tabs close when it ends. A call that times out, is cancelled " +
 			"or wedges Chrome returns its finished steps and recycles the browser. " +
 			"isolation: \"tab\" (default) keeps cookies, storage, HTTP cache and service workers from earlier calls, and the sign-in across browser restarts. " +
 			"\"fresh-context\" starts with none of them — only for the first check after a deploy that changed sign-in, storage, " +
@@ -77,7 +77,7 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			"browserRecycled: true means the call ended unclean and the browser was stopped (not set by a fresh-context call's clean stop). " +
 			"Each step's errorKind: selector-not-found, not-editable, timeout, wedge, invalid-command " +
 			"(fix the command, not the page), stale-ref, " +
-			"script-timeout (your eval's promise never settled, e.g. awaiting a looping animation's finished; the page is alive), " +
+			"script-timeout (your eval's promise never settled; the page is alive), " +
 			"slow-page, server-error (the message says what to do) or other. " +
 			"commands[] vocabulary (<sel> is a CSS selector): " +
 			"[\"find\",\"role\",\"button\",\"click\",\"--name\",\"Submit\"], [\"find\",\"label\",\"<text>\",\"check\"], " +
@@ -91,17 +91,15 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			"find's action follows its value and is only click, fill, check, hover or text; a role's name goes in --name after the action, " +
 			"never as a positional; find cannot get or is — read state with get/is on a CSS selector (a checkbox: [\"is\",\"checked\",\"<sel>\"]). " +
 			"--name matches a substring (\"Sign in\" hits \"Sign in with passkey\"); --exact matches the whole name. " +
-			"An @eN ref exists only after a snapshot earlier in the SAME call and dies with the call's tab: never reuse one from an earlier call " +
-			"or guess one; prefer find role|label|text or CSS. " +
+			"An @eN ref lives only in the SAME call, after its snapshot: never reuse or guess one; prefer find role|label|text or CSS. " +
 			"open, close, window and tab new/close never run (invalid-command steps); popups: see commands. " +
 			"{{env:KEY}} in an argument: see commands. " +
 			"screenshot=true captures the viewport after your commands run, fullPage=true for the whole page as one image — an image block beside the result, " +
 			browserPictureWords(inMate) +
 			"Returns: steps[], errorsOutput, consoleOutput (warnings and errors; [\"console\"] in commands gives every level), " +
 			"networkOutput (4xx/5xx; a request with no status — failed or in flight — is not listed), " +
-			"durationMs, queuedMs, queuedBehind, freshBrowser, browserRecycled, failedSteps, message, keptSignIn; outputs past 20k chars are cut; fullResult names a file with all of it. " +
-			"To say how a call ran, report the result's durationMs, freshBrowser and browserRecycled; a script that summarises results keeps them. " +
-			"Calls share the container's one browser: send them one at a time, never in parallel; a call sent beside another waits its turn, queuedMs says how long and queuedBehind behind which calls, and durationMs counts only its own walk.",
+			"durationMs (its own walk), queuedMs and queuedBehind (its wait, behind which calls), freshBrowser, browserRecycled, failedSteps, message, keptSignIn; outputs past 20k chars are cut; fullResult names a file with all of it. " +
+			"To say how a call ran, report durationMs, freshBrowser and browserRecycled; a script that summarises results keeps them.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Drive browser via agent-browser",
 			IdempotentHint:  false,
