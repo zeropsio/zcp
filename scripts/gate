@@ -3,13 +3,14 @@
 # check of origin/main..HEAD replays new witnesses and refuses new cases outside the units. The gate
 # also runs native lint of the packages that range affects, go vet (default and build-tagged), go
 # build for this machine and for CI's other two platforms, static as CI builds them (linux/amd64
-# with its test files, by go vet; windows/amd64) and T1 (scripts/t1: every unit case and no other test; its time prints and never
-# blocks). The lint of other platforms stays CI's. Run it from anywhere in a worktree:
+# with its test files, by go vet; windows/amd64), T1 (scripts/t1: every unit case and no other test; its time prints and never
+# blocks) and the readers (scripts/check_changed.py --readers: the short tests of the packages that read a changed
+# file by path, as its TEST_READERS and reader rules name them, since their cases are rarely units). The lint of other platforms stays CI's. Run it from anywhere in a worktree:
 #
 #   scripts/gate
 #
 # Every check runs, so one red run names every red one. Green exits 0 with nothing on stdout; red
-# exits 1 with the red checks on one stdout line (` witness lint vet vet-tags build platforms t1`, each
+# exits 1 with the red checks on one stdout line (` witness lint vet vet-tags build platforms t1 readers`, each
 # with a leading space; scripts/land puts it into its `gate` refusal). Everything else goes to stderr.
 # go vet and go build compile every non-ignored file on disk, so the gate judges the tree as it is;
 # scripts/land refuses untracked files before calling it. The gate holds every check itself: a
@@ -40,4 +41,5 @@ platforms() {
 }
 platforms >&2 || red+=" platforms"
 go run ./scripts/t1 >&2 || red+=" t1"
+python3 scripts/check_changed.py --base origin/main --readers >&2 || red+=" readers"
 [ -z "$red" ] || { echo "$red"; exit 1; }

@@ -156,6 +156,22 @@ class CheckChangedTests(unittest.TestCase):
                 self.assertEqual(self.run_plan([file])["packages"],
                                  ["./" + p for p in sorted(readers | {"internal/content"})])
 
+    # witness: scripts/check_changed.py | "readers": ["./" + p for p in sorted(readers & by_dir.keys())], → "readers": [],
+    def test_readers_are_the_packages_that_read_a_changed_source(self):
+        # The gate's readers step: a Go change anywhere is read by internal/content's lints
+        # (agent_git_lint_test.go globs ../hq/*.go); a tools change by internal/workflow's.
+        names = {"internal/content", "internal/hq", "internal/tools", "internal/workflow",
+                 "internal/unrelated"}
+        self.graph.write_text("\n".join(json.dumps({
+            "ImportPath": MODULE + "/" + name, "Dir": str(self.root / name)}) for name in names))
+        cases = [
+            ("internal/hq/scratch.go", ["./internal/content"]),
+            ("internal/tools/x.go", ["./internal/content", "./internal/workflow"]),
+        ]
+        for file, readers in cases:
+            with self.subTest(file=file):
+                self.assertEqual(self.run_plan([file])["readers"], readers)
+
     # witness: scripts/check_changed.py | if args.tests: → if True:
     def test_precommit_runs_selected_lint_without_tests(self):
         scripts = self.root / "scripts"

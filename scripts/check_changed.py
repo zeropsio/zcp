@@ -158,8 +158,11 @@ def select(root, files, packages, by_range):
         lint = set(by_dir)
     if wide or unresolved:
         selected = set(by_dir)
+    # The readers alone are the gate's readers step: T1 runs unit cases only, and a reader's
+    # cases (a lint over another package's sources) are rarely units.
     return {"files": sorted(files), "packages": ["./" + p for p in sorted(selected)],
             "lint": ["./" + p for p in sorted(lint)],
+            "readers": ["./" + p for p in sorted(readers & by_dir.keys())],
             "unresolved": sorted(unresolved), "wide": sorted(wide)}
 
 
@@ -218,6 +221,9 @@ def main():
     parser.add_argument("--files", nargs="*", help="explicit repository-relative changed paths")
     parser.add_argument("--tests", action="store_true",
                         help="also run the selection's short tests (explicit requests only)")
+    parser.add_argument("--readers", action="store_true",
+                        help="run only the short tests of the packages that read a changed file by "
+                             "path, as scripts/gate does, and no lint")
     args = parser.parse_args()
     root = Path(output("git", "rev-parse", "--show-toplevel").strip()).resolve()
     os.chdir(root)
@@ -228,7 +234,7 @@ def main():
         files = output("git", "diff", *revision, "--name-only", "--no-renames", "-z").split("\0")
         files = [file for file in files if file]
     plan = select(root, files, package_graph(), args.base is not None) if files else {
-        "files": [], "packages": [], "lint": [], "unresolved": [], "wide": []}
+        "files": [], "packages": [], "lint": [], "readers": [], "unresolved": [], "wide": []}
     if args.plan:
         print(json.dumps(plan, indent=2))
         return
@@ -237,9 +243,12 @@ def main():
     for reason in plan["wide"]:
         print(f"Global input: {reason}; selecting all packages", flush=True)
     selected, linted = plan["packages"], plan["lint"]
+    if args.readers:
+        print("Changed-reader packages: " + (" ".join(plan["readers"]) or "none"), flush=True)
     if args.tests:
         print("Changed-test packages: " + (" ".join(selected) or "none"), flush=True)
-    print("Changed-lint packages: " + (" ".join(linted) or "none"), flush=True)
+    if not args.readers:
+        print("Changed-lint packages: " + (" ".join(linted) or "none"), flush=True)
     # Honor the hook's index when selecting, then release its repository binding.
     # Tests create their own repositories; inheriting GIT_DIR/GIT_INDEX_FILE
     # would make their git commands mutate the caller's checkout instead.
@@ -250,6 +259,10 @@ def main():
                         "-p", "test_check_changed.py"], env=check_env, check=True)
     if args.tests and selected:
         run_tests(selected, check_env)
+    if args.readers:
+        if plan["readers"]:
+            run_tests(plan["readers"], check_env)
+        return
     if linted:
         # No --timeout: a verdict never depends on how loaded the machine is.
         subprocess.run([str(root / "tools/golangci-lint.sh"), "run", *linted],
