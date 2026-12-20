@@ -15,6 +15,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -661,6 +662,42 @@ func TestPooledPlan_PPPublic_ThePlansIntentReachesThePool(t *testing.T) {
 			}
 			if got := parts[0].tierPair("site", "").PublicAccess; got != tt.publicAccess {
 				t.Errorf("the stand-up's pair carries publicAccess %q, want %q: the pool is recorded with another intent than the plan's", got, tt.publicAccess)
+			}
+		})
+	}
+}
+
+// PP-SETUPDOOR — Setups a person wrote that a pool cannot run are refused
+// and never rewritten by zcp; whose fix it is follows where the code is
+// kept: kept in Mate (no origin, or one only followed) the agent's, on the
+// Draft that carries the parts; kept on GitHub the person's there; a state
+// that does not read, or another error, leaves the refusal as written.
+// witness: internal/tools/pooled_draft.go | if r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub { → if r.Name == repository && r.Origin != nil {
+func TestKeptInMate_PPSetupDoor_KeptInMateTheFixIsTheMatesDraft(t *testing.T) {
+	t.Parallel()
+	const followed = "https://github.com/acme/docs"
+	heard := func(repos ...hq.MateRepo) hq.MateRead { return hq.HeardMateRead(hq.MateFacts{Repos: repos}) }
+	refused := platform.NewPlatformError(platform.ErrPrerequisiteMissing, "refused", "")
+	refused.Cause = &ops.SetupRefusedError{Lacks: []string{"setup \"docspool\" run.ports lacks 4004."}}
+	tests := []struct {
+		name string
+		read hq.MateRead
+		err  error
+		kept bool
+	}{
+		{name: "followed, kept in Mate", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}}), err: refused, kept: true},
+		{name: "an HQ naming no mode", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: followed}}), err: refused, kept: true},
+		{name: "no origin", read: heard(hq.MateRepo{Name: "docs"}), err: refused, kept: true},
+		{name: "another repository kept on GitHub", read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}}), err: refused, kept: true},
+		{name: "kept on GitHub", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}}), err: refused},
+		{name: "the state unread", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, err: refused},
+		{name: "another error", read: heard(hq.MateRepo{Name: "docs"}), err: errors.New("other")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := keptInMate(stateReadRepos{read: tt.read}, "docs", tt.err); got != tt.kept {
+				t.Errorf("keptInMate = %v, want %v", got, tt.kept)
 			}
 		})
 	}

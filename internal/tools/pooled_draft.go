@@ -121,11 +121,16 @@ func draftTitle(parts []pooledPlanPart) string {
 // Draft where its tiers gain the parts, and only then pushes the setups on
 // the branch and the tier entries on the same branch in the recipe
 // repository. Setups a person wrote that a pool cannot run are refused
-// before anything is opened, and a Mate below changes protocol 4 before
+// before anything is opened, except where the code is kept in Mate: there
+// the refusal leaves the Draft open for the agent's fix on its branch
+// (repairOnDraft). A Mate below changes protocol 4 is refused before
 // anything is written.
 func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, scratch *hq.Scratch, appID, repository, mainHead string, held setupFiles, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
-	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
+	// Setups a person wrote that a pool cannot run refuse the plan before
+	// anything is opened, except where the code is kept in Mate: there the
+	// fix goes on the Draft opened next, whose branch draftSetups reads.
+	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil && !keptInMate(repos, repository, err) {
 		return err
 	}
 	// A plan names every part of its repository; a part whose pool setup main
@@ -172,6 +177,9 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	}
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
+		if keptInMate(repos, repository, err) {
+			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened)
+		}
 		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
 	group, err := b.draftTierEdits(ctx, repos, appID, repository, draft.branch, drafted, zeropsYAML)
@@ -335,9 +343,11 @@ func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []p
 	var baseErr *ops.SeedBaseError
 	switch {
 	case errors.As(err, &refused):
-		return nil, "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s at %s holds setups a dev pool cannot run, and zcp never rewrites what a person wrote (refused): %s", full, shortCommit(at), refused.Error()),
 			"Nothing was written or imported. Tell the person what this names; once a change of theirs fixes it, send the same plan again.")
+		refusal.Cause = refused
+		return nil, "", refusal
 	case errors.As(err, &baseErr):
 		return nil, "", platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
 			"Nothing was written or imported. Choose a type whose bases Zerops lists, then send the plan again.")
@@ -351,6 +361,74 @@ func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []p
 		}
 	}
 	return files, zeropsYAML, nil
+}
+
+// keptInMate is whether err is a refusal of setups a person wrote that a
+// pool cannot run, in repository whose code is kept in Mate (no origin, or
+// one only followed, as followedMainRefusal reads it): there the fix is the
+// agent's, on the Draft that carries the parts, which the person accepts —
+// zcp still never rewrites what a person wrote, and nobody is sent to push
+// to GitHub. Kept on GitHub, HQ takes main from GitHub and the fix is the
+// person's change there; a state that does not read, and any other err,
+// answer false and the refusal stands as zcp wrote it.
+func keptInMate(repos partRepositories, repository string, err error) bool {
+	var refused *ops.SetupRefusedError
+	if !errors.As(err, &refused) {
+		return false
+	}
+	rows, readErr := repos.ReadMate(hq.MatePartRepos).Repos()
+	if readErr != nil {
+		return false
+	}
+	for _, r := range rows {
+		if r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub {
+			return false
+		}
+	}
+	return true
+}
+
+// repairOnDraft is the refusal err of setups a person wrote, in a
+// repository whose code is kept in Mate, once the Draft that carries the
+// parts is open on its branch: the Draft stays open, holding nothing of
+// zcp's, and the agent fixes exactly what the refusal names on that branch
+// (repoURL the repository's address in HQ, "" unknown), then sends the same
+// plan again, which adds the parts on the same Draft.
+func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange) error {
+	var said *platform.PlatformError
+	if !errors.As(err, &said) {
+		return err
+	}
+	branch := opened.Change.Branch
+	clone := fmt.Sprintf("clone %s from HQ and check out %q (cut from origin/main where HQ has no such branch yet)", repository, branch)
+	if repoURL != "" {
+		clone = "`" + hq.RepoClone(repoURL, repository) + " && cd " + repository + " && (git checkout " + branch + " || git checkout -b " + branch + " origin/main)`"
+	}
+	kept := *said
+	if opened.Created {
+		kept.Message += fmt.Sprintf(" zcp opened change #%d on the branch %q for the parts and wrote nothing on it: it stays open for the fix.", opened.Change.Number, branch)
+	} else {
+		kept.Message += fmt.Sprintf(" The parts ride on change #%d, on the branch %q, which zcp wrote nothing on.", opened.Change.Number, branch)
+	}
+	kept.Suggestion = fmt.Sprintf("Nothing was written or imported. The code of %s is kept in Mate, so the fix is yours, on change #%d, which the person accepts — never ask them to push it to GitHub or anywhere else: "+
+		"in your own shell, where git asks `zcp hq git-credential`, %s, fix exactly what this names and nothing else (a port the pool lacks goes under that setup's run.ports as `- port: <n>` with `httpSupport: true`), commit, and `git push origin %s` (never main, never force). "+
+		"Then send the same plan again: zcp adds the parts on the same change. Tell the person in one sentence what the change fixes and that it waits for them to accept it.",
+		repository, opened.Change.Number, clone, branch)
+	return &kept
+}
+
+// repositoryURL is the address of repository of appID in this Mate's HQ;
+// "" where its identity names no organisation.
+func (b *pooledBirth) repositoryURL(appID, repository string) string {
+	if b.d.identity == nil {
+		return ""
+	}
+	id := b.d.identity()
+	url, err := hq.RepoURLAt(id.Origin, id.OrgID, appID, repository)
+	if err != nil {
+		return ""
+	}
+	return url
 }
 
 // draftTiers is what the parts' tier entries write in the recipe

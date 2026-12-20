@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -912,4 +913,149 @@ func askedWhileWorking() hq.ChangeStanding {
 // draftStanding is HQ's standing of a Draft that reads kind.
 func draftStanding(kind string) hq.ChangeStanding {
 	return hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}
+}
+
+// sitePoolYAML is a zerops.yaml a person wrote with the part site's pool
+// setup as a pool runs it, or, short, without its ports from 4004 on.
+func sitePoolYAML(t *testing.T, birth *pooledBirth, parts []pooledPlanPart, short bool) string {
+	t.Helper()
+	files, err := ops.SetupFiles(birth.poolParts(parts), schema.Embedded(), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, _ := strings.Cut(files["zerops.yaml"], "  - setup: site\n")
+	var out []string
+	lines := strings.Split(body, "\n")
+	for i := 0; i < len(lines); i++ {
+		var port int
+		if _, err := fmt.Sscanf(strings.TrimSpace(lines[i]), "- port: %d", &port); err == nil && short && port >= 4004 {
+			i++ // its httpSupport line
+			continue
+		}
+		out = append(out, lines[i])
+	}
+	return strings.Join(out, "\n")
+}
+
+// pushAsMate pushes files onto branch of the application's repository repo,
+// cut from main where the branch is not there yet, as the Mate's agent in
+// its own shell does.
+func (l *newPartLab) pushAsMate(repo, branch string, files map[string]string) {
+	l.t.Helper()
+	f := l.hq
+	clone := filepath.Join(l.t.TempDir(), "fix")
+	f.git(l.t.Context(), "", "clone", "-q", f.repoDir(f.appID, repo), clone)
+	if l.refHead(repo, "refs/heads/"+branch) != "" {
+		f.git(l.t.Context(), clone, "checkout", "-q", branch)
+	} else {
+		f.git(l.t.Context(), clone, "checkout", "-q", "-b", branch, "origin/main")
+	}
+	for name, body := range files {
+		// replayed, git made no clone: the work's directories are Go's
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(clone, name)), 0o700); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(clone, name), []byte(body), 0o600); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	f.git(l.t.Context(), clone, "add", "-A")
+	f.git(l.t.Context(), clone, "-c", "user.name=Mate", "-c", "user.email=mate@example.invalid", "commit", "-qm", "Add the ports a dev pool needs")
+	if out, err := f.lab.combined(l.t.Context(), "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1"),
+		"git", "-C", clone, "push", "-q", "origin", "HEAD:refs/heads/"+branch); err != nil {
+		l.t.Fatalf("the fix's push: %v\n%s", err, out)
+	}
+}
+
+// NP-KEPT-REPAIR — Where the code is kept in Mate, a pool setup a person
+// wrote that a pool cannot run refuses the plan with the Draft that carries
+// the parts left open, nothing of zcp's on it, and its branch named for the
+// agent's own fix, never the person sent to GitHub; once the fix is pushed
+// there, the same plan adds the parts on that Draft. Kept on GitHub, the
+// plan is refused before anything is opened, the fix the person's there.
+// witness: internal/tools/pooled_draft.go | return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened) → return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
+// witness: internal/tools/pooled_draft.go | if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil && !keptInMate(repos, repository, err) { → if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
+func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	t.Run("kept in Mate", func(t *testing.T) {
+		t.Parallel()
+		lab := newNewPartLab(t, false, true)
+		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+		mainBefore := lab.refHead("app", "refs/heads/main")
+		branch := "mate/" + labMate + "/1"
+
+		err := lab.plan()
+
+		var refusal *platform.PlatformError
+		if !errors.As(err, &refusal) || refusal.Code != platform.ErrPrerequisiteMissing {
+			t.Fatalf("plan = %v, want the person's setup refused", err)
+		}
+		for _, want := range []string{"kept in Mate", "git push origin " + branch, "httpSupport: true", "accept", "never ask them to push it to GitHub"} {
+			if !strings.Contains(refusal.Suggestion, want) {
+				t.Errorf("the suggestion lacks %q: %s", want, refusal.Suggestion)
+			}
+		}
+		if strings.Contains(refusal.Suggestion, "once a change of theirs") {
+			t.Errorf("the suggestion still sends the person: %s", refusal.Suggestion)
+		}
+		if lab.hq.answeredOpen("app", branch) == nil {
+			t.Fatalf("no change of the Mate is open on %s: the fix has no Draft to go on", branch)
+		}
+		if head := lab.refHead("app", "refs/heads/"+branch); head != "" && head != mainBefore {
+			t.Errorf("zcp wrote %s on %s", head, branch)
+		}
+
+		lab.pushAsMate("app", branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+		if err := lab.plan(); err != nil {
+			t.Fatalf("the plan after the fix: %v", err)
+		}
+		if d := lab.birth.draft; d == nil || d.branch != branch {
+			t.Fatalf("draft = %+v, want the same change on %s", d, branch)
+		}
+		if got := lab.refHead("app", "refs/heads/main"); got != mainBefore {
+			t.Errorf("main moved from %s to %s", mainBefore, got)
+		}
+		zerops := lab.fileAt("app", "refs/heads/"+branch, "zerops.yaml")
+		for _, want := range []string{"setup: sitepool", "setup: site\n", "port: 4010"} {
+			if !strings.Contains(zerops, want) {
+				t.Errorf("the Draft's zerops.yaml lacks %q:\n%s", want, zerops)
+			}
+		}
+	})
+	t.Run("kept in Mate, on the lease's Draft", func(t *testing.T) {
+		t.Parallel()
+		lab := newNewPartLab(t, false, true)
+		lab.leaseBranch("add-site")
+		lab.pushAsMate("app", "add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+
+		err := lab.plan()
+
+		var refusal *platform.PlatformError
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "git push origin add-site") {
+			t.Fatalf("plan = %v, want the fix named on the lease's branch add-site", err)
+		}
+		if lab.hq.answeredOpen("app", "add-site") == nil {
+			t.Error("no change of the Mate is open on add-site")
+		}
+	})
+	t.Run("kept on GitHub", func(t *testing.T) {
+		t.Parallel()
+		lab := newNewPartLab(t, false, true)
+		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+		lab.hq.mu.Lock()
+		lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
+		lab.hq.mu.Unlock()
+		lab.snapshotMate(t.Context())
+
+		err := lab.plan()
+
+		var refusal *platform.PlatformError
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "once a change of theirs fixes it") {
+			t.Fatalf("plan = %v, want the person's change named", err)
+		}
+		if n := lab.hq.openCount("app"); n != 0 {
+			t.Errorf("%d changes open in app, want none opened", n)
+		}
+	})
 }

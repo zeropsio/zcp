@@ -21,8 +21,12 @@ const RecipeRepo = "group"
 // a Mate's agent in its own shell: the clone keeps the helper that answers
 // git with the Mate's credential (`zcp hq git-credential`), so a later fetch
 // or push in it authenticates too.
-func RecipeClone(url string) string {
-	return "git clone -c credential.helper= -c 'credential.helper=!zcp hq git-credential' " + shellQuote(url) + " " + RecipeRepo
+func RecipeClone(url string) string { return RepoClone(url, RecipeRepo) }
+
+// RepoClone is the clone of the Mate's repository at url into dir, git asking
+// the Mate's own credential (`zcp hq git-credential`) for it.
+func RepoClone(url, dir string) string {
+	return "git clone -c credential.helper= -c 'credential.helper=!zcp hq git-credential' " + shellQuote(url) + " " + dir
 }
 
 // RecipeBranchRead is how a Mate's agent reads branch of the recipe
