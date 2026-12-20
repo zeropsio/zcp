@@ -301,6 +301,51 @@ func TestImportTool_RefusesAZcpServiceIntoAMate(t *testing.T) {
 	}
 }
 
+// TestImportTool_RefusesAGitBuildIntoAMate: inside a Mate a runtime built
+// straight from git (any host) is refused before anything applies, naming
+// the ask; outside a Mate, or without buildFromGit, the import goes on.
+// witness: internal/tools/import.go | if len(builds) == 0 { → if len(builds) >= 0 {
+func TestImportTool_RefusesAGitBuildIntoAMate(t *testing.T) {
+	t.Parallel()
+	const gitYAML = "project:\n  envVariables:\n    A: b\nservices:\n  - hostname: docs\n    type: nodejs@22\n    buildFromGit: https://github.com/zeropsio/docs@kh-mate\n"
+	tests := []struct {
+		name   string
+		mate   bool
+		yaml   string
+		refuse bool
+	}{
+		{"a GitHub build into a Mate", true, gitYAML, true},
+		{"another host into a Mate", true, "services:\n  - hostname: web\n    type: static\n    buildFromGit: https://gitlab.com/acme/web\n", true},
+		{"a runtime without git into a Mate", true, "services:\n  - hostname: api\n    type: nodejs@20\n", false},
+		{"a GitHub build outside a Mate", false, gitYAML, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mock := platform.NewMock().
+				WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{{ID: "svc-1", Name: "docs"}}})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			registerImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{MateEnabled: tt.mate}, nil)
+			result := callTool(t, srv, "zerops_import", map[string]any{"content": tt.yaml})
+			text := getTextContent(t, result)
+			if !tt.refuse {
+				if result.IsError {
+					t.Errorf("refused: %s", text)
+				}
+				return
+			}
+			if !result.IsError || !strings.Contains(text, "zerops_origin action=request") || !strings.Contains(text, "Nothing was imported") {
+				t.Errorf("want a refusal naming the ask, got: %s", text)
+			}
+			for call, n := range mock.CallCounts {
+				if n != 0 {
+					t.Errorf("a refused import called the platform: %s x%d", call, n)
+				}
+			}
+		})
+	}
+}
+
 // TestOverrideRecipeSteer_AsksOnlyForWhatLanded: an override's steer speaks
 // for a service only once its every process finished — a failed or
 // canceled change landed nothing the recipe could carry.

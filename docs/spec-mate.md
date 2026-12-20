@@ -4474,6 +4474,12 @@ crosses the conversation.
   HQ does not take, comes in that way too while `main` holds only HQ's initial commit
   (`git checkout -b <branch> upstream/main`), and `git merge upstream/main` takes its new work in
   only after that. The tool's description says the ask comes before a repository's code does.
+- **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
+  service carrying `buildFromGit`, any host and any address, before anything of it applies (its
+  project block included), naming the services, the ask (`zerops_origin action=request`) and the
+  plan: such a service builds outside every repository of the application, so it is neither answer
+  and Mate's Code, Drafts and Stage know nothing of it. A part in a Mate is born by the plan
+  (§3) from a repository in HQ. zcp `TestImportTool_RefusesAGitBuildIntoAMate`.
 - **Withdraw.** `zerops_origin action=withdraw` takes `url` (required: the address as it was asked,
   checked and canonicalised as a request's) and `repo` (optional: the HQ repository the ask named,
   resolved as for a request). The agent withdraws an ask it no longer needs — it re-planned, the

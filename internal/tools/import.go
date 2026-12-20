@@ -127,6 +127,9 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		if blocked := refuseSecondMate(rt, input); blocked != nil {
 			return blocked, nil, nil
 		}
+		if blocked := refuseGitBuildInAMate(rt, input); blocked != nil {
+			return blocked, nil, nil
+		}
 		if blocked := refuseBoxOutsideItsRegion(ctx, client, projectID, input); blocked != nil {
 			return blocked, nil, nil
 		}
@@ -184,6 +187,31 @@ func refuseSecondMate(rt runtime.Info, input ImportInput) *mcp.CallToolResult {
 	return convertError(platform.NewPlatformError(platform.ErrInvalidImportYml,
 		fmt.Sprintf("This import declares a zcp service (%s); a project holds one Mate, and this project's is this container. Nothing was imported.", strings.Join(hostnames, ", ")),
 		"Remove the zcp service from the import, then import again."))
+}
+
+// refuseGitBuildInAMate refuses, inside a Mate, an import whose runtime
+// service builds from a git address of its own (buildFromGit), any host:
+// such a service is neither answer to where its code is kept, and Mate's
+// Code, Drafts and Stage know nothing of it. A part in a Mate is born by the
+// plan from a repository of the application, after the person says where the
+// code is kept (zerops_origin). It runs before ops.Import, so nothing of the
+// document, its project block included, applies.
+func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResult {
+	if !rt.MateEnabled {
+		return nil
+	}
+	builds := ops.ImportedGitBuilds(input.Content, input.FilePath)
+	if len(builds) == 0 {
+		return nil
+	}
+	named := make([]string, 0, len(builds))
+	for _, b := range builds {
+		named = append(named, fmt.Sprintf("%s from %s", b.Hostname, b.URL))
+	}
+	first := builds[0].URL
+	return convertError(platform.NewPlatformError(platform.ErrInvalidImportYml,
+		fmt.Sprintf("This import builds %s straight from git; in a Mate a part is built from a repository of the application, so its code, Drafts and Stage are the Mate's. Nothing was imported.", strings.Join(named, ", ")),
+		fmt.Sprintf("Ask where the code is kept first: zerops_origin action=request url=<the repository's https address, from %s> repo=<the plan's repository> why=<one line>. Then plan the part with zerops_workflow bootstrap and bring the asked branch in through the repository.", first)))
 }
 
 // gateOverrideOnFailedHistory enforces docs/spec-workflows.md §8 "Recovery

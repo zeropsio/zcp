@@ -97,6 +97,40 @@ func ImportedZcpServices(content, filePath string) ([]string, error) {
 	return out, nil
 }
 
+// ImportedGitBuild is one runtime service of an import document that builds
+// from a git address of its own (buildFromGit).
+type ImportedGitBuild struct {
+	Hostname string
+	URL      string
+}
+
+// ImportedGitBuilds lists the runtime services of the import document that
+// carry buildFromGit, whatever the address. A document that does not parse
+// yields none: the import itself refuses it.
+func ImportedGitBuilds(content, filePath string) []ImportedGitBuild {
+	yamlContent, err := resolveInput(content, filePath)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Services []struct {
+			Hostname     string `yaml:"hostname"`
+			Type         string `yaml:"type"`
+			BuildFromGit string `yaml:"buildFromGit"`
+		} `yaml:"services"`
+	}
+	if yaml.Unmarshal([]byte(yamlContent), &doc) != nil {
+		return nil
+	}
+	var out []ImportedGitBuild
+	for _, svc := range doc.Services {
+		if strings.TrimSpace(svc.BuildFromGit) != "" && topology.IsRuntimeType(strings.TrimSpace(svc.Type)) {
+			out = append(out, ImportedGitBuild{Hostname: svc.Hostname, URL: strings.TrimSpace(svc.BuildFromGit)})
+		}
+	}
+	return out
+}
+
 // boxCapacityMessage is the part of the platform's message a Zerops Box's
 // create fails with outside prg1: "Sorry, there is currently not enough
 // hardware capacity to run your container." (live: ny1, 2026-10-23 and
