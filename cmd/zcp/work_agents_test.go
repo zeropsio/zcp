@@ -41,6 +41,7 @@ func TestRefreshAgentsAtWork_WaRelease_RewritesManagedBlock(t *testing.T) {
 	refreshAgentsAtWork(t.Context(), workAgents{
 		rt:          rt,
 		committed:   func(context.Context) bool { return true },
+		agentConfig: func(runtime.Info) {},
 		chief:       func() (bool, error) { return false, nil },
 		projectName: func(context.Context) (string, error) { return "App - Tim", nil },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -70,6 +71,7 @@ func TestRefreshAgentsAtWork_WaNameless_WritesNothing(t *testing.T) {
 	refreshAgentsAtWork(t.Context(), workAgents{
 		rt:          rt,
 		committed:   func(context.Context) bool { return true },
+		agentConfig: func(runtime.Info) {},
 		chief:       func() (bool, error) { return false, nil },
 		projectName: func(context.Context) (string, error) { return "", errors.New("no answer") },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -92,6 +94,7 @@ func TestRefreshAgentsAtWork_WaChiefUnknown_WritesNothing(t *testing.T) {
 	refreshAgentsAtWork(t.Context(), workAgents{
 		rt:          rt,
 		committed:   func(context.Context) bool { return true },
+		agentConfig: func(runtime.Info) {},
 		chief:       func() (bool, error) { return false, errors.New("hq did not answer") },
 		projectName: func(context.Context) (string, error) { return "App - Tim", nil },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -114,6 +117,7 @@ func TestRefreshAgentsAtWork_WaCommitted_CandidateWritesNothing(t *testing.T) {
 	refreshAgentsAtWork(t.Context(), workAgents{
 		rt:          rt,
 		committed:   func(context.Context) bool { return false },
+		agentConfig: func(runtime.Info) { t.Error("a candidate wrote the agents' configuration") },
 		chief:       func() (bool, error) { return false, nil },
 		projectName: func(context.Context) (string, error) { return "App - Tim", nil },
 		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -124,6 +128,26 @@ func TestRefreshAgentsAtWork_WaCommitted_CandidateWritesNothing(t *testing.T) {
 	}
 	if string(b) != staleAgents {
 		t.Errorf("AGENTS.md changed before the commit:\n%s", b)
+	}
+}
+
+// WA-CONFIG: the committed zcp's work start writes the agents' configuration
+// even when HQ and Zerops answer nothing the instructions need.
+// witness: cmd/zcp/work_agents.go | d.agentConfig(rt) → _ = rt
+func TestRefreshAgentsAtWork_WaConfig_WritesTheAgentsConfiguration(t *testing.T) {
+	t.Parallel()
+	_, rt := workAgentsRoot(t)
+	var got []runtime.Info
+	refreshAgentsAtWork(t.Context(), workAgents{
+		rt:          rt,
+		committed:   func(context.Context) bool { return true },
+		agentConfig: func(rt runtime.Info) { got = append(got, rt) },
+		chief:       func() (bool, error) { return false, errors.New("no answer") },
+		projectName: func(context.Context) (string, error) { return "", errors.New("no answer") },
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if len(got) != 1 || got[0] != rt {
+		t.Errorf("agent configuration written for %v, want once for %v", got, rt)
 	}
 }
 

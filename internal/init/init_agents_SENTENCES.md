@@ -1,0 +1,3 @@
+# The agents' configuration outside `zcp init` (`init_container.go`)
+
+- AA-REFRESH — RunAgentAdapters writes in a running container only each agent's zcp server entry and keys zcp alone owns (OpenCode's `mcp.zerops` with `codemode: false`, its `zerops_*` rule and AGENTS.md; Codex's `[mcp_servers.zerops]` and project trust; Claude's `mcpServers.zerops`), finding the agents on the PATH of the environment it is given, and writes no file whose content would not change. Breaks: an OpenCode Mate set up before a release keeps Code Mode until its container restarts, Codex in ~/.local/bin is skipped, or a release removes a person's project-local Claude server, approved key or settings.

@@ -339,7 +339,9 @@ starts no Mate and asks nobody for versions:
   zcp's list in `state.json`.
 - `zcp work` is `zcp-work.service`: the side work `service start mate` ran beside the server (status
   file, the Mate's state watch, previews, pools, dev git, stand-up), without a server. It says
-  `READY=1` once constructed (the Mate's state lock taken, the side work set up).
+  `READY=1` once constructed (the Mate's state lock taken, the side work set up). Once the loader
+  has committed its zcp it writes the agents' `zerops` server entries (OpenCode's, Codex's, Claude's; nothing else of
+  theirs) and zcp's rules file.
 - `zcp mate status` reads the committed pair from `state.json` and prints the file whole under
   `loader` (no `updater` key), and its stage is up only while `serving` names a version; an unreadable `state.json` is its `error`, never an empty install.
 

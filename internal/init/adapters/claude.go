@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -190,6 +191,44 @@ func configureClaude(env Env) error {
 
 	// ~/.claude/settings.json is wholly ZCP-managed (template overwrite).
 	return writeTemplateFile("claude-settings.json", filepath.Join(env.Home, ".claude", "settings.json"))
+}
+
+// RefreshServer upserts only zcp's MCP server entry in ~/.claude.json, for a
+// running Mate: the project entry, the API-key approval and settings.json are
+// the container start's, since Claude Code and its person change them at run
+// time. An entry already equal is not written, so Claude Code's own writes to
+// the file meet zcp's only once per changed entry.
+func (Claude) RefreshServer(env Env) error {
+	path := filepath.Join(env.Home, ".claude.json")
+	data, err := LoadJSONFile(path)
+	if err != nil {
+		return fmt.Errorf("load ~/.claude.json: %w", err)
+	}
+	mcpTmpl, err := content.GetTemplate("mcp-config.json")
+	if err != nil {
+		return err
+	}
+	var mcp struct {
+		MCPServers map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(mcpTmpl), &mcp); err != nil {
+		return fmt.Errorf("parse mcp-config.json template: %w", err)
+	}
+	current, _ := data["mcpServers"].(map[string]any)
+	changed := false
+	for key, entry := range mcp.MCPServers {
+		if !reflect.DeepEqual(current[key], entry) {
+			UpsertPath(data, entry, "mcpServers", key)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := SaveJSONFile(path, data); err != nil {
+		return fmt.Errorf("write ~/.claude.json: %w", err)
+	}
+	return nil
 }
 
 // claudeProjectEntry returns the per-project entry Claude Code writes

@@ -3,9 +3,12 @@ package adapters
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
 // Canonical MCP server name. Matches templates/mcp-config.json and
@@ -118,6 +121,52 @@ func (Codex) ContainerInit(env Env) error {
 		return fmt.Errorf("write %s: %w", configPath, err)
 	}
 	return nil
+}
+
+// RefreshServer is ContainerInit for a running Mate, skipped while zcp's
+// server and project trust are already current: ContainerInit re-encodes the
+// whole config.toml, which drops a person's comments and layout.
+func (c Codex) RefreshServer(env Env) error {
+	if env.Home == "" {
+		return fmt.Errorf("codex adapter: Env.Home is empty")
+	}
+	data, err := LoadTOMLFile(filepath.Join(env.Home, ".codex", "config.toml"))
+	if err != nil {
+		return fmt.Errorf("load config.toml: %w", err)
+	}
+	projectPath := env.VSCodeWorkDir
+	if projectPath == "" {
+		projectPath = DefaultVSCodeWorkDir
+	}
+	want, err := tomlRoundTrip(map[string]any{
+		"mcp_servers": map[string]any{codexMCPServerKey: codexMCPServerEntry()},
+		"projects":    map[string]any{projectPath: map[string]any{"trust_level": "trusted"}},
+	})
+	if err != nil {
+		return err
+	}
+	servers, _ := data["mcp_servers"].(map[string]any)
+	projects, _ := data["projects"].(map[string]any)
+	wantServers, _ := want["mcp_servers"].(map[string]any)
+	wantProjects, _ := want["projects"].(map[string]any)
+	if reflect.DeepEqual(servers[codexMCPServerKey], wantServers[codexMCPServerKey]) &&
+		reflect.DeepEqual(projects[projectPath], wantProjects[projectPath]) {
+		return nil
+	}
+	return c.ContainerInit(env)
+}
+
+// tomlRoundTrip is v as LoadTOMLFile would read it back.
+func tomlRoundTrip(v map[string]any) (map[string]any, error) {
+	raw, err := toml.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("marshal codex entry: %w", err)
+	}
+	var out map[string]any
+	if err := toml.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("parse codex entry: %w", err)
+	}
+	return out, nil
 }
 
 // codexMCPServerEntry builds the [mcp_servers.zerops] table contents.

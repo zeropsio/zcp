@@ -1,8 +1,11 @@
 package init
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 
 	"github.com/zeropsio/zcp/internal/init/adapters"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -68,7 +71,7 @@ func registeredAdapters() []adapters.Adapter {
 // Container Claude install is pure file writes; git initialization for
 // mounted dev services is ops.InitServiceGit's job at bootstrap time.
 func runContainerAdapters(baseDir string, rt runtime.Info) error {
-	env := adapters.Env{
+	dispatchAdapters(adapters.Env{
 		BaseDir:       baseDir,
 		Home:          runtime.HomeDir(),
 		RT:            rt,
@@ -76,8 +79,72 @@ func runContainerAdapters(baseDir string, rt runtime.Info) error {
 		CommandRunner: commandRunner,
 		CommandOutput: commandOutput,
 		LookPath:      adapters.DefaultLookPath,
+	}, false)
+	return nil
+}
+
+// RunAgentAdapters writes the agents' zcp server entries in a running
+// container: zcp work's start runs it with every zcp the release loader
+// commits, so an entry a release changes (OpenCode's mcp.zerops, Codex's and
+// Claude's zerops server) reaches a Mate without its restart. It runs only
+// each adapter's RefreshServer, never its ContainerInit, whose project and
+// settings files belong to the container start. getenv is the container's
+// environment (the live env store): the agents' binaries are found and run on
+// its PATH, which the unit's own PATH does not carry.
+func RunAgentAdapters(ctx context.Context, baseDir string, rt runtime.Info, getenv func(string) string) {
+	path := getenv("PATH")
+	look := func(name string) (string, error) { return lookPathIn(path, name) }
+	resolved := func(name string) *exec.Cmd {
+		if bin, err := look(name); err == nil {
+			name = bin
+		}
+		return exec.CommandContext(ctx, name)
 	}
+	dispatchAdapters(adapters.Env{
+		BaseDir:       baseDir,
+		Home:          runtime.HomeDir(),
+		RT:            rt,
+		VSCodeWorkDir: vsCodeWorkDir,
+		CommandRunner: func(name string, args ...string) error {
+			cmd := resolved(name)
+			cmd.Args = append(cmd.Args, args...)
+			cmd.Env = append(os.Environ(), "PATH="+path)
+			cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+			return cmd.Run()
+		},
+		CommandOutput: func(name string, args ...string) ([]byte, error) {
+			cmd := resolved(name)
+			cmd.Args = append(cmd.Args, args...)
+			cmd.Env = append(os.Environ(), "PATH="+path)
+			return cmd.Output()
+		},
+		LookPath: look,
+	}, true)
+}
+
+// lookPathIn is exec.LookPath over the directories of path: the first
+// executable regular file named name.
+func lookPathIn(path, name string) (string, error) {
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		bin := filepath.Join(dir, name)
+		if info, err := os.Stat(bin); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return bin, nil
+		}
+	}
+	return "", fmt.Errorf("%s: not on PATH %q", name, path)
+}
+
+// dispatchAdapters runs each detected, valid adapter's ContainerInit, or with
+// refresh only the RefreshServer of those that have one.
+func dispatchAdapters(env adapters.Env, refresh bool) {
 	for _, a := range registeredAdapters() {
+		refresher, ok := a.(adapters.ServerRefresher)
+		if refresh && !ok {
+			continue
+		}
 		if !a.Detect(env) {
 			fmt.Fprintf(os.Stderr, "  → %s: not detected, skip\n", a.Name())
 			continue
@@ -91,9 +158,12 @@ func runContainerAdapters(baseDir string, rt runtime.Info) error {
 			continue
 		}
 		fmt.Fprintf(os.Stderr, "  → %s configs\n", a.Name())
-		if err := a.ContainerInit(env); err != nil {
+		write := a.ContainerInit
+		if refresh {
+			write = refresher.RefreshServer
+		}
+		if err := write(env); err != nil {
 			fmt.Fprintf(os.Stderr, "  ! %s config failed: %v (skip — re-run `zcp init` once the path resolves)\n", a.Name(), err)
 		}
 	}
-	return nil
 }

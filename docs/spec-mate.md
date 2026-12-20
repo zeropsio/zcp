@@ -5500,7 +5500,11 @@ with `codemode: false`, so OpenCode 2 has the model call each tool as a tool and
 call by its name, adding `zerops_*` as allowed only where it does not overrule the user's permission
 rules, and the project root's `AGENTS.md` in `instructions` (`TestOpenCode_*`); and the `zerops` MCP
 server in Grok Build's `~/.grok/config.toml`, with no permission rule, since a rule there would also
-hold for a crewmate, whose calls the Mate's crew gate answers.
+hold for a crewmate, whose calls the Mate's crew gate answers. `zcp init` writes them at each container
+start and `zcp work` at its start once the release loader has committed that zcp, only the `zerops` server
+entries and keys zcp alone owns, each file only when it changes, finding the agents on the container's PATH
+(the live env store), so a release that changes an agent's entry reaches a running Mate without a restart; OpenCode reads it when the Mate next starts its
+OpenCode server (`internal/init/init_agents_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md` WA-CONFIG).
 
 ### Invariants
 

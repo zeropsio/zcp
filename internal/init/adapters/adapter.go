@@ -86,3 +86,12 @@ type Adapter interface {
 	// user-added entries (use merge.go primitives).
 	ContainerInit(env Env) error
 }
+
+// ServerRefresher is an adapter whose zcp-owned MCP server entry can be
+// written in a running container (zcp work's start, with every zcp a release
+// commits): RefreshServer upserts that entry and keys zcp alone owns, never
+// what the agent or its person change at run time, and writes only a file
+// whose content changes.
+type ServerRefresher interface {
+	RefreshServer(env Env) error
+}

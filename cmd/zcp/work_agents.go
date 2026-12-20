@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -34,17 +35,21 @@ type workAgents struct {
 	// committed waits until the agents' zcp is this zcp: the loader starts a
 	// candidate's zcp work before it commits the candidate, and a rules file
 	// written then would be rewritten back by an old serve.
-	committed   func(context.Context) bool
+	committed func(context.Context) bool
+	// agentConfig writes the agents' zcp server entries, the part of zcp
+	// init's adapter step a running Mate takes (zcpinit.RunAgentAdapters).
+	agentConfig func(runtime.Info)
 	chief       func() (bool, error)
 	projectName func(context.Context) (string, error)
 	logger      *slog.Logger
 }
 
-// refreshAgentsAtWork rewrites the managed block of the Mate's AGENTS.md and
-// its CLAUDE.md wrapper as zcp-work.service starts, which the release loader
-// does with every zcp it commits: the instructions an agent loads before its
-// serve starts are the release's, and what a person or an agent wrote outside
-// the ZCP markers stays as it is. It renders what serve renders: the Chief's
+// refreshAgentsAtWork rewrites the agents' zcp server entries and the managed
+// block of the Mate's AGENTS.md and its CLAUDE.md wrapper as
+// zcp-work.service starts, which the release loader does with every zcp it
+// commits: the configuration an agent starts with and the instructions it
+// loads before its serve starts are the release's, and what a person or an
+// agent wrote outside zcp's keys and the ZCP markers stays as it is. It renders what serve renders: the Chief's
 // org block, or the project's block with its name and zcp's version. Without
 // the name it writes nothing, so serve's own refresh is the only writer then.
 func refreshAgentsAtWork(ctx context.Context, d workAgents) {
@@ -56,6 +61,7 @@ func refreshAgentsAtWork(ctx context.Context, d workAgents) {
 		d.logger.Warn("agent context refresh at release start skipped: this zcp is not the committed one")
 		return
 	}
+	d.agentConfig(rt)
 	chief, err := d.chief()
 	if err != nil {
 		d.logger.Warn("agent context refresh at release start skipped: Chief or not unknown", "err", err)
@@ -88,6 +94,7 @@ func startWorkAgents(stderr io.Writer) {
 		refreshAgentsAtWork(ctx, workAgents{
 			rt:          rt,
 			committed:   func(ctx context.Context) bool { return waitCommitted(ctx, agentsZCP) },
+			agentConfig: func(rt runtime.Info) { zcpinit.RunAgentAdapters(ctx, mate.WorkspaceDir, rt, getenv) },
 			chief:       func() (bool, error) { return chiefOf(mate.HQIdentity(getenv)) },
 			projectName: func(ctx context.Context) (string, error) { return resolveProjectName(ctx, rt.ProjectID) },
 			logger:      logger,

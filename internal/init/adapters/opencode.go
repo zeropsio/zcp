@@ -111,29 +111,59 @@ func (OpenCode) ContainerInit(env Env) error {
 	}
 	configPath := filepath.Join(env.Home, ".config", "opencode", "opencode.json")
 
-	raw, err := os.ReadFile(configPath)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read %s: %w", configPath, err)
+	// A release runs this beside a live Mate, whose MCP tab saves this file
+	// too: a file unchanged by the merge is not written, and a file that
+	// changed while it was merged is merged again, so a save in between
+	// is never renamed away.
+	for range 3 {
+		raw, err := os.ReadFile(configPath)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("read %s: %w", configPath, err)
+		}
+		out, err := mergeOpenCodeConfig(raw, configPath, env.BaseDir)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(raw, out) {
+			return nil
+		}
+		if now, err := os.ReadFile(configPath); (err == nil || os.IsNotExist(err)) && !bytes.Equal(now, raw) {
+			continue
+		}
+		if err := writeConfigPreservingMode(configPath, out); err != nil {
+			return fmt.Errorf("write %s: %w", configPath, err)
+		}
+		return nil
 	}
+	return fmt.Errorf("write %s: it kept changing while zcp merged it", configPath)
+}
+
+// RefreshServer is ContainerInit: every key it writes is zcp's own.
+func (o OpenCode) RefreshServer(env Env) error { return o.ContainerInit(env) }
+
+// mergeOpenCodeConfig is raw with zcp's server, its permission rule and the
+// project's AGENTS.md merged in, indented as OpenCode's file is.
+func mergeOpenCodeConfig(raw []byte, configPath, baseDir string) ([]byte, error) {
+	var err error
 	var doc []jsonMember
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if doc, err = decodeJSONObject(raw); err != nil {
-			return fmt.Errorf("parse %s: %w", configPath, err)
+			return nil, fmt.Errorf("parse %s: %w", configPath, err)
 		}
 	}
 
 	var servers []jsonMember
 	if current, ok := lookupMember(doc, "mcp"); ok {
 		if servers, err = decodeJSONObject(current); err != nil {
-			return fmt.Errorf("parse %s: mcp: %w", configPath, err)
+			return nil, fmt.Errorf("parse %s: mcp: %w", configPath, err)
 		}
 	}
 	entry, err := json.Marshal(openCodeMCPServerEntry())
 	if err != nil {
-		return fmt.Errorf("marshal opencode mcp entry: %w", err)
+		return nil, fmt.Errorf("marshal opencode mcp entry: %w", err)
 	}
 	if doc, err = upsertObjectMember(doc, "mcp", upsertMember(servers, openCodeMCPServerKey, entry)); err != nil {
-		return fmt.Errorf("encode %s: %w", configPath, err)
+		return nil, fmt.Errorf("encode %s: %w", configPath, err)
 	}
 
 	// A permission that is not an object — a blanket action such as "ask" — is
@@ -143,11 +173,11 @@ func (OpenCode) ContainerInit(env Env) error {
 		var rules []jsonMember
 		if present {
 			if rules, err = decodeJSONObject(current); err != nil {
-				return fmt.Errorf("parse %s: permission: %w", configPath, err)
+				return nil, fmt.Errorf("parse %s: permission: %w", configPath, err)
 			}
 		}
 		if doc, err = upsertObjectMember(doc, "permission", withZeropsAllow(rules)); err != nil {
-			return fmt.Errorf("encode %s: %w", configPath, err)
+			return nil, fmt.Errorf("encode %s: %w", configPath, err)
 		}
 	}
 
@@ -158,13 +188,13 @@ func (OpenCode) ContainerInit(env Env) error {
 		var paths []string
 		if present {
 			if err := json.Unmarshal(current, &paths); err != nil {
-				return fmt.Errorf("parse %s: instructions: %w", configPath, err)
+				return nil, fmt.Errorf("parse %s: instructions: %w", configPath, err)
 			}
 		}
-		if agents := containerAgentsMD(env.BaseDir); !slices.Contains(paths, agents) {
+		if agents := containerAgentsMD(baseDir); !slices.Contains(paths, agents) {
 			value, err := json.Marshal(append(paths, agents))
 			if err != nil {
-				return fmt.Errorf("encode %s: instructions: %w", configPath, err)
+				return nil, fmt.Errorf("encode %s: instructions: %w", configPath, err)
 			}
 			doc = upsertMember(doc, "instructions", value)
 		}
@@ -172,17 +202,14 @@ func (OpenCode) ContainerInit(env Env) error {
 
 	compact, err := encodeJSONObject(doc)
 	if err != nil {
-		return fmt.Errorf("encode %s: %w", configPath, err)
+		return nil, fmt.Errorf("encode %s: %w", configPath, err)
 	}
 	var out bytes.Buffer
 	if err := json.Indent(&out, compact, "", "  "); err != nil {
-		return fmt.Errorf("format %s: %w", configPath, err)
+		return nil, fmt.Errorf("format %s: %w", configPath, err)
 	}
 	out.WriteByte('\n')
-	if err := writeConfigPreservingMode(configPath, out.Bytes()); err != nil {
-		return fmt.Errorf("write %s: %w", configPath, err)
-	}
-	return nil
+	return out.Bytes(), nil
 }
 
 // withZeropsAllow adds the "zerops_*": "allow" rule to a permission object
