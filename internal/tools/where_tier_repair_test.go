@@ -24,9 +24,9 @@ func TestTierRepairDue_NPAskedDue_OnlyAnAskedRecipeOnlyClashIsDue(t *testing.T) 
 		want     bool
 	}{
 		{name: "an Accepted version in conflict, its notice taken", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, want: true},
-		{name: "an Accepted version in conflict nobody asked about", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict}}},
-		{name: "asked, a code repository clashing too", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, appClash: true},
-		{name: "asked, a newer handed-over Draft", standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}, Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}},
+		{name: "an Accepted version in conflict HQ did not tell", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict}}},
+		{name: "told, a code repository clashing too", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, appClash: true},
+		{name: "told, a newer handed-over Draft", standing: hq.ChangeStanding{Draft: &hq.StandingSide{Kind: hq.DraftReady}, Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -37,8 +37,8 @@ func TestTierRepairDue_NPAskedDue_OnlyAnAskedRecipeOnlyClashIsDue(t *testing.T) 
 	}
 }
 
-// The where a turn reads is where zcp first sees a person's ask-mate press,
-// so it says the asked recipe repair is due, and an unasked clash is not.
+// The where a turn reads is where zcp first sees HQ's conflict notice, so it
+// says the told recipe repair is due, and a clash HQ did not tell is not.
 // witness: internal/tools/where.go | repairDue: state != nil && tierRepairDue(*state), → repairDue: state == nil && tierRepairDue(hq.MateState{}),
 // witness: internal/tools/where.go | 	if notices := slices.Concat(g.repairFailed, g.notices()); → 	if notices := slices.Concat(g.notices());
 func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
@@ -47,8 +47,8 @@ func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
 		name, notice string
 		want         bool
 	}{
-		{name: "asked", notice: `,"notice":"taken"`, want: true},
-		{name: "unasked"},
+		{name: "told", notice: `,"notice":"taken"`, want: true},
+		{name: "not told"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -97,7 +97,7 @@ func TestTierRepair_NPRepairLock_ARepairUnderWayIsLeftToItsHolder(t *testing.T) 
 	}
 }
 
-// A failed asked repair reaches the agent: the where of a later turn reads
+// A failed told repair reaches the agent: the where of a later turn reads
 // its cause while the recipe branch stands where it failed, and the repair
 // that then succeeds forgets it.
 // witness: internal/tools/draft_tier_repair.go | recipeHead, fmt.Sprintf("it could not read → recipeHead+"x", fmt.Sprintf("it could not read
@@ -108,10 +108,10 @@ func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T
 	requireGitForLab(t)
 	dir := t.TempDir()
 	_, hqc, app, recipe := clashedDraftLab(t, "Adds the site.")
-	asked := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}
+	told := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}
 	id := labApp
 	gone := hq.NewMateState(hq.MateFacts{AppID: &id, Changes: []hq.MateChange{{
-		Number: 1, State: hq.ChangeOpen, Branch: "gone", Standing: asked,
+		Number: 1, State: hq.ChangeOpen, Branch: "gone", Standing: told,
 		Repos: []hq.ChangeRepo{{Repo: "app", Head: &app, Mergeability: hq.MergeClean}, {Repo: hq.RecipeRepo, Head: &recipe, Mergeability: hq.MergeConflict}},
 	}}})
 
@@ -124,7 +124,7 @@ func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T
 		t.Errorf("a branch since moved still reads failed: %q", moved)
 	}
 
-	draftTierRepairTurn(t.Context(), hqc, clashedDraft(asked, app, recipe, false), dir)
+	draftTierRepairTurn(t.Context(), hqc, clashedDraft(told, app, recipe, false), dir)
 	if left := tierRepairFailed(dir, 1, recipe); left != "" {
 		t.Errorf("the repair that succeeded left the failure %q", left)
 	}

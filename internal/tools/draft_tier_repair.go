@@ -32,10 +32,11 @@ import (
 // the plan composed for the tiers it saw and the repair cannot compose: the
 // line names it, as the plan's answer names a tier it could not edit.
 //
-// A clash is shown, never repaired unasked (no surprise automation): zcp
-// repairs only an Accepted version whose clash is in the recipe repository
-// alone, and only while its side carries the conflict notice a person's
-// ask-mate press keeps (zeropsio/mate-hq:spec/changes.md, Change standing).
+// zcp repairs only an Accepted version whose clash is in the recipe
+// repository alone, and only while its side carries the conflict notice HQ
+// keeps when it finds the clash and tells this Mate at once, nobody pressing
+// anything (zeropsio/mate-hq:spec/changes.md, Change standing); a clash HQ did
+// not tell is shown, never repaired.
 // Any push ends a hand-over (A push ends a handover), so zcp hands the change
 // over again itself with the description HQ holds, read before the push: its
 // own mechanical merge changes no work the words describe, and HQ presses the
@@ -118,7 +119,7 @@ func lockedTierRepairTurn(ctx context.Context, hqc hq.Client, stateDir string, w
 }
 
 // tierRepairFailedFile, beside zcp's state, holds per change the cause the
-// last asked repair of its recipe branch failed on and the head it failed
+// last repair of its recipe branch failed on and the head it failed
 // at, so the where of a later turn tells the agent, who tells the person:
 // no HQ write carries a repair's failure to the change.
 const tierRepairFailedFile = "tier-repair-failed.json"
@@ -168,7 +169,7 @@ func readTierRepairFailures(stateDir string) map[string]tierRepairFailure {
 	return failures
 }
 
-// tierRepairFailed is the cause the last asked repair of change number's
+// tierRepairFailed is the cause the last repair of change number's
 // recipe branch failed on while that branch still stands at head, "" when
 // none did: a failure at another head is of a branch since moved.
 func tierRepairFailed(stateDir string, number int, head string) string {
@@ -183,7 +184,7 @@ func tierRepairFailed(stateDir string, number int, head string) string {
 }
 
 // tierRepairFailures is one line for the agent per change of state the pass
-// repairs (tierRepairOf) whose last asked repair failed at the recipe head
+// repairs (tierRepairOf) whose last repair failed at the recipe head
 // its branch still stands at: read from the same HQ state that makes the
 // change due, never from a checkout, so it reaches the turn whether or not a
 // copy holds the branch. The person learns it from the agent, as no HQ write
@@ -205,7 +206,7 @@ func tierRepairFailures(state *hq.MateState, stateDir string) []string {
 		if cause == "" {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s: a person asked this Mate to bring it up to date, and zcp's last merge of main into %q of the recipe repository %q failed: %s. Tell the person now, in plain words, that the change is not up to date yet and why; zcp tries again at this turn and the next. Nothing in it is yours to change; never edit %q",
+		lines = append(lines, fmt.Sprintf("%s: HQ told this Mate to bring main in, and zcp's last merge of main into %q of the recipe repository %q failed: %s. Tell the person now, in plain words, that the change does not hold main's latest yet and why; zcp tries again at this turn and the next. Nothing in it is yours to change; never edit %q",
 			mateChangeName(c), c.Branch, hq.RecipeRepo, cause, hq.RecipeRepo))
 	}
 	return lines
@@ -213,7 +214,7 @@ func tierRepairFailures(state *hq.MateState, stateDir string) []string {
 
 // tierRepairDue is whether state holds a change the pass repairs
 // (tierRepairOf): an Accepted version clashing in the recipe repository
-// alone whose side carries a person's ask-mate notice.
+// alone whose side carries HQ's conflict notice.
 func tierRepairDue(state hq.MateState) bool {
 	changes, err := state.Changes(hq.RecipeRepo)
 	if err != nil {
@@ -225,10 +226,10 @@ func tierRepairDue(state hq.MateState) bool {
 	})
 }
 
-// RunTierRepair is the repair of the recipe repository's branches a person
-// asked for, outside any agent's call: the where a turn reads starts it when
-// it sees the ask (WhereAnswerRepairDue), since the ask-mate press is the
-// event and the notice turn's agent only ends its turn. It reads the Mate's
+// RunTierRepair is the repair of the recipe repository's branches HQ told
+// this Mate of, outside any agent's call: the where a turn reads starts it
+// when it sees the notice (WhereAnswerRepairDue), since HQ's conflict notice
+// is the event and the notice turn's agent only ends its turn. It reads the Mate's
 // state afresh under tierRepairLock, so a repair already done or under way
 // is not done again, and returns the pass's lines.
 func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, lookup func(string) string) []string {
@@ -239,14 +240,14 @@ func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info
 	// the environment does not carry (runtime.Info.OrgID).
 	key := lookup(hq.EnvKey)
 	if key == "" {
-		return []string{fmt.Sprintf("the asked recipe repair did not run: %s is not in zcp's environment", hq.EnvKey)}
+		return []string{fmt.Sprintf("the recipe repair did not run: %s is not in zcp's environment", hq.EnvKey)}
 	}
 	client, err := platform.NewProjectClient(ctx, key, mate.ResolveAPIHost(lookup("ZCP_API_HOST")), rt.ProjectID)
 	if err == nil {
 		rt.OrgID, err = client.OrgID(ctx)
 	}
 	if err != nil {
-		return []string{fmt.Sprintf("the asked recipe repair did not run: the platform client: %v", err)}
+		return []string{fmt.Sprintf("the recipe repair did not run: the platform client: %v", err)}
 	}
 	hqc, linked := openHQ(httpClient, rt)
 	if !linked {
@@ -261,8 +262,8 @@ func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info
 // repository, which HQ reads in conflict with main, and whether it hands c
 // over again after. Only an Accepted version in conflict (or whose Merge
 // stopped on it), with the recipe repository its only clash, is repaired, and
-// only while its side carries the kept conflict notice of a person's ask-mate
-// press: a clash is shown, never repaired unasked (no surprise automation). It
+// only while its side carries the conflict notice HQ keeps when it finds the
+// clash: a clash HQ did not tell is shown, never repaired. It
 // is handed over again after, unless a newer working Draft is on the branch,
 // which its Mate hands over itself.
 func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
@@ -270,7 +271,7 @@ func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
 		return false, false
 	}
 	draft, change := c.Standing.Draft, c.Standing.Change
-	if !change.ClashAsked() {
+	if !change.ClashTold() {
 		return false, false
 	}
 	switch {
@@ -285,7 +286,7 @@ func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
 // recipeClash is what zcp does with an Accepted version's clash in the
 // recipe repository alone, which the agent's words say: clashNotRecipe where the
 // clash is not the recipe repository's alone, recipeClashRepaired where the pass
-// repairs it (tierRepairOf), recipeClashHeld where it was asked for but a newer
+// repairs it (tierRepairOf), recipeClashHeld where HQ told it but a newer
 // handed-over Draft keeps it from the repair.
 type recipeClash int
 
@@ -300,7 +301,7 @@ func recipeClashOf(c hq.MateChange) recipeClash {
 	if !recipeClashOnly(c) {
 		return clashNotRecipe
 	}
-	if repair, _ := tierRepairOf(c); !repair && c.Standing.Change.ClashAsked() && c.Standing.Draft != nil {
+	if repair, _ := tierRepairOf(c); !repair && c.Standing.Change.ClashTold() && c.Standing.Draft != nil {
 		return recipeClashHeld
 	}
 	return recipeClashRepaired

@@ -164,7 +164,7 @@ func TestDraftTierRepair_NPTakeOutClash_TheRepairKeepsWhatTheDraftTookOut(t *tes
 	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Add the cache", cached)
 	app := labApp
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
-		Number: draft.Change.Number, State: hq.ChangeOpen, Branch: "take-press", Standing: askedWhileWorking(),
+		Number: draft.Change.Number, State: hq.ChangeOpen, Branch: "take-press", Standing: toldWhileWorking(),
 		Repos: []hq.ChangeRepo{{Repo: "app"}, {Repo: hq.RecipeRepo, Mergeability: hq.MergeConflict}},
 	}}})
 

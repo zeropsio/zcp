@@ -350,19 +350,20 @@ type StandingSide struct {
 	// lets the recipe change land; nil where HQ names none (zeropsio/mate-hq:
 	// spec/changes.md, Change standing).
 	With *int `json:"with,omitempty"`
-	// Notice is HQ's receipt of the conflict notice a person's ask-mate press
-	// keeps on a conflict or not-merged side, or of the failed Preview build's
+	// Notice is HQ's receipt of the conflict notice HQ keeps on a conflict or
+	// not-merged side when it finds the clash, or of the failed Preview build's
 	// notice on a failed side: "waiting" or "taken", "" where none is kept
 	// (zeropsio/mate-hq:spec/changes.md, Change standing). A clash is repaired
-	// only while it carries one: no surprise automation.
+	// only while it carries one: a clash HQ did not tell the Mate is its
+	// people's to review.
 	Notice string `json:"notice,omitempty"`
 }
 
-// ClashAsked is whether side is a clash with main a person asked the Mate to
-// bring up to date: a conflict side, or one whose Merge stopped (HQ keeps the
+// ClashTold is whether side is a clash with main HQ told the Mate to bring
+// main into: a conflict side, or one whose Merge stopped (HQ keeps the
 // conflict notice there whatever stopped it), carrying the kept conflict
-// notice. A failed Preview's notice on a failed side is no such ask.
-func (s *StandingSide) ClashAsked() bool {
+// notice. A failed Preview's notice on a failed side tells no clash.
+func (s *StandingSide) ClashTold() bool {
 	return s != nil && s.Notice != "" && (s.Kind == StandingConflict || s.Kind == StandingNotMerged)
 }
 

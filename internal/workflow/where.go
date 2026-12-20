@@ -186,10 +186,10 @@ type EditChange struct {
 	// the change's other repositories, not in Repo.
 	FailedElsewhere bool
 	Conflicts       bool
-	// Asked is whether a person asked the Mate to bring the accepted change
-	// up to date: its side carries the kept conflict notice. A clash nobody
-	// asked about is shown, never repaired by the agent unasked.
-	Asked bool
+	// Told is whether HQ told the Mate to bring main into the accepted
+	// change: its side carries the conflict notice HQ keeps when it finds the
+	// clash. A clash HQ did not tell is shown, never repaired by the agent.
+	Told bool
 	// RecipeClashOnly is whether the recipe repository alone clashes with
 	// main: zcp's pass merges main in there itself and hands the change over
 	// again (draftTierRepairTurn), so the code repository asks nothing.
@@ -287,7 +287,7 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	// A Draft failed only in other repositories holds nothing to repair here.
 	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
-	if change.Conflicts && change.Asked && change.DraftKind == "" && change.AcceptedHead == change.Head {
+	if change.Conflicts && change.Told && change.DraftKind == "" && change.AcceptedHead == change.Head {
 		if change.RecipeClashOnly {
 			return EditStep{Action: editRecipeRepairedByZcp, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
 		}
@@ -490,10 +490,10 @@ func (step EditStep) Words() string {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
 	}
 	if step.Action == editRepairConflict {
-		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and a person asked this Mate to bring it up to date: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverRepairCall("", step.Branch, ""))
+		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and HQ told this Mate to bring main in: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverRepairCall("", step.Branch, ""))
 	}
 	if step.Action == editRecipeRepairedByZcp {
-		return fmt.Sprintf("Change #%d at %s clashes with main only in the recipe repository %q, and a person asked this Mate to bring it up to date: zcp merges main in there itself and hands the change over again. Nothing in %q or in %s is yours to do for it; never edit %q. End your turn", step.Number, ShortEditHead(step.Head), hq.RecipeRepo, step.Branch, step.Copy, hq.RecipeRepo)
+		return fmt.Sprintf("Change #%d at %s clashes with main only in the recipe repository %q, and HQ told this Mate to bring main in: zcp merges main in there itself and hands the change over again. Nothing in %q or in %s is yours to do for it; never edit %q. End your turn", step.Number, ShortEditHead(step.Head), hq.RecipeRepo, step.Branch, step.Copy, hq.RecipeRepo)
 	}
 	if step.Action == editRepairRecipeConflict {
 		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverRepairCall("", step.Branch, ""))

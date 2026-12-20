@@ -86,9 +86,9 @@ func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, alias
 }
 
 // WhereAnswerRepairDue is WhereAnswer, and whether its read of the Mate's
-// state in HQ holds a clash a person asked this Mate about that zcp repairs
-// itself in the recipe repository (tierRepairDue): the where a turn reads is
-// where zcp first sees the person's ask-mate notice, and the repair is zcp's
+// state in HQ holds a clash HQ told this Mate of that zcp repairs itself in
+// the recipe repository (tierRepairDue): the where a turn reads is where zcp
+// first sees HQ's conflict notice, and the repair is zcp's
 // own, never the agent's, so the caller starts it (RunTierRepair) and the
 // agent only ends its turn. The answer itself changes nothing.
 func WhereAnswerRepairDue(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) (string, bool, error) {

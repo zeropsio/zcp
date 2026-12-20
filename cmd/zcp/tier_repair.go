@@ -15,12 +15,12 @@ import (
 	"github.com/zeropsio/zcp/internal/tools"
 )
 
-// tierRepairVerb is the CLI verb of the repair a person asked for in the
-// recipe repository (tools.RunTierRepair).
+// tierRepairVerb is the CLI verb of the repair HQ's conflict notice tells
+// this Mate of in the recipe repository (tools.RunTierRepair).
 const tierRepairVerb = "tier-repair"
 
 // tierRepairTimeout bounds one `zcp tier-repair` run end to end: a merge of
-// main into each asked branch, its push and its hand-over.
+// main into each told branch, its push and its hand-over.
 const tierRepairTimeout = 3 * time.Minute
 
 // tierRepairLog is the file beside zcp's state each started repair appends
@@ -49,7 +49,7 @@ func startTierRepair(stateDir string) {
 	}
 }
 
-// runTierRepairCmd implements `zcp tier-repair`: the asked repair of the
+// runTierRepairCmd implements `zcp tier-repair`: the told repair of the
 // recipe repository's branches, one timed line per line of the pass.
 func runTierRepairCmd(_ []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), tierRepairTimeout)

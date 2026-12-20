@@ -40,7 +40,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	plain, pool, none := repoDevHost(stateDir, labApp, "appdev"), repoRoute{pool: "webpool"}, repoRoute{}
 	leased := pool.inLease("webpool-3")
 	yes := true
-	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: labelAsked}
+	conflict := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: labelTold}
 	diverged := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &yes, Change: "diverged"}
 	notReady := false
 	pushed := workflow.HQChangeTold{State: hq.ChangeOpen, Ready: &notReady, Draft: hq.DraftPushedByPerson}
