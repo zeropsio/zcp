@@ -306,18 +306,23 @@ func TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, stage string
+		recorded    bool
 		want        []string
 	}{
 		{name: "after each merge", stage: `,"stage":{"name":"redesign","source":"main","afterMerge":"every-push"}`,
 			want: []string{`This project is the application's Stage "redesign"`, "HQ deploys main onto it after each merge", "Production is another project"}},
-		{name: "only on update", stage: `,"stage":{"name":"preview","source":"next","afterMerge":"manual"}`,
-			want: []string{`Stage "preview"`, "HQ deploys branch next onto it only when a person updates the Stage in HQ"}},
+		{name: "only on update, as HQ records it", recorded: true,
+			want: []string{`Stage "review"`, "HQ deploys branch feature onto it only when a person updates the Stage in HQ"}},
 		{name: "a Mate of its own"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir, rt := openTaskState(t, openTaskRepo, "")
-			counted := &countedHQ{hq: hqtest.StateHQ(`{"rev":1,"projectId":"project","appId":"app","appName":"shop","mates":1,"production":"zerops","hasStage":true`+tc.stage+`,"repos":[],"changes":[],"chief":null}`, nil)}
+			app := `{"appName":"shop","mates":1,"production":"zerops","hasStage":true` + tc.stage + `}`
+			if tc.recorded {
+				app = hqtest.Change(t, "state.app.stage")
+			}
+			counted := &countedHQ{hq: hqtest.StateHQ(`{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":[],"chief":null,`+strings.TrimPrefix(app, "{"), nil)}
 			rt.HQ.HTTP = counted
 			deps := ops.LeaseDeps{Client: platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "proj"}), ProjectID: "project", StateDir: dir}
 			answer, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC), nil)

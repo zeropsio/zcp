@@ -2165,6 +2165,17 @@
       "title": "Setup",
       "updatedAt": "2026-11-28T12:00:00Z",
       "verdict": "recipe_validation_invalid"
+    },
+    "state.app.stage": {
+      "appName": "App",
+      "hasStage": true,
+      "mates": 2,
+      "openPerBranch": true,
+      "stage": {
+        "name": "review",
+        "source": "feature",
+        "afterMerge": "manual"
+      }
     }
   }
 }
