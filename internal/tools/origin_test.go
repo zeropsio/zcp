@@ -60,7 +60,7 @@ func originHQIn(t *testing.T, stateDir, repos string) (srv *mcp.Server, others f
 	hqtest.Link(t, fake.URL, "P_MATE", "good")
 	t.Setenv("HOME", t.TempDir())
 	srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterOrigin(srv, fake.Client(), "P_MATE", labOrg, stateDir)
+	RegisterOrigin(srv, fake.Client(), "P_MATE", stateDir)
 	return srv, func() []string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -101,19 +101,24 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 		"Once the change has an accepted version, HQ alone puts that branch on GitHub and opens its pull request there. The person merges the accepted work in Mate",
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it",
 		"Never push `main` and never force-push",
-		"Kept in Mate: HQ stays the origin and GitHub is only followed — in its dev service: `zcp git appdev remote add upstream https://github.com/zeropsio/mate && zcp git appdev remote set-url --push upstream no_push && zcp git appdev fetch upstream`",
+		"Kept in Mate: HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in.",
+		"HQ stays the origin and GitHub is only followed — in its dev service: `zcp git appdev remote add upstream https://github.com/zeropsio/mate && zcp git appdev remote set-url --push upstream no_push && zcp git appdev fetch upstream`",
 		"take its new work in on a branch of your own with `zcp git appdev merge upstream/main`",
 		"a private one is read with HQ's read token for it, and when HQ holds none, say so",
 		// HQ takes main from GitHub: an existing history is never merged
 		// onto the initial commit HQ seeds main with.
 		"Connected, HQ takes the repository's `main` from GitHub, so `main` starts as GitHub's `main`: never clone it in and merge it, and never merge HQ's initial commit into its history",
 		"your own setup goes in after it, as an ordinary change on a branch cut from that `main` — on GitHub a pull request, merged by squash",
-		// Declined — or GitHub HQ cannot connect — the code comes in as it is.
-		"Declined: nothing changes; should its code still come in, its history goes in exactly as it is, as a branch of its own (`zcp git appdev fetch https://github.com/zeropsio/mate HEAD:<branch> && zcp git appdev push origin <branch>`)",
-		"on which you open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
 	} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
+		}
+	}
+	// Kept in Mate is an answer HQ records, never a withdrawal, and its code
+	// never comes in as a side branch of the agent's own.
+	for _, never := range []string{"Declined", "withdraw it the same way too", "as a branch of its own ("} {
+		if strings.Contains(answer.NextActions, never) {
+			t.Errorf("nextActions says %q: %s", never, answer.NextActions)
 		}
 	}
 	if strings.Contains(answer.NextActions, "allow-unrelated-histories") {
@@ -145,7 +150,7 @@ func TestOriginRequest_ORRepo_WiredPoolNamesItsRepoAndLease(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			req := ops.OriginRequest{URL: "https://github.com/example/code", Repo: name, Why: "to deliver finished work back"}
-			got, err := originAnswerOf(req, state, hq.Client{}, nil, "org", stateDir)
+			got, err := originAnswerOf(req, state, hq.Client{}, nil, stateDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -277,6 +282,21 @@ func TestOriginRequest_ORRef_ABranchNamed_AskedWithTheBranch(t *testing.T) {
 			}
 		}
 	}
+	// A branch asked of an address HQ already follows: HQ's state names no
+	// branch, so main is never said to be the asked one; it is fetched by name.
+	srv, _ := originHQ(t, `[{"name":"appdev","origin":{"url":"https://github.com/acme/app","mode":"follow"}}]`)
+	answer, text := originAnswerTo(t, srv, "https://github.com/acme/app/tree/develop")
+	if answer.Connected == nil {
+		t.Fatalf("want connected: %s", text)
+	}
+	for _, want := range []string{"fetch https://github.com/acme/app develop", "checkout -b <branch> FETCH_HEAD", "HQ's main is the branch HQ follows"} {
+		if !strings.Contains(answer.NextActions, want) {
+			t.Errorf("a followed address asked for develop lacks %q: %s", want, answer.NextActions)
+		}
+	}
+	if strings.Contains(answer.NextActions, "brings the code in as main itself") || strings.Contains(answer.NextActions, "brings it in as main itself") {
+		t.Errorf("a followed address asked for develop says main is develop: %s", answer.NextActions)
+	}
 }
 
 // An origin request refuses an address past the repository, such as a page
@@ -369,7 +389,7 @@ func TestOriginRequest_OriginConnectedToTheRepository_AnswersConnected(t *testin
 		originFromHQ(repoRoute{host: "appdev"}),
 		"HQ does not say which way the person keeps it: ask them in one sentence",
 		"Kept on GitHub: the checkout's origin is its repository in HQ",
-		"Kept in Mate: HQ stays the origin and GitHub is only followed",
+		"Kept in Mate: HQ's main is the branch HQ follows",
 	} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
@@ -404,7 +424,7 @@ func TestOriginRequest_OriginConnectedUnderAnotherRepository_NamesThatRepository
 	}
 	for _, want := range []string{
 		"Nothing was asked: https://github.com/acme/app is already the origin of web in HQ, not of appdev.",
-		"Its code comes from that repository, web",
+		"Its code lives in web: work there, and plan your parts into repository \"web\"",
 		"never ask for a token",
 		originFromHQ(repoRoute{host: "web"}),
 	} {
@@ -425,10 +445,10 @@ func TestOriginRequest_StateWithoutRepos_Refuses(t *testing.T) {
 }
 
 // The same origin connected under a repository that is no service of this
-// project — a sibling Mate's — names no host for it: its code is fetched from
-// HQ into the asked repository, also when the person keeps that repository's
-// code on GitHub — HQ's `main` is GitHub's default branch while the two
-// follow each other — and never from GitHub's address.
+// project — a sibling Mate's — names no host for it: the work goes into that
+// repository, planned there, and its code is never fetched into the asked
+// repository, from HQ or from GitHub's address, which would hold the same
+// code in a second repository.
 func TestOriginRequest_OriginConnectedUnderAnotherProjectsRepository_FetchesItFromHQ(t *testing.T) {
 	for _, held := range []string{
 		`{"name":"web","origin":{"url":"https://github.com/acme/app"}}`,
@@ -444,11 +464,10 @@ func TestOriginRequest_OriginConnectedUnderAnotherProjectsRepository_FetchesItFr
 		if strings.Contains(answer.NextActions, "ssh web") {
 			t.Errorf("nextActions names web, no service of this project, as a host: %s", answer.NextActions)
 		}
-		want := originTake(repoRoute{host: "appdev"}, "fetch "+address+"/git/"+labOrg+"/a1/web.git main")
-		if !strings.Contains(answer.NextActions, want) {
-			t.Errorf("nextActions lacks the fetch from HQ %s: %s", want, answer.NextActions)
+		if want := "send your plan with repository=\"web\""; !strings.Contains(answer.NextActions, want) {
+			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
 		}
-		for _, never := range []string{"fetch https://github.com/acme/app", hq.GitHubHelperConfig} {
+		for _, never := range []string{"fetch https://github.com/acme/app", "fetch " + address, hq.GitHubHelperConfig} {
 			if strings.Contains(answer.NextActions, never) {
 				t.Errorf("nextActions says %q: %s", never, answer.NextActions)
 			}
@@ -464,7 +483,7 @@ func TestOriginRequest_OriginConnectedToTheRepository_SetsUpTheWayHQSaysItIsKept
 		want, never string
 	}{
 		{mode: "github", want: "Kept on GitHub: the checkout's origin is its repository in HQ", never: "Kept in Mate"},
-		{mode: "follow", want: "Kept in Mate: HQ stays the origin and GitHub is only followed", never: "Kept on GitHub"},
+		{mode: "follow", want: "Kept in Mate: HQ's main is the branch HQ follows", never: "Kept on GitHub"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.mode, func(t *testing.T) {

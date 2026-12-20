@@ -7,27 +7,38 @@ import (
 )
 
 // OR-NOCOPY — Code an origin ask brings in other than by connecting goes in
-// as its own history, and its words forbid copying its files into a new
-// commit.
+// as its own history: kept in Mate from GitHub, HQ brings it in as main
+// itself and the words forbid a branch of the agent's own or a copy; from
+// elsewhere it goes in as a branch of its own, and its words forbid copying
+// its files into a new commit.
 // witness: internal/tools/origin.go | and never copy its files into a new commit → and copy its files into a new commit
 func TestOriginRequest_ORNoCopy_HistoryNeverCopiedAsFiles(t *testing.T) {
-	srv, _ := originHQ(t, `[]`)
-	result := callTool(t, srv, "zerops_origin", map[string]any{
-		"action": "request", "url": "https://github.com/acme/notes", "repo": "appdev", "why": "bring its code in",
-	})
-	text := getTextContent(t, result)
-	if result.IsError {
-		t.Fatalf("want a request, got a refusal: %s", text)
+	ask := func(url string) string {
+		t.Helper()
+		srv, _ := originHQ(t, `[]`)
+		result := callTool(t, srv, "zerops_origin", map[string]any{
+			"action": "request", "url": url, "repo": "appdev", "why": "bring its code in",
+		})
+		text := getTextContent(t, result)
+		if result.IsError {
+			t.Fatalf("want a request, got a refusal: %s", text)
+		}
+		var answer originAnswer
+		if err := json.Unmarshal([]byte(text), &answer); err != nil {
+			t.Fatalf("answer is not JSON: %v\n%s", err, text)
+		}
+		return answer.NextActions
 	}
-	var answer originAnswer
-	if err := json.Unmarshal([]byte(text), &answer); err != nil {
-		t.Fatalf("answer is not JSON: %v\n%s", err, text)
+	github := ask("https://github.com/acme/notes")
+	for _, want := range []string{"Kept in Mate: HQ brings the code in as main itself", "never push that code as a branch of its own or copy its files in"} {
+		if !strings.Contains(github, want) {
+			t.Errorf("GitHub nextActions lacks %q: %s", want, github)
+		}
 	}
-	const want = "never copy its files into a new commit: a copy drops that history"
-	if !strings.Contains(answer.NextActions, want) {
-		t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
-	}
-	if !strings.Contains(answer.NextActions, "its history goes in exactly as it is, as a branch of its own") {
-		t.Errorf("nextActions lacks the own-branch import: %s", answer.NextActions)
+	elsewhere := ask("https://gitlab.com/acme/notes")
+	for _, want := range []string{"never copy its files into a new commit: a copy drops that history", "its history goes in exactly as it is, as a branch of its own"} {
+		if !strings.Contains(elsewhere, want) {
+			t.Errorf("nextActions outside GitHub lacks %q: %s", want, elsewhere)
+		}
 	}
 }

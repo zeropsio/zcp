@@ -4469,12 +4469,14 @@ crosses the conversation.
   `requested` answer for a GitHub address says that, connected, HQ takes the repository's `main`
   from GitHub, so the agent never clones it in and merges it, nor merges HQ's initial commit into
   its history, and that its own setup goes in after it as an ordinary change — on GitHub a pull
-  request, merged by squash; declined, code still to come in goes in as a branch of its own
-  (*An existing repository brought in*, below). A repository followed outside GitHub, whose `main`
+  request, merged by squash; kept in Mate, HQ brings the code in as `main` itself (the branch the
+  person named, else the default branch), so the agent takes it from HQ, cuts its own branch from
+  `main`, and never pushes that code as a branch of its own or copies it in. Kept in Mate is the
+  person's answer, never a withdrawal. A repository followed outside GitHub, whose `main`
   HQ does not take, comes in that way too while `main` holds only HQ's initial commit
   (`git checkout -b <branch> upstream/main`), and `git merge upstream/main` takes its new work in
   only after that. The tool's description says the ask comes before a repository's code does.
-- **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) and the branch cut from `FETCH_HEAD` — kept on GitHub by GitHub's address, since HQ's mirror holds its default branch alone; kept in Mate or declined from `upstream` or the address, and its new work merged the same way. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
+- **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and kept on GitHub the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) from GitHub's address, since HQ's mirror holds its default branch alone, and the branch cut from `FETCH_HEAD`; kept in Mate, HQ's follow brings that ref in as `main` itself, so the agent's branch starts from `main` and the ref's new work is merged from `upstream` by its name (`fetch upstream <ref>`, `merge FETCH_HEAD`); an address outside GitHub, which HQ does not take, comes in from the ref as a branch of its own. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its
   project block included), naming the services alone (a build address can carry a credential), the
@@ -4509,16 +4511,22 @@ crosses the conversation.
 - **Nothing lands while the ask is open.** zcp issues the ask, so zcp holds that it is open: a
   `requested` answer records it per repository (`<stateDir>/hq/origin-asks/<repo>.json`, 0600; an
   ask that cannot be recorded is not made), a `connected` answer for that repository and a withdraw
-  (of the repository, or every ask naming the address) end it. While it is open, the pooled birth
+  (of the repository, or every ask naming the address) end it; nothing else does. While it is open, the pooled birth
   neither asks Core to land the seed nor writes a Draft's setups in that repository: Mate's own first
   commit landed before the person's code comes in leaves `main` a history the code's never shares,
-  which no mirror follows. At that decision it reads the Mate's state then (no cache): a state naming
-  the repository's origin — kept on GitHub or in Mate — ends the ask and the birth goes on; any other
-  state, or one that did not read, refuses the plan with nothing opened, written or imported, telling
-  the agent to wait for the person's answer or remind them of the card, never to land around it, and
-  to withdraw the ask when the person kept the code in Mate (declined: the engine tells the agent,
-  not zcp, and HQ may record no origin) or the code no longer comes in; the `requested` answer says
-  the same. From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
+  which no mirror follows. At that decision it reads the Mate's state then (no cache): only HQ's record ends
+  the ask — a state naming the asked address as the repository's origin, kept on GitHub or kept in
+  Mate and followed, ends it and the birth goes on, as does a repository mirrored to GitHub, whose
+  state names the mirror's address and whose `main` HQ guards itself; any other state (another
+  address only followed, none), or one that did not read, refuses the plan with nothing opened,
+  written or imported, telling the agent to wait for the person's answer or remind them of the card,
+  never to land around it, and to withdraw the ask only when the code no longer comes in at all.
+  Kept in Mate is never a withdrawal for GitHub: the card answers it only after HQ's follow did, and
+  a follow only an owner or admin may record waits for them. Outside GitHub HQ records no origin, so
+  the agent withdraws the ask once the person picked, before it brings the history in. Once the ask ended, a repository kept in Mate whose `main`
+  is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
+  brings the followed code in as `main` itself and a seed would give `main` a history that code
+  never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
   holds (`409 repo_mirrored`), which the seed's reread of `main` settles like any refusal. A
   repository that already diverged this way is brought in step by the realignment below. zcp
   `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_OAHeld_HeldUntilEnded`.

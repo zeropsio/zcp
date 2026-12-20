@@ -436,7 +436,7 @@ func (s *Server) registerMateCards(httpClient *http.Client, projectID, stateDir 
 	if !s.rtInfo.InContainer || !s.rtInfo.MateEnabled {
 		return
 	}
-	tools.RegisterOrigin(s.server, httpClient, projectID, s.rtInfo.OrgID, stateDir)
+	tools.RegisterOrigin(s.server, httpClient, projectID, stateDir)
 	tools.RegisterMirror(s.server, httpClient, projectID)
 	tools.RegisterAppPropose(s.server, httpClient, projectID, s.rtInfo)
 	tools.RegisterMcpPropose(s.server, projectID, s.rtInfo)

@@ -521,10 +521,12 @@ func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
 
 // PP-ORIGINASK — While this Mate's ask of where a repository's code is kept
 // is open, the parts' birth lands nothing in it: neither the seed nor a
-// Draft's setups. HQ's state read at that moment naming the repository's
-// origin ends the ask and the birth goes on; a state that did not read
-// leaves it open.
-// witness: internal/tools/pooled_part.go | if originOf(rows, repository) != "" { → if originOf(rows, repository) != "" || true {
+// Draft's setups. Only HQ's record ends it: HQ's state read at that moment
+// naming the asked address as the repository's origin, or the repository
+// mirrored to GitHub, ends the ask and the birth goes on; a state that did
+// not read, or names another address it only follows, leaves it open, and
+// the refusal says a follow only an owner or admin may record waits for them.
+// witness: internal/tools/pooled_part.go | (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) → (r.Origin.URL != "" || r.Origin.Mode == hq.OriginOnGitHub)
 func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 	t.Parallel()
 	const asked = "https://github.com/acme/later"
@@ -541,6 +543,8 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 		{name: "asked, another repository connected", asked: true, read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub}}), refused: true, openLeft: true},
 		{name: "asked, kept on GitHub", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub}})},
 		{name: "asked, kept in Mate", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginFollowed}})},
+		{name: "asked, mirrored to GitHub, another address named", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/mirror", Mode: hq.OriginOnGitHub}})},
+		{name: "asked, another address followed", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/other", Mode: hq.OriginFollowed}}), refused: true, openLeft: true},
 		{name: "asked, the state unread", asked: true, read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, refused: true, openLeft: true},
 	}
 	for _, tt := range tests {
@@ -564,7 +568,51 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 				if !errors.As(err, &refusal) {
 					t.Fatalf("refusal %T, want a platform error", err)
 				}
-				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\""} {
+				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "only an owner or admin may record waits for them"} {
+					if !strings.Contains(refusal.Message+" "+refusal.Suggestion, want) {
+						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
+					}
+				}
+			}
+		})
+	}
+}
+
+// PP-FOLLOWED-EMPTY — A repository whose code is kept in Mate, following its
+// origin, while its main is still HQ's empty first commit gets no seed: the
+// birth is refused naming the origin and that HQ brings the code in as main,
+// and a state that did not read refuses too; one with no origin or kept on
+// GitHub is seeded as before.
+// witness: internal/tools/pooled_part.go | if r.Name != repository || r.Origin == nil || r.Origin.Mode == hq.OriginOnGitHub { → if r.Name != repository || r.Origin == nil || r.Origin.Mode != "" {
+func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
+	t.Parallel()
+	const followed = "https://github.com/acme/docs"
+	heard := func(repos ...hq.MateRepo) hq.MateRead { return hq.HeardMateRead(hq.MateFacts{Repos: repos}) }
+	tests := []struct {
+		name    string
+		read    hq.MateRead
+		refused bool
+	}{
+		{name: "kept in Mate", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}}), refused: true},
+		{name: "an HQ naming no mode", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed}}), refused: true},
+		{name: "kept on GitHub", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}})},
+		{name: "no origin", read: heard(hq.MateRepo{Name: "app"})},
+		{name: "another repository followed", read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}})},
+		{name: "the state unread", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, refused: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := followedMainRefusal(stateReadRepos{read: tt.read}, "app-1/app", "app")
+			if (err != nil) != tt.refused {
+				t.Fatalf("refused = %v, want %v", err, tt.refused)
+			}
+			if tt.refused && tt.read.Err() == nil {
+				var refusal *platform.PlatformError
+				if !errors.As(err, &refusal) {
+					t.Fatalf("refusal %T, want a platform error", err)
+				}
+				for _, want := range []string{followed, "nothing is seeded onto it", "HQ brings the followed code in as main"} {
 					if !strings.Contains(refusal.Message+" "+refusal.Suggestion, want) {
 						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
 					}
