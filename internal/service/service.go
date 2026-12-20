@@ -311,9 +311,10 @@ func mateLaunchSetup() {
 	// The release's move of older leases and pools runs beside the launch:
 	// its writes are the platform's processes, and nothing waits on them.
 	go migrateAtMateStart(env)
-	devGitReads, previewReads, passReads, recipeReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go shareMateState(env, devGitReads, previewReads, passReads, recipeReads)
+	devGitReads, previewReads, passReads, recipeReads, codeMainReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+	go shareMateState(env, devGitReads, previewReads, passReads, recipeReads, codeMainReads)
 	go keepStandupOnRecipeMerge(env, recipeReads, path)
+	go keepRecipeOnCodeMain(env, codeMainReads)
 	go keepMateDevGit(env, devGitReads)
 	mains := tools.NewPreviewMains()
 	go keepMatePreviews(env, passReads, mains)
@@ -444,6 +445,19 @@ func keepStandupOnRecipeMerge(env func() func(string) string, stateRead <-chan h
 			standupRun(run)
 		}
 	})
+}
+
+// keepRecipeOnCodeMain proposes the group's first recipe when a code
+// repository's main moves while the recipe repository has none
+// (tools.KeepRecipeOnCodeMain). A panic in it stops only that, said on
+// stderr: this process supervises the Mate's server, which must outlive it.
+func keepRecipeOnCodeMain(env func() func(string) string, stateRead <-chan hq.MateRead) {
+	defer func() {
+		if r := recover(); r != nil {
+			logMate(fmt.Sprintf("the recipe on main's moves stopped: %v", r))
+		}
+	}()
+	tools.KeepRecipeOnCodeMain(context.Background(), env, stateRead, logMate)
 }
 
 // standupFirstLook takes tools.StandupAtBoot's bounded first look and hands

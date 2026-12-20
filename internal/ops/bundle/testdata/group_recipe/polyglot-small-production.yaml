@@ -19,7 +19,7 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-kit sha256=72994c1449333165c4f336e3e86d55c271294a6c3f04bb8078708f596146d9a2
+# zcp-recipe: p-kit sha256=c4f25a211e2eb6deea393c3813173fcb0f89f17e08cf27cb0e155fe07306a275
 
 project:
   name: queue production
@@ -79,6 +79,7 @@ services:
     priority: 1
     zeropsSetup: geoprod
     buildFromGit: https://hq.example.com/git/org-1/app-2/queue
+    enableSubdomainAccess: true
     minContainers: 2
     verticalAutoscaling:
       cpuMode: DEDICATED

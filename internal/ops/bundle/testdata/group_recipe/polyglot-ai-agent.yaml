@@ -19,7 +19,7 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-kit sha256=1f568bc2cb81ff7ba886e1980af87ef111a96df06ae93057c91d2f3bc080a9d3
+# zcp-recipe: p-kit sha256=29ecccadaee66d8e5b7f879358f9e06ea44bd361b798f1a3a26b1a5b37743c98
 
 project:
   name: Queue - Kit
@@ -139,6 +139,7 @@ services:
     priority: 1
     zeropsSetup: geoprod
     buildFromGit: https://hq.example.com/git/org-1/app-2/queue
+    enableSubdomainAccess: true
 
   # A dev pool: one container leased per branch of the repository its stage
   # builds from. Its image is that repository's setup "sitepool", deployed from

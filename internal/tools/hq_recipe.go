@@ -426,6 +426,19 @@ type groupRecipeComposition struct {
 
 func (c groupRecipeComposition) close() { c.scratch.Close() }
 
+// recipeImportServiceTypes are the service types the import schema lists, by
+// which a stage that does not run yet is typed as an import creates it
+// (bundle.GroupRecipeInputs.ImportServiceTypes); none without a schema.
+func recipeImportServiceTypes(ctx context.Context, schemas *schema.Cache) []string {
+	if schemas == nil {
+		return nil
+	}
+	if got := schemas.Get(ctx); got != nil && got.ImportYml != nil {
+		return got.ImportYml.ServiceTypes
+	}
+	return nil
+}
+
 // openRecipeMain fetches main of the recipe repository into a scratch: its
 // head and the paths it holds. A recipe repository HQ made with an
 // application has no main until its first recipe lands: its head is then ""
@@ -472,6 +485,13 @@ func recipeHeld(ctx context.Context, scratch *hq.Scratch, main string, owned map
 	return held, nil
 }
 
+// recipeComposable is whether the recipe composes from pair m: one set up
+// whole and wired to HQ. The pass's readiness and the stand-up's way on with
+// no recipe read the same.
+func recipeComposable(m *workflow.ServiceMeta) bool {
+	return m != nil && m.IsComplete() && hqPairWired(m)
+}
+
 // recipePassReady is what a recipe pass knows before it asks HQ anything:
 // whether this is a Mate linked to its HQ with a pair whose repository is
 // there — with none, there is nothing to compose — and, when it is, its HQ
@@ -490,7 +510,7 @@ func recipePassReady(client platform.Client, httpClient ops.HTTPDoer, rt runtime
 	if err != nil || len(metas) == 0 {
 		return hq.Client{}, nil, recipeOutcome{Blocked: "no service has been bootstrapped yet, so there is nothing to export", decided: err == nil}, false
 	}
-	if !slices.ContainsFunc(metas, func(m *workflow.ServiceMeta) bool { return m.IsComplete() && hqPairWired(m) }) {
+	if !slices.ContainsFunc(metas, recipeComposable) {
 		return hq.Client{}, nil, recipeOutcome{Blocked: "no pair has its repository in HQ yet — the recipe names what builds each runtime, so it waits for them", decided: true}, false
 	}
 	return hqc, metas, recipeOutcome{}, true
@@ -643,6 +663,7 @@ func composeGroupRecipePass(
 	// This composes unattended, with nobody to classify a variable the way the
 	// export and launch flows ask the agent to, so the composer decides each
 	// one itself: config as written, a secret as a generator — never its value.
+	inputs.ImportServiceTypes = recipeImportServiceTypes(ctx, schemas)
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
 	// Mate's setup is not done without: required, until a pass proposes it.

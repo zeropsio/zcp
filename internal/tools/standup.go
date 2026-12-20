@@ -306,6 +306,23 @@ func (s standupSource) pair(p workflow.MateTierPair) *standupPair {
 	return sp
 }
 
+// noRecipeSuggestion is the way on from an application with no recipe yet
+// (SR-NO-RECIPE): with no pair of this Mate's set up and wired to HQ there is
+// nothing to compose a recipe from, so the bootstrap sets the parts up; with
+// one, the recipe composes from the parts on main, proposed without asking
+// once a change bringing a part merges, its merge stands the stages up from
+// main — never a bootstrap again, which would set up a part the Mate has.
+func noRecipeSuggestion(stateDir string) string {
+	var metas []*workflow.ServiceMeta
+	if stateDir != "" {
+		metas, _ = workflow.ListServiceMetas(stateDir)
+	}
+	if slices.ContainsFunc(metas, recipeComposable) {
+		return "Nothing was touched. The recipe is composed from the parts on main: once a change that brings a part merges, Mate proposes it to the recipe repository without asking, and its merge stands each stage up from main. Do not bootstrap the parts again. To propose the recipe now and read why it is not proposed: zerops_workflow action=\"group-recipe\"."
+	}
+	return "Nothing was touched. Set the application up from its code instead: zerops_workflow action=\"start\" workflow=\"bootstrap\" intent=\"<what the code is>\", whose plan creates each part as a dev pool beside its stage."
+}
+
 // recipeRepoHasMain is whether the application's recipe repository has a
 // main, as the Mate's state names its repositories: false only when the
 // state says it has none — an application made without a recipe — and true
@@ -372,7 +389,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		if !recipeRepoHasMain(hqc, src.groupRepo) {
 			s := stop(platform.ErrPrerequisiteMissing, nil,
 				fmt.Sprintf("This application has no recipe: its recipe repository %s has no %s, so there is nothing to stand up from.", src.groupRepo, hqBase))
-			s.suggestion = "Nothing was touched. Set the application up from its code instead: zerops_workflow action=\"start\" workflow=\"bootstrap\" intent=\"<what the code is>\", whose plan creates each part as a dev pool beside its stage."
+			s.suggestion = noRecipeSuggestion(d.batch.stateDir)
 			return standupSource{}, s
 		}
 		return standupSource{}, stop(platform.ErrPrerequisiteMissing, nil,

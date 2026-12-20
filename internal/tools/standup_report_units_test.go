@@ -150,6 +150,25 @@ func TestStandupReport_SRNoRecipe_AnApplicationWithoutARecipe(t *testing.T) {
 	}
 }
 
+// SR-RECIPE-WAY — the way on depends on what the Mate holds: with no pair set
+// up there is nothing to compose a recipe from and the bootstrap sets the
+// parts up; with a pair wired to HQ, the recipe is composed from main and a
+// bootstrap would set up a part the Mate has, so the words send the agent to
+// the recipe instead.
+// witness: internal/tools/hq_recipe.go | return m != nil && m.IsComplete() && hqPairWired(m) → return false
+func TestStandupReport_SRRecipeWay_TheWayOnByWhatTheMateHolds(t *testing.T) {
+	t.Parallel()
+	if got := noRecipeSuggestion(t.TempDir()); !strings.Contains(got, "workflow=\"bootstrap\"") {
+		t.Errorf("a Mate with no part: %q should send the agent to the bootstrap", got)
+	}
+	wired := t.TempDir()
+	writeHQWiredPairMeta(t, wired)
+	got := noRecipeSuggestion(wired)
+	if strings.Contains(got, "workflow=\"bootstrap\"") || !strings.Contains(got, "action=\"group-recipe\"") {
+		t.Errorf("a Mate with a wired part: %q should send the agent to the recipe, not a bootstrap", got)
+	}
+}
+
 // witness: internal/tools/standup_report.go | ahead = fmt.Sprintf("Draft's branch %q", branch) → ahead = hqBase
 // witness: internal/tools/standup_report.go | if draft != "" { → if false {
 func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {

@@ -282,7 +282,8 @@ func groupRecipeMainPools(m *workflow.ServiceMeta, live map[string]ops.ServiceIn
 // groupRecipeStages are the wired pair m's stages as the recipe composes
 // them. Every stage is a part of the app: the composer runs each as a
 // runtime of its own in the group environments, typed, scaled and reached as
-// the stage runs — a stage that does not run is typed by its setup.
+// the stage runs — a stage that does not run is typed by its setup and
+// opened as the part's recorded public access, as a Draft's recipe opens it.
 func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.ServiceMeta, live map[string]ops.ServiceInfo) ([]bundle.GroupStage, error) {
 	stages := make([]bundle.GroupStage, 0, len(m.Stages))
 	for _, stage := range m.Stages {
@@ -294,6 +295,8 @@ func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.
 			}
 			stageShape, _ := ops.FetchServiceShape(ctx, client, svc.ServiceID)
 			part.ServiceEnvs, part.ServiceType, part.Scaling, part.SubdomainEnabled = envs, svc.Type, stageShape.Scaling, svc.SubdomainEnabled
+		} else {
+			part.SubdomainEnabled = m.PublicAccessFor(stage.Hostname).Intent != topology.PublicAccessNone
 		}
 		stages = append(stages, part)
 	}

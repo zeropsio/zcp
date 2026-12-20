@@ -17,9 +17,14 @@ import (
 // first read only says where main is, since the stand-up at the service's
 // start covers it, unless a read failed before it: a move may have come
 // unread then. A read that failed moves nothing. A move while standup runs
-// is the next read's, which runs it again.
+// is the next read's, which runs it again. A move of a code repository's main
+// while the recipe repository has one runs it too: a stage whose first build
+// failed has no code until a build from main succeeds, and the stand-up,
+// whose verdict the person reads, is what builds it again; with every stage
+// built the stand-up's first look finds nothing to do (one service list).
 func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead, standup func()) {
 	var main string
+	var code map[string]string
 	started := false
 	for {
 		select {
@@ -37,7 +42,12 @@ func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead,
 			}
 			was := main
 			main = moved
-			if !first && moved != "" && moved != was {
+			codeMoved := false
+			if mains, ok := codeMainsOf(read); ok && len(mains) > 0 {
+				codeMoved = code != nil && codeMainsMoved(code, mains)
+				code = mains
+			}
+			if !first && moved != "" && (moved != was || codeMoved) {
 				standup()
 			}
 		}

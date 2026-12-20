@@ -191,6 +191,11 @@ type GroupRecipeInputs struct {
 	// release creates it, so the tier keeps a utility it carries as written,
 	// whatever it is built from: production may run it already.
 	ReleasedHosts []string
+	// ImportServiceTypes are the service types the published import schema
+	// lists: a stage that does not run is typed by its setup's run.base in
+	// the spelling an import creates it with (stageTypeOfRunBase). None
+	// keeps the run.base as written.
+	ImportServiceTypes []string
 }
 
 // GroupUtility is a runtime the project builds from a public repository and
@@ -367,7 +372,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			continue
 		}
 		var partWarnings []string
-		parts[r.DevHostname], partWarnings = groupPartsOf(r, setups)
+		parts[r.DevHostname], partWarnings = groupPartsOf(r, setups, inputs.ImportServiceTypes)
 		frameWarnings = append(frameWarnings, partWarnings...)
 	}
 	// What serves only the Mate is the person's to say (MateOnly); where they
@@ -535,13 +540,14 @@ func devHalfFacts(r GroupRuntime) entryFacts {
 
 // groupPartFacts is what a part's runtime is, from its own part: a stage the
 // live project runs gives its own type, scale and access; a stage not read is
-// typed by its setup's run.base, a dev service's scale and access standing
+// typed by its setup's run.base as an import creates it (stageTypeOfRunBase),
+// a dev service's scale and access standing
 // in (a pool's are a pool's, never a part's). A pair with no stage runs its
 // part on its dev service. why is non-empty when nothing types the part
 // without a guess — a pool's stage that does not run and whose setup names no
 // run.base — and the part is left out of every tier then; warning says a
 // part typed after its dev service as the last resort.
-func groupPartFacts(r GroupRuntime, stage *GroupStage, setup string) (facts entryFacts, warning, why string) {
+func groupPartFacts(r GroupRuntime, stage *GroupStage, setup string, importTypes []string) (facts entryFacts, warning, why string) {
 	if stage != nil && strings.TrimSpace(stage.ServiceType) != "" {
 		return entryFacts{serviceType: stage.ServiceType, scaling: stage.Scaling, subdomain: stage.SubdomainEnabled}, "", ""
 	}
@@ -551,8 +557,13 @@ func groupPartFacts(r GroupRuntime, stage *GroupStage, setup string) (facts entr
 	if !r.DevPool {
 		facts.scaling, facts.subdomain = r.Scaling, r.SubdomainEnabled
 	}
-	if base := setupRunBase(r.ZeropsYAMLBody, setup); base != "" {
-		facts.serviceType = base
+	if base, runOS := setupRunBase(r.ZeropsYAMLBody, setup); base != "" {
+		facts.serviceType = stageTypeOfRunBase(base, runOS, importTypes)
+		if stage != nil && stage.SubdomainEnabled {
+			// The stage opens as the part's recorded access, as a
+			// Draft's recipe opens it (pooled_draft.go draftRuntime).
+			facts.subdomain = true
+		}
 		return facts, "", ""
 	}
 	part := r.DevHostname
@@ -566,29 +577,61 @@ func groupPartFacts(r GroupRuntime, stage *GroupStage, setup string) (facts entr
 	return entryFacts{}, "", fmt.Sprintf("part %q of %q is left out of every tier: its stage does not run and its setup %q names no run.base, so nothing types it — deploy the stage, or give the setup a run.base", part, r.DevHostname, setup)
 }
 
+// stageTypeOfRunBase is the type an import creates a stage of run.base with,
+// as the import schema spells it (importTypes): a base that names its OS, or
+// one listed as written (`static`), as it is; a bare base with a version
+// (`static@1.0`, which no import accepts) on the OS the setup's deprecated
+// run.os names, else on Alpine, or Ubuntu where Alpine lacks it — the
+// platform's own choice for a new service (zerops.yaml `os`). A base none of
+// those spell, or no list to read, keeps it as written, and the tier's
+// validation names it.
+func stageTypeOfRunBase(base, runOS string, importTypes []string) string {
+	if topology.OSPrefix(base) != "" || len(importTypes) == 0 || slices.Contains(importTypes, base) {
+		return base
+	}
+	oses := []string{"alpine", "ubuntu"}
+	if named := strings.ToLower(strings.TrimSpace(runOS)); named != "" {
+		oses = []string{named}
+	}
+	for _, osName := range oses {
+		if typ := osName + "/" + base; slices.Contains(importTypes, typ) {
+			return typ
+		}
+	}
+	return base
+}
+
 // setupRunBase is the run.base a zerops.yaml's setup names — its own, else
 // that of the one setup it extends — "" when neither names one or the body
-// does not parse.
-func setupRunBase(body, setup string) string {
+// does not parse; runOS is the deprecated run.os beside that run.base.
+func setupRunBase(body, setup string) (base, runOS string) {
 	entries := zeropsYAMLSetupEntries(body)
-	for seen := map[string]bool{}; setup != "" && !seen[setup]; {
+	for seen := map[string]bool{}; setup != "" && !seen[setup] && (base == "" || runOS == ""); {
 		seen[setup] = true
 		entry, ok := entries[setup]
 		if !ok {
-			return ""
+			break
 		}
+		// Each field is the nearest setup's that declares it: a child's
+		// run.os over a parent's run.base, as the platform merges them.
 		if run, ok := entry["run"].(map[string]any); ok {
-			if base, ok := run["base"].(string); ok && strings.TrimSpace(base) != "" {
-				return strings.TrimSpace(base)
+			if b, ok := run["base"].(string); ok && base == "" {
+				base = strings.TrimSpace(b)
+			}
+			if o, ok := run["os"].(string); ok && runOS == "" {
+				runOS = strings.TrimSpace(o)
 			}
 		}
 		bases := yamlExtendsNames(entry["extends"])
 		if len(bases) != 1 {
-			return ""
+			break
 		}
 		setup = bases[0]
 	}
-	return ""
+	if base == "" {
+		return "", ""
+	}
+	return base, runOS
 }
 
 // groupPartSetups names the setup of each of a runtime's parts, in Stages
@@ -619,14 +662,14 @@ func groupPartSetups(r GroupRuntime) ([]string, string) {
 // a pair with no stage — and the warnings for a part a group environment
 // builds framed for Mate's preview pane, typed after its dev service, or
 // left out for want of a type.
-func groupPartsOf(r GroupRuntime, setups []string) ([]groupPart, []string) {
+func groupPartsOf(r GroupRuntime, setups, importTypes []string) ([]groupPart, []string) {
 	var warnings []string
 	part := func(stage *GroupStage, setup string, envs []ProjectEnvVar) groupPart {
 		environmentSetup, warning := groupEnvironmentSetup(r, setup)
 		if warning != "" {
 			warnings = append(warnings, warning)
 		}
-		facts, typedWarning, why := groupPartFacts(r, stage, environmentSetup)
+		facts, typedWarning, why := groupPartFacts(r, stage, environmentSetup, importTypes)
 		for _, w := range []string{typedWarning, why} {
 			if w != "" {
 				warnings = append(warnings, w)

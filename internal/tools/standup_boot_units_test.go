@@ -108,9 +108,9 @@ func TestStandup_NPMerged_AMergeOfGroupImportsAndBuildsTheNewPartsStage(t *testi
 	}
 }
 
-// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if !first && moved != "" && moved != was && was != "" {
+// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && (moved != was || codeMoved) { → if !first && moved != "" && (moved != was && was != "" || codeMoved) {
 // witness: internal/tools/standup_recipe_merged.go | first := !started → first := started
-// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && moved != was { → if !first && moved != "" && moved == was {
+// witness: internal/tools/standup_recipe_merged.go | if !first && moved != "" && (moved != was || codeMoved) { → if !first && moved != "" && (moved == was || codeMoved) {
 func TestStandup_NPMergeTrigger_AMoveOfTheRecipesMainRunsTheStandup(t *testing.T) {
 	t.Parallel()
 	failed := hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
@@ -173,4 +173,45 @@ func TestStandup_NPMergeTrigger_AMoveOfTheRecipesMainRunsTheStandup(t *testing.T
 		close(reads)
 		<-done
 	}
+}
+
+// witness: internal/tools/standup_recipe_merged.go | codeMoved = code != nil && codeMainsMoved(code, mains) → codeMoved = code == nil && codeMainsMoved(code, mains)
+func TestStandup_NPCodeTrigger_AMoveOfACodeMainRunsTheStandupOnceTheRecipeHasMain(t *testing.T) {
+	t.Parallel()
+	failed := hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+	steps := []struct {
+		name string
+		read hq.MateRead
+		runs bool
+	}{
+		{"the service's start", codeMainRead("g1", "a1"), false},
+		{"a push to the code main", codeMainRead("g1", "a2"), true},
+		{"nothing moved", codeMainRead("g1", "a2"), false},
+		{"a read that failed", failed, false},
+		{"the same mains after it", codeMainRead("g1", "a2"), false},
+		{"a push while the recipe has no main", codeMainRead("", "a3"), false},
+	}
+	reads := make(chan hq.MateRead)
+	ran := make(chan struct{}, 8)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- struct{}{} })
+	}()
+	for _, s := range steps {
+		reads <- s.read
+		reads <- failed // handed over only once the step's stand-up returned
+		select {
+		case <-ran:
+			if !s.runs {
+				t.Errorf("%s: the stand-up ran though no main moved", s.name)
+			}
+		default:
+			if s.runs {
+				t.Errorf("%s: a code main moved and no stand-up ran", s.name)
+			}
+		}
+	}
+	close(reads)
+	<-done
 }
