@@ -238,15 +238,16 @@ jobs:
       - name: T1
         run: go run ./scripts/t1
 
+      # Only after a passing T1: a run that stopped earlier used no entry, so the drop would empty it.
       - name: Go build cache (drop entries this run did not use)
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         shell: bash
         run: |
           find ~/.cache/go-build -type f ! -newer "$RUNNER_TEMP/go-cache-marker" -delete
           du -sh ~/.cache/go-build ~/go/pkg/mod
 
       - name: Go module and build caches (save)
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

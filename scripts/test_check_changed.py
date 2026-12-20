@@ -263,37 +263,53 @@ class CheckChangedTests(unittest.TestCase):
         lint.write_text('#!/bin/sh\necho "lint $*" >> "$CALLS"\nexit "${LINT_EXIT:-0}"\n')
         lint.chmod(0o755)
         (self.bin / "go").write_text(
+            # One go test per package: each call replays only its package's events.
             '#!/bin/sh\nif [ "$1" = list ]; then cat "$GRAPH"; else '
-            'echo "go $*" >> "$CALLS"; cat "$EVENTS"; exit "$TEST_EXIT"; fi\n')
+            'echo "go $*" >> "$CALLS"; f="$EVENTS/$(printf %s "${4#./}" | tr / _)"; '
+            'if [ -s "$f" ]; then cat "$f"; exit "$TEST_EXIT"; fi; fi\n')
         with self.graph.open("a") as graph:
             for package in (guarded, MODULE + "/internal/knowledge"):
                 name = package.removeprefix(MODULE + "/")
                 graph.write("\n" + json.dumps({"ImportPath": package, "Dir": str(self.root / name)}))
         calls = self.root / "calls"
         events_file = self.root / "events"
+
+        def write_events(events):
+            # A raw line (no package) goes with the corpus-guarded package's command.
+            shutil.rmtree(events_file, ignore_errors=True)
+            events_file.mkdir()
+            for value in events:
+                package = value["Package"] if isinstance(value, dict) else guarded
+                name = package.removeprefix(MODULE + "/").replace("/", "_")
+                with (events_file / name).open("a") as out:
+                    out.write((json.dumps(value) if isinstance(value, dict) else value) + "\n")
+
         for title, events, test_exit, success, skipped in cases:
             with self.subTest(title=title):
                 calls.unlink(missing_ok=True)
-                events_file.write_text("\n".join(
-                    json.dumps(value) if isinstance(value, dict) else value for value in events) + "\n")
+                write_events(events)
                 result = subprocess.run(
                     ["bash", str(ENTRY), "--tests", "--files", "internal/content/atoms/example.md",
                      "internal/knowledge/documents.go"], cwd=self.root,
                     env=dict(self.env, CALLS=str(calls), EVENTS=str(events_file), TEST_EXIT=str(test_exit)),
                     capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
-                self.assertEqual(calls.read_text().splitlines()[0],
-                                 "go test -short -json ./internal/authoring/recipe "
-                                 "./internal/content ./internal/knowledge")
+                self.assertEqual([line for line in calls.read_text().splitlines() if line.startswith("go ")],
+                                 ["go test -short -json ./internal/authoring/recipe",
+                                  "go test -short -json ./internal/content",
+                                  "go test -short -json ./internal/knowledge"])
                 for package in (guarded, MODULE + "/internal/knowledge", other):
                     notice = (package + ": not run locally: knowledge corpus not synced — "
                               "run make sync; CI runs it")
                     self.assertEqual(notice in result.stdout, package in skipped, result.stdout)
                 self.assertEqual(any(line.startswith("lint ") for line in calls.read_text().splitlines()),
                                  success, result.stdout + result.stderr)
+                if title == "missing and other failure":
+                    # The failure named is content's, not the corpus guard's skip.
+                    self.assertIn("'./internal/content']", result.stdout + result.stderr)
 
         # Even the accepted environment failure must not bypass native lint.
-        events_file.write_text("\n".join(json.dumps(value) for value in missing()) + "\n")
+        write_events(missing())
         result = subprocess.run(
             ["bash", str(ENTRY), "--tests", "--files", "internal/content/atoms/example.md"], cwd=self.root,
             env=dict(self.env, CALLS=str(calls), EVENTS=str(events_file), TEST_EXIT="1", LINT_EXIT="9"),

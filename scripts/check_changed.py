@@ -218,7 +218,11 @@ def run_tests(selected, check_env):
             other_failure = True
     only_skipped = all(code == 1 for code, _ in failed_commands) and skipped and not other_failure
     if failed_commands and not only_skipped:
-        raise subprocess.CalledProcessError(*failed_commands[0])
+        # Name the first command that failed for a reason other than the corpus guard.
+        reported = next((failed for failed in failed_commands
+                         if not any(package.endswith("/" + failed[1][-1][2:]) for package in skipped)),
+                        failed_commands[0])
+        raise subprocess.CalledProcessError(*reported)
 
 
 def main():
