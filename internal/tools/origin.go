@@ -216,6 +216,9 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		appID = *app
 	}
 	route := repoDevHost(stateDir, appID, repo)
+	// No part wired to the repository and no checkout of it: there is no dev
+	// copy to take its code into yet, so the code HQ holds is read from HQ.
+	noPart := pair == nil && route.host == "" && !route.leased()
 	if route.host == "" && !route.leased() {
 		switch {
 		case pair == nil:
@@ -230,8 +233,8 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
-				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s%s",
-					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route, origin.Mode != hq.OriginOnGitHub, origin.Mode),
+				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. %sTake its code first, and never ask for a token: %s. %s%s",
+					req.URL, holder, originNoPartWords(holder, noPart, true), originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route, origin.Mode != hq.OriginOnGitHub, origin.Mode),
 					connectedRealignment(hqc, remotes, appID, holder, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))))}, nil
 		}
 		return originAnswer{Connected: connected,
@@ -247,10 +250,25 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	}
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
-		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says; kept on GitHub, send this same request again before you work on it — its answer says how to take the code and, should GitHub's and HQ's `main` differ, the one change that brings them back in step. %[5]s %[6]s %[7]s End your turn.",
+		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. %[8]sEither way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says; kept on GitHub, send this same request again before you work on it — its answer says how to take the code and, should GitHub's and HQ's `main` differ, the one change that brings them back in step. %[5]s %[6]s %[7]s End your turn.",
 			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHubFrom(route, mergeGuidanceOf(hq.HeardState(state)), originGitHubStart(req)), originInMate(req, route, true),
-			originWithdrawWords(req)+originRefWords(req, route, false, "")),
+			originWithdrawWords(req)+originRefWords(req, route, false, ""), originNoPartWords(req.Repo, noPart, false)),
 	}, nil
+}
+
+// originNoPartWords is, for a repository no part is wired to yet, how its
+// code is read before a dev copy exists: zcp reads HQ's main itself, so the
+// parts are planned from the code, never from a guess. held: HQ holds the
+// code now; else once the person picked. "" where a part exists.
+func originNoPartWords(repo string, noPart, held bool) string {
+	if !noPart {
+		return ""
+	}
+	when := "Once they picked, HQ holds the code"
+	if held {
+		when = "HQ holds its code"
+	}
+	return fmt.Sprintf("%s and no part of the app exists yet, so there is no dev copy to take it into: read it from HQ with `zcp repo %[2]s` (its files) and `zcp repo %[2]s <path>…` (a file or a folder), plan the parts from what it holds with zerops_workflow workflow=\"bootstrap\" — never guess its stack or ask the person what it is written in — and take the code as below in the dev copy bootstrap makes. ", when, repo)
 }
 
 // connectedRealignment is, for a repository kept on GitHub, the one change

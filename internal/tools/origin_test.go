@@ -567,3 +567,41 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/tools/origin.go | 	noPart := pair == nil && route.host == "" && !route.leased() → 	noPart := false
+// witness: internal/tools/origin.go | 	when := "Once they picked, HQ holds the code" → 	when := "HQ holds the code"
+func TestOriginRequest_ORNoPart_TheCodeIsReadFromHQBeforeAnyDevCopy(t *testing.T) {
+	t.Parallel()
+	app := "a1"
+	main := "5fd3e752aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	held := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", MainHead: &main, Origin: &hq.RepoOrigin{URL: "https://github.com/example/code"}}}})
+	asking := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}})
+	req := ops.OriginRequest{URL: "https://github.com/example/code", Repo: "app", Why: "to run it"}
+	for _, tc := range []struct {
+		name     string
+		state    hq.MateState
+		stateDir string
+		want     string
+	}{
+		{"connected, no part", held, t.TempDir(), "HQ holds its code and no part of the app exists yet, so there is no dev copy to take it into: read it from HQ with `zcp repo app`"},
+		{"asked, no part", asking, t.TempDir(), "Once they picked, HQ holds the code and no part of the app exists yet"},
+		{"asked, a pool wired", asking, originPoolState(t), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := originAnswerOf(req, tc.state, hq.Client{}, nil, tc.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if strings.Contains(got.NextActions, "zcp repo") {
+					t.Errorf("a repository a part is wired to was sent to zcp repo: %s", got.NextActions)
+				}
+				return
+			}
+			if !strings.Contains(got.NextActions, tc.want) || !strings.Contains(got.NextActions, "never guess its stack") {
+				t.Errorf("next actions lack %q: %s", tc.want, got.NextActions)
+			}
+		})
+	}
+}

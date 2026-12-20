@@ -714,3 +714,31 @@ func TestPlanEdit_WHGroup_AllCopiesBeforeHandover(t *testing.T) {
 		{name: "other dirty", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Dirty: true, Ref: &topology.BranchRef{Head: "head", Published: true}}}, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, want: EditStep{Action: "commit", Copy: "pool-2"}},
 	})
 }
+
+// witness: internal/workflow/where.go | 		if len(facts.Repos) > 0 { → 		if false {
+func TestWhere_WHRepoCode_ARepositoryHoldingCodeIsReadBeforeAnyPart(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	header := "Where the work stands, read by zcp at 2026-12-20T00:00:00Z. A tool result you received after that is newer."
+	repos := []WhereRepo{{Name: "app", Main: "5fd3e752aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+	line := "The application's repository app (main at 5fd3e75) already holds code, read from HQ without any dev copy: " +
+		"before you plan a part, read it with `zcp repo app` (its files) and `zcp repo app <path>…` (a file or a folder), " +
+		"and plan the parts from what it holds, never by guessing its stack or asking the person what it is written in."
+	stage := WhereStage{Hostname: "appstage", Part: "app", Version: "v1"}
+	for _, tc := range []struct {
+		name  string
+		facts WhereFacts
+		want  string
+	}{
+		{"no part, code on main", WhereFacts{ReadAt: at, EditSteps: true, Repos: repos}, header + "\n" + WhereNoPart + "\n" + line},
+		{"no part, no code", WhereFacts{ReadAt: at, EditSteps: true}, header + "\n" + WhereNoPart},
+		{"a part exists", WhereFacts{ReadAt: at, Stages: []WhereStage{stage}, Repos: repos}, header + "\nstage appstage (part app) runs v1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RenderWhere(tc.facts); got != tc.want {
+				t.Errorf("where text:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}

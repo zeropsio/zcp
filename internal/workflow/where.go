@@ -75,6 +75,28 @@ type WhereFacts struct {
 	// OwnStage is the application's Stage this Mate's project is, nil for a
 	// Mate in a project of its own or while HQ did not say.
 	OwnStage *WhereOwnStage
+	// Repos are the application's repositories whose main holds a commit,
+	// as HQ named them; nil while HQ did not say.
+	Repos []WhereRepo
+}
+
+// WhereRepo is an application's repository and the commit its main is at.
+type WhereRepo struct {
+	Name, Main string
+}
+
+// WhereRepoCode is where's line, before any part exists, for repositories
+// whose main already holds code: zcp reads it from HQ itself, so the agent
+// plans the parts from the code, never by guessing its stack.
+func WhereRepoCode(repos []WhereRepo) string {
+	named := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		named = append(named, fmt.Sprintf("%s (main at %s)", repo.Name, ShortEditHead(repo.Main)))
+	}
+	first := repos[0].Name
+	return "The application's repository " + strings.Join(named, ", ") + " already holds code, read from HQ without any dev copy: " +
+		"before you plan a part, read it with `zcp repo " + first + "` (its files) and `zcp repo " + first + " <path>…` (a file or a folder), " +
+		"and plan the parts from what it holds, never by guessing its stack or asking the person what it is written in."
 }
 
 // WhereOwnStage is the Stage a Mate lives in, as HQ names it: its name, the
@@ -604,6 +626,9 @@ func RenderWhere(facts WhereFacts) string {
 	lines := []string{header}
 	if facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
 		lines = append(lines, WhereNoPart)
+		if len(facts.Repos) > 0 {
+			lines = append(lines, WhereRepoCode(facts.Repos))
+		}
 	}
 	named := 0
 	for _, worktree := range copies {

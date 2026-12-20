@@ -113,6 +113,7 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		"hq":           func(rest []string, _ telemetry.Config) int { return runHQCmd(rest) },
 		"lease":        func(rest []string, _ telemetry.Config) int { return runLeaseCmd(rest, os.Stdout, resolveLiveLeaseDeps) },
 		"where":        func(rest []string, _ telemetry.Config) int { return runWhereCmd(rest) },
+		"repo":         func(rest []string, _ telemetry.Config) int { return runRepoCmd(rest) },
 		tierRepairVerb: func(rest []string, _ telemetry.Config) int { return runTierRepairCmd(rest) },
 		"links": func(rest []string, _ telemetry.Config) int {
 			cwd, _ := os.Getwd() // an unknown folder finds no checkout and says so

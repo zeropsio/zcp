@@ -47,6 +47,7 @@ type whereEvent struct {
 	repairDue         bool
 	repairFailed      []string
 	ownStage          *workflow.WhereOwnStage
+	repos             []workflow.WhereRepo
 	err               error
 }
 
@@ -74,6 +75,7 @@ type whereGatherer struct {
 	repairDue    bool
 	repairFailed []string
 	ownStage     *workflow.WhereOwnStage
+	repos        []workflow.WhereRepo
 }
 
 // WhereAnswer reads the facts for a turn without changing a checkout or a
@@ -171,7 +173,7 @@ func (g *whereGatherer) start(ctx context.Context) {
 	}()
 	go func() {
 		changes, _, _, standing, state := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
-		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir), ownStage: whereOwnStage(state)})
+		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir), ownStage: whereOwnStage(state), repos: whereRepos(state)})
 	}()
 }
 
@@ -214,7 +216,28 @@ func (g *whereGatherer) render() string {
 func (g *whereGatherer) facts() workflow.WhereFacts {
 	facts := whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
 	facts.OwnStage = g.ownStage
+	facts.Repos = g.repos
 	return facts
+}
+
+// whereRepos are the application's repositories whose main holds a commit,
+// as the where's one read of the Mate's state names them; nil for an unread
+// state or none.
+func whereRepos(state *hq.MateState) []workflow.WhereRepo {
+	if state == nil {
+		return nil
+	}
+	repos, err := state.Repos()
+	if err != nil {
+		return nil
+	}
+	var held []workflow.WhereRepo
+	for _, repo := range repos {
+		if repo.MainHead != nil && *repo.MainHead != "" {
+			held = append(held, workflow.WhereRepo{Name: repo.Name, Main: *repo.MainHead})
+		}
+	}
+	return held
 }
 
 // whereOwnStage is the Stage the Mate's project is, as the where's one read of
@@ -255,7 +278,7 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.startLeases(ctx)
 	case "changes":
 		g.pending--
-		g.changes, g.standing, g.repairDue, g.repairFailed, g.ownStage = event.changes, event.standing, event.repairDue, event.repairFailed, event.ownStage
+		g.changes, g.standing, g.repairDue, g.repairFailed, g.ownStage, g.repos = event.changes, event.standing, event.repairDue, event.repairFailed, event.ownStage, event.repos
 	case whereVersionEvent:
 		g.pending--
 		g.versions[event.host] = event
