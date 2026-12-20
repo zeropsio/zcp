@@ -1,7 +1,7 @@
 //go:build api
 
-// Package tools — live test harness. Files in this package with build
-// tag `api` exercise ZCP handlers against the real Zerops platform
+// Live test harness of internal/tools. Its `api`-tagged files
+// exercise ZCP handlers against the real Zerops platform
 // (eval-zcp project) and other live infrastructure (GitHub, container
 // SSH). They are NOT part of the default test suite; run with:
 //
@@ -27,7 +27,11 @@
 // release of v9.92 until each of the four flows (export, git-push-setup,
 // build-integration, launch-production) passes a live test against
 // eval-zcp.
-package tools
+//
+// They are external test files (package tools_test): an `api`-tagged file of
+// package tools would make `go vet -tags api` compile a second copy of this
+// package and its test archive (about 150 MB together) for every change.
+package tools_test
 
 import (
 	"context"

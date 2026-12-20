@@ -19,7 +19,7 @@
 //     `objectStorageSize:` (F19/F20/F21 fixes verified against real
 //     source-state shape).
 
-package tools
+package tools_test
 
 import (
 	"strings"
