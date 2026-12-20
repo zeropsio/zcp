@@ -96,6 +96,10 @@ type recipeOutcome struct {
 	// newParts is what the pass left of this Mate's new parts, recorded
 	// beside Required for status (recipeNewPartsSteps); nil when none.
 	newParts *recipeNewParts
+	// declined is an unasked pass that found a person closed the proposal
+	// unmerged (recipeDeclinedAtStart): nothing is proposed, and no wake
+	// asks again until a code repository's main moves.
+	declined bool
 }
 
 // reconcileGroupRecipe proposes to the application's recipe repository the
@@ -174,6 +178,12 @@ func GroupRecipeAtStart(ctx context.Context, client platform.Client, httpClient 
 // to compose from asks HQ nothing.
 func groupRecipeUnasked(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) string {
 	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line
+}
+
+// groupRecipeUnaskedOutcome is groupRecipeUnasked's whole outcome, for a
+// caller that tells a decline from a pass to try again.
+func groupRecipeUnaskedOutcome(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) recipeOutcome {
+	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true)
 }
 
 // recipeDeclinedAtStart is recipeDeclined before the start's pass composes
@@ -571,7 +581,7 @@ func composeGroupRecipePass(
 	read := hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos, hq.MatePartChanges)
 	if unasked {
 		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(read); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
-			return groupRecipeComposition{}, recipeOutcome{}, false
+			return groupRecipeComposition{}, recipeOutcome{declined: true}, false
 		}
 	}
 	repo, err := recipeRepository(ctx, hqc, read)

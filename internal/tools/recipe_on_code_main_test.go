@@ -24,6 +24,55 @@ func codeMainRead(recipeMain, appMain string) hq.MateRead {
 	return hq.HeardMateRead(hq.MateFacts{Repos: repos})
 }
 
+// TestKeepRecipeOnCodeMain_RCDeclined_ADeclinedProposalIsNotAskedAgainOnEachWake
+// (spec-mate §2.8b B-10): a pass that found the person closed the recipe's
+// proposal unmerged ends the ten-minute wakes, so a no is not asked again
+// every ten minutes; a code main that moves runs the pass again, and a pass
+// that tries again brings the wakes back. It broke when the wake ran the pass
+// for as long as the recipe repository had no main, after a decline too.
+// witness: internal/tools/recipe_on_code_main.go | if mains != nil && recipeMain == "" && again { → if mains != nil && recipeMain == "" && (again || true) {
+func TestKeepRecipeOnCodeMain_RCDeclined_ADeclinedProposalIsNotAskedAgainOnEachWake(t *testing.T) {
+	t.Parallel()
+	steps := []struct {
+		name    string
+		read    hq.MateRead
+		wake    bool
+		answers bool // what the step's pass answers
+		want    int  // passes the step runs
+	}{
+		{"the first read, the proposal declined", codeMainRead("", "aaa"), false, false, 1},
+		{"a wake after the decline", hq.MateRead{}, true, true, 0},
+		{"another wake", hq.MateRead{}, true, true, 0},
+		{"main moved", codeMainRead("", "bbb"), false, true, 1},
+		{"a wake once a pass tries again", hq.MateRead{}, true, true, 1},
+	}
+	reads := make(chan hq.MateRead)
+	wake := make(chan time.Time)
+	var passes int
+	answer := true
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		defer close(done)
+		keepRecipeOnCodeMain(ctx, reads, wake, func(bool) bool { passes++; return answer })
+	}()
+	for _, step := range steps {
+		passes, answer = 0, step.answers
+		if step.wake {
+			wake <- time.Time{}
+		} else {
+			reads <- step.read
+		}
+		reads <- codeMainRead("", "") // handed over only once the step's pass returned
+		if passes != step.want {
+			t.Errorf("%s: passes = %d, want %d", step.name, passes, step.want)
+		}
+	}
+	close(reads)
+	<-done
+}
+
 // TestKeepRecipeOnCodeMain_RCCodeMain_AMoveOfACodeMainProposesTheRecipeItsPartAwaits
 // (spec-mate §2.8b B-10): a code repository's main that moves — a merged
 // Draft that brought a part, a push on GitHub — runs the recipe pass, which
@@ -33,7 +82,7 @@ func codeMainRead(recipeMain, appMain string) hq.MateRead {
 // all. It broke when nothing ran the pass on a merge: the project ran no
 // main until an agent session happened to start.
 // witness: internal/tools/recipe_on_code_main.go | if was == nil || codeMainsMoved(was, code) { → if was == nil {
-// witness: internal/tools/recipe_on_code_main.go | if mains != nil && recipeMain == "" { → if false {
+// witness: internal/tools/recipe_on_code_main.go | if mains != nil && recipeMain == "" && again { → if false && again {
 func TestKeepRecipeOnCodeMain_RCCodeMain_AMoveOfACodeMainProposesTheRecipeItsPartAwaits(t *testing.T) {
 	t.Parallel()
 	steps := []struct {
@@ -60,7 +109,7 @@ func TestKeepRecipeOnCodeMain_RCCodeMain_AMoveOfACodeMainProposesTheRecipeItsPar
 	defer cancel()
 	go func() {
 		defer close(done)
-		keepRecipeOnCodeMain(ctx, reads, wake, func(recipeHasMain bool) { passes = append(passes, recipeHasMain) })
+		keepRecipeOnCodeMain(ctx, reads, wake, func(recipeHasMain bool) bool { passes = append(passes, recipeHasMain); return true })
 	}()
 	for _, step := range steps {
 		passes = nil

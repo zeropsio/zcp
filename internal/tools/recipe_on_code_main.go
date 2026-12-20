@@ -38,22 +38,24 @@ func KeepRecipeOnCodeMain(ctx context.Context, env func() func(string) string, s
 	var schemas *schema.Cache
 	wake := time.NewTicker(recipeOnCodeMainAgain)
 	defer wake.Stop()
-	keepRecipeOnCodeMain(ctx, stateRead, wake.C, func(recipeHasMain bool) {
+	keepRecipeOnCodeMain(ctx, stateRead, wake.C, func(recipeHasMain bool) bool {
 		d, ok := deps(ctx)
 		if !ok {
-			return
+			return true
 		}
 		if recipeHasMain && !recipeAwaitsStage(ctx, d) {
-			return
+			return true
 		}
 		if schemas == nil {
 			schemas = schema.NewCache(schema.DefaultCacheTTL, mate.ResolveAPIHost(env()("ZCP_API_HOST")), d.client.ActiveServiceTypeVersions)
 		}
 		passCtx, cancel := context.WithTimeout(ctx, recipeOnCodeMainWithin)
 		defer cancel()
-		if line := groupRecipeUnasked(passCtx, d.client, d.httpClient, d.rt, d.stateDir, schemas); line != "" {
-			log("the group's recipe: " + line)
+		outcome := groupRecipeUnaskedOutcome(passCtx, d.client, d.httpClient, d.rt, d.stateDir, schemas)
+		if outcome.Line != "" {
+			log("the group's recipe: " + outcome.Line)
 		}
+		return !outcome.declined
 	})
 }
 
@@ -63,28 +65,32 @@ const recipeOnCodeMainWithin = 5 * time.Minute
 
 // recipeOnCodeMainAgain is how often the pass is tried again while the
 // recipe repository has no main and no code main moves, on a quiet Mate too:
-// a pass may stop on a pair not wired yet or an HQ that did not answer.
+// a pass may stop on a pair not wired yet or an HQ that did not answer. A
+// pass that found the proposal declined ends the wakes until a code main
+// moves: a person's no is not asked again every ten minutes.
 const recipeOnCodeMainAgain = 10 * time.Minute
 
 // keepRecipeOnCodeMain runs pass on each read from stateRead where a code
 // repository has a main: the first, and each later one where a code
 // repository's main moved; and on each wake while the last read named code
 // mains and no recipe main. pass is told whether the recipe repository has a
-// main, and decides whether a stage awaits it. A read that failed or names no
-// code main moves nothing. pass runs on this goroutine, so moves during a
-// pass come as the next read.
-func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wake <-chan time.Time, pass func(recipeHasMain bool)) {
+// main, and decides whether a stage awaits it; it answers whether a wake
+// should try again, false once a person declined the proposal. A read that
+// failed or names no code main moves nothing. pass runs on this goroutine, so
+// moves during a pass come as the next read.
+func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wake <-chan time.Time, pass func(recipeHasMain bool) bool) {
 	var (
 		mains      map[string]string
 		recipeMain string
+		again      = true
 	)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-wake:
-			if mains != nil && recipeMain == "" {
-				pass(false)
+			if mains != nil && recipeMain == "" && again {
+				again = pass(false)
 			}
 		case read, open := <-stateRead:
 			if !open {
@@ -98,7 +104,7 @@ func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wak
 			was := mains
 			mains, recipeMain = code, main
 			if was == nil || codeMainsMoved(was, code) {
-				pass(recipeMain != "")
+				again = pass(recipeMain != "")
 			}
 		}
 	}
