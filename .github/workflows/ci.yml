@@ -203,13 +203,12 @@ jobs:
           go-version-file: "go.mod"
           cache: false
 
-      # Saved under each commit and restored from the newest one of the same Go and go.sum: T1 sits
-      # on CI's critical path (after the corpus), and a cache kept from the first run of a go.sum
-      # rebuilt and reran every package since (93 s against its 60 s budget). Go's build and test
-      # caches are content-addressed, so a package whose inputs (code, files read, env) are the same
-      # reuses its passed result and nothing else; Go trims entries unused for five days.
-      - name: Restore Go module and build caches
-        uses: actions/cache@v4
+      # Saved by each main push under its commit and restored from the newest one of the same Go and
+      # go.sum: T1 sits on CI's critical path (after the corpus), and a cache kept from the first run
+      # of a go.sum rebuilt every package since (93 s against its 60 s budget). Go's build cache is
+      # content-addressed, so a package whose inputs are the same reuses its build.
+      - name: Go module and build caches (restore)
+        uses: actions/cache/restore@v4
         continue-on-error: true
         with:
           path: |
@@ -219,6 +218,18 @@ jobs:
           restore-keys: |
             go-t1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
 
+      # The saved cache holds only what this run used, as Tests' -race caches do: every restored
+      # entry is dated two hours back, go dates an entry it uses to now, and the entries still older
+      # than the marker are dropped before the save. Without this each save kept every earlier run's
+      # entries (2.5 GB growing to 2.8 GB within a day, restore 27-63 s against T1's 18-80 s).
+      - name: Go build cache (date entries back)
+        shell: bash
+        run: |
+          mkdir -p ~/.cache/go-build
+          du -sh ~/.cache/go-build ~/go/pkg/mod 2>/dev/null || true
+          find ~/.cache/go-build -type f -exec touch -d '2 hours ago' {} +
+          touch "$RUNNER_TEMP/go-cache-marker"
+
       - uses: ./.github/actions/restore-knowledge
         with:
           artifact: ${{ needs.knowledge.outputs.artifact }}
@@ -226,6 +237,23 @@ jobs:
 
       - name: T1
         run: go run ./scripts/t1
+
+      - name: Go build cache (drop entries this run did not use)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        shell: bash
+        run: |
+          find ~/.cache/go-build -type f ! -newer "$RUNNER_TEMP/go-cache-marker" -delete
+          du -sh ~/.cache/go-build ~/go/pkg/mod
+
+      - name: Go module and build caches (save)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-t1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   lint:
     name: lint

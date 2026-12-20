@@ -1,0 +1,55 @@
+name: Cache prune
+
+# A cache keyed by its commit (go-t1, go-race shards, golangci-analysis: key ends
+# in -<sha>) is restored by the next run from its family's newest copy, so an
+# older main copy is never read again; GitHub kept three such generations
+# (about 6.8 GB of 13 GB against the repository's 10 GB limit) until it evicted
+# by age. After each CI or Tests run on main this keeps the newest main copy of
+# every such family and deletes the older main ones. Caches keyed without a
+# commit, and copies of other refs, are left to GitHub's own eviction.
+
+on:
+  workflow_run:
+    workflows: [CI, Tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete superseded per-commit main caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          caches=$(gh api "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" --paginate --slurp)
+          ids=$(jq -r '
+            [.[] .actions_caches[]
+             | select(.ref == "refs/heads/main" and (.key | test("-[0-9a-f]{40}$")))
+             | .family = (.key | sub("-[0-9a-f]{40}$"; ""))]
+            | group_by(.family)[]
+            | sort_by(.created_at, .id) | .[:-1][]
+            | "\(.id) \(.size_in_bytes) \(.key)"
+          ' <<< "$caches")
+          freed=0
+          while read -r id size key; do
+            [[ -n "${id:-}" ]] || continue
+            # A run that overlaps may have deleted it already; any other failure stays red.
+            if ! out=$(gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/${id}" 2>&1); then
+              grep -q "HTTP 404" <<< "$out" || { echo "$out" >&2; exit 1; }
+            fi
+            echo "deleted $key ($((size / 1048576)) MB)"
+            freed=$((freed + size))
+          done <<< "$ids"
+          echo "freed $((freed / 1048576)) MB"
