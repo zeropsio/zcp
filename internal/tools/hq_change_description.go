@@ -583,14 +583,14 @@ func unrelatedIn(change *hq.Change, repo string) bool {
 
 // unrelatedHistoryWords tell the agent that change number's branch in repo
 // carries a history of its own in place of main's (code brought in by a
-// reset onto another repository's branch after Mate's first commit landed on
-// main): HQ never merges it and its Preview fails, so main is merged into the
-// branch once, both histories kept.
+// reset onto another repository's branch after main already held files): HQ
+// never merges it and its Preview fails. No join is given: HQ lands a change
+// by squash onto a main that held files, so a joined history would not reach
+// main, and main may hold code of its own.
 func unrelatedHistoryWords(number int, repo string) string {
-	return fmt.Sprintf("But HQ can never merge #%d: its branch in %s shares no commit with main, which already holds Mate's own first commit, so its Preview fails on it too. "+
-		"Join main into the branch once, keeping both histories, in its copy through zcp git: `fetch origin main`, then `merge --allow-unrelated-histories origin/main`. "+
-		"Where both sides hold a Zerops configuration, keep one file (zerops.yaml, with the setups the plan named), and resolve .zcp/dev-servers.json the same way. "+
-		"Then commit, push and describe the change again; tell the person about it only after that.", number, repo)
+	return fmt.Sprintf("But HQ can never merge #%d as it is: its branch in %s shares no commit with main, which already holds files, so its Preview fails on it too. "+
+		"Never reset or force-push main and never copy the branch's files onto main. "+
+		"Tell the person in one sentence that #%d cannot merge as it is because its history is not main's. End your turn.", number, repo, number)
 }
 
 // handoverBuild uses a terminal event only for the same Accept, including

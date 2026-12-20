@@ -94,7 +94,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		unrelated    bool // HQ judges the head a history of its own
 	}{
 		// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
-		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "merge --allow-unrelated-histories origin/main"},
+		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "cannot merge as it is", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | " Its Preview builds only when the person accepts it in Mate. Leave → " Leave
 		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
 		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},

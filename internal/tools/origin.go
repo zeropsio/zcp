@@ -122,8 +122,7 @@ func originWithdraw(in OriginInput, stateDir string) *mcp.CallToolResult {
 	return jsonResult(originAnswer{
 		Withdrawn: &originWithdrawn{Origin: w},
 		NextActions: "Nothing was written: " + which + " — Mate closes its card, so there is nothing more to say about it in chat. " +
-			"If the person already picked, a message of its own still tells you; ask again with action=\"request\" only if you need their pick after all. " +
-			"Kept in Mate, the code comes in after Mate's own first commit lands on main: on a branch cut from origin/main, with `merge --allow-unrelated-histories upstream/<branch>` the first time, one Zerops configuration kept; never reset or check the branch out onto upstream's, which leaves a history HQ never merges.",
+			"If the person already picked, a message of its own still tells you; ask again with action=\"request\" only if you need their pick after all.",
 	})
 }
 

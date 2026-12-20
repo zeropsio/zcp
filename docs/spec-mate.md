@@ -4729,12 +4729,13 @@ crosses the conversation.
     and opens its change, as for code from anywhere else.
   - **After Mate's seed landed.** Code kept in Mate that comes in after the plan's seed (§2.8, the
     pooled birth) wrote `main` — the origin ask withdrawn as declined — shares no commit with it, and
-    HQ judges such a change `unrelated` and never merges it. It comes in on a branch cut from
-    `origin/main` with one `merge --allow-unrelated-histories upstream/<branch>`, one Zerops
-    configuration kept; never a reset of the branch onto upstream's. A change handed over in that
-    state is told so in describe-change's answer (HQ's mergeability `unrelated`), which gives the
-    join; its Preview fails in build with that reason (P9). This joins Mate's seed — setups, no
-    code — into the code's history; two histories of code are still never joined. zcp
+    HQ judges such a change `unrelated` and never merges it, and lands any change onto a `main`
+    that held files by squash, so no join on the branch carries that history into `main`. A change
+    handed over in that state is told so in describe-change's answer (HQ's mergeability
+    `unrelated`): the agent says in one sentence that it cannot merge as it is, and resets,
+    force-pushes or copies nothing; its Preview fails in build with that reason (P9), never as a
+    preview that did not answer. How such code comes in — its history first, the setups on top in
+    the first Draft — is the bring-in flow's (z3's GitHub-repo-into-app design). zcp
     `TestDescribe_HCDescribe_HandoverReportsStanding`, `TestReviewStage_RBUnrelated_AHistoryOfItsOwnFailsWithTheReason`,
     `TestMergeTree_PWJoined_AHeadOfItsOwnHistoryOntoAnEmptyMainIsItsOwnTree`, `TestPreviewPass_RBUnasked_AnUnaskedImportKeepsItsReason`.
   - **Either way** the Mate's own setup — the dev setups in `zerops.yaml`, `.zcp/dev-servers.json`

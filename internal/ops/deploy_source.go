@@ -122,13 +122,11 @@ func (e *PreviewFetchError) Unwrap() error { return e.Err }
 
 // UnrelatedHistoryError is a change whose head shares no commit with a main
 // that already holds files: HQ judges it `unrelated` and never merges it, and
-// git merge-tree refuses it, so its Preview cannot be built. Main is joined
-// into the change's branch once (a merge with --allow-unrelated-histories),
-// which keeps both histories.
+// git merge-tree refuses it, so its Preview cannot be built.
 type UnrelatedHistoryError struct{ Main, Head string }
 
 func (e *UnrelatedHistoryError) Error() string {
-	return fmt.Sprintf("this change's history shares no commit with main (%s, main %s): its branch brought in another history instead of building on main, so it cannot merge until main is merged into that branch", shortSHA(e.Head), shortSHA(e.Main))
+	return fmt.Sprintf("this change's history shares no commit with main (%s, main %s): its branch brought in another history instead of building on main, so HQ cannot merge it as it is", shortSHA(e.Head), shortSHA(e.Main))
 }
 
 func (e *UnrelatedHistoryError) Class() platform.ErrorClass { return platform.ClassRefused }
