@@ -301,7 +301,7 @@ func TestWhere_WGOneRead_ReadsTheMatesStateOnce(t *testing.T) {
 }
 
 // WG-OWNSTAGE — A Mate whose project is its application's Stage is told so on every turn's where, from the same read of its state: the Stage's name, the branch HQ deploys onto it (main of a repository without it) and its After merge rule, and nothing of production; a Mate in a project of its own is told nothing of the kind.
-// witness: internal/tools/where.go | ownStage: whereOwnStage(state)}) → })
+// witness: internal/tools/where.go | ownStage: whereOwnStage(state), repos → repos
 func TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
