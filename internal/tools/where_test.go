@@ -300,7 +300,7 @@ func TestWhere_WGOneRead_ReadsTheMatesStateOnce(t *testing.T) {
 	}
 }
 
-// WG-OWNSTAGE — A Mate whose project is its application's Stage is told so on every turn's where, from the same read of its state: the Stage's name, the branch HQ deploys onto it and its After merge rule; a Mate in a project of its own is told nothing of the kind.
+// WG-OWNSTAGE — A Mate whose project is its application's Stage is told so on every turn's where, from the same read of its state: the Stage's name, the branch HQ deploys onto it (main of a repository without it) and its After merge rule, and nothing of production; a Mate in a project of its own is told nothing of the kind.
 // witness: internal/tools/where.go | ownStage: whereOwnStage(state)}) → })
 func TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage(t *testing.T) {
 	t.Parallel()
@@ -310,9 +310,11 @@ func TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage(t *testing.T) {
 		want        []string
 	}{
 		{name: "after each merge", stage: `,"stage":{"name":"redesign","source":"main","afterMerge":"every-push"}`,
-			want: []string{`This project is the application's Stage "redesign"`, "HQ deploys main onto it after each merge", "Production is another project"}},
+			want: []string{`This project is the application's Stage "redesign"`, "HQ deploys main onto it after each merge."}},
+		{name: "a branch after each push", stage: `,"stage":{"name":"next","source":"next","afterMerge":"every-push"}`,
+			want: []string{"HQ deploys branch next (main where a repository has no next) onto it each time it moves."}},
 		{name: "only on update, as HQ records it", recorded: true,
-			want: []string{`Stage "review"`, "HQ deploys branch feature onto it only when a person updates the Stage in HQ"}},
+			want: []string{`Stage "review"`, "HQ deploys branch feature (main where a repository has no feature) onto it only when a person updates the Stage."}},
 		{name: "a Mate of its own"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,6 +338,10 @@ func TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage(t *testing.T) {
 				if !strings.Contains(answer, want) {
 					t.Errorf("where answer lacks %q:\n%s", want, answer)
 				}
+			}
+			// Production is the application-has words' (the recorded application has none).
+			if strings.Contains(answer, "roduction") {
+				t.Errorf("the where's Stage line speaks of production:\n%s", answer)
 			}
 			if len(tc.want) == 0 && strings.Contains(answer, "application's Stage") {
 				t.Errorf("a Mate of its own was told it is a Stage:\n%s", answer)

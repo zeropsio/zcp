@@ -9,7 +9,7 @@
 - WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.
 - WG-BASEREAD — A classic checkout's unpushed count against main can arrive while its remote branch ref is pending. A lease does not need that count.
 - WG-WIRE — The early envelope snapshot exposes stages before lease reconciliation without changing the envelope tools return.
-- WG-OWNSTAGE — A Mate whose project is its application's Stage is told so on every turn's where, from the same read of its state: the Stage's name, the branch HQ deploys onto it and its After merge rule; a Mate in a project of its own is told nothing of the kind.
+- WG-OWNSTAGE — A Mate whose project is its application's Stage is told so on every turn's where, from the same read of its state: the Stage's name, the branch HQ deploys onto it (main of a repository without it) and its After merge rule, and nothing of production; a Mate in a project of its own is told nothing of the kind.
 - WG-STANDING — Where lists only open changes without a working copy, while their standing leaves existing tool JSON unchanged.
 - WG-ONEREAD — One where answer reads the Mate's state in HQ once, for its lease starts and its changes alike. Breaks: every turn's where asks HQ for the Mate's changes twice.
 - WG-FRESH — A copy's edit step uses HQ's answer to this call; without that answer the change or its absence remains unknown.

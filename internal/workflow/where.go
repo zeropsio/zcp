@@ -85,29 +85,30 @@ type WhereOwnStage struct {
 }
 
 // Words say what the Mate's own project is, so it never takes itself for a
-// Mate whose application has no Stage.
+// Mate whose application has no Stage. Production is not said here: its
+// words are hq_application_has.go's, by what HQ says production is.
 func (s WhereOwnStage) Words() string {
 	source := cmp.Or(s.Source, mainBranch)
+	what := mainBranch
+	if source != mainBranch {
+		// HQ deploys main of a repository without the branch (mate-hq
+		// internal/deploys sourceHeads).
+		what = "branch " + source + " (main where a repository has no " + source + ")"
+	}
 	var rule string
-	switch {
-	case s.AfterMerge == hq.AfterMergeEveryPush && source == mainBranch:
-		rule = "HQ deploys main onto it after each merge"
-	case s.AfterMerge == hq.AfterMergeEveryPush:
-		rule = "HQ deploys branch " + source + " onto it each time that branch moves"
-	case s.AfterMerge == hq.AfterMergeManual:
-		rule = "HQ deploys " + whereBranchWord(source) + " onto it only when a person updates the Stage in HQ"
+	switch s.AfterMerge {
+	case hq.AfterMergeEveryPush:
+		rule = "each time it moves"
+		if source == mainBranch {
+			rule = "after each merge"
+		}
+	case hq.AfterMergeManual:
+		rule = "only when a person updates the Stage"
 	default:
-		rule = "HQ deploys " + whereBranchWord(source) + " onto it by its After merge rule " + strconv.Quote(s.AfterMerge)
+		rule = "by its After merge rule " + strconv.Quote(s.AfterMerge)
 	}
-	return "This project is the application's Stage " + strconv.Quote(s.Name) + ", with this Mate in it: " + rule +
-		". Production is another project, changed by a release. Asked which Stage you are or what you deploy, answer from this line."
-}
-
-func whereBranchWord(source string) string {
-	if source == mainBranch {
-		return mainBranch
-	}
-	return "branch " + source
+	return "This project is the application's Stage " + strconv.Quote(s.Name) + ", this Mate in it: HQ deploys " + what + " onto it " + rule +
+		". Answer what you are and deploy from this."
 }
 
 // WherePool is a part's dev pool.

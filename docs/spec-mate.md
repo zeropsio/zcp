@@ -6416,11 +6416,11 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
 - **What the application has.** The Mate's state says how the application's production is run
   (`production`), whether it has a Stage (`hasStage`) and how many Mates it holds (`mates`, §2.8),
   and, for a Mate that lives in the application's Stage, that Stage (`stage`): each turn's where
-  names this project as that Stage, the branch HQ deploys onto it and when (after each merge, or
-  only on a person's Update), and that production is another project, from the same read of the
-  Mate's state, so the agent never answers that the application has no Stage
-  (`TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage`); AGENTS.md calls the Stage another project
-  only unless the where names this one. zcp words four answers by them, each sentence written once
+  names this project as that Stage, the branch HQ deploys onto it (main of a repository without
+  that branch) and when (after each merge, or only on a person's Update), from the same read of the
+  Mate's state, so the agent never answers that the application has no Stage; production it leaves
+  to the words below (`TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage`). AGENTS.md says the where
+  names this project when it is the Stage, so a where that read nothing asserts nothing. zcp words four answers by them, each sentence written once
   (`internal/tools/hq_application_has.go`) — nothing is hardcoded for a prototype or a live
   project, and nothing is refused or decided by them. **No production** (a `mates` and no
   `production`): describe-change's answer and a merged change's note say never to call merged
