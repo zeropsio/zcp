@@ -205,13 +205,11 @@ func acceptOwed(t *testing.T, dir string, build hq.PreviewBuild, resumed bool) *
 	return owed
 }
 
-// non-parallel: a release publishes through the process environment.
-// A failed Accept build releases nothing: the Mate repairs the change in its
-// copies, held through the whole run and past its finish.
-// witness: internal/tools/hq_lease_completion.go | 	if outcome == hq.PreviewBuildPassed { → 	if true {
-func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
+// acceptCopiesInBubble is acceptCopies for a synctest bubble, whose clock
+// starts in 2000: the copies were acquired before it.
+func acceptCopiesInBubble(t *testing.T) (string, ops.LeaseDeps) {
+	t.Helper()
 	dir, deps := acceptCopies(t, nil, nil)
-	// The bubble's clock starts in 2000: the copies were acquired before it.
 	records, err := filepath.Glob(filepath.Join(dir, "leases", "*.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +223,15 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return dir, deps
+}
+
+// non-parallel: a release publishes through the process environment.
+// A failed Accept build releases nothing: the Mate repairs the change in its
+// copies, held through the whole run and past its finish.
+// witness: internal/tools/hq_lease_completion.go | 	if outcome == hq.PreviewBuildPassed { → 	if true {
+func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
+	dir, deps := acceptCopiesInBubble(t)
 	all := []string{"apipool-1", "apipool-2", "webpool-1"}
 	synctest.Test(t, func(t *testing.T) {
 		d := previewTestDeps(t)
@@ -286,6 +293,47 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 			t.Errorf("a resumed take of the failed build owes %+v, want nothing", owed)
 		}
 	})
+}
+
+// non-parallel: a release publishes through the process environment.
+// The observer withdraws a build's job, cancelling its context, once a read
+// names the build passed: the release that settles it runs on regardless.
+// witness: internal/tools/review_build_run.go | 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acceptReleaseBound) → 	ctx, cancel := context.WithTimeout(ctx, acceptReleaseBound)
+func TestPreviewTake_LRAcceptWithdrawn_TheReleaseOutlivesTheWithdrawnJob(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, nil)
+	state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+	d := previewTestDeps(t)
+	settled := settledRelease(deps)
+	d.stateDir = dir
+	d.release = func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+		if err := ctx.Err(); err != nil {
+			return ops.LeaseChange{}, err // the guard's ssh ends with its context
+		}
+		return settled(ctx, repo, branch, head, confirm)
+	}
+	var lines []string
+	work := previewTestWork(state, build)
+	work.log = func(line string) { lines = append(lines, line) }
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	settleAcceptRelease(ctx, d, work, acceptOwed(t, dir, build, false), hq.PreviewBuildPassed)
+	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
+		t.Errorf("held after a passed build whose job was withdrawn = %v, lines %q; want only the other branch's apipool-2", held, lines)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
+// A push after the pass made the change a Draft again: its copies run that
+// newer work, so the passed build's release leaves them.
+// witness: internal/tools/hq_lease_completion.go | 	if change.Previews == hq.PreviewsStop { → 	if false {
+func TestPreviewTake_LRAcceptDraftAgain_ANewerDraftKeepsItsCopies(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, nil)
+	state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+	state.Mate.Changes[0].Previews = hq.PreviewsStop
+	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", acceptOwed(t, dir, build, false), hq.PreviewBuildPassed, previewTestWork(state, build).read(), settledRelease(deps))
+	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-1", "apipool-2", "webpool-1"}) || !strings.Contains(strings.Join(lines, "\n"), "is a Draft again") {
+		t.Errorf("held = %v, lines %q; want every copy kept for the newer Draft and the line saying so", held, lines)
+	}
 }
 
 // markCallerCopy records the lease at alias as zcp's copy of a Draft's

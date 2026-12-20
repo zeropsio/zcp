@@ -28,16 +28,17 @@ commits change: `parts="<part>,…"`, each by its main's preview hostname
 (`apistage`); Accept builds those, with every part that calls them. Leave it
 out and Accept builds every part of the change's repositories.
 
-Once zcp takes the Accept's build, the Draft's dev copies end: the build reads
-its sources from HQ, so no Draft runs beside the previews. A copy holding
-uncommitted or unpushed work stays until the change merges or is dropped.
-Work after Accept takes a new dev copy: acquire the Draft's branch again.
+Once the Accept's build passes and its previews answer, the Draft's dev
+copies end: until then the person keeps the Draft's address to open. A copy
+holding uncommitted or unpushed work stays until the change merges or is
+dropped. Work after a passed Accept takes a new dev copy: acquire the Draft's
+branch again.
 After a passing build, its push is newer work: it voids the Accept, stops the
 previews, and the card opens your new copy until the next Accept builds it.
 
-A failed Accept calls you: its dev copies ended when its build was taken, so
-acquire the branch again for a new dev copy, fix what the failure names
-there, verify on the dev server, commit, push and hand over. The failure
+A failed Accept calls you: its dev copies stay, so fix what the failure
+names in the Draft's dev copy (acquire the branch again when you hold none),
+verify on the dev server, commit, push and hand over. The failure
 keeps the Accept: your handover builds the repair with no new Accept, for the
 same person, and describe-change's answer says so. A third failed build in a
 row gives the change back to the person, and a person who sends it back ends

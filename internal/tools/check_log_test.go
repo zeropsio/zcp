@@ -428,7 +428,7 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	})
 	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
 	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft",
-		"dev copies ended when it was taken", "acquire the Draft's branch again", "hand over an empty commit", "builds the repair with no new press"} {
+		"dev copies stay through a failed build", "acquire the Draft's branch again", "hand over an empty commit", "builds the repair with no new press"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("answer %q lacks %q", got, want)
 		}

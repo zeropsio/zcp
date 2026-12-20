@@ -238,7 +238,9 @@ func releaseAcceptedCopies(ctx context.Context, stateDir, app string, owed *acce
 		var branchRead bool
 		lines, branchRead = releaseAcceptedGroups(ctx, stateDir, app, number, owed.takenAt, read, release)
 		if !branchRead {
-			// Nothing was released: a resumed take runs the release again.
+			// Nothing was released and the record stays: a take resumed
+			// before HQ recorded the outcome runs the release again, else the
+			// copies end at the change's Merge or Drop.
 			return lines
 		}
 		// A caller leased while the release ran is released once the
@@ -267,6 +269,11 @@ func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int
 	}
 	if change == nil || change.Branch == "" {
 		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: HQ's state names no branch of it", number)}, true
+	}
+	if change.Previews == hq.PreviewsStop {
+		// A push after the pass voided the Accept: the copies run the newer
+		// Draft, whose next Accept ends them.
+		return []string{fmt.Sprintf("change #%d is a Draft again (newer work stopped its previews), so its dev copies stay with that work", number)}, true
 	}
 	var lines []string
 	for _, group := range leaseGroupsOnHQ(stateDir, app) {

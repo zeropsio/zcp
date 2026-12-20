@@ -172,7 +172,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	if take.receipt.State != hq.PreviewBuildBuilding {
 		result.Outcome = take.receipt.State
-		work.logLines(releaseAcceptedCopies(ctx, d.stateDir, work.app, owed, result.Outcome, work.read(), d.release))
+		settleAcceptRelease(ctx, d, work, owed, result.Outcome)
 		return result, nil
 	}
 	result.TakeID = take.receipt.TakeID
@@ -198,10 +198,27 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	if err == nil {
 		// HQ recorded the outcome and what runs is written: a release left
 		// unrun here (a finish HQ did not answer) stays due for the resumed take.
-		work.logLines(releaseAcceptedCopies(ctx, d.stateDir, work.app, owed, finished.Outcome, work.read(), d.release))
+		settleAcceptRelease(ctx, d, work, owed, finished.Outcome)
 	}
 	return finished, err
 }
+
+// settleAcceptRelease runs what an Accept build owes its change's dev copies
+// once HQ recorded the build's outcome. The observer withdraws a build's job
+// as soon as a read names it settled, which cancels ctx: the settlement keeps
+// ctx's values but not its cancellation, and is bounded on its own.
+func settleAcceptRelease(ctx context.Context, d devGitDeps, work *previewWork, owed *acceptRelease, outcome hq.PreviewBuildState) {
+	if owed == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acceptReleaseBound)
+	defer cancel()
+	work.logLines(releaseAcceptedCopies(ctx, d.stateDir, work.app, owed, outcome, work.read(), d.release))
+}
+
+// acceptReleaseBound bounds a settled Accept's release: a read of the Mate's
+// state and the branch guard over each copy.
+const acceptReleaseBound = 10 * time.Minute
 
 // previewBuildHold is how long a Preview build holds its change's previews
 // from the preview pass at most: longer than its waits (a process's limit and
