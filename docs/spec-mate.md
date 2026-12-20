@@ -1436,7 +1436,10 @@ deleted, by the preview pass its `change-ended` wakes (§2.8e).
 `mergeLimited: true` is present while the application limits who merges and changes only
 what zcp says (§10.10 *An application that limits who merges*). HQ also says
 what the application has: `production: "zerops" | "git" | "outside"` (how its production is
-run; absent while it has none), `hasStage: true` (absent when false) and `mates`, how many Mates
+run; absent while it has none), `hasStage: true` (absent when false), `stage: {name, source,
+afterMerge}` for a Mate that lives in its application's Stage (a Stage born with its own Mate,
+whose project is the Mate's: its name, the branch HQ deploys onto it, and its After merge rule
+`every-push` or `manual`; absent for a Mate in a project of its own and from an older HQ) and `mates`, how many Mates
 the application holds, this one included — always present from an HQ that sends these facts,
 absent from an older one. An absent `production` alone does not tell an application without one
 from an HQ that sends none of them, so zcp reads "no production" only beside a `mates`; a kind
@@ -6412,7 +6415,12 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   Mate shows Merge or Ask to merge according to HQ's offers for the reader (MB-51).
 - **What the application has.** The Mate's state says how the application's production is run
   (`production`), whether it has a Stage (`hasStage`) and how many Mates it holds (`mates`, §2.8),
-  and zcp words four answers by them, each sentence written once
+  and, for a Mate that lives in the application's Stage, that Stage (`stage`): each turn's where
+  names this project as that Stage, the branch HQ deploys onto it and when (after each merge, or
+  only on a person's Update), and that production is another project, from the same read of the
+  Mate's state, so the agent never answers that the application has no Stage
+  (`TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage`); AGENTS.md calls the Stage another project
+  only unless the where names this one. zcp words four answers by them, each sentence written once
   (`internal/tools/hq_application_has.go`) — nothing is hardcoded for a prototype or a live
   project, and nothing is refused or decided by them. **No production** (a `mates` and no
   `production`): describe-change's answer and a merged change's note say never to call merged

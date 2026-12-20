@@ -86,6 +86,15 @@ func mateChangesRead(rt runtime.Info) func() hq.MateRead {
 	return mateStatusRead(rt, false)
 }
 
+// mateWhereRead is a turn's where read of the Mate's state: the changes and
+// repositories, and the app part, which names the Stage the Mate's project is
+// when it lives in one.
+func mateWhereRead(rt runtime.Info) func() hq.MateRead {
+	return lazySelf(func() hq.MateRead {
+		return hqIdentity(rt).ReadMate(hq.MatePartChanges, hq.MatePartRepos, hq.MatePartApp)
+	})
+}
+
 // mateStatusRead is one call's read of what statusHQChanges reports: the
 // changes and, with includeProblems, the repositories and problems; asked at
 // most once (lazySelf).

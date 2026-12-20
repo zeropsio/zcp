@@ -53,6 +53,10 @@ type MateFacts struct {
 	// one from an older HQ: Mates does.
 	Production string `json:"production,omitempty"`
 	HasStage   bool   `json:"hasStage,omitempty"`
+	// Stage is the application's Stage this Mate lives in: a Stage born with
+	// its own Mate, whose project is the Mate's. nil for a Mate in a project
+	// of its own, and from an older HQ.
+	Stage *MateStage `json:"stage,omitempty"`
 	// FrontDoor is the hostname of the application's front door, the part
 	// people open, as HQ last read it from the recipe's main (mate-hq
 	// spec/mate-link.md); "" while the recipe names none, and from an older HQ.
@@ -68,6 +72,23 @@ type MateFacts struct {
 	// Chief, otherwise its owner's usable Chief; nil while it has none.
 	Chief *Chief `json:"chief"`
 }
+
+// MateStage is the Stage a Mate lives in, as HQ holds it: its environment's
+// name, the branch it deploys (Source, "main" or another branch) and its After
+// merge rule (AfterMergeEveryPush, AfterMergeManual; a value a later HQ adds is
+// read as said).
+type MateStage struct {
+	Name       string `json:"name"`
+	Source     string `json:"source"`
+	AfterMerge string `json:"afterMerge"`
+}
+
+const (
+	// AfterMergeEveryPush: each move of the Stage's source deploys it.
+	AfterMergeEveryPush = "every-push"
+	// AfterMergeManual: nothing deploys by itself; a person's Update does.
+	AfterMergeManual = "manual"
+)
 
 const (
 	NewWorkAsk    = "ask"

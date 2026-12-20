@@ -61,7 +61,7 @@ func matePartsAnswer(mate, requested string) string {
 		asked[part] = true
 	}
 	partFields := map[string][]string{
-		"app":               {"appName", "openPerBranch", "mergeLimited", "mates", "production", "hasStage"},
+		"app":               {"appName", "openPerBranch", "mergeLimited", "mates", "production", "hasStage", "stage"},
 		"repos":             {"repos"},
 		"changes":           {"changes"},
 		"previewBuilds":     {"previewBuilds"},

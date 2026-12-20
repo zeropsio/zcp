@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -71,6 +72,42 @@ type WhereFacts struct {
 	// StandupSince is when the Mate's pooled stand-up that still runs
 	// started, "" while none runs.
 	StandupSince string
+	// OwnStage is the application's Stage this Mate's project is, nil for a
+	// Mate in a project of its own or while HQ did not say.
+	OwnStage *WhereOwnStage
+}
+
+// WhereOwnStage is the Stage a Mate lives in, as HQ names it: its name, the
+// branch it deploys and its After merge rule (every-push, manual, or a value
+// a later HQ adds, said as read).
+type WhereOwnStage struct {
+	Name, Source, AfterMerge string
+}
+
+// Words say what the Mate's own project is, so it never takes itself for a
+// Mate whose application has no Stage.
+func (s WhereOwnStage) Words() string {
+	source := cmp.Or(s.Source, mainBranch)
+	var rule string
+	switch {
+	case s.AfterMerge == hq.AfterMergeEveryPush && source == mainBranch:
+		rule = "HQ deploys main onto it after each merge"
+	case s.AfterMerge == hq.AfterMergeEveryPush:
+		rule = "HQ deploys branch " + source + " onto it each time that branch moves"
+	case s.AfterMerge == hq.AfterMergeManual:
+		rule = "HQ deploys " + whereBranchWord(source) + " onto it only when a person updates the Stage in HQ"
+	default:
+		rule = "HQ deploys " + whereBranchWord(source) + " onto it by its After merge rule " + strconv.Quote(s.AfterMerge)
+	}
+	return "This project is the application's Stage " + strconv.Quote(s.Name) + ", with this Mate in it: " + rule +
+		". Production is another project, changed by a release. Asked which Stage you are or what you deploy, answer from this line."
+}
+
+func whereBranchWord(source string) string {
+	if source == mainBranch {
+		return mainBranch
+	}
+	return "branch " + source
 }
 
 // WherePool is a part's dev pool.
@@ -559,6 +596,10 @@ func RenderWhere(facts WhereFacts) string {
 	})
 
 	header := "Where the work stands, read by zcp at " + facts.ReadAt.UTC().Format(time.RFC3339) + ". A tool result you received after that is newer."
+	if facts.OwnStage != nil {
+		// Part of the header, so no budget cut drops it.
+		header += "\n" + facts.OwnStage.Words()
+	}
 	lines := []string{header}
 	if facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
 		lines = append(lines, WhereNoPart)

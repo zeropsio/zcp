@@ -34,7 +34,7 @@ func (s MateState) Chief() (*Chief, error) {
 
 func matePartOfFact(fact string) (MatePart, bool) {
 	switch fact {
-	case "appName", "mergeLimited", "production", "hasStage", "frontDoor", "mates":
+	case "appName", "mergeLimited", "production", "hasStage", "stage", "frontDoor", "mates":
 		return MatePartApp, true
 	case "repos":
 		return MatePartRepos, true
@@ -272,6 +272,10 @@ func (s MateState) Production() (string, error) {
 }
 
 func (s MateState) HasStage() (bool, error) { return factOf(s, "hasStage", s.facts.HasStage) }
+
+// OwnStage is the application's Stage this Mate lives in, nil for a Mate in
+// a project of its own.
+func (s MateState) OwnStage() (*MateStage, error) { return factOf(s, "stage", s.facts.Stage) }
 
 // FrontDoor is the hostname HQ read as the application's front door, "" for
 // none; HQ owns reading front-door.yaml, so zcp never reads the file itself.

@@ -698,7 +698,7 @@ func TestBuildAgentsMD_Container_PipelineScopedToOtherProjects(t *testing.T) {
 		{
 			name: "a Mate",
 			rt:   runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true},
-			want: []string{"Its Stage and production are other projects in HQ", "The application's Stage builds from main after Merge", "Production changes through a release"},
+			want: []string{"Its production, and its Stage unless the where names this project, are other projects in HQ", "Production changes through a release"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

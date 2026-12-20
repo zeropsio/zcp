@@ -46,6 +46,7 @@ type whereEvent struct {
 	dirty, lease      bool
 	repairDue         bool
 	repairFailed      []string
+	ownStage          *workflow.WhereOwnStage
 	err               error
 }
 
@@ -72,6 +73,7 @@ type whereGatherer struct {
 	hqReads      map[string]whereEvent
 	repairDue    bool
 	repairFailed []string
+	ownStage     *workflow.WhereOwnStage
 }
 
 // WhereAnswer reads the facts for a turn without changing a checkout or a
@@ -159,7 +161,7 @@ func (g *whereGatherer) start(ctx context.Context) {
 	deps := g.deps
 	// One read of the Mate's state in HQ serves the envelope's lease starts
 	// and the changes.
-	read := mateChangesRead(g.rt)
+	read := mateWhereRead(g.rt)
 	options := leaseEnvelopeOptions(deps.Client, deps.ProjectID, deps.StateDir, g.rt, 3*time.Second,
 		workflow.WithLeaseReader(leaseReaderWith(deps.Client, deps.ProjectID, deps.StateDir, deps.Swarm, deps.Host, 3*time.Second)), preview,
 		workflow.WithLeaseHQ(read))
@@ -169,7 +171,7 @@ func (g *whereGatherer) start(ctx context.Context) {
 	}()
 	go func() {
 		changes, _, _, standing, state := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
-		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir)})
+		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir), ownStage: whereOwnStage(state)})
 	}()
 }
 
@@ -199,7 +201,7 @@ func (g *whereGatherer) atDeadline(ctx context.Context) error {
 }
 
 func (g *whereGatherer) render() string {
-	answer := renderWhereAnswer(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	answer := workflow.RenderWhere(g.facts())
 	if notices := slices.Concat(g.repairFailed, g.notices()); len(notices) > 0 {
 		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
 	}
@@ -210,7 +212,23 @@ func (g *whereGatherer) render() string {
 }
 
 func (g *whereGatherer) facts() workflow.WhereFacts {
-	return whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	facts := whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads)
+	facts.OwnStage = g.ownStage
+	return facts
+}
+
+// whereOwnStage is the Stage the Mate's project is, as the where's one read of
+// its state names it; nil for a Mate in a project of its own, an unread app
+// part, or an HQ that does not say.
+func whereOwnStage(state *hq.MateState) *workflow.WhereOwnStage {
+	if state == nil {
+		return nil
+	}
+	stage, err := state.OwnStage()
+	if err != nil || stage == nil {
+		return nil
+	}
+	return &workflow.WhereOwnStage{Name: stage.Name, Source: stage.Source, AfterMerge: stage.AfterMerge}
 }
 
 func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
@@ -237,7 +255,7 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.startLeases(ctx)
 	case "changes":
 		g.pending--
-		g.changes, g.standing, g.repairDue, g.repairFailed = event.changes, event.standing, event.repairDue, event.repairFailed
+		g.changes, g.standing, g.repairDue, g.repairFailed, g.ownStage = event.changes, event.standing, event.repairDue, event.repairFailed, event.ownStage
 	case whereVersionEvent:
 		g.pending--
 		g.versions[event.host] = event
@@ -495,10 +513,6 @@ func whereStandupSince(rt runtime.Info, statusPath string) string {
 		return ""
 	}
 	return status.Standup.StartedAt
-}
-
-func renderWhereAnswer(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) string {
-	return workflow.RenderWhere(whereFacts(env, versions, branches, servers, work, changes, rt, aliases, now, refs, hqReads))
 }
 
 func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent) workflow.WhereFacts {
