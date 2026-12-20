@@ -18,8 +18,8 @@ from the Draft's head in that part's repository merged onto that
 repository's current `main` (a calling part from its own `main`) and wired to
 each other and to every other part's main. One Accept checks the parts of all
 the change's repositories together; one Merge then lands its repositories in
-order, a repository whose parts others call first. zcp alone deploys a preview and, in a Mate, a
-stage: each part's stage runs only `main`, which zcp keeps it on. On a pass HQ records a numbered accepted version and Mate shows the
+order, a repository whose parts others call first. zcp alone deploys a preview and each part's main's preview (its stage
+service), which runs only `main`. On a pass HQ records a numbered accepted version and Mate shows the
 preview's address.
 
 Nothing builds before Accept: a handover queues no build, and Accept's build

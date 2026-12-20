@@ -11,7 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is the name to use in chat for an accepted change's own services, which zcp builds; a part's stage runs only main. → @outside-mate - **The Preview** is the name to use in chat for an accepted change's own services, which zcp builds; a part's stage runs only main.
+// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads In progress, In review, Merged, Live. → @outside-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads In progress, In review, Merged, Live.
 func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -237,6 +237,8 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		"Files, configuration, ports and checks go in the change's description, never in the reply.",
 		"Never write a host: the Draft's card links to its address, a Draft address in a reply is drawn as its \"#N\", hostnames stay in tool calls, and pages are recorded as \"Pages\" says.",
 		"\"stage\" means only Stage, never the Preview.",
+		"**The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production.",
+		"The card reads In progress, In review, Merged, Live.",
 		"Offer to share a Preview only when you know the version running and its access.",
 		"Direct the person to the Preview in Mate to copy its link.",
 		"For an unavailable app or Preview address, use Mate’s **Addresses**",
