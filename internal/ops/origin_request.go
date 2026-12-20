@@ -123,7 +123,8 @@ type OriginWithdrawal struct {
 // NewOriginWithdrawal checks a withdrawal and writes nothing: the address is
 // checked as a request's is, and a given repo names the requested repository.
 func NewOriginWithdrawal(rawURL, repo string) (OriginWithdrawal, error) {
-	origin, err := originURL(rawURL)
+	// A branch page names its repository as the request read it.
+	origin, _, err := originPage(rawURL)
 	if err != nil {
 		return OriginWithdrawal{}, err
 	}

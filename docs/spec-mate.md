@@ -4474,13 +4474,16 @@ crosses the conversation.
   HQ does not take, comes in that way too while `main` holds only HQ's initial commit
   (`git checkout -b <branch> upstream/main`), and `git merge upstream/main` takes its new work in
   only after that. The tool's description says the ask comes before a repository's code does.
-- **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and the answer starts the agent's own branch from it — `origin/<ref>` kept on GitHub, `upstream/<ref>` kept in Mate, a declined one fetched as `<ref>:<branch>` — never from `main`. A ref git would not take as a branch name is refused.
+- **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) and the branch cut from `FETCH_HEAD` — kept on GitHub by GitHub's address, since HQ's mirror holds its default branch alone; kept in Mate or declined from `upstream` or the address, and its new work merged the same way. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its
-  project block included), naming the services, the ask (`zerops_origin action=request`) and the
-  plan: such a service builds outside every repository of the application, so it is neither answer
-  and Mate's Code, Drafts and Stage know nothing of it. A part in a Mate is born by the plan
-  (§3) from a repository in HQ. zcp `TestImportTool_RefusesAGitBuildIntoAMate`.
+  project block included), naming the services alone (a build address can carry a credential), the
+  ask (`zerops_origin action=request`) and the plan: such a service builds outside every repository
+  of the application, so it is neither answer and Mate's Code, Drafts and Stage know nothing of it.
+  A part in a Mate is born by the plan (§3) from a repository in HQ. A Mate's own dev tool built
+  from its public recipe (a mail catcher or a database UI, such as the bundled mailpit) is no part
+  and imports. The document is read once, as the import applies it. zcp
+  `TestImportTool_RefusesAGitBuildIntoAMate`.
 - **Withdraw.** `zerops_origin action=withdraw` takes `url` (required: the address as it was asked,
   checked and canonicalised as a request's) and `repo` (optional: the HQ repository the ask named,
   resolved as for a request). The agent withdraws an ask it no longer needs — it re-planned, the

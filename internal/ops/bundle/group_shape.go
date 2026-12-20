@@ -90,18 +90,24 @@ var devOnlyTools = map[string]bool{
 // hostname, or the name of the public repository it is built from (with a
 // recipe's `recipe-` prefix dropped), names one of devOnlyTools.
 func devOnlyUtility(u GroupUtility) bool {
-	names := []string{u.Hostname}
-	if parsed, err := url.Parse(strings.TrimSpace(u.BuildFromGit)); err == nil {
-		names = append(names, strings.TrimSuffix(path.Base(strings.TrimSuffix(parsed.Path, "/")), ".git"))
+	return devOnlyName(u.Hostname) || DevOnlyRepository(u.BuildFromGit)
+}
+
+// DevOnlyRepository reports a build address whose repository's name (with a
+// recipe's `recipe-` prefix dropped) names one of devOnlyTools, such as the
+// bundled mailpit recipe's https://github.com/zeropsio/recipe-mailpit.
+func DevOnlyRepository(buildFromGit string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(buildFromGit))
+	if err != nil || parsed.Path == "" {
+		return false
 	}
-	for _, name := range names {
-		name = strings.TrimPrefix(strings.ToLower(name), "recipe-")
-		name = strings.NewReplacer("-", "", "_", "", ".", "").Replace(name)
-		if devOnlyTools[name] {
-			return true
-		}
-	}
-	return false
+	return devOnlyName(strings.TrimSuffix(path.Base(strings.TrimSuffix(parsed.Path, "/")), ".git"))
+}
+
+func devOnlyName(name string) bool {
+	name = strings.TrimPrefix(strings.ToLower(name), "recipe-")
+	name = strings.NewReplacer("-", "", "_", "", ".", "").Replace(name)
+	return devOnlyTools[name]
 }
 
 // tierStampLine is zcp's mark on a tier it composed: the Mate project it was

@@ -7,6 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -97,38 +98,50 @@ func ImportedZcpServices(content, filePath string) ([]string, error) {
 	return out, nil
 }
 
-// ImportedGitBuild is one runtime service of an import document that builds
-// from a git address of its own (buildFromGit).
-type ImportedGitBuild struct {
-	Hostname string
-	URL      string
-}
-
-// ImportedGitBuilds lists the runtime services of the import document that
-// carry buildFromGit, whatever the address. A document that does not parse
-// yields none: the import itself refuses it.
-func ImportedGitBuilds(content, filePath string) []ImportedGitBuild {
-	yamlContent, err := resolveInput(content, filePath)
-	if err != nil {
+// ImportedGitBuilds lists the hostnames of the import document's runtime
+// services that carry buildFromGit, whatever the address — a Mate's own dev
+// tool built from its public recipe (bundle.DevOnlyRepository, such as the
+// bundled mailpit) excepted. It reads the same generic document ops.Import
+// applies, so a sibling service that would not decode into a typed one hides
+// none; a buildFromGit that is no string counts as one, and so does a
+// service whose type is no string. A document that does not parse yields
+// none: the import itself refuses it before it writes anything. It never
+// returns the address: one can carry a credential.
+func ImportedGitBuilds(content string) []string {
+	var doc map[string]any
+	if yaml.Unmarshal([]byte(content), &doc) != nil {
 		return nil
 	}
-	var doc struct {
-		Services []struct {
-			Hostname     string `yaml:"hostname"`
-			Type         string `yaml:"type"`
-			BuildFromGit string `yaml:"buildFromGit"`
-		} `yaml:"services"`
-	}
-	if yaml.Unmarshal([]byte(yamlContent), &doc) != nil {
-		return nil
-	}
-	var out []ImportedGitBuild
-	for _, svc := range doc.Services {
-		if strings.TrimSpace(svc.BuildFromGit) != "" && topology.IsRuntimeType(strings.TrimSpace(svc.Type)) {
-			out = append(out, ImportedGitBuild{Hostname: svc.Hostname, URL: strings.TrimSpace(svc.BuildFromGit)})
+	servicesList, _ := doc["services"].([]any)
+	var out []string
+	for i, svc := range servicesList {
+		svcMap, _ := svc.(map[string]any)
+		build, present := svcMap["buildFromGit"]
+		if !present || build == nil {
+			continue
 		}
+		address, isString := build.(string)
+		if isString && (strings.TrimSpace(address) == "" || bundle.DevOnlyRepository(address)) {
+			continue
+		}
+		serviceType, _ := svcMap["type"].(string)
+		if !topology.IsRuntimeType(strings.TrimSpace(serviceType)) {
+			continue
+		}
+		hostname, _ := svcMap["hostname"].(string)
+		if hostname == "" {
+			hostname = fmt.Sprintf("service #%d", i+1)
+		}
+		out = append(out, hostname)
 	}
 	return out
+}
+
+// ResolveImportInput is the import document an import call names, read once:
+// its content, or its file's. Every check of the call and the import itself
+// read these bytes, so a file changed between them changes none.
+func ResolveImportInput(content, filePath string) (string, error) {
+	return resolveInput(content, filePath)
 }
 
 // boxCapacityMessage is the part of the platform's message a Zerops Box's

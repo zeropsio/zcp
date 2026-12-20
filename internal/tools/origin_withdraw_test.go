@@ -48,6 +48,12 @@ func TestOriginWithdraw_AnswersWhatItWithdrew(t *testing.T) {
 			wantNext: "appdev",
 		},
 		{
+			name:     "the branch page the request was asked with",
+			args:     map[string]any{"action": "withdraw", "url": "https://github.com/zeropsio/mate/tree/develop", "repo": "appdev"},
+			wantJSON: `{"withdrawn":{"origin":{"url":"https://github.com/zeropsio/mate","repo":"appdev"}}`,
+			wantNext: "appdev",
+		},
+		{
 			name:     "every ask naming the address",
 			args:     map[string]any{"action": "withdraw", "url": "https://github.com/zeropsio/mate"},
 			wantJSON: `{"withdrawn":{"origin":{"url":"https://github.com/zeropsio/mate"}}`,

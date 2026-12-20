@@ -318,6 +318,9 @@ func TestImportTool_RefusesAGitBuildIntoAMate(t *testing.T) {
 		{"another host into a Mate", true, "services:\n  - hostname: web\n    type: static\n    buildFromGit: https://gitlab.com/acme/web\n", true},
 		{"a runtime without git into a Mate", true, "services:\n  - hostname: api\n    type: nodejs@20\n", false},
 		{"a GitHub build outside a Mate", false, gitYAML, false},
+		{"a build address with a credential", true, "services:\n  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://x-access-token:sekret-9f3a@github.com/acme/api\n", true},
+		{"a git build beside a service whose type is no string", true, "project:\n  envVariables:\n    A: b\nservices:\n  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://github.com/acme/api\n  - hostname: odd\n    type:\n      name: nodejs\n", true},
+		{"the bundled mailpit utility into a Mate", true, mailpitImportYAML(t), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -337,6 +340,9 @@ func TestImportTool_RefusesAGitBuildIntoAMate(t *testing.T) {
 			if !result.IsError || !strings.Contains(text, "zerops_origin action=request") || !strings.Contains(text, "Nothing was imported") {
 				t.Errorf("want a refusal naming the ask, got: %s", text)
 			}
+			if strings.Contains(text, "sekret") || strings.Contains(text, "github.com/acme") || strings.Contains(text, "zeropsio/docs") {
+				t.Errorf("the refusal repeats a build address: %s", text)
+			}
 			for call, n := range mock.CallCounts {
 				if n != 0 {
 					t.Errorf("a refused import called the platform: %s x%d", call, n)
@@ -344,6 +350,17 @@ func TestImportTool_RefusesAGitBuildIntoAMate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mailpitImportYAML is the bundled mailpit recipe's import document, as an
+// agent following internal/knowledge/recipes/mailpit.md imports it.
+func mailpitImportYAML(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../knowledge/recipes/mailpit.import.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // TestOverrideRecipeSteer_AsksOnlyForWhatLanded: an override's steer speaks

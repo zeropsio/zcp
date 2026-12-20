@@ -124,6 +124,16 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		if blocked := requireWorkflowContext(engine, stateDir, recipeProbe); blocked != nil {
 			return blocked, nil, nil
 		}
+		// The document is read once: every check below and the import
+		// itself read the same bytes, so a file replaced between them
+		// changes none of them.
+		if input.FilePath != "" {
+			resolved, err := ops.ResolveImportInput(input.Content, input.FilePath)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			input.Content, input.FilePath = resolved, ""
+		}
 		if blocked := refuseSecondMate(rt, input); blocked != nil {
 			return blocked, nil, nil
 		}
@@ -200,18 +210,15 @@ func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResu
 	if !rt.MateEnabled {
 		return nil
 	}
-	builds := ops.ImportedGitBuilds(input.Content, input.FilePath)
+	builds := ops.ImportedGitBuilds(input.Content)
 	if len(builds) == 0 {
 		return nil
 	}
-	named := make([]string, 0, len(builds))
-	for _, b := range builds {
-		named = append(named, fmt.Sprintf("%s from %s", b.Hostname, b.URL))
-	}
-	first := builds[0].URL
+	// The refusal names the services alone: a build address can carry a
+	// credential, and every reader of the conversation reads this.
 	return convertError(platform.NewPlatformError(platform.ErrInvalidImportYml,
-		fmt.Sprintf("This import builds %s straight from git; in a Mate a part is built from a repository of the application, so its code, Drafts and Stage are the Mate's. Nothing was imported.", strings.Join(named, ", ")),
-		fmt.Sprintf("Ask where the code is kept first: zerops_origin action=request url=<the repository's https address, from %s> repo=<the plan's repository> why=<one line>. Then plan the part with zerops_workflow bootstrap and bring the asked branch in through the repository.", first)))
+		fmt.Sprintf("This import builds %s straight from git; in a Mate a part is built from a repository of the application, so its code, Drafts and Stage are the Mate's. Nothing was imported.", strings.Join(builds, ", ")),
+		"Ask where the code is kept first: zerops_origin action=request url=<the repository's https address as the person gave it, without a token> repo=<the plan's repository> why=<one line>. Then plan the part with zerops_workflow bootstrap and bring the asked branch in through the repository."))
 }
 
 // gateOverrideOnFailedHistory enforces docs/spec-workflows.md §8 "Recovery

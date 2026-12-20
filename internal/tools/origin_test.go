@@ -232,6 +232,7 @@ func TestOriginRequest_ABranchNamed_AskedWithTheBranch(t *testing.T) {
 		{url: "https://github.com/acme/app", ref: "release/2.1"},
 		{url: "https://gitlab.com/acme/app/-/tree/release/2.1"},
 		{url: "https://github.com/acme/app/tree/release/2.1", ref: "release/2.1"},
+		{url: "https://github.com/acme/app", ref: "v2.1"},
 		{url: "https://github.com/acme/app/tree/develop", ref: "release/2.1", wantErr: "another branch"},
 		{url: "https://github.com/acme/app", ref: "a..b", wantErr: "not a branch or tag name"},
 		{url: "https://github.com/acme/app", ref: "-x", wantErr: "not a branch or tag name"},
@@ -249,11 +250,31 @@ func TestOriginRequest_ABranchNamed_AskedWithTheBranch(t *testing.T) {
 			}
 			continue
 		}
-		if result.IsError || !strings.Contains(text, `"ref":"release/2.1"`) || strings.Contains(text, "/tree/") {
-			t.Errorf("%s %q: want the repository asked with ref release/2.1, got: %s", tc.url, tc.ref, text)
+		want := "release/2.1"
+		if tc.ref == "v2.1" {
+			want = "v2.1"
 		}
-		if !strings.Contains(text, "upstream/release/2.1") {
-			t.Errorf("%s %q: the answer does not start the work from the branch: %s", tc.url, tc.ref, text)
+		if result.IsError || !strings.Contains(text, `"ref":"`+want+`"`) || strings.Contains(text, "/tree/") {
+			t.Errorf("%s %q: want the repository asked with ref %s, got: %s", tc.url, tc.ref, want, text)
+		}
+		// HQ's mirror of GitHub holds its default branch alone and a tag is
+		// no remote branch: the ref is fetched by name, the branch cut from
+		// what came, both ways the code can be kept.
+		var answer struct {
+			NextActions string `json:"nextActions"`
+		}
+		if err := json.Unmarshal([]byte(text), &answer); err != nil {
+			t.Fatalf("answer is not JSON: %v\n%s", err, text)
+		}
+		text = answer.NextActions
+		address := strings.SplitN(strings.Replace(tc.url, "/-/tree/", "/tree/", 1), "/tree/", 2)[0]
+		if (strings.Contains(address, "github.com") && !strings.Contains(text, "fetch "+address+" "+want)) || !strings.Contains(text, "fetch upstream "+want) || !strings.Contains(text, "checkout -b <branch> FETCH_HEAD") {
+			t.Errorf("%s %q: the answer does not start the work from the fetched %s: %s", tc.url, tc.ref, want, text)
+		}
+		for _, remote := range []string{"origin/", "upstream/"} {
+			if strings.Contains(text, remote+want) {
+				t.Errorf("%s %q: the answer checks out %s%s, which no fetch brings: %s", tc.url, tc.ref, remote, want, text)
+			}
 		}
 	}
 }
