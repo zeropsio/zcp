@@ -314,6 +314,8 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 // witness: internal/content/templates/agents_git_host.md | only after your next handover → on a retry
 // witness: internal/content/templates/agents_git_host.md | Add `parts="<part>,…"` → Add nothing
 // witness: internal/content/templates/agents_git_host.md | Acceptance ends the Draft's dev copies → Acceptance keeps the Draft's dev copies
+// witness: internal/content/templates/agents_git_host.md | one to three of your screenshots → a line about it
+// witness: internal/content/templates/agents_git_host.md | screenshot the page you reached → record the page you reached
 func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 	t.Parallel()
 	flat := mateAgentsFlat(t)
@@ -326,6 +328,8 @@ func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 		"read `zerops_check_log` for that revision",
 		"a failed build runs again only after your next handover",
 		"Never a bare dev copy address",
+		"screenshot the page you reached (`screenshot: true`)",
+		"where a page shows it, one to three of your screenshots",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("Mate AGENTS.md lacks %q", want)
