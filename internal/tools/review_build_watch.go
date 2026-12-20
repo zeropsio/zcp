@@ -85,6 +85,11 @@ type previewObserver struct {
 	workers sync.WaitGroup
 }
 
+// previewObserverParts are the parts of the Mate's state a build's work
+// reads: its repositories' mains, its build, and the change's branch whose dev
+// copies an Accept's take releases (releaseAcceptedCopies).
+var previewObserverParts = []hq.MatePart{hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds}
+
 // KeepMatePreviewBuild looks at HQ's actionable list in each read of the
 // Mate's state ShareMateState hands it, the start's first, and asks HQ for it
 // after the stand-up. The observer owns one runner per build ID and the clock
@@ -96,7 +101,7 @@ func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, s
 		return
 	}
 	o := previewObserver{read: func() hq.MateRead {
-		return hqIdentity(runtime.DetectFrom(env())).ReadMate(hq.MatePartRepos, hq.MatePartPreviewBuilds)
+		return hqIdentity(runtime.DetectFrom(env())).ReadMate(previewObserverParts...)
 	}, mains: mains, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
 		retry: make(chan previewRetry), done: make(chan previewDone)}
 	o.run(ctx, stateRead, standupDone)

@@ -213,7 +213,11 @@ func releaseAcceptedCopies(ctx context.Context, stateDir, app string, build hq.P
 	if !due {
 		return nil
 	}
-	lines := releaseAcceptedGroups(ctx, stateDir, app, number, takenAt, read, release)
+	lines, branchRead := releaseAcceptedGroups(ctx, stateDir, app, number, takenAt, read, release)
+	if !branchRead {
+		// Nothing was released: a resumed take runs the release again.
+		return lines
+	}
 	// A caller leased while the take's release ran is released once the
 	// Draft's own copies are gone.
 	lines = append(lines, releaseOrphanCallers(ctx, stateDir, app, release)...)
@@ -224,15 +228,19 @@ func releaseAcceptedCopies(ctx context.Context, stateDir, app string, build hq.P
 }
 
 // releaseAcceptedGroups releases the groups of change number's branch whose
-// every copy of the agent's was acquired by takenAt.
-func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int, takenAt string, read hq.MateRead, release leaseBranchRelease) []string {
+// every copy of the agent's was acquired by takenAt; false when the change's
+// branch was not read, and nothing was released.
+func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int, takenAt string, read hq.MateRead, release leaseBranchRelease) ([]string, bool) {
 	state, err := read.State()
 	if err != nil {
-		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: its branch was not read (%v)", number, err)}
+		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: its branch was not read (%v)", number, err)}, false
 	}
 	change, err := state.Change(number)
-	if err != nil || change == nil || change.Branch == "" {
-		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: HQ's state names no branch of it", number)}
+	if err != nil {
+		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: its branch was not read (%v)", number, err)}, false
+	}
+	if change == nil || change.Branch == "" {
+		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: HQ's state names no branch of it", number)}, true
 	}
 	var lines []string
 	for _, group := range leaseGroupsOnHQ(stateDir, app) {
@@ -252,7 +260,7 @@ func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int
 		}
 		lines = append(lines, fmt.Sprintf("repository %q: %s", group.repo, acceptedReleaseWords(number, group, released, err)))
 	}
-	return lines
+	return lines, true
 }
 
 // acceptedReleaseWords says what an Accept's take did to a group's copies.

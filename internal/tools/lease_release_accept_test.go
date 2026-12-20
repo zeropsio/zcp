@@ -16,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 // acceptTakeRig is change #7 of application app-1 on branch feature, leased
@@ -247,5 +248,32 @@ func TestPreviewTake_LRAcceptLateCaller_ACallersCopyLeasedAfterTheTakeGoesToo(t 
 	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, previewTestWork(state, build).read(), settledRelease(deps))
 	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
 		t.Errorf("held after the Accept's take = %v, lines %q; want the caller's late docspool-1 released with the Draft's copies", held, lines)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
+// witness: internal/tools/review_build_watch.go | var previewObserverParts = []hq.MatePart{hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds} → var previewObserverParts = []hq.MatePart{hq.MatePartRepos, hq.MatePartPreviewBuilds}
+// witness: internal/tools/hq_lease_completion.go | 	if !branchRead { → 	if !branchRead && false {
+func TestPreviewTake_LRAcceptObserverRead_TheObserversReadNamesTheBranchItReleases(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, nil)
+	state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+	build.State = hq.PreviewBuildBuilding
+	// HQ down at the take: nothing is released, and the release stays due.
+	state.Down = true
+	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, false, state.read(), settledRelease(deps))
+	if held := leaseRecordsLeft(t, dir); len(held) != 3 || !strings.Contains(strings.Join(lines, "\n"), "its branch was not read") {
+		t.Fatalf("held with HQ down = %v, lines %q; want every copy kept and the unread branch said", held, lines)
+	}
+	mate, err := json.Marshal(state.Mate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := runtime.Info{InContainer: true, MateEnabled: true, ProjectID: state.Mate.ProjectID,
+		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: state.Mate.ProjectID, Key: "test-key",
+			StatePath: filepath.Join(dir, "hq-state.json"), HTTP: hqtest.StateHQ(string(mate), nil)}}
+	// The resumed take reads the state as the live observer asks it.
+	lines = releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, hqIdentity(rt).ReadMate(previewObserverParts...), settledRelease(deps))
+	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
+		t.Errorf("held after the resumed take = %v, lines %q; want only the other branch's apipool-2", held, lines)
 	}
 }
