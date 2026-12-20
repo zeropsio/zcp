@@ -226,7 +226,7 @@ func TestOriginRequest_RefusalNeverEchoesTheURL(t *testing.T) {
 // asks about the repository's own address with that branch, and its answer
 // starts the agent's branch from that branch, not main; a ref naming another
 // branch than the page, or one git takes for no branch, is refused.
-func TestOriginRequest_ABranchNamed_AskedWithTheBranch(t *testing.T) {
+func TestOriginRequest_ORRef_ABranchNamed_AskedWithTheBranch(t *testing.T) {
 	for _, tc := range []struct{ url, ref, wantErr string }{
 		{url: "https://github.com/acme/app/tree/release/2.1"},
 		{url: "https://github.com/acme/app", ref: "release/2.1"},

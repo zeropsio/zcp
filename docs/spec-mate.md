@@ -4483,7 +4483,7 @@ crosses the conversation.
   A part in a Mate is born by the plan (§3) from a repository in HQ. A Mate's own dev tool built
   from its public recipe (a mail catcher or a database UI, such as the bundled mailpit) is no part
   and imports. The document is read once, as the import applies it. zcp
-  `TestImportTool_RefusesAGitBuildIntoAMate`.
+  `TestImportTool_IMGitBuild_RefusesAGitBuildIntoAMate`.
 - **Withdraw.** `zerops_origin action=withdraw` takes `url` (required: the address as it was asked,
   checked and canonicalised as a request's) and `repo` (optional: the HQ repository the ask named,
   resolved as for a request). The agent withdraws an ask it no longer needs — it re-planned, the

@@ -301,11 +301,11 @@ func TestImportTool_RefusesAZcpServiceIntoAMate(t *testing.T) {
 	}
 }
 
-// TestImportTool_RefusesAGitBuildIntoAMate: inside a Mate a runtime built
+// TestImportTool_IMGitBuild_RefusesAGitBuildIntoAMate: inside a Mate a runtime built
 // straight from git (any host) is refused before anything applies, naming
 // the ask; outside a Mate, or without buildFromGit, the import goes on.
 // witness: internal/tools/import.go | if len(builds) == 0 { → if len(builds) >= 0 {
-func TestImportTool_RefusesAGitBuildIntoAMate(t *testing.T) {
+func TestImportTool_IMGitBuild_RefusesAGitBuildIntoAMate(t *testing.T) {
 	t.Parallel()
 	const gitYAML = "project:\n  envVariables:\n    A: b\nservices:\n  - hostname: docs\n    type: nodejs@22\n    buildFromGit: https://github.com/zeropsio/docs@kh-mate\n"
 	tests := []struct {
