@@ -24,6 +24,16 @@ type previewWork struct {
 	published func()
 }
 
+// logLines journals lines about the work's build.
+func (w *previewWork) logLines(lines []string) {
+	if w.log == nil {
+		return
+	}
+	for _, line := range lines {
+		w.log("Preview build " + w.build.ID + ": " + line)
+	}
+}
+
 // tookOnce frees the queue's turn: HQ answered the Take or may have recorded it.
 func (w *previewWork) tookOnce() {
 	if taken := w.taken; taken != nil {
@@ -87,7 +97,7 @@ type previewObserver struct {
 
 // previewObserverParts are the parts of the Mate's state a build's work
 // reads: its repositories' mains, its build, and the change's branch whose dev
-// copies an Accept's take releases (releaseAcceptedCopies).
+// copies a passed Accept releases (releaseAcceptedCopies).
 var previewObserverParts = []hq.MatePart{hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds}
 
 // KeepMatePreviewBuild looks at HQ's actionable list in each read of the

@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -17,6 +20,8 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // acceptTakeRig is change #7 of application app-1 on branch feature, leased
@@ -106,12 +111,12 @@ func acceptBuildState(t *testing.T, origin hq.PreviewBuildOrigin) (previewStateF
 // witness: internal/tools/review_build_run.go | if build.Origin == hq.PreviewBuildAccept && (take.receipt.State == hq.PreviewBuildBuilding || take.receipt.State == hq.PreviewBuildPassed) { → if false {
 // witness: internal/tools/hq_lease_completion.go | 		if group.branch != change.Branch { → 		if false {
 // witness: internal/tools/hq_lease_completion.go | 		if head == "" { → 		if false {
-func TestPreviewTake_LRAccept_TheTakeReleasesTheChangesDevCopies(t *testing.T) {
+func TestPreviewTake_LRAccept_APassedAcceptReleasesTheChangesDevCopies(t *testing.T) {
 	held, lines := acceptTakeRig(t, hq.PreviewBuildAccept, nil)
 	if !slices.Equal(held, []string{"apipool-2"}) {
 		t.Fatalf("held after the Accept's take = %v, lines %q; want only the other branch's apipool-2", held, lines)
 	}
-	if len(lines) != 2 || !strings.Contains(strings.Join(lines, "\n"), "the build accepting change #7 was taken, so zcp released") {
+	if len(lines) != 2 || !strings.Contains(strings.Join(lines, "\n"), "the build accepting change #7 passed and its previews answer, so zcp released") {
 		t.Errorf("lines = %q, want one release line per repository", lines)
 	}
 }
@@ -181,12 +186,106 @@ func TestPreviewTake_LRAcceptOnce_AResumedTakeReleasesOnlyWhatItsFirstRunOwed(t 
 			if tc.seed != nil {
 				tc.seed(dir, build.ID)
 			}
-			lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, previewTestWork(state, build).read(), settledRelease(deps))
+			lines := releaseAcceptedCopies(t.Context(), dir, "app-1", acceptOwed(t, dir, build, true), hq.PreviewBuildPassed, previewTestWork(state, build).read(), settledRelease(deps))
 			if held := leaseRecordsLeft(t, dir); !slices.Equal(held, tc.want) {
 				t.Errorf("held after a resumed take = %v, lines %q; want %v", held, lines, tc.want)
 			}
 		})
 	}
+}
+
+// acceptOwed is the release build's take owes, as the run records it when HQ
+// answers the take; resumed is a take an earlier run may have recorded.
+func acceptOwed(t *testing.T, dir string, build hq.PreviewBuild, resumed bool) *acceptRelease {
+	t.Helper()
+	owed, lines := takeAcceptRelease(t.Context(), dir, build, resumed)
+	if len(lines) != 0 {
+		t.Fatalf("take lines = %q", lines)
+	}
+	return owed
+}
+
+// non-parallel: a release publishes through the process environment.
+// A failed Accept build releases nothing: the Mate repairs the change in its
+// copies, held through the whole run and past its finish.
+// witness: internal/tools/hq_lease_completion.go | 	if outcome == hq.PreviewBuildPassed { → 	if true {
+func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, nil)
+	// The bubble's clock starts in 2000: the copies were acquired before it.
+	records, err := filepath.Glob(filepath.Join(dir, "leases", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range records {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(raw), "2026-10-25T10:00:00Z", "1999-12-31T10:00:00Z")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := []string{"apipool-1", "apipool-2", "webpool-1"}
+	synctest.Test(t, func(t *testing.T) {
+		d := previewTestDeps(t)
+		d.stateDir, d.release = dir, settledRelease(deps)
+		meta := &workflow.ServiceMeta{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: "app-1", Repo: "code"},
+			Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}}
+		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+		d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(candidate), platform.ProcessStatusFailed)}).
+			WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
+		finished := make(chan []string, 1)
+		d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Path {
+			case "/api/mate/recipe/mate":
+				return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+			case "/api/mate/preview-builds/build-1/take":
+				return previewTestAnswer(hqtest.Change(t, "take.building")), nil
+			case "/api/mate/preview-builds/build-1/progress":
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			case "/api/mate/preview-builds/build-1/finish":
+				finished <- leaseRecordsLeft(t, dir)
+				return previewTestAnswer(hqtest.Change(t, "finish.failed")), nil
+			default:
+				return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+			}
+		})
+		state, _ := acceptBuildState(t, hq.PreviewBuildAccept)
+		var mu sync.Mutex
+		var lines []string
+		o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
+			log: func(line string) {
+				mu.Lock()
+				defer mu.Unlock()
+				lines = append(lines, line)
+			}, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		started := make(chan hq.MateRead, 1)
+		started <- state.read()
+		go o.run(ctx, started, nil)
+		select {
+		case held := <-finished:
+			if !slices.Equal(held, all) {
+				t.Errorf("held at the failed build's finish = %v, want every copy", held)
+			}
+		case <-time.After(22 * time.Minute):
+			t.Fatal("the build did not finish")
+		}
+		synctest.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		if held := leaseRecordsLeft(t, dir); !slices.Equal(held, all) || !strings.Contains(strings.Join(lines, "\n"), "the build accepting change #7 ended failed, so its dev copies stay") {
+			t.Errorf("held after the failed build = %v, lines %q; want every copy kept and the line saying so", held, lines)
+		}
+		if owed, _ := takeAcceptRelease(t.Context(), dir, hq.PreviewBuild{ID: "build-1", Number: 7}, true); owed != nil {
+			t.Errorf("a resumed take of the failed build owes %+v, want nothing", owed)
+		}
+	})
 }
 
 // markCallerCopy records the lease at alias as zcp's copy of a Draft's
@@ -245,7 +344,7 @@ func TestPreviewTake_LRAcceptLateCaller_ACallersCopyLeasedAfterTheTakeGoesToo(t 
 	if _, _, err := ops.AcceptReleaseDue(t.Context(), dir, build.ID, false, takenAt); err != nil {
 		t.Fatal(err)
 	}
-	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, previewTestWork(state, build).read(), settledRelease(deps))
+	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", acceptOwed(t, dir, build, true), hq.PreviewBuildPassed, previewTestWork(state, build).read(), settledRelease(deps))
 	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
 		t.Errorf("held after the Accept's take = %v, lines %q; want the caller's late docspool-1 released with the Draft's copies", held, lines)
 	}
@@ -260,7 +359,7 @@ func TestPreviewTake_LRAcceptObserverRead_TheObserversReadNamesTheBranchItReleas
 	build.State = hq.PreviewBuildBuilding
 	// HQ down at the take: nothing is released, and the release stays due.
 	state.Down = true
-	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", build, false, state.read(), settledRelease(deps))
+	lines := releaseAcceptedCopies(t.Context(), dir, "app-1", acceptOwed(t, dir, build, false), hq.PreviewBuildPassed, state.read(), settledRelease(deps))
 	if held := leaseRecordsLeft(t, dir); len(held) != 3 || !strings.Contains(strings.Join(lines, "\n"), "its branch was not read") {
 		t.Fatalf("held with HQ down = %v, lines %q; want every copy kept and the unread branch said", held, lines)
 	}
@@ -272,7 +371,7 @@ func TestPreviewTake_LRAcceptObserverRead_TheObserversReadNamesTheBranchItReleas
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: state.Mate.ProjectID, Key: "test-key",
 			StatePath: filepath.Join(dir, "hq-state.json"), HTTP: hqtest.StateHQ(string(mate), nil)}}
 	// The resumed take reads the state as the live observer asks it.
-	lines = releaseAcceptedCopies(t.Context(), dir, "app-1", build, true, hqIdentity(rt).ReadMate(previewObserverParts...), settledRelease(deps))
+	lines = releaseAcceptedCopies(t.Context(), dir, "app-1", acceptOwed(t, dir, build, true), hq.PreviewBuildPassed, hqIdentity(rt).ReadMate(previewObserverParts...), settledRelease(deps))
 	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
 		t.Errorf("held after the resumed take = %v, lines %q; want only the other branch's apipool-2", held, lines)
 	}

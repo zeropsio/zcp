@@ -46,7 +46,7 @@ type wakeDone struct {
 // wake wakes what the change's open is, never both: every stopped preview
 // service of a change read lists open with previews running, the Draft of one
 // it lists open with previews stopped (its open is the dev copy, whose pools
-// wake, docs/spec-mate.md §2.8f), as a change's dev copies end at Accept. It
+// wake, docs/spec-mate.md §2.8f), as a change's dev copies end once its Accept passes. It
 // does nothing for a change read lists open no more, nor for one whose change
 // read cannot tell.
 func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewService) []wakeAct {

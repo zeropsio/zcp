@@ -192,36 +192,62 @@ func orphanCallerWords(group leaseGroupOnHQ, released ops.LeaseChange, err error
 	return fmt.Sprintf("branch %q holds no copy of the agent's any more, so zcp released %s, the copies it held for the branch's callers", group.branch, strings.Join(went, ", "))
 }
 
-// releaseAcceptedCopies ends the dev copies of change number once HQ
-// answered the take of its Accept build (docs/spec-workflows.md §8 DP-34):
-// every agent-held lease group of the change's branch in app, in every
-// repository, through the unforced branch guard, the build never waiting on
-// it. It runs once per build (ops.AcceptReleaseDue): a take resumed after it
-// ran releases nothing, and a group holding a copy the agent acquired after
-// the take was answered is newer work, left to the agent. A group the guard keeps
-// (work a release would lose, a pool asleep, a copy that does not answer)
-// stays until the change's Merge or Drop, and the lines name it.
-func releaseAcceptedCopies(ctx context.Context, stateDir, app string, build hq.PreviewBuild, resumed bool, read hq.MateRead, release leaseBranchRelease) []string {
-	if release == nil {
-		return nil
-	}
-	number := build.Number
+// acceptRelease is the release an Accept build owes its change's dev copies
+// (docs/spec-workflows.md §8 DP-34), recorded when HQ answered its take and
+// run when the build settles: takenAt is when the take was answered.
+type acceptRelease struct {
+	build   string
+	number  int
+	takenAt string
+}
+
+// takeAcceptRelease records the release an Accept build's answered take owes,
+// once per build (ops.AcceptReleaseDue): a take resumed after it ran, or one
+// whose earlier run never recorded it, owes none. Nil when nothing is owed;
+// the line says a record that could not be read.
+func takeAcceptRelease(ctx context.Context, stateDir string, build hq.PreviewBuild, resumed bool) (*acceptRelease, []string) {
 	takenAt, due, err := ops.AcceptReleaseDue(ctx, stateDir, build.ID, resumed, time.Now())
 	if err != nil {
-		return []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: %v", number, err)}
+		return nil, []string{fmt.Sprintf("change #%d's dev copies stay until it merges or is dropped: %v", build.Number, err)}
 	}
 	if !due {
+		return nil, nil
+	}
+	return &acceptRelease{build: build.ID, number: build.Number, takenAt: takenAt}, nil
+}
+
+// releaseAcceptedCopies settles what an Accept build owes once HQ recorded
+// its outcome. A passed build's previews answer (each part's probe passed,
+// its subdomain enabled), so the change's dev copies end then and never
+// sooner: until that moment the person keeps the Draft's address to open.
+// It releases every agent-held lease group of the change's branch in app, in
+// every repository, through the unforced branch guard; a group holding a
+// copy the agent acquired after the take was answered is newer work, left to
+// the agent. A group the guard keeps (work a release would lose, a pool
+// asleep, a copy that does not answer) stays until the change's Merge or
+// Drop, and the lines name it. A build that did not pass releases nothing:
+// the Mate repairs the change in its copies, which end at the next Accept
+// that passes, or at Merge or Drop.
+func releaseAcceptedCopies(ctx context.Context, stateDir, app string, owed *acceptRelease, outcome hq.PreviewBuildState, read hq.MateRead, release leaseBranchRelease) []string {
+	if owed == nil || release == nil {
 		return nil
 	}
-	lines, branchRead := releaseAcceptedGroups(ctx, stateDir, app, number, takenAt, read, release)
-	if !branchRead {
-		// Nothing was released: a resumed take runs the release again.
-		return lines
+	number := owed.number
+	var lines []string
+	if outcome == hq.PreviewBuildPassed {
+		var branchRead bool
+		lines, branchRead = releaseAcceptedGroups(ctx, stateDir, app, number, owed.takenAt, read, release)
+		if !branchRead {
+			// Nothing was released: a resumed take runs the release again.
+			return lines
+		}
+		// A caller leased while the release ran is released once the
+		// Draft's own copies are gone.
+		lines = append(lines, releaseOrphanCallers(ctx, stateDir, app, release)...)
+	} else {
+		lines = []string{fmt.Sprintf("the build accepting change #%d ended %s, so its dev copies stay: a later accepting build that passes, or the change's merge or drop, ends them", number, outcome)}
 	}
-	// A caller leased while the take's release ran is released once the
-	// Draft's own copies are gone.
-	lines = append(lines, releaseOrphanCallers(ctx, stateDir, app, release)...)
-	if err := ops.FinishAcceptRelease(ctx, stateDir, build.ID); err != nil {
+	if err := ops.FinishAcceptRelease(ctx, stateDir, owed.build); err != nil {
 		lines = append(lines, fmt.Sprintf("the release of change #%d's dev copies was not recorded (%v): a resumed take runs it again for the copies acquired before it was taken", number, err))
 	}
 	return lines
@@ -270,7 +296,7 @@ func acceptedReleaseWords(number int, group leaseGroupOnHQ, released ops.LeaseCh
 		aliases = append(aliases, lease.Alias)
 	}
 	held := strings.Join(aliases, ", ")
-	accepted := fmt.Sprintf("the build accepting change #%d was taken", number)
+	accepted := fmt.Sprintf("the build accepting change #%d passed and its previews answer", number)
 	var refusal *ops.LeaseUnsavedError
 	if pool, asleep := ops.PoolAsleep(err); asleep {
 		return fmt.Sprintf("%s, but the copies of %q stay while pool %s sleeps, until the change merges or is dropped", accepted, group.branch, pool)

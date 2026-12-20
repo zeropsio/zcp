@@ -319,7 +319,7 @@ func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 		"A Draft ends with a commit and your handover",
 		`handover=true`,
 		"Add `parts=\"<part>,…\"`",
-		"Acceptance ends the Draft's dev copies: work after it, a repair included, acquires the branch again",
+		"A passing Acceptance ends the Draft's dev copies: work after it acquires the branch again",
 		"What a merge of `main` brought is main's",
 		"read `zerops_check_log` for that revision",
 		"a failed build runs again only after your next handover",

@@ -161,22 +161,18 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		}
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: bindings[i].part, Outcome: previewNotRun}
 	}
+	var owed *acceptRelease
 	if build.Origin == hq.PreviewBuildAccept && (take.receipt.State == hq.PreviewBuildBuilding || take.receipt.State == hq.PreviewBuildPassed) {
-		// HQ answered the Accept's take: the change's dev copies end beside
-		// the run, which reads its sources from HQ and never waits on them.
-		read, released := work.read(), make(chan struct{})
-		go func() {
-			defer close(released)
-			for _, line := range releaseAcceptedCopies(ctx, d.stateDir, work.app, build, build.State != hq.PreviewBuildQueued, read, d.release) {
-				if work.log != nil {
-					work.log("Preview build " + build.ID + ": " + line)
-				}
-			}
-		}()
-		defer func() { <-released }()
+		// HQ answered the Accept's take: the change's dev copies end once
+		// the build settles passed, so the person keeps an address to open
+		// until its previews answer (DP-34).
+		var lines []string
+		owed, lines = takeAcceptRelease(ctx, d.stateDir, build, build.State != hq.PreviewBuildQueued)
+		work.logLines(lines)
 	}
 	if take.receipt.State != hq.PreviewBuildBuilding {
 		result.Outcome = take.receipt.State
+		work.logLines(releaseAcceptedCopies(ctx, d.stateDir, work.app, owed, result.Outcome, work.read(), d.release))
 		return result, nil
 	}
 	result.TakeID = take.receipt.TakeID
@@ -198,7 +194,13 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	defer release()
 	run := previewRunOf(ctx, d, work, repos, &report, prepared.values)
-	return run.build(ctx, bindings, result)
+	finished, err := run.build(ctx, bindings, result)
+	if err == nil {
+		// HQ recorded the outcome and what runs is written: a release left
+		// unrun here (a finish HQ did not answer) stays due for the resumed take.
+		work.logLines(releaseAcceptedCopies(ctx, d.stateDir, work.app, owed, finished.Outcome, work.read(), d.release))
+	}
+	return finished, err
 }
 
 // previewBuildHold is how long a Preview build holds its change's previews

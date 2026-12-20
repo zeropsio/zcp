@@ -2764,8 +2764,8 @@ owns the active app versions. HQ owns the Preview build wire and its refusals in
 
 **A failed Accept.** An Accept build that fails reports each failed part's phase and reason, and
 HQ tells the Mate holding the change of it once (`zeropsio/mate-hq:spec/changes.md`, Preview
-builds). The change's dev copies ended at the build's take (`docs/spec-workflows.md` §8 DP-34), so
-the agent repairs it in a new dev copy of the branch, pushes the repair (an empty commit where the
+builds). The change's dev copies outlast a build that did not pass (`docs/spec-workflows.md` §8 DP-34), so
+the agent repairs it in its dev copy of the branch (acquiring the branch again where none is held), pushes the repair (an empty commit where the
 cause lay outside the repository) and hands it over. The failure keeps the Accept, so the repair's
 handover builds again without a person's press, for the same person and wish, and its pass is the
 version Merge lands; the same holds for a failed Rebuild (`zeropsio/mate-hq:spec/changes.md`,
@@ -2981,8 +2981,8 @@ Every part outside the set is shared: the change reaches it at its main's previe
 **Callers' dev copies.** A Draft runs whole, as its previews will: zcp leases each of its callers
 on the Draft's branch beside the parts the agent leased, running `main`'s files and wired to the
 Draft's copies, so a person opening the Draft through a caller (an api change through its app)
-reaches the Draft's code (`docs/spec-workflows.md` §8 DP-44). These copies end at Accept with the
-change's others (DP-34).
+reaches the Draft's code (`docs/spec-workflows.md` §8 DP-44). These copies end with the
+change's others once its Accept passes (DP-34).
 
 **The name.** A change's preview service of a part is named `<part>c<number>`: `<part>` the hostname
 of the part's main's preview without a trailing `stage` (`apistage` → `api`), `<number>` the
@@ -3143,7 +3143,7 @@ wakes nothing.
   `waking`), and writes it again when they end. A wake wakes what the change's `open` is: its
   previews while the read lists the change open with `previews: "run"`, its Draft's dev pools
   (§2.8f) while it lists it with `previews: "stop"`; a wake of a change the read does not list open
-  is worked as nothing. The two never run together: the change's dev copies end at Accept
+  is worked as nothing. A wake never wakes both: the change's dev copies end once its Accept's Preview answers
   (`docs/spec-workflows.md` §8 DP-34). A wake is a standing fact in the state file:
   every read carries the file's `wake` list as it stood before HQ was asked, and every `wake`
   delivery asks one whole read (the deliveries of one moment share it), so a read older than the
