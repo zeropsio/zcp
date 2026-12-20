@@ -21,7 +21,7 @@ type TryPage struct {
 	Page    string `json:"page,omitempty"    jsonschema:"A page key the service's .zcp/links.jsonl declares (admin). Give page or path, not both."`
 	Path    string `json:"path,omitempty"    jsonschema:"A path for this result only, starting with a single / (/hypoteka?step=2). Give page or path, not both."`
 	Port    int    `json:"port,omitempty"    jsonschema:"With path, the port only where the service has several HTTP listeners."`
-	Caption string `json:"caption,omitempty" jsonschema:"What a person reads on the press, a few words (Mortgage calculator); needed when two pages would read alike."`
+	Caption string `json:"caption,omitempty" jsonschema:"What a person reads on the press after the service's name: one to three words naming the page (Mortgage calculator, Sign-up), never a sentence of what it shows; needed when two pages would read alike."`
 }
 
 // tryRefusal refuses a Try by the shape zcp owns: an item with no setup,
