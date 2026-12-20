@@ -335,6 +335,10 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
 	view := r.readPreviews(ctx)
 	var created bool
+	// unasked are the parts whose import this pass did not ask: their
+	// reason is create's, which a read of the previews would only hide
+	// behind "no preview yet".
+	unasked := make([]bool, len(parts))
 	for i := range parts {
 		part := &parts[i]
 		if part.settled() || part.imported || view.err != nil || view.of(part.binding.part) != nil {
@@ -344,6 +348,7 @@ func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
 			return fmt.Errorf("create the preview of %s: %w", part.result.Part, err)
 		}
 		created = created || part.imported
+		unasked[i] = !part.imported
 	}
 	if created {
 		view = r.readPreviews(ctx)
@@ -355,7 +360,7 @@ func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
 	var observed []observation
 	for i := range parts {
 		part := &parts[i]
-		if part.settled() {
+		if part.settled() || unasked[i] {
 			continue
 		}
 		seen := r.observe(ctx, part, view)
@@ -871,6 +876,10 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	var conflict *ops.MergeConflictError
 	if errors.As(err, &conflict) {
 		return part.wait(submitRefused, previewReason(conflict.Error())), nil
+	}
+	var unrelated *ops.UnrelatedHistoryError
+	if errors.As(err, &unrelated) {
+		return part.wait(submitRefused, previewReason(unrelated.Error())), nil
 	}
 	var setupErr *reviewSetupError
 	if errors.As(err, &setupErr) {

@@ -566,4 +566,7 @@ func (r ChangeRepo) CorePushAtHead() bool {
 const (
 	MergeClean    = "clean"
 	MergeConflict = "conflict"
+	// MergeUnrelated is a head that shares no commit with a main that
+	// holds files: HQ never merges it (mate-hq internal/box/server, judge).
+	MergeUnrelated = "unrelated"
 )

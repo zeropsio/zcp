@@ -2685,6 +2685,43 @@ func TestReviewStage_RBConflict_MergeConflictError_ReportsFiles(t *testing.T) {
 	}
 }
 
+// A change whose branch shares no commit with a main that holds files (HQ's
+// `unrelated`) fails its part at once with that reason, never waits out a
+// retry as a preview that did not answer.
+// witness: internal/tools/review_build_run.go | errors.As(err, &unrelated) → !errors.As(err, &unrelated)
+func TestReviewStage_RBUnrelated_AHistoryOfItsOwnFailsWithTheReason(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, reply := previewAnswerProgress(t, req)
+		return reply, nil
+	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+	run := previewTestRun(t, d, &report, reviewTestSource{err: fmt.Errorf("review source: %w", &ops.UnrelatedHistoryError{Main: "fd43f86aa", Head: "172fc8fbb"})})
+	part, state, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+	if err != nil || part.Outcome != "failed" || state != partFailed || !strings.Contains(part.Reason, "shares no commit with main") || strings.Contains(part.Reason, "could not submit") {
+		t.Fatalf("unrelated history: %+v, state %d, error %v; want a failed part saying its history shares no commit with main", part, state, err)
+	}
+}
+
+// An import the pass did not ask keeps create's reason: the read of the
+// previews after it must not hide it behind "no preview yet".
+// witness: internal/tools/review_build_run.go | if part.settled() || unasked[i] { → if part.settled() {
+func TestPreviewPass_RBUnasked_AnUnaskedImportKeepsItsReason(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	d.client = platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{previewTestMain()}).
+		WithError("ImportServices", errors.New("the import was not taken"))
+	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, reply := previewAnswerProgress(t, req)
+		return reply, nil
+	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+	run := previewTestRun(t, d, &report, reviewTestSource{})
+	part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+	if err != nil || part.Outcome != reviewUnavailable || strings.Contains(part.Reason, "no preview of the part yet") || !strings.Contains(part.Reason, "the import was not taken") {
+		t.Fatalf("unasked import: %+v, error %v; want unavailable with create's reason", part, err)
+	}
+}
+
 // witness: internal/tools/review_build_run.go | if !errors.As(err, &fetch) { → if platform.ClassOf(err) == platform.ClassUnreachable || !errors.As(err, &fetch) {
 // witness: internal/tools/review_build_run.go | return part.wait(submitUnasked, reason), nil → return part.wait(submitRefused, reason), nil
 // witness: internal/tools/review_build_run.go | return reviewUnavailable, reason → return reviewOutcomeFailed, reason

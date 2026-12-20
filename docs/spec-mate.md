@@ -2715,8 +2715,8 @@ A part's service is the change's preview service of that part, found by its mark
 | P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
 | P7 | to submit | the service's live processes ended, the service, read again and started first where it was stopped, accepted the submit; one of those processes, or the start, is past its limit | building; failed in build |
 | P8 | to submit | the submit was asked and its answer is lost | submitted |
-| P9 | to submit | the source cannot be built (conflict, setup, HQ refused its fetch) | failed in build |
-| P10 | to create, to submit | the call was not asked, the source's fetch unanswered included | unread, W2 |
+| P9 | to submit | the source cannot be built (conflict, a history that shares no commit with a `main` holding files, setup, HQ refused its fetch) | failed in build, the history's own reason (`ops.UnrelatedHistoryError`) never a wait |
+| P10 | to create, to submit | the call was not asked, the source's fetch unanswered included | unread, W2, with the call's own reason: the pass's read of the previews after it does not replace it with "no preview yet" |
 | P11 | building | the process ended and the service was read again; the process is past its bound | as P5 or P6, else submitted, W2; failed in its phase |
 | P12 | probing | healthy through the service's private hostname, its subdomain enabled where it has an HTTP port; unhealthy, its service settled and not running, or HQ refused the source's fetch; could not be verified, the enable included and a service still settling (`CREATING`, `READY_TO_DEPLOY`, `STARTING` and the like) five minutes after its deploy ended, awaited on the project's service-stack pushes | passed; failed in health; submitted, W2 |
 | P13 | to create | the import was answered, or asked with its answer lost, and a read finds the marked service | to submit |
@@ -4727,6 +4727,16 @@ crosses the conversation.
     it keeps that history as its `main` exactly as it is — the wiring joins nothing onto HQ's
     unwritten root (§10.10, `ops.BuildBaseBranchCommand`) — and the agent pushes it on a branch
     and opens its change, as for code from anywhere else.
+  - **After Mate's seed landed.** Code kept in Mate that comes in after the plan's seed (§2.8, the
+    pooled birth) wrote `main` — the origin ask withdrawn as declined — shares no commit with it, and
+    HQ judges such a change `unrelated` and never merges it. It comes in on a branch cut from
+    `origin/main` with one `merge --allow-unrelated-histories upstream/<branch>`, one Zerops
+    configuration kept; never a reset of the branch onto upstream's. A change handed over in that
+    state is told so in describe-change's answer (HQ's mergeability `unrelated`), which gives the
+    join; its Preview fails in build with that reason (P9). This joins Mate's seed — setups, no
+    code — into the code's history; two histories of code are still never joined. zcp
+    `TestDescribe_HCDescribe_HandoverReportsStanding`, `TestReviewStage_RBUnrelated_AHistoryOfItsOwnFailsWithTheReason`,
+    `TestMergeTree_PWJoined_AHeadOfItsOwnHistoryOntoAnEmptyMainIsItsOwnTree`, `TestPreviewPass_RBUnasked_AnUnaskedImportKeepsItsReason`.
   - **Either way** the Mate's own setup — the dev setups in `zerops.yaml`, `.zcp/dev-servers.json`
     — goes in afterwards as an ordinary change on a branch cut from that `main`; on a repository
     kept on GitHub that change is a pull request, merged by squash. HQ's initial commit is never

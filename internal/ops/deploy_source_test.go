@@ -1,10 +1,13 @@
 package ops
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // witness: internal/ops/deploy_source.go | case exited && code == 1: → case exited && code == 2:
@@ -19,7 +22,7 @@ func TestMergeTree_PWJoined_AHeadOfItsOwnHistoryOntoAnEmptyMainIsItsOwnTree(t *t
 	}{
 		{name: "own history onto HQ's empty main", wantJoined: true},
 		{name: "branched from HQ's empty main", related: true, wantJoined: true},
-		{name: "own history onto a written main", mainFile: true, wantErr: "unrelated histories"},
+		{name: "own history onto a written main", mainFile: true, wantErr: "shares no commit with main"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -51,8 +54,9 @@ func TestMergeTree_PWJoined_AHeadOfItsOwnHistoryOntoAnEmptyMainIsItsOwnTree(t *t
 			g := sourceGit{dir: dir, env: append(os.Environ(), "LC_ALL=C")}
 			tree, err := g.mergeTree(t.Context(), "main", "change")
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("merge onto a written main: tree %q, error %v; want git's words %q", tree, err, tc.wantErr)
+				var unrelated *UnrelatedHistoryError
+				if !errors.As(err, &unrelated) || !strings.Contains(err.Error(), tc.wantErr) || platform.ClassOf(err) != platform.ClassRefused {
+					t.Fatalf("merge onto a written main: tree %q, error %v; want a refused UnrelatedHistoryError saying %q", tree, err, tc.wantErr)
 				}
 				return
 			}

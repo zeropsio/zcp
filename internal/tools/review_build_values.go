@@ -51,7 +51,8 @@ func newPreviewValues(d devGitDeps, app string, metas []*workflow.ServiceMeta) *
 }
 
 // zeropsYaml is the zerops.yaml of r's repository at r.Main, with r.Head
-// merged onto it when r names a head. A head that does not merge, or a tree
+// merged onto it when r names a head. A head that does not merge (a conflict,
+// or a history that shares no commit with main), or a tree
 // with no Zerops configuration, holds no values: the run fails its parts with
 // that reason, so the take goes on.
 func (p *previewValues) zeropsYaml(ctx context.Context, r hq.BuildRepo) (string, error) {
@@ -65,7 +66,8 @@ func (p *previewValues) zeropsYaml(ctx context.Context, r hq.BuildRepo) (string,
 	opened, err := source.Open(ctx, p.app+"/"+r.Repo, r.Main)
 	var conflict *ops.MergeConflictError
 	var unconfigured *ops.MissingDeployConfigError
-	if errors.As(err, &conflict) || errors.As(err, &unconfigured) {
+	var unrelated *ops.UnrelatedHistoryError
+	if errors.As(err, &conflict) || errors.As(err, &unconfigured) || errors.As(err, &unrelated) {
 		p.yaml[r] = ""
 		return "", nil
 	}

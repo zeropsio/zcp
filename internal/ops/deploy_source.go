@@ -120,6 +120,19 @@ type PreviewFetchError struct{ Err error }
 func (e *PreviewFetchError) Error() string { return e.Err.Error() }
 func (e *PreviewFetchError) Unwrap() error { return e.Err }
 
+// UnrelatedHistoryError is a change whose head shares no commit with a main
+// that already holds files: HQ judges it `unrelated` and never merges it, and
+// git merge-tree refuses it, so its Preview cannot be built. Main is joined
+// into the change's branch once (a merge with --allow-unrelated-histories),
+// which keeps both histories.
+type UnrelatedHistoryError struct{ Main, Head string }
+
+func (e *UnrelatedHistoryError) Error() string {
+	return fmt.Sprintf("this change's history shares no commit with main (%s, main %s): its branch brought in another history instead of building on main, so it cannot merge until main is merged into that branch", shortSHA(e.Head), shortSHA(e.Main))
+}
+
+func (e *UnrelatedHistoryError) Class() platform.ErrorClass { return platform.ClassRefused }
+
 // MissingDeployConfigError is a source tree with no root Zerops configuration.
 type MissingDeployConfigError struct{ Tree string }
 
@@ -191,6 +204,11 @@ func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, er
 			}
 			return "", &MergeConflictError{Paths: paths}
 		}
+		// git refuses a pair that shares no commit (exit 128); asked only
+		// once it refused, so a merge that runs asks git nothing more.
+		if unrelated, uerr := g.unrelated(ctx, main, head); uerr == nil && unrelated {
+			return "", &UnrelatedHistoryError{Main: main, Head: head}
+		}
 		return "", g.failure(args, string(stderr), err)
 	}
 	return strings.TrimSpace(strings.TrimRight(string(stdout), "\x00")), nil
@@ -199,23 +217,33 @@ func (g sourceGit) mergeTree(ctx context.Context, main, head string) (string, er
 // joined is HQ's rule for a head that shares no history with main (mate-hq
 // internal/box/server, joined): onto a main whose tree is empty, as HQ seeds
 // every repository, the head lands with its own history, so the merge is the
-// head's own tree. git merge-tree refuses such a pair as unrelated histories.
+// head's own tree. Onto a main that holds files, HQ judges the pair
+// `unrelated` and git merge-tree refuses it (mergeTree: an
+// UnrelatedHistoryError).
 func (g sourceGit) joined(ctx context.Context, main, head string) (string, bool, error) {
 	files, err := g.run(ctx, nil, "ls-tree", "-z", main)
 	if err != nil || files != "" {
 		return "", false, err
 	}
-	_, err = g.run(ctx, nil, "merge-base", main, head)
+	unrelated, err := g.unrelated(ctx, main, head)
+	if err != nil || !unrelated {
+		return "", false, err
+	}
+	tree, err := g.run(ctx, nil, "rev-parse", head+"^{tree}")
+	return strings.TrimSpace(tree), true, err
+}
+
+// unrelated reports whether main and head share no commit.
+func (g sourceGit) unrelated(ctx context.Context, main, head string) (bool, error) {
+	_, err := g.run(ctx, nil, "merge-base", main, head)
 	code, exited := hq.GitExitCode(err)
 	switch {
 	case err == nil:
-		return "", false, nil
+		return false, nil
 	case exited && code == 1:
-		tree, err := g.run(ctx, nil, "rev-parse", head+"^{tree}")
-		return strings.TrimSpace(tree), true, err
-	default:
-		return "", false, err
+		return true, nil
 	}
+	return false, err
 }
 
 func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (CommitSource, error) {
