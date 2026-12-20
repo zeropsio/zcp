@@ -389,10 +389,28 @@ func (g *labGit) key(kind, dir string, argv, env []string, stdin []byte, nonce s
 		g.written(labDirs(dir, argv))}, "\x1e"), nonce)
 }
 
-// labFileStamp is a file as a directory listing shows it.
+// labFileStamp is a file as a directory listing shows it, and its content's
+// digest when the listing could not tell a later write of the same size
+// from it: one within labRacy of the listing carries the same mtime on a
+// filesystem whose clock ticks coarser than the case writes (git's racy
+// index).
 type labFileStamp struct {
 	size int64
 	mod  time.Time
+	sum  string
+}
+
+// labRacy is how close to a listing a file's mtime leaves its content unsure.
+const labRacy = 2 * time.Second
+
+// labSum is a file's content digest, "" when it cannot be read.
+func labSum(path string) string {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
 
 // labDirs are the directories a process works in: its own, and those its
@@ -456,7 +474,8 @@ func (g *labGit) written(dirs []string) string {
 		seen := g.seen[dir]
 		g.mu.Unlock()
 		for path, stamp := range labListing(dir) {
-			if was, ok := seen[path]; ok && was == stamp {
+			if was, ok := seen[path]; ok && was.size == stamp.size && was.mod.Equal(stamp.mod) &&
+				(was.sum == "" || was.sum == labSum(path)) {
 				continue
 			}
 			body, err := os.ReadFile(path)
@@ -475,6 +494,13 @@ func (g *labGit) written(dirs []string) string {
 func (g *labGit) ran(dirs []string) {
 	for _, dir := range dirs {
 		listing := labListing(dir)
+		racy := time.Now().Add(-labRacy)
+		for path, stamp := range listing {
+			if !stamp.mod.Before(racy) {
+				stamp.sum = labSum(path)
+				listing[path] = stamp
+			}
+		}
 		g.mu.Lock()
 		g.seen[dir] = listing
 		g.mu.Unlock()
