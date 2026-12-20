@@ -94,10 +94,22 @@ type newPartPreviewLab struct {
 
 func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun string) newPartPreviewLab {
 	t.Helper()
+	return newNewPartPreviewLabAt(t, sitePoolEnv, siteRun, false)
+}
+
+// newNewPartPreviewLabAt is newNewPartPreviewLab; heldStage puts the site's
+// stage setup on app's main already, as a person's code brought in holds it,
+// and the Draft adds the pool's setup alone beside it.
+func newNewPartPreviewLabAt(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun string, heldStage bool) newPartPreviewLab {
+	t.Helper()
 	f := newFakeHQ(t)
 	lab := newHQLabWithHQ(t, f)
 	repoURL := func(repo string) string { return f.url + "/git/" + labOrg + "/" + labApp + "/" + repo }
-	f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
+	appMain := map[string]string{"index.js": "console.log('app')\n"}
+	if heldStage {
+		appMain["zerops.yaml"] = "zerops:\n  - setup: site\n    run:\n" + siteRun
+	}
+	f.landAs("app", "Ada", "ada@example.invalid", "The app", appMain)
 	f.landAs("web", "Ada", "ada@example.invalid", "The web", map[string]string{
 		"zerops.yaml":           "zerops:\n  - setup: webpool\n    run:\n      start: zcp-devsup run\n  - setup: web\n    run:\n      base: nodejs@22\n      start: node .\n      envVariables:\n        SITE_HOST: sitestage\n",
 		".zcp/dev-servers.json": `{"version":1,"previewPortBase":4000,"siblingEnv":{"SITE_HOST":"sitepool"}}` + "\n",
@@ -336,5 +348,29 @@ func TestPreviewTake_NPResumed_ATakenBuildKeepsEveryPartItTook(t *testing.T) {
 	lab.client.WithServices([]platform.ServiceStack{sitePool, liveRuntime("svc-webpool", "webpool", "swarm@1")})
 	if _, err := lab.resume(taken); err == nil || !strings.Contains(err.Error(), "find the main's preview webstage") {
 		t.Errorf("resume without webstage = %v, want the taken caller's missing preview to fail the read", err)
+	}
+}
+
+// NP-HELD-STAGE — A Draft that adds a part whose stage setup main holds
+// already (a person's code brought in, beside which zcp adds the pool's setup
+// alone) builds the part's preview on Accept from that setup, as for a part
+// whose both setups the Draft adds: the project runs no stage of it until
+// the merge.
+// witness: internal/tools/review_build_take.go | if _, poolOnMain, err := setupAt(at.Main, poolSetup); err != nil || poolOnMain { → if _, poolOnMain, err := setupAt(at.Main, poolSetup); err != nil || !poolOnMain {
+// witness: internal/tools/review_build_take.go | if _, poolOnHead, err := setupAt(at.Head, poolSetup); err != nil || !poolOnHead { → if _, poolOnHead, err := setupAt(at.Head, poolSetup); err != nil || !poolOnHead && false {
+func TestPreviewTake_NPHeldStage_AStageSetupMainHoldsStandsInWhileTheDraftAddsItsPool(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartPreviewLabAt(t, nil, bunSiteRun, true)
+	bindings := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead, Main: lab.appMain}}).bindings
+	i := slices.IndexFunc(bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+	if i < 0 || bindings[i].stage.ServiceStackTypeInfo.ServiceStackTypeVersionName != "bun@1.2" || !bindings[i].http {
+		t.Fatalf("bindings = %+v, want the part the Draft adds standing in by the stage setup main holds", bindings)
+	}
+	// A head without the pool's setup adds no pair: its build of the part is
+	// no build that passes without it.
+	if _, err := lab.resume(hq.PreviewBuild{ID: "build-2", Number: 2, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildBuilding,
+		Repos: []hq.BuildRepo{{Repo: "app", Head: lab.otherHead, Main: lab.appMain}},
+		Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "app", Part: "sitestage", Setup: "site", Role: topology.PreviewChanged}}}}); err == nil || !strings.Contains(err.Error(), "find the main's preview sitestage") {
+		t.Errorf("a build of a head lacking the pool's setup = %v, want the read to fail on the missing main's preview", err)
 	}
 }

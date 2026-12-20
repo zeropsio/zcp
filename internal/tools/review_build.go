@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -183,6 +184,19 @@ func reviewPoolForStage(metas []*workflow.ServiceMeta, app, repo, stage string) 
 		if slices.ContainsFunc(meta.Stages, func(candidate topology.StageRef) bool { return candidate.Hostname == stage }) {
 			return meta.Hostname
 		}
+	}
+	return ""
+}
+
+// poolSetupOf is the setup the pool named pool deploys with: its record's
+// primary setup, else the pool's own name, as the seed names it; "" for no
+// record.
+func poolSetupOf(metas []*workflow.ServiceMeta, pool string) string {
+	for _, meta := range metas {
+		if pool == "" || meta.Hostname != pool {
+			continue
+		}
+		return cmp.Or(meta.PrimarySetupName, meta.Hostname)
 	}
 	return ""
 }

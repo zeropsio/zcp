@@ -278,7 +278,8 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 
 // previewStandIns reads each part of parts whose stage the project does not
 // run while its pool does (docs/spec-mate.md §2.8b B-10). One the change
-// adds — its setup on its repository's head in heads and not on main — gets
+// adds — a setup of its pair on its repository's head in heads and not on main
+// (its stage setup, or its pool's beside a stage setup main holds) — gets
 // its main's preview's stand-in in added (previewAddedStage); unbuilt names
 // every other, true for one another Draft adds. The build's part set decides
 // what each means: a prepare leaves such a part out unless the change
@@ -289,12 +290,13 @@ func previewStandIns(ctx context.Context, d devGitDeps, app string, parts []hq.P
 		if _, stageErr := ops.FindService(services, part.Part); stageErr == nil {
 			continue
 		}
-		dev, poolErr := ops.FindService(services, reviewPoolForStage(metas, app, part.Repo, part.Part))
+		poolName := reviewPoolForStage(metas, app, part.Repo, part.Part)
+		dev, poolErr := ops.FindService(services, poolName)
 		if poolErr != nil {
 			continue
 		}
 		at, _ := repoOf(heads, part.Repo)
-		stage, elsewhere, err := previewAddedStage(ctx, d, app, at, part, dev)
+		stage, elsewhere, err := previewAddedStage(ctx, d, app, at, part, dev, poolSetupOf(metas, poolName))
 		switch {
 		case err != nil:
 			return nil, nil, err
@@ -340,16 +342,21 @@ func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app 
 
 // previewAddedStage is the main's preview of part, a part of pool whose stage
 // the project does not run, as the change adds it (docs/spec-mate.md §2.8b
-// B-10): its setup is on the change's head in its repository (at) and not on
-// main. It stands in by what the plan recorded for the part, never the
+// B-10): a setup of its pair is on the change's head in its repository (at)
+// and not on main. It stands in by what the plan recorded for the part, never the
 // recipe repository's tiers, which may carry none of it: typed by the
 // setup's run.base, serving on its run.ports — a static, nginx or PHP
 // runtime on the platform's port 80 first, whatever it declares — opened to
-// the internet as its pool is. elsewhere: neither main nor the head holds the
-// setup — another Draft adds the part, and this build has none of it. nil for
-// a setup main holds, or a head or main the build does not name: a main's
-// preview the project lacks.
-func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.BuildRepo, part hq.PreviewPart, pool *platform.ServiceStack) (stage *platform.ServiceStack, elsewhere bool, err error) {
+// the internet as its pool is. A stage setup main holds already — the
+// person's own, in a repository whose code came in from elsewhere — is the
+// part the change adds as well when main lacks the pool's setup (poolSetup)
+// and the head holds it: the Draft adds the pair, and the stage is born with
+// its merge; a head lacking the pool's setup then adds nothing and stands in
+// for nothing. elsewhere: neither main nor the head holds the setup — another
+// Draft adds the part, and this build has none of it. nil for a pair main
+// holds, or a head or main the build does not name: a main's preview the
+// project lacks.
+func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.BuildRepo, part hq.PreviewPart, pool *platform.ServiceStack, poolSetup string) (stage *platform.ServiceStack, elsewhere bool, err error) {
 	if at.Head == "" || at.Main == "" {
 		return nil, false, nil
 	}
@@ -365,7 +372,7 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 	if err := scratch.FetchCommits(ctx, at.Main, at.Head); err != nil {
 		return nil, false, fmt.Errorf("read %s at %s and %s: %w", at.Repo, shortCommit(at.Main), shortCommit(at.Head), err)
 	}
-	setupAt := func(commit string) (setup ops.ZeropsYmlEntry, held bool, err error) {
+	setupAt := func(commit, name string) (setup ops.ZeropsYmlEntry, held bool, err error) {
 		files, err := readSetupFiles(ctx, scratch, commit)
 		if err != nil || files.zeropsYaml == "" {
 			return setup, false, err
@@ -374,15 +381,26 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 		if err != nil {
 			return setup, false, fmt.Errorf("read %s at %s: %w", at.Repo, shortCommit(commit), err)
 		}
-		if entry := doc.FindEntry(part.Setup); entry != nil {
+		if entry := doc.FindEntry(name); entry != nil {
 			return *entry, true, nil
 		}
 		return setup, false, nil
 	}
-	if _, onMain, err := setupAt(at.Main); err != nil || onMain {
+	_, onMain, err := setupAt(at.Main, part.Setup)
+	if err != nil || onMain && poolSetup == "" {
 		return nil, false, err
 	}
-	setup, onHead, err := setupAt(at.Head)
+	if onMain {
+		if _, poolOnMain, err := setupAt(at.Main, poolSetup); err != nil || poolOnMain {
+			return nil, false, err
+		}
+		// A head without the pool's setup adds no pair: the read fails on
+		// the missing main's preview, never a build that leaves the part out.
+		if _, poolOnHead, err := setupAt(at.Head, poolSetup); err != nil || !poolOnHead {
+			return nil, false, err
+		}
+	}
+	setup, onHead, err := setupAt(at.Head, part.Setup)
 	if err != nil || !onHead {
 		return nil, err == nil, err
 	}
