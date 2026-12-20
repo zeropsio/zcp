@@ -169,30 +169,36 @@ def select(root, files, packages, by_range):
 def run_tests(selected, check_env):
     # JSON attributes interleaved output to its package and distinguishes a
     # TestMain guard from a named test that happens to print the same message.
-    command = ["go", "test", "-short", "-json", *selected]
+    # One go test per package: a command over several compiles a second copy of a listed
+    # package's test build whenever another listed package imports it (scripts/t1 runCases).
     states = {}
     unattributed_output = False
-    with subprocess.Popen(command, env=check_env, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True) as process:
-        for line in process.stdout:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                event = None
-            if not isinstance(event, dict) or not event.get("Package"):
-                print(line, end="", flush=True)
-                unattributed_output = True
-                continue
-            package = event["Package"]
-            state = states.setdefault(package, {"output": [], "tested": False, "result": None})
-            state["tested"] |= "Test" in event
-            if event.get("Action") == "output":
-                text = event.get("Output", "")
-                state["output"].append(text)
-                print(text, end="", flush=True)
-            if "Test" not in event and event.get("Action") in ("pass", "fail", "skip"):
-                state["result"] = event["Action"]
-        returncode = process.wait()
+    failed_commands = []
+    for package_path in selected:
+        command = ["go", "test", "-short", "-json", package_path]
+        with subprocess.Popen(command, env=check_env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True) as process:
+            for line in process.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = None
+                if not isinstance(event, dict) or not event.get("Package"):
+                    print(line, end="", flush=True)
+                    unattributed_output = True
+                    continue
+                package = event["Package"]
+                state = states.setdefault(package, {"output": [], "tested": False, "result": None})
+                state["tested"] |= "Test" in event
+                if event.get("Action") == "output":
+                    text = event.get("Output", "")
+                    state["output"].append(text)
+                    print(text, end="", flush=True)
+                if "Test" not in event and event.get("Action") in ("pass", "fail", "skip"):
+                    state["result"] = event["Action"]
+            returncode = process.wait()
+        if returncode:
+            failed_commands.append((returncode, command))
 
     skipped = []
     other_failure = unattributed_output
@@ -210,8 +216,9 @@ def run_tests(selected, check_env):
                   "run make sync; CI runs it", flush=True)
         else:
             other_failure = True
-    if returncode and not (returncode == 1 and skipped and not other_failure):
-        raise subprocess.CalledProcessError(returncode, command)
+    only_skipped = all(code == 1 for code, _ in failed_commands) and skipped and not other_failure
+    if failed_commands and not only_skipped:
+        raise subprocess.CalledProcessError(*failed_commands[0])
 
 
 def main():

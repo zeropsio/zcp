@@ -8,7 +8,8 @@
 // after "- "). Its case is the one top-level Test function in a tracked *_test.go without a
 // //go:build line whose second "_"-separated name segment equals the id without its hyphens,
 // compared case-insensitively (SV-READY names TestStandupVerdict_SVReady_…). Every id is mapped
-// before anything runs; one go test command selects the cases and reuses cached package results.
+// before anything runs; one go test command per package selects its cases and reuses cached package
+// results.
 // It prints go test's CPU (user + sys, its test binaries included) and the wall time; neither is a
 // verdict, since on a shared machine both measure the machine. Everything goes to stderr; the last
 // line is "T1: N cases, CPU (user + sys) C.Cs, wall W.Ws".
@@ -26,8 +27,10 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/scripts/t1/unit"
@@ -95,23 +98,22 @@ func run() error {
 	return runCases(root, cases)
 }
 
+// runCases runs each package's cases in a go test command of its own. One command over several
+// packages compiles a second copy of a listed package's test build whenever another listed package
+// imports it: cmd/go makes that test build wait for the package's own build (Go issue 44624) and
+// hashes the wait into its cache key, so the copy (about 110 MB for internal/tools, once per change)
+// is one that go vet, the lint and a single-package go test never read.
 func runCases(root string, cases []unit.Case) error {
-	names := make([]string, 0, len(cases))
-	dirSet := map[string]bool{}
+	byDir := map[string][]string{}
 	for _, c := range cases {
-		names = append(names, regexp.QuoteMeta(c.Name))
-		dirSet["./"+c.Dir] = true
+		byDir["./"+c.Dir] = append(byDir["./"+c.Dir], regexp.QuoteMeta(c.Name))
 	}
-	dirs := make([]string, 0, len(dirSet))
-	for d := range dirSet {
+	dirs := make([]string, 0, len(byDir))
+	for d := range byDir {
 		dirs = append(dirs, d)
 	}
 	sort.Strings(dirs)
 
-	args := append([]string{"test", "-json", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
-	started := time.Now()
-	cmd := exec.CommandContext(context.Background(), "go", args...)
-	cmd.Dir = root
 	// The repository scans list the tracked files with git, which go test's
 	// cache does not see; a digest of the list in their environment does, so
 	// a file added to the repository reruns them.
@@ -121,62 +123,72 @@ func runCases(root string, cases []unit.Case) error {
 	}
 	digest := sha256.Sum256([]byte(tracked))
 	// the fake HQ lab replays its recorded git; a case without one fails
-	cmd.Env = append(os.Environ(), "ZCP_LAB_GIT=replay", "ZCP_TRACKED_FILES="+hex.EncodeToString(digest[:]))
-	cmd.Stderr = os.Stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("go test: %w", err)
+	env := append(os.Environ(), "ZCP_LAB_GIT=replay", "ZCP_TRACKED_FILES="+hex.EncodeToString(digest[:]))
+
+	started := time.Now()
+	runs := make([]packageRun, len(dirs))
+	slots := make(chan struct{}, runtime.NumCPU())
+	var wg sync.WaitGroup
+	for i, dir := range dirs {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			runs[i] = goTest(root, env, dir, byDir[dir])
+		})
 	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("go test: %w", err)
-	}
+	wg.Wait()
+	wall := time.Since(started)
 
 	output := map[string]*bytes.Buffer{} // package + "\x00" + test → its output
-	var failed []string
+	var failed, runErrs []string
 	passed := 0
 	cachedPackages := 0
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
-	for sc.Scan() {
-		var e event
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			fmt.Fprintln(os.Stderr, sc.Text())
-			continue
+	var cpu time.Duration
+	for i, r := range runs {
+		cpu += r.cpu
+		if r.err != nil {
+			runErrs = append(runErrs, fmt.Sprintf("go test %s: %v", dirs[i], r.err))
 		}
-		key := e.Package + "\x00" + e.Test
-		switch e.Action {
-		case "build-output":
-			fmt.Fprint(os.Stderr, e.Output)
-		case "output":
-			if e.Test == "" && strings.HasPrefix(e.Output, "ok  \t"+e.Package+"\t(cached)") {
-				cachedPackages++
+		sc := bufio.NewScanner(bytes.NewReader(r.stdout))
+		sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
+		for sc.Scan() {
+			var e event
+			if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+				fmt.Fprintln(os.Stderr, sc.Text())
+				continue
 			}
-			if output[key] == nil {
-				output[key] = &bytes.Buffer{}
-			}
-			output[key].WriteString(e.Output)
-		case "pass", "fail":
-			if e.Test != "" && e.Action == "pass" && !strings.Contains(e.Test, "/") {
-				passed++
-			}
-			if e.Action == "fail" {
-				if b := output[key]; b != nil {
-					fmt.Fprint(os.Stderr, b.String())
+			key := e.Package + "\x00" + e.Test
+			switch e.Action {
+			case "build-output":
+				fmt.Fprint(os.Stderr, e.Output)
+			case "output":
+				if e.Test == "" && strings.HasPrefix(e.Output, "ok  \t"+e.Package+"\t(cached)") {
+					cachedPackages++
 				}
-				if e.Test == "" {
-					failed = append(failed, "package "+e.Package)
-				} else {
-					failed = append(failed, e.Package+" "+e.Test)
+				if output[key] == nil {
+					output[key] = &bytes.Buffer{}
+				}
+				output[key].WriteString(e.Output)
+			case "pass", "fail":
+				if e.Test != "" && e.Action == "pass" && !strings.Contains(e.Test, "/") {
+					passed++
+				}
+				if e.Action == "fail" {
+					if b := output[key]; b != nil {
+						fmt.Fprint(os.Stderr, b.String())
+					}
+					if e.Test == "" {
+						failed = append(failed, "package "+e.Package)
+					} else {
+						failed = append(failed, e.Package+" "+e.Test)
+					}
 				}
 			}
+		}
+		if err := sc.Err(); err != nil {
+			return fmt.Errorf("read go test %s output: %w", dirs[i], err)
 		}
 	}
-	if err := sc.Err(); err != nil {
-		return fmt.Errorf("read go test output: %w", err)
-	}
-	waitErr := cmd.Wait()
-	wall := time.Since(started)
-	cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 
 	var red []string
 	for _, f := range failed {
@@ -185,8 +197,8 @@ func runCases(root string, cases []unit.Case) error {
 	if len(failed) > 0 {
 		red = append(red, fmt.Sprintf("%d failed", len(failed)))
 	}
-	if waitErr != nil && len(failed) == 0 {
-		red = append(red, fmt.Sprintf("go test: %v", waitErr))
+	if len(runErrs) > 0 && len(failed) == 0 {
+		red = append(red, runErrs...)
 	}
 	if passed != len(cases) && len(failed) == 0 {
 		red = append(red, fmt.Sprintf("%d of %d cases passed", passed, len(cases)))
@@ -197,6 +209,27 @@ func runCases(root string, cases []unit.Case) error {
 		return fmt.Errorf("red: %s", strings.Join(red, "; "))
 	}
 	return nil
+}
+
+// packageRun is one package's go test -json run: its stdout, its CPU (user + sys, test binary
+// included) and why it did not exit 0.
+type packageRun struct {
+	stdout []byte
+	cpu    time.Duration
+	err    error
+}
+
+// goTest runs the named cases of one package; it takes one package by construction (runCases).
+func goTest(root string, env []string, dir string, names []string) packageRun {
+	args := []string{"test", "-json", "-run", "^(" + strings.Join(names, "|") + ")$", dir}
+	cmd := exec.CommandContext(context.Background(), "go", args...)
+	cmd.Dir, cmd.Env, cmd.Stderr = root, env, os.Stderr
+	out, err := cmd.Output()
+	r := packageRun{stdout: out, err: err}
+	if cmd.ProcessState != nil {
+		r.cpu = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	}
+	return r
 }
 
 func gitFiles(root, pattern string) ([]string, error) {
