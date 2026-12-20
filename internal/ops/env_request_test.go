@@ -245,10 +245,10 @@ func TestNewOriginRequest_WhyUpTo280(t *testing.T) {
 	t.Parallel()
 	const why = "Fetch GitHub master 48150fb0 or later and synchronize the verified local-and-hosted merge back to master, as requested. " +
 		"HQ currently has no GitHub read token for this repository."
-	if _, err := NewOriginRequest("https://github.com/acme/kiosk", "kioskdev", why); err != nil {
+	if _, err := NewOriginRequest("https://github.com/acme/kiosk", "", "kioskdev", why); err != nil {
 		t.Errorf("a %d-character why was refused: %v", utf8.RuneCountInString(why), err)
 	}
-	if _, err := NewOriginRequest("https://github.com/acme/kiosk", "kioskdev", strings.Repeat("x", 281)); err == nil {
+	if _, err := NewOriginRequest("https://github.com/acme/kiosk", "", "kioskdev", strings.Repeat("x", 281)); err == nil {
 		t.Error("a 281-character why was taken")
 	}
 }

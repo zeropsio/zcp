@@ -221,11 +221,48 @@ func TestOriginRequest_RefusalNeverEchoesTheURL(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/origin_request.go | ref = paged → ref = ""
+// An origin request naming a branch — in ref, or as the url's branch page —
+// asks about the repository's own address with that branch, and its answer
+// starts the agent's branch from that branch, not main; a ref naming another
+// branch than the page, or one git takes for no branch, is refused.
+func TestOriginRequest_ABranchNamed_AskedWithTheBranch(t *testing.T) {
+	for _, tc := range []struct{ url, ref, wantErr string }{
+		{url: "https://github.com/acme/app/tree/release/2.1"},
+		{url: "https://github.com/acme/app", ref: "release/2.1"},
+		{url: "https://gitlab.com/acme/app/-/tree/release/2.1"},
+		{url: "https://github.com/acme/app/tree/release/2.1", ref: "release/2.1"},
+		{url: "https://github.com/acme/app/tree/develop", ref: "release/2.1", wantErr: "another branch"},
+		{url: "https://github.com/acme/app", ref: "a..b", wantErr: "not a branch or tag name"},
+		{url: "https://github.com/acme/app", ref: "-x", wantErr: "not a branch or tag name"},
+	} {
+		srv, _ := originHQ(t, `[]`)
+		args := map[string]any{"action": "request", "url": tc.url, "repo": "appdev", "why": "to deliver finished work back"}
+		if tc.ref != "" {
+			args["ref"] = tc.ref
+		}
+		result := callTool(t, srv, "zerops_origin", args)
+		text := getTextContent(t, result)
+		if tc.wantErr != "" {
+			if !result.IsError || !strings.Contains(text, tc.wantErr) {
+				t.Errorf("%s %q: want a refusal saying %q, got: %s", tc.url, tc.ref, tc.wantErr, text)
+			}
+			continue
+		}
+		if result.IsError || !strings.Contains(text, `"ref":"release/2.1"`) || strings.Contains(text, "/tree/") {
+			t.Errorf("%s %q: want the repository asked with ref release/2.1, got: %s", tc.url, tc.ref, text)
+		}
+		if !strings.Contains(text, "upstream/release/2.1") {
+			t.Errorf("%s %q: the answer does not start the work from the branch: %s", tc.url, tc.ref, text)
+		}
+	}
+}
+
 // An origin request refuses an address past the repository, such as a page
 // inside it, and says to give the repository's own address.
 func TestOriginRequest_AddressPastTheRepository_RefusedAskingForTheRepositoryAddress(t *testing.T) {
 	for _, url := range []string{
-		"https://github.com/acme/app/tree/develop",
+		"https://github.com/acme/app/blob/main/README.md",
 		"https://github.com/acme/app/pull/7",
 		"https://github.com/acme/app.git/info",
 	} {

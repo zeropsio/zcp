@@ -19,14 +19,34 @@ type OriginRequest struct {
 	// Repo is where the code will live in HQ. A pooled plan names it.
 	Repo string `json:"repo"`
 	Why  string `json:"why"`
+	// Ref is the branch or tag the person named ("" for the default
+	// branch): the card names it, and the code comes in from it.
+	Ref string `json:"ref,omitempty"`
 }
+
+// RefMax is the longest branch or tag name an ask takes.
+const RefMax = 200
 
 const originRepoPlanHelp = "Use the plan's repository (for one part, its name, such as app) or the dev service's hostname in a project without a pool."
 
 // NewOriginRequest checks an origin request and writes nothing.
-func NewOriginRequest(rawURL, repo, why string) (OriginRequest, error) {
-	origin, err := originURL(rawURL)
+// A branch page (…/tree/develop) gives its branch as the ref; a ref passed
+// beside it must be the same one.
+func NewOriginRequest(rawURL, ref, repo, why string) (OriginRequest, error) {
+	origin, paged, err := originPage(rawURL)
 	if err != nil {
+		return OriginRequest{}, err
+	}
+	ref = strings.TrimSpace(ref)
+	switch {
+	case ref == "":
+		ref = paged
+	case paged != "" && paged != ref:
+		return OriginRequest{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			"ref names another branch than the url's page",
+			"Pass the branch the person named once: in ref, or as the url's …/tree/<branch> page.")
+	}
+	if err := validateOriginRef(ref); err != nil {
 		return OriginRequest{}, err
 	}
 	if perr := platform.ValidateHostname(repo); perr != nil {
@@ -37,7 +57,59 @@ func NewOriginRequest(rawURL, repo, why string) (OriginRequest, error) {
 		"why: why finished work would go back there, one line Mate shows whole."); err != nil {
 		return OriginRequest{}, err
 	}
-	return OriginRequest{URL: origin, Repo: repo, Why: strings.TrimSpace(why)}, nil
+	return OriginRequest{URL: origin, Repo: repo, Why: strings.TrimSpace(why), Ref: ref}, nil
+}
+
+// validateOriginRef refuses a ref git would not take as a branch or tag
+// name (git check-ref-format), so the card never names one HQ cannot fetch.
+func validateOriginRef(ref string) error {
+	if ref == "" {
+		return nil
+	}
+	bad := len(ref) > RefMax || strings.HasPrefix(ref, "-") || strings.HasPrefix(ref, "/") ||
+		strings.HasSuffix(ref, "/") || strings.HasSuffix(ref, ".") || strings.HasSuffix(ref, ".lock") ||
+		strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.Contains(ref, "@{") ||
+		strings.ContainsAny(ref, " ~^:?*[\\")
+	for _, r := range ref {
+		if r < 0x20 || r == 0x7f {
+			bad = true
+		}
+	}
+	if bad {
+		return platform.NewPlatformError(platform.ErrInvalidParameter, "ref is not a branch or tag name",
+			"Pass the branch or tag as the person named it, such as develop or release/2.1; omit ref for the default branch.")
+	}
+	return nil
+}
+
+// originPage is originURL of a repository's address or of a page of one of
+// its branches (…/tree/<branch>, GitLab's …/-/tree/<branch>): the address,
+// and the branch the page named ("" for the address itself).
+func originPage(raw string) (string, string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User != nil {
+		origin, err := originURL(raw)
+		return origin, "", err
+	}
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+	tree := 2
+	if len(segments) > 3 && segments[2] == "-" {
+		tree = 3
+	}
+	if len(segments) <= tree+1 || segments[tree] != "tree" || (tree == 3 && segments[2] != "-") {
+		origin, err := originURL(raw)
+		return origin, "", err
+	}
+	ref, err := url.PathUnescape(strings.Join(segments[tree+1:], "/"))
+	if err != nil {
+		return "", "", platform.NewPlatformError(platform.ErrInvalidParameter, "url's branch is not readable",
+			"Pass the repository's address and the branch in ref.")
+	}
+	base := *u
+	base.Path = "/" + segments[0] + "/" + segments[1]
+	base.RawPath = ""
+	origin, err := originURL(base.String())
+	return origin, ref, err
 }
 
 // OriginWithdrawal is an origin ask the agent takes back: the address as it

@@ -19,6 +19,7 @@ type OriginInput struct {
 	URL    string `json:"url,omitempty"  jsonschema:"The repository's https address as the person gave it (withdraw: as it was asked), without a token"`
 	Repo   string `json:"repo,omitempty" jsonschema:"The HQ repository where the code will live. Use the plan's repository (for one part, its name, such as app) or the dev service's hostname in a project without a pool. For withdraw, name the asked repository or omit repo to withdraw every ask of the address."`
 	Why    string `json:"why,omitempty"  jsonschema:"request: one line, why finished work would go back there"`
+	Ref    string `json:"ref,omitempty"  jsonschema:"request: the branch or tag the person named, such as develop; omit for the default branch. A url of a branch page (…/tree/develop) gives it too."`
 }
 
 type originRequested struct {
@@ -65,7 +66,7 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, orgID, state
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Invalid action %q", in.Action), "Use action=\"request\", or action=\"withdraw\" to take back an ask no longer needed.")), nil, nil
 		}
-		req, err := ops.NewOriginRequest(in.URL, in.Repo, in.Why)
+		req, err := ops.NewOriginRequest(in.URL, in.Ref, in.Repo, in.Why)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
@@ -219,7 +220,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. Take its code first, and never ask for a token: %s. %s%s",
-					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))),
+					req.URL, holder, originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route),
 					connectedRealignment(hqc, remotes, appID, holder, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))))}, nil
 		}
 		return originAnswer{Connected: connected,
@@ -230,14 +231,14 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		return originAnswer{
 			Requested: &originRequested{Origin: req},
 			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you how it ended. Followed: take the code from HQ — %[3]s — then %[4]s; only a public one can be fetched. Declined: nothing changes. %[5]s End your turn.",
-				req.URL, req.Repo, originFromHQ(route), originFollowed(req, route), originWithdrawWords(req)),
+				req.URL, req.Repo, originFromHQ(route), originFollowed(req, route), originWithdrawWords(req)+originRefWords(req, route)),
 		}, nil
 	}
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. Either way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says; kept on GitHub, send this same request again before you work on it — its answer says how to take the code and, should GitHub's and HQ's `main` differ, the one change that brings them back in step. %[5]s %[6]s Declined: nothing changes; should its code still come in, %[7]s. %[8]s End your turn.",
 			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHub(route, mergeGuidanceOf(hq.HeardState(state))), originInMate(req, route),
-			originAsItsOwnBranch(route, "fetch "+req.URL+" HEAD:<branch>"), originWithdrawWords(req)),
+			originAsItsOwnBranch(route, "fetch "+req.URL+" "+originFetchRef(req)+":<branch>"), originWithdrawWords(req)+originRefWords(req, route)),
 	}, nil
 }
 
@@ -313,6 +314,15 @@ func originKept(req ops.OriginRequest, mode string, route repoRoute, guide merge
 		"Kept on GitHub: "+originOnGitHub(route, guide), originInMate(req, route))
 }
 
+// originFetchRef is what a fetch of the origin's address takes: the branch
+// the person named, else its default branch (HEAD).
+func originFetchRef(req ops.OriginRequest) string {
+	if req.Ref != "" {
+		return req.Ref
+	}
+	return symbolicHeadRef
+}
+
 // originOnGitHub is how a repository whose code is kept on GitHub is worked
 // on in its checkout. Its origin is its
 // repository in HQ, which mirrors GitHub both ways — the wiring keeps it
@@ -349,7 +359,7 @@ func originInMate(req ops.OriginRequest, route repoRoute) string {
 func originFollowed(req ops.OriginRequest, route repoRoute) string {
 	where := originGitWhere(route)
 	follow := route.git("remote add upstream "+req.URL, "remote set-url --push upstream no_push", "fetch upstream")
-	merge := route.git("merge upstream/main")
+	merge := route.git("merge upstream/" + originBranch(req))
 	if ops.IsGitHubRepository(req.URL) {
 		return fmt.Sprintf("%s: %s, and take its new work in on a branch of your own with %s", where, follow, merge)
 	}
@@ -357,7 +367,27 @@ func originFollowed(req ops.OriginRequest, route repoRoute) string {
 	// first comes in as a branch of its own.
 	return fmt.Sprintf("%s: %s; "+
 		"while `main` still holds only HQ's initial commit, %s; after that, take its new work in on a branch of your own with %s",
-		where, follow, originAsItsOwnBranch(route, "checkout -b <branch> upstream/main"), merge)
+		where, follow, originAsItsOwnBranch(route, "checkout -b <branch> upstream/"+originBranch(req)), merge)
+}
+
+// originBranch is the origin's branch the code comes in from: the one the
+// person named (ref), else main.
+func originBranch(req ops.OriginRequest) string {
+	if req.Ref != "" {
+		return req.Ref
+	}
+	return hqBase
+}
+
+// originRefWords is, for an ask naming a branch, what that branch means for
+// the work: it is the code the person asked for, so the agent's own branch
+// starts from it, never from main; "" for the default branch.
+func originRefWords(req ops.OriginRequest, route repoRoute) string {
+	if req.Ref == "" {
+		return ""
+	}
+	return fmt.Sprintf(" The person named the branch %[1]s: that branch is the code they asked for, so your own branch starts from it, never from main — kept on GitHub %[2]s once fetched, kept in Mate %[3]s; your setup goes in as commits on top of it.",
+		"`"+req.Ref+"`", route.git("checkout -b <branch> origin/"+req.Ref), route.git("checkout -b <branch> upstream/"+req.Ref))
 }
 
 // originHolder is the repository in HQ the asked address already is the
