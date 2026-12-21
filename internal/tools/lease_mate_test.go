@@ -68,7 +68,7 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 // Only a file naming a message makes the turn a Mate's; an empty one is a
 // person's turn.
 // witness: internal/tools/lease.go | return err == nil && named && serving.Message != "" → return err == nil && named && serving.Message == ""
-func TestServesMateMessage_LAMatePrincipal_OnlyANamedMessage(t *testing.T) {
+func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "serving")
 	t.Setenv(servingFileEnv, path)
 	for _, c := range []struct {
