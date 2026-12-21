@@ -1212,7 +1212,7 @@ func TestBuildAgentsMD_Chief(t *testing.T) {
 				"You are the **Chief**", "for the projects this person can reach", "every project they reach", "HQ",
 				"through HQ, what your owner reaches", "is not listed and you cannot ask for it", "asks an Admin themselves",
 				"`zerops_org_overview`", "`zerops_org_services`",
-				"`zerops_org_propose_service`", "`zerops_org_propose_env`", "`zerops_org_propose_message`",
+				"`zerops_org_propose_service`", "`zerops_org_propose_env`",
 				"`zerops_org_propose_domain`", "DNS records",
 				"`zerops_org_propose_access`", "who has access",
 				"the person decides", "that project's Mate", "Answer short",
@@ -1229,10 +1229,15 @@ func TestBuildAgentsMD_Chief(t *testing.T) {
 			if got := strings.Contains(out, "`zerops_publish_page`"); got != tc.wantPages {
 				t.Errorf("pages block = %v, want %v", got, tc.wantPages)
 			}
-			for _, direct := range []string{"`zerops_message_mate`", "no card for the person to press", "in this same turn", "Never wait, sleep or poll", "one summary", "never propose a message back"} {
+			for _, direct := range []string{"`zerops_message_mate`", "no card for the person to press", "in this same turn", "Never wait, sleep or poll", "one summary", "never propose a message back", "on that application's Board with *New task*"} {
 				if got := strings.Contains(out, direct); got != tc.wantMessages {
 					t.Errorf("direct messages %q = %v, want %v", direct, got, tc.wantMessages)
 				}
+			}
+			// The message card is only where no direct message is: HQ refuses
+			// it to another person's Mate.
+			if got := strings.Contains(out, "`zerops_org_propose_message`"); got == tc.wantMessages {
+				t.Errorf("message card = %v beside direct messages %v", got, tc.wantMessages)
 			}
 		})
 	}

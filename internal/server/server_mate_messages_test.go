@@ -29,6 +29,7 @@ func TestServer_MateMessageTools_OnlyWhereAMateReachesItsHQ(t *testing.T) {
 		{name: "a Mate linked to its HQ", rt: mate, linked: true, want: true},
 		{name: "the Chief linked to its HQ", rt: runtime.Info{Chief: true, InContainer: true, ServiceID: "s1", MateEnabled: true}, chief: true, linked: true, want: true},
 		{name: "a Mate that cannot address its HQ", rt: mate},
+		{name: "the Chief that cannot address its HQ", rt: runtime.Info{Chief: true, InContainer: true, ServiceID: "s1", MateEnabled: true}, chief: true},
 		{name: "a container without the flag", rt: runtime.Info{InContainer: true, ServiceID: "s1"}, linked: true},
 	}
 	for _, tt := range tests {
@@ -49,6 +50,11 @@ func TestServer_MateMessageTools_OnlyWhereAMateReachesItsHQ(t *testing.T) {
 				if got := slices.Contains(names, tool); got != tt.want {
 					t.Errorf("%s registered = %v, want %v", tool, got, tt.want)
 				}
+			}
+			// The Chief's message card stands in only where it messages no Mate
+			// itself: HQ refuses its message to another person's Mate.
+			if got := slices.Contains(names, "zerops_org_propose_message"); tt.chief && got == tt.want {
+				t.Errorf("zerops_org_propose_message registered = %v beside the direct messages %v", got, tt.want)
 			}
 		})
 	}

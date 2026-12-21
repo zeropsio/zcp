@@ -36,13 +36,13 @@ type mateMessageSent struct {
 // RegisterMateMessages registers zerops_list_mates and zerops_message_mate:
 // a Mate lists its person's other Mates and asks one of them, through HQ
 // (docs/spec-mate.md §6.10). The Chief registers them too. A container that
-// cannot address its HQ registers neither.
-func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
+// cannot address its HQ registers neither; it answers whether it registered them.
+func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) bool {
 	if !rt.InContainer || !rt.MateEnabled {
-		return
+		return false
 	}
 	if _, ok := openHQ(httpClient, rt); !ok {
-		return
+		return false
 	}
 	// The identity is read at each call, so a regenerated key is the one
 	// presented.
@@ -112,6 +112,7 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		}
 		return jsonResult(mateMessageSent{Message: sent, Note: sentWords(sent)}), nil, nil
 	})
+	return true
 }
 
 // servingFileEnv names the file the Mate server writes, before each turn of

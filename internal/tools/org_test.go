@@ -43,6 +43,7 @@ var _ ops.OrgSource = orgFake{}
 func orgServer() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterOrg(srv, orgFake{}, func() string { return "id-1" })
+	RegisterOrgProposeMessage(srv, orgFake{}, func() string { return "id-1" })
 	return srv
 }
 

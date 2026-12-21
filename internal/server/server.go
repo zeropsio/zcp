@@ -417,8 +417,11 @@ func NewOrg(_ context.Context, org ops.OrgSource, store knowledge.Provider, rtIn
 		tools.RegisterPublishPage(srv, stateDir, filepath.Dir(filepath.Dir(stateDir)), false)
 	}
 	// The Chief is one of its person's Mates too: it lists and asks the
-	// others as a project's Mate does.
-	tools.RegisterMateMessages(srv, httpc.Within(15*time.Second), rtInfo)
+	// others as a project's Mate does. Where it cannot, its person approves a
+	// message card to their own Mate instead.
+	if !tools.RegisterMateMessages(srv, httpc.Within(15*time.Second), rtInfo) {
+		tools.RegisterOrgProposeMessage(srv, org, uuid.NewString)
+	}
 	return s
 }
 
@@ -440,7 +443,7 @@ func (s *Server) registerMateCards(httpClient *http.Client, projectID, stateDir 
 	tools.RegisterMirror(s.server, httpClient, projectID)
 	tools.RegisterAppPropose(s.server, httpClient, projectID, s.rtInfo)
 	tools.RegisterMcpPropose(s.server, projectID, s.rtInfo)
-	tools.RegisterMateMessages(s.server, httpClient, s.rtInfo)
+	_ = tools.RegisterMateMessages(s.server, httpClient, s.rtInfo)
 	tools.RegisterBoard(s.server, httpClient, s.rtInfo, func() string {
 		installed, _ := mate.RunningVersion()
 		return installed

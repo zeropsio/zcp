@@ -134,17 +134,6 @@ func RegisterOrg(srv *mcp.Server, src ops.OrgSource, newID func() string) {
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "zerops_org_propose_message",
-		Description: "Propose handing work to a project's Mate: your words, optionally with an excerpt such as log lines. Runs nothing: the person approves it on a card, and it lands in that Mate's conversation. Where zerops_message_mate is offered, message your owner's own Mates with it instead; this card is for a Mate it does not list.",
-		Annotations: orgPropose("Propose a message to a Mate"),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in OrgProposeMessageInput) (*mcp.CallToolResult, any, error) {
-		return orgAnswer(ops.ProposeOrgAction(ctx, src, newID, ops.OrgActionInput{
-			Kind: ops.ProposalMateMessage, To: in.To, Words: in.Words, Reason: in.Reason,
-			AttachmentTitle: in.AttachmentTitle, AttachmentText: in.AttachmentText,
-		}))
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_org_propose_domain",
 		Description: "Propose putting a project, usually production, on the person's own domain, pointed at a service's web port. Runs nothing: the person approves it on a card, their client adds the domain, and they then add the DNS records it shows at their DNS provider.",
 		Annotations: orgPropose("Propose a domain"),
@@ -162,6 +151,24 @@ func RegisterOrg(srv *mcp.Server, src ops.OrgSource, newID func() string) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in OrgProposeAccessInput) (*mcp.CallToolResult, any, error) {
 		return orgAnswer(ops.ProposeOrgAction(ctx, src, newID, ops.OrgActionInput{
 			Kind: ops.ProposalAccessSet, Project: in.Project, People: in.People, Reason: in.Reason,
+		}))
+	})
+}
+
+// RegisterOrgProposeMessage registers zerops_org_propose_message over src,
+// the card that hands work to one of the person's own Mates. NewOrg registers
+// it only where zerops_message_mate is not offered: there the message reaches
+// those Mates with no card, and HQ refuses a card's message to another
+// person's Mate (docs/spec-mate.md §2.11).
+func RegisterOrgProposeMessage(srv *mcp.Server, src ops.OrgSource, newID func() string) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "zerops_org_propose_message",
+		Description: "Propose handing work to one of the person's own Mates: your words, optionally with an excerpt such as log lines. Runs nothing: the person approves it on a card, and it lands in that Mate's conversation. A Mate of another person takes no message: its work goes on its application's Board.",
+		Annotations: orgPropose("Propose a message to a Mate"),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in OrgProposeMessageInput) (*mcp.CallToolResult, any, error) {
+		return orgAnswer(ops.ProposeOrgAction(ctx, src, newID, ops.OrgActionInput{
+			Kind: ops.ProposalMateMessage, To: in.To, Words: in.Words, Reason: in.Reason,
+			AttachmentTitle: in.AttachmentTitle, AttachmentText: in.AttachmentText,
 		}))
 	})
 }

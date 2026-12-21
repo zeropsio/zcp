@@ -3621,8 +3621,8 @@ naming it answers that no such project is among the projects the person reaches,
 it exists. The Chief asks nobody on the person's behalf and uses no other credential; the person
 asks an Admin themselves, in Mate or in Zerops. Act:
 `zerops_org_propose_service` (`restart` |
-`start` | `stop`), `zerops_org_propose_env`, `zerops_org_propose_message`,
-`zerops_org_propose_domain`, `zerops_org_propose_access`. Also `zerops_knowledge`, and in a Mate's
+`start` | `stop`), `zerops_org_propose_env`, `zerops_org_propose_domain`, `zerops_org_propose_access`,
+and `zerops_org_propose_message` where `zerops_message_mate` is not offered. Also `zerops_knowledge`, and in a Mate's
 container `zerops_publish_page` (§5.9) and `zerops_list_mates` / `zerops_message_mate` (§6.10), which
 reach only its person's own Mates. The single-project surface acts on the empty own project and
 is not registered. A project's kind: the Chief registration; a Mate is tagged `mate` and runs a `zcp@*`
@@ -3852,7 +3852,8 @@ Mate, and to answer short. In a Mate's container the Chief messages its person's
 `zerops_message_mate` (§6.10), no card: one message per Mate, several in the same turn, never waiting
 or polling; each answer wakes it as a new message, and once every asked Mate has answered it gives the
 person one summary of what each did, what is left and what waits for review. A colleague's Mate,
-which direct messages cannot reach, gets a `mate.message` proposal. A Mate's message to the Chief is
+which no message or card of the Chief reaches (HQ keeps messages within one owner's Mates), gets its work as a Board task the
+Chief writes and the person puts on that application's Board for that Mate, whose person takes it. A Mate's message to the Chief is
 its own run, and the answer it ends with goes back to that Mate automatically. Outside a Mate's
 container, where no message tools register, project work goes as a `mate.message` proposal. A Mate's own section (`agents_application.md`)
 says stage and production are read with `zerops_observe` and changed only through the
