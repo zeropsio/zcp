@@ -160,7 +160,7 @@ type ChiefBoardProposeInput struct {
 func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource, installed func() string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_board_propose",
-		Description: "Propose a task for another person's Mate — one zerops_list_mates does not list — on its application's board: the Mate, the task's title and its brief. Mate shows a card; its Put on board writes it for that Mate, and that Mate's person takes it.",
+		Description: "Propose a task on a Mate's application's board, named for that Mate: for another person's Mate, one zerops_list_mates does not list, which no message reaches. Give the Mate, the task's title and its brief. Mate shows a card; its Put on board writes the task for that Mate.",
 		Annotations: &mcp.ToolAnnotations{Title: "Propose a board task for a Mate", ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ChiefBoardProposeInput) (*mcp.CallToolResult, any, error) {
 		proposal, err := ops.ProposeBoardTaskFor(ctx, src, in.Mate, in.Title, in.Brief)
@@ -177,7 +177,7 @@ func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource, installed func() str
 		return jsonResult(boardProposeAnswer{
 			Proposed: boardProposed{Board: proposal},
 			NextActions: "Nothing was written: Mate shows the task in a card in this conversation, where the person can edit the brief and put it on " + proposal.For.MateName + "'s board for it. " +
-				"Say one sentence — that you proposed it for " + proposal.For.MateName + ", whose person sees who put it and takes it — and never say that Mate is working on it.",
+				"Say one sentence — that you proposed it for " + proposal.For.MateName + ": a person's Mate starts it when its person takes it, an automated Mate by itself — and never say that Mate is working on it.",
 		}), nil, nil
 	})
 }

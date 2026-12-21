@@ -3,7 +3,7 @@ package ops
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -11,7 +11,9 @@ import (
 // BoardTitleMax and BoardBriefMax are what HQ takes of a task put on the
 // application's board (`POST /api/apps/:appId/tasks`, docs/spec-mate.md
 // §6.11), so every proposal zcp lets through is one the person's Put on board
-// can write as it stands.
+// can write as it stands. Both count UTF-16 code units, as Mate's card cuts
+// them (a character outside the Basic Multilingual Plane, an emoji, is two),
+// which is never more than HQ's count: within them nothing is cut on its way.
 const (
 	BoardTitleMax = 120
 	BoardBriefMax = 8000
@@ -47,9 +49,20 @@ func NewBoardProposal(title, brief string) (BoardProposal, error) {
 	switch {
 	case brief == "":
 		return BoardProposal{}, platform.NewPlatformError(platform.ErrInvalidParameter, "A proposal needs its brief", hint)
-	case utf8.RuneCountInString(brief) > BoardBriefMax:
+	case textUnits(brief) > BoardBriefMax:
 		return BoardProposal{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("The brief is longer than %d characters", BoardBriefMax), hint)
+			fmt.Sprintf("The brief is longer than %d characters (an emoji counts two)", BoardBriefMax), hint)
 	}
-	return BoardProposal{Title: strings.TrimSpace(title), Brief: brief}, nil
+	title = strings.TrimSpace(title)
+	if textUnits(title) > BoardTitleMax {
+		return BoardProposal{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("The title is longer than %d characters (an emoji counts two)", BoardTitleMax),
+			fmt.Sprintf("title: the task in one line of at most %d characters, as the board lists it.", BoardTitleMax))
+	}
+	return BoardProposal{Title: title, Brief: brief}, nil
+}
+
+// textUnits counts s in UTF-16 code units, the length Mate's card keeps.
+func textUnits(s string) int {
+	return len(utf16.Encode([]rune(s)))
 }

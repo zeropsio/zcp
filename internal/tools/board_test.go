@@ -86,7 +86,8 @@ func callBoard(t *testing.T, rt runtime.Info, h *boardHQ, installed string, name
 	return result
 }
 
-// witness: internal/ops/board_proposal.go | case utf8.RuneCountInString(brief) > BoardBriefMax: → case utf8.RuneCountInString(brief) > BoardBriefMax+1:
+// witness: internal/ops/board_proposal.go | case textUnits(brief) > BoardBriefMax: → case textUnits(brief) > BoardBriefMax+1:
+// witness: internal/ops/board_proposal.go | return len(utf16.Encode([]rune(s))) → return len([]rune(s))
 func TestBoardPropose_BD1_AnswersTheCheckedProposalAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("é", 8000)
@@ -101,6 +102,8 @@ func TestBoardPropose_BD1_AnswersTheCheckedProposalAndWritesNothing(t *testing.T
 		{name: "a title of 121 characters", title: strings.Repeat("t", 121), brief: "b"},
 		{name: "no brief", title: "Rounding", brief: "  "},
 		{name: "a brief of 8001 characters", title: "Rounding", brief: long + "é"},
+		{name: "a brief of 7999 characters and an emoji", title: "Rounding", brief: long[:len(long)-2] + "🙂"},
+		{name: "a brief of 7998 characters and an emoji", title: "Rounding", brief: long[:len(long)-4] + "🙂", want: "Rounding|" + long[:len(long)-4] + "🙂"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -389,6 +392,7 @@ func TestBoardPropose_BD9_TheChiefsTaskNamesTheMateThatTakesIt(t *testing.T) {
 		{name: "a project that is no Mate", mate: "pProd", title: "Fix the rounding"},
 		{name: "a Mate the person does not reach", mate: "Milo", title: "Fix the rounding"},
 		{name: "a title over two lines", mate: "Rossy", title: "Fix\nrounding"},
+		{name: "a title of 119 characters and an emoji", mate: "Rossy", title: strings.Repeat("t", 119) + "🙂"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

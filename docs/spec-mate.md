@@ -5415,7 +5415,7 @@ the Chief has its own `zerops_board_propose`, below. Both answer, without asking
 names no application has no board.
 
 - `zerops_board_propose` takes `{ title, brief }`: `title` one line of 1–120 characters, `brief`
-  1–8,000, both trimmed, each the same bounds HQ takes for a task put on the board; outside them
+  1–8,000, both trimmed and counted in UTF-16 code units as Mate's card cuts them (an emoji is two), within the bounds HQ takes for a task put on the board; outside them
   nothing is proposed and the refusal names the bound. It writes nothing and asks HQ nothing. It
   answers `{"proposed":{"board":{"title":"<title>","brief":"<brief>"}},"nextActions":"…"}`,
   telling the agent that nothing was written, to say one sentence — that it proposed the task for
@@ -5465,7 +5465,7 @@ nothing beyond the organization read every org proposal makes, and answers
 `{"proposed":{"board":{"title","brief","for":{"projectId","mateName"}}},"nextActions":"…"}`. The
 card's Put on board is the person's direct put on that Mate's application (`POST
 /api/apps/{appId}/tasks` with `forMate`, no `from`, since the Chief is placed in no application);
-that Mate's person sees who put it and takes it. Below `BoardForMateVersion` it proposes nothing and
+a person's Mate starts it when its person takes it, an automated Mate by itself. Below `BoardForMateVersion` it proposes nothing and
 tells the agent to give the person the title and brief, to be sent from a conversation of their own
 Mate in that application as a task For that Mate.
 
