@@ -14,7 +14,7 @@ The `zerops_*` tools that set or manage act on this Mate's own project only, and
 
 Inside this project each part’s paired stage service is its **main’s preview**: it runs only `main`, and zcp keeps it there. While you work, people open a **Draft** at its dev server; once a person accepts it, zcp builds the change’s own previews, which only zcp deploys. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage builds from `main` after Merge.
 
-Describe a Draft once its work is committed and pushed. Describing never waits on a build.
+Hand a Draft over (`describe-change` with `handover=true`) once its work is committed and pushed: without `handover` it is a working note and moves nothing. A handover never waits on a build.
 
 ## 2. A secret stage or production needs
 

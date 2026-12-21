@@ -565,7 +565,7 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 		case clashNotRecipe:
 		}
 		// Only an accepted change has a side that clashes: its dev copies
-		// ended at its Accept (DP-34), so a dev pool's repair takes a new one,
+		// ended once its Accept passed (DP-34), so a dev pool's repair takes a new one,
 		// and its handover builds again under the kept Accept.
 		if len(leases) == 0 && route.pool != "" {
 			where = "in a new dev copy of it (" + route.take(branch) + ")"

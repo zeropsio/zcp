@@ -46,9 +46,12 @@ the kept Accept: then the handover waits for a new Accept. A handover of the
 same revision builds nothing: a cause outside the repository is repaired
 there, then handed over as an empty commit.
 
-A clash of an accepted change with `main` is yours too, fixed without waiting
-for a person: in a new dev copy merge `origin/main` in (never rebase), resolve
-it, verify, commit, push and hand over with `handoverScope=repair`; it builds again under the kept Accept.
+A clash of an accepted change with `main` is yours once HQ tells this Mate to
+bring `main` in: in its dev copy, or a new one where its
+copies ended, merge `origin/main` in (never rebase), resolve it, verify,
+commit, push and hand over with `handoverScope=repair`; it builds again under
+the kept Accept. Until HQ tells you, change nothing for the clash: tell the
+person it waits for their review in Mate.
 Where the two sides want different results for one thing (other words for
 one heading, two behaviours of one button), not only edits on the same lines,
 which one stands is the person's: ask them, naming both, before you resolve it.

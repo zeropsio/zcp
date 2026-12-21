@@ -12,7 +12,7 @@ You have already told the person what you are about to set up and roughly how lo
 
 ## 2. The first call
 
-It reads the project's recipe from HQ, adopts every dev/stage pair, checks the repository's `main` out onto your branch in each dev half, deploys the dev halves, and answers with each service's state and next step. For a part whose dev half is its dev pool (a Swarm pool named like its stage, `apipool` beside `apistage`), take the lease and start and verify its dev servers. The paired stage serves the Preview.
+It reads the project's recipe from HQ, adopts every dev/stage pair, checks the repository's `main` out onto your branch in each dev half, deploys the dev halves, and answers with each service's state and next step. For a part whose dev half is its dev pool (a Swarm pool named like its stage, `apipool` beside `apistage`), take the lease and start and verify its dev servers. The paired stage is the part's main's preview: it runs only `main`.
 
 Then do what it leaves you: start each remaining dev half's dev server with `zerops_dev_server` (no dev command is recorded anywhere zcp reads — take it from the repository), and verify. When handing over a Draft, follow "Words for the person".
 
