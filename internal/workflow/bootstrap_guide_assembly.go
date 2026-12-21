@@ -625,7 +625,7 @@ func buildPooledTransitionMessage(plan *ServicePlan) string {
 			writeDependencies(&sb, t.Dependencies)
 		}
 		sb.WriteString("\nEach row of the discover answer's `parts` names the commit it was built at; a stage that row marks not built has its cause there.\n")
-		sb.WriteString("\nThere is no Draft: the parts run main as it is, and nothing waits for the person to open. A release takes main to production. Tell the person in plain words what runs: each stage shows what main holds at the address below; a main holding only the setups this birth committed holds none of their code yet, which comes in through a lease's branch.\n")
+		sb.WriteString("\nThere is no Draft: the parts run main as it is, and nothing waits for the person to open. A release takes main to production. Tell the person in plain words what runs: each stage shows what main holds at the address below; a main holding only the setups this birth committed holds none of their code yet. New code they ask for comes in through a lease's branch, as its Draft. Code with a history of its own, an existing repository, cannot come into this repository any more: main now holds this birth's setups, and HQ refuses a history that shares no commit with main (`unrelated_history`), pushed or followed. Never push it here: it comes in as a new repository, its address named before that repository's first build.\n")
 		fmt.Fprintf(&sb, "\nNext: to change a part, take a lease of its pool on a branch of its own: `zerops_lease action=\"acquire\" pools=[%s] branch=\"<your branch>\"`. That branch's Draft is what the person opens in Mate.\n", strings.Join(pools, ", "))
 		return sb.String()
 	}

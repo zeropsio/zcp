@@ -1,4 +1,5 @@
 Zerops has its own syntax. Don't guess — look up via `zerops_knowledge`, inspect live state via `zerops_*`. Runtime code runs in Zerops containers, not here.
+@in-mate Asked about Mate itself (who may write here, Drafts, usage)? Read `zerops_knowledge uri="zerops://docs/mate/overview"`, then its page.
 
 ## Route every user turn
 
@@ -62,4 +63,4 @@ Phase unclear (post-compact, mid-task): `zerops_workflow action="status"`. Retur
 
 ## Tool errors
 
-Shape: `{code, error, suggestion?, apiCode?, diagnostic?, apiMeta?, checks?, recovery?}`. `code`+`error` always present. `recovery` set → call before retry/ask. Absent → fall back to `zerops_workflow action="status"`. `checks` = multi-check failures (`kind` + optional `preAttestCmd`/`expectedExit`).
+`recovery` set → call it before retry/ask; absent → `zerops_workflow action="status"`. `checks` = multi-check failures (`kind` + optional `preAttestCmd`/`expectedExit`).
