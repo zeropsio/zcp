@@ -1627,6 +1627,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		"idle-dev-pool-entry-mate",
 		"develop-edit",
 		"develop-dev-pool-mate",
+		"develop-dev-pool-pitfalls",
 		"develop-mate-accept",
 		"develop-mate-pages",
 	)
@@ -1813,7 +1814,7 @@ func TestScenario_DevPool_FiresOnlyWhenTheProjectHoldsAPool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Synthesize: %v", err)
 	}
-	requireAtomIDsContain(t, "a leased pool", withPool, "develop-dev-pool")
+	requireAtomIDsContain(t, "a leased pool", withPool, "develop-dev-pool", "develop-dev-pool-pitfalls")
 
 	box := ServiceSnapshot{Hostname: "box", TypeVersion: "ubuntu/zbox@1", RuntimeClass: topology.RuntimeSandbox, Status: platform.ReadServiceStatus("ACTIVE")}
 	for label, e := range map[string]StateEnvelope{"no pool": env(), "a Box only": env(box), "a pool nothing leases": env(fixSnapPool("devpool", "swarm@1"))} {

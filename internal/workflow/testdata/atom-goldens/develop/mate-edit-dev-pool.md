@@ -1,6 +1,6 @@
 ---
 id: develop/mate-edit-dev-pool
-atomIds: [develop-edit, develop-dev-pool-mate, develop-mate-accept, develop-mate-pages]
+atomIds: [develop-edit, develop-dev-pool-mate, develop-dev-pool-pitfalls, develop-mate-accept, develop-mate-pages]
 description: "A Mate's edit of a part whose dev is a pool: lease, work, push, open a draft, release."
 ---
 === develop-edit ===
@@ -130,19 +130,6 @@ for Drafts, accepting them and the previews zcp builds.
 from `main` at the Mate's birth; `zerops_standup` gives each one's state,
 cause and `next` step.
 
-**Data.** Every lease of a part uses the part's dev database. The part
-reaches it through a value built from the database's own references (a
-`DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
-`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
-setup, which production builds too, carries the same value only where the
-database has the same hostname in every environment that setup builds. A
-migration one branch runs is
-seen by every other branch at once. Keep migrations additive (new tables and
-columns; nothing renamed or dropped), and agree a destructive one with
-whoever works on the other branches before running it — branches whose
-migrations conflict break each other. No lease gets a database or schema of
-its own.
-
 **A part that calls another.** A call from one part to another is a value
 of the calling part that points at the called part: the called part's stage
 hostname (`<stage>`, `http://<stage>:<port>`, `${<stage>_hostname}`), never
@@ -226,6 +213,30 @@ leases are keyed by branch, so they never meet.
   Verify the draft, push and sync the group's other leases; never rebase or
   force-push.
 
+**A sleeping pool.** A pool sleeps after an hour nobody used it — no request to its addresses,
+no turn, no lease call: its service stops, keeping each container's number,
+hostname, lease, `/var/www` and `/home/zerops`. A turn starting wakes it,
+and so does your next `zerops_lease`, `zerops_dev_server` or `zcp git` call
+on it, which waits until its leases are mounted and their dev servers run
+again. While it sleeps its addresses answer 502: that is sleep, not a
+failure; never start or restart the pool yourself.
+
+---
+
+=== develop-dev-pool-pitfalls ===
+**Data.** Every lease of a part uses the part's dev database. The part
+reaches it through a value built from the database's own references (a
+`DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
+`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
+setup, which production builds too, carries the same value only where the
+database has the same hostname in every environment that setup builds. A
+migration one branch runs is
+seen by every other branch at once. Keep migrations additive (new tables and
+columns; nothing renamed or dropped), and agree a destructive one with
+whoever works on the other branches before running it — branches whose
+migrations conflict break each other. No lease gets a database or schema of
+its own.
+
 **Pitfalls**
 
 - A deploy of the pool changes only containers created after it: leased and
@@ -265,7 +276,7 @@ leases are keyed by branch, so they never meet.
   core or many child processes can use them up: SSH to the lease then fails
   with `fork/exec /bin/bash: resource temporarily unavailable` while memory
   is fine, and the lease may then neither release nor restart cleanly. Cap
-  the build's parallelism. A stage build runs in a container of its own.
+  the build's parallelism; a stage build runs in a container of its own.
 - A lease that stops answering is reported to the person at once, never
   waited on or polled in a loop: `zerops_lease action=status` marks it
   `notAnswering` with why — at its process limit nothing new starts in it
@@ -298,13 +309,6 @@ leases are keyed by branch, so they never meet.
   conversation did not take.
 - Lowering the pool's `maxContainers` below the containers it holds deletes
   the highest-numbered ones, leased ones included, each with its `/var/www`.
-- A pool sleeps after an hour nobody used it — no request to its addresses,
-  no turn, no lease call: its service stops, keeping each container's number,
-  hostname, lease, `/var/www` and `/home/zerops`. A turn starting wakes it,
-  and so does your next `zerops_lease`, `zerops_dev_server` or `zcp git` call
-  on it, which waits until its leases are mounted and their dev servers run
-  again. While it sleeps its addresses answer 502: that is sleep, not a
-  failure; never start or restart the pool yourself.
 - Never set `envIsolation: none` on the pool: every service of the project
   would get its `ADMIN_TOKEN` and `API_TOKEN`. A service that needs the
   pool's token references it under another name — this zcp service as

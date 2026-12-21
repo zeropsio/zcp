@@ -1,6 +1,6 @@
 ---
 id: develop/dev-pool-dev-service
-atomIds: [develop-intro, develop-dev-pool, develop-strategy-review, develop-change-drives-deploy, develop-dev-server-triage, develop-self-deploy-reproducibility, develop-checklist-dev-mode, develop-dynamic-runtime-start-container, develop-knowledge-pointers, develop-auto-close-semantics, develop-dev-server-reason-codes, develop-verify-matrix, develop-mode-expansion]
+atomIds: [develop-intro, develop-dev-pool, develop-dev-pool-pitfalls, develop-strategy-review, develop-change-drives-deploy, develop-dev-server-triage, develop-self-deploy-reproducibility, develop-checklist-dev-mode, develop-dynamic-runtime-start-container, develop-knowledge-pointers, develop-auto-close-semantics, develop-dev-server-reason-codes, develop-verify-matrix, develop-mode-expansion]
 description: "A deployed dev-mode service whose project also holds a Swarm pool the part's dev servers run in by lease, and this zcp holds a lease of it. The dev-pool guidance fires only because the work reaches that pool through its lease."
 ---
 === develop-intro ===
@@ -120,19 +120,6 @@ cause and `next` step. A ready pool's failed stage is fixed from a branch
 lease, as a stage check; anything else through a change on `main`, then
 `zerops_standup` again.
 
-**Data.** Every lease of a part uses the part's dev database. The part
-reaches it through a value built from the database's own references (a
-`DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
-`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
-setup, which production builds too, carries the same value only where the
-database has the same hostname in every environment that setup builds. A
-migration one branch runs is
-seen by every other branch at once. Keep migrations additive (new tables and
-columns; nothing renamed or dropped), and agree a destructive one with
-whoever works on the other branches before running it — branches whose
-migrations conflict break each other. No lease gets a database or schema of
-its own.
-
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls
 stays unleased.
@@ -190,6 +177,26 @@ leases are keyed by branch, so they never meet.
 - For a draft that needs work from another open branch, cut the draft from
   that branch and name the work it builds on in the description.
 
+**A stopped pool.** A stopped pool's orchestrator does not answer. A restart, or a stop and
+start, keeps each container's number, hostname, lease, `/var/www` and
+`/home/zerops`; its processes and `/tmp` are gone.
+
+---
+
+=== develop-dev-pool-pitfalls ===
+**Data.** Every lease of a part uses the part's dev database. The part
+reaches it through a value built from the database's own references (a
+`DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
+`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
+setup, which production builds too, carries the same value only where the
+database has the same hostname in every environment that setup builds. A
+migration one branch runs is
+seen by every other branch at once. Keep migrations additive (new tables and
+columns; nothing renamed or dropped), and agree a destructive one with
+whoever works on the other branches before running it — branches whose
+migrations conflict break each other. No lease gets a database or schema of
+its own.
+
 **Pitfalls**
 
 - A deploy of the pool changes only containers created after it: leased and
@@ -229,8 +236,7 @@ leases are keyed by branch, so they never meet.
   core or many child processes can use them up: SSH to the lease then fails
   with `fork/exec /bin/bash: resource temporarily unavailable` while memory
   is fine, and the lease may then neither release nor restart cleanly. Cap
-  the build's parallelism, or run the full build as a deploy to the stage,
-  which builds in a container of its own.
+  the build's parallelism; a stage build runs in a container of its own.
 - A lease that stops answering is reported to the person at once, never
   waited on or polled in a loop: `zerops_lease action=status` marks it
   `notAnswering` with why — at its process limit nothing new starts in it
@@ -263,9 +269,6 @@ leases are keyed by branch, so they never meet.
   conversation did not take.
 - Lowering the pool's `maxContainers` below the containers it holds deletes
   the highest-numbered ones, leased ones included, each with its `/var/www`.
-- A stopped pool's orchestrator does not answer. A restart, or a stop and
-  start, keeps each container's number, hostname, lease, `/var/www` and
-  `/home/zerops`; its processes and `/tmp` are gone.
 - Never set `envIsolation: none` on the pool: every service of the project
   would get its `ADMIN_TOKEN` and `API_TOKEN`. A service that needs the
   pool's token references it under another name — this zcp service as
