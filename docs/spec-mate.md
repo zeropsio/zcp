@@ -4555,7 +4555,14 @@ crosses the conversation.
   `TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub`). Once the ask ended, a repository kept in Mate whose `main`
   is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
   brings the followed code in as `main` itself and a seed would give `main` a history that code
-  never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
+  never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). A repository
+  an address outside GitHub was asked for (told answered, or withdrawn) whose `main` is still HQ's
+  empty first commit gets no seed either: its parts ride on the Draft, as on GitHub, so HQ can still
+  make that address's history `main` (zcp `TestPooledPlan_PPOutsideNoSeed_TheHistoryCanStillBecomeMain`).
+  The ask's words name kept in Mate as its one final answer, with nothing for an Owner or Admin to
+  record and nothing `zcp repo` reads; with no part wired they send the agent to plan first into the
+  repository, reading the stack from the address, then to bring the history in as its own branch's
+  Draft, merged before the parts' Draft (zcp `TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
   holds (`409 repo_mirrored`), which the seed's reread of `main` settles like any refusal. A
   repository that already diverged this way is brought in step by the realignment below. zcp
   `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_OAHeld_HeldUntilEnded`.

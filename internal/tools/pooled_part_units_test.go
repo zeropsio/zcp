@@ -632,6 +632,75 @@ func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/pooled_part.go | 		if !ops.IsGitHubRepository(l.URL) { → 		if false {
+// witness: internal/tools/pooled_part.go | 	if err != nil || onGitHub { → 	if err != nil {
+func TestPooledPlan_PPOutsideNoSeed_TheHistoryCanStillBecomeMain(t *testing.T) {
+	t.Parallel()
+	const outside = "https://gitlab.com/pages/hugo"
+	heard := func(repos ...hq.MateRepo) hq.MateRead { return hq.HeardMateRead(hq.MateFacts{Repos: repos}) }
+	none := heard(hq.MateRepo{Name: "docs"})
+	tests := []struct {
+		name    string
+		read    hq.MateRead
+		record  func(t *testing.T, dir string)
+		refused bool
+		draft   bool
+	}{
+		{name: "kept in Mate, told by the Mate", read: none, draft: true, record: func(t *testing.T, dir string) {
+			t.Helper()
+			if err := workflow.RecordHQOriginAnswered(dir, workflow.HQOriginAsk{URL: outside, Repo: "docs"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "withdrawn by the agent", read: none, draft: true, record: func(t *testing.T, dir string) {
+			t.Helper()
+			if err := workflow.RecordHQOriginLetGo(dir, workflow.HQOriginAsk{URL: outside, Repo: "docs"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a GitHub address withdrawn", read: none, record: func(t *testing.T, dir string) {
+			t.Helper()
+			if err := workflow.RecordHQOriginLetGo(dir, workflow.HQOriginAsk{URL: "https://github.com/acme/docs", Repo: "docs"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "asked for another repository", read: none, record: func(t *testing.T, dir string) {
+			t.Helper()
+			if err := workflow.RecordHQOriginAnswered(dir, workflow.HQOriginAsk{URL: outside, Repo: "web"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "never asked", read: none},
+		{name: "kept on GitHub", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/docs", Mode: hq.OriginOnGitHub}}), draft: true},
+		{name: "the record unread", read: none, refused: true, record: func(t *testing.T, dir string) {
+			t.Helper()
+			path := filepath.Join(dir, "hq", "origin-let-go", "docs.json")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tt.record != nil {
+				tt.record(t, dir)
+			}
+			draft, err := emptyMainDraft(dir, stateReadRepos{read: tt.read}, "app-1/docs", "docs")
+			if (err != nil) != tt.refused {
+				t.Fatalf("refused = %v, want %v", err, tt.refused)
+			}
+			if draft != tt.draft {
+				t.Errorf("rides on the Draft = %v, want %v (false: seeded)", draft, tt.draft)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/pooled_part.go | EnableSubdomainAccess: p.publicAccess != string(topology.PublicAccessNone), → EnableSubdomainAccess: true,
 func TestPooledPlan_PPPublic_ThePlansIntentReachesThePool(t *testing.T) {
 	t.Parallel()

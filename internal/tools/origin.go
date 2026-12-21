@@ -209,7 +209,24 @@ func outsideGitHubWithdraw(req ops.OriginRequest) string {
 	if ops.IsGitHubRepository(req.URL) {
 		return ""
 	}
-	return " Followed outside GitHub, HQ records no origin for it: withdraw the ask the same way once they picked, before you bring its history in."
+	return " Outside GitHub, Mate ends the ask once they picked; should a plan still be held by it after their pick, withdraw it the same way."
+}
+
+// outsideGitHubKept is what kept in Mate, the one answer an ask outside
+// GitHub has, sends the agent to: HQ holds none of its code, so with a part
+// wired the dev copy takes HQ's main and follows the address
+// (originFollowed); with none there is no dev copy and nothing in HQ to
+// read, so the agent plans first, reading the stack from the address
+// itself, into the repository — whose birth writes no seed
+// (askedOutsideGitHub), so main stays HQ's empty first commit — and the
+// history comes in as its own branch's Draft, merged before the parts'
+// Draft: once main holds a file, HQ can no longer make that history main.
+func outsideGitHubKept(req ops.OriginRequest, route repoRoute, noPart bool) string {
+	if !noPart {
+		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route)
+	}
+	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — `git clone --depth 1 %[2]s /tmp/<dir>`, removed afterwards — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth writes no first commit of Mate's own: `main` stays HQ's initial commit, so the history can still become `main`, and the parts' setups ride on a Draft. Then %[3]s. Ask the person to merge that history's draft before the parts' Draft — once `main` holds a file, the history can no longer become `main` — then take `main` into the parts' branch with %[4]s",
+		req.Repo, req.URL, originFollowed(req, route), route.git("fetch origin main", "merge --no-edit FETCH_HEAD"))
 }
 
 // originWithdrawWords says how an ask is taken back once the agent no
@@ -280,8 +297,8 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	if !ops.IsGitHubRepository(req.URL) {
 		return originAnswer{
 			Requested: &originRequested{Origin: req},
-			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you how it ended. Followed: take the code from HQ — %[3]s — then %[4]s; only a public one can be fetched. Declined: nothing changes. %[5]s End your turn.",
-				req.URL, req.Repo, originFromHQ(route), originFollowed(req, route), originWithdrawWords(req)+originRefWords(req, route, false, hq.OriginFollowed)),
+			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you they kept it in Mate, the one answer there is: it is final — HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything and `zcp repo` never reads it. Then %[3]s; only a public one can be fetched. %[4]s End your turn.",
+				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), originWithdrawWords(req)+originRefWords(req, route, false, hq.OriginFollowed)),
 		}, nil
 	}
 	return originAnswer{

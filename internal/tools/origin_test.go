@@ -568,6 +568,58 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/origin.go | 		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route) → 		return ""
+// witness: internal/tools/origin.go | A message of its own tells you they kept it in Mate, the one answer there is: → A message of its own tells you how it ended:
+func TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository(t *testing.T) {
+	t.Parallel()
+	app := "a1"
+	asking := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}})
+	req := ops.OriginRequest{URL: "https://gitlab.com/pages/hugo", Repo: "app", Why: "to run it"}
+	always := []string{
+		"tells you they kept it in Mate, the one answer there is: it is final",
+		"HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything",
+		"only a public one can be fetched",
+	}
+	for _, tc := range []struct {
+		name     string
+		stateDir string
+		want     []string
+		never    []string
+	}{
+		{"no part", t.TempDir(), []string{
+			"no part of the app exists yet for \"app\", so plan first",
+			"`git clone --depth 1 https://gitlab.com/pages/hugo /tmp/<dir>`",
+			"zerops_workflow workflow=\"bootstrap\" into repository=\"app\"",
+			"Its birth writes no first commit of Mate's own",
+			"its history goes in exactly as it is, as a branch of its own",
+			"Ask the person to merge that history's draft before the parts' Draft",
+			"`zcp git app fetch origin main && zcp git app merge --no-edit FETCH_HEAD`",
+		}, []string{"take the code from HQ", "Declined"}},
+		{"a pool wired", originPoolState(t), []string{"take the code from HQ", "remote add upstream https://gitlab.com/pages/hugo"}, []string{"plan first", "Declined"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := originAnswerOf(req, asking, hq.Client{}, nil, tc.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Requested == nil {
+				t.Fatalf("want requested: %+v", got)
+			}
+			for _, want := range append(append([]string{}, always...), tc.want...) {
+				if !strings.Contains(got.NextActions, want) {
+					t.Errorf("nextActions lacks %q: %s", want, got.NextActions)
+				}
+			}
+			for _, never := range tc.never {
+				if strings.Contains(got.NextActions, never) {
+					t.Errorf("nextActions says %q: %s", never, got.NextActions)
+				}
+			}
+		})
+	}
+}
+
 // witness: internal/tools/origin.go | 	noPart := pair == nil && route.host == "" && !route.leased() → 	noPart := false
 // witness: internal/tools/origin.go | 	when := "Once they picked, HQ holds the code" → 	when := "HQ holds the code"
 func TestOriginRequest_ORNoPart_TheCodeIsReadFromHQBeforeAnyDevCopy(t *testing.T) {

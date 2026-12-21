@@ -586,7 +586,8 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // there is closed unless main holds it — and, when it lacks a part's setups,
 // the agent's current Draft carries the parts (carryOnDraft), whose head
 // the parts' pools are born from, as it does on HQ's empty first commit of
-// a repository kept on GitHub; a repository with no `main` is refused
+// a repository kept on GitHub or one an address outside GitHub was asked
+// for (emptyMainDraft); a repository with no `main` is refused
 // before any change is opened, for HQ lands a first change only onto its own
 // empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
@@ -619,17 +620,19 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	case ops.SeedMainUnborn:
 		return unbornMainRefusal(repos, full, repository)
 	case ops.SeedMainEmpty:
-		onGitHub, err := emptyMainOnGitHub(repos, full, repository)
+		onDraft, err := emptyMainDraft(b.d.batch.stateDir, repos, full, repository)
 		if err != nil {
 			return err
 		}
-		if onGitHub {
+		if onDraft {
 			// HQ's Core lands no first change into a repository GitHub
-			// mirrors (409 repo_mirrored): the parts ride on the Draft,
-			// cut from HQ's empty first commit, which reaches GitHub as its
-			// pull request. A seed an earlier release opened here, which
-			// HQ refused, has no parent in GitHub's history and is closed
-			// first, so the Draft is never that seed's branch.
+			// mirrors (409 repo_mirrored), and an address outside GitHub
+			// asked for the repository brings its history in as main only
+			// onto HQ's empty first commit: the parts ride on the Draft,
+			// cut from that commit, which on GitHub reaches it as its pull
+			// request. A seed an earlier release opened here has no parent
+			// in that history and is closed first, so the Draft is never
+			// that seed's branch.
 			err = b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository)
 			if err != nil {
 				return err
@@ -908,6 +911,42 @@ func keptInMateWait(url string) string {
 		return "; a pick of keeping it in Mate holds once HQ's follow records it, which only an Owner or Admin of the application may do: until then tell the person in one sentence that an Owner or Admin of the application records it — never that the code is kept in Mate — and never land around it"
 	}
 	return "; an address outside GitHub HQ records nothing for, so once they picked, withdraw the ask"
+}
+
+// emptyMainDraft is whether main, still HQ's empty first commit, has the
+// parts ride on the Draft rather than take the seed: kept on GitHub
+// (emptyMainOnGitHub, whose refusal of a followed origin it passes on), or
+// a repository an address outside GitHub was asked for (askedOutsideGitHub).
+func emptyMainDraft(stateDir string, repos partRepositories, full, repository string) (bool, error) {
+	onGitHub, err := emptyMainOnGitHub(repos, full, repository)
+	if err != nil || onGitHub {
+		return onGitHub, err
+	}
+	return askedOutsideGitHub(stateDir, full, repository)
+}
+
+// askedOutsideGitHub is whether an address outside GitHub was asked for
+// repository and let go of: the person's answer the Mate told
+// (OriginAnswered) or the agent's withdrawal. HQ records no origin for such
+// an address; its history comes in as a branch of its own, which HQ makes
+// main only while main is still HQ's empty first commit, so a seed of
+// Mate's own would shut that history out for good. A withdrawal of an ask
+// made by mistake costs only the seed: the parts ride on the Draft, as on
+// GitHub. A record that does not read refuses, for a wrong seed is never
+// undone.
+func askedOutsideGitHub(stateDir, full, repository string) (bool, error) {
+	letGo, err := workflow.HQOriginLetGo(stateDir, repository)
+	if err != nil {
+		return false, platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("Whether an address outside GitHub was asked for %s is unknown: zcp's record did not read (%v)", full, err),
+			"Nothing was opened, written or imported. Send the same plan again.")
+	}
+	for _, l := range letGo {
+		if !ops.IsGitHubRepository(l.URL) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // emptyMainOnGitHub is what main, still HQ's empty first commit, takes:
