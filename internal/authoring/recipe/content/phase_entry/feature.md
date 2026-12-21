@@ -52,8 +52,7 @@ feature-kind from the feature brief.
    `zerops_browser` tool to navigate to the frontend dev URL and
    exercise each feature tab (list → create → update → delete →
    search → upload). After EVERY `zerops_browser` call, record one
-   FactRecord via **`zerops_recipe action=record-fact`** (the v3
-   tool — NOT the legacy `zerops_record_fact`) with
+   FactRecord via **`zerops_recipe action=record-fact`** with
    `surfaceHint: browser-verification`. Fill:
    - `topic: <codebase>-<tab>-browser`
    - `symptom: <what you checked and whether the signal was visible>`

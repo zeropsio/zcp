@@ -21,12 +21,6 @@ import (
 // the workflow-context guard accept an active v3 recipe session as
 // valid context.
 //
-// CurrentSingleSession lets a v2-shaped tool (zerops_record_fact,
-// zerops_workspace_manifest) route into the recipe's outputRoot when
-// the agent is in a recipe-only context — ok=false when zero or >1
-// recipe sessions are open, so ambiguity becomes an explicit error
-// instead of a guessed write.
-//
 // CoversHost lets the deploy-adoption gate (requireAdoption) skip the
 // bootstrap-adoption check when an open recipe session owns the deploy
 // target. A recipe authoring session legitimately deploys its own
@@ -35,7 +29,6 @@ import (
 // recipe cross-deploy.
 type RecipeSessionProbe interface {
 	HasAnySession() bool
-	CurrentSingleSession() (slug, legacyFactsPath, manifestPath string, ok bool)
 	CoversHost(host string) bool
 }
 

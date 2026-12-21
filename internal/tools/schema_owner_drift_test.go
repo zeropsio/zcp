@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -58,9 +57,6 @@ func TestToolSchemaEnumsPinnedToOwners(t *testing.T) {
 		{"buildIntegration → validBuildIntegrations", tag(WorkflowInput{}, "Integration"), biKeys(validBuildIntegrations)},
 		{"bootstrapMode → workflow.ValidBootstrapModes", tag(WorkflowInput{}, "Plan"), workflow.ValidBootstrapModes()},
 		{"envClassification → topology.SecretClassificationValues", tag(WorkflowInput{}, "EnvClassifications"), topology.SecretClassificationValues()},
-		{"factType (record_fact) → ops.KnownFactTypes", tag(RecordFactInput{}, "Type"), ops.KnownFactTypes()},
-		{"factScope → ops.KnownFactScopes", tag(RecordFactInput{}, "Scope"), ops.KnownFactScopes()},
-		{"factRouteTo → ops.KnownFactRouteTos", tag(RecordFactInput{}, "RouteTo"), ops.KnownFactRouteTos()},
 	}
 
 	for _, tc := range cases {

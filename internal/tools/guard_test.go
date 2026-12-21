@@ -3,7 +3,6 @@ package tools
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -176,31 +175,18 @@ func TestRequireAdoption_UnknownService_Blocks(t *testing.T) {
 // import internal/authoring; the concrete satisfaction is compile-pinned
 // at the server.go composition root). covered names a closed set of
 // hostnames whose CoversHost answer is true; sessions drives
-// HasAnySession (any) and CurrentSingleSession (exactly one).
+// HasAnySession.
 type fakeRecipeProbe struct {
 	covered  map[string]bool
 	sessions []fakeRecipeSession
 }
 
-// fakeRecipeSession mirrors the C1 contract semantics of
-// Store.CurrentSingleSession: the legacy-facts and manifest paths are
-// fixed filenames joined under the session's outputRoot.
+// fakeRecipeSession is one open recipe session.
 type fakeRecipeSession struct {
-	slug       string
-	outputRoot string
+	slug string
 }
 
-func (f *fakeRecipeProbe) HasAnySession() bool { return len(f.sessions) > 0 }
-func (f *fakeRecipeProbe) CurrentSingleSession() (string, string, string, bool) {
-	if len(f.sessions) != 1 {
-		return "", "", "", false
-	}
-	s := f.sessions[0]
-	return s.slug,
-		filepath.Join(s.outputRoot, "legacy-facts.jsonl"),
-		filepath.Join(s.outputRoot, "workspace-manifest.json"),
-		true
-}
+func (f *fakeRecipeProbe) HasAnySession() bool         { return len(f.sessions) > 0 }
 func (f *fakeRecipeProbe) CoversHost(host string) bool { return f.covered[host] }
 
 // TestRequireAdoption_NoProbe_NonAdopted_Blocked is the regression guard:

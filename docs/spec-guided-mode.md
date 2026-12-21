@@ -164,8 +164,7 @@ The formal deploy + `zerops_verify` on **stage** is the production-shaped checkp
 milestone, not per slice. The content must label "verified" as a composite and never promise "automated
 review" or "tested" as a ZCP guarantee — ZCP claims only reachability (+ deploy at the stage checkpoint);
 host-reported results (acceptance tests, review) are narrated to the user as the host's own work, never
-through `zerops_record_fact` (a bootstrap/recipe-only tool — unavailable in the stateless develop session
-guided mode runs on). A fourth host-owned angle — *looks-right* — renders the dev URL and critiques it
+recorded through a ZCP tool. A fourth host-owned angle — *looks-right* — renders the dev URL and critiques it
 against the design chapter + the quality/craft floor (kit applied, real loading/empty/error states,
 responsive, keyboard focus, reduced-motion, restrained motion, copy in the user's terms; for a `brand`
 slice, not interchangeable with the stock kit). It is host-reported like acceptance and review;

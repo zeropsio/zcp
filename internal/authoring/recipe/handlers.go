@@ -116,38 +116,25 @@ func (s *Store) CoversHost(host string) bool {
 	return false
 }
 
-// CurrentSingleSession returns the slug + per-session file paths for the
-// single open recipe session, or ok=false when zero or >1 sessions are open.
-// Ambiguity must not be resolved by inference — the caller should surface an
-// error instead of picking one.
-//
-// Two cross-tool routing primitives come out of this: the legacy-facts path,
-// used by zerops_record_fact (v2 schema) so v2-authored facts land inside
-// the recipe run dir instead of a v2 session's /tmp; and the manifest path,
-// used by zerops_workspace_manifest so the workspace manifest lives next to
-// the rest of the recipe artifacts. The v3 FactsLog at <outputRoot>/facts.jsonl
-// stays reserved for structurally-classified records written via
-// zerops_recipe action=record-fact.
-func (s *Store) CurrentSingleSession() (slug, legacyFactsPath, manifestPath string, ok bool) {
+// SoleSlug returns the slug of the single open recipe session, or
+// ok=false when zero or >1 sessions are open. Ambiguity must not be
+// resolved by inference — the caller surfaces an error instead of
+// picking one.
+func (s *Store) SoleSlug() (slug string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.sessions) != 1 {
-		return "", "", "", false
+		return "", false
 	}
-	var sess *Session
-	for sl, sv := range s.sessions {
-		slug, sess = sl, sv
+	for sl := range s.sessions {
+		slug = sl
 	}
-	out := sess.OutputRoot
-	return slug,
-		filepath.Join(out, "legacy-facts.jsonl"),
-		filepath.Join(out, "workspace-manifest.json"),
-		true
+	return slug, true
 }
 
 // SessionSlugs returns the slugs of all open sessions, sorted. Used to build
 // disambiguating errors when a slug-less session action can't resolve a single
-// session (CurrentSingleSession returned false because zero or >1 are open).
+// session (zero or >1 are open).
 func (s *Store) SessionSlugs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -422,7 +409,7 @@ func dispatch(_ context.Context, store *Store, in RecipeInput) RecipeResult {
 		// start/resolve-chain are excluded: they key/create by slug, so empty
 		// slug stays a plain error there.
 		if needsSession[in.Action] {
-			if slug, _, _, ok := store.CurrentSingleSession(); ok {
+			if slug, ok := store.SoleSlug(); ok {
 				in.Slug, r.Slug = slug, slug
 			} else {
 				r.Error = slugRequiredErr(store)

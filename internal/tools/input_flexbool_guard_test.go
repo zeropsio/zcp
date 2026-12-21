@@ -48,8 +48,6 @@ func TestInputStructsUseFlexBoolForBooleans(t *testing.T) {
 		DeployBatchInput{},
 		SubdomainInput{},
 		DevServerInput{},
-		WorkspaceManifestInput{},
-		RecordFactInput{},
 		ImportInput{},
 		PreprocessInput{},
 		ExportInput{},

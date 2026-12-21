@@ -464,17 +464,6 @@ func (s *Server) newWorkflowEngine(stateDir string) *workflow.Engine {
 	return workflow.NewEngine(stateDir, env, s.store)
 }
 
-// registerFactTools registers the v2 fact and manifest tools. They serve
-// recipe authoring only (nothing else reads what they write), so a Mate's
-// container does not list them.
-func (s *Server) registerFactTools(wfEngine *workflow.Engine, recipeProbe tools.RecipeSessionProbe) {
-	if rt := s.rtInfo; rt.InContainer && rt.MateEnabled {
-		return
-	}
-	tools.RegisterRecordFact(s.server, wfEngine, recipeProbe)
-	tools.RegisterWorkspaceManifest(s.server, wfEngine, recipeProbe)
-}
-
 func (s *Server) registerTools() {
 	projectID := s.authInfo.ProjectID
 	// Host-derive the schema fetch from the resolved ZCP_API_HOST (authInfo is
@@ -503,7 +492,7 @@ func (s *Server) registerTools() {
 	// tool-registration switch and the emitted agent-context renderer
 	// (content.BuildAgentsMD, gated on the same rt.Authoring) cannot drift.
 	// recipeProbe is the C1 cross-boundary contract: v2-shaped tools
-	// (record_fact, workspace_manifest, import, mount, deploys) accept an
+	// (import, mount, deploys) accept an
 	// active recipe session as their workflow context through the
 	// nil-tolerant tools.RecipeSessionProbe interface — gate off ⇒ untyped
 	// nil ⇒ the guards behave exactly as "no recipe session", which is also
@@ -581,7 +570,6 @@ func (s *Server) registerTools() {
 		tools.WithServerWorkForWorkflow(s.stopped, s.background.Go))
 	tools.RegisterDiscover(s.server, s.client, projectID, stateDir, wfEngine)
 	tools.RegisterKnowledge(s.server, s.store, s.client, schemaCache, knowledgeTracker, wfEngine)
-	s.registerFactTools(wfEngine, recipeProbe)
 	tools.RegisterLogs(s.server, s.client, s.logFetcher, projectID)
 	tools.RegisterEvents(s.server, s.client, s.logFetcher, projectID)
 	tools.RegisterProcess(s.server, s.client, projectID)
