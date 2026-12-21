@@ -18,8 +18,8 @@ import (
 )
 
 // TestEnvSchema_GenerateDotenv_PrefersSetupOverHostname pins the
-// Phase 0C documentation contract: serviceHostname is deprecated for
-// generate-dotenv (description steers callers to setup), and the
+// documentation contract: serviceHostname is not generate-dotenv's
+// (description steers callers to setup), and the
 // setup property names zerops.yaml run.envVariables as the canonical
 // schema location. The earlier "Ignored by generate-dotenv" wording
 // pre-dated the run.envVariables resolution path; agents got
@@ -34,9 +34,6 @@ func TestEnvSchema_GenerateDotenv_PrefersSetupOverHostname(t *testing.T) {
 	}
 	if strings.Contains(hostnameProp.Description, "Ignored by generate-dotenv") {
 		t.Errorf("description still claims generate-dotenv ignores serviceHostname; got: %s", hostnameProp.Description)
-	}
-	if !strings.Contains(hostnameProp.Description, "deprecated") {
-		t.Errorf("serviceHostname description should mark deprecated for generate-dotenv; got: %s", hostnameProp.Description)
 	}
 	if !strings.Contains(hostnameProp.Description, "setup") {
 		t.Errorf("serviceHostname description should steer callers to setup parameter; got: %s", hostnameProp.Description)
@@ -348,63 +345,8 @@ func TestEnvTool_InvalidAction(t *testing.T) {
 	}
 }
 
-// TestEnvTool_GenerateDotenv_LegacyHostname_AddsDeprecationWarning pins
-// the Phase 0C deprecation path: when an MCP caller passes the legacy
-// serviceHostname for generate-dotenv, the result MUST carry a
-// deprecation warning steering the caller to the setup parameter.
-// Recipe / multi-setup yaml uses setup names that aren't always
-// service hostnames; the warning is the migration signal.
-func TestEnvTool_GenerateDotenv_LegacyHostname_AddsDeprecationWarning(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-
-	const yaml = `zerops:
-  - setup: app
-    run:
-      envVariables:
-        APP_NAME: legacy-via-hostname
-`
-	if err := os.WriteFile(filepath.Join(tmpDir, "zerops.yaml"), []byte(yaml), 0644); err != nil {
-		t.Fatalf("write zerops.yaml: %v", err)
-	}
-
-	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
-		WithServices([]platform.ServiceStack{
-			{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
-		})
-
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterEnv(srv, mock, "p1", "", WithAskCard())
-
-	result := callTool(t, srv, "zerops_env", map[string]any{
-		"action":          "generate-dotenv",
-		"serviceHostname": "app",
-	})
-	if result.IsError {
-		t.Fatalf("unexpected IsError: %s", getTextContent(t, result))
-	}
-
-	var parsed map[string]any
-	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
-		t.Fatalf("parse result: %v", err)
-	}
-	warnings, _ := parsed["warnings"].([]any)
-	if len(warnings) == 0 {
-		t.Fatalf("expected deprecation warning in result.warnings, got: %v", parsed)
-	}
-	first, _ := warnings[0].(string)
-	for _, want := range []string{"deprecated", "setup"} {
-		if !strings.Contains(first, want) {
-			t.Errorf("warning should mention %q; got: %s", want, first)
-		}
-	}
-}
-
 // TestEnvTool_GenerateDotenv_SetupParam_NoWarning pins the new happy
-// path: when caller passes setup explicitly, no deprecation warning
-// is emitted (the call site is correct). Companion to the legacy
-// test above.
+// path: when caller passes setup explicitly, no warning is emitted.
 func TestEnvTool_GenerateDotenv_SetupParam_NoWarning(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
@@ -1021,5 +963,47 @@ func TestEnvSchema_RequestAsksWhenTheFeatureUsingTheValueIsBeingBuilt(t *testing
 	action := envInputSchema(false, true).Properties["action"].Description
 	if !strings.Contains(action, "request: ask the person, when the feature using it is being built, for a value only they have") {
 		t.Errorf("action description = %q, want request to say to ask when the feature using it is being built", action)
+	}
+}
+
+// witness: internal/tools/env.go | 			if input.ServiceHostname != "" { → 			if false {
+func TestEnvDotenv_DOTENVSETUP_HostnameRefusedSingleSetupPicked(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	const yaml = `zerops:
+  - setup: prod
+    run:
+      envVariables:
+        APP_NAME: from-prod
+`
+	if err := os.WriteFile(filepath.Join(tmpDir, "zerops.yaml"), []byte(yaml), 0644); err != nil {
+		t.Fatalf("write zerops.yaml: %v", err)
+	}
+	mock := platform.NewMock().
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
+		WithServices([]platform.ServiceStack{
+			{ID: "svc-app", Name: "appstage", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")},
+		})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(srv, mock, "p1", "", WithAskCard())
+
+	refused := callTool(t, srv, "zerops_env", map[string]any{
+		"action": "generate-dotenv", "serviceHostname": "appstage", "preview": true,
+	})
+	if !refused.IsError || !strings.Contains(getTextContent(t, refused), "setup") {
+		t.Errorf("generate-dotenv serviceHostname=appstage was not refused naming setup: %s", getTextContent(t, refused))
+	}
+
+	picked := callTool(t, srv, "zerops_env", map[string]any{"action": "generate-dotenv", "preview": true})
+	if picked.IsError {
+		t.Fatalf("generate-dotenv with one setup block refused: %s", getTextContent(t, picked))
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(getTextContent(t, picked)), &parsed); err != nil {
+		t.Fatalf("parse result: %v", err)
+	}
+	if got, _ := parsed["setup"].(string); got != "prod" {
+		t.Errorf("result.setup = %v, want the one block prod", parsed["setup"])
 	}
 }

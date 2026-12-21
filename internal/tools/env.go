@@ -68,11 +68,11 @@ type EnvInput struct {
 // it mate, the Mate's own vault.
 func envInputSchema(orgAIKey, asks bool) *jsonschema.Schema {
 	actions := []any{"get", "set", "delete", "generate-dotenv"}
-	target := "Service to operate on; required for get/set/delete/request unless project=true. generate-dotenv: deprecated fallback for setup."
+	target := "Service to operate on; required for get/set/delete/request unless project=true. Not for generate-dotenv, which takes setup."
 	actionDescription := "get: keys + ${host_var} refs — reference a value as $VAR by name, never paste it. set: upsert KEY=VALUE pairs. delete: remove keys. generate-dotenv: writes a resolved .env from a local zerops.yaml."
 	var mate *jsonschema.Schema
 	if asks {
-		target = "Service to operate on; required for get/set/delete/request unless project=true or mate=true. generate-dotenv: deprecated fallback for setup."
+		target = "Service to operate on; required for get/set/delete/request unless project=true or mate=true. Not for generate-dotenv, which takes setup."
 		mate = flexBoolSchema("true: your own vault, the Mate's, instead of a service's or the Shared — values only you read (a test sign-in, a key for your own tools); no app reads it. Use one as `{{env:KEY}}` in a zerops_browser command, or `zcp with KEY -- <command>` for a command that reads KEY from its environment.")
 		actions = []any{"get", "set", "delete", "request", "generate-dotenv"}
 		actionDescription = "get: keys + ${host_var} refs — reference a value as $VAR by name, never paste it. set: upsert KEY=VALUE pairs. delete: remove keys. request: ask the person, when the feature using it is being built, for a value only they have; it goes to the vault, never the chat. generate-dotenv: writes a resolved .env from a local zerops.yaml."
@@ -112,7 +112,7 @@ func envInputSchema(orgAIKey, asks bool) *jsonschema.Schema {
 		"again": flexBoolSchema("request: ask anew after a message said declined."),
 		"setup": {
 			Type:        "string",
-			Description: "generate-dotenv: name of the zerops.yaml setup block to render. Recipe / multi-setup yaml uses setup names like 'dev', 'prod', 'worker' that are not always service hostnames. Empty + single-block yaml: auto-pick. Empty + multi-block yaml: refuses with the available names. Empty + zero-block yaml: falls back to serviceHostname.",
+			Description: "generate-dotenv: name of the zerops.yaml setup block to render. Recipe / multi-setup yaml uses setup names like 'dev', 'prod', 'worker' that are not always service hostnames. Empty + single-block yaml: auto-pick. Empty + multi-block yaml: refuses with the available names.",
 		},
 		"preview": flexBoolSchema("generate-dotenv: dry-run. Builds the plan and returns the diff vs current .env without writing. Use to inspect what would change before committing."),
 		"force":   flexBoolSchema("generate-dotenv: write even when the existing .env has keys no source produces (user edits that would be dropped). Confirm they are safe to drop, or move them to .env.local first."),
@@ -401,24 +401,20 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err := refuseMateTarget(input); err != nil {
 				return convertError(err), nil, nil
 			}
-			// Setup parameter takes precedence; serviceHostname falls
-			// through with a deprecation warning so existing callers
-			// keep working through the migration window.
-			selectedSetup := input.Setup
-			var deprecationWarning string
-			if selectedSetup == "" && input.ServiceHostname != "" {
-				selectedSetup = input.ServiceHostname
-				deprecationWarning = "serviceHostname for generate-dotenv is deprecated; pass setup=<name> instead. Recipe / multi-setup zerops.yaml uses setup names that are not always service hostnames."
+			// The zerops.yaml block is named by setup alone: a hostname is
+			// not its setup's name (appstage deploys setup prod), so one
+			// taken as a setup renders the wrong block or none.
+			if input.ServiceHostname != "" {
+				return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+					"generate-dotenv takes no serviceHostname: it renders a zerops.yaml setup block, named by setup",
+					"Omit serviceHostname. A zerops.yaml with one setup block is picked on its own; with several, pass setup=<the block's setup name> (not the service's hostname).")), nil, nil
 			}
-			result, err := ops.EnvGenerateDotenv(ctx, client, projectID, selectedSetup, "", ops.EnvGenerateDotenvOptions{
+			result, err := ops.EnvGenerateDotenv(ctx, client, projectID, input.Setup, "", ops.EnvGenerateDotenvOptions{
 				Preview: input.Preview.Bool(),
 				Force:   input.Force.Bool(),
 			})
 			if err != nil {
 				return convertError(err), nil, nil
-			}
-			if deprecationWarning != "" {
-				result.Warnings = append(result.Warnings, deprecationWarning)
 			}
 			return jsonResult(result), nil, nil
 		case "":

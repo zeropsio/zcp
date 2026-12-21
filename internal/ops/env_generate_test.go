@@ -1048,11 +1048,9 @@ func TestGenerateDotenv_SetupMissing_MultipleBlocks_Refuses(t *testing.T) {
 	}
 }
 
-// TestGenerateDotenv_LegacyHostname_StillWorks_WithWarning pins that
-// legacy callers passing setup-name-via-positional argument keep
-// working. The deprecation warning lives at the tool layer
-// (TestEnv_GenerateDotenv_LegacyHostname_AddsWarning); ops level
-// just verifies the value is accepted as setup.
+// TestGenerateDotenv_LegacyHostname_StillWorks_WithWarning pins that a
+// setup name passed positionally renders its block. The tool refuses a
+// serviceHostname (TestEnvDotenv_DOTENVSETUP_HostnameRefusedSingleSetupPicked).
 func TestGenerateDotenv_LegacyHostname_StillWorks_WithWarning(t *testing.T) {
 	t.Parallel()
 

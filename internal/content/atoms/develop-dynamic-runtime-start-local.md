@@ -32,8 +32,11 @@ curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:{port}/
 dev command:
 
 ```
-zerops_env action=generate-dotenv serviceHostname="{stage-hostname}"
+zerops_env action=generate-dotenv
 ```
+
+With several setup blocks in zerops.yaml, add `setup="..."` naming the
+block (the stage's setup, not its hostname).
 
 Add `.env` to `.gitignore`; it contains secrets. VPN must be up
 (`zcli vpn up`) to reach managed services.

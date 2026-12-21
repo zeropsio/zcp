@@ -11,8 +11,9 @@ title: "Local provision — post-ACTIVE finalize (dotenv + VPN)"
 ### After services reach ACTIVE
 
 1. `zerops_discover includeEnvs=true` — keys only.
-2. `zerops_env action="generate-dotenv" serviceHostname="{hostname}"` —
-   writes `.env` resolved from live env vars.
+2. `zerops_env action="generate-dotenv"` — writes `.env` resolved from
+   live env vars. A zerops.yaml with several setup blocks needs
+   `setup="..."` naming the block, not the service's hostname.
 3. Add `.env` to `.gitignore` — it contains secrets.
 4. Guide the user to start VPN: `zcli vpn up <projectId>`. Needs
    sudo/admin; ZCP cannot start it. `zerops_knowledge uri="zerops://docs/references/networking/vpn"`
