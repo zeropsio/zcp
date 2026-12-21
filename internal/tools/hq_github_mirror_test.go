@@ -105,10 +105,10 @@ func TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment(t *testing.T) 
 		"since 2026-10-28T10:00:00.000Z",
 		"zcp git appdev fetch " + kioskOnGitHub.URL + " +HEAD:refs/remotes/github/default",
 		"+main:refs/remotes/hq/main",
-		"zcp git appdev checkout -b realign-github refs/remotes/github/default",
+		"zcp git appdev checkout -b realign-github-20261028100000 refs/remotes/github/default",
 		"zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main",
-		"zcp git appdev push " + lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev.git realign-github",
-		`action="open-change" branch="realign-github"`,
+		"zcp git appdev push " + lab.hq.url + "/git/" + labOrg + "/" + labApp + "/appdev.git realign-github-20261028100000",
+		`action="open-change" branch="realign-github-20261028100000"`,
 		"squash",
 	} {
 		if !strings.Contains(report, want) {
@@ -158,8 +158,8 @@ func TestDivergedWords_RunsGitInTheService(t *testing.T) {
 		"in its dev service appdev",
 		"`zcp git appdev fetch " + github + " +HEAD:refs/remotes/github/default`",
 		"`zcp git appdev fetch " + address + " +main:refs/remotes/hq/main`",
-		"`zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main`",
-		"`zcp git appdev push " + address + " realign-github`",
+		"`zcp git appdev checkout -b realign-github-20261028100000 refs/remotes/github/default && zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main`",
+		"`zcp git appdev push " + address + " realign-github-20261028100000`",
 		"Never push to GitHub — HQ alone does — and never force-push",
 	} {
 		if !strings.Contains(words, want) {
@@ -205,8 +205,8 @@ func TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit(t *testing.T) {
 		"in a lease of the dev pool webpool",
 		"`zcp git <alias> fetch " + github + " +HEAD:refs/remotes/github/default`",
 		"`zcp git <alias> fetch " + address + " +main:refs/remotes/hq/main`",
-		"`zcp git <alias> checkout -b realign-github refs/remotes/github/default && zcp git <alias> merge --allow-unrelated-histories refs/remotes/hq/main`",
-		"`zcp git <alias> push " + address + " realign-github`",
+		"`zcp git <alias> checkout -b realign-github-20261028100000 refs/remotes/github/default && zcp git <alias> merge --allow-unrelated-histories refs/remotes/hq/main`",
+		"`zcp git <alias> push " + address + " realign-github-20261028100000`",
 	} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the realignment lacks %q: %s", want, words)
@@ -277,7 +277,7 @@ func TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain(t *testing.
 	}
 	diverged := &hq.RepoRemote{URL: "https://github.com/acme/app.git", Via: hq.RemoteViaApp, DivergedSince: "2026-12-12T14:47:58.000Z"}
 	inStep := &hq.RepoRemote{URL: diverged.URL, Via: hq.RemoteViaApp}
-	const command = "zcp git appdev checkout -b realign-github refs/remotes/github/default && zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main"
+	const command = "zcp git appdev checkout -b realign-github-20261212144758 refs/remotes/github/default && zcp git appdev merge --allow-unrelated-histories refs/remotes/hq/main"
 	steps := []struct {
 		name        string
 		remote      *hq.RepoRemote
@@ -294,5 +294,31 @@ func TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain(t *testing.
 		if got := strings.Contains(lines, command); got != step.wantCommand {
 			t.Fatalf("%s: the realignment command said = %v, want %v:\n%s", step.name, got, step.wantCommand, lines)
 		}
+	}
+}
+
+// TestRealignBranchOf_DGBranch_OneBranchPerDivergence: the realignment's
+// branch is named by its divergence. A fixed name meets a branch of that name
+// a closed change left on the GitHub repository (an earlier divergence's, or
+// another Mate's on the same repository), which HQ did not make there and so
+// never pushes over: the realignment's pull request never opens and its Merge
+// is refused as "changed on GitHub". A later divergence names another branch;
+// the same divergence said again names the same one.
+//
+// witness: internal/tools/hq_github_mirror.go | return realignBranch + "-" + stamp.String() → return realignBranch
+func TestRealignBranchOf_DGBranch_OneBranchPerDivergence(t *testing.T) {
+	t.Parallel()
+	first := realignBranchOf("2026-12-20T08:25:03.120Z")
+	if first != "realign-github-20261220082503" {
+		t.Fatalf("the realignment's branch = %q, want realign-github-20261220082503", first)
+	}
+	if again := realignBranchOf("2026-12-20T08:25:03.120Z"); again != first {
+		t.Errorf("the same divergence names %q, then %q", first, again)
+	}
+	if later := realignBranchOf("2026-12-21T00:38:03.000Z"); later == first || later == realignBranch {
+		t.Errorf("a later divergence names %q, the earlier %q", later, first)
+	}
+	if bare := realignBranchOf(""); bare != realignBranch {
+		t.Errorf("a divergence with no date names %q, want %q", bare, realignBranch)
 	}
 }

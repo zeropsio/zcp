@@ -24,8 +24,33 @@ import (
 // realignment command is offered once per divergence when the checkout can
 // move (protocol "Realignment").
 
-// realignBranch is the branch the realignment's change is cut on.
+// realignBranch is the stem of the branch the realignment's change is cut on;
+// realignBranchOf names one divergence's.
 const realignBranch = "realign-github"
+
+// realignBranchOf is the realignment's branch for the divergence HQ dates
+// since: the stem with that moment's digits to the second. HQ makes a change's
+// branch on GitHub and never pushes one it did not make there, so a fixed name
+// a closed change of an earlier divergence, or of another Mate on the same
+// GitHub repository, left behind would hold every later realignment off
+// GitHub, its Merge refused as "changed on GitHub". One name per divergence
+// cannot meet such a branch, and the same divergence said again names the
+// same branch. A since with no digits keeps the stem.
+func realignBranchOf(since string) string {
+	var stamp strings.Builder
+	for _, r := range since {
+		if stamp.Len() == len("20060102150405") {
+			break
+		}
+		if r >= '0' && r <= '9' {
+			stamp.WriteRune(r)
+		}
+	}
+	if stamp.Len() == 0 {
+		return realignBranch
+	}
+	return realignBranch + "-" + stamp.String()
+}
 
 // hqMirrorPass is the GitHub mirror's turn of a repository pass, after its
 // changes': for each repository of the application HQ holds the Mate in that
@@ -193,9 +218,10 @@ func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, sin
 	if err != nil {
 		address = "<its repository's address in HQ>"
 	}
-	cut, offered := route.mayMove(realignBranch)
+	branch := realignBranchOf(since)
+	cut, offered := route.mayMove(branch)
 	if offered {
-		cut = route.git("checkout -b "+realignBranch+" "+gitHubTipRef, "merge --allow-unrelated-histories refs/remotes/hq/main")
+		cut = route.git("checkout -b "+branch+" "+gitHubTipRef, "merge --allow-unrelated-histories refs/remotes/hq/main")
 	}
 	return fmt.Sprintf("GitHub's default branch and HQ's `main` have diverged (since %s): neither holds the other, so HQ's follow moves neither. "+
 		"One change brings them back in step — a branch holding both, which %s merges in Mate: HQ squash-merges its pull request on GitHub and moves `main` onto that squash. "+
@@ -207,7 +233,7 @@ func divergedWords(hqc hq.Client, app, repo string, route repoRoute, github, sin
 		since, guide.who(), route.where(),
 		route.git("fetch "+github+" +HEAD:"+gitHubTipRef),
 		route.git("fetch "+address+" +main:refs/remotes/hq/main"),
-		cut, route.git("push "+address+" "+realignBranch), realignBranch) + guide.note(), offered
+		cut, route.git("push "+address+" "+branch), branch) + guide.note(), offered
 }
 
 // gitHubTipRef is where the realignment keeps GitHub's default branch as

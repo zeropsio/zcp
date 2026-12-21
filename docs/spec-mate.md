@@ -4644,7 +4644,8 @@ crosses the conversation.
   `divergedSince`, the pass offers the realignment command once per divergence, and develop's start offers it again while the divergence stands, since an agent the
   first offer never reached — it started develop before the connect — has no other way to it. A
   notice that withholds the command repeats on subsequent passes until the command can be given. The realignment is one change (protocol *Realignment*) on a branch
-  `realign-github` from GitHub's tip — the checkout's origin being HQ, fetched by GitHub's address
+  `realign-github-<divergedSince's digits to the second>` from GitHub's tip (one name per divergence, so a
+  branch of the stem's name a closed change left on GitHub is never the one it pushes: HQ never pushes over a branch it did not make, DG-BRANCH) — the checkout's origin being HQ, fetched by GitHub's address
   to `refs/remotes/github/default` (`zcp git <host> fetch <GitHub address>
   +HEAD:refs/remotes/github/default`, which answers the address in the fetch's argv with a read
   token) — with HQ's `main`, fetched
