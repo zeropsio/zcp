@@ -819,8 +819,8 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 // witness: internal/tools/pooled_part.go | m = strings.TrimRight(m, ".,;:)]}") → m = strings.TrimRight(m, ")]}")
 func TestPooledPlan_PPNamedFirst_TheTasksAddresses(t *testing.T) {
 	t.Parallel()
-	got := repositoryAddresses("Bring the Deno app (github.com/acme/deno-app, port 8000) in, like https://github.com/acme/deno-app.git and https://git.example.org/team/tool.git.")
-	want := []string{"https://github.com/acme/deno-app", "https://git.example.org/team/tool"}
+	got := repositoryAddresses("Bring the Deno app (github.com/acme/deno-app, port 8000) in, like https://github.com/acme/deno-app.git and https://git.example.org/team/tool.git. See github.com/acme/later.")
+	want := []string{"https://github.com/acme/deno-app", "https://git.example.org/team/tool", "https://github.com/acme/later"}
 	if !slices.Equal(got, want) {
 		t.Errorf("addresses = %q, want %q", got, want)
 	}
