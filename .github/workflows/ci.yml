@@ -322,7 +322,7 @@ jobs:
       # advisory reachable from zcp's code, in a module or in Go itself, fails it. make vulncheck
       # scans with go.mod's toolchain, the Go every build uses, not the lint Go above.
       # A newly published advisory turns main red with no change of ours; it is fixed forward by
-      # moving the module or the toolchain, as scripts/gate also refuses it.
+      # moving the module or the toolchain.
       - name: Vulnerabilities
         if: ${{ !cancelled() && steps.go.outcome == 'success' }}
         run: make vulncheck

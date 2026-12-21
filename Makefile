@@ -83,7 +83,7 @@ lint-local: ## Manually lint all packages (native only, offline)
 vet: ## Run go vet
 	go vet ./...
 
-vulncheck: ## Fail on a known advisory reachable from zcp's code, in a module or in Go itself (CI's lint job and scripts/gate)
+vulncheck: ## Fail on a known advisory reachable from zcp's code, in a module or in Go itself (CI's lint job)
 	GOTOOLCHAIN=$$(awk '$$1 == "toolchain" { print $$2 }' go.mod) go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 vet-tags: ## Compile-check build-tagged test files (api/e2e) so they can't silently rot
