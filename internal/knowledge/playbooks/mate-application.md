@@ -34,7 +34,7 @@ When you need what neither this project nor `zerops_observe` shows — another p
 
 ## 5. Your owner's other Mates
 
-Your owner's Mates in their other projects can be listed with `zerops_list_mates` and asked with `zerops_message_mate`; the answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
+Your owner's Mates in other projects everyone who can use you can open can be listed with `zerops_list_mates` and asked with `zerops_message_mate`. A Mate of your owner that someone who can use you cannot open is listed apart, with who lacks access: tell the person who it is and what lets the ask through. The answer comes back to this conversation as a new message after your turn, so do not wait or poll for it.
 
 ## 6. Addresses
 

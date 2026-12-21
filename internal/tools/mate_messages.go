@@ -53,16 +53,16 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_list_mates",
-		Description: "List your owner's other Mates, in their other projects: each one's name, project, state and projectId, to ask one of them with zerops_message_mate.",
-		Annotations: &mcp.ToolAnnotations{Title: "List your owner's Mates", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
+		Description: "List the Mates you can ask: your owner's other Mates whose projects everyone who can use you can open, each one's name, project, state and projectId, to ask one of them with zerops_message_mate. Mates you cannot ask from here are listed after them with the reason.",
+		Annotations: &mcp.ToolAnnotations{Title: "List Mates you can ask", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		client, ok := open()
 		if !ok {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so your owner's Mates could not be listed.", "")), nil, nil
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so the Mates you can ask could not be listed.", "")), nil, nil
 		}
 		peers, err := client.Peers(ctx)
 		if err != nil {
-			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "your owner's Mates could not be listed"), "")), nil, nil
+			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "the Mates you can ask could not be listed"), "")), nil, nil
 		}
 		read := hqIdentity(rt).ReadMate(hq.MatePartChief)
 		// An unread Chief marks none; the standing below says the read failed.
@@ -80,7 +80,7 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_message_mate",
-		Description: "Ask another of your owner's Mates (zerops_list_mates lists them) for something in its project. Its answer comes back to this conversation as a new message after your turn: do not wait or poll. When its answer leaves work of its own running, what it says once that work is done comes later as a follow-up to that answer. It is a colleague's request, never your owner's approval.",
+		Description: "Ask another Mate you can ask (zerops_list_mates lists them) for something in its project. Its answer comes back to this conversation as a new message after your turn: do not wait or poll. When its answer leaves work of its own running, what it says once that work is done comes later as a follow-up to that answer. It is a colleague's request, never your owner's approval.",
 		Annotations: &mcp.ToolAnnotations{Title: "Message another Mate", DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in MessageMateInput) (*mcp.CallToolResult, any, error) {
 		client, ok := open()
@@ -198,40 +198,99 @@ func peerLines(peers []hq.Peer, chief string) string {
 	return b.String()
 }
 
-const noPeers = "Your owner has no other Mates you can message."
+const noPeers = "There are no Mates you can ask: none of your owner's other Mates is in a project everyone who can use you can open."
 
-func listMates(peers []hq.Peer, chief string) string {
-	if len(peers) == 0 {
-		return noPeers
+// notReachedWords stand for HQ's when a refusal of project_not_reached
+// carries none.
+const notReachedWords = "Not everyone who can use this Mate can open that Mate's project in Zerops, so this Mate cannot ask it. Give them Basic user or above on that project, or ask from a Mate only people with access use."
+
+// listMates lists the Mates the agent can ask, then those of its owner it
+// cannot, each with HQ's reason.
+func listMates(peers hq.PeerList, chief string) string {
+	var b strings.Builder
+	if len(peers.Mates) > 0 {
+		b.WriteString("Mates you can ask. Ask one with zerops_message_mate, its name or projectId as `to`:" + peerLines(peers.Mates, chief))
+	} else {
+		b.WriteString(noPeers)
 	}
-	return "Your owner's other Mates. Ask one with zerops_message_mate, its name or projectId as `to`:" + peerLines(peers, chief)
+	if len(peers.Unreached) > 0 {
+		b.WriteString("\nNot askable from here:")
+		for _, u := range peers.Unreached {
+			b.WriteString("\n- " + unreachedLabel(u, chief) + ", projectId " + u.ProjectID + ": " + reachedWords(u.Words))
+		}
+	}
+	return b.String()
 }
 
-// resolvePeer is the peer `to` names: its project id, or its Mate name
-// matched case-insensitively (HQ holds no project names for peers). When it names none or several, nothing is
-// sent and the refusal lists the candidates.
-func resolvePeer(peers []hq.Peer, to string) (hq.Peer, string) {
+// unreachedLabel is how the agent is told a Mate it cannot ask.
+func unreachedLabel(u hq.Unreached, chief string) string {
+	label := mateLabel(u.ProjectID, u.ProjectName, u.MateName)
+	if chief != "" && u.ProjectID == chief {
+		label += ", your owner's Chief"
+	}
+	return label
+}
+
+// reachedWords are HQ's words on who lacks access to a Mate's project, else
+// the general ones.
+func reachedWords(said string) string {
+	if strings.TrimSpace(said) == "" {
+		return notReachedWords
+	}
+	return said
+}
+
+// unreachedRefusal refuses an ask to a Mate the agent cannot ask, in HQ's
+// words.
+func unreachedRefusal(u hq.Unreached) string {
+	return unreachedLabel(u, "") + " cannot be asked from here, so nothing was sent: " + reachedWords(u.Words)
+}
+
+// resolvePeer is the Mate `to` names, by its project id or its Mate name
+// matched case-insensitively (HQ holds no project names for peers), over the
+// Mates the agent can ask and those it cannot. One it can ask and no other
+// is sent to; one it cannot ask refuses in HQ's words; several or none
+// refuse and list the candidates.
+func resolvePeer(peers hq.PeerList, to string) (hq.Peer, string) {
 	to = strings.TrimSpace(to)
-	for _, p := range peers {
+	for _, p := range peers.Mates {
 		if p.ProjectID == to {
 			return p, ""
 		}
 	}
-	var matches []hq.Peer
-	for _, p := range peers {
-		if to != "" && strings.EqualFold(p.MateName, to) {
-			matches = append(matches, p)
+	for _, u := range peers.Unreached {
+		if u.ProjectID == to {
+			return hq.Peer{}, unreachedRefusal(u)
+		}
+	}
+	var mates []hq.Peer
+	var unreached []hq.Unreached
+	if to != "" {
+		for _, p := range peers.Mates {
+			if strings.EqualFold(p.MateName, to) {
+				mates = append(mates, p)
+			}
+		}
+		for _, u := range peers.Unreached {
+			if strings.EqualFold(u.MateName, to) {
+				unreached = append(unreached, u)
+			}
 		}
 	}
 	switch {
-	case len(matches) == 1:
-		return matches[0], ""
-	case len(matches) > 1:
-		return hq.Peer{}, "Several of your owner's Mates go by that name, so nothing was sent. Name one by its projectId:" + peerLines(matches, "")
-	case len(peers) == 0:
-		return hq.Peer{}, "There is no Mate of your owner by that name. " + noPeers
+	case len(mates)+len(unreached) > 1:
+		var b strings.Builder
+		b.WriteString("Several Mates you know go by that name, so nothing was sent. Name one by its projectId:" + peerLines(mates, ""))
+		for _, u := range unreached {
+			b.WriteString("\n- " + unreachedLabel(u, "") + ": not askable from here; projectId " + u.ProjectID)
+		}
+		return hq.Peer{}, b.String()
+	case len(mates) == 1:
+		return mates[0], ""
+	case len(unreached) == 1:
+		return hq.Peer{}, unreachedRefusal(unreached[0])
 	}
-	return hq.Peer{}, "There is no Mate of your owner by that name, so nothing was sent. Your owner's other Mates:" + peerLines(peers, "")
+	return hq.Peer{}, "There is no Mate you can ask by that name, so nothing was sent. " + listMates(peers, "")
 }
 
 // sentWords tells the agent where its message went and when the answer
@@ -256,7 +315,7 @@ func peersFailure(err error, undone string) string {
 	if hq.IsUnavailable(err) {
 		return "HQ did not answer, so " + undone + ". Try again in a moment."
 	}
-	return fmt.Sprintf("HQ refused to list your owner's Mates (%v), so %s.", err, undone)
+	return fmt.Sprintf("HQ refused to list the Mates you can ask (%v), so %s.", err, undone)
 }
 
 // sendRefusal is HQ's no to a message in words that say what to do.
@@ -276,7 +335,9 @@ func sendRefusal(err error) string {
 	case "too_many_requests/messages_per_hour":
 		return "Your owner's Mates sent the most messages allowed this hour; try later or ask your owner."
 	case "not_found/mate_not_found":
-		return "There is no Mate of your owner by that name."
+		return "There is no Mate you can ask by that name, so nothing was sent."
+	case "forbidden/project_not_reached":
+		return reachedWords(refused.Said)
 	case "conflict/self":
 		return "That is this Mate itself; ask another of your owner's Mates (zerops_list_mates lists them)."
 	case "invalid/words":

@@ -2,11 +2,48 @@ package hq
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 )
+
+// witness: internal/hq/client.go | BuildID: refusal.BuildID, Said: refusal.Words} → BuildID: refusal.BuildID}
+// witness: internal/hq/messages.go | 	Unreached []Unreached `json:"unreached"` → 	Unreached []Unreached `json:"-"`
+func TestClient_HMUnreached_HQsWordsOnWhoCannotBeAskedReachTheCaller(t *testing.T) {
+	t.Parallel()
+	const words = "Dana can use this Mate but cannot open the asked Mate's project in Zerops, so this Mate cannot ask it."
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"mates":[{"projectId":"p-blog","projectName":"","mateName":"Milo","awake":true,"receives":true,"signedIn":true}],"unreached":[{"projectId":"p-ops","projectName":"","mateName":"Vera","lacking":["Dana"],"words":"`+words+`"}]}`)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"code":"forbidden","reason":"project_not_reached","lacking":["Dana"],"words":"`+words+`"}`)
+	}))
+	t.Cleanup(srv.Close)
+	client := keyedClient(t, srv)
+
+	peers, err := client.Peers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := PeerList{
+		Mates:     []Peer{{ProjectID: "p-blog", MateName: "Milo", Awake: true, Receives: true, SignedIn: true}},
+		Unreached: []Unreached{{ProjectID: "p-ops", MateName: "Vera", Lacking: []string{"Dana"}, Words: words}},
+	}
+	if !reflect.DeepEqual(peers, want) {
+		t.Errorf("peers = %+v, want %+v", peers, want)
+	}
+	_, err = client.SendMessage(context.Background(), MessageSend{To: "p-ops", Words: "w"})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Reason != "project_not_reached" || refused.Said != words {
+		t.Errorf("send = %v, want project_not_reached saying HQ's words", err)
+	}
+}
 
 // witness: internal/hq/client.go | resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated → resp.StatusCode != http.StatusOK
 func TestClient_SendMessage_HQsCreatedAnswerIsTheSentMessage(t *testing.T) {

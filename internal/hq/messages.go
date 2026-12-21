@@ -74,15 +74,32 @@ type SentMessage struct {
 	Delivery string    `json:"delivery"`
 }
 
-// Peers lists the person's other Mates HQ lets this Mate message.
-func (c Client) Peers(ctx context.Context) ([]Peer, error) {
-	var answer struct {
-		Mates []Peer `json:"mates"`
-	}
+// Unreached is one of the owner's other Mates this Mate cannot ask: some,
+// not all, of the people who can use this Mate cannot open its project.
+// Lacking names them; Words is HQ's own sentence naming them and the way on.
+type Unreached struct {
+	ProjectID   string   `json:"projectId"`
+	ProjectName string   `json:"projectName"`
+	MateName    string   `json:"mateName"`
+	Lacking     []string `json:"lacking"`
+	Words       string   `json:"words"`
+}
+
+// PeerList is GET /api/mate/peers's answer: the Mates this Mate may ask,
+// and the owner's other Mates it may not, each with why.
+type PeerList struct {
+	Mates     []Peer      `json:"mates"`
+	Unreached []Unreached `json:"unreached"`
+}
+
+// Peers lists the Mates HQ lets this Mate ask, and those of its owner it
+// does not, with HQ's reason.
+func (c Client) Peers(ctx context.Context) (PeerList, error) {
+	var answer PeerList
 	if err := c.call.json(ctx, http.MethodGet, "/api/mate/peers", c.authorization(), nil, &answer); err != nil {
-		return nil, fmt.Errorf("list the person's Mates: %w", err)
+		return PeerList{}, fmt.Errorf("list the Mates you can ask: %w", err)
 	}
-	return answer.Mates, nil
+	return answer, nil
 }
 
 // SendMessage sends a message to another Mate of the person. HQ's refusals

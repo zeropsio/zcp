@@ -5359,8 +5359,9 @@ written.
 
 A Mate lists its person's other Mates and asks one of them for something in its project, with no
 click per message. "Its person's" means the same owner: both Mates' HQ records name the same,
-non-null owner in the same organisation. A Mate is never its own peer, and automated Mates are
-neither listed nor reachable. zcp lists and sends; HQ decides who may be reached, stores and
+non-null owner in the same organisation, and everyone who can use the asking Mate can open the
+asked Mate's project (zeropsio/mate-hq:spec/mate-link.md, "Who may ask a Mate"). A Mate is never its
+own peer, and automated Mates are neither listed nor reachable. zcp lists and sends; HQ decides who may be reached, stores and
 delivers each message, and makes the answer. zcp keeps no record of a message. The Chief is one of
 its person's Mates: a Mate asks it this way, and it hands project work to its person's other Mates
 this way, one message per Mate, several in one turn.
@@ -5370,14 +5371,17 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 (`internal/tools/mate_messages.go`).
 
 - `zerops_list_mates`, no input, lists the peers: each one's name and project, a plain state and
-  its `projectId`. The state is the first of these that holds: "needs an update" (it has not
+  its `projectId`; after them, the owner's other Mates HQ answers as unreached, each with HQ's words
+  on who cannot open its project and the way on. The state is the first of these that holds: "needs an update" (it has not
   advertised `identity.messages`), "asleep" (its link to HQ is closed), "not signed in" (no login
   of it has the owner as its present signer), else "awake". HQ's peers do not mark the person's
   Chief, so zcp names the peer whose project the `chief` of the Mate's state (§2.8) names as "your
   person's Chief"; no state heard marks none.
 - `zerops_message_mate` takes `{ to, words, attachmentTitle?, attachmentText? }`. `to` is a
-  Mate's name, matched case-insensitively against the peers, or its `projectId`. When it
-  names none or several, nothing is sent and the answer lists the candidates. Otherwise it sends
+  Mate's name, matched case-insensitively, or its `projectId`, over the peers and the unreached
+  Mates both. It sends only when `to` matches one peer and no unreached Mate; one unreached Mate
+  sends nothing and answers HQ's words; several matches, in either list, or none send nothing and
+  list the candidates, so a name never sends to a Mate other than the one the agent meant. Otherwise it sends
   and answers one JSON document, as the proposal tools do, in the one text block:
   `{ "message": { "id", "chainId", "hop", "to": { "projectId", "projectName", "mateName" },
   "delivery" }, "note" }`. The Mate's client reads `message` to draw the ask and, until an answer
@@ -5388,8 +5392,8 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 **The routes,** under `Authorization: Project <ZCP_API_KEY>`; the key names the sending Mate.
 
 - `GET /api/mate/peers` → `200 { "mates": [{ "projectId", "projectName", "mateName", "awake",
-  "receives", "signedIn" }] }`, by Mate name, then project name. A caller with no owner gets
-  `{ "mates": [] }`.
+  "receives", "signedIn" }], "unreached": [{ "projectId", "projectName", "mateName", "lacking",
+  "words" }] }`, each by Mate name, then project name. A caller with no owner gets empty lists.
 - `POST /api/mate/messages` with `{ "to": <projectId>, "words": <1–8000 characters>,
   "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> } }` → `201 { "id",
   "chainId", "hop", "to", "delivery" }`. `delivery` is, first that holds: `on-update` when the
@@ -5397,8 +5401,10 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
   reason }`: `400 invalid/to|words|attachment|serving` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),
   `403 forbidden/automated` (the caller is an automated Mate, whose peers list is empty too),
-  `404 not_found/mate_not_found` (no Mate there, another person's, automated, or ownerless, alike
-  so nothing leaks), `409 conflict/self`, `409 conflict/cannot_receive` (the caller's own latest
+  `404 not_found/mate_not_found` (no Mate there, another person's, automated, ownerless, or in a
+  project none of the asking Mate's people can open, alike so nothing leaks),
+  `403 forbidden/project_not_reached` (some of them cannot open it: `lacking` names them and
+  `words`, which zcp passes to the agent unchanged, say so and the way on), `409 conflict/self`, `409 conflict/cannot_receive` (the caller's own latest
   overview does not advertise `identity.messages`, so it could not take the answer),
   `409 conflict/too_many_hops`, and `429 too_many_requests/messages_per_hour`. `serving` names the
   message the sending run answers, as the Mate server's serving file holds it at the send (C-17 of

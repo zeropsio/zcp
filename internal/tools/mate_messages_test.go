@@ -10,13 +10,62 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 )
 
-var messagePeers = []hq.Peer{
+var messagePeers = hq.PeerList{Mates: []hq.Peer{
 	{ProjectID: "p-shop", ProjectName: "shop - Rhea", MateName: "Rhea", Awake: true, Receives: true, SignedIn: true},
 	{ProjectID: "p-blog", ProjectName: "blog - Milo", MateName: "Milo", Receives: true},
 	{ProjectID: "p-docs", ProjectName: "docs - Milo", MateName: "Milo", Awake: true, Receives: true, SignedIn: true},
+}}
+
+// hqLackingWords stands for HQ's words on a Mate some of the asker's people cannot open.
+const hqLackingWords = "Dana can use this Mate but cannot open the asked Mate's project in Zerops, so this Mate cannot ask it."
+
+// askablePeers holds one Mate the agent can ask and two it cannot, one of
+// them named like the askable one.
+var askablePeers = hq.PeerList{
+	Mates: []hq.Peer{{ProjectID: "p-blog", MateName: "Milo", Awake: true, Receives: true, SignedIn: true}},
+	Unreached: []hq.Unreached{
+		{ProjectID: "p-ops", MateName: "Milo", Lacking: []string{"Dana"}, Words: hqLackingWords},
+		{ProjectID: "p-pay", MateName: "Vera", Lacking: []string{"Dana"}, Words: hqLackingWords},
+	},
+}
+
+// witness: internal/tools/mate_messages.go | case len(mates)+len(unreached) > 1: → case len(mates) > 1:
+// witness: internal/tools/mate_messages.go | if u.ProjectID == to { → if u.ProjectID == "" {
+// witness: internal/tools/mate_messages.go | case len(unreached) == 1: → case len(unreached) == 9:
+// witness: internal/tools/mate_messages.go | b.WriteString("\nNot askable from here:") → b.WriteString("")
+// witness: internal/tools/mate_messages.go | 		return reachedWords(refused.Said) → 		return notReachedWords
+func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, to, sent string
+		refusal        []string
+	}{
+		{name: "askable by id", to: "p-blog", sent: "p-blog"},
+		{name: "unreached by id", to: "p-ops", refusal: []string{"Milo cannot be asked from here", hqLackingWords}},
+		{name: "unreached by name", to: "vera", refusal: []string{"Vera cannot be asked from here", hqLackingWords}},
+		{name: "one name in both lists", to: "Milo", refusal: []string{"Several Mates", "projectId p-blog", "Milo: not askable from here; projectId p-ops"}},
+		{name: "no such Mate", to: "Rhea", refusal: []string{"There is no Mate you can ask by that name", "Not askable from here:", "- Vera, projectId p-pay: " + hqLackingWords}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			peer, refusal := resolvePeer(askablePeers, tc.to)
+			if peer.ProjectID != tc.sent {
+				t.Errorf("resolvePeer(%q) sends to %q, want %q (refusal %q)", tc.to, peer.ProjectID, tc.sent, refusal)
+			}
+			for _, want := range tc.refusal {
+				if !strings.Contains(refusal, want) {
+					t.Errorf("refusal %q lacks %q", refusal, want)
+				}
+			}
+		})
+	}
+	if got := sendRefusal(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "project_not_reached", Said: hqLackingWords}); got != hqLackingWords {
+		t.Errorf("sendRefusal(project_not_reached) = %q, want HQ's words", got)
+	}
 }
 
 // witness: internal/tools/mate_messages.go | strings.EqualFold(p.MateName, to) → p.MateName == to
+// witness: internal/tools/mate_messages.go | case len(mates) == 1: → case len(mates) == 9:
 func TestResolvePeer_MateNameInAnyCase_NamesThatMate(t *testing.T) {
 	t.Parallel()
 	peer, refusal := resolvePeer(messagePeers, " rhea ")
@@ -25,11 +74,11 @@ func TestResolvePeer_MateNameInAnyCase_NamesThatMate(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_messages.go | case len(matches) == 1: → case len(matches) >= 1:
+// witness: internal/tools/mate_messages.go | case len(mates)+len(unreached) > 1: → case len(mates)+len(unreached) > 2:
 func TestResolvePeer_NameSeveralMatesGoBy_SendsToNone(t *testing.T) {
 	t.Parallel()
 	peer, refusal := resolvePeer(messagePeers, "Milo")
-	if refusal == "" || peer.ProjectID != "" {
+	if !strings.Contains(refusal, "Several Mates") || peer.ProjectID != "" {
 		t.Errorf("resolvePeer = %+v, %q; want no Mate and a refusal listing the candidates", peer, refusal)
 	}
 }
