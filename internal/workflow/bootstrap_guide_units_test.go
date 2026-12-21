@@ -9,7 +9,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/workflow/bootstrap_guide_assembly.go | stage: serves the Preview for accepted versions → stage: preview
+// witness: internal/workflow/bootstrap_guide_assembly.go | stage: main's preview, runs main → stage: preview
 func TestBootstrapGuide_BGURLs_LabelsStageByEnvironment(t *testing.T) {
 	t.Parallel()
 	urls := []RuntimeURL{
@@ -27,7 +27,7 @@ func TestBootstrapGuide_BGURLs_LabelsStageByEnvironment(t *testing.T) {
 	const mate = "## Runtime URLs\n\n" + draft + "\n\n" +
 		"| Hostname | Role | URL |\n|---|---|---|\n" +
 		"| `appdev` | dev | https://dev.example |\n" +
-		"| `appstage` | stage: serves the Preview for accepted versions | https://stage.example |\n" + footer
+		"| `appstage` | stage: main's preview, runs main | https://stage.example |\n" + footer
 	for _, tc := range []struct {
 		name string
 		urls []RuntimeURL
@@ -84,5 +84,48 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 	}
 	if _, err := mate.BootstrapStartWithRoute("proj-1", intent, BootstrapRouteRecipe, "laravel-minimal"); err == nil || !strings.Contains(err.Error(), "route=classic") {
 		t.Fatalf("Mate recipe route: err = %v, want a refusal naming route=classic", err)
+	}
+}
+
+// witness: internal/workflow/bootstrap_guide_assembly.go | if state.Bootstrap.Plan.Repository != "" { → if false {
+// witness: internal/workflow/bootstrap_guide_assembly.go | if plan.Draft == "" { → if plan.Draft != "" {
+func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
+	t.Parallel()
+	targets := []BootstrapTarget{{Runtime: RuntimeTarget{
+		DevHostname: "apppool", ExplicitStage: "appstage", Type: "nodejs@22", BootstrapMode: "standard", IsExisting: true,
+	}}}
+	for _, tc := range []struct {
+		name, draft string
+		want        []string
+	}{
+		{name: "built from main", want: []string{
+			"built from repository \"app\" at the head of its main, the merged code",
+			"**apppool**: the part's dev pool (nodejs@22 toolchain), built from main",
+			"**appstage** (nodejs@22): the part's main's preview, running main.",
+			"There is no Draft: the code is in main",
+			"pools=[\"apppool\"]",
+		}},
+		{name: "riding on a Draft", draft: "mate/p1/3", want: []string{
+			"at the head of the Draft's branch \"mate/p1/3\"",
+			"**appstage** (nodejs@22): the part's main's preview, imported once the Draft merges.",
+			"The person opens the Draft in Mate once it is ready",
+			"branch=\"mate/p1/3\"",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state := &WorkflowState{Bootstrap: &BootstrapState{Plan: &ServicePlan{Targets: targets, Repository: "app", Draft: tc.draft}}}
+			got := BuildTransitionMessage(state)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("closing lacks %q:\n%s", want, got)
+				}
+			}
+			for _, forbidden := range []string{"adopted as they are", "nothing deployed", "deployed=false", "first deploy for"} {
+				if strings.Contains(got, forbidden) {
+					t.Errorf("closing says %q:\n%s", forbidden, got)
+				}
+			}
+		})
 	}
 }

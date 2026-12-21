@@ -540,7 +540,7 @@ func FormatRuntimeURLsForGuide(urls []RuntimeURL, mateEnabled bool, draftGuidanc
 	for _, u := range urls {
 		role := u.Role
 		if mateEnabled && u.Role == RuntimeURLRoleStage {
-			role = "stage: serves the Preview for accepted versions"
+			role = "stage: main's preview, runs main"
 		} else if !mateEnabled && u.Handoff {
 			role += " (handoff)"
 		}
@@ -557,6 +557,12 @@ const bootstrapCompleteMsg = "Bootstrap complete."
 func BuildTransitionMessage(state *WorkflowState) string {
 	if state == nil || state.Bootstrap == nil || state.Bootstrap.Plan == nil {
 		return bootstrapCompleteMsg
+	}
+
+	// A Mate's pooled plan records its parts as existing targets, but its
+	// discover built them from the repository: never an adoption.
+	if state.Bootstrap.Plan.Repository != "" {
+		return buildPooledTransitionMessage(state.Bootstrap.Plan)
 	}
 
 	// Adoption: all targets are existing services — no code was generated or deployed.
@@ -617,6 +623,53 @@ func planHasBuildFromGit(plan *ServicePlan) bool {
 	return false
 }
 
+// PooledMainURLGuidance is a Mate's runtime-URL guidance once a pooled plan's
+// parts were built from main: there is no Draft to open.
+const PooledMainURLGuidance = "There is no Draft to open: each stage below is its part's main's preview and runs main, the repository's merged code. Tell the person they can look at it there."
+
+// buildPooledTransitionMessage is the closing summary of a Mate's pooled
+// plan (docs/spec-mate.md §2.8b B-9): its discover built each part from the
+// repository, so the summary says what runs where — from main, or from the
+// head of the Draft the parts ride on while main lacks their setups.
+func buildPooledTransitionMessage(plan *ServicePlan) string {
+	var sb strings.Builder
+	pools := make([]string, 0, len(plan.Targets))
+	for _, t := range plan.Targets {
+		pools = append(pools, fmt.Sprintf("%q", t.Runtime.DevHostname))
+	}
+	if plan.Draft == "" {
+		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of its main, the merged code: nothing was adopted as it stood and nothing waits for a first deploy.\n\n## What runs where\n\n", bootstrapCompleteMsg, plan.Repository)
+		for _, t := range plan.Targets {
+			fmt.Fprintf(&sb, "- **%s**: the part's dev pool (%s toolchain), built from main; a lease takes one of its containers for a branch.\n", t.Runtime.DevHostname, t.Runtime.Type)
+			for _, stage := range t.Runtime.StageHostnames() {
+				fmt.Fprintf(&sb, "  - **%s** (%s): the part's main's preview, running main.\n", stage, t.Runtime.StageEffectiveType())
+			}
+			writeDependencies(&sb, t.Dependencies)
+		}
+		sb.WriteString("\nEach row of the discover answer's `parts` names the commit it was built at; a stage that row marks not built has its cause there.\n")
+		sb.WriteString("\nThere is no Draft: the code is in main, and nothing was committed, pushed or proposed. A release takes main to production. Tell the person in plain words: their repository's code is in the merged code and its preview runs at the address below.\n")
+		fmt.Fprintf(&sb, "\nNext: to change a part, take a lease of its pool on a branch of its own: `zerops_lease action=\"acquire\" pools=[%s] branch=\"<your branch>\"`. That branch's Draft is what the person opens in Mate.\n", strings.Join(pools, ", "))
+		return sb.String()
+	}
+	fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of the Draft's branch %q, which carries their setups while main lacks them: nothing was adopted as it stood.\n\n## What runs where\n\n", bootstrapCompleteMsg, plan.Repository, plan.Draft)
+	for _, t := range plan.Targets {
+		fmt.Fprintf(&sb, "- **%s**: the part's dev pool (%s toolchain), built from the Draft's branch; a lease takes one of its containers for a branch.\n", t.Runtime.DevHostname, t.Runtime.Type)
+		for _, stage := range t.Runtime.StageHostnames() {
+			fmt.Fprintf(&sb, "  - **%s** (%s): the part's main's preview, imported once the Draft merges.\n", stage, t.Runtime.StageEffectiveType())
+		}
+		writeDependencies(&sb, t.Dependencies)
+	}
+	sb.WriteString("\nThe person opens the Draft in Mate once it is ready; its merge brings the part into main and its stage.\n")
+	fmt.Fprintf(&sb, "\nNext: work on the Draft's branch through a lease of its pool: `zerops_lease action=\"acquire\" pools=[%s] branch=%q`.\n", strings.Join(pools, ", "), plan.Draft)
+	return sb.String()
+}
+
+func writeDependencies(sb *strings.Builder, deps []Dependency) {
+	for _, d := range deps {
+		fmt.Fprintf(sb, "  - %s (%s)\n", d.Hostname, d.Type)
+	}
+}
+
 // buildAdoptionTransitionMessage creates a summary for pure-adoption bootstraps.
 // Existing services keep their code and configuration — no hello-world was deployed.
 func buildAdoptionTransitionMessage(state *WorkflowState) string {
@@ -646,8 +699,6 @@ func writeServiceList(sb *strings.Builder, plan *ServicePlan) {
 				}
 			}
 		}
-		for _, d := range t.Dependencies {
-			fmt.Fprintf(sb, "  - %s (%s)\n", d.Hostname, d.Type)
-		}
+		writeDependencies(sb, t.Dependencies)
 	}
 }

@@ -324,7 +324,11 @@ func populateRuntimeURLs(ctx context.Context, client platform.Client, projectID 
 	}
 
 	resp.RuntimeURLs = buildRuntimeURLs(ctx, client, projectID, services, state.Bootstrap.Plan, mateEnabled)
-	guidance := workflow.FormatRuntimeURLsForGuide(resp.RuntimeURLs, mateEnabled, standupDraftReady)
+	draftGuidance := standupDraftReady
+	if plan := state.Bootstrap.Plan; plan.Repository != "" && plan.Draft == "" {
+		draftGuidance = workflow.PooledMainURLGuidance
+	}
+	guidance := workflow.FormatRuntimeURLsForGuide(resp.RuntimeURLs, mateEnabled, draftGuidance)
 	if resp.Current != nil {
 		resp.Current.DetailedGuide += "\n\n" + guidance
 	} else {

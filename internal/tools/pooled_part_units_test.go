@@ -711,3 +711,40 @@ func TestFixedOnDraft_PPSetupDoor_TheFixIsTheMatesDraftWhereverTheCodeIsKept(t *
 		})
 	}
 }
+
+// PP-DONE — see pooled_part_SENTENCES.md.
+// witness: internal/tools/workflow_bootstrap.go | if plan := state.Bootstrap.Plan; plan.Repository != "" && plan.Draft == "" { → if plan := state.Bootstrap.Plan; false && plan.Repository != "" {
+func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
+	t.Parallel()
+	f := newPooledPlanFixture(t)
+	engine := startedMateEngine(t, f.dir)
+	plan := pooledParts("app")
+	completedPooledDiscover(t, engine, plan, "app")
+	if err := workflow.AdoptPoolPair(f.dir, pooledPlanTargets(plan)[0], "pool-1", "2026-12-21"); err != nil {
+		t.Fatalf("record the pool pair: %v", err)
+	}
+	client := platform.NewMock().WithProject(&platform.Project{ID: "p1", SubdomainHost: "a006.prg1.zerops.app"}).WithServices([]platform.ServiceStack{
+		{ID: "pool-1", Name: "apppool", Status: platform.ReadServiceStatus("ACTIVE")},
+		{ID: "stage-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}},
+	})
+	input := WorkflowInput{Step: workflow.StepProvision, Attestation: "the parts stand"}
+	result, _, err := handleBootstrapComplete(t.Context(), engine, client, nil, nil, input, nil, "p1", f.dir, nil, nil, f.rt, f.birth)
+	if err != nil || result.IsError {
+		t.Fatalf("complete provision: %v %s", err, extractText(result))
+	}
+	text := extractText(result)
+	for _, want := range []string{
+		"built from repository \\\"app\\\" at the head of its main",
+		"There is no Draft to open: each stage below is its part's main's preview",
+		"https://appstage-a006-3000.prg1.zerops.app",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("closing answer lacks %q:\n%s", want, text)
+		}
+	}
+	for _, forbidden := range []string{"adopted as they are", "Once the draft is ready", "set from minContainers"} {
+		if strings.Contains(text, forbidden) {
+			t.Errorf("closing answer says %q:\n%s", forbidden, text)
+		}
+	}
+}

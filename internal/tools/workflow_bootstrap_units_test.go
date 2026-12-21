@@ -64,7 +64,7 @@ func TestBootstrapResponse_BRUrls_MateCompletionAndStatus(t *testing.T) {
 			}
 			for _, want := range []string{
 				"Once the draft is ready, tell the person they can open it in Mate.",
-				"stage: serves the Preview for accepted versions",
+				"stage: main's preview, runs main",
 				"https://appstage-a006-3000.prg1.zerops.app",
 			} {
 				if !strings.Contains(guide, want) {
