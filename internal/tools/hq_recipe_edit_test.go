@@ -75,10 +75,10 @@ func (f *fakeHQ) matePush(base, branch, path string, edit func(string) string) (
 	return commit, string(output), err
 }
 
-// leanProduction is the kiosk's correction of its Small Production tier
-// (2026-10-25): shared CPU where zcp's floor wrote dedicated.
+// leanProduction is a person's correction of the Small Production tier
+// zcp drafted: dedicated CPU, which they asked for, where zcp wrote shared.
 func leanProduction(body string) string {
-	return strings.ReplaceAll(body, "cpuMode: DEDICATED", "cpuMode: SHARED")
+	return strings.ReplaceAll(body, "cpuMode: SHARED", "cpuMode: DEDICATED")
 }
 
 // TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone
@@ -96,8 +96,8 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 	const wantBranch = "recipe/lean-production"
 	lab := newScalingLab(t)
 	client := scalingRecipeClient(1, 0.25)
-	if !strings.Contains(lab.hq.recipeFiles("main")[recipeProdTier], "cpuMode: DEDICATED") {
-		t.Fatalf("the merged Small Production carries no dedicated CPU:\n%s", lab.hq.recipeFiles("main")[recipeProdTier])
+	if !strings.Contains(lab.hq.recipeFiles("main")[recipeProdTier], "cpuMode: SHARED") {
+		t.Fatalf("the merged Small Production carries no shared CPU:\n%s", lab.hq.recipeFiles("main")[recipeProdTier])
 	}
 	// The Mate's two pushes, as HQ refused them: onto the merged
 	// change's branch, and to a mate/ branch no change binds.
@@ -155,7 +155,7 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 
 	lab.hq.mergeChange(hq.RecipeRepo, 2)
 	landed := lab.hq.recipeFiles("main")[recipeProdTier]
-	if !strings.Contains(landed, "cpuMode: SHARED") || strings.Contains(landed, "cpuMode: DEDICATED") {
+	if !strings.Contains(landed, "cpuMode: DEDICATED") || strings.Contains(landed, "cpuMode: SHARED") {
 		t.Fatalf("the correction did not land:\n%s", landed)
 	}
 	if outcome := lab.proposeRecipe(client); outcome.Committed || outcome.Created {

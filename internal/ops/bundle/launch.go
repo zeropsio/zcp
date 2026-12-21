@@ -17,10 +17,11 @@ import (
 // replication for stateless apps.
 const runtimeProductionMinContainers = 2
 
-// runtimeProductionCPUMode is the default CPU mode for production
-// runtime services. DEDICATED removes the noisy-neighbor variance of
-// SHARED at the cost of higher per-container price.
-const runtimeProductionCPUMode = "DEDICATED"
+// runtimeProductionCPUMode is the CPU mode production runtime services are
+// created with. SHARED: dedicated cores cost several times more per container
+// and few apps need them, so DEDICATED is the person's choice, made by scaling
+// the service or editing the tier, never zcp's default.
+const runtimeProductionCPUMode = "SHARED"
 
 // LaunchMarker is the production project's description a launch creates it
 // with: what tells the launch's own project from any other of the same name
@@ -349,8 +350,8 @@ func runtimeEntryFromInput(r LaunchRuntimeInput, classifications map[string]topo
 		entry["maxContainers"] = minContainers
 	}
 
-	// Transform 2 — cpuMode DEDICATED for production (a named transform: warn
-	// when it overrides a non-DEDICATED source rather than silently flipping it).
+	// Transform 2 — production's cpuMode (a named transform: warn when it
+	// overrides a different source mode rather than silently flipping it).
 	va, _ := entry["verticalAutoscaling"].(map[string]any)
 	if va == nil {
 		va = map[string]any{}

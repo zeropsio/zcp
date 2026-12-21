@@ -1,6 +1,6 @@
 #zeropsPreprocessor=on
 # The Small Production tier. Production: every runtime replicated, every managed
-# service highly available, dedicated CPU.
+# service highly available, shared CPU.
 #
 # Set before this environment can work: SENDGRID_API_KEY, STRIPE_API_KEY,
 # STRIPE_WEBHOOK_SECRET and SUPERADMIN_PASSWORD in the project;
@@ -77,7 +77,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 5
       minRam: 1
@@ -97,7 +97,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 5
       minRam: 1

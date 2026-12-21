@@ -1,5 +1,5 @@
 # The Small Production tier. Production: every runtime replicated, every managed
-# service highly available, dedicated CPU.
+# service highly available, shared CPU.
 #
 # zcp wrote this file from the Mate "mono-mate". It is the group's now: a person
 # may edit it. zcp adds only a whole tier the group repo lacks; into a tier it
@@ -34,7 +34,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 2
       minRam: 1
@@ -49,7 +49,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 2
       minRam: 1
@@ -66,7 +66,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 2
       minRam: 1

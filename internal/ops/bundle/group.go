@@ -292,7 +292,7 @@ var groupTiers = []groupTierPolicy{
 	},
 	{
 		index: 4, title: "Small Production", slug: "small-production",
-		summary:       "Production: every runtime replicated, every managed service highly available, dedicated CPU.",
+		summary:       "Production: every runtime replicated, every managed service highly available, shared CPU.",
 		promoteHA:     true,
 		minContainers: runtimeProductionMinContainers, cpuMode: runtimeProductionCPUMode,
 		projectSuffix: "production", released: true,

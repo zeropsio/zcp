@@ -150,7 +150,7 @@ func TestBuildLaunch_RepoURLStillRequired(t *testing.T) {
 func TestBuildLaunch_ScalingMaxContainersClampAndCPUModeWarn(t *testing.T) {
 	t.Parallel()
 	in := launchInputsWith(launchYAMLWithDBRef, nil)
-	in.Runtimes[0].Scaling = &Scaling{MinContainers: 1, MaxContainers: 1, CPUMode: "SHARED"}
+	in.Runtimes[0].Scaling = &Scaling{MinContainers: 1, MaxContainers: 1, CPUMode: "DEDICATED"}
 	b, err := BuildLaunch(in, nil)
 	if err != nil {
 		t.Fatalf("BuildLaunch: %v", err)
@@ -169,7 +169,7 @@ func TestBuildLaunch_ScalingMaxContainersClampAndCPUModeWarn(t *testing.T) {
 		if strings.Contains(w, "maxContainers 1→2") {
 			maxWarn = true
 		}
-		if strings.Contains(w, "cpuMode SHARED→DEDICATED") {
+		if strings.Contains(w, "cpuMode DEDICATED→SHARED") {
 			cpuWarn = true
 		}
 	}
@@ -177,7 +177,7 @@ func TestBuildLaunch_ScalingMaxContainersClampAndCPUModeWarn(t *testing.T) {
 		t.Errorf("expected a named maxContainers-clamp warning, got %v", b.Warnings)
 	}
 	if !cpuWarn {
-		t.Errorf("expected a named cpuMode SHARED→DEDICATED warning, got %v", b.Warnings)
+		t.Errorf("expected a named cpuMode DEDICATED→SHARED warning, got %v", b.Warnings)
 	}
 }
 
@@ -193,7 +193,7 @@ func hasManagedUnreferencedWarning(warnings []string, host string) bool {
 // TestBuildLaunch_ScalingReflectWithFloorAndWarns pins R7-P4: launch reflects
 // the source scaling then applies named production transforms — minContainers
 // floored to the HA minimum WITH a warning when the source is below it, source
-// bounds reflected, cpuMode forced to DEDICATED.
+// bounds reflected, cpuMode SHARED.
 func TestBuildLaunch_ScalingReflectWithFloorAndWarns(t *testing.T) {
 	t.Parallel()
 	in := launchInputsWith(launchYAMLWithDBRef, nil)
@@ -216,8 +216,8 @@ func TestBuildLaunch_ScalingReflectWithFloorAndWarns(t *testing.T) {
 	if !floorWarn {
 		t.Errorf("expected a named minContainers floor warning, got %v", b.Warnings)
 	}
-	// The prod floor + reflected source bounds + DEDICATED land in the YAML.
-	for _, want := range []string{"minContainers: 2", "maxContainers: 4", "maxCpu: 6", "maxRam: 8", "cpuMode: DEDICATED"} {
+	// The prod floor + reflected source bounds + SHARED land in the YAML.
+	for _, want := range []string{"minContainers: 2", "maxContainers: 4", "maxCpu: 6", "maxRam: 8", "cpuMode: SHARED"} {
 		if !strings.Contains(b.ImportYAML, want) {
 			t.Errorf("import YAML missing %q:\n%s", want, b.ImportYAML)
 		}

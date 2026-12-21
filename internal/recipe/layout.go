@@ -19,7 +19,7 @@
 //
 // zcp already composes the two hard tiers. `bundle.BuildExport` produces the
 // source-shaped import, and `bundle.BuildLaunch` applies the production
-// transforms — HA promotion, DEDICATED cpuMode, minContainers, pipeline-first
+// transforms — HA promotion, shared cpuMode, minContainers, pipeline-first
 // `startWithoutCode`. This package is the missing half: it turns composed
 // tiers into the files a recipe is made of, so what an agent builds can be
 // stored, re-created, or published without a second format being invented for

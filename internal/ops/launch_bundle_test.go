@@ -232,9 +232,10 @@ func TestBuildLaunchBundle_RuntimeMinContainersOverride(t *testing.T) {
 	}
 }
 
-// TestBuildLaunchBundle_RuntimeCPUModeDedicated verifies cpuMode DEDICATED
-// on runtime verticalAutoscaling.
-func TestBuildLaunchBundle_RuntimeCPUModeDedicated(t *testing.T) {
+// TestBuildLaunchBundle_RuntimeCPUModeShared verifies cpuMode SHARED on
+// runtime verticalAutoscaling: dedicated CPU is the person's choice.
+// witness: internal/ops/bundle/launch.go | const runtimeProductionCPUMode = "SHARED" → const runtimeProductionCPUMode = "DEDICATED"
+func TestBuildLaunchBundle_RuntimeCPUModeShared(t *testing.T) {
 	t.Parallel()
 	inputs := minimalLaunchInputs()
 	cls := classifyAllPlain(inputs.ProjectEnvs)
@@ -249,8 +250,8 @@ func TestBuildLaunchBundle_RuntimeCPUModeDedicated(t *testing.T) {
 	if !ok {
 		t.Fatal("expected verticalAutoscaling map on runtime")
 	}
-	if autoscaling["cpuMode"] != "DEDICATED" {
-		t.Errorf("expected cpuMode DEDICATED, got %v", autoscaling["cpuMode"])
+	if autoscaling["cpuMode"] != "SHARED" {
+		t.Errorf("expected cpuMode SHARED, got %v", autoscaling["cpuMode"])
 	}
 }
 

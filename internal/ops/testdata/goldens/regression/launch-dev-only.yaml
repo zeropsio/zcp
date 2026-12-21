@@ -14,7 +14,7 @@ services:
       startWithoutCode: true
       type: nodejs@22
       verticalAutoscaling:
-        cpuMode: DEDICATED
+        cpuMode: SHARED
         minRam: 0.5
     - hostname: db
       priority: 10

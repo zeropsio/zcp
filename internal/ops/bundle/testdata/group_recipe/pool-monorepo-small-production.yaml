@@ -1,5 +1,5 @@
 # The Small Production tier. Production: every runtime replicated, every managed
-# service highly available, dedicated CPU.
+# service highly available, shared CPU.
 #
 # zcp wrote this file from the Mate "Acme Apps - Pip". It is the group's now: a
 # person may edit it. zcp adds only a whole tier the group repo lacks; into a
@@ -19,7 +19,7 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-pip sha256=97d554442c76c50818b3a65450f225c17af714ef3bade1f2a2c36511edf059e7
+# zcp-recipe: p-pip sha256=1e09a5dc94c5aed0349099f5de2171c38e5c44d85696d4a5d377e3e3d13fd54d
 
 project:
   name: acme-apps production
@@ -35,7 +35,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 2
       minRam: 0.25
@@ -50,7 +50,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 2
       minRam: 0.25
@@ -65,7 +65,7 @@ services:
     minContainers: 2
     maxContainers: 2
     verticalAutoscaling:
-      cpuMode: DEDICATED
+      cpuMode: SHARED
       minCpu: 1
       maxCpu: 4
       minRam: 0.5

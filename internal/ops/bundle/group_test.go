@@ -356,7 +356,7 @@ func TestBuildGroupRecipe_ProductionTransform(t *testing.T) {
 		wantManagedType  string
 	}{
 		{"3 — Stage", "acme stage", 1, "SHARED", "postgresql:single@18"},
-		{"4 — Small Production", "acme production", 2, "DEDICATED", "postgresql:ha@18"},
+		{"4 — Small Production", "acme production", 2, "SHARED", "postgresql:ha@18"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.dir, func(t *testing.T) {

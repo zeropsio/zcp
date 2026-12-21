@@ -31,7 +31,7 @@ type ExportBundle struct {
 
 // LaunchBundle is the composer output for launch-production. Same
 // general shape as ExportBundle but specialized for the launch flow:
-// prod-tier transforms applied (HA promotion, DEDICATED cpuMode,
+// prod-tier transforms applied (HA promotion, shared cpuMode,
 // minContainers), source snapshot hashes recorded for immutability
 // guard.
 //
