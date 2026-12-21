@@ -14,9 +14,12 @@ import (
 
 // HeldRuntimes reads what a tier file holds of the app's parts: each runtime
 // built from a repository with a named setup, under the hostname the tier
-// gives it, its repository as a recipe names it (publicRepoURL). A file that
-// does not parse holds nothing it can be read back by.
-func HeldRuntimes(body string) []HeldRuntime {
+// gives it, its repository as place answers for the address a recipe names
+// it by (publicRepoURL) — the address HQ serves an application repository at
+// now (hq.Client.TierRepoURL), which a tier written while HQ had another
+// host names too. A file that does not parse holds nothing it can be read
+// back by.
+func HeldRuntimes(body string, place func(repoURL string) string) []HeldRuntime {
 	var doc struct {
 		Services []struct {
 			Hostname     string `yaml:"hostname"`
@@ -37,7 +40,7 @@ func HeldRuntimes(body string) []HeldRuntime {
 		if private {
 			continue
 		}
-		held = append(held, HeldRuntime{Hostname: host, RepoURL: repo, SetupName: setup})
+		held = append(held, HeldRuntime{Hostname: host, RepoURL: place(repo), SetupName: setup})
 	}
 	return held
 }
@@ -335,7 +338,7 @@ func TierCallerValues(mainBody, composedBody string, added []string) map[string]
 // neither is a managed service. A key main's entry already has, or main's
 // project vault sets, stays as main has it.
 func TierLinkValues(mainBody, composedBody string) map[string][]string {
-	held := HeldRuntimes(mainBody)
+	held := HeldRuntimes(mainBody, topology.CanonicalRepoURL)
 	parts := make([]string, 0, len(held))
 	for _, h := range held {
 		parts = append(parts, h.Hostname)

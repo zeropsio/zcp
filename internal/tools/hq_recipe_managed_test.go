@@ -10,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // cacheService is a Valkey the Mate adds to its project after the group's
@@ -94,7 +95,7 @@ func TestGroupRecipeService_ManagedAdded_ProposedIntoEveryTierLackingIt(t *testi
 		if back, err := bundle.RemoveTierService(body, "cache"); err != nil || back != main[path] {
 			t.Errorf("%s: the proposal changes more than the cache (%v):\n%s", path, err, body)
 		}
-		for _, held := range bundle.HeldRuntimes(body) {
+		for _, held := range bundle.HeldRuntimes(body, topology.CanonicalRepoURL) {
 			if strings.Index(body, "- hostname: cache\n") > strings.Index(body, "- hostname: "+held.Hostname+"\n") {
 				t.Errorf("%s lists the cache after the runtime %s, which reads it:\n%s", path, held.Hostname, body)
 			}

@@ -13,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // The app's link to the api, set on its stage after the tiers landed,
@@ -30,6 +31,7 @@ func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testi
 	}
 	pool := poolEntry("apppool") + "    vault:\n      API_URL: http://apistage:8080\n"
 	tiers := recipeTiers{
+		place: topology.CanonicalRepoURL,
 		composed: []recipe.File{
 			{Path: paths[hq.RecipeTierMate], Body: tierBody("shop-mate", dbEntry, pool, app("appstage", "apistage"), poolEntry("apipool"), tierEntry("apistage", "nodejs@22", shopRepo, "api"))},
 			{Path: paths[hq.RecipeTierStage], Body: tierBody("shop-stage", dbEntry, app("app", "api"), tierEntry("api", "nodejs@22", shopRepo, "api"))},

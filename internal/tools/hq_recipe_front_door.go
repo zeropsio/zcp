@@ -16,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // An application with a storefront and an API beside it answers at both, and
@@ -76,7 +77,7 @@ func recipeGroupParts(ctx context.Context, scratch *hq.Scratch, main string) (ru
 		}
 		held = true
 		opened := tierPublicHosts(body)
-		for _, part := range bundle.HeldRuntimes(body) {
+		for _, part := range bundle.HeldRuntimes(body, topology.CanonicalRepoURL) {
 			if !slices.Contains(runtimes, part.Hostname) {
 				runtimes = append(runtimes, part.Hostname)
 			}

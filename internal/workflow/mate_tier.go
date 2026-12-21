@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -144,7 +144,7 @@ type MateTier struct {
 // HQ and appID the application HQ holds it in: a runtime is a pair's half
 // only when it builds from a repository of that application there,
 // `<address>/git/<orgID>/<appID>/<repo>` (or, in a tier written before HQ
-// named the organisation, `<address>/git/<appID>/<repo>`; hqRepoOf). A legacy
+// named the organisation, `<address>/git/<appID>/<repo>`; hq.RepoOf). A legacy
 // `/git/<appID>/<repo>` path naming this application also survives an HQ
 // host migration; the repository is still read from the current HQ.
 //
@@ -218,7 +218,7 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 		case source == "":
 			skip.Reason = MateTierSkipNoRepository
 		default:
-			app, _, onHQ := hqRepoOf(source, address, appID)
+			app, _, onHQ := hq.RepoOf(source, address, appID)
 			if !onHQ {
 				skip.Reason = MateTierSkipPlatformBuild
 				break
@@ -238,7 +238,7 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 
 	for _, repo := range order {
 		members := byRepo[repo]
-		_, name, _ := hqRepoOf(repo, address, appID)
+		_, name, _ := hq.RepoOf(repo, address, appID)
 		runtimes := make([]recipeImportService, len(members))
 		for i, m := range members {
 			runtimes[i] = m.svc
@@ -481,48 +481,4 @@ func vaultAndLegacyEnvs(vault importVault, legacy ...map[string]any) map[string]
 	}
 	maps.Copy(envs, vault)
 	return envs
-}
-
-// hqRepoOf is the application and repository a repository URL names in HQ.
-// HQ serves a repository at `<address>/git/<orgID>/<appID>/<repo>`
-// (hq.RepoURLAt, what zcp's group recipe writes); a tier written before HQ
-// named the organisation carries `<address>/git/<appID>/<repo>`, and still
-// names the same repository: the application, never the organisation, is
-// what places it in HQ. On another HTTPS host, as a tier written before HQ
-// moved names it, the exact `/git/<orgID>/<ownAppID>/<repo>` and
-// `/git/<ownAppID>/<repo>` paths name this application's repository too. Only
-// that own application match may bypass the current host, port and base path
-// checks.
-func hqRepoOf(repoURL, address, ownAppID string) (appID, repo string, ok bool) {
-	u, err := url.Parse(topology.CanonicalRepoURL(repoURL))
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
-		return "", "", false
-	}
-	hq, err := url.Parse(strings.TrimRight(address, "/"))
-	if err != nil || !strings.EqualFold(hq.Scheme, "https") {
-		return "", "", false
-	}
-	rest, under := strings.CutPrefix(u.Path, hq.Path+"/git/")
-	onHQ := strings.EqualFold(u.Host, hq.Host) && under
-	if !onHQ {
-		rest, under = strings.CutPrefix(u.Path, "/git/")
-		if !under {
-			return "", "", false
-		}
-	}
-	segments := strings.Split(rest, "/")
-	if slices.Contains(segments, "") {
-		return "", "", false
-	}
-	switch len(segments) {
-	case 3:
-		if onHQ || (ownAppID != "" && segments[1] == ownAppID) {
-			return segments[1], segments[2], true
-		}
-	case 2:
-		if onHQ || (ownAppID != "" && segments[0] == ownAppID) {
-			return segments[0], segments[1], true
-		}
-	}
-	return "", "", false
 }

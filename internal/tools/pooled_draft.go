@@ -513,7 +513,8 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 	if onBranch {
 		base = head
 	}
-	t := recipeTiers{composed: recipeTierFiles(composed.files), main: map[string]string{}, runtimes: composed.runtimes, retiredDevs: composed.retiredDevs}
+	t := recipeTiers{composed: recipeTierFiles(composed.files), main: map[string]string{}, runtimes: composed.runtimes, retiredDevs: composed.retiredDevs,
+		place: func(u string) string { return hq.TierRepoURLAt(id.Origin, id.OrgID, appID, u) }}
 	for _, file := range t.composed {
 		body, held, err := gs.File(ctx, base, file.Path)
 		if err != nil {

@@ -545,7 +545,7 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 			t.Errorf("migrated pair = %+v, want kioskdev/kioskstage from %s", pair, source)
 		}
 	})
-	// witness: internal/workflow/mate_tier.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ {
+	// witness: internal/hq/changes.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ {
 	t.Run("A Mate added after HQ migration stands up a migrated application whose recipe names its organisation.", func(t *testing.T) {
 		t.Parallel()
 		const source = formerHQ + "/git/org-1/" + app + "/kioskdev"
@@ -592,7 +592,7 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 	})
 }
 
-// witness: internal/workflow/mate_tier.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ || (ownAppID != "" && segments[0] == ownAppID) {
+// witness: internal/hq/changes.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ || (ownAppID != "" && segments[0] == ownAppID) {
 func TestParseMateTier_MigratedHostTrustsOnlyTheOwnApplicationLegacyPath(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{

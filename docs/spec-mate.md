@@ -6787,7 +6787,10 @@ The order:
      `/git/<appId>/<repo>`, and names this Mate's own application, identifies that repository
      regardless of the HQ host or port it names (a tier written before HQ moved); stand-up and
      Preview builds read and wire the repository through the current HQ. Only these
-     own-application paths bypass the current-host check.
+     own-application paths bypass the current-host check. Every reader of a tier's parts — the
+     recipe pass, `group-recipe service=`, a Draft's part removal, the composer's naming — compares
+     the repository by this same identity at HQ's current address (`hq.Client.TierRepoURL`), so a
+     tier written before HQ moved carries the parts it names and no pass proposes removing them.
 
      Decision: A Mate added after HQ migration stands up the migrated application's existing dev/stage pair.
      Decision: A recipe reference to another application's repository is never treated as this application's repository.

@@ -146,7 +146,7 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 			continue
 		}
 		var setup string
-		for _, held := range bundle.HeldRuntimes(body) {
+		for _, held := range bundle.HeldRuntimes(body, topology.CanonicalRepoURL) {
 			if held.Hostname == host {
 				setup = held.SetupName
 			}
@@ -406,6 +406,61 @@ func TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends(t *testi
 			t.Errorf("new parts = %+v, want the one part workerstage, never a second one for the extended setup's runtime", parts)
 		}
 	})
+}
+
+// A tier on main written while HQ served the application's repositories at
+// another host names them at that host, under the organisation's path: the
+// pass reads each as the repository HQ serves at its address now, so it
+// finds every part carried and proposes no edit — never one that removes
+// the parts from the tiers as though they were another repository's.
+// witness: internal/tools/hq_recipe_parts.go | place: comp.tierRepo} → place: topology.CanonicalRepoURL}
+func TestRecipePartSteer_NPFormerHost_ATierNamingHQsFormerHostIsTheSameRepository(t *testing.T) {
+	const formerHQ = "https://53h3i3i53j9t767n7kibd1tj0t0.prg1-zerops.zone"
+	lab, main := newPartsLab(t)
+	edits := map[string]string{}
+	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
+		path := hq.RecipeTierPaths[tier]
+		lines := make([]string, 0, strings.Count(main[path], "\n")+1)
+		for line := range strings.SplitSeq(main[path], "\n") {
+			if before, ref, found := strings.Cut(line, "buildFromGit: "); found {
+				at := strings.Index(ref, "/git/")
+				if at < 0 {
+					t.Fatalf("%s builds from %q, no HQ repository", path, ref)
+				}
+				line = before + "buildFromGit: " + formerHQ + ref[at:]
+			}
+			lines = append(lines, line)
+		}
+		written := strings.Join(lines, "\n")
+		if written == main[path] || strings.Count(written, formerHQ+"/git/"+labOrg+"/") == 0 {
+			t.Fatalf("%s names no repository at the former host under the organisation's path:\n%s", path, written)
+		}
+		edits[path] = written
+	}
+	lab.hq.landOnMain(hq.RecipeRepo, edits)
+	lab.snapshotMate(t.Context())
+	comp, outcome, ok := composeGroupRecipe(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
+	if !ok {
+		t.Fatalf("compose: %+v", outcome)
+	}
+	t.Cleanup(comp.close)
+	steer, err := recipePartSteer(t.Context(), comp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steer != "" {
+		t.Errorf("steer = %q, want nothing: main's tiers carry the Mate's parts, named at HQ's former host", steer)
+	}
+	tiers, err := readRecipeTiers(t.Context(), comp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parts := tiers.newParts(); len(parts) != 0 {
+		t.Errorf("new parts = %+v, want none: the tiers carry the app's one part", parts)
+	}
+	if outcome := lab.proposeRecipe(lab.mock); outcome.Change != 0 || strings.Contains(outcome.Line, "removes") {
+		t.Errorf("the pass over main = %+v, want no change and no removal asked", outcome)
+	}
 }
 
 func equalFiles(a, b map[string]string) bool { return len(diffPaths(a, b)) == 0 }

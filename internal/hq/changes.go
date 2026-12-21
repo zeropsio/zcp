@@ -143,6 +143,74 @@ func RepoURLAt(address, orgID, appID, repo string) (string, error) {
 	return strings.TrimRight(address, "/") + "/git/" + url.PathEscape(orgID) + "/" + url.PathEscape(appID) + "/" + url.PathEscape(repo) + ".git", nil
 }
 
+// TierRepoURL is the address HQ serves the repository repoURL names at now,
+// when it names one of application appID's repositories (RepoOf): a tier
+// written while HQ had another host names the same repository, and every
+// reader compares the address this answers, never the one written. Any other
+// address is answered canonical, as written.
+func (c Client) TierRepoURL(appID, repoURL string) string {
+	return TierRepoURLAt(c.Address(), c.id.OrgID, appID, repoURL)
+}
+
+// TierRepoURLAt is TierRepoURL for the HQ at address and the organisation
+// orgID.
+func TierRepoURLAt(address, orgID, appID, repoURL string) string {
+	written := topology.CanonicalRepoURL(repoURL)
+	app, repo, ok := RepoOf(written, address, appID)
+	if !ok || app != appID {
+		return written
+	}
+	now, err := RepoURLAt(address, orgID, appID, repo)
+	if err != nil {
+		return written
+	}
+	return topology.CanonicalRepoURL(now)
+}
+
+// RepoOf is the application and repository a repository URL names in HQ.
+// HQ serves a repository at `<address>/git/<orgID>/<appID>/<repo>`
+// (RepoURLAt, what zcp's group recipe writes); a tier written before HQ
+// named the organisation carries `<address>/git/<appID>/<repo>`, and still
+// names the same repository: the application, never the organisation, is
+// what places it in HQ. On another HTTPS host, as a tier written before HQ
+// moved names it, the exact `/git/<orgID>/<ownAppID>/<repo>` and
+// `/git/<ownAppID>/<repo>` paths name this application's repository too. Only
+// that own application match may bypass the current host, port and base path
+// checks.
+func RepoOf(repoURL, address, ownAppID string) (appID, repo string, ok bool) {
+	u, err := url.Parse(topology.CanonicalRepoURL(repoURL))
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+		return "", "", false
+	}
+	hq, err := url.Parse(strings.TrimRight(address, "/"))
+	if err != nil || !strings.EqualFold(hq.Scheme, "https") {
+		return "", "", false
+	}
+	rest, under := strings.CutPrefix(u.Path, hq.Path+"/git/")
+	onHQ := strings.EqualFold(u.Host, hq.Host) && under
+	if !onHQ {
+		rest, under = strings.CutPrefix(u.Path, "/git/")
+		if !under {
+			return "", "", false
+		}
+	}
+	segments := strings.Split(rest, "/")
+	if slices.Contains(segments, "") {
+		return "", "", false
+	}
+	switch len(segments) {
+	case 3:
+		if onHQ || (ownAppID != "" && segments[1] == ownAppID) {
+			return segments[1], segments[2], true
+		}
+	case 2:
+		if onHQ || (ownAppID != "" && segments[0] == ownAppID) {
+			return segments[0], segments[1], true
+		}
+	}
+	return "", "", false
+}
+
 // ChangeURL is a change's own address at HQ, which HQ leads into the client:
 // what zcp hands a person (hqChanges.ts changeUrl).
 func (c Client) ChangeURL(appID string, number int) string {

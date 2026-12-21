@@ -13,6 +13,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // labPart is another part of the app as a person adds it to a group tier: a
@@ -74,7 +75,7 @@ func newFrontDoorLab(t *testing.T, app int) *hqLab {
 		for _, path := range recipeGroupTierPaths() {
 			body := strings.Replace(main[path], "  - hostname: app\n", "  - hostname: app\n    enableSubdomainAccess: true\n", 1)
 			body = strings.TrimRight(body, "\n") + "\n" + labPart("api", app == labTwoPublic)
-			if got := len(bundle.HeldRuntimes(body)); got != 2 {
+			if got := len(bundle.HeldRuntimes(body, topology.CanonicalRepoURL)); got != 2 {
 				t.Fatalf("%s holds %d runtimes with api added, want 2:\n%s", path, got, body)
 			}
 			edits[path] = body

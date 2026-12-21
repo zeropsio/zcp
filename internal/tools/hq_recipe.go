@@ -478,7 +478,7 @@ func openRecipeMain(ctx context.Context, hqc hq.Client, appID string) (*hq.Scrat
 // (owned) holds nothing: it is zcp's own composition, named by the rule it
 // still follows, and holding its names would keep a name an older rule gave
 // (a part named after its repository) in the tier proposed in its place.
-func recipeHeld(ctx context.Context, scratch *hq.Scratch, main string, owned map[string]bool) ([]bundle.HeldRuntime, error) {
+func recipeHeld(ctx context.Context, scratch *hq.Scratch, main string, owned map[string]bool, place func(string) string) ([]bundle.HeldRuntime, error) {
 	var held []bundle.HeldRuntime
 	for _, tier := range []string{hq.RecipeTierStage, hq.RecipeTierProduction} {
 		if owned[hq.RecipeTierPaths[tier]] {
@@ -489,10 +489,16 @@ func recipeHeld(ctx context.Context, scratch *hq.Scratch, main string, owned map
 			return nil, fmt.Errorf("could not read %q of the recipe repository %q (%w)", hq.RecipeTierPaths[tier], hq.RecipeRepo, err)
 		}
 		if found {
-			held = append(held, bundle.HeldRuntimes(body)...)
+			held = append(held, bundle.HeldRuntimes(body, place)...)
 		}
 	}
 	return held, nil
+}
+
+// tierRepo is the address HQ serves a repository a tier names at now
+// (hq.Client.TierRepoURL): what the recipe's readers compare its parts by.
+func (c groupRecipeComposition) tierRepo(repoURL string) string {
+	return c.hqc.TierRepoURL(c.appID, repoURL)
 }
 
 // recipeComposable is whether the recipe composes from pair m: one set up
@@ -648,7 +654,7 @@ func composeGroupRecipePass(
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
-	if inputs.Held, err = recipeHeld(ctx, scratch, main, comp.owned); err != nil {
+	if inputs.Held, err = recipeHeld(ctx, scratch, main, comp.owned, comp.tierRepo); err != nil {
 		comp.close()
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false

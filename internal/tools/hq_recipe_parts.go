@@ -176,17 +176,19 @@ type recipeServiceTier struct {
 // composed runtimes, which tell a pair's dev half — a dev service, or a dev
 // pool, which a tier holds with no build — from its stages. retiredDevs are
 // the dev services a pool took over, a tier the group keeps may still name
-// as a dev half.
+// as a dev half. place is the address HQ serves a tier's repository at now
+// (hq.Client.TierRepoURL), which every part is compared by.
 type recipeTiers struct {
 	composed    []recipe.File
 	main        map[string]string
 	runtimes    []bundle.GroupRuntime
 	retiredDevs map[string]bool
+	place       func(repoURL string) string
 }
 
 // readRecipeTiers reads the tiers comp's main holds beside its composition.
 func readRecipeTiers(ctx context.Context, comp groupRecipeComposition) (recipeTiers, error) {
-	t := recipeTiers{composed: recipeTierFiles(comp.files), main: map[string]string{}, runtimes: comp.inputs.Runtimes, retiredDevs: comp.retiredDevs}
+	t := recipeTiers{composed: recipeTierFiles(comp.files), main: map[string]string{}, runtimes: comp.inputs.Runtimes, retiredDevs: comp.retiredDevs, place: comp.tierRepo}
 	for _, file := range t.composed {
 		body, found, err := comp.scratch.File(ctx, comp.main, file.Path)
 		if err != nil {
@@ -214,7 +216,7 @@ func (t recipeTiers) partOf(host string) (recipePart, bool) {
 			bodies = append(bodies, body)
 		}
 		for _, body := range bodies {
-			for _, held := range bundle.HeldRuntimes(body) {
+			for _, held := range bundle.HeldRuntimes(body, t.place) {
 				if held.Hostname == host {
 					return recipePart{held.RepoURL, recipePartSetup(t.runtimes, held)}, true
 				}
@@ -232,7 +234,7 @@ func (t recipeTiers) partOf(host string) (recipePart, bool) {
 // the environments.
 func (t recipeTiers) holds(part recipePart) bool {
 	for _, tier := range []string{hq.RecipeTierStage, hq.RecipeTierProduction} {
-		if slices.ContainsFunc(bundle.HeldRuntimes(t.main[hq.RecipeTierPaths[tier]]), func(held bundle.HeldRuntime) bool {
+		if slices.ContainsFunc(bundle.HeldRuntimes(t.main[hq.RecipeTierPaths[tier]], t.place), func(held bundle.HeldRuntime) bool {
 			return held.RepoURL == part.repo && recipePartSetup(t.runtimes, held) == part.setup
 		}) {
 			return true
@@ -244,7 +246,7 @@ func (t recipeTiers) holds(part recipePart) bool {
 // carries reports whether a tier on main holds a service built from repo.
 func (t recipeTiers) carries(repo string) bool {
 	for _, body := range t.main {
-		if slices.ContainsFunc(bundle.HeldRuntimes(body), func(held bundle.HeldRuntime) bool { return held.RepoURL == repo }) {
+		if slices.ContainsFunc(bundle.HeldRuntimes(body, t.place), func(held bundle.HeldRuntime) bool { return held.RepoURL == repo }) {
 			return true
 		}
 	}
@@ -262,7 +264,7 @@ func (t recipeTiers) devHalf(host string) bool {
 // service too with devs, which a new part brings along.
 func (t recipeTiers) partHosts(composedBody string, part recipePart, devs bool) []string {
 	of := map[string]bool{}
-	for _, held := range bundle.HeldRuntimes(composedBody) {
+	for _, held := range bundle.HeldRuntimes(composedBody, t.place) {
 		if held.RepoURL == part.repo && recipePartSetup(t.runtimes, held) == part.setup {
 			of[held.Hostname] = true
 		}
@@ -296,7 +298,7 @@ func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (strin
 		return addTierHosts(body, composedBody, t.partHosts(composedBody, part, true), bundle.LastTierRuntime(body))
 	}
 	onMain, carried, anchor := "", false, ""
-	for _, held := range bundle.HeldRuntimes(body) {
+	for _, held := range bundle.HeldRuntimes(body, t.place) {
 		if held.RepoURL != part.repo {
 			continue
 		}
@@ -392,7 +394,7 @@ func (t recipeTiers) newParts() []recipeNamedPart {
 	seen := map[recipePart]bool{}
 	var parts []recipeNamedPart
 	for _, file := range t.composed {
-		for _, held := range bundle.HeldRuntimes(file.Body) {
+		for _, held := range bundle.HeldRuntimes(file.Body, t.place) {
 			part := recipePart{held.RepoURL, recipePartSetup(t.runtimes, held)}
 			paired := slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == held.Hostname && len(r.Stages) > 0 })
 			if seen[part] || paired || t.holds(part) {
@@ -527,7 +529,7 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 	var candidates []recipeNamedPart
 	seen := map[recipePart]bool{}
 	for _, file := range t.composed {
-		for _, held := range append(bundle.HeldRuntimes(file.Body), bundle.HeldRuntimes(t.main[file.Path])...) {
+		for _, held := range append(bundle.HeldRuntimes(file.Body, t.place), bundle.HeldRuntimes(t.main[file.Path], t.place)...) {
 			part := recipePart{held.RepoURL, recipePartSetup(t.runtimes, held)}
 			if !seen[part] && t.carries(part.repo) && t.holds(part) {
 				seen[part] = true

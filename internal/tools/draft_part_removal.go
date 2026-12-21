@@ -89,7 +89,7 @@ func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID strin
 	if onBranch {
 		base = head
 	}
-	files, edits, refused, err := droppedTierEdits(ctx, gs, base, dropped, pairedPools(stateDir))
+	files, edits, refused, err := droppedTierEdits(ctx, gs, base, dropped, pairedPools(stateDir), func(u string) string { return hqc.TierRepoURL(appID, u) })
 	if err != nil {
 		return removalUnread("the recipe repository's tiers", err), nil
 	}
@@ -159,7 +159,7 @@ func droppedSetups(ctx context.Context, hqc hq.Client, appID, repo, branch, head
 // removed, and on the AI Agent tier the dev pool pools pairs with a removed
 // stage: each edited file by its path, the edits by tier, and the tiers
 // whose entries the edit cannot read, which are left as they are.
-func droppedTierEdits(ctx context.Context, gs *hq.Scratch, base string, dropped map[string][]string, pools map[string]string) (files map[string]string, edits, refused []string, err error) {
+func droppedTierEdits(ctx context.Context, gs *hq.Scratch, base string, dropped map[string][]string, pools map[string]string, place func(string) string) (files map[string]string, edits, refused []string, err error) {
 	files = map[string]string{}
 	for _, path := range slices.Sorted(slices.Values(recipeTierPathList())) {
 		body, held, err := gs.File(ctx, base, path)
@@ -170,7 +170,7 @@ func droppedTierEdits(ctx context.Context, gs *hq.Scratch, base string, dropped 
 			continue
 		}
 		var hosts []string
-		for _, r := range bundle.HeldRuntimes(body) {
+		for _, r := range bundle.HeldRuntimes(body, place) {
 			for url, setups := range dropped {
 				if topology.SameRepoURL(r.RepoURL, url) && slices.Contains(setups, r.SetupName) {
 					hosts = append(hosts, r.Hostname)

@@ -14,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 const (
@@ -82,6 +83,7 @@ func newPartsTiers(forum bool) recipeTiers {
 	}
 	paths := hq.RecipeTierPaths
 	return recipeTiers{
+		place: topology.CanonicalRepoURL,
 		composed: []recipe.File{
 			{Path: paths[hq.RecipeTierMate], Body: tierBody("acme-mate", append(append([]string{dbEntry, storageEntry, mailpit}, newAgent...), append(medusa, nextstore...)...)...)},
 			{Path: paths[hq.RecipeTierStage], Body: composedGroup("acme-shop-stage")},
@@ -152,6 +154,7 @@ func shopTiers() recipeTiers {
 	}
 	paths := hq.RecipeTierPaths
 	return recipeTiers{
+		place: topology.CanonicalRepoURL,
 		composed: []recipe.File{
 			{Path: paths[hq.RecipeTierMate], Body: tierBody("shop-mate", dbEntry, poolEntry("apipool"), tierEntry("apistage", "nodejs@22", shopRepo, "api"),
 				poolEntry("workerpool"), tierEntry("workerstage", "nodejs@22", shopRepo, "worker"))},
@@ -343,6 +346,7 @@ func callersTiers(production string) recipeTiers {
 	reach := func(api string) string { return "      API_HOST: http://" + api + ":8080\n" }
 	paths := hq.RecipeTierPaths
 	return recipeTiers{
+		place: topology.CanonicalRepoURL,
 		composed: []recipe.File{
 			{Path: paths[hq.RecipeTierMate], Body: tierBody("shop-mate", dbEntry, poolEntry("apppool"), callerApp("appstage", reach("apistage")+greeting),
 				poolEntry("apipool"), tierEntry("apistage", "nodejs@22", shopRepo, "api"))},

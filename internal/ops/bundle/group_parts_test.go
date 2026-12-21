@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // handEditedStage is a Stage tier on main that people have edited: a renamed
@@ -135,7 +137,7 @@ func TestHeldRuntimes_ReadsTheComposersOwnTiers(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := map[string]string{}
-	for _, held := range HeldRuntimes(string(body)) {
+	for _, held := range HeldRuntimes(string(body), topology.CanonicalRepoURL) {
 		got[held.Hostname] = held.SetupName + " " + held.RepoURL
 	}
 	want := map[string]string{

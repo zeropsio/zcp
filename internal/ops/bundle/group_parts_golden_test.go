@@ -9,6 +9,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // One repository, one dev service, its parts as the pair's stages
@@ -166,7 +167,7 @@ func threePartsInputs() GroupRecipeInputs {
 func tierRuntimes(t *testing.T, body string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, held := range HeldRuntimes(body) {
+	for _, held := range HeldRuntimes(body, topology.CanonicalRepoURL) {
 		out[held.Hostname] = held.SetupName
 	}
 	return out
