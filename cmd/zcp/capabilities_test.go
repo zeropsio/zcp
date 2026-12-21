@@ -26,7 +26,7 @@ func TestCapabilities_CapOne_SameListAsStatus(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityChangeNewParts), mateCapabilityServingAsk) → mateCapabilityChangeNewParts))
+// witness: cmd/zcp/mate.go | mateCapabilityChangeNewParts), mateCapabilityServingAsk, mateCapabilityOriginAnswered) → mateCapabilityChangeNewParts), mateCapabilityOriginAnswered)
 func TestCapabilities_CapServingAsk_ListsTheAskLineReader(t *testing.T) {
 	t.Parallel()
 	if !slices.Contains(mateCapabilities(), "serving-ask") {

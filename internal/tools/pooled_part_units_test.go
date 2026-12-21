@@ -767,7 +767,7 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 // refuses.
 // witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, a.URL) { → if originRecorded(rows, repository, a.URL+"/x") {
 // witness: internal/tools/pooled_part.go | if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && open { → if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && !open {
-// witness: internal/tools/pooled_part.go | if l.At.Before(since) { → if false {
+// witness: internal/tools/pooled_part.go | if l.At.Before(since) && !l.Answered { → if false {
 // witness: internal/tools/pooled_part.go | case held >= 0 && len(named) == 1: → case held >= 0:
 func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) {
 	t.Parallel()
