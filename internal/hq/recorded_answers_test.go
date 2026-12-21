@@ -204,7 +204,7 @@ func drop(tree any, path []string) {
 // RA-REFUSED-TRY — HQ's recorded refusal of an edit's Try (changes.json
 // edit.try-invalid) reaches zcp's client as a RefusedError carrying the
 // reason and the refused item's index, read from HQ's own bytes.
-// witness: internal/hq/client.go | State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID} → State: refusal.State, BuildID: refusal.BuildID}
+// witness: internal/hq/client.go | State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID, Said → State: refusal.State, BuildID: refusal.BuildID, Said
 func TestRecordedAnswers_RARefusedTry_ReadsTheItemHQNames(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile("hqtest/recordings/changes.json")
