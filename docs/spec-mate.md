@@ -5353,16 +5353,20 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   "receives", "signedIn" }] }`, by Mate name, then project name. A caller with no owner gets
   `{ "mates": [] }`.
 - `POST /api/mate/messages` with `{ "to": <projectId>, "words": <1–8000 characters>,
-  "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> } }` → `201 { "id",
+  "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> } }` → `201 { "id",
   "chainId", "hop", "to", "delivery" }`. `delivery` is, first that holds: `on-update` when the
   receiver has not advertised `identity.messages`, `on-wake` when its link is closed, `on-sign-in`
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
-  reason }`: `400 invalid/to|words|attachment`, `413 too_large` (a body over 64 KiB),
+  reason }`: `400 invalid/to|words|attachment|serving` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),
   `403 forbidden/automated` (the caller is an automated Mate, whose peers list is empty too),
   `404 not_found/mate_not_found` (no Mate there, another person's, automated, or ownerless, alike
   so nothing leaks), `409 conflict/self`, `409 conflict/cannot_receive` (the caller's own latest
   overview does not advertise `identity.messages`, so it could not take the answer),
-  `409 conflict/too_many_hops`, and `429 too_many_requests/messages_per_hour`.
+  `409 conflict/too_many_hops`, and `429 too_many_requests/messages_per_hour`. `serving` names the
+  message the sending run answers, as the Mate server's serving file holds it at the send (C-17 of
+  `docs/mate-contract.md`): with `message`, the ask joins that message's chain one hop on; `{}` (a
+  turn no message started, a person's) starts a chain of its own at hop 1; without `serving` (a
+  server that writes no serving file) HQ chains it to the sender project's highest open message.
 
 **What HQ and the Mate server do with it.** A Mate that takes messages says so in its overview,
 `identity.messages = { "protocol": 1 }`, and only such a link gets `message` frames. HQ re-checks

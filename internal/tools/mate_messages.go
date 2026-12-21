@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -93,7 +95,14 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		if refusal != "" {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, "")), nil, nil
 		}
+		serving, named, err := messageServing(os.LookupEnv(servingFileEnv))
+		if err != nil {
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("The message this turn answers could not be read (%v), so nothing was sent. Tell your owner.", err), "")), nil, nil
+		}
 		msg := hq.MessageSend{To: peer.ProjectID, Words: in.Words}
+		if named {
+			msg.Serving = &serving
+		}
 		if in.AttachmentTitle != "" || in.AttachmentText != "" {
 			msg.Attachment = &hq.MessageAttachment{Title: in.AttachmentTitle, Text: in.AttachmentText}
 		}
@@ -103,6 +112,31 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		}
 		return jsonResult(mateMessageSent{Message: sent, Note: sentWords(sent)}), nil, nil
 	})
+}
+
+// servingFileEnv names the file the Mate server writes, before each turn of
+// a thread, the id of the HQ message the turn serves; it is set in the
+// environment of the zcp it starts for that thread (docs/mate-contract.md).
+const servingFileEnv = "ZCP_SERVING_FILE"
+
+// messageServing is the message a send serves, read from the serving file
+// at each send because one zcp serves the thread's every turn: no variable
+// is a server that says nothing (named false: HQ's own rule), an empty or
+// absent file a turn no message started, else the id the file holds. A file
+// that is there but unreadable refuses the send, never reads as a person's
+// turn.
+func messageServing(path string, set bool) (serving hq.MessageServing, named bool, err error) {
+	if !set {
+		return hq.MessageServing{}, false, nil
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return hq.MessageServing{}, true, nil
+	}
+	if err != nil {
+		return hq.MessageServing{}, false, fmt.Errorf("read %s: %w", servingFileEnv, err)
+	}
+	return hq.MessageServing{Message: strings.TrimSpace(string(raw))}, true, nil
 }
 
 // mateLabel is how the agent is told a Mate: "<mateName> (<projectName>)",
@@ -232,6 +266,8 @@ func sendRefusal(err error) string {
 		return "The message needs words, at most 8000 characters; write it again within that."
 	case "invalid/attachment":
 		return "An attachment needs both a title (at most 200 characters) and its text (at most 40000 bytes); send both, or neither."
+	case "invalid/serving":
+		return "HQ does not know the message this turn answers, so nothing was sent. Tell your owner."
 	case "invalid/to":
 		return "Name the Mate by its projectId from zerops_list_mates."
 	}

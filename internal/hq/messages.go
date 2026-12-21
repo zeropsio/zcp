@@ -32,11 +32,21 @@ type MessageAttachment struct {
 }
 
 // MessageSend is POST /api/mate/messages's body: To is the receiving Mate's
-// project id.
+// project id. Serving names the HQ message the sending run serves, so HQ
+// chains the ask to it; nil sends none (a Mate server that says nothing of
+// its runs).
 type MessageSend struct {
 	To         string             `json:"to"`
 	Words      string             `json:"words"`
 	Attachment *MessageAttachment `json:"attachment,omitempty"`
+	Serving    *MessageServing    `json:"serving,omitempty"`
+}
+
+// MessageServing is the message a sending run serves: Message is its HQ id,
+// "" for a run no message started (a person's turn), which starts a chain
+// of its own.
+type MessageServing struct {
+	Message string `json:"message,omitempty"`
 }
 
 // MessageTo names the Mate a message went to.
