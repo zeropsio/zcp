@@ -232,6 +232,12 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 		return stop
 	}
 	meta, dir := target.meta, target.dir
+	stderr := d.stderr
+	var refusal *unrelatedWatch
+	if gitArgs.Subcommand == gitPushSubcommand {
+		refusal = &unrelatedWatch{w: d.stderr}
+		stderr = refusal
+	}
 	var code int
 	if isRelayedGit(d.rt, target) {
 		if err := ops.CheckRelayedGitArgs(gitArgs); err != nil {
@@ -245,7 +251,7 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 			id = d.hqIdentity()
 		}
 		relay := brokeredGitRelayFor(meta, id, d.hqHTTP, gitArgs)
-		code, err = ops.RunBrokeredGitRelayed(ctx, d.ssh, host, dir, gitArgs, relay, d.stdin, d.stdout, d.stderr)
+		code, err = ops.RunBrokeredGitRelayed(ctx, d.ssh, host, dir, gitArgs, relay, d.stdin, d.stdout, stderr)
 		switch {
 		case errors.Is(err, ops.ErrBrokeredGitStdinOverCap):
 			return refuse(err.Error())
@@ -257,13 +263,16 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 			return gitExitStopped
 		}
 	} else {
-		code, err = ops.RunBrokeredGit(ctx, d.ssh, host, dir, gitArgs, d.stdin, d.stdout, d.stderr)
+		code, err = ops.RunBrokeredGit(ctx, d.ssh, host, dir, gitArgs, d.stdin, d.stdout, stderr)
+	}
+	if err == nil && code != 0 && refusal.seen() {
+		fmt.Fprintln(d.stderr, "zcp git: "+topology.ExistingHistoryWay)
 	}
 	if err == nil {
 		if code == 0 && d.observe != nil && gitMovesCheckout(gitArgs) {
 			d.observe(ctx, host)
 		}
-		if code == 0 && d.callers != nil && gitArgs.Subcommand == "push" && isRelayedGit(d.rt, target) && platform.ValidateLeaseAlias(host) == nil {
+		if code == 0 && d.callers != nil && gitArgs.Subcommand == gitPushSubcommand && isRelayedGit(d.rt, target) && platform.ValidateLeaseAlias(host) == nil {
 			for _, line := range d.callers(ctx, host) {
 				fmt.Fprintln(d.stderr, "zcp git: "+line)
 			}
@@ -277,6 +286,30 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	fmt.Fprintf(d.stderr, "zcp git: %v\n", err)
 	return gitExitSSHFailed
 }
+
+// unrelatedWatch passes a push's stderr through whole and notes whether HQ
+// refused a ref as unrelated_history, a history sharing no commit with main.
+type unrelatedWatch struct {
+	w    io.Writer
+	tail string
+	hit  bool
+}
+
+const (
+	unrelatedHistoryCode = "(unrelated_history)"
+	gitPushSubcommand    = "push"
+)
+
+func (u *unrelatedWatch) Write(p []byte) (int, error) {
+	if !u.hit {
+		s := u.tail + string(p)
+		u.hit = strings.Contains(s, unrelatedHistoryCode)
+		u.tail = s[max(0, len(s)-len(unrelatedHistoryCode)):]
+	}
+	return u.w.Write(p)
+}
+
+func (u *unrelatedWatch) seen() bool { return u != nil && u.hit }
 
 // gitMovingSubcommands are the git subcommands that may move a checkout's
 // commit or working tree.

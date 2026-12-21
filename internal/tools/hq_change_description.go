@@ -519,13 +519,13 @@ func unrelatedIn(change *hq.Change, repo string) bool {
 // unrelatedHistoryWords tell the agent that change number's branch in repo
 // carries a history of its own in place of main's (code brought in by a
 // reset onto another repository's branch after main already held files): HQ
-// never merges it and its Preview fails. No join is given: HQ lands a change
-// by squash onto a main that held files, so a joined history would not reach
-// main, and main may hold code of its own.
+// never merges it and its Preview fails. No join of the agent's own is given:
+// HQ lands a change by squash onto a main that held files, so a joined history
+// would not reach main; the way on is topology.ExistingHistoryWay's.
 func unrelatedHistoryWords(number int, repo string) string {
 	return fmt.Sprintf("But HQ can never merge #%d as it is: its branch in %s shares no commit with main, which already holds files, so its Preview fails on it too. "+
-		"Never reset or force-push main and never copy the branch's files onto main. "+
-		"Tell the person in one sentence that #%d cannot merge as it is because its history is not main's. End your turn.", number, repo, number)
+		"Never reset or force-push main and never copy the branch's files onto main. "+topology.ExistingHistoryWay+" "+
+		"Tell the person in one sentence that #%d cannot merge as it is because its history is not main's, and which way it comes in. End your turn.", number, repo, number)
 }
 
 // handoverBuild uses a terminal event only for the same Accept, including

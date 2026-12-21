@@ -1111,3 +1111,45 @@ func TestRunGitCmd_RelayedCall_RefusesBeforeSSH(t *testing.T) {
 		t.Errorf("a 1 MiB message: exit %d, ssh calls %d, stderr %q; want it forwarded", code, len(ssh.calls), stderr.String())
 	}
 }
+
+// TestRunGitCmd_GLUnrelated_APushHQRefusesAsUnrelatedHistoryNamesTheWayIn: a
+// push HQ refuses as unrelated_history, its words split across writes, keeps
+// git's own lines and adds the way an existing history comes in, never another
+// push; a push refused otherwise, and a failing call that is no push, add
+// nothing.
+// witness: cmd/zcp/git.go | 		u.tail = s[max(0, len(s)-len(unrelatedHistoryCode)):] → 		u.tail = ""
+// witness: cmd/zcp/git.go | 	if gitArgs.Subcommand == gitPushSubcommand { → 	if false {
+func TestRunGitCmd_GLUnrelated_APushHQRefusesAsUnrelatedHistoryNamesTheWayIn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		writes []string
+		want   bool
+	}{
+		{name: "unrelated history", args: []string{"appdev", "push", "origin", "import"}, writes: []string{" ! [remote rejected] import -> import (unrelated", "_history)\n", "error: failed to push some refs\n"}, want: true},
+		{name: "refused otherwise", args: []string{"appdev", "push", "origin", "main"}, writes: []string{" ! [remote rejected] main -> main (protected)\n"}},
+		{name: "no push", args: []string{"appdev", "log", "-1"}, writes: []string{"(unrelated_history)\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ssh := &fakeGitSSH{run: func(_ io.Reader, _, stderr io.Writer) (int, error) {
+				for _, w := range tc.writes {
+					_, _ = io.WriteString(stderr, w)
+				}
+				return 1, nil
+			}}
+			deps, _, stderr := gitTestDeps(t.TempDir(), ssh)
+			if code := runGitCmd(t.Context(), tc.args, deps); code != 1 {
+				t.Fatalf("exit = %d, want git's 1", code)
+			}
+			said := stderr.String()
+			if !strings.HasPrefix(said, strings.Join(tc.writes, "")) {
+				t.Errorf("stderr = %q, want git's own lines first, whole", said)
+			}
+			if got := strings.Contains(said, "zcp git: "+topology.ExistingHistoryWay); got != tc.want {
+				t.Errorf("way named = %v, want %v:\n%s", got, tc.want, said)
+			}
+		})
+	}
+}

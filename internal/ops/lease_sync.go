@@ -379,7 +379,10 @@ func syncPushRefusal(err error, alias, branch string, onHQ bool, summary string)
 	switch {
 	case strings.Contains(summary, "remote rejected") || strings.Contains(output, "[remote rejected]"):
 		suggestion := "Origin's own rules (a protected branch or a hook) refused the branch: nothing is wrong with the credential. Push a branch the repository takes, or ask whoever owns it"
-		if onHQ {
+		switch {
+		case onHQ && (strings.Contains(summary, "unrelated_history") || strings.Contains(output, "unrelated_history")):
+			suggestion = topology.ExistingHistoryWay
+		case onHQ:
 			suggestion = "HQ takes a push only on a branch of the agent's own: it refuses `main`, a branch another Mate's open change holds, and any forced push. Nothing is wrong with the credential: work on a branch of your own (zerops_lease action=acquire branch=<branch>), commit there and sync it"
 		}
 		pe = platform.NewPlatformError(platform.ErrPermissionDenied,
