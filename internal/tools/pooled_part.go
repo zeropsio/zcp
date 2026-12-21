@@ -573,7 +573,8 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // holding code is written nothing — a seed change an earlier run left open
 // there is closed unless main holds it — and, when it lacks a part's setups,
 // the agent's current Draft carries the parts (carryOnDraft), whose head
-// the parts' pools are born from; a repository with no `main` is refused
+// the parts' pools are born from, as it does on HQ's empty first commit of
+// a repository kept on GitHub; a repository with no `main` is refused
 // before any change is opened, for HQ lands a first change only onto its own
 // empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
@@ -606,8 +607,16 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	case ops.SeedMainUnborn:
 		return unbornMainRefusal(repos, full, repository)
 	case ops.SeedMainEmpty:
-		if err := followedMainRefusal(repos, full, repository); err != nil {
+		onGitHub, err := emptyMainOnGitHub(repos, full, repository)
+		if err != nil {
 			return err
+		}
+		if onGitHub {
+			// HQ's Core lands no first change into a repository GitHub
+			// mirrors (409 repo_mirrored): the parts ride on the Draft,
+			// cut from HQ's empty first commit, which reaches GitHub as its
+			// pull request.
+			return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, setupFiles{}, parts, schemas)
 		}
 	}
 
@@ -729,28 +738,32 @@ func keptInMateWait(url string) string {
 	return "; an address outside GitHub HQ records nothing for, so once they picked, withdraw the ask"
 }
 
-// followedMainRefusal refuses the seed onto a main still HQ's empty first
-// commit in a repository whose code is kept in Mate, following its origin:
-// HQ brings the followed code in as main itself (the asked branch, else the
-// origin's default), and a first commit of Mate's own would give main a
-// history the followed code never shares, its Draft never mergeable. Nil
-// for a repository with no origin, or one kept on GitHub, whose main HQ
-// takes from GitHub; a state that does not read refuses, for a wrong seed is
-// never undone.
-func followedMainRefusal(repos partRepositories, full, repository string) error {
+// emptyMainOnGitHub is what main, still HQ's empty first commit, takes:
+// kept on GitHub (true), the Draft carrying the parts, for HQ's Core lands
+// no first change of its own into a repository GitHub mirrors; with no
+// origin (false), the seed. A repository whose code is kept in Mate,
+// following its origin, is refused: HQ brings the followed code in as main
+// itself (the asked branch, else the origin's default), and a first commit
+// of Mate's own would give main a history the followed code never shares,
+// its Draft never mergeable. A state that does not read refuses, for a
+// wrong seed is never undone.
+func emptyMainOnGitHub(repos partRepositories, full, repository string) (bool, error) {
 	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
 	if err != nil {
-		return pooledHQError(fmt.Sprintf("Whether %s follows an origin is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
+		return false, pooledHQError(fmt.Sprintf("Whether %s follows an origin is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
 	}
 	for _, r := range rows {
-		if r.Name != repository || r.Origin == nil || r.Origin.Mode == hq.OriginOnGitHub {
+		if r.Name != repository || r.Origin == nil {
 			continue
 		}
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		if r.Origin.Mode == hq.OriginOnGitHub {
+			return true, nil
+		}
+		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s follows %s and its %s is still HQ's empty first commit, so nothing is seeded onto it (refused): HQ brings the followed code in as %s itself, and a first commit of Mate's own would give %s a history that code never shares", full, r.Origin.URL, hqBase, hqBase, hqBase),
 			fmt.Sprintf("Nothing was opened, written or imported. Send the same plan again once HQ holds %s as the followed code. Should it stay empty, the code was never brought in: tell the person in one sentence that %s holds no code yet and that following it again in the application's Code settings brings it in; never push that code as a branch of your own or copy its files in.", hqBase, full))
 	}
-	return nil
+	return false, nil
 }
 
 // unbornMainRefusal refuses a repository with no main: still being brought

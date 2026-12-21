@@ -44,10 +44,21 @@ type newPartLab struct {
 // at changes protocol 4.
 func newNewPartLab(t *testing.T, tiers, newParts bool) *newPartLab {
 	t.Helper()
+	return newNewPartLabOn(t, tiers, newParts, map[string]string{"index.js": "console.log('app')\n"})
+}
+
+// newNewPartLabOn is the lab with app's main holding files, or HQ's empty
+// first commit for none.
+func newNewPartLabOn(t *testing.T, tiers, newParts bool, files map[string]string) *newPartLab {
+	t.Helper()
 	f := newFakeHQ(t)
 	f.newParts = newParts
 	lab := newHQLabWithHQ(t, f)
-	f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
+	if files == nil {
+		f.seed("app")
+	} else {
+		f.landAs("app", "Ada", "ada@example.invalid", "The app", files)
+	}
 	if tiers {
 		bodies := map[string]string{}
 		for _, path := range hq.RecipeTierPaths {
@@ -177,6 +188,68 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 	line := pooledPlanStoodLine(mate.HeadlineReady, nil, lab.parts, d)
 	if want := `branch="` + d.branch + `"`; !strings.Contains(line, want) {
 		t.Errorf("the answer does not name %s for the acquire:\n%s", want, line)
+	}
+}
+
+// NP-EMPTY-KEPT — A repository kept on GitHub whose main is still HQ's
+// empty first commit gets no seed, which HQ's Core never lands into a
+// repository GitHub mirrors: the parts ride on the Draft, its branch cut
+// from that first commit, and main is written nothing. A first push from
+// outside that lands on main meanwhile leaves the same Draft carrying them,
+// written nothing again.
+// witness: internal/tools/pooled_part.go | if onGitHub { → if false && onGitHub {
+func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnTheDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLabOn(t, false, true, nil)
+	lab.hq.mu.Lock()
+	lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
+	lab.hq.mu.Unlock()
+	lab.snapshotMate(t.Context())
+	root := lab.refHead("app", "refs/heads/main")
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan onto an empty repository kept on GitHub: %v", err)
+	}
+
+	d := lab.birth.draft
+	if d == nil || !d.byDefault || d.branch != "mate/"+labMate+"/1" {
+		t.Fatalf("draft = %+v, want the Mate's default change on mate/%s/1", d, labMate)
+	}
+	zerops := lab.fileAt("app", "refs/heads/"+d.branch, "zerops.yaml")
+	for _, want := range []string{"setup: sitepool", "setup: site\n"} {
+		if !strings.Contains(zerops, want) {
+			t.Errorf("the Draft's zerops.yaml lacks %q:\n%s", want, zerops)
+		}
+	}
+	head := lab.refHead("app", "refs/heads/"+d.branch)
+	if parent := lab.refHead("app", head+"^"); parent != root {
+		t.Errorf("the Draft's setups sit on %s, want HQ's empty first commit %s", parent, root)
+	}
+	if got := lab.refHead("app", "refs/heads/main"); got != root {
+		t.Errorf("main moved from %s to %s", root, got)
+	}
+	lab.hq.mu.Lock()
+	for _, c := range lab.hq.changes {
+		if c.Title == ops.SeedTitle {
+			t.Errorf("the seed was opened as #%d, which HQ never lands into a repository GitHub mirrors", c.Number)
+		}
+	}
+	lab.hq.mu.Unlock()
+
+	lab.hq.landAs("app", "Ada", "ada@example.invalid", "First push on GitHub", map[string]string{"index.js": "console.log('app')\n"})
+	outside := lab.refHead("app", "refs/heads/main")
+	lab.snapshotMate(t.Context())
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan again after a first push from outside: %v", err)
+	}
+	if again := lab.birth.draft; again == nil || again.branch != d.branch {
+		t.Fatalf("draft = %+v, want the same change on %s", again, d.branch)
+	}
+	if got := lab.refHead("app", "refs/heads/"+d.branch); got != head {
+		t.Errorf("the Draft's branch moved from %s to %s: its setups were written twice", head, got)
+	}
+	if got := lab.refHead("app", "refs/heads/main"); got != outside {
+		t.Errorf("main moved from the outside push %s to %s", outside, got)
 	}
 }
 
