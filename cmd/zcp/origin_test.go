@@ -10,7 +10,7 @@ import (
 )
 
 // witness: cmd/zcp/origin.go | case errors.As(err, &refusal): → case false && errors.As(err, &refusal):
-func TestOrigin_OriginAnswered_TheTellAnswersByExitCode(t *testing.T) {
+func TestOriginCmd_OriginTell_TheTellAnswersByExitCode(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://gitlab.com/acme/shop", Repo: "app"}); err != nil {
