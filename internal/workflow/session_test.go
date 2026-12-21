@@ -10,7 +10,7 @@ func TestInitSession_CreatesState(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-1", "bootstrap", "deploy my app")
+	state, err := InitSessionAtomic(dir, "proj-1", "bootstrap", "deploy my app", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestInitSession_PerSessionFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-1", "bootstrap", "test")
+	state, err := InitSessionAtomic(dir, "proj-1", "bootstrap", "test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestInitSession_SetsPID(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-1", "bootstrap", "test")
+	state, err := InitSessionAtomic(dir, "proj-1", "bootstrap", "test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestInitSession_RegistersInRegistry(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-1", "bootstrap", "test")
+	state, err := InitSessionAtomic(dir, "proj-1", "bootstrap", "test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestLoadSessionByID_Success(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	original, err := InitSession(dir, "proj-2", "develop", "develop feature")
+	original, err := InitSessionAtomic(dir, "proj-2", "develop", "develop feature", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestResetSessionByID_DeletesFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-3", "bootstrap", "test")
+	state, err := InitSessionAtomic(dir, "proj-3", "bootstrap", "test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestResetSessionByID_Unregisters(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-3", "bootstrap", "test")
+	state, err := InitSessionAtomic(dir, "proj-3", "bootstrap", "test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestIterateSession_IncrementsCounter(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-4", "bootstrap", "iterate test")
+	state, err := InitSessionAtomic(dir, "proj-4", "bootstrap", "iterate test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestIterateSession_WithoutBootstrap_StillWorks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	state, err := InitSession(dir, "proj-c03b", "develop", "no bootstrap test")
+	state, err := InitSessionAtomic(dir, "proj-c03b", "develop", "no bootstrap test", false)
 	if err != nil {
 		t.Fatalf("InitSession: %v", err)
 	}

@@ -141,7 +141,7 @@ type DevPort struct {
 	LoopbackOnly bool
 }
 
-// defaultPublicAccessInput is what meta-less callers (Verify, VerifyAll, and
+// defaultPublicAccessInput is what meta-less callers (Verify, VerifyAllWithMeta, and
 // any caller not wired to workflow.ServiceMeta) pass: auto intent, not
 // deferred-start. This reproduces the historical single-rule verify
 // behavior for a service with no recorded intent — subdomain off ⇒ fail +
@@ -253,7 +253,7 @@ func VerifyWithMeta(
 }
 
 // verifyService runs health verification checks for a pre-resolved service.
-// Used by Verify (after resolution) and VerifyAll (with pre-fetched list).
+// Used by Verify (after resolution) and VerifyAllWithMeta (with pre-fetched list).
 func verifyService(
 	ctx context.Context,
 	client platform.Client,
@@ -515,17 +515,6 @@ type VerifyAllResult struct {
 	Services []VerifyResult `json:"services"`
 }
 
-// VerifyAll runs health verification for all non-system services in a project.
-func VerifyAll(
-	ctx context.Context,
-	client platform.Client,
-	fetcher platform.LogFetcher,
-	httpClient HTTPDoer,
-	projectID string,
-) (*VerifyAllResult, error) {
-	return VerifyAllWithRuntimeMeta(ctx, client, fetcher, httpClient, projectID, nil)
-}
-
 // RuntimeMetaResolver returns optional local deploy metadata by hostname.
 type RuntimeMetaResolver func(hostname string) RuntimeMeta
 
@@ -533,22 +522,6 @@ type RuntimeMetaResolver func(hostname string) RuntimeMeta
 // resolver (or a hostname it has no opinion on) falls back to
 // defaultPublicAccessInput.
 type PublicAccessResolver func(hostname string) PublicAccessInput
-
-// VerifyAllWithRuntimeMeta runs health verification for all services with
-// optional per-service local deploy metadata. Public-access intent defaults
-// to auto/not-deferred-start for every service (see defaultPublicAccessInput)
-// — callers that know per-service persisted public-access records use
-// VerifyAllWithMeta directly.
-func VerifyAllWithRuntimeMeta(
-	ctx context.Context,
-	client platform.Client,
-	fetcher platform.LogFetcher,
-	httpClient HTTPDoer,
-	projectID string,
-	runtimeMetaFor RuntimeMetaResolver,
-) (*VerifyAllResult, error) {
-	return VerifyAllWithMeta(ctx, client, fetcher, httpClient, projectID, runtimeMetaFor, nil)
-}
 
 // VerifyAllWithMeta runs health verification for all services with both
 // per-service local deploy metadata and per-service public-access input.

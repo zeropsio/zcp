@@ -620,7 +620,7 @@ func TestLeaseCallers_DC12_NoCallerIsLeasedOnceTheAgentsCopiesAreGone(t *testing
 	r := newCallersRig(t)
 	// The Draft's own copy went (its change accepted) before a pass that
 	// read it reaches the web app's pool.
-	if _, err := ops.LeaseRelease(t.Context(), r.deps, "apipool-1", false); err != nil {
+	if _, err := ops.LeaseReleaseChange(t.Context(), r.deps, "apipool-1", false); err != nil {
 		t.Fatalf("release the agent's copy: %v", err)
 	}
 
@@ -643,7 +643,7 @@ func TestLeaseCallers_DC13_CallersOfABranchTheAgentLeftAreReleased(t *testing.T)
 	r.c.pass(t.Context(), callersApp, callersBranch, nil)
 	// The agent's copy goes, and the caller's copy, in a repository the
 	// change never touched, has no settled branch to end it.
-	if _, err := ops.LeaseRelease(t.Context(), r.deps, "apipool-1", false); err != nil {
+	if _, err := ops.LeaseReleaseChange(t.Context(), r.deps, "apipool-1", false); err != nil {
 		t.Fatalf("release the agent's copy: %v", err)
 	}
 

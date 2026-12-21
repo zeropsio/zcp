@@ -271,7 +271,7 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 					t.Fatalf("want a holder refusal for %s, got %v", alias, err)
 				}
 			}
-			_, err := ops.LeaseAcquireGroup(t.Context(), deps, []string{"devpool"}, leaseReleaseHQRepo, branch)
+			_, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{"devpool"}, leaseReleaseHQRepo, branch)
 			denied(err)
 			for _, force := range []bool{false, true} {
 				_, err = ops.LeaseReleaseChange(t.Context(), deps, alias, force)

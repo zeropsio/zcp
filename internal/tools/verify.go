@@ -399,7 +399,7 @@ type verifyResponse struct {
 	Envelope *workflow.StateEnvelope `json:"envelope,omitempty"`
 }
 
-// verifyAllResponse mirrors verifyResponse for the multi-service VerifyAll
+// verifyAllResponse mirrors verifyResponse for the multi-service VerifyAllWithMeta
 // path. Each service's attempt is already recorded; one session-state
 // snapshot at the response root reflects the whole scope.
 type verifyAllResponse struct {
@@ -510,9 +510,9 @@ func servedByDevServer(meta *workflow.ServiceMeta, host string) bool {
 // publicAccessResolver builds a per-hostname ops.PublicAccessResolver for
 // the all-services verify path from ServiceMeta's persisted intent only —
 // DeferredStart is left at its default (false) here rather than paying one
-// ops.LookupService per service (VerifyAll already reads every service once
+// ops.LookupService per service (VerifyAllWithMeta already reads every service once
 // internally; duplicating that N times in the tool layer would defeat the
-// "single ListServices call" property VerifyAll is pinned on). A deferred-
+// "single ListServices call" property VerifyAllWithMeta is pinned on). A deferred-
 // start dev runtime scanned via the all-services path therefore reads
 // http_internal as a real probe (not skipped) until it's verified by
 // hostname directly, where the DeferredStart classification is exact.
@@ -666,7 +666,7 @@ func classifyVerifyFailure(r *ops.VerifyResult) topology.FailureClass {
 }
 
 // recordVerifyAllToWorkSession records results for every service verified
-// by VerifyAll. Each service appends one attempt.
+// by VerifyAllWithMeta. Each service appends one attempt.
 func recordVerifyAllToWorkSession(stateDir string, r *ops.VerifyAllResult) {
 	if r == nil {
 		return

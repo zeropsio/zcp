@@ -67,10 +67,10 @@ type groupMember struct {
 	setup *poolSetup
 }
 
-// LeaseAcquireGroup leases one container per pool, every one on branch of one
+// LeaseAcquireGroupChange leases one container per pool, every one on branch of one
 // repository, and lists them in the pools' order. A pool zcp already holds
 // the branch on keeps that lease (reused, never a second container); the rest
-// are leased as LeaseAcquire leases one. Every pool, the branch and the
+// are leased fresh. Every pool, the branch and the
 // repository are checked before any container is reserved; the missing
 // members are reserved at once; a branch new to origin is cut for every member
 // from one main commit — the base a lease of the repository recorded, else
@@ -78,12 +78,8 @@ type groupMember struct {
 // reserved is handed back, the leases held before it stay, and the refusal
 // says where each container went. repo empty is the pools' recorded
 // repository, which every pool that records one must agree on.
-func LeaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, branch string) ([]LeaseView, error) {
-	change, err := LeaseAcquireGroupChange(ctx, d, pools, repo, branch)
-	return change.Leases, err
-}
-
-// LeaseAcquireGroupChange is LeaseAcquireGroup with the rewire it did: once
+//
+// Its change carries the rewire it did: once
 // the new leases hold the branch, every lease of the branch's group this call
 // did not take — held before it, reused or not named — is handed the sibling
 // overlay with the new ones in, while the new ones run their own supervisor
@@ -1745,7 +1741,7 @@ type releaseMember struct {
 	endedOnCall bool
 }
 
-// LeaseReleaseGroup releases every lease zcp holds of one repository and
+// LeaseReleaseGroupChange releases every lease zcp holds of one repository and
 // branch — the group's leases in that repository (DP-17) — all or none unless
 // forced (docs/spec-workflows.md
 // §8 DP-23). It first reads whose each container is (readLeaseOwnership,
@@ -1762,12 +1758,8 @@ type releaseMember struct {
 // the failure, while the others go: the result is per lease, earliest acquired
 // first, and the same call again releases what is left. repo empty is the one
 // repository zcp leases the branch for.
-func LeaseReleaseGroup(ctx context.Context, d LeaseDeps, repo, branch string, force bool) ([]LeaseView, error) {
-	change, err := LeaseReleaseGroupChange(ctx, d, repo, branch, force)
-	return change.Leases, err
-}
-
-// LeaseReleaseGroupChange is LeaseReleaseGroup with the rewire it did. A
+//
+// Its change carries the rewire it did. A
 // lease joining after the group was read is rewired before the captured
 // members leave; one the orchestrator would not release is rewired after
 // those that went (DP-26).

@@ -44,49 +44,6 @@ const (
 	stateVersion    = "1"
 )
 
-// InitSession creates a new workflow session, persists it to sessions/{id}.json,
-// and registers it in the registry.
-func InitSession(stateDir, projectID, workflowName, intent string) (*WorkflowState, error) {
-	sessionID, err := generateSessionID()
-	if err != nil {
-		return nil, fmt.Errorf("init session: %w", err)
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	state := &WorkflowState{
-		Version:   stateVersion,
-		SessionID: sessionID,
-		PID:       os.Getpid(),
-		StartTime: CurrentProcessStartTime(),
-		ProjectID: projectID,
-		Workflow:  workflowName,
-		Iteration: 0,
-		Intent:    intent,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-
-	if err := saveSessionState(stateDir, sessionID, state); err != nil {
-		return nil, fmt.Errorf("init session: %w", err)
-	}
-
-	entry := SessionEntry{
-		SessionID: sessionID,
-		PID:       os.Getpid(),
-		StartTime: state.StartTime,
-		Workflow:  workflowName,
-		ProjectID: projectID,
-		Intent:    intent,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	if err := RegisterSession(stateDir, entry); err != nil {
-		return nil, fmt.Errorf("init session register: %w", err)
-	}
-
-	return state, nil
-}
-
 // LoadSessionByID reads a per-session state file from sessions/{sessionID}.json.
 func LoadSessionByID(stateDir, sessionID string) (*WorkflowState, error) {
 	path := sessionFilePath(stateDir, sessionID)

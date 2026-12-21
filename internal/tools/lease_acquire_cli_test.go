@@ -111,7 +111,7 @@ func TestAcquireLeaseAnswer_AgentHeldKey_RefusesTakeover(t *testing.T) {
 	t.Parallel()
 	deps := acquireCLIDeps(t, &fakeOrchestrator{})
 	for _, branch := range []string{"shared", "next"} {
-		_, err := ops.LeaseAcquireGroup(t.Context(), deps, []string{"devpool"}, leaseTestRepo, branch)
+		_, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{"devpool"}, leaseTestRepo, branch)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1296,7 +1296,7 @@ func TestVerifyAll_AllHealthy(t *testing.T) {
 		return nil, nil
 	}}
 
-	result, err := VerifyAll(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1")
+	result, err := VerifyAllWithMeta(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1321,7 +1321,7 @@ func TestVerifyAll_MixedResults(t *testing.T) {
 			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
-	result, err := VerifyAll(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1")
+	result, err := VerifyAllWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1343,7 +1343,7 @@ func TestVerifyAll_EmptyProject(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{})
 
-	result, err := VerifyAll(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1")
+	result, err := VerifyAllWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1376,7 +1376,7 @@ func TestVerifyAll_SingleListServicesCall(t *testing.T) {
 		return nil, nil
 	}}
 
-	result, err := VerifyAll(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1")
+	result, err := VerifyAllWithMeta(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

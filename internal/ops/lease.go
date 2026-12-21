@@ -984,25 +984,6 @@ func swarmSuggestion(se *platform.SwarmError) string {
 	return ""
 }
 
-// LeaseAcquire leases a container of the pool and puts its /var/www on the
-// branch of repo (DP-6): a group acquire of the one pool (LeaseAcquireGroup),
-// so a branch zcp already holds on the pool returns that lease, reused. It
-// always asks for a clean, started container with no expiry
-// (leaseTtlSeconds 0): an expiring lease frees the container silently and
-// unreset — a clean acquire resets only a container marked dirty, which ssh
-// writes never mark — so the lease ends only by an explicit release, which
-// resets it. An empty repo is the pool's recorded repository
-// (LeaseDeps.PoolRepository); with neither, or with a repo or branch that
-// is not usable, the acquire refuses before it takes a container. A checkout
-// that fails hands the container straight back.
-func LeaseAcquire(ctx context.Context, d LeaseDeps, pool, repo, branch string) (LeaseView, error) {
-	views, err := LeaseAcquireGroup(ctx, d, []string{pool}, repo, branch)
-	if err != nil {
-		return LeaseView{}, err
-	}
-	return views[0], nil
-}
-
 // leaseRecord is zcp's own record of a lease it holds
 // (.zcp/state/leases/<alias>.json, mode 0600). The orchestrator is the truth
 // for the lease; the record carries the secret and what zcp needs to find its
@@ -1226,15 +1207,6 @@ func readLeaseRecords(stateDir string) ([]leaseRecord, error) {
 		out = append(out, r)
 	}
 	return out, nil
-}
-
-// LeaseRelease is LeaseReleaseChange's one lease.
-func LeaseRelease(ctx context.Context, d LeaseDeps, alias string, force bool) (LeaseView, error) {
-	change, err := LeaseReleaseChange(ctx, d, alias, force)
-	if err != nil {
-		return LeaseView{}, err
-	}
-	return change.Leases[0], nil
 }
 
 // LeaseReleaseChange releases the lease addressed by alias and removes its
