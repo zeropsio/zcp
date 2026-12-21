@@ -48,7 +48,7 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 // for the old one; a card waiting on a Draft hands it over first and tells
 // the person to accept it first; a card on a Draft set to merge says the
 // added work ends that wish and how into works on that Draft's branch.
-// witness: internal/tools/lease.go | case p.Place == "on" && p.Version == 0: → case false:
+// witness: internal/tools/lease.go | case p.Place == placeOn && p.Version == 0: → case false:
 func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	t.Parallel()
 	into := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Into: &ops.LeaseStartInto{Number: 3, Branch: "cake"}}))
