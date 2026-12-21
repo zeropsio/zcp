@@ -615,7 +615,13 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 			// HQ's Core lands no first change into a repository GitHub
 			// mirrors (409 repo_mirrored): the parts ride on the Draft,
 			// cut from HQ's empty first commit, which reaches GitHub as its
-			// pull request.
+			// pull request. A seed an earlier release opened here, which
+			// HQ refused, has no parent in GitHub's history and is closed
+			// first, so the Draft is never that seed's branch.
+			err = b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository)
+			if err != nil {
+				return err
+			}
 			return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, setupFiles{}, parts, schemas)
 		}
 	}
@@ -816,9 +822,10 @@ func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 	return out
 }
 
-// closeSeedsLeftOpen closes, on a `main` holding code, each seed change of
-// the Mate an earlier run left open in repository (its ask refused or
-// stopped while main was empty) that main does not hold: the Mate's changes
+// closeSeedsLeftOpen closes, on a `main` holding code or on the empty first
+// commit of a repository kept on GitHub (where HQ lands no seed), each seed
+// change of the Mate an earlier run left open in repository (its ask refused
+// or stopped while main was empty) that main does not hold: the Mate's changes
 // as HQ lists them in its state are the one source of which are open.
 func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string) error {
 	read := repos.ReadMate(hq.MatePartChanges)

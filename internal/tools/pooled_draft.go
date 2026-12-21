@@ -248,7 +248,10 @@ func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositorie
 	}
 	onMain, _ := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
 	for _, c := range changes {
-		if c.State != hq.ChangeOpen || c.Number == draft.number || c.Branch == "" {
+		// A seed change is no Draft: by now main holds it, or this plan
+		// closed it (closeSeedsLeftOpen) after the state read here was
+		// written.
+		if c.State != hq.ChangeOpen || c.Number == draft.number || c.Branch == "" || c.Title != nil && *c.Title == ops.SeedTitle {
 			continue
 		}
 		head, found, err := scratch.FetchTip(ctx, c.Branch)

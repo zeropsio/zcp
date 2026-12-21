@@ -253,6 +253,57 @@ func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnT
 	}
 }
 
+// NP-EMPTY-LEFT — A seed change an earlier release opened in an empty
+// repository kept on GitHub, which HQ refused to land, is closed when the
+// plan is sent again, and the parts ride on a new Draft cut from HQ's empty
+// first commit.
+// witness: internal/tools/pooled_part.go | err = b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository) → err = nil
+func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLabOn(t, false, true, nil)
+	root := lab.refHead("app", "refs/heads/main")
+	// The earlier release seeded the repository, which HQ's Core refused.
+	lab.hq.refuseWith(http.StatusConflict, "repo_mirrored", "", 1, func(r *http.Request) bool {
+		return strings.HasSuffix(r.URL.Path, "/land")
+	})
+	if err := lab.plan(); err == nil {
+		t.Fatal("the earlier release's seed landed though HQ refused it")
+	}
+	seed := 0
+	lab.hq.mu.Lock()
+	for _, c := range lab.hq.changes {
+		if c.Title == ops.SeedTitle {
+			seed = c.Number
+		}
+	}
+	lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
+	lab.hq.mu.Unlock()
+	if seed == 0 {
+		t.Fatal("the earlier release opened no seed")
+	}
+	lab.snapshotMate(t.Context())
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan sent again onto the repository kept on GitHub: %v", err)
+	}
+
+	lab.hq.mu.Lock()
+	for _, c := range lab.hq.changes {
+		if c.Number == seed && c.State == hq.ChangeOpen {
+			t.Errorf("seed #%d is still open", seed)
+		}
+	}
+	lab.hq.mu.Unlock()
+	d := lab.birth.draft
+	if d == nil || d.number == seed {
+		t.Fatalf("draft = %+v, want a change other than seed #%d", d, seed)
+	}
+	head := lab.refHead("app", "refs/heads/"+d.branch)
+	if parent := lab.refHead("app", head+"^"); parent != root {
+		t.Errorf("the Draft's setups sit on %s, want HQ's empty first commit %s", parent, root)
+	}
+}
+
 // NP-OLD-MATE — A plan adding a part on a Mate below changes protocol 4,
 // whose Draft HQ does not let the recipe repository join, is refused naming
 // the Mate's update, with nothing written on either repository's branch.
