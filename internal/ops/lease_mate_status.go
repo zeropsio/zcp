@@ -3,8 +3,10 @@ package ops
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
@@ -49,12 +51,53 @@ func PublishMateRuns(ctx context.Context, stateDir, statusPath string, read func
 	if read != nil {
 		read(ctx)
 	}
+	moved := false
 	if err := mate.UpdateRuns(statusPath, func(copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
-		return compose(ctx, copies, stored)
+		runs := compose(ctx, copies, stored)
+		moved = mainRunsMoved(stored, runs)
+		return runs
 	}); err != nil {
 		return fmt.Errorf("publish the runs: %w", err)
 	}
+	if fn := runsMainMoved.Load(); moved && fn != nil {
+		(*fn)()
+	}
 	return nil
+}
+
+// runsMainMoved is told after each publish of the runs value that changed a
+// main's preview's state or commit, whichever writer published it.
+var runsMainMoved atomic.Pointer[func()]
+
+// OnRunsMainMoved names what is told when a publish of the runs value moves a
+// main's preview (nil for nothing).
+func OnRunsMainMoved(fn func()) {
+	if fn == nil {
+		runsMainMoved.Store(nil)
+		return
+	}
+	runsMainMoved.Store(&fn)
+}
+
+// mainRunsMoved is whether a main's preview's state or commit differs
+// between two runs values.
+func mainRunsMoved(before, after []mate.Run) bool {
+	type standing struct{ state, commit string }
+	mains := func(runs []mate.Run) map[string]standing {
+		out := map[string]standing{}
+		for _, run := range runs {
+			if run.Slot != mate.RunMain {
+				continue
+			}
+			s := standing{state: run.State}
+			if run.Commit != nil {
+				s.commit = *run.Commit
+			}
+			out[run.Host] = s
+		}
+		return out
+	}
+	return !maps.Equal(mains(before), mains(after))
 }
 
 // PublishMateLeasesAtBoot discovers held records without first publishing

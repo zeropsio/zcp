@@ -19,7 +19,7 @@ import (
 )
 
 // non-parallel: the release reads the status file named by the process environment.
-// witness: internal/tools/hq_lease_completion.go | 	return until, true → 	return until, false
+// witness: internal/tools/hq_lease_completion.go | ; mergedWait && wait { → ; mergedWait && false {
 func TestLeaseRelease_LRMergedWait_AMergedChangesCopiesStayUntilMainRunsIt(t *testing.T) {
 	const repo, branch, alias = "appdev", "feature", "webpool-1"
 	app, head := "app-1", hqtest.PreviewHead
@@ -29,6 +29,7 @@ func TestLeaseRelease_LRMergedWait_AMergedChangesCopiesStayUntilMainRunsIt(t *te
 		state   string
 		ago     time.Duration
 		main    *mate.Run
+		acquire bool
 		release bool
 	}{
 		{name: "main's preview not yet in the project", state: hq.ChangeMerged, ago: time.Minute},
@@ -40,6 +41,8 @@ func TestLeaseRelease_LRMergedWait_AMergedChangesCopiesStayUntilMainRunsIt(t *te
 			main: &mate.Run{Slot: mate.RunMain, Repo: repo, Part: "appstage", Host: "appstage", State: mate.RunRunning, Commit: &stage}},
 		{name: "the wait's bound passed", state: hq.ChangeMerged, ago: 31 * time.Minute, release: true},
 		{name: "a dropped change waits for nothing", state: hq.ChangeClosed, ago: time.Minute, release: true},
+		{name: "an acquire's settlement waits for nothing", state: hq.ChangeMerged, ago: time.Minute, acquire: true, release: true,
+			main: &mate.Run{Slot: mate.RunMain, Repo: repo, Part: "appstage", Host: "appstage", State: mate.RunBuilding}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -66,7 +69,7 @@ func TestLeaseRelease_LRMergedWait_AMergedChangesCopiesStayUntilMainRunsIt(t *te
 			release := func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
 				return ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
 			}
-			lines := releaseSettledLeases(t.Context(), dir, frame, func() hq.MateRead { return frame }, release)
+			lines := releaseSettledLeases(t.Context(), dir, frame, func() hq.MateRead { return frame }, release, !tc.acquire)
 			records := leaseRecordsLeft(t, dir)
 			if (len(records) == 0) != tc.release || (!tc.release && !slices.Equal(records, []string{alias})) {
 				t.Fatalf("held = %v, lines = %q, want released: %t", records, lines, tc.release)
@@ -78,7 +81,7 @@ func TestLeaseRelease_LRMergedWait_AMergedChangesCopiesStayUntilMainRunsIt(t *te
 	}
 }
 
-// witness: internal/tools/mate_runs.go | 			if state := read.stateOf(&svc, nil); state != mate.RunBuilding && state != mate.RunFailed { → 			if true {
+// witness: internal/tools/mate_runs.go | if unborn && run.State != mate.RunBuilding && run.State != mate.RunFailed { → if unborn {
 func TestMateRuns_MRUnborn_AStageWithNoCodeIsSaidOnlyWhileItBuildsOrFailed(t *testing.T) {
 	t.Parallel()
 	pair := runsTestPair("app", "apppool", "appstage")
@@ -91,6 +94,8 @@ func TestMateRuns_MRUnborn_AStageWithNoCodeIsSaidOnlyWhileItBuildsOrFailed(t *te
 		name      string
 		processes []platform.Process
 		failed    bool
+		unread    bool
+		stored    []mate.Run
 		want      string
 	}{
 		{name: "imported, nothing built yet", want: "[]"},
@@ -98,12 +103,15 @@ func TestMateRuns_MRUnborn_AStageWithNoCodeIsSaidOnlyWhileItBuildsOrFailed(t *te
 			want: `[{"slot":"main","repo":"app","part":"appstage","setup":"app","host":"appstage","commit":null,"state":"building","serviceId":"appstage-id","listeners":[{"port":3000,"state":"building"}],"pages":{"state":"unknown"}}]`},
 		{name: "its first version failed", failed: true,
 			want: `[{"slot":"main","repo":"app","part":"appstage","setup":"app","host":"appstage","commit":null,"state":"failed","serviceId":"appstage-id","listeners":[{"port":3000,"state":"failed"}],"pages":{"state":"unknown"}}]`},
+		{name: "its failure stays while its versions go unread", unread: true,
+			stored: []mate.Run{{Slot: mate.RunMain, Repo: "app", Part: "appstage", Setup: "app", Host: "appstage", State: mate.RunFailed, ServiceID: "appstage-id"}},
+			want:   `[{"slot":"main","repo":"app","part":"appstage","setup":"app","host":"appstage","commit":null,"state":"failed","serviceId":"appstage-id","listeners":[{"port":3000,"state":"failed"}],"pages":{"state":"unknown"}}]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			read := mateRunsRead{metas: []*workflow.ServiceMeta{pair}, services: []platform.ServiceStack{unborn}, processes: tc.processes,
-				failed: map[string]bool{"appstage-id": tc.failed}, unread: map[string]bool{}, names: map[string]string{}, addresses: address}
-			got := mateRunsOf(read, nil)
+				failed: map[string]bool{"appstage-id": tc.failed}, unread: map[string]bool{"appstage-id": tc.unread}, names: map[string]string{}, addresses: address}
+			got := mateRunsOf(read, tc.stored)
 			if got == nil {
 				got = []mate.Run{}
 			}
@@ -114,7 +122,7 @@ func TestMateRuns_MRUnborn_AStageWithNoCodeIsSaidOnlyWhileItBuildsOrFailed(t *te
 	}
 }
 
-// witness: internal/tools/mate_state_again.go | hand(*last) → _ = last
+// witness: internal/tools/mate_state_again.go | handOver(out, *last) → _ = last
 func TestReadAgainOn_MRAgain_AMovedMainHandsTheLastReadOnceMore(t *testing.T) {
 	t.Parallel()
 	in, again, out := make(chan hq.MateRead), make(chan struct{}), make(chan hq.MateRead, 1)
@@ -141,8 +149,8 @@ func TestReadAgainOn_MRAgain_AMovedMainHandsTheLastReadOnceMore(t *testing.T) {
 }
 
 // non-parallel: the pass reads the status file named by the process environment.
-// witness: internal/tools/preview_pass.go | if _, wait := mergedMainWaits(read, change, time.Now(), func(run mate.Run) bool { return run.Part == part }); wait { → if false {
-func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewAnswersUntilMainRunsItsPart(t *testing.T) {
+// witness: internal/tools/preview_pass.go | if _, wait := mergedMainWaits(read, change, time.Now()); wait { → if false {
+func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewsAnswerUntilEveryMainRunsIt(t *testing.T) {
 	app, head := "app-1", hqtest.PreviewHead
 	stage := strings.Repeat("d", 40)
 	for _, tc := range []struct {
@@ -152,10 +160,12 @@ func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewAnswersUntilMainRunsItsPa
 	}{
 		{name: "main's preview of the part not running yet", want: previewKeep,
 			main: []mate.Run{{Slot: mate.RunMain, Repo: "app", Part: "appstage", Host: "appstage", State: mate.RunBuilding}}},
-		{name: "another part's main runs the merge", want: previewKeep,
-			main: []mate.Run{{Slot: mate.RunMain, Repo: "app", Part: "apistage", Host: "apistage", State: mate.RunRunning, Commit: &stage}}},
-		{name: "main's preview of the part runs the merge", want: previewDelete,
-			main: []mate.Run{{Slot: mate.RunMain, Repo: "app", Part: "appstage", Host: "appstage", State: mate.RunRunning, Commit: &stage}}},
+		{name: "the API's main runs the merge, the web's still builds", want: previewKeep,
+			main: []mate.Run{{Slot: mate.RunMain, Repo: "app", Part: "apistage", Host: "apistage", State: mate.RunRunning, Commit: &stage},
+				{Slot: mate.RunMain, Repo: "app", Part: "appstage", Host: "appstage", State: mate.RunBuilding}}},
+		{name: "every main of the repository runs the merge", want: previewDelete,
+			main: []mate.Run{{Slot: mate.RunMain, Repo: "app", Part: "apistage", Host: "apistage", State: mate.RunRunning, Commit: &stage},
+				{Slot: mate.RunMain, Repo: "app", Part: "appstage", Host: "appstage", State: mate.RunAsleep, Commit: &stage}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			statusPath := filepath.Join(t.TempDir(), "status.json")
@@ -167,9 +177,31 @@ func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewAnswersUntilMainRunsItsPa
 				Repos: []hq.MateRepo{{Name: "app", MainHead: &stage}},
 				Changes: []hq.MateChange{{Number: 15, Branch: "feature", State: hq.ChangeMerged, UpdatedAt: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
 					Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}})
-			if got := previewFateOf(read, 15, "appstage", true, false); got != tc.want {
+			if got := previewFateOf(read, 15, true, false); got != tc.want {
 				t.Errorf("fate = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// non-parallel: the wake is one per process.
+// witness: internal/tools/mate_state_again.go | fire := mergedWake.fire → fire := func() {}
+func TestMergedWake_MRMergedBound_AWaitsBoundWakesItsJudgeOnce(t *testing.T) {
+	slack := mergedWakeSlack
+	mergedWakeSlack = 0
+	fired := make(chan struct{}, 4)
+	WakeMergedWaits(func() { fired <- struct{}{} })
+	t.Cleanup(func() { WakeMergedWaits(nil); mergedWakeSlack = slack })
+	wakeMergedAt(time.Now().Add(time.Hour))
+	wakeMergedAt(time.Now().Add(20 * time.Millisecond)) // a sooner bound replaces a later one
+	select {
+	case <-fired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a passed bound woke nothing")
+	}
+	select {
+	case <-fired:
+		t.Error("the later bound replaced by a sooner one woke too")
+	case <-time.After(100 * time.Millisecond):
 	}
 }

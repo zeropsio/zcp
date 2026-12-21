@@ -61,11 +61,14 @@ const mergedMainWait = 30 * time.Minute
 // (DP-34): its copies' and previews' addresses answer the merged code until
 // main's preview runs it, so after a merge the person always has an address
 // to open. It waits while HQ's state names change merged less than
-// mergedMainWait ago (its updatedAt) and the runs value names no main's
-// preview that serves (serves) running or asleep at the commit HQ names for
-// its repository's stage. A fact unread, or a change not merged, waits for
-// nothing: what ran it goes as at any settlement.
-func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time, serves func(mate.Run) bool) (until time.Time, wait bool) {
+// mergedMainWait ago (its updatedAt) and, for any repository of the change
+// whose stage HQ names a commit, the runs value names no main's preview of
+// it or one not running or asleep at that commit: the change's previews and
+// copies go together, so a web preview built against its API preview never
+// outlives it. Each wait asks for a wake at its bound (wakeMergedAt). A fact
+// unread, or a change not merged, waits for nothing: what ran it goes as at
+// any settlement.
+func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time) (until time.Time, wait bool) {
 	if change == nil || change.State != hq.ChangeMerged {
 		return time.Time{}, false
 	}
@@ -81,23 +84,37 @@ func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time, ser
 	if err != nil || status.Runs == nil {
 		return time.Time{}, false
 	}
-	for _, run := range *status.Runs {
-		if run.Slot != mate.RunMain || !serves(run) || run.State != mate.RunRunning && run.State != mate.RunAsleep {
-			continue
-		}
-		repo, err := read.Repo(run.Repo)
+	for _, repoOf := range change.Repos {
+		repo, err := read.Repo(repoOf.Repo)
 		if err != nil || repo == nil {
 			return time.Time{}, false
 		}
-		if stage := repo.Stage(); stage == "" || run.Commit != nil && sameCommitPrefix(*run.Commit, stage) {
-			return time.Time{}, false
+		stage := repo.Stage()
+		if stage == "" {
+			continue
+		}
+		mains := 0
+		for _, run := range *status.Runs {
+			if run.Slot != mate.RunMain || run.Repo != repoOf.Repo {
+				continue
+			}
+			mains++
+			serving := run.State == mate.RunRunning || run.State == mate.RunAsleep
+			if !serving || run.Commit == nil || !sameCommitPrefix(*run.Commit, stage) {
+				wakeMergedAt(until)
+				return until, true
+			}
+		}
+		if mains == 0 {
+			wakeMergedAt(until)
+			return until, true
 		}
 	}
-	return until, true
+	return time.Time{}, false
 }
 
 // mergedCopiesWait is mergedMainWaits for the copies of repo on branch, a
-// change HQ answered settled in state: they wait on main's preview of repo.
+// change HQ answered settled in state.
 func mergedCopiesWait(frame hq.MateRead, repo, branch, state string, now time.Time) (time.Time, bool) {
 	if state != hq.ChangeMerged {
 		return time.Time{}, false
@@ -110,7 +127,7 @@ func mergedCopiesWait(frame hq.MateRead, repo, branch, state string, now time.Ti
 	if i < 0 {
 		return time.Time{}, false
 	}
-	return mergedMainWaits(frame, &changes[i], now, func(run mate.Run) bool { return run.Repo == repo })
+	return mergedMainWaits(frame, &changes[i], now)
 }
 
 // sameCommitPrefix is whether two commit ids, either abbreviated, name the
@@ -137,6 +154,7 @@ func releaseSettledLeases(
 	frame hq.MateRead,
 	readState func() hq.MateRead,
 	release leaseBranchRelease,
+	mergedWait bool,
 ) []string {
 	if release == nil || readState == nil {
 		return nil
@@ -160,7 +178,7 @@ func releaseSettledLeases(
 		if !settled {
 			continue
 		}
-		if until, wait := mergedCopiesWait(frame, group.repo, group.branch, answer.State, time.Now()); wait {
+		if until, wait := mergedCopiesWait(frame, group.repo, group.branch, answer.State, time.Now()); mergedWait && wait {
 			lines = append(lines, fmt.Sprintf("repository %q: branch %q was merged at %.12s; its copies keep the Draft's address answering until main's preview runs the merge, at the latest until %s",
 				group.repo, group.branch, head, until.UTC().Format("15:04 UTC")))
 			continue
@@ -516,7 +534,7 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps, self func() hq.Mat
 	}
 	lines := releaseSettledLeases(ctx, d.stateDir, read, func() hq.MateRead {
 		return hqc.ReadMate(hq.MatePartInventoryBranches)
-	}, d.release)
+	}, d.release, true)
 	if d.client != nil && d.ssh != nil {
 		if err := pruneSettledBranches(ctx, d, hqc.Address(), read); err != nil {
 			lines = append(lines, fmt.Sprintf("settled Git branches: %v", err))
@@ -540,14 +558,15 @@ func pruneSettledBranches(ctx context.Context, d devGitDeps, address string, rea
 // acquireSettlement is an acquire's settlement before it reserves (DP-34):
 // the same judgement the Mate service makes at a change's end, over a fresh
 // read of the Mate's state, every group but the acquired branch's own, which
-// the acquire reuses.
+// the acquire reuses. It does not wait on main for a merged change: new work
+// takes a container before a merged Draft's address does.
 func acquireSettlement(deps ops.LeaseDeps, rt runtime.Info) func(ctx context.Context, repo, branch string) {
 	release := settledRelease(deps)
 	read := func(parts ...hq.MatePart) hq.MateRead { return hqIdentity(rt).ReadMate(parts...) }
 	return func(ctx context.Context, repo, branch string) {
 		releaseSettledLeases(ctx, deps.StateDir, read(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches), func() hq.MateRead {
 			return read(hq.MatePartInventoryBranches)
-		}, releaseOthers(release, repo, branch))
+		}, releaseOthers(release, repo, branch), false)
 	}
 }
 

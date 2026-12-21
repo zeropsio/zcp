@@ -100,7 +100,7 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 			}
 			lines := releaseSettledLeases(t.Context(), dir, frame, func() hq.MateRead {
 				return current
-			}, release)
+			}, release, true)
 			records := leaseRecordsLeft(t, dir)
 			if (len(records) == 0) != tc.release || (!tc.release && !slices.Equal(records, []string{alias})) {
 				t.Fatalf("held = %v, lines = %q, want released: %t", records, lines, tc.release)

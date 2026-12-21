@@ -261,7 +261,7 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 }
 
 // witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil → runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, runs[i].Address, nil
-// witness: internal/tools/mate_runs.go | log: log, launch: true, mainMoved: mainMoved} → log: log, launch: false, mainMoved: mainMoved}
+// witness: internal/tools/mate_runs.go | log: log, launch: true} → log: log, launch: false}
 // witness: internal/tools/mate_runs.go | runs[i].AppVersionID, runs[i].Listeners, runs[i].FailedCommit = "", nil, "" → runs[i].AppVersionID, runs[i].Listeners = "", nil
 // witness: internal/tools/mate_runs.go | if run.Slot != mate.RunDev { → if run.Slot == mate.RunPreview {
 func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
@@ -285,7 +285,7 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 	live := map[string]string{"ZCP_MATE_ENABLED": "1", "serviceId": "service", "projectId": "project"}
 	unanswered, cancel := context.WithCancel(t.Context())
 	cancel()
-	PublishMateRunsAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, nil, func(string) {})
+	PublishMateRunsAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(string) {})
 	want := []mate.Run{
 		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: "apic15", Change: 15, Role: "changed", State: mate.RunUnknown},
 		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", State: mate.RunUnknown},
@@ -475,7 +475,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged with the builds unread", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":"unread"`), true, previewKeep},
 		{"a read HQ did not answer", hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, true, previewKeep},
 	} {
-		if got := previewFateOf(tc.read, 15, "apistage", tc.live, false); got != tc.want {
+		if got := previewFateOf(tc.read, 15, tc.live, false); got != tc.want {
 			t.Errorf("%s: fate = %d, want %d", tc.name, got, tc.want)
 		}
 	}
