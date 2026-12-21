@@ -32,6 +32,7 @@ var askablePeers = hq.PeerList{
 // witness: internal/tools/mate_messages.go | case len(mates)+len(unreached) > 1: → case len(mates) > 1:
 // witness: internal/tools/mate_messages.go | if u.ProjectID == to { → if u.ProjectID == "" {
 // witness: internal/tools/mate_messages.go | case len(unreached) == 1: → case len(unreached) == 9:
+// witness: internal/tools/mate_messages.go | case len(peers.Unreached) > 0: → case len(peers.Unreached) > 9:
 // witness: internal/tools/mate_messages.go | b.WriteString("\nNot askable from here:") → b.WriteString("")
 // witness: internal/tools/mate_messages.go | 		return reachedWords(refused.Said) → 		return notReachedWords
 func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t *testing.T) {
@@ -58,6 +59,12 @@ func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t
 				}
 			}
 		})
+	}
+	if got := listMates(hq.PeerList{Unreached: askablePeers.Unreached}, ""); !strings.HasPrefix(got, noneReached) {
+		t.Errorf("listMates(only unreached) = %q, want it to start %q", got, noneReached)
+	}
+	if got := listMates(hq.PeerList{}, ""); got != noPeers {
+		t.Errorf("listMates(none) = %q, want %q", got, noPeers)
 	}
 	if got := sendRefusal(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "project_not_reached", Said: hqLackingWords}); got != hqLackingWords {
 		t.Errorf("sendRefusal(project_not_reached) = %q, want HQ's words", got)

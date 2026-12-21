@@ -198,7 +198,10 @@ func peerLines(peers []hq.Peer, chief string) string {
 	return b.String()
 }
 
-const noPeers = "There are no Mates you can ask: none of your owner's other Mates is in a project everyone who can use you can open."
+const noPeers = "Your owner has no other Mate you can ask."
+
+// noneReached replaces noPeers when every Mate of the owner HQ names is one the agent cannot ask.
+const noneReached = "There are no Mates you can ask: none of your owner's other Mates is in a project everyone who can use you can open."
 
 // notReachedWords stand for HQ's when a refusal of project_not_reached
 // carries none.
@@ -208,9 +211,12 @@ const notReachedWords = "Not everyone who can use this Mate can open that Mate's
 // cannot, each with HQ's reason.
 func listMates(peers hq.PeerList, chief string) string {
 	var b strings.Builder
-	if len(peers.Mates) > 0 {
+	switch {
+	case len(peers.Mates) > 0:
 		b.WriteString("Mates you can ask. Ask one with zerops_message_mate, its name or projectId as `to`:" + peerLines(peers.Mates, chief))
-	} else {
+	case len(peers.Unreached) > 0:
+		b.WriteString(noneReached)
+	default:
 		b.WriteString(noPeers)
 	}
 	if len(peers.Unreached) > 0 {

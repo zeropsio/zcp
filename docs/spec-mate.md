@@ -5381,7 +5381,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   Mate's name, matched case-insensitively, or its `projectId`, over the peers and the unreached
   Mates both. It sends only when `to` matches one peer and no unreached Mate; one unreached Mate
   sends nothing and answers HQ's words; several matches, in either list, or none send nothing and
-  list the candidates, so a name never sends to a Mate other than the one the agent meant. Otherwise it sends
+  list the candidates, so a name never sends to another Mate HQ lists than the one the agent meant. Otherwise it sends
   and answers one JSON document, as the proposal tools do, in the one text block:
   `{ "message": { "id", "chainId", "hop", "to": { "projectId", "projectName", "mateName" },
   "delivery" }, "note" }`. The Mate's client reads `message` to draw the ask and, until an answer
