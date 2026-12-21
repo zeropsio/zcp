@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math"
 	"net/http"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -398,7 +397,7 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 	if err == nil && current != nil {
 		change = editChange(current, target.Repo)
 	}
-	return workflow.PlanEdit(copies, change, err == nil, false), current, group
+	return workflow.PlanEdit(copies, change, err == nil), current, group
 }
 
 // editChange is current as the planner reads it in repo, the repository of
@@ -410,7 +409,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 	if in.Head != nil {
 		head = *in.Head
 	}
-	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head, Behind: in.Behind}
+	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head}
 	if draft := current.Standing.Draft; draft != nil {
 		change.DraftKind, change.DraftReason = draft.Kind, draft.Reason
 		change.FailedElsewhere = draft.Kind == hq.DraftFailed && current.PreviewBuild != nil && !buildFailedIn(*current.PreviewBuild, repo)
@@ -427,60 +426,7 @@ func editChange(current *hq.Change, repo string) *workflow.EditChange {
 			}
 		}
 	}
-	if repo == hq.RecipeRepo && head != "" {
-		change.Verdict, change.Next = current.Verdict, current.Next
-		change.SetupCarrier = current.Standing.SetupCarrier()
-		change.Findings = findingsAt(head, current.Problems)
-		if v := current.RecipeValidation; v != nil && v.Head == head {
-			change.Validation = v.State
-			for _, finding := range v.Problems {
-				if !slices.ContainsFunc(change.Findings, func(known hq.Problem) bool { return reflect.DeepEqual(known, finding) }) {
-					change.Findings = append(change.Findings, finding)
-				}
-			}
-		}
-	}
 	return change
-}
-
-// findingsAt are the findings HQ placed at head, as given.
-func findingsAt(head string, findings []hq.Problem) []hq.Problem {
-	var at []hq.Problem
-	for _, finding := range findings {
-		if finding.Where.Head == head {
-			at = append(at, finding)
-		}
-	}
-	return at
-}
-
-// recipeHandover is where a handed-over recipe change goes from here, by
-// HQ's next move on it (zeropsio/mate-hq:spec/changes.md, Change standing):
-// a person HQ names, or any person with merge rights, merges or reviews it;
-// any other wait is HQ's. Core's verdict only gives the reason a person is
-// asked.
-func recipeHandover(next *hq.ChangeNext, verdict string) string {
-	why := "Core did not land it"
-	switch verdict {
-	case "":
-	case recipeVerdictChangesEnvironments:
-		why += ": " + recipeHeldForPerson
-	default:
-		why += " (" + verdict + ")"
-	}
-	page := "on the project's page, whose card lists it as a change row. Tell the person so in one line"
-	switch {
-	case next == nil:
-		return "HQ names no next move on it; Mate shows its standing"
-	case next.Who.Mate:
-		return "HQ names this Mate's " + next.Move + " on it; zerops_workflow action=status shows its standing"
-	case len(next.Who.People) == 1:
-		return why + ": HQ asks one person to " + next.Move + " it " + page
-	case len(next.Who.People) > 1 || next.Who.Group != "":
-		return why + ": it waits for a person with merge rights, who can " + next.Move + " it " + page
-	default:
-		return "HQ waits on it (" + next.Move + "); Mate shows when it lands"
-	}
 }
 
 // buildFailedIn reports whether a failed build's failure is in repo: repo
@@ -539,17 +485,6 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as your instructions' \"Words for the person\" say; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
 		r.Message += " Its Preview builds only when the person accepts it in Mate. Leave the Draft's actions to the Mate app. End your turn."
-	case handedOver && current != nil && repo == hq.RecipeRepo:
-		r.Message = prefix + ". " + recipeHandover(current.Next, current.Verdict) + ". End your turn."
-	case step.Action == workflow.EditRecipeWaitsSetup && current != nil:
-		// The builds the wait names are in the Mate's state, read from HQ
-		// beside the change; without that read the wait is said in general.
-		if heard != nil && heard.Number == number && heard.Heads()[repo] == head {
-			step.Reason = workflow.RecipeSetupWait(heard.Unbuilt, heard.Standing.SetupCarrier())
-		}
-		r.Message = prefix + ". " + step.Words() + "."
-	case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil:
-		r.Message = prefix + ". " + step.Words() + "."
 	case handedOver && current != nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
 	case step.Action == workflow.EditAccepting && current != nil:
@@ -560,7 +495,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 			r.Message = fmt.Sprintf("%s. Its Preview build result is %s. Mate shows the change's standing. End your turn.", prefix, r.PreviewBuildState)
 		}
-	case r.Handover != nil && repo != hq.RecipeRepo:
+	case r.Handover != nil:
 		// HQ acknowledged the handover of the pushed head: whatever the
 		// read after it shows, it is handed over; a copy's uncommitted
 		// work is outside it.
@@ -892,7 +827,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.pressed = handoverPressOf(before, answer)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
 	var heard *hq.MateChange
-	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting || step.Action == workflow.EditRecipeWaitsSetup) {
+	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
 	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
@@ -930,10 +865,9 @@ func (c descriptionCopy) describedWords() string {
 
 // handoverRemoval is, for a hand-over (ask) of change number on branch, the
 // removal of the parts it takes out from the tiers (carryDroppedParts), its
-// head pinned in ask and its line ready to append; none for a working note
-// or a change of the recipe repository.
+// head pinned in ask and its line ready to append; none for a working note.
 func handoverRemoval(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk) (draftRemoval, error) {
-	if !ask.Handover || target.Repo == hq.RecipeRepo {
+	if !ask.Handover {
 		return draftRemoval{}, nil
 	}
 	title := ""
@@ -1645,7 +1579,7 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // the one exception: a Draft's tier entries there are zcp's own write
 // (pooledBirth), which no copy holds, so its branch is pinned as HQ holds it.
 func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (heads map[string]string, checked string, err error) {
-	if refusal := handoverCopyRefusal(addressed, target.Repo); refusal != nil {
+	if refusal := handoverCopyRefusal(addressed); refusal != nil {
 		return nil, "", refusal
 	}
 	checked, refusal := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, addressed)
@@ -1752,15 +1686,14 @@ func statedParts(stateDir, appID string, state hq.MateState, number int, heads m
 // commit it would offer: a classic copy holding another branch at another
 // commit, or one with uncommitted work. A handover offers only what the
 // agent stands on, so nothing is sent to HQ; a working note offers nothing
-// and is not refused. A recipe change's tier is pushed from the agent's
-// shell, so its copy is not read for work.
-func handoverCopyRefusal(addressed descriptionCopy, repo string) error {
+// and is not refused.
+func handoverCopyRefusal(addressed descriptionCopy) error {
 	if !addressed.servesDraft() {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was handed over: %s holds %q, not %q, so its running copy is not the work this handover would offer.", addressed.name, addressed.checkout, addressed.branch),
 			fmt.Sprintf("Check out %q in %s (or acquire its lease), check the running copy, then hand over again.", addressed.branch, addressed.name))
 	}
-	if addressed.dirty && repo != hq.RecipeRepo {
+	if addressed.dirty {
 		return uncommittedHandover(fmt.Sprintf("%s holds uncommitted work", addressed.name))
 	}
 	return nil

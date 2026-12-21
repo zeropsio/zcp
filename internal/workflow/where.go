@@ -30,33 +30,10 @@ const EditHandedOver = "handed over"
 // head: HQ builds it on the Preview, and nothing of it waits on the agent.
 const EditAccepting = "accepting"
 
-// EditRecipeWaits is a step whose recipe change HQ could not judge at the
-// published head for a reason none of its findings gives the Mate: nothing
-// waits on the agent, and the change is not handed over yet.
-const EditRecipeWaits = "recipe change waits for HQ"
-
-// EditRecipeJudging is a step whose recipe change Core has still to judge at
-// the published head (HQ's next move wait-core): nothing waits on the agent,
-// and the change is not handed over yet — HQ tells the Mate if it refuses it
-// for something the Mate repairs, or asks a person.
-const EditRecipeJudging = "recipe change being judged"
-
-// EditRecipeWaitsSetup is a step whose recipe change Core holds until a setup
-// its tiers build reaches its repository's main (HQ's next move wait-setup):
-// handed over to Core, which lands it by itself then, and nothing in it waits
-// on the agent.
-const EditRecipeWaitsSetup = "recipe change waits for a setup"
-
 const editRepairConflict = "repair conflict"
 const editRecipeRepairedByZcp = "recipe conflict repaired by zcp"
 const editRepairPreview = "repair failed Preview"
 const editDescribe = "describe change"
-const editRepairRecipeConflict = "repair recipe conflict"
-const editFixRecipe = "fix recipe change"
-const editRefreshRecipe = "refresh recipe change"
-
-// recipeFindingsShown bounds the findings a step names; status lists all.
-const recipeFindingsShown = 3
 
 // WhereFacts holds the facts read for a turn, including reasons for missed reads.
 type WhereFacts struct {
@@ -198,21 +175,6 @@ type EditChange struct {
 	// again (draftTierRepairTurn), so the code repository asks nothing.
 	RecipeClashOnly bool
 	AcceptedHead    string
-	Behind          bool
-	// Findings are HQ's problems with a recipe change's Head, as given, and
-	// Validation HQ's published-schema state of that head ("" before HQ
-	// judged it). Verdict is Core's refusal to land the change by itself,
-	// "" while Core refused nothing; Next is HQ's next move on it, the one
-	// answer to who acts.
-	Findings   []hq.Problem
-	Validation string
-	Verdict    string
-	Next       *hq.ChangeNext
-	// Unbuilt and SetupCarrier are, on a recipe change waiting for a setup,
-	// the builds HQ names whose setup main lacks and the open change HQ
-	// names as carrying it (0 for none): none where the read holds none.
-	Unbuilt      []hq.RecipeBuild
-	SetupCarrier int
 }
 
 // EditStep is the next action and the copy that needs it.
@@ -228,7 +190,7 @@ type EditStep struct {
 }
 
 // PlanEdit decides the next step from the copies' own reads and HQ's answer.
-func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) EditStep {
+func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 	if len(copies) == 0 {
 		return MissingEditCopyStep("", nil)
 	}
@@ -281,12 +243,6 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	if change.DraftKind == hq.DraftFailed && !change.FailedElsewhere {
 		return EditStep{Action: editRepairPreview, Copy: copies[0].Name, Repo: change.Repo, Head: change.Head, Number: change.Number}
 	}
-	// A recipe change has no Draft or Accepted version
-	// (zeropsio/mate-hq:spec/changes.md, Draft visibility): HQ answers no
-	// Draft side for it, and its published head is the handover.
-	if change.Repo == hq.RecipeRepo && change.DraftKind == "" {
-		return planRecipeEdit(copies[0].Name, change, beforeEdit)
-	}
 	// A Draft failed only in other repositories holds nothing to repair here.
 	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
 		(change.DraftKind == "" && change.AcceptedHead == change.Head)
@@ -321,45 +277,6 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh, beforeEdit bool) Edi
 	return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number}
 }
 
-// planRecipeEdit is the next step of a recipe change at the published head,
-// by HQ's next move on it (zeropsio/mate-hq:spec/changes.md, Change
-// standing): the Mate's merge-main or a conflict the checkout sees is the
-// Mate's to repair now, the Mate's describe is a refusal to fix on the
-// branch, wait-core is Core still judging the head; a head HQ could not
-// validate waits for HQ, with no move or while Core reads it again (wait-core), and wait-setup is Core holding it until
-// the setup it builds is on main. Any other is handed over, its words chosen
-// from HQ's next move. Reason carries the findings, the refusal or the setup
-// wait the step names.
-func planRecipeEdit(copyName string, change *EditChange, beforeEdit bool) EditStep {
-	step := EditStep{Copy: copyName, Branch: change.Branch, Head: change.Head, Number: change.Number}
-	refused := ""
-	if change.Verdict != "" {
-		refused = "Core refused to land it: " + change.Verdict
-	}
-	switch {
-	case change.Conflicts || change.Next.Mates(hq.NextMergeMain):
-		step.Action = editRepairRecipeConflict
-		return step
-	case change.Next.Mates(hq.NextDescribe):
-		step.Action, step.Reason = editFixRecipe, cmp.Or(recipeFindingWords(change.Findings), refused, "HQ holds no pushed head of it")
-		return step
-	case change.Next == nil && (change.Validation == hq.RecipeValidationUnavailable || change.Validation == hq.RecipeValidationInvalid),
-		change.Next.Waits(hq.NextWaitCore) && change.Validation == hq.RecipeValidationUnavailable:
-		step.Action, step.Reason = EditRecipeWaits, cmp.Or(recipeFindingWords(change.Findings), refused, "HQ could not validate its head against the published schema")
-		return step
-	case change.Behind && beforeEdit:
-		step.Action, step.ReadyToSwitch = editRefreshRecipe, true
-		return step
-	case change.Next.Waits(hq.NextWaitCore):
-		step.Action = EditRecipeJudging
-		return step
-	case change.Next.Waits(hq.NextWaitSetup):
-		step.Action, step.Reason = EditRecipeWaitsSetup, RecipeSetupWait(change.Unbuilt, change.SetupCarrier)
-		return step
-	}
-	return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number, Reason: change.Verdict}
-}
-
 // RecipeSetupWait is what a recipe change Core holds for a setup waits for,
 // as HQ names it: each build whose setup main of its repository lacks (the
 // wait in general where HQ names none), that Core lands it by itself once the
@@ -378,27 +295,6 @@ func RecipeSetupWait(unbuilt []hq.RecipeBuild, carrier int) string {
 		words += fmt.Sprintf(": change #%d carries it, and this one lands once #%d is merged", carrier, carrier)
 	}
 	return words
-}
-
-// recipeFindingWords names HQ's findings as HQ gives them: where, what, and
-// the next action HQ names, at most recipeFindingsShown.
-func recipeFindingWords(findings []hq.Problem) string {
-	words := make([]string, 0, min(len(findings), recipeFindingsShown))
-	for _, p := range findings[:min(len(findings), recipeFindingsShown)] {
-		line := whereClip(p.What, 200)
-		if where := cmp.Or(p.Where.File, p.Where.Tier); where != "" {
-			line = where + ": " + line
-		}
-		if p.Next.Action != "" {
-			line += " " + whereClip(p.Next.Action, 200)
-		}
-		words = append(words, line)
-	}
-	text := strings.Join(words, "; ")
-	if more := len(findings) - recipeFindingsShown; more > 0 {
-		text += fmt.Sprintf("; and %d more, which zerops_workflow action=status lists", more)
-	}
-	return text
 }
 
 // OwnBranch is a branch whose work words that move a checkout off it carry
@@ -475,7 +371,7 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 		}
 	case classic.Step == nil:
 		return EditStep{Action: EditUnknown, Reason: "checkout " + classic.Name + " handover has not been checked"}, false
-	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && classic.Step.Action != EditRecipeWaits && classic.Step.Action != EditRecipeJudging && classic.Step.Action != EditRecipeWaitsSetup && !classic.Step.ReadyToSwitch:
+	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && !classic.Step.ReadyToSwitch:
 		return occupied, false
 	}
 	return EditStep{}, true
@@ -497,24 +393,6 @@ func (step EditStep) Words() string {
 	}
 	if step.Action == editRecipeRepairedByZcp {
 		return fmt.Sprintf("Change #%d at %s clashes with main only in the recipe repository %q, and HQ told this Mate to bring main in: zcp merges main in there itself and hands the change over again. Nothing in %q or in %s is yours to do for it; never edit %q. End your turn", step.Number, ShortEditHead(step.Head), hq.RecipeRepo, step.Branch, step.Copy, hq.RecipeRepo)
-	}
-	if step.Action == editRepairRecipeConflict {
-		return fmt.Sprintf("Change #%d at %s does not merge into main. In %s, fetch origin and merge origin/main into %q, resolve, verify and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Copy, step.Branch, HandoverRepairCall("", step.Branch, ""))
-	}
-	if step.Action == editFixRecipe {
-		return fmt.Sprintf("HQ will not land change #%d at %s: %s. Fix it in %s, commit and push, then hand it over again: %s", step.Number, ShortEditHead(step.Head), step.Reason, step.Copy, HandoverRepairCall("", step.Branch, ""))
-	}
-	if step.Action == EditRecipeWaits {
-		return fmt.Sprintf("HQ has not judged change #%d at %s: %s. Nothing in it is yours to fix; Mate shows when HQ lands it or a person is asked to. End your turn", step.Number, ShortEditHead(step.Head), step.Reason)
-	}
-	if step.Action == EditRecipeJudging {
-		return fmt.Sprintf("Core has still to judge change #%d at %s. It lands it on main by itself, or HQ tells you here what to repair, or asks a person to merge it. Nothing in it is yours to do now. End your turn", step.Number, ShortEditHead(step.Head))
-	}
-	if step.Action == EditRecipeWaitsSetup {
-		return fmt.Sprintf("Core has not landed change #%d at %s: %s. Nothing in it is yours to do now; Mate shows when it lands. End your turn", step.Number, ShortEditHead(step.Head), step.Reason)
-	}
-	if step.Action == editRefreshRecipe {
-		return fmt.Sprintf("before editing change #%d, fetch origin and merge origin/main into its branch in %s", step.Number, step.Copy)
 	}
 	if step.Action == editRepairPreview {
 		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and hand it over: %s. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy, HandoverRepairCall("", step.Branch, ""))

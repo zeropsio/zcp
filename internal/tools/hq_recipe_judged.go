@@ -99,7 +99,7 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		}
 		return []string{fmt.Sprintf("the setup change #%d (%s) %s, so zcp composed it again from main: %s", open.Number, where, why, line)}
 	case open.Next.Mates(hq.NextDescribe):
-		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — HQ asks this Mate to repair it on its branch %q (zerops_workflow action=status names HQ's findings), push it and describe it again", open.Number, where, cmp.Or(open.Verdict, "HQ holds no pushed head of it"), open.Branch)}
+		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — HQ asks this Mate to repair it on its branch %q (zerops_workflow action=status names HQ's findings) and push the repair there: HQ judges it on that push and takes no hand-over", open.Number, where, cmp.Or(open.Verdict, "HQ holds no pushed head of it"), open.Branch)}
 	case open.Next.Waits(hq.NextWaitSetup):
 		return []string{recipeSetupWaitLine(open, where)}
 	case open.Verdict == recipeVerdictValidationUnavailable && open.Next.Waits(hq.NextWaitCore):

@@ -169,7 +169,7 @@ func TestDescribeChange_HCHandoverAtMain_PinsOnlyTheReposWithAHead(t *testing.T)
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | case r.Handover != nil && repo != hq.RecipeRepo: → case false:
+// witness: internal/tools/hq_change_description.go | case r.Handover != nil: → case false:
 // witness: internal/hq/changes.go | if edit.Handover && change.Handover == nil { → if false {
 func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
 	t.Parallel()
@@ -311,7 +311,7 @@ func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t
 // uncommitted work is refused before HQ is asked, so the person never judges
 // a Preview built without what the agent ran. A working note from the same
 // copy offers nothing and is sent.
-// witness: internal/tools/hq_change_description.go | if addressed.dirty && repo != hq.RecipeRepo { → if false {
+// witness: internal/tools/hq_change_description.go | if addressed.dirty { → if false {
 func TestDescribeChange_HCHandoverDirty_RefusesBeforeHQ(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
@@ -418,18 +418,16 @@ func TestHandoverCopyRefusal_HCHandoverOffBranch_OnlyTheCopyThatRunsTheHead(t *t
 	for _, tc := range []struct {
 		name   string
 		copy   descriptionCopy
-		repo   string
 		refuse string
 	}{
-		{name: "on the branch", copy: descriptionCopy{name: "appdev", branch: "feature"}, repo: "code"},
-		{name: "another branch at the pushed head", copy: descriptionCopy{name: "appdev", branch: "feature", checkout: "other", atPushed: true}, repo: "code"},
-		{name: "another branch", copy: descriptionCopy{name: "appdev", branch: "feature", checkout: "other"}, repo: "code", refuse: `holds "other", not "feature"`},
-		{name: "dirty", copy: descriptionCopy{name: "appdev", branch: "feature", dirty: true}, repo: "code", refuse: "uncommitted work"},
-		{name: "recipe dirty", copy: descriptionCopy{name: "appdev", branch: "feature", dirty: true}, repo: hq.RecipeRepo},
+		{name: "on the branch", copy: descriptionCopy{name: "appdev", branch: "feature"}},
+		{name: "another branch at the pushed head", copy: descriptionCopy{name: "appdev", branch: "feature", checkout: "other", atPushed: true}},
+		{name: "another branch", copy: descriptionCopy{name: "appdev", branch: "feature", checkout: "other"}, refuse: `holds "other", not "feature"`},
+		{name: "dirty", copy: descriptionCopy{name: "appdev", branch: "feature", dirty: true}, refuse: "uncommitted work"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := handoverCopyRefusal(tc.copy, tc.repo)
+			err := handoverCopyRefusal(tc.copy)
 			var refusal *platform.PlatformError
 			switch {
 			case tc.refuse == "" && err != nil:

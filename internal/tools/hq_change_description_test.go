@@ -129,7 +129,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			if tc.dirtyCopy {
 				copies = append(copies, workflow.EditCopy{Name: "pool-2", Ref: ref, Dirty: true})
 			}
-			step := workflow.PlanEdit(copies, edit, true, false)
+			step := workflow.PlanEdit(copies, edit, true)
 			got := changeDescriptionResult{PullRequest: 7, Described: true}
 			got.handover("code", head, step, change, tc.heard, func() []topology.DevServerState { return tc.servers })
 			if got.PreviewBuildState != tc.wantBuild || !strings.Contains(got.Message, tc.wantMessage) {
@@ -163,130 +163,6 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			t.Logf("%s: %s", step.Action, got.Message)
 		})
 	}
-}
-
-// witness: internal/tools/hq_change_description.go | case handedOver && current != nil && repo == hq.RecipeRepo: → case false:
-// witness: internal/tools/hq_change_description.go | change.Verdict, change.Next = current.Verdict, current.Next → change.Verdict = current.Verdict
-// witness: internal/tools/hq_change_description.go | case (step.Action == workflow.EditRecipeWaits || step.Action == workflow.EditRecipeJudging) && current != nil: → case step.Action == workflow.EditRecipeWaits && current != nil:
-// witness: internal/tools/hq_change_description.go | case step.Action == workflow.EditRecipeWaitsSetup && current != nil: → case false:
-// witness: internal/tools/hq_change_description.go | if heard != nil && heard.Number == number && heard.Heads()[repo] == head { → if false {
-// witness: internal/tools/hq_change_description.go | change.SetupCarrier = current.Standing.SetupCarrier() → change.SetupCarrier = 0
-// witness: internal/tools/hq_change_description.go | case len(next.Who.People) == 1: → case false:
-func TestDescribe_HCRecipe_HandoverAtItsHead(t *testing.T) {
-	t.Parallel()
-	carrier := 8
-	waitsSetup := func(c *hq.Change) {
-		c.Next, c.Verdict = &hq.ChangeNext{Move: hq.NextWaitSetup}, "recipe_setup_not_on_main"
-		c.Standing.Change = &hq.StandingSide{Kind: hq.StandingMergeWaits, Reason: "setup", With: &carrier}
-	}
-	// heardAt is the Mate's state answer for the change at head, naming the
-	// build whose setup main lacks.
-	heardAt := func(head string) func(*hq.Change) *hq.MateChange {
-		return func(c *hq.Change) *hq.MateChange {
-			return &hq.MateChange{Number: c.Number, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo, Head: &head}}, Standing: c.Standing,
-				Unbuilt: []hq.RecipeBuild{{Host: "api", Repo: "app", Setup: "prod"}}}
-		}
-	}
-	unchecked := hq.Problem{Code: "recipe_validation_unavailable", What: "HQ could not complete published-schema validation of this group head.",
-		Next: hq.ProblemNext{Actor: "hq-operator", Action: "Restore the reads."}}
-	for _, row := range []struct {
-		name, recorded string
-		edit           func(*hq.Change)
-		heard          func(*hq.Change) *hq.MateChange
-		want, unwanted []string
-	}{
-		{name: "described before Core judged it", recorded: "edit.recipe-unjudged",
-			want:     []string{". Core has still to judge change #11 at ", "lands it on main by itself, or HQ tells you here what to repair, or asks a person", "End your turn."},
-			unwanted: []string{"not handed over", recipeLanding, "draft", "Draft"}},
-		{name: "Core refused it for its Mate", recorded: "branch.recipe-refused-mate",
-			want:     []string{", but not handed over: HQ will not land change #11 at ", ": Core refused to land it: files_past_bound.", "commit and push", "describe-change"},
-			unwanted: []string{"End your turn", "draft"}},
-		{name: "Core left it for a person", recorded: "branch.recipe-refused-person",
-			want: []string{". Core did not land it: " + recipeHeldForPerson, "End your turn."}, unwanted: []string{"not handed over", recipeLanding}},
-		{name: "Core refused it for a person's other reason", recorded: "branch.recipe-refused-person", edit: func(c *hq.Change) { c.Verdict = "author_not_in_app" },
-			want: []string{". Core did not land it (author_not_in_app): it waits for a person with merge rights", "End your turn."}, unwanted: []string{"not handed over"}},
-		{name: "HQ asks one person to merge it", recorded: "branch.recipe-refused-person", edit: func(c *hq.Change) {
-			c.Next = &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"}
-		}, want: []string{". Core did not land it: " + recipeHeldForPerson + ": HQ asks one person to merge it on the project's page", "End your turn."},
-			unwanted: []string{"not handed over", "a person with merge rights"}},
-		{name: "refused with no next move", recorded: "branch.recipe-refused-person", edit: func(c *hq.Change) { c.Next, c.Verdict = nil, "main_moved" },
-			want: []string{". HQ names no next move on it; Mate shows its standing. End your turn."}, unwanted: []string{"not handed over", "a person", "Tell the person"}},
-		{name: "Core holds it for a setup", recorded: "branch.recipe-refused-person", edit: waitsSetup,
-			want: []string{". Core has not landed change #11 at ", "a service its tiers build uses a setup main of its repository does not declare yet",
-				"Core lands it by itself once that setup is on main: change #8 carries it, and this one lands once #8 is merged", "Nothing in it is yours to do now", "End your turn."},
-			unwanted: []string{"not handed over", "a person with merge rights", "Tell the person"}},
-		{name: "Core holds it for a build the Mate's state names", recorded: "branch.recipe-refused-person", edit: waitsSetup,
-			heard:    func(c *hq.Change) *hq.MateChange { return heardAt(*c.Repos[0].Head)(c) },
-			want:     []string{`: "api" builds setup "prod", which main of "app" does not declare yet. Core lands it by itself`, "change #8 carries it", "End your turn."},
-			unwanted: []string{"not handed over", "a service its tiers build", "Tell the person"}},
-		{name: "the Mate's state at another head names no build", recorded: "branch.recipe-refused-person", edit: waitsSetup, heard: heardAt("other"),
-			want:     []string{"a service its tiers build uses a setup main of its repository does not declare yet", "End your turn."},
-			unwanted: []string{`"api"`, "not handed over"}},
-		{name: "invalid head", recorded: "branch.recipe-invalid",
-			want:     []string{", but not handed over: HQ will not land change #11 at ", "3 — Stage/import.yaml: The tier import file exceeds HQ's 1 MiB read limit. Reduce 3 — Stage/import.yaml to at most 1 MiB", "describe-change"},
-			unwanted: []string{"End your turn", "draft"}},
-		{name: "Core refused a conflict", recorded: "branch.recipe-refused-mate", edit: func(c *hq.Change) {
-			c.Verdict, c.Next.Move = hq.MergeConflict, hq.NextMergeMain
-		}, want: []string{", but not handed over: Change #11 at ", " does not merge into main.", "merge origin/main into", "describe-change"},
-			unwanted: []string{"If asked", "Accepted", "End your turn", "draft"}},
-		{name: "validation unavailable", recorded: "branch.recipe-refused-person", edit: func(c *hq.Change) {
-			unchecked.Where.Head = *c.Repos[0].Head
-			c.Next, c.Verdict, c.Problems = nil, "recipe_validation_unavailable", []hq.Problem{unchecked}
-			c.RecipeValidation = &hq.RecipeValidation{Head: unchecked.Where.Head, State: hq.RecipeValidationUnavailable, Problems: []hq.Problem{unchecked}}
-		}, want: []string{". HQ has not judged change #11 at ", ": HQ could not complete published-schema validation", "Nothing in it is yours to fix", "End your turn."},
-			unwanted: []string{"not handed over", recipeLanding}},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			change := recordedRecipeChange(t, row.recorded)
-			if row.edit != nil {
-				row.edit(change)
-			}
-			head := *change.Repos[0].Head
-			step := workflow.PlanEdit([]workflow.EditCopy{{Name: "apppool-6", Ref: &topology.BranchRef{Head: head, Published: true}}},
-				editChange(change, hq.RecipeRepo), true, false)
-			got := changeDescriptionResult{PullRequest: change.Number, Described: true}
-			var heard *hq.MateChange
-			if row.heard != nil {
-				heard = row.heard(change)
-			}
-			got.handover(hq.RecipeRepo, head, step, change, heard, func() []topology.DevServerState { return nil })
-			if saved := "Description saved for change #11 at " + workflow.ShortEditHead(head); !strings.HasPrefix(got.Message, saved) {
-				t.Errorf("handover = %q, want it to start %q", got.Message, saved)
-			}
-			for _, want := range row.want {
-				if !strings.Contains(got.Message, want) {
-					t.Errorf("handover = %q, want it to contain %q", got.Message, want)
-				}
-			}
-			for _, unwanted := range row.unwanted {
-				if strings.Contains(got.Message, unwanted) {
-					t.Errorf("handover = %q, want no %q", got.Message, unwanted)
-				}
-			}
-		})
-	}
-}
-
-// recordedRecipeChange is HQ's recorded answer name about the recipe change
-// it opened in group: a branch read's change, or a description's.
-func recordedRecipeChange(t *testing.T, name string) *hq.Change {
-	t.Helper()
-	raw := []byte(hqtest.Change(t, name))
-	var wrapped struct {
-		Change json.RawMessage `json:"change"`
-	}
-	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Change != nil {
-		raw = wrapped.Change
-	}
-	var change hq.Change
-	if err := json.Unmarshal(raw, &change); err != nil {
-		t.Fatal(err)
-	}
-	if len(change.Repos) != 1 || change.Repos[0].Repo != hq.RecipeRepo || change.Repos[0].Head == nil {
-		t.Fatalf("%s holds no recipe change at a head: %+v", name, change.Repos)
-	}
-	return &change
 }
 
 // witness: internal/tools/hq_change.go | return changeName(number, standing, settled || hq.RecipeChange(repos)) → return changeName(number, standing, settled)

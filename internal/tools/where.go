@@ -778,7 +778,7 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 				group = append(group, otherInput)
 			}
 		}
-		step := workflow.PlanEdit(group, change, fresh, true)
+		step := workflow.PlanEdit(group, change, fresh)
 		workcopy.Step = &step
 	}
 }
