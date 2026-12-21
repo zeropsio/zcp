@@ -1,5 +1,7 @@
 version: "2"
 run:
+  # The release go.mod's go line names, not its toolchain: tools/golangci-lint.sh says why.
+  go: "1.25"
   # Many worktrees lint at once on one machine: four workers each, not one per core.
   concurrency: 4
   # Parallel worktrees commit at once: wait for the lint lock instead of failing.

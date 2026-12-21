@@ -268,10 +268,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Go 1.25, the floor go.mod's go line names, not go.mod's toolchain: golangci-lint v2.8 cannot
+      # read what Go 1.26 and later compile (tools/golangci-lint.sh says why; keep the two equal).
+      # GOTOOLCHAIN=local keeps every go command of the job on it.
       - uses: actions/setup-go@v6
         id: go
         with:
-          go-version-file: "go.mod"
+          go-version: "1.25.12"
+
+      - name: Keep the job on the lint Go
+        run: echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
 
       - name: Restore golangci-lint binary
         id: lint-binary
@@ -311,6 +317,15 @@ jobs:
           # runner network blips and fails the whole job (nothing to do with
           # our code). Linting itself needs no network.
           verify: false
+
+      # In the lint job, so the release's proof (select-corpus.cjs: build and lint) holds it: a known
+      # advisory reachable from zcp's code, in a module or in Go itself, fails it. make vulncheck
+      # scans with go.mod's toolchain, the Go every build uses, not the lint Go above.
+      # A newly published advisory turns main red with no change of ours; it is fixed forward by
+      # moving the module or the toolchain, as scripts/gate also refuses it.
+      - name: Vulnerabilities
+        if: ${{ !cancelled() && steps.go.outcome == 'success' }}
+        run: make vulncheck
 
   # Witness lines, drop trailers and unit admission (scripts/check-witness.go) for every commit
   # no earlier run proved: also on a push that reused a verdict, and in a release that checks in
