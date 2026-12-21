@@ -122,9 +122,8 @@ func TestScenario_S1_NewProjectRecipeMatch(t *testing.T) {
 	}
 	planAfter := BuildPlan(after)
 	if planAfter.Primary.Tool != "zerops_workflow" ||
-		planAfter.Primary.Args["action"] != "iterate" ||
-		planAfter.Primary.Args["workflow"] != "bootstrap" {
-		t.Errorf("S1 bootstrap-active: expected iterate bootstrap primary, got tool=%q args=%v",
+		planAfter.Primary.Args["action"] != "status" {
+		t.Errorf("S1 bootstrap-active: expected status primary, got tool=%q args=%v",
 			planAfter.Primary.Tool, planAfter.Primary.Args)
 	}
 	matchesAfter, err := Synthesize(after, corpus)

@@ -7,15 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 )
-
-// defaultMaxIterations aligns with the 3-tier escalation ladder the
-// deploy-iteration atoms deliver: tiers 1-2 diagnose, 3-4 systematic
-// check, 5 stop. Cap at 5 so the STOP tier fires exactly once instead
-// of repeating.
-const defaultMaxIterations = 5
 
 // WorkflowBootstrap is the workflow name for bootstrap sessions.
 const WorkflowBootstrap = "bootstrap"
@@ -29,15 +22,6 @@ const (
 	DeployStepExecute = "execute"
 	DeployStepVerify  = "verify"
 )
-
-func maxIterations() int {
-	if v := os.Getenv("ZCP_MAX_ITERATIONS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	return defaultMaxIterations
-}
 
 const (
 	sessionsDirName = "sessions"
@@ -66,24 +50,6 @@ func ResetSessionByID(stateDir, sessionID string) error {
 		return fmt.Errorf("reset session %s: %w", sessionID, err)
 	}
 	return UnregisterSession(stateDir, sessionID)
-}
-
-// IterateSession increments the iteration counter. Recipe resets its
-// generate/deploy/finalize steps; bootstrap never iterates under Option A
-// (infrastructure verification hard-stops and escalates to the user).
-func IterateSession(stateDir, sessionID string) (*WorkflowState, error) {
-	state, err := LoadSessionByID(stateDir, sessionID)
-	if err != nil {
-		return nil, fmt.Errorf("iterate session: %w", err)
-	}
-
-	state.Iteration++
-	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-
-	if err := saveSessionState(stateDir, sessionID, state); err != nil {
-		return nil, fmt.Errorf("iterate session: %w", err)
-	}
-	return state, nil
 }
 
 // SaveSessionState atomically writes state to sessions/{sessionID}.json.
@@ -155,7 +121,6 @@ func InitSessionAtomic(stateDir, projectID, workflowName, intent string, mate bo
 		StartTime: CurrentProcessStartTime(),
 		ProjectID: projectID,
 		Workflow:  workflowName,
-		Iteration: 0,
 		Intent:    intent,
 		CreatedAt: now,
 		UpdatedAt: now,

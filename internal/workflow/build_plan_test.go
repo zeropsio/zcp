@@ -421,8 +421,8 @@ func TestBuildPlan_BootstrapActive(t *testing.T) {
 	t.Parallel()
 
 	plan := BuildPlan(planEnvelope(PhaseBootstrapActive))
-	if plan.Primary.Args["workflow"] != "bootstrap" || plan.Primary.Args["action"] != "iterate" {
-		t.Errorf("primary args = %+v, want bootstrap/iterate", plan.Primary.Args)
+	if plan.Primary.Args["action"] != "status" {
+		t.Errorf("primary args = %+v, want status", plan.Primary.Args)
 	}
 }
 

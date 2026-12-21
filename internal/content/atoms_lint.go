@@ -53,7 +53,7 @@ type atomLintRule struct {
 // it: the dispatcher names it to an unknown action, and the WA-VOCAB unit in
 // internal/tools holds the dispatcher's cases to it.
 var AcceptedWorkflowActions = []string{
-	"start", "reset", "iterate", "complete",
+	"start", "reset", "complete",
 	"skip", "status", "close", "resume", "list", "route",
 	"close-mode", "git-push-setup", "build-integration", "group-recipe", "open-change", "describe-change", "close-change", "mac-pair", "prod-ops",
 	"confirm-production", "adopt-local", "set-default-setup",

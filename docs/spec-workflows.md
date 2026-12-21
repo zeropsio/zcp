@@ -388,8 +388,6 @@ stateDiagram-v2
     Created --> Active: first step in_progress
 
     Active --> Active: complete/skip step
-    Active --> Iterating: action=iterate
-    Iterating --> Active: reset steps, continue
 
     Active --> Completed: all steps done
     Completed --> [*]: session deleted,<br/>ServiceMeta written
@@ -416,13 +414,11 @@ stateDiagram-v2
   (managed-only) OR every runtime target has `IsExisting=true`
   (pure-adoption). See §2.6.
 
-**Iterate**: Bootstrap never iterates under Option A. Provision failure
-is a hard stop — retrying the same infra-create call without user
-intervention almost never recovers (stuck metas, conflicting imports).
-`action="iterate"` on an active bootstrap session surfaces the hard-stop
-message and closes the work session with `CloseReason=iteration-cap` so
-the LLM stops retrying and reports to the user. Only recipe/develop flows
-iterate (the `develop` 3-tier deploy ladder caps at 5 attempts).
+**No iterate**: bootstrap has no iteration. A failed step's checker keeps
+the step in progress with its details; `action="status"` answers the
+same step's guide and `complete` advances it once fixed. An
+`action="iterate"` is an unknown action; an older session's stored
+`iteration` counter is ignored.
 
 **Resume**: `action="resume" sessionId="..."` takes over dead session
 (PID check). Continues from current step. Also surfaced as
@@ -1243,7 +1239,6 @@ ownership; no other state files track active sessions.
 | `start workflow=bootstrap\|recipe` | infra | Creates infra session |
 | `start workflow=develop` | work | Creates Work Session for current PID |
 | `complete step=...` | infra | Advances infra step |
-| `iterate` | infra | Resets generate+deploy (bootstrap) |
 | `status` | both | Returns Work Session if present, else infra |
 | `close workflow=develop` | work | Closes Work Session, deletes file |
 | `reset` | both | Deletes active session(s) |
@@ -1297,7 +1292,7 @@ visibility.
 | B2 | discover/provision always mandatory; close skippable only for managed-only or pure-adoption plans (§2.6) |
 | B3 | Starting bootstrap is a two-call flow: first call without `route` returns `routeOptions[]` (no session); second call with `route=<chosen>` commits. Empty-route commits are rejected except the classic-default convenience wrapper `BootstrapStart(pid, intent)` used by internal callers |
 | B4 | Attestation ≥ 10 chars on completion |
-| B5 | Checker failure blocks step advancement; bootstrap **hard-stops** on retry — iterate is disabled and escalates to the user |
+| B5 | Checker failure blocks step advancement; the step stays in progress and `status` answers its guide (no iterate action) |
 | B6 | Per-service exclusivity via hostname lock |
 | B7 | Bootstrap does NOT write application code, does NOT deploy, does NOT set deploy strategy. Develop owns all three |
 | B8 | Non-discover steps require plan from discover step (defense-in-depth) |

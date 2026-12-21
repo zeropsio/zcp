@@ -254,35 +254,6 @@ func (e *Engine) Reset() error {
 	return nil
 }
 
-// Iterate resets bootstrap steps and increments the counter.
-// When the iteration cap is reached, any active work session is closed with
-// CloseReasonIterationCap so the LLM stops retrying and surfaces the failure
-// to the user (3-tier STOP ladder at iteration 5).
-func (e *Engine) Iterate() (*WorkflowState, error) {
-	state, err := e.loadState()
-	if err != nil {
-		return nil, fmt.Errorf("iterate: %w", err)
-	}
-	if state.Iteration >= maxIterations() {
-		closeWorkSessionOnCap(e.stateDir)
-		return nil, fmt.Errorf("iterate: max iterations reached (%d), reset session to continue", maxIterations())
-	}
-	return IterateSession(e.stateDir, e.sessionID)
-}
-
-// closeWorkSessionOnCap closes the current-PID work session with
-// CloseReasonIterationCap. Idempotent and best-effort: errors are swallowed
-// because the cap signal itself is already being returned to the caller.
-func closeWorkSessionOnCap(stateDir string) {
-	ws, err := CurrentWorkSession(stateDir)
-	if err != nil || ws == nil || ws.ClosedAt != "" {
-		return
-	}
-	ws.ClosedAt = time.Now().UTC().Format(time.RFC3339)
-	ws.CloseReason = CloseReasonIterationCap
-	_ = SaveWorkSession(stateDir, ws)
-}
-
 // HasActiveSession returns true if this engine has an active session.
 func (e *Engine) HasActiveSession() bool {
 	return e.sessionID != ""
@@ -420,7 +391,7 @@ func (e *Engine) BootstrapStartWithRoute(projectID, intent string, route Bootstr
 	if err := saveSessionState(e.stateDir, e.sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap start save: %w", err)
 	}
-	return bs.BuildResponse(state.SessionID, intent, state.Iteration, e.environment), nil
+	return bs.BuildResponse(state.SessionID, intent, e.environment), nil
 }
 
 // resolveRecipeMatch looks up the canonical import YAML for the slug the LLM
@@ -489,7 +460,7 @@ func (e *Engine) completedBootstrapResponse(state *WorkflowState) *BootstrapResp
 	if state.Bootstrap == nil || state.Bootstrap.Active {
 		return nil
 	}
-	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
+	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment)
 	resp.Message = "Bootstrap is already complete."
 	return resp
 }
@@ -532,7 +503,7 @@ func (e *Engine) BootstrapComplete(ctx context.Context, stepName string, attesta
 			if err != nil {
 				return nil, fmt.Errorf("bootstrap complete reload: %w", err)
 			}
-			resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
+			resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment)
 			resp.CheckResult = result
 			resp.Message = fmt.Sprintf("Step %q: %s — fix issues and retry", stepName, result.Summary)
 			return resp, nil
@@ -579,7 +550,7 @@ func (e *Engine) BootstrapComplete(ctx context.Context, stepName string, attesta
 	} else if err := saveSessionState(e.stateDir, sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap complete save: %w", err)
 	}
-	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
+	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment)
 	resp.CheckResult = checkResult
 	if cleanupErr != nil {
 		resp.Message += "\n\nWarning: session cleanup failed: " + cleanupErr.Error()
@@ -780,7 +751,7 @@ func (e *Engine) completePlanWithTargets(state *WorkflowState, targets []Bootstr
 		return nil, fmt.Errorf("bootstrap complete plan save: %w", err)
 	}
 
-	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment), nil
+	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment), nil
 }
 
 // planRefusal validates targets and checks their hostname locks, the
@@ -824,7 +795,7 @@ func (e *Engine) BootstrapSkip(stepName, reason string) (*BootstrapResponse, err
 		// A skip that finishes the bootstrap ends its session as completion
 		// does: a finished session left registered reads as interrupted work
 		// once this process ends, and is offered for resume forever.
-		resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
+		resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment)
 		if err := ResetSessionByID(e.stateDir, state.SessionID); err != nil {
 			resp.Message += "\n\nWarning: session cleanup failed: " + err.Error()
 		}
@@ -835,7 +806,7 @@ func (e *Engine) BootstrapSkip(stepName, reason string) (*BootstrapResponse, err
 	if err := saveSessionState(e.stateDir, e.sessionID, state); err != nil {
 		return nil, fmt.Errorf("bootstrap skip save: %w", err)
 	}
-	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment), nil
+	return state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment), nil
 }
 
 // StoreDiscoveredEnvVars saves discovered env var names for a service hostname.
@@ -910,7 +881,7 @@ func (e *Engine) BootstrapStatus() (*BootstrapResponse, error) {
 	if state.Bootstrap == nil {
 		return nil, fmt.Errorf("bootstrap status: no bootstrap state")
 	}
-	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, state.Iteration, e.environment)
+	resp := state.Bootstrap.BuildResponse(state.SessionID, state.Intent, e.environment)
 	// §5.3: surface a coexisting OPEN develop work session as backgrounded so a
 	// develop→bootstrap excursion doesn't hide in-flight develop work (SPINE-1).
 	if ws, _ := CurrentWorkSession(e.stateDir); IsOpen(e.stateDir, ws) {

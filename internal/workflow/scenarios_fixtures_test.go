@@ -476,7 +476,7 @@ func developGoldenScenarios() []goldenScenario {
 					Services:    []string{"appdev"},
 					CreatedAt:   time.Date(2026, 5, 2, 9, 0, 0, 0, time.UTC),
 					ClosedAt:    fixTimePtr(2026, 5, 2, 9, 45, 0),
-					CloseReason: CloseReasonIterationCap,
+					CloseReason: "iteration-cap",
 				},
 			},
 		},

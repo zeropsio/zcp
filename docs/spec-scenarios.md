@@ -33,10 +33,10 @@ Vocabulary: `StateEnvelope`, `Plan`, `NextAction`, `KnowledgeAtom`, `AxisVector`
  │                  │                   │ auto             │  │
  └──────────────────┘   explicit close  └──────────────────┘  │
      │                       ▲            │                   │
-     │ iteration-cap         │            │ close             │
-     ▼                       │            ▼                   │
- (session closed with        │        ┌──────┐                │
-  CloseReason=iteration-cap) │        │ idle │────────────────┘
+     │                       │            │ close             │
+     │                       │            ▼                   │
+     │                       │        ┌──────┐                │
+     │                       │        │ idle │────────────────┘
                              │        └──────┘
                              │
 ```
@@ -253,7 +253,7 @@ Invalid combinations are blocked at the close-mode setter (e.g. `auto` for `loca
 | failed deploy, any iter | `zerops_deploy args={targetService}` — retry same action, atom body carries tier guidance |
 | failed verify, any iter | `zerops_verify args={serviceHostname}` — retry same action, atom body carries tier guidance |
 
-Iteration tier (tier-1 diagnose, tier-2 systematic check, tier-3 STOP) rides along via atoms — the Plan.Primary does not change shape as iterations accumulate. On iteration 5 the session auto-closes with `CloseReason=iteration-cap`, and the next status call reverts to the idle-phase dispatch.
+Iteration tier (tier-1 diagnose, tier-2 systematic check, tier-3 STOP) rides along via atoms — the Plan.Primary does not change shape as iterations accumulate. No attempt count closes the session: it stays open until auto-complete or an explicit close.
 
 ### 3.4 Auto-close
 
@@ -264,12 +264,9 @@ Triggers when every `WorkSession.Services` has `Deploys[last].Success=true AND V
 - **Plan.Secondary** = `{start develop with new intent, rationale: "Begin next task."}`
 - **Atoms**: `develop-closed-auto` (filtered on `phases=[develop-closed-auto]`).
 
-### 3.5 Iteration-cap close
+### 3.5 Iteration-cap close (an older zcp's record)
 
-- **Envelope**: `Phase=idle` (session closed); previous `WorkSession.CloseReason=iteration-cap`.
-- **Plan.Primary** = `{zerops_logs, rationale: "Review full attempt history before restart."}`
-- **Plan.Secondary** = `{start develop, rationale: "Restart only after understanding the failure mode."}`
-- The STOP-tier guidance is delivered via the deploy-iteration atoms when the iteration cap (`defaultMaxIterations`) is reached; on the subsequent idle-phase call the session summary comes from the closed WorkSession record on disk.
+- Only an older binary wrote `WorkSession.CloseReason=iteration-cap` (bootstrap's retired `action="iterate"`). Such a record still reads as a persisted close; `develop-closed-auto` names it and points at `workSession.deploys[].reason`.
 
 ### 3.6 Explicit close (user-initiated mid-work)
 
@@ -485,13 +482,13 @@ LLM calls: zerops_workflow action=start workflow=bootstrap route=recipe recipeSl
     ## Status
     Phase: bootstrap-active (route: recipe, step: discover)
     Next:
-      ▸ Primary: Iterate to provision — zerops_workflow action="iterate" workflow="bootstrap" step="provision"
+      ▸ Primary: Continue bootstrap — zerops_workflow action="status"
 
     Guidance:
       [bootstrap-intro atom body]
       [recipe shape + omit-plan/rename flow — injected by formatRecipeImportYAMLForGuide]
 
-LLM calls: zerops_workflow action=iterate workflow=bootstrap step=provision → zerops_import → zerops_discover polls
+LLM calls: zerops_workflow action=complete step=discover → zerops_import → zerops_discover polls
   → (proceeds to close)
 
 Eventually → Phase=idle, services bootstrapped → LLM starts develop.
@@ -538,8 +535,6 @@ LLM calls: zerops_verify args={hostname: laraveldev}
 
     (remaining session attempts: 2)
 ```
-
-At iteration 5 → STOP + session closes with `iteration-cap`.
 
 ---
 
@@ -733,7 +728,7 @@ no buildFromGit), so the agent has a place to fix source. `allowFailed` explicit
 | G6 ✚ | `repo-adopt-initialized-no-git` | unmanaged pair, dev has NO repository, files + secret `.env` on disk (preseed) · connect to what I have (persona then wants `.gitignore` + a baseline commit) | expectedServices unchanged containerCheck(initialized: cargo tracked — zcp's adopt step never stages found files, so a tracked cargo file can only be the agent's; `.env` on disk, untracked, in no commit ever; `.gitignore` tracked with an `.env` rule; no tag; `rev-list --count HEAD` ≥ 1) meta(repo.provenance=initialized) never | gate |
 
 Deliberately not covered: recipe × simple (no simple-capable recipe in the
-catalog); iteration-cap auto-close (internal state, unit-tested, not a journey).
+catalog).
 
 ### 9.4 Trusting the loop
 

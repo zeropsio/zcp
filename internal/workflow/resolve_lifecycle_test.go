@@ -55,7 +55,7 @@ func TestResolveLifecycle_Precedence(t *testing.T) {
 	t.Run("non-auto closed ws (iteration-cap) -> FocusIdle", func(t *testing.T) {
 		ws := NewWorkSession("proj", "local", "task", []string{"web"})
 		ws.ClosedAt = "2026-05-29T00:00:00Z"
-		ws.CloseReason = CloseReasonIterationCap
+		ws.CloseReason = "iteration-cap"
 		if got := ResolveLifecycle(t.TempDir(), ws); got != FocusIdle {
 			t.Errorf("got %v, want FocusIdle", got)
 		}

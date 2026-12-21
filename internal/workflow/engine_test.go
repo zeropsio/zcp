@@ -73,24 +73,6 @@ func TestEngine_Reset_Unregisters(t *testing.T) {
 	}
 }
 
-func TestEngine_Iterate(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	eng := NewEngine(dir, EnvLocal, nil)
-
-	if _, err := eng.Start("proj-1", "develop", "test"); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	state, err := eng.Iterate()
-	if err != nil {
-		t.Fatalf("Iterate: %v", err)
-	}
-	if state.Iteration != 1 {
-		t.Errorf("Iteration: want 1, got %d", state.Iteration)
-	}
-}
-
 func TestEngine_GetState(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1510,99 +1492,6 @@ func TestEngine_BootstrapComplete_NilChecker(t *testing.T) {
 	}
 }
 
-func TestEngine_Iterate_MaxLimit(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	eng := NewEngine(dir, EnvLocal, nil)
-
-	if _, err := eng.Start("proj-1", "develop", "test"); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	// Iterate 5 times (default max, aligned with 3-tier STOP) — all should succeed.
-	for i := range 5 {
-		state, err := eng.Iterate()
-		if err != nil {
-			t.Fatalf("Iterate %d: %v", i+1, err)
-		}
-		if state.Iteration != i+1 {
-			t.Errorf("Iteration %d: want %d, got %d", i+1, i+1, state.Iteration)
-		}
-	}
-
-	// 6th iteration should fail with "max iterations" error.
-	_, err := eng.Iterate()
-	if err == nil {
-		t.Fatal("expected error on 6th iteration")
-	}
-	if got := err.Error(); !contains(got, "max iterations") {
-		t.Errorf("error should mention 'max iterations', got: %s", got)
-	}
-}
-
-func TestEngine_Iterate_EnvOverride(t *testing.T) {
-	t.Setenv("ZCP_MAX_ITERATIONS", "2")
-
-	dir := t.TempDir()
-	eng := NewEngine(dir, EnvLocal, nil)
-
-	if _, err := eng.Start("proj-1", "develop", "test"); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	// Iterate twice — should succeed.
-	for i := range 2 {
-		if _, err := eng.Iterate(); err != nil {
-			t.Fatalf("Iterate %d: %v", i+1, err)
-		}
-	}
-
-	// Third iteration should fail.
-	_, err := eng.Iterate()
-	if err == nil {
-		t.Fatal("expected error on 3rd iteration with max=2")
-	}
-	if got := err.Error(); !contains(got, "max iterations") {
-		t.Errorf("error should mention 'max iterations', got: %s", got)
-	}
-}
-
-func TestEngine_Iterate_CapAutoClosesWorkSession(t *testing.T) {
-	t.Setenv("ZCP_MAX_ITERATIONS", "2")
-
-	dir := t.TempDir()
-	eng := NewEngine(dir, EnvLocal, nil)
-	if _, err := eng.Start("proj-1", "develop", "test"); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	// Seed a current-PID work session so cap auto-close has something to close.
-	ws := NewWorkSession("proj-1", "dev", "test task", []string{"appdev"})
-	if err := SaveWorkSession(dir, ws); err != nil {
-		t.Fatalf("SaveWorkSession: %v", err)
-	}
-
-	for i := range 2 {
-		if _, err := eng.Iterate(); err != nil {
-			t.Fatalf("Iterate %d: %v", i+1, err)
-		}
-	}
-	// Hitting the cap must close the work session with CloseReasonIterationCap.
-	if _, err := eng.Iterate(); err == nil {
-		t.Fatal("expected error at cap")
-	}
-	got, err := LoadWorkSession(dir, ws.PID)
-	if err != nil || got == nil {
-		t.Fatalf("LoadWorkSession after cap: ws=%v err=%v", got, err)
-	}
-	if got.ClosedAt == "" {
-		t.Fatal("work session should be closed after iteration cap")
-	}
-	if got.CloseReason != CloseReasonIterationCap {
-		t.Errorf("CloseReason: want %q, got %q", CloseReasonIterationCap, got.CloseReason)
-	}
-}
-
 // contains is a test helper for substring matching.
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && searchSubstring(s, substr)
@@ -1711,7 +1600,6 @@ func TestEngine_Resume_DeadSession(t *testing.T) {
 		PID:       9999999, // Dead PID.
 		ProjectID: "proj-1",
 		Workflow:  "develop",
-		Iteration: 2,
 		Intent:    "deploy app",
 		CreatedAt: "2026-03-01T00:00:00Z",
 		UpdatedAt: "2026-03-01T01:00:00Z",
@@ -1738,9 +1626,6 @@ func TestEngine_Resume_DeadSession(t *testing.T) {
 	}
 	if resumed.SessionID != sessionID {
 		t.Errorf("SessionID: want %s, got %s", sessionID, resumed.SessionID)
-	}
-	if resumed.Iteration != 2 {
-		t.Errorf("Iteration: want 2, got %d", resumed.Iteration)
 	}
 	if eng.SessionID() != sessionID {
 		t.Errorf("engine SessionID: want %s, got %s", sessionID, eng.SessionID())

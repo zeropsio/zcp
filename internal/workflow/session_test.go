@@ -26,9 +26,6 @@ func TestInitSession_CreatesState(t *testing.T) {
 	if state.Version == "" {
 		t.Error("expected non-empty Version")
 	}
-	if state.Iteration != 0 {
-		t.Errorf("Iteration: want 0, got %d", state.Iteration)
-	}
 }
 
 func TestInitSession_PerSessionFile(t *testing.T) {
@@ -163,54 +160,5 @@ func TestResetSessionByID_NotFound(t *testing.T) {
 	}
 }
 
-func TestIterateSession_IncrementsCounter(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	state, err := InitSessionAtomic(dir, "proj-4", "bootstrap", "iterate test", false)
-	if err != nil {
-		t.Fatalf("InitSession: %v", err)
-	}
-
-	iterated, err := IterateSession(dir, state.SessionID)
-	if err != nil {
-		t.Fatalf("IterateSession: %v", err)
-	}
-	if iterated.Iteration != 1 {
-		t.Errorf("Iteration: want 1, got %d", iterated.Iteration)
-	}
-}
-
-func TestIterateSession_NoExistingState(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	_, err := IterateSession(dir, "nonexistent")
-	if err == nil {
-		t.Fatal("expected error iterating non-existent session")
-	}
-}
-
 // Bootstrap no longer iterates under Option A (infra-only, retry = hard stop
 // escalated to the user) — only recipe sessions reset on IterateSession.
-
-func TestIterateSession_WithoutBootstrap_StillWorks(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	state, err := InitSessionAtomic(dir, "proj-c03b", "develop", "no bootstrap test", false)
-	if err != nil {
-		t.Fatalf("InitSession: %v", err)
-	}
-
-	iterated, err := IterateSession(dir, state.SessionID)
-	if err != nil {
-		t.Fatalf("IterateSession: %v", err)
-	}
-	if iterated.Bootstrap != nil {
-		t.Error("Bootstrap should remain nil when not set")
-	}
-	if iterated.Iteration != 1 {
-		t.Errorf("Iteration: want 1, got %d", iterated.Iteration)
-	}
-}

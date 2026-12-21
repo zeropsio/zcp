@@ -330,8 +330,7 @@ func (b *BootstrapState) SkipStep(name, reason string) error {
 }
 
 // BuildResponse constructs a BootstrapResponse from the current state.
-// iteration is the parent workflow iteration counter.
-func (b *BootstrapState) BuildResponse(sessionID, intent string, iteration int, env Environment) *BootstrapResponse {
+func (b *BootstrapState) BuildResponse(sessionID, intent string, env Environment) *BootstrapResponse {
 	completed := 0
 	summaries := make([]BootstrapStepSummary, len(b.Steps))
 	for i, s := range b.Steps {
@@ -366,23 +365,13 @@ func (b *BootstrapState) BuildResponse(sessionID, intent string, iteration int, 
 			PriorContext: b.buildPriorContext(),
 			PlanMode:     b.PlanMode(),
 		}
-		resp.Current.DetailedGuide = b.buildGuide(detail.Name, iteration, env)
+		resp.Current.DetailedGuide = b.buildGuide(detail.Name, env)
 		resp.Message = fmt.Sprintf("Step %d/%d: %s", b.CurrentStep+1, len(b.Steps), detail.Name)
 	} else {
 		resp.Message = "Bootstrap complete. All steps finished."
 	}
 
 	return resp
-}
-
-// lastAttestation returns the attestation from the most recently completed step.
-func (b *BootstrapState) lastAttestation() string {
-	for i := b.CurrentStep - 1; i >= 0; i-- {
-		if b.Steps[i].Attestation != "" {
-			return b.Steps[i].Attestation
-		}
-	}
-	return ""
 }
 
 // buildPriorContext collects attestations from completed prior steps and the plan.

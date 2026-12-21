@@ -37,9 +37,9 @@ func TestDeriveCloseState(t *testing.T) {
 		dir := t.TempDir()
 		ws := NewWorkSession("p", "container", "task", []string{"web"})
 		ws.ClosedAt = "2026-05-29T00:00:00Z"
-		ws.CloseReason = CloseReasonIterationCap
+		ws.CloseReason = "iteration-cap"
 		closed, closedAt, reason := DeriveCloseState(dir, ws)
-		if !closed || reason != CloseReasonIterationCap || closedAt != "2026-05-29T00:00:00Z" {
+		if !closed || reason != "iteration-cap" || closedAt != "2026-05-29T00:00:00Z" {
 			t.Errorf("DeriveCloseState = (%v, %q, %q), want persisted iteration-cap", closed, closedAt, reason)
 		}
 	})
@@ -83,7 +83,7 @@ func TestIsOpen(t *testing.T) {
 	t.Run("explicit/cap close -> not open", func(t *testing.T) {
 		ws := NewWorkSession("p", "container", "task", []string{"web"})
 		ws.ClosedAt = "2026-05-29T00:00:00Z"
-		ws.CloseReason = CloseReasonIterationCap
+		ws.CloseReason = "iteration-cap"
 		if IsOpen(t.TempDir(), ws) {
 			t.Error("an explicitly closed session must not be open")
 		}

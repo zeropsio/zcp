@@ -1162,44 +1162,6 @@ func TestWorkflowTool_Action_BootstrapComplete_DiscoverStep_FallbackAttestation(
 	}
 }
 
-func TestWorkflowTool_Iterate_Bootstrap_ReturnsBootstrapResponse(t *testing.T) {
-	t.Parallel()
-	engine := workflow.NewEngine(t.TempDir(), workflow.EnvLocal, nil)
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterWorkflow(srv, nil, nil, "proj1", nil, engine, nil, "", "", nil, nil, runtime.Info{}, "")
-
-	// Start bootstrap and advance to a mid-flight step.
-	callTool(t, srv, "zerops_workflow", map[string]any{
-		"action": "start", "workflow": "bootstrap", "route": "classic", "intent": "test",
-	})
-	callTool(t, srv, "zerops_workflow", map[string]any{
-		"action": "complete", "step": "discover",
-		"plan": []map[string]any{},
-	})
-
-	// Iterate — under Option A, bootstrap doesn't reset steps (retry hard-stops and
-	// escalates to the user). Iteration counter increments, step state is preserved.
-	result := callTool(t, srv, "zerops_workflow", map[string]any{"action": "iterate"})
-
-	if result.IsError {
-		t.Errorf("unexpected error: %s", getTextContent(t, result))
-	}
-	text := getTextContent(t, result)
-	var bootstrapResp workflow.BootstrapResponse
-	if err := json.Unmarshal([]byte(text), &bootstrapResp); err != nil {
-		t.Fatalf("failed to parse BootstrapResponse: %v", err)
-	}
-	if bootstrapResp.Current == nil {
-		t.Fatal("expected non-nil current step after iterate")
-	}
-	if bootstrapResp.Current.Name != "provision" {
-		t.Errorf("Current.Name: want provision (unchanged by iterate), got %s", bootstrapResp.Current.Name)
-	}
-	if bootstrapResp.Progress.Total != 3 {
-		t.Errorf("Progress.Total: want 3, got %d", bootstrapResp.Progress.Total)
-	}
-}
-
 // --- Auto-Mount Tests ---
 
 // testMounter is a minimal Mounter mock for auto-mount tests.

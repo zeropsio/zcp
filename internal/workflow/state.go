@@ -10,7 +10,6 @@ type WorkflowState struct {
 	StartTime string          `json:"startTime,omitempty"` // (pid,startTime) identity for recycled-PID detection
 	ProjectID string          `json:"projectId"`
 	Workflow  string          `json:"workflow"`
-	Iteration int             `json:"iteration"`
 	Intent    string          `json:"intent"`
 	CreatedAt string          `json:"createdAt"`
 	UpdatedAt string          `json:"updatedAt"`

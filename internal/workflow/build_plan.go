@@ -201,15 +201,15 @@ func staleVerify(deploys, verifies []AttemptInfo) bool {
 	return lastAttempt(verifies).At.Before(lastAttempt(deploys).At)
 }
 
-// planBootstrapActive points at action=iterate with bootstrap workflow — the
-// engine applies the route-specific step logic from the session file.
+// planBootstrapActive points at action=status: it answers the current step's
+// guide, and the step advances by action=complete step=<it>.
 func planBootstrapActive() Plan {
 	return Plan{
 		Primary: NextAction{
 			Label:     "Continue bootstrap",
 			Tool:      "zerops_workflow",
-			Args:      map[string]string{"action": "iterate", "workflow": "bootstrap"},
-			Rationale: "Bootstrap session is in progress — iterate to advance.",
+			Args:      map[string]string{"action": "status"},
+			Rationale: "Bootstrap session is in progress — status gives the current step's guide; complete that step to advance.",
 		},
 	}
 }

@@ -34,9 +34,6 @@ const (
 	CloseReasonAutoComplete = "auto-complete"
 	// CloseReasonAbandoned — orphan cleanup or reset.
 	CloseReasonAbandoned = "abandoned"
-	// CloseReasonIterationCap — infrastructure workflow hit maxIterations(); work
-	// session auto-closes so the LLM can report to the user instead of looping.
-	CloseReasonIterationCap = "iteration-cap"
 )
 
 // WorkSession records the lifecycle of one LLM task tied to a process.

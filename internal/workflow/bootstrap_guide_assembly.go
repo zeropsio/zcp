@@ -14,15 +14,7 @@ import (
 
 // buildGuide assembles a step guide by synthesizing knowledge atoms against a
 // minimal StateEnvelope derived from the live BootstrapState.
-//
-// Under Option A bootstrap never iterates — infra verification hard-stops and
-// escalates to the user on any retry. iteration>0 short-circuits atom synthesis
-// and returns the hard-stop message so the agent surfaces it cleanly.
-func (b *BootstrapState) buildGuide(step string, iteration int, env Environment) string {
-	if iteration > 0 {
-		return buildBootstrapHardStop(step, b.lastAttestation())
-	}
-
+func (b *BootstrapState) buildGuide(step string, env Environment) string {
 	if step == StepClose && (b.Plan == nil || len(b.Plan.Targets) == 0) {
 		return closeGuidance
 	}
@@ -126,29 +118,6 @@ func (b *BootstrapState) buildGuide(step string, iteration int, env Environment)
 	}
 	composition.record()
 	return composition.String()
-}
-
-// buildBootstrapHardStop returns the escalation message when bootstrap is
-// retried. Infrastructure verification doesn't iterate — if discover or
-// provision fails, the issue is in the plan or the API, not something that
-// rerunning the step will fix. Surface to the user rather than looping.
-func buildBootstrapHardStop(step, lastAttestation string) string {
-	var sb strings.Builder
-	sb.WriteString("STOP — bootstrap retry attempted.\n\n")
-	sb.WriteString("Infrastructure verification does not iterate. Bootstrap owns provisioning and registration only; if the ")
-	sb.WriteString(step)
-	sb.WriteString(" step failed, something is wrong with the plan or the Zerops API — rerunning the same step will not fix it.\n\n")
-	if lastAttestation != "" {
-		sb.WriteString("Last attestation: ")
-		sb.WriteString(lastAttestation)
-		sb.WriteString("\n\n")
-	}
-	sb.WriteString("Report to the user:\n")
-	sb.WriteString("1. The current error (from the CheckResult or recent API responses).\n")
-	sb.WriteString("2. What you attempted in the failing step.\n")
-	sb.WriteString("3. Ask whether to adjust the plan, debug the API failure, or escalate.\n\n")
-	sb.WriteString("Do NOT rerun the step without user input.")
-	return sb.String()
 }
 
 // synthesisEnvelope builds the minimal StateEnvelope that atom filtering
