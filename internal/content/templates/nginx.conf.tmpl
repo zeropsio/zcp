@@ -24,6 +24,25 @@ http {
 {{- end}}
 {{- if .MateEnabled}}
 
+    # /mate/ws admits before it authenticates: a socket gets 5 s to send its
+    # first frame, and a ticket in that frame costs one of the Mate's 64 HQ
+    # redeem slots. These two budgets keep one source from holding them all.
+    # The source is the visitor the Zerops L7 balancer names in X-Real-IP (it
+    # overwrites any value the client sends); $remote_addr is the balancer
+    # itself, one address for every visitor, so keying on it would throttle
+    # every person of this Mate together. Measured 2026-12-21 on production
+    # Mates over a day: at most 4 upgrades in any 10 s and 2 in any second,
+    # including reconnects after deploys. A source gets 2 a second with 40 at
+    # once (ten times the busiest burst seen) and 40 open sockets (a browser
+    # tab holds about 3). Past either budget nginx answers 429 and the client's
+    # reconnect backoff tries again.
+    map $http_x_real_ip $mate_ws_source {
+        ""      $binary_remote_addr;
+        default $http_x_real_ip;
+    }
+    limit_req_zone $mate_ws_source zone=mate_ws_upgrades:1m rate=2r/s;
+    limit_conn_zone $mate_ws_source zone=mate_ws_sockets:1m;
+
     upstream mate_backend {
         server 127.0.0.1:{{.MatePort}};
         keepalive 16;
@@ -124,6 +143,10 @@ http {
         # carry the prefix (that is what --base-path does). Verified end to end
         # through nginx and the Zerops L7: mint -> token -> ws ticket -> 101.
         location = {{.MateBasePath}}/ws {
+            limit_req zone=mate_ws_upgrades burst=40 nodelay;
+            limit_conn mate_ws_sockets 40;
+            limit_req_status 429;
+            limit_conn_status 429;
             proxy_pass http://mate_backend/ws;
             proxy_http_version 1.1;
             proxy_set_header Host $host;

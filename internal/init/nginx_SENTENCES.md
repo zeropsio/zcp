@@ -1,0 +1,3 @@
+# nginx
+
+- NG-WSBUDGET — /mate/ws upgrades carry a budget per visitor, 2 a second with 40 at once and 40 open sockets, answered 429 past it; the visitor is the X-Real-IP the Zerops L7 writes, never the balancer's own address, and the page, its assets and readiness carry no budget.

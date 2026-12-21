@@ -318,3 +318,41 @@ func TestRunNginx_LogsUseSystemJournal(t *testing.T) {
 		})
 	}
 }
+
+// TestRunNginx_MateWsBudgetsPerSource: /mate/ws admits a socket before it
+// authenticates, and a ticket in its first frame takes one of the Mate's 64 HQ
+// redeem slots, so anonymous sockets from one source could hold them all. The
+// upgrade location carries a rate and an open-socket budget, keyed on the
+// visitor the Zerops L7 names in X-Real-IP: $remote_addr is the balancer, one
+// address for every visitor, and a budget on it would throttle everyone together.
+// witness: internal/content/templates/nginx.conf.tmpl | limit_req zone=mate_ws_upgrades burst=40 nodelay; → (removed)
+func TestNginx_NGWSBUDGET_PerSourceOnTheUpgradeOnly(t *testing.T) {
+	conf := renderNginx(t, "", true)
+	ws := locationBlock(t, conf, "location = /mate/ws {")
+	for _, want := range []string{
+		"limit_req zone=mate_ws_upgrades burst=40 nodelay;",
+		"limit_conn mate_ws_sockets 40;",
+		"limit_req_status 429;",
+		"limit_conn_status 429;",
+	} {
+		if !strings.Contains(ws, want) {
+			t.Errorf("/mate/ws block lacks %q:\n%s", want, ws)
+		}
+	}
+	for _, want := range []string{
+		"limit_req_zone $mate_ws_source zone=mate_ws_upgrades:1m rate=2r/s;",
+		"limit_conn_zone $mate_ws_source zone=mate_ws_sockets:1m;",
+		"map $http_x_real_ip $mate_ws_source {",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("nginx.conf lacks %q", want)
+		}
+	}
+	if strings.Contains(conf, "limit_req_zone $binary_remote_addr") || strings.Contains(conf, "limit_conn_zone $binary_remote_addr") {
+		t.Error("a budget keyed on the balancer's address throttles every visitor together")
+	}
+	// Only the upgrade carries the budget: the page, its assets and readiness stay free.
+	if strings.Contains(locationBlock(t, conf, "location /mate/ {"), "limit_") {
+		t.Error("the /mate/ location must not carry the ws budget")
+	}
+}
