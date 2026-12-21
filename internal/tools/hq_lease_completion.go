@@ -65,7 +65,7 @@ const mergedMainWait = 30 * time.Minute
 // whose stage HQ names a commit, the runs value names no main's preview of
 // it or one not running or asleep at that commit: the change's previews and
 // copies go together, so a web preview built against its API preview never
-// outlives it. Each wait asks for a wake at its bound (wakeMergedAt). A fact
+// outlives it. Each wait asks for a wake at its bound (ops.WakeRunsReadersAt). A fact
 // unread, or a change not merged, waits for nothing: what ran it goes as at
 // any settlement.
 func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time) (until time.Time, wait bool) {
@@ -101,12 +101,12 @@ func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time) (un
 			mains++
 			serving := run.State == mate.RunRunning || run.State == mate.RunAsleep
 			if !serving || run.Commit == nil || !sameCommitPrefix(*run.Commit, stage) {
-				wakeMergedAt(until)
+				ops.WakeRunsReadersAt(until)
 				return until, true
 			}
 		}
 		if mains == 0 {
-			wakeMergedAt(until)
+			ops.WakeRunsReadersAt(until)
 			return until, true
 		}
 	}

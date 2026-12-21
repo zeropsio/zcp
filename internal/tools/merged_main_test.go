@@ -19,7 +19,7 @@ import (
 )
 
 // non-parallel: the release reads the status file named by the process environment.
-// witness: internal/tools/hq_lease_completion.go | ; mergedWait && wait { → ; mergedWait && false {
+// witness: internal/tools/hq_lease_completion.go | ; mergedWait && wait { → ; mergedWait && wait && false {
 func TestLeaseRelease_LRMergedWait_AMergedChangesCopiesStayUntilMainRunsIt(t *testing.T) {
 	const repo, branch, alias = "appdev", "feature", "webpool-1"
 	app, head := "app-1", hqtest.PreviewHead
@@ -181,27 +181,5 @@ func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewsAnswerUntilEveryMainRuns
 				t.Errorf("fate = %d, want %d", got, tc.want)
 			}
 		})
-	}
-}
-
-// non-parallel: the wake is one per process.
-// witness: internal/tools/mate_state_again.go | fire := mergedWake.fire → fire := func() {}
-func TestMergedWake_MRMergedBound_AWaitsBoundWakesItsJudgeOnce(t *testing.T) {
-	slack := mergedWakeSlack
-	mergedWakeSlack = 0
-	fired := make(chan struct{}, 4)
-	WakeMergedWaits(func() { fired <- struct{}{} })
-	t.Cleanup(func() { WakeMergedWaits(nil); mergedWakeSlack = slack })
-	wakeMergedAt(time.Now().Add(time.Hour))
-	wakeMergedAt(time.Now().Add(20 * time.Millisecond)) // a sooner bound replaces a later one
-	select {
-	case <-fired:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a passed bound woke nothing")
-	}
-	select {
-	case <-fired:
-		t.Error("the later bound replaced by a sooner one woke too")
-	case <-time.After(100 * time.Millisecond):
 	}
 }
