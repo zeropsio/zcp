@@ -545,14 +545,35 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 			t.Errorf("migrated pair = %+v, want kioskdev/kioskstage from %s", pair, source)
 		}
 	})
+	// witness: internal/workflow/mate_tier.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ {
+	t.Run("A Mate added after HQ migration stands up a migrated application whose recipe names its organisation.", func(t *testing.T) {
+		t.Parallel()
+		const source = formerHQ + "/git/org-1/" + app + "/kioskdev"
+		body := "services:\n" +
+			"  - hostname: kioskdev\n    type: nodejs@22\n    zeropsSetup: dev\n    buildFromGit: " + source + "\n" +
+			"  - hostname: kioskstage\n    type: nodejs@22\n    zeropsSetup: prod\n    buildFromGit: " + source + "\n"
+		tier, err := ParseMateTier(body, tierHQ, app)
+		if err != nil {
+			t.Fatalf("ASSERTION: an organisation-qualified migrated pair must parse: %v", err)
+		}
+		if len(tier.Pairs) != 1 || len(tier.Skipped) != 0 {
+			t.Fatalf("pairs=%+v skipped=%+v, want one pair and no skips", tier.Pairs, tier.Skipped)
+		}
+		pair := tier.Pairs[0]
+		if pair.RepoName != "kioskdev" || len(pair.Stages) != 1 || pair.FirstStage().Hostname != "kioskstage" || pair.FirstStage().Setup != "prod" {
+			t.Errorf("migrated pair = %+v, want kioskdev/kioskstage with stage setup prod", pair)
+		}
+	})
 	t.Run("A recipe reference to another application's repository is never treated as this application's repository.", func(t *testing.T) {
 		t.Parallel()
-		for _, host := range []string{tierHQ, formerHQ, "https://elsewhere.example"} {
-			t.Run(host, func(t *testing.T) {
+		for _, ref := range []string{tierHQ + "/git/another-app", formerHQ + "/git/another-app", "https://elsewhere.example/git/another-app",
+			tierHQ + "/git/org-1/another-app", formerHQ + "/git/org-1/another-app", formerHQ + "/git/" + app + "/another-app"} {
+			host, _, _ := strings.Cut(ref, "/git/")
+			t.Run(ref, func(t *testing.T) {
 				t.Parallel()
 				body := "services:\n" +
-					"  - hostname: kioskdev\n    type: nodejs@22\n    buildFromGit: " + host + "/git/another-app/kioskdev\n" +
-					"  - hostname: kioskstage\n    type: nodejs@22\n    buildFromGit: " + host + "/git/another-app/kioskdev\n"
+					"  - hostname: kioskdev\n    type: nodejs@22\n    buildFromGit: " + ref + "/kioskdev\n" +
+					"  - hostname: kioskstage\n    type: nodejs@22\n    buildFromGit: " + ref + "/kioskdev\n"
 				tier, err := ParseMateTier(body, tierHQ, app)
 				if !errors.Is(err, ErrMateTierNoPairs) || len(tier.Pairs) != 0 || len(tier.Skipped) != 2 {
 					t.Fatalf("foreign application: pairs=%+v skipped=%+v err=%v", tier.Pairs, tier.Skipped, err)
@@ -571,10 +592,13 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 	})
 }
 
+// witness: internal/workflow/mate_tier.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ || (ownAppID != "" && segments[0] == ownAppID) {
 func TestParseMateTier_MigratedHostTrustsOnlyTheOwnApplicationLegacyPath(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
-		"https://elsewhere.example/git/org-1/app-1/web",
+		"https://elsewhere.example/git/app-1/other-app/web",
+		"https://elsewhere.example/git/org-1/app-1/web/more",
+		"https://elsewhere.example/prefix/git/org-1/app-1/web",
 		"https://elsewhere.example/prefix/git/app-1/web",
 		"https://elsewhere.example/git/app-1/web/more",
 		"https://elsewhere.example/git//app-1/web",

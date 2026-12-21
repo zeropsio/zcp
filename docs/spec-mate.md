@@ -6756,11 +6756,11 @@ The order:
      Managed services and public builds are skipped, and so, by name, is a runtime with no partner
      or another application's repository (`workflow.ParseMateTier`). A tier with no pair of either
      kind is refused, its error naming both kinds and every service with its reason.
-     A legacy HTTPS reference whose exact path is `/git/<appId>/<repo>` and names this
-     Mate's own application identifies that repository regardless of the HQ host or port
-     it names; stand-up reads and wires the repository through the current HQ. Only this
-     own-application legacy path bypasses the current-host check; other paths retain
-     current-host matching, including organisation-qualified references.
+     An HTTPS reference whose exact path is `/git/<orgId>/<appId>/<repo>` or the legacy
+     `/git/<appId>/<repo>`, and names this Mate's own application, identifies that repository
+     regardless of the HQ host or port it names (a tier written before HQ moved); stand-up and
+     Preview builds read and wire the repository through the current HQ. Only these
+     own-application paths bypass the current-host check.
 
      Decision: A Mate added after HQ migration stands up the migrated application's existing dev/stage pair.
      Decision: A recipe reference to another application's repository is never treated as this application's repository.

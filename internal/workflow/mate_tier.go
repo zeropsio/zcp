@@ -488,9 +488,11 @@ func vaultAndLegacyEnvs(vault importVault, legacy ...map[string]any) map[string]
 // (hq.RepoURLAt, what zcp's group recipe writes); a tier written before HQ
 // named the organisation carries `<address>/git/<appID>/<repo>`, and still
 // names the same repository: the application, never the organisation, is
-// what places it in HQ. The exact legacy `/git/<ownAppID>/<repo>` path is
-// also recognized on another HTTPS host after HQ migration. Only that own
-// application match may bypass the current host, port and base path checks.
+// what places it in HQ. On another HTTPS host, as a tier written before HQ
+// moved names it, the exact `/git/<orgID>/<ownAppID>/<repo>` and
+// `/git/<ownAppID>/<repo>` paths name this application's repository too. Only
+// that own application match may bypass the current host, port and base path
+// checks.
 func hqRepoOf(repoURL, address, ownAppID string) (appID, repo string, ok bool) {
 	u, err := url.Parse(topology.CanonicalRepoURL(repoURL))
 	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
@@ -514,7 +516,7 @@ func hqRepoOf(repoURL, address, ownAppID string) (appID, repo string, ok bool) {
 	}
 	switch len(segments) {
 	case 3:
-		if onHQ {
+		if onHQ || (ownAppID != "" && segments[1] == ownAppID) {
 			return segments[1], segments[2], true
 		}
 	case 2:
