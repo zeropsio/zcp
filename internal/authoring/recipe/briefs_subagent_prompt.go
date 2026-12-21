@@ -43,7 +43,7 @@ func BuildSubagentPromptForReplay(plan *Plan, parent *ParentRecipe, in RecipeInp
 
 // isMultiFileBriefKind reports whether the kind composes via the
 // multi-file path (index.md + part-*.md under
-// `<outputRoot>/.briefs/<kind>-<codebase>-<unixnano>/`). Run-31 Fix #1
+// `<outputRoot>/.briefs/<kind>-<codebase>/`, multiFileBriefDir). Run-31 Fix #1
 // closure — codebase-content / env-content / refinement carry the
 // volume that historically blew the Read-tool token cap; the others
 // stay on the single-file path.
@@ -95,21 +95,9 @@ func buildSubagentDispatchForPhase(plan *Plan, parent *ParentRecipe, in RecipeIn
 	if outputRoot == "" {
 		return "", "", errors.New("multi-file brief requires outputRoot")
 	}
-	var cb Codebase
-	if requiresCodebase(kind) {
-		if in.Codebase == "" {
-			return "", "", fmt.Errorf("buildSubagentDispatch: %s kind requires codebase", kind)
-		}
-		found := false
-		for _, c := range plan.Codebases {
-			if c.Hostname == in.Codebase {
-				cb, found = c, true
-				break
-			}
-		}
-		if !found {
-			return "", "", fmt.Errorf("codebase %q not in plan", in.Codebase)
-		}
+	cb, err := planCodebase(plan, kind, in.Codebase)
+	if err != nil {
+		return "", "", err
 	}
 	header, footer := composePromptHeaderAndFooter(plan, kind, cb, in.Codebase, currentPhase)
 	var brief Brief
@@ -170,24 +158,12 @@ func buildSubagentPromptForPhase(plan *Plan, parent *ParentRecipe, in RecipeInpu
 
 	// Per-codebase kinds resolve cb from the plan; phase-wide kinds (feature,
 	// finalize, env-content) operate on plan-only context.
-	var cb Codebase
-	if requiresCodebase(kind) {
-		if in.Codebase == "" {
-			return "", fmt.Errorf("buildSubagentPrompt: %s kind requires codebase", kind)
-		}
-		found := false
-		for _, c := range plan.Codebases {
-			if c.Hostname == in.Codebase {
-				cb, found = c, true
-				break
-			}
-		}
-		if !found {
-			return "", fmt.Errorf("codebase %q not in plan", in.Codebase)
-		}
+	cb, err := planCodebase(plan, kind, in.Codebase)
+	if err != nil {
+		return "", err
 	}
 
-	brief, err := buildBriefForKind(plan, parent, kind, cb, mountRoot, facts, FeaturePass(in.FeaturePass))
+	brief, err := buildBriefForKind(plan, parent, kind, cb, mountRoot, "", facts, FeaturePass(in.FeaturePass))
 	if err != nil {
 		return "", err
 	}
@@ -208,8 +184,9 @@ func buildSubagentPromptForPhase(plan *Plan, parent *ParentRecipe, in RecipeInpu
 	return b.String(), nil
 }
 
-// buildBriefForKind dispatches to the right brief composer. Mirrors
-// Session.BuildBrief but operates on plan + parent directly (no Session
+// buildBriefForKind is the one composer table: Session.BuildBrief (build-brief,
+// verify-subagent-dispatch) and buildSubagentPromptForPhase both compose
+// through it. It operates on plan + parent directly (no Session
 // dependency) so buildSubagentPrompt is callable from tests without a
 // full session.
 //
@@ -218,6 +195,25 @@ func buildSubagentPromptForPhase(plan *Plan, parent *ParentRecipe, in RecipeInpu
 // shape (unit tests). Production callers pass Session.MountRoot so the
 // dispatched brief carries "## Recipe-knowledge slugs you may consult"
 // (run-15 R-14-P-1).
+// planCodebase is the plan's codebase a per-codebase kind (requiresCodebase)
+// names; a plan-wide kind takes none. Every brief path resolves through it,
+// so build-brief, build-subagent-prompt and verify-subagent-dispatch bind a
+// codebase-content or claudemd-author brief alike.
+func planCodebase(plan *Plan, kind BriefKind, hostname string) (Codebase, error) {
+	if !requiresCodebase(kind) {
+		return Codebase{}, nil
+	}
+	if hostname == "" {
+		return Codebase{}, fmt.Errorf("briefKind %s: codebase hostname required", kind)
+	}
+	for _, c := range plan.Codebases {
+		if c.Hostname == hostname {
+			return c, nil
+		}
+	}
+	return Codebase{}, fmt.Errorf("codebase %q not in plan — call action=update-plan first with plan.codebases populated", hostname)
+}
+
 // requiresCodebase reports whether a BriefKind binds to a single codebase.
 // Scaffold + codebase-content + claudemd-author dispatch per-codebase;
 // feature + finalize + env-content operate on plan-wide context.
@@ -260,7 +256,7 @@ func phaseForBriefKind(kind BriefKind) (Phase, bool) {
 	return "", false
 }
 
-func buildBriefForKind(plan *Plan, parent *ParentRecipe, kind BriefKind, cb Codebase, mountRoot string, facts []FactRecord, featurePass FeaturePass) (Brief, error) {
+func buildBriefForKind(plan *Plan, parent *ParentRecipe, kind BriefKind, cb Codebase, mountRoot, runDir string, facts []FactRecord, featurePass FeaturePass) (Brief, error) {
 	switch kind {
 	case BriefScaffold:
 		var resolver *Resolver
@@ -281,25 +277,13 @@ func buildBriefForKind(plan *Plan, parent *ParentRecipe, kind BriefKind, cb Code
 	case BriefRefinement:
 		// Run-17 §9 — runDir is what `renderRefinementStitchedPointerBlock`
 		// uses to render the per-tier / per-codebase Read-targets the
-		// sub-agent inspects (`<runDir>/README.md`,
-		// `<runDir>/environments/<tier-folder>/README.md`, …). Production
-		// dispatch threads `Session.OutputRoot` here via
-		// `workflow.go::Session.BuildBrief` (single-file path) and via
-		// `buildSubagentDispatchForPhase` (multi-file path). This static
-		// composition entry has no outputRoot in scope — `buildBriefForKind`
-		// is called from the legacy single-file `buildSubagentPromptForPhase`
-		// path used by unit tests and by `cmd/zcp-recipe-sim` (which calls
-		// `BuildRefinementBrief` directly with its own absDir). Empty
-		// runDir here suppresses the stitched-output pointer block;
-		// the brief still carries atoms + rubric.
-		return BuildRefinementBrief(plan, parent, "", facts)
+		// sub-agent inspects. Session.BuildBrief passes Session.OutputRoot;
+		// the static buildSubagentPromptForPhase path has none, and an
+		// empty runDir suppresses the stitched-output pointer block.
+		return BuildRefinementBrief(plan, parent, runDir, facts)
 	case BriefRefinement2:
-		// Run-41 — same outputRoot story as BriefRefinement.
-		// Production dispatch threads Session.OutputRoot via
-		// Session.BuildBrief. This static-composition entry has no
-		// outputRoot in scope; empty runDir suppresses the stitched-
-		// output pointer block (audit checklist still lands).
-		return BuildRefinement2Brief(plan, parent, "", facts)
+		// Run-41 — same runDir story as BriefRefinement.
+		return BuildRefinement2Brief(plan, parent, runDir, facts)
 	default:
 		return Brief{}, fmt.Errorf("unknown briefKind %q", kind)
 	}

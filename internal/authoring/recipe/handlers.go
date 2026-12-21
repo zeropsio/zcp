@@ -2105,23 +2105,17 @@ func completePhase(sess *Session, in RecipeInput, r RecipeResult) RecipeResult {
 	return r
 }
 
-// verifyDispatch implements the verify-subagent-dispatch action: the
-// engine recomposes the brief identified by briefKind+codebase and
-// confirms its body appears byte-identical inside the dispatched
-// prompt. Wrapper text around the brief (header before, context
-// after) is allowed — only truncations and paraphrases are rejected.
-// Run-12 §D; run-13 §4 clarified position semantics.
+// verifyDispatch implements the verify-subagent-dispatch action.
+// A single-file kind: the engine recomposes the brief identified by
+// briefKind+codebase and confirms its body appears byte-identical inside
+// the dispatched prompt. Wrapper text around the brief (header before,
+// context after) is allowed — only truncations and paraphrases are
+// rejected. Run-12 §D; run-13 §4 clarified position semantics.
 //
-// Run-31 review (HIGH) — multi-file kinds (codebase-content / env-content
-// / refinement) compose to disk as index.md + N part files; the legacy
-// single-file composers used here return an empty Body for those kinds.
-// `strings.Contains(prompt, "")` is always-true in Go, so the previous
-// implementation silently passed for ANY dispatched prompt on exactly
-// the kinds with the highest paraphrase risk. Refuse multi-file kinds
-// with a structured error pointing at the new contract until the
-// multi-file verify path lands (assert prompt names the index path;
-// assert index file lists each part by absolute path; assert each part
-// exists and is non-empty). Pinned by TestVerifyDispatch_MultiFileKindRefused.
+// A multi-file kind (codebase-content / env-content / refinement) was
+// emitted to disk by build-subagent-prompt as index.md + N part files;
+// the dispatch carries the index path, not the body. Verification reads
+// what was actually emitted (verifyMultiFileDispatch).
 func verifyDispatch(sess *Session, in RecipeInput, r RecipeResult) RecipeResult {
 	if in.BriefKind == "" {
 		r.Error = "verify-subagent-dispatch: briefKind required"
@@ -2132,17 +2126,11 @@ func verifyDispatch(sess *Session, in RecipeInput, r RecipeResult) RecipeResult 
 		return r
 	}
 	if isMultiFileBriefKind(BriefKind(in.BriefKind)) {
-		r.Error = fmt.Sprintf(
-			"verify-subagent-dispatch: kind %q is multi-file (index.md + N part files); "+
-				"the single-file Contains-the-body check is a no-op for this kind because the "+
-				"composer returns an empty Body. The multi-file verify path is not yet wired — "+
-				"the agent should assert (a) the dispatched prompt contains the absolute index "+
-				"path, (b) the index file exists and lists each part by absolute path, and "+
-				"(c) each part exists and is non-empty. TODO: add multi-file verify path; "+
-				"refusing here is safer than silent-passing for exactly the kinds with the "+
-				"highest paraphrase risk (run-31 review HIGH).",
-			in.BriefKind,
-		)
+		if err := verifyMultiFileDispatch(sess, in); err != nil {
+			r.Error = "verify-subagent-dispatch: " + err.Error()
+			return r
+		}
+		r.OK = true
 		return r
 	}
 	expected, err := buildBriefForRequest(sess, in)
@@ -2163,29 +2151,54 @@ func verifyDispatch(sess *Session, in RecipeInput, r RecipeResult) RecipeResult 
 	return r
 }
 
-// buildBriefForRequest resolves a codebase (for scaffold briefs) and
-// delegates to the session's brief builder. Returns a clear error when
-// the named codebase isn't in the plan — the most common cause of
-// "unknown role" errors the v1 dogfood run surfaced.
+// verifyMultiFileDispatch checks a multi-file dispatch against what
+// build-subagent-prompt emitted: the dispatched prompt names the index's
+// absolute path, the index lists at least one part in its Read order,
+// and each listed part lies in the brief's dir, exists and is non-empty.
+func verifyMultiFileDispatch(sess *Session, in RecipeInput) error {
+	kind := BriefKind(in.BriefKind)
+	if sess.OutputRoot == "" {
+		return fmt.Errorf("kind %q is multi-file and the session has no output root", kind)
+	}
+	if _, err := planCodebase(sess.Plan, kind, in.Codebase); err != nil {
+		return err
+	}
+	dir := multiFileBriefDir(sess.OutputRoot, kind, in.Codebase)
+	indexPath := filepath.Join(dir, "index.md")
+	if !strings.Contains(in.DispatchedPrompt, indexPath) {
+		return fmt.Errorf("dispatch does not name the brief index %s — pass the briefPath build-subagent-prompt returned", indexPath)
+	}
+	index, err := os.ReadFile(indexPath)
+	if err != nil {
+		return fmt.Errorf("brief index not emitted (call build-subagent-prompt first): %w", err)
+	}
+	parts := readOrderPaths(string(index))
+	if len(parts) == 0 {
+		return fmt.Errorf("brief index %s lists no parts in its Read order", indexPath)
+	}
+	for _, p := range parts {
+		if filepath.Dir(p) != dir {
+			return fmt.Errorf("brief index lists part %s outside %s", p, dir)
+		}
+		st, sErr := os.Stat(p)
+		if sErr != nil {
+			return fmt.Errorf("brief part %s: %w", p, sErr)
+		}
+		if st.Size() == 0 {
+			return fmt.Errorf("brief part %s is empty", p)
+		}
+	}
+	return nil
+}
+
+// buildBriefForRequest resolves the plan codebase a per-codebase kind
+// names (planCodebase) and delegates to the session's brief builder.
+// Returns a clear error when the named codebase isn't in the plan — the
+// most common cause of "unknown role" errors the v1 dogfood run surfaced.
 func buildBriefForRequest(sess *Session, in RecipeInput) (Brief, error) {
-	var cb Codebase
-	if BriefKind(in.BriefKind) == BriefScaffold {
-		if in.Codebase == "" {
-			return Brief{}, errors.New("build-brief kind=scaffold: codebase hostname required")
-		}
-		found := false
-		for _, c := range sess.Plan.Codebases {
-			if c.Hostname == in.Codebase {
-				cb, found = c, true
-				break
-			}
-		}
-		if !found {
-			return Brief{}, fmt.Errorf(
-				"codebase %q not in plan — call action=update-plan first with plan.codebases populated",
-				in.Codebase,
-			)
-		}
+	cb, err := planCodebase(sess.Plan, BriefKind(in.BriefKind), in.Codebase)
+	if err != nil {
+		return Brief{}, fmt.Errorf("build-brief: %w", err)
 	}
 	return sess.BuildBrief(BriefKind(in.BriefKind), cb, FeaturePass(in.FeaturePass))
 }

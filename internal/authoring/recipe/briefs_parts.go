@@ -278,16 +278,26 @@ func (w *partWriter) WriteOptionalAtom(atomPath string) error {
 // path ~80-120 bytes plus description) the index could approach the
 // per-part cap; we want to know loudly if it does so the composer
 // shortens descriptions or splits.
+//
+// A part nothing was written into (an optional section with no content
+// for this plan, e.g. refinement's context part with no parent and no
+// suspects) is not emitted: the index never sends the sub-agent to read
+// an empty file.
 func (w *partWriter) Persist(outputRoot, header, closingNotes string, kind BriefKind, codebase string) (indexPath string, partPaths []string, metrics BriefMetrics, err error) {
 	if len(w.parts) == 0 {
 		return "", nil, BriefMetrics{}, errors.New("partWriter.Persist: no parts (StartPart not called)")
 	}
-	cb := codebase
-	if cb == "" {
-		cb = "phase"
+	kept := w.parts[:0:0]
+	for _, p := range w.parts {
+		if p.body.Len() > 0 {
+			kept = append(kept, p)
+		}
 	}
-	dirName := fmt.Sprintf("%s-%s", kind, cb)
-	dir := filepath.Join(outputRoot, ".briefs", dirName)
+	if len(kept) == 0 {
+		return "", nil, BriefMetrics{}, errors.New("partWriter.Persist: every part is empty")
+	}
+	w.parts = kept
+	dir := multiFileBriefDir(outputRoot, kind, codebase)
 	// Atomic-cleanup discipline: any error path below removes the brief
 	// dir. The dir was either empty pre-call (first emit) or carried
 	// the prior emission (re-emit) — caller's contract is that a re-emit
@@ -343,6 +353,39 @@ func (w *partWriter) Persist(outputRoot, header, closingNotes string, kind Brief
 		MaxPartEstimatedTokens: EstimateTokens(maxPartBodies(w.parts)),
 	}
 	return indexPath, partPaths, metrics, nil
+}
+
+// multiFileBriefDir is where a multi-file brief of kind lands:
+// `<outputRoot>/.briefs/<kind>-<codebase>`, or `<kind>-phase` for a
+// plan-wide kind. Persist writes there and verify-subagent-dispatch reads
+// the emitted index from there.
+func multiFileBriefDir(outputRoot string, kind BriefKind, codebase string) string {
+	cb := codebase
+	if cb == "" {
+		cb = "phase"
+	}
+	return filepath.Join(outputRoot, ".briefs", fmt.Sprintf("%s-%s", kind, cb))
+}
+
+// readOrderPaths returns the part paths an emitted index lists in its
+// "Read order" section, in order (the lines buildIndexBody writes as
+// "N. `<path>` — <desc>").
+func readOrderPaths(index string) []string {
+	_, order, ok := strings.Cut(index, "\n## Read order\n")
+	if !ok {
+		return nil
+	}
+	var paths []string
+	for line := range strings.SplitSeq(order, "\n") {
+		_, rest, found := strings.Cut(line, ". `")
+		if !found || line == "" || line[0] < '0' || line[0] > '9' {
+			continue
+		}
+		if p, _, closed := strings.Cut(rest, "`"); closed {
+			paths = append(paths, p)
+		}
+	}
+	return paths
 }
 
 // maxPartBodies returns the largest part body so the metrics estimator

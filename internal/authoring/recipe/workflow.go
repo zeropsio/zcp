@@ -420,19 +420,17 @@ func (s *Session) FillFactSlot(in FactRecord) error {
 	return s.FactsLog.ReplaceByTopic(merged)
 }
 
-// BuildBrief composes a brief for a sub-agent dispatch. Kind picks the
-// composer; caller supplies the codebase (scaffold only) and optional
-// featurePass (BriefFeature only). For non-feature kinds the pass
-// argument is ignored.
+// BuildBrief composes a brief for a sub-agent dispatch through the one
+// composer table, buildBriefForKind. Kind picks the composer; the caller
+// supplies the codebase (per-codebase kinds, requiresCodebase) and the
+// featurePass (BriefFeature only).
 //
 // CLAUDE.md convention — copy under lock, release, then I/O.
 // FactsLog.Read() touches disk; holding s.mu across that read serialized
 // every concurrent BuildBrief on a single I/O. The function snapshots
 // the per-Session inputs the composers need (Plan, Parent, MountRoot,
 // OutputRoot, FactsLog handle) under the lock, releases, then runs the
-// composer + any FactsLog read. The composers receive plain values that
-// were copied / are themselves immutable from the call site's
-// perspective.
+// composer + any FactsLog read.
 func (s *Session) BuildBrief(kind BriefKind, cb Codebase, featurePass FeaturePass) (Brief, error) {
 	s.mu.Lock()
 	plan := s.Plan
@@ -442,60 +440,27 @@ func (s *Session) BuildBrief(kind BriefKind, cb Codebase, featurePass FeaturePas
 	factsLog := s.FactsLog
 	s.mu.Unlock()
 
-	switch kind {
-	case BriefScaffold:
-		var resolver *Resolver
-		if mountRoot != "" {
-			resolver = &Resolver{MountRoot: mountRoot}
+	var facts []FactRecord
+	if factsLog != nil && briefReadsFacts(kind) {
+		recs, err := factsLog.Read()
+		if err != nil {
+			return Brief{}, fmt.Errorf("read facts log for %s brief: %w", kind, err)
 		}
-		return BuildScaffoldBriefWithResolver(plan, cb, parent, resolver)
-	case BriefFeature:
-		return BuildFeatureBrief(plan, featurePass)
-	case BriefFinalize:
-		return BuildFinalizeBrief(plan)
-	case BriefCodebaseContent, BriefEnvContent:
-		// Run-16 §6.2 — content briefs read FactsLog so the codebase-
-		// content sub-agent sees the deploy-phase agents' recorded
-		// porter_change / field_rationale / tier_decision facts. The
-		// FactsLog read happens here (Session-level) rather than inside
-		// the composer so the package-level composer stays plan-pure.
-		var factsSnapshot []FactRecord
-		if factsLog != nil {
-			recs, err := factsLog.Read()
-			if err != nil {
-				return Brief{}, fmt.Errorf("read facts log for %s brief: %w", kind, err)
-			}
-			factsSnapshot = recs
-		}
-		if kind == BriefCodebaseContent {
-			return BuildCodebaseContentBrief(plan, cb, parent, factsSnapshot)
-		}
-		return BuildEnvContentBrief(plan, parent, factsSnapshot)
-	case BriefClaudeMDAuthor:
-		return BuildClaudeMDBrief(plan, cb)
-	case BriefRefinement:
-		var factsSnapshot []FactRecord
-		if factsLog != nil {
-			recs, err := factsLog.Read()
-			if err != nil {
-				return Brief{}, fmt.Errorf("read facts log for refinement brief: %w", err)
-			}
-			factsSnapshot = recs
-		}
-		return BuildRefinementBrief(plan, parent, outputRoot, factsSnapshot)
-	case BriefRefinement2:
-		var factsSnapshot []FactRecord
-		if factsLog != nil {
-			recs, err := factsLog.Read()
-			if err != nil {
-				return Brief{}, fmt.Errorf("read facts log for refinement2 brief: %w", err)
-			}
-			factsSnapshot = recs
-		}
-		return BuildRefinement2Brief(plan, parent, outputRoot, factsSnapshot)
-	default:
-		return Brief{}, fmt.Errorf("unknown brief kind %q", kind)
+		facts = recs
 	}
+	return buildBriefForKind(plan, parent, kind, cb, mountRoot, outputRoot, facts, featurePass)
+}
+
+// briefReadsFacts reports whether a kind's composer reads the FactsLog
+// (run-16 §6.2: the content and refinement passes see the deploy-phase
+// agents' recorded facts).
+func briefReadsFacts(kind BriefKind) bool {
+	//exhaustive:ignore — the other kinds compose from the plan alone.
+	switch kind {
+	case BriefCodebaseContent, BriefEnvContent, BriefRefinement, BriefRefinement2:
+		return true
+	}
+	return false
 }
 
 // EmitYAML renders an import.yaml for the given shape.
