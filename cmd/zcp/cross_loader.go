@@ -194,7 +194,7 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 }
 
 // importRequests moves what today's updater was asked and never did into the loader's update requests,
-// so the import carries it on (LCROSS-OLD): a version a round named (Want, WantMate) and each pending
+// so the import carries it on (LCROSS-PENDING): a version a round named (Want, WantMate) and each pending
 // request. A request naming a version moves the component it names to it (What "mate" the Mate, else
 // zcp); one naming none, or one today's updater could not read, asks the newest of both, as a plain
 // Update does. Force does not carry: on the loader force is a drain of a busy Mate (zcp mate force), not a

@@ -253,7 +253,7 @@ func TestDrainToday_LcrossQuiet_IdleMateDrained(t *testing.T) {
 }
 
 // witness: internal/crossing/crossing.go | 	in.Requests = append(in.Requests, o.Requests...) → 	in.Requests = in.Requests[:0]
-func TestOldUpdater_LcrossOld_PendingRequestsReachTheImport(t *testing.T) {
+func TestOldUpdater_LcrossPending_PendingRequestsReachTheImport(t *testing.T) {
 	store := seedOldStores(t)
 	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseIdle, WantMate: "0.17.2"}); err != nil {
 		t.Fatal(err)
