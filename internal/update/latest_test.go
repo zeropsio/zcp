@@ -26,7 +26,7 @@ func TestLatest_RecordedRedirect_NamesTheNewestRelease(t *testing.T) {
 	if err != nil || got != "v9.251.1" {
 		t.Fatalf("Latest() = %q, %v; want v9.251.1", got, err)
 	}
-	if !Due(got, c.CurrentVersion, "", false, false) {
+	if !Due(got, c.CurrentVersion, "", false) {
 		t.Errorf("Due(%q, %q) = false, want a behind zcp", got, c.CurrentVersion)
 	}
 }

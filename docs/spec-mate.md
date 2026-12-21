@@ -790,8 +790,8 @@ Mate server, protocols 1 and 2, is in `docs/mate-contract.md` (The updater seam)
 > Crossing group by group). This section is the updater a container not crossed yet runs from the zcp it
 > committed before, until the crossing list names no such container.
 
-A Mate release it stages (`mate.StageRelease`) is then prefolded under what the staging left of
-`mate.InstallTimeout` (`mate.PrefoldRelease`): the staged bundle's `mate prefold --base-dir ~/.t3`,
+A Mate release that updater staged was then prefolded under what the staging left of its install
+deadline: the staged bundle's `mate prefold --base-dir ~/.t3`,
 at nice 19 with a 256 MiB heap, folds the engine's records into snapshots of its own state shape
 beside the serving build's, so its boot after the restart folds only what came since, not each
 record's history (18 s of engine start on the largest Mates at a shape change). It only saves time:

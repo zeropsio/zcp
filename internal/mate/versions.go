@@ -67,7 +67,7 @@ func VersionToRun(v Versions, latest string) string {
 		}
 		v.Current = ""
 	}
-	if update.Due(latest, v.LastGood, v.Failed, false, v.DevPin != nil) && !VersionOlder(latest, v.Current) {
+	if update.Due(latest, v.LastGood, v.Failed, v.DevPin != nil) && !VersionOlder(latest, v.Current) {
 		return latest
 	}
 	if v.Current == "" || VersionOlder(v.Current, v.LastGood) {

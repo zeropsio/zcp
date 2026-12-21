@@ -252,30 +252,3 @@ func waitUp(version string, server int, window time.Duration, ended func() bool)
 		<-ticker.C
 	}
 }
-
-// ServerThere is the keep job's observation of the running server: there when
-// it answers on the local port, with the version it runs, or when its boot
-// file advances within window, with version "" (a booting server). Not there
-// otherwise.
-func ServerThere(window time.Duration) (version string, there bool) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	horizon := time.Now().Add(window)
-	first, seen := readBootFile()
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		var r UpdateReadiness
-		err := UpdateRequest(ctx, "readiness", nil, &r)
-		cancel()
-		if err == nil && speaksUpdater(r.Protocol) {
-			return r.Version, true
-		}
-		if f, ok := readBootFile(); ok && (!seen || f.PID != first.PID || f.Progress > first.Progress) {
-			return "", true
-		}
-		if !time.Now().Before(horizon) {
-			return "", false
-		}
-		<-ticker.C
-	}
-}

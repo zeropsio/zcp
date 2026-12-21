@@ -99,8 +99,11 @@ func TestMateInstall_Release_Serves(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	if running, there := mate.ServerThere(mate.BootWindow); !there || running != release.Version {
-		t.Fatalf("health step: the local port answers %q (there %v), want %s", running, there, release.Version)
+	askCtx, cancelAsk := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelAsk()
+	var r mate.UpdateReadiness
+	if err := mate.UpdateRequest(askCtx, "readiness", nil, &r); err != nil || r.Version != release.Version {
+		t.Fatalf("health step: the local port answers %q (%v), want %s", r.Version, err, release.Version)
 	}
 }
 

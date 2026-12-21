@@ -41,5 +41,5 @@ func startZCPReleaseLookup(ctx context.Context, installed string, local, pinned 
 
 // zcpBehind is whether the updater replaces installed by latest: update.Due, its one rule.
 func zcpBehind(installed, latest string, pinned bool) bool {
-	return update.Due(latest, installed, "", false, pinned)
+	return update.Due(latest, installed, "", pinned)
 }

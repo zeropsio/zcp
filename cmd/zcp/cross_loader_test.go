@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,18 +18,38 @@ func seedOldStores(t *testing.T) update.Store {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	store := update.StoreAt(t.TempDir())
-	src := filepath.Join(t.TempDir(), "zcp")
-	if err := testexec.WriteFile(src, []byte("zcp 9.427.0"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(store.Binary("9.427.0")), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Place("9.427.0", src); err != nil {
+	if err := testexec.WriteFile(store.Binary("9.427.0"), []byte("zcp 9.427.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Link("9.427.0"); err != nil {
+	if err := os.Symlink(filepath.Join("versions", "9.427.0"), store.LastGoodLink()); err != nil {
 		t.Fatal(err)
 	}
 	seedMate(t, "0.16.700", `{"version":"0.16.700","mate":{"contract":1}}`)
 	return store
+}
+
+// seedRecord writes update.json as an older zcp's updater left it.
+func seedRecord(store update.Store, rec update.Record) error {
+	body, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return seedFile(store.RecordPath(), body)
+}
+
+// seedRequest leaves one request file in the old store's requests/.
+func seedRequest(store update.Store, body string) error {
+	return seedFile(filepath.Join(store.Dir, "requests", "1-1.json"), []byte(body))
+}
+
+func seedFile(path string, body []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, body, 0o600)
 }
 
 // seedMate installs a Mate version in today's Mate store as its last-good, with its package.json.
@@ -51,7 +72,7 @@ func seedMate(t *testing.T, v, pkg string) {
 func TestOldUpdater_LcrossOld_CarriesWhatTodayKnows(t *testing.T) {
 	store := seedOldStores(t)
 	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle, FailedMate: "0.17.0", At: at}); err != nil {
+	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseIdle, FailedMate: "0.17.0", At: at}); err != nil {
 		t.Fatal(err)
 	}
 	now := at.Add(time.Minute)
@@ -89,7 +110,7 @@ func seedTodayAtWork(t *testing.T) update.Store {
 // witness: cmd/zcp/cross_loader.go | 	if rec.Attended || rec.Force || rec.Want != "" || rec.WantMate != "" { → 	if false {
 func TestOldUpdater_LcrossRound_AttendedRoundRefused(t *testing.T) {
 	store := seedTodayAtWork(t)
-	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle, Attended: true, Postponed: "a turn runs", PostponedFor: "mate 0.17.1"}); err != nil {
+	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseIdle, Attended: true, Postponed: "a turn runs", PostponedFor: "mate 0.17.1"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := oldUpdater(store, time.Now(), filepath.Join(t.TempDir(), "zcp"))
@@ -101,10 +122,10 @@ func TestOldUpdater_LcrossRound_AttendedRoundRefused(t *testing.T) {
 // witness: cmd/zcp/cross_loader.go | 	if _, reqs := store.Requests(); len(reqs) > 0 { → 	if _, reqs := store.Requests(); len(reqs) > 99 {
 func TestOldUpdater_LcrossRequest_RequestRefused(t *testing.T) {
 	store := seedTodayAtWork(t)
-	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseIdle}); err != nil {
+	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseIdle}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddRequest(update.WhatZCP, "", true); err != nil {
+	if err := seedRequest(store, `{"schema":1,"force":true}`); err != nil {
 		t.Fatal(err)
 	}
 	_, err := oldUpdater(store, time.Now(), filepath.Join(t.TempDir(), "zcp"))
@@ -116,7 +137,7 @@ func TestOldUpdater_LcrossRequest_RequestRefused(t *testing.T) {
 // witness: cmd/zcp/cross_loader.go | 	if rec.Phase != "" && rec.Phase != update.PhaseIdle { → 	if false {
 func TestOldUpdater_LcrossMidflight_Refused(t *testing.T) {
 	store := seedTodayAtWork(t)
-	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.428.0"}); err != nil {
+	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.428.0"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := oldUpdater(store, time.Now(), filepath.Join(t.TempDir(), "zcp")); err == nil {
@@ -130,10 +151,10 @@ func TestOldUpdater_LcrossMidflight_Refused(t *testing.T) {
 // witness: cmd/zcp/cross_loader.go | 	} else if err := todayAtWork(store, rec); err != nil { → 	}; if err := todayAtWork(store, rec); err != nil {
 func TestOldUpdater_LcrossLinked_SelfCarriesOn(t *testing.T) {
 	store := seedOldStores(t)
-	if err := store.WriteRecord(update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.427.0", Attended: true}); err != nil {
+	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseJudging, What: update.WhatZCP, To: "9.427.0", Attended: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddRequest(update.WhatZCP, "", true); err != nil {
+	if err := seedRequest(store, `{"schema":1,"force":true}`); err != nil {
 		t.Fatal(err)
 	}
 	o, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))

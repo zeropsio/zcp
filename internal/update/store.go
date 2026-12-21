@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,7 +13,8 @@ import (
 )
 
 // Store is the in-place updater's store in a Mate container, ~/.zcp/zcp (design §2.1): versions/<v>/zcp,
-// the last-good link to one of them, update.json and requests/. It survives a container restart; a
+// the last-good link to one of them, update.json and requests/. This zcp only reads what an older zcp
+// left there: the exec rule and the crossing to the release loader. It survives a container restart; a
 // redeploy or a disabled Mate loses it, and the next init is a birth.
 type Store struct{ Dir string }
 
@@ -75,17 +75,6 @@ func (s Store) ReadRecord() (Record, error) {
 	return r, nil
 }
 
-// WriteRecord writes update.json (temp, fsync, rename, fsync of the directory) before the side effect
-// it names, so the disk always names a state the next run can finish (INV6).
-func (s Store) WriteRecord(r Record) error {
-	r.Schema = RecordSchema
-	body, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode update record: %w", err)
-	}
-	return WriteFileAtomic(s.RecordPath(), append(body, '\n'), 0o600)
-}
-
 // LastGood is the version last-good names, "" when the store holds none (before birth or crossing).
 func (s Store) LastGood() string {
 	target, err := os.Readlink(s.LastGoodLink())
@@ -95,38 +84,7 @@ func (s Store) LastGood() string {
 	return filepath.Base(target)
 }
 
-// Link points last-good at version v (temp link, rename, fsync of the directory).
-func (s Store) Link(v string) error {
-	if _, err := os.Stat(s.Binary(v)); err != nil {
-		return fmt.Errorf("link last-good to %s: %w", v, err)
-	}
-	tmp := s.LastGoodLink() + ".tmp"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(filepath.Join("versions", v), tmp); err != nil {
-		return fmt.Errorf("link last-good to %s: %w", v, err)
-	}
-	if err := os.Rename(tmp, s.LastGoodLink()); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("link last-good to %s: %w", v, err)
-	}
-	return syncDir(s.Dir)
-}
-
-// Place copies the binary at src into the store as version v (temp, rename), unless it is there.
-func (s Store) Place(v, src string) error {
-	dst := s.Binary(v)
-	if _, err := os.Stat(dst); err == nil {
-		return nil
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("place zcp %s: %w", v, err)
-	}
-	defer in.Close()
-	return writeAtomicFrom(dst, in, 0o755)
-}
-
-// RequestSchema is the shape of a request file this binary reads and writes.
+// RequestSchema is the newest shape of a request file this binary reads.
 const RequestSchema = 1
 
 // Request asks the updater for a run; To names a zcp version to offer (a test prerelease), "" the
@@ -137,19 +95,6 @@ type Request struct {
 	To     string    `json:"to,omitempty"`
 	Force  bool      `json:"force,omitempty"`
 	At     time.Time `json:"at"`
-}
-
-// AddRequest writes one request file (temp, rename); the caller then starts zcp-update.service.
-func (s Store) AddRequest(what, to string, force bool) error {
-	if what == WhatZCP {
-		what = ""
-	}
-	body, err := json.Marshal(Request{Schema: RequestSchema, What: what, To: to, Force: force, At: time.Now().UTC()})
-	if err != nil {
-		return fmt.Errorf("encode update request: %w", err)
-	}
-	name := fmt.Sprintf("%d-%d.json", time.Now().UnixNano(), os.Getpid())
-	return WriteFileAtomic(filepath.Join(s.requestsDir(), name), body, 0o600)
 }
 
 // Requests reads every request file, oldest first, with its path; an unreadable or newer one is still
@@ -181,62 +126,16 @@ func (s Store) Requests() ([]string, []Request) {
 	return paths, reqs
 }
 
-// WriteFileAtomic writes body to path through a temp file in its directory, fsynced and renamed, then
-// fsyncs the directory: a reader sees the old file or the new one, never part of one.
-func WriteFileAtomic(path string, body []byte, mode os.FileMode) error {
-	return writeAtomicFrom(path, strings.NewReader(string(body)), mode)
-}
-
-func writeAtomicFrom(path string, src io.Reader, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	defer os.Remove(tmp.Name())
-	_, werr := io.Copy(tmp, src)
-	serr := tmp.Sync()
-	cerr := tmp.Close()
-	if err := errors.Join(werr, serr, cerr); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("sync %s: %w", dir, err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync %s: %w", dir, err)
-	}
-	return nil
-}
-
-// Due is the one rule for the build the updater offers over a part's last-good, the same for zcp
-// and the Mate (docs/spec-mate.md §2.1a): a dev build is kept only under an active dev pin, and a
-// request under that pin places any build; otherwise only a release is offered, and the newest
-// release replaces a last-good that is older or no release at all. A version marked failed or
-// already last-good is never offered.
-func Due(want, lastGood, failed string, requested, pinned bool) bool {
+// Due is the one rule for the build that replaces a part's last-good, the same for zcp and the Mate
+// (docs/spec-mate.md §2.1a): a dev build is kept only under an active dev pin; only a release is
+// offered, and the newest release replaces a last-good that is older or no release at all. A version
+// marked failed or already last-good is never offered.
+func Due(want, lastGood, failed string, pinned bool) bool {
 	switch {
 	case want == "" || want == lastGood || want == failed:
 		return false
-	case requested && pinned:
-		return true // the pin's holder places a build
 	case !IsRelease(want):
-		return false // only a release is offered without the pin's request
+		return false // only a release is offered
 	case pinned && !IsRelease(lastGood):
 		return false // the pin keeps the dev build it holds
 	}
