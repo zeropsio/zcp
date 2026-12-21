@@ -120,16 +120,17 @@ func draftTitle(parts []pooledPlanPart) string {
 // default change), composes both halves, has the recipe repository join the
 // Draft where its tiers gain the parts, and only then pushes the setups on
 // the branch and the tier entries on the same branch in the recipe
-// repository. Setups a person wrote that a pool cannot run are refused
-// before anything is opened, except where the code is kept in Mate: there
-// the refusal leaves the Draft open for the agent's fix on its branch
-// (repairOnDraft). A Mate below changes protocol 4 is refused before
+// repository. Setups a person wrote that a pool cannot run, in a
+// repository whose state reads, leave the Draft open for the agent's fix on
+// its branch wherever the code is kept (repairOnDraft); a state that does
+// not read refuses before anything is opened. A Mate below changes protocol 4 is refused before
 // anything is written.
 func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, scratch *hq.Scratch, appID, repository, mainHead string, held setupFiles, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
 	// Setups a person wrote that a pool cannot run refuse the plan before
-	// anything is opened, except where the code is kept in Mate: there the
-	// fix goes on the Draft opened next, whose branch draftSetups reads.
+	// anything is opened only where the repository's state does not read:
+	// otherwise the fix goes on the Draft opened next, whose branch
+	// draftSetups reads.
 	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
 		if fixed, _ := fixedOnDraft(repos, repository, err); !fixed {
 			return err
@@ -392,8 +393,9 @@ func fixedOnDraft(repos partRepositories, repository string, err error) (fixed, 
 	return true, false
 }
 
-// repairOnDraft is the refusal err of setups a person wrote, in a
-// repository whose code is kept in Mate, once the Draft that carries the
+// repairOnDraft is the refusal err of setups a person wrote, wherever the
+// repository's code is kept (onGitHub: on GitHub, where the Draft reaches
+// GitHub as its pull request once accepted), once the Draft that carries the
 // parts is open on its branch: the Draft stays open, holding nothing of
 // zcp's, and the agent fixes exactly what the refusal names on that branch
 // (repoURL the repository's address in HQ, "" unknown), then sends the same
@@ -416,7 +418,7 @@ func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange
 	}
 	where := "The code of %s is kept in Mate, so the fix is yours, on change #%d, which the person accepts"
 	if onGitHub {
-		where = "The code of %s is kept on GitHub, and the fix is still yours, on change #%d, which the person accepts and which reaches GitHub as its pull request"
+		where = "The code of %s is kept on GitHub, and the fix is still yours, on change #%d, which the person accepts and which reaches GitHub as its pull request once accepted"
 	}
 	kept.Suggestion = fmt.Sprintf("Nothing was written or imported. "+where+" — never ask them to fix it on GitHub by hand or to push it anywhere: "+
 		"in your own shell, where git asks `zcp hq git-credential`, %s, fix exactly what this names and nothing else (a port the pool lacks goes under that setup's run.ports as `- port: <n>` with `httpSupport: true`), commit, and `git push origin %s` (never main, never force). "+

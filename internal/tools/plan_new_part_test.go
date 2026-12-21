@@ -937,11 +937,12 @@ func sitePoolYAML(t *testing.T, birth *pooledBirth, parts []pooledPlanPart, shor
 	return strings.Join(out, "\n")
 }
 
-// pushAsMate pushes files onto branch of the application's repository repo,
+// pushAsMate pushes files onto branch of the application's repository app,
 // cut from main where the branch is not there yet, as the Mate's agent in
 // its own shell does.
-func (l *newPartLab) pushAsMate(repo, branch string, files map[string]string) {
+func (l *newPartLab) pushAsMate(branch string, files map[string]string) {
 	l.t.Helper()
+	const repo = "app"
 	f := l.hq
 	clone := filepath.Join(l.t.TempDir(), "fix")
 	f.git(l.t.Context(), "", "clone", "-q", f.repoDir(f.appID, repo), clone)
@@ -975,7 +976,7 @@ func (l *newPartLab) pushAsMate(repo, branch string, files map[string]string) {
 // on GitHub, the refusal says the Draft reaches GitHub as its pull request.
 // witness: internal/tools/pooled_draft.go | if onGitHub { → if false {
 // witness: internal/tools/pooled_draft.go | if fixed, _ := fixedOnDraft(repos, repository, err); !fixed { → if true {
-func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
+func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
 	t.Run("kept in Mate", func(t *testing.T) {
@@ -1006,7 +1007,7 @@ func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 			t.Errorf("zcp wrote %s on %s", head, branch)
 		}
 
-		lab.pushAsMate("app", branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+		lab.pushAsMate(branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
 		if err := lab.plan(); err != nil {
 			t.Fatalf("the plan after the fix: %v", err)
 		}
@@ -1027,7 +1028,7 @@ func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 		t.Parallel()
 		lab := newNewPartLab(t, false, true)
 		lab.leaseBranch("add-site")
-		lab.pushAsMate("app", "add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+		lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
 
 		err := lab.plan()
 
@@ -1068,7 +1069,7 @@ func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 			t.Fatalf("no change of the Mate is open on %s: the fix has no Draft to go on", branch)
 		}
 
-		lab.pushAsMate("app", branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+		lab.pushAsMate(branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
 		if err := lab.plan(); err != nil {
 			t.Fatalf("the plan after the fix: %v", err)
 		}
@@ -1079,4 +1080,57 @@ func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 			t.Errorf("main moved from %s to %s", mainBefore, got)
 		}
 	})
+}
+
+// NP-DROPPED-REPAIR — A Draft that repaired a pool setup main holds broken
+// (a zerops file that does not parse, or a pool setup a pool cannot run: the
+// agent's fix on the Draft, B-10), closed without merging, takes the pool it
+// gave birth to with it: main's broken pair holds no pool.
+// witness: internal/tools/draft_dropped_pool.go | main = nil → return nil
+// witness: internal/tools/draft_dropped_pool.go | if held := onMain(m.Hostname); held == nil || !reflect.DeepEqual(*held, *entry) { → if held := onMain(m.Hostname); held == nil || !reflect.DeepEqual(*held, *held) {
+func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, tt := range []struct {
+		name string
+		main func(lab *newPartLab) string
+	}{
+		{name: "unparsed", main: func(*newPartLab) string {
+			return "zerops:\n  - setup: sitepool\n    build:\n      buildCommands: [true]\n     deployFiles: ./\n"
+		}},
+		{name: "pool without its ports", main: func(lab *newPartLab) string { return sitePoolYAML(t, lab.birth, lab.parts, true) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newNewPartLab(t, false, true)
+			lab.leaseBranch("add-site")
+			lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": tt.main(lab)})
+			if err := lab.plan(); err == nil {
+				t.Fatal("plan over main's broken pair passed, want it refused for the agent's fix")
+			}
+			lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+			if err := lab.plan(); err != nil {
+				t.Fatalf("the plan after the fix: %v", err)
+			}
+			if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{Hostname: "sitepool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
+				DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}}); err != nil {
+				t.Fatal(err)
+			}
+			hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := labApp
+			lab.hq.closeChange("app", 1)
+			lab.snapshotMate(t.Context())
+			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{Number: 1, State: hq.ChangeClosed, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app"}}}}})
+			client := platform.NewMock().WithProject(&platform.Project{ID: labMate}).WithServices([]platform.ServiceStack{liveRuntime("svc-sitepool", "sitepool", "swarm@1")})
+
+			lines := droppedDraftPoolsTurn(t.Context(), client, labMate, lab.stateDir, hqc, state)
+
+			if client.CallCount("DeleteService") != 1 || len(lines) != 1 || !strings.Contains(lines[0], "sitepool is deleted") {
+				t.Errorf("lines = %q, %d deletes: want the closed repair Draft's pool deleted and said", lines, client.CallCount("DeleteService"))
+			}
+		})
+	}
 }

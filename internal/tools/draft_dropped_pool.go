@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -83,11 +84,29 @@ func droppedRepoPools(ctx context.Context, client platform.Client, stateDir stri
 		doc, err := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
 		return doc, err == nil
 	}
-	main, read := setupsAt(hqBase)
-	if !read {
+	// A main whose zerops file does not parse holds no pool's setup, and a
+	// pool setup main holds is main's pool unless a closed change rewrote it
+	// (the agent's repair of a pool setup main cannot run, B-10): such a
+	// pool is the closed Draft's alone.
+	head, found, err := scratch.FetchTip(ctx, hqBase)
+	if err != nil || !found {
 		return nil
 	}
-	dropped := slices.DeleteFunc(stageless, func(m *workflow.ServiceMeta) bool { return main.FindEntry(m.Hostname) != nil })
+	heldOnMain, err := readSetupFiles(ctx, scratch, head)
+	if err != nil {
+		return nil
+	}
+	main, err := ops.ParseZeropsYmlContent([]byte(heldOnMain.zeropsYaml), "")
+	if err != nil {
+		main = nil
+	}
+	onMain := func(name string) *ops.ZeropsYmlEntry {
+		if main == nil {
+			return nil
+		}
+		return main.FindEntry(name)
+	}
+	dropped := stageless
 	// An open change carries a pool its branch holds the setup of; one whose
 	// branch was not read may, and the pass leaves every pool to the next.
 	// The open ones are read first: a closed branch is fetched only for a
@@ -115,8 +134,10 @@ func droppedRepoPools(ctx context.Context, client platform.Client, stateDir stri
 		}
 		if doc, read := setupsAt(c.Branch); read {
 			for _, m := range dropped {
-				if doc.FindEntry(m.Hostname) != nil {
-					closed[m.Hostname] = true
+				if entry := doc.FindEntry(m.Hostname); entry != nil {
+					if held := onMain(m.Hostname); held == nil || !reflect.DeepEqual(*held, *entry) {
+						closed[m.Hostname] = true
+					}
 				}
 			}
 		}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -372,33 +373,61 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 	if err := scratch.FetchCommits(ctx, at.Main, at.Head); err != nil {
 		return nil, false, fmt.Errorf("read %s at %s and %s: %w", at.Repo, shortCommit(at.Main), shortCommit(at.Head), err)
 	}
-	setupAt := func(commit, name string) (setup ops.ZeropsYmlEntry, held bool, err error) {
+	// docAt is the zerops file at commit; unparsed when it holds one that
+	// does not parse.
+	docAt := func(commit string) (doc *ops.ZeropsYmlDoc, unparsed, err error) {
 		files, err := readSetupFiles(ctx, scratch, commit)
 		if err != nil || files.zeropsYaml == "" {
-			return setup, false, err
+			return nil, nil, err
 		}
-		doc, err := ops.ParseZeropsYmlContent([]byte(files.zeropsYaml), "")
-		if err != nil {
-			return setup, false, fmt.Errorf("read %s at %s: %w", at.Repo, shortCommit(commit), err)
+		doc, perr := ops.ParseZeropsYmlContent([]byte(files.zeropsYaml), "")
+		if perr != nil {
+			return nil, fmt.Errorf("read %s at %s: %w", at.Repo, shortCommit(commit), perr), nil
 		}
-		if entry := doc.FindEntry(name); entry != nil {
+		return doc, nil, nil
+	}
+	entryOf := func(doc *ops.ZeropsYmlDoc, name string) *ops.ZeropsYmlEntry {
+		if doc == nil || name == "" {
+			return nil
+		}
+		return doc.FindEntry(name)
+	}
+	// A main whose zerops file does not parse holds no setup: the change
+	// that repairs it (B-10, the agent's fix on the Draft) adds the pair.
+	mainDoc, _, err := docAt(at.Main)
+	if err != nil {
+		return nil, false, err
+	}
+	headDoc, unparsed, err := docAt(at.Head)
+	if err != nil {
+		return nil, false, err
+	}
+	onMain := entryOf(mainDoc, part.Setup) != nil
+	if onMain && poolSetup == "" {
+		return nil, false, nil
+	}
+	if onMain {
+		// A head without the pool's setup adds no pair: the read fails on
+		// the missing main's preview, never a build that leaves the part out.
+		poolOnHead := entryOf(headDoc, poolSetup)
+		if unparsed != nil || poolOnHead == nil {
+			return nil, false, unparsed
+		}
+		// A pool setup main holds as the head does is main's pair; one the
+		// head rewrites (a pool main cannot run, which the Draft repairs) is
+		// the change's, whose stage is born with its merge.
+		if poolOnMain := entryOf(mainDoc, poolSetup); poolOnMain != nil && reflect.DeepEqual(*poolOnMain, *poolOnHead) {
+			return nil, false, nil
+		}
+	}
+	setupAt := func(_, name string) (setup ops.ZeropsYmlEntry, held bool, err error) {
+		if unparsed != nil {
+			return setup, false, unparsed
+		}
+		if entry := entryOf(headDoc, name); entry != nil {
 			return *entry, true, nil
 		}
 		return setup, false, nil
-	}
-	_, onMain, err := setupAt(at.Main, part.Setup)
-	if err != nil || onMain && poolSetup == "" {
-		return nil, false, err
-	}
-	if onMain {
-		if _, poolOnMain, err := setupAt(at.Main, poolSetup); err != nil || poolOnMain {
-			return nil, false, err
-		}
-		// A head without the pool's setup adds no pair: the read fails on
-		// the missing main's preview, never a build that leaves the part out.
-		if _, poolOnHead, err := setupAt(at.Head, poolSetup); err != nil || !poolOnHead {
-			return nil, false, err
-		}
 	}
 	setup, onHead, err := setupAt(at.Head, part.Setup)
 	if err != nil || !onHead {

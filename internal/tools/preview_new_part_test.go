@@ -102,12 +102,23 @@ func newNewPartPreviewLab(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, si
 // and the Draft adds the pool's setup alone beside it.
 func newNewPartPreviewLabAt(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun string, heldStage bool) newPartPreviewLab {
 	t.Helper()
+	mainYAML := ""
+	if heldStage {
+		mainYAML = "zerops:\n  - setup: site\n    run:\n" + siteRun
+	}
+	return newNewPartPreviewLabWith(t, sitePoolEnv, siteRun, mainYAML)
+}
+
+// newNewPartPreviewLabWith is newNewPartPreviewLabAt whose app main holds
+// mainYAML as its zerops file ("" none).
+func newNewPartPreviewLabWith(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun, mainYAML string) newPartPreviewLab {
+	t.Helper()
 	f := newFakeHQ(t)
 	lab := newHQLabWithHQ(t, f)
 	repoURL := func(repo string) string { return f.url + "/git/" + labOrg + "/" + labApp + "/" + repo }
 	appMain := map[string]string{"index.js": "console.log('app')\n"}
-	if heldStage {
-		appMain["zerops.yaml"] = "zerops:\n  - setup: site\n    run:\n" + siteRun
+	if mainYAML != "" {
+		appMain["zerops.yaml"] = mainYAML
 	}
 	f.landAs("app", "Ada", "ada@example.invalid", "The app", appMain)
 	f.landAs("web", "Ada", "ada@example.invalid", "The web", map[string]string{
@@ -356,8 +367,8 @@ func TestPreviewTake_NPResumed_ATakenBuildKeepsEveryPartItTook(t *testing.T) {
 // alone) builds the part's preview on Accept from that setup, as for a part
 // whose both setups the Draft adds: the project runs no stage of it until
 // the merge.
-// witness: internal/tools/review_build_take.go | if _, poolOnMain, err := setupAt(at.Main, poolSetup); err != nil || poolOnMain { → if _, poolOnMain, err := setupAt(at.Main, poolSetup); err != nil || !poolOnMain {
-// witness: internal/tools/review_build_take.go | if _, poolOnHead, err := setupAt(at.Head, poolSetup); err != nil || !poolOnHead { → if _, poolOnHead, err := setupAt(at.Head, poolSetup); err != nil || !poolOnHead && false {
+// witness: internal/tools/review_build_take.go | poolOnMain != nil && reflect.DeepEqual(*poolOnMain, *poolOnHead) { → poolOnMain == nil || reflect.DeepEqual(*poolOnMain, *poolOnHead) {
+// witness: internal/tools/review_build_take.go | if unparsed != nil || poolOnHead == nil { → if unparsed != nil || poolOnHead == nil && false {
 func TestPreviewTake_NPHeldStage_AStageSetupMainHoldsStandsInWhileTheDraftAddsItsPool(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartPreviewLabAt(t, nil, bunSiteRun, true)
@@ -372,5 +383,32 @@ func TestPreviewTake_NPHeldStage_AStageSetupMainHoldsStandsInWhileTheDraftAddsIt
 		Repos: []hq.BuildRepo{{Repo: "app", Head: lab.otherHead, Main: lab.appMain}},
 		Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "app", Part: "sitestage", Setup: "site", Role: topology.PreviewChanged}}}}); err == nil || !strings.Contains(err.Error(), "find the main's preview sitestage") {
 		t.Errorf("a build of a head lacking the pool's setup = %v, want the read to fail on the missing main's preview", err)
+	}
+}
+
+// NP-REPAIRED-PAIR — A Draft that repairs the pair main holds broken (a
+// zerops file that does not parse, or a pool setup a pool cannot run: the
+// agent's fix on the Draft, B-10) builds the part's preview on Accept from
+// the Draft's head, as for a part whose both setups the Draft adds: main's
+// broken pair is no main's preview, and the project runs no stage of it
+// until the merge.
+// witness: internal/tools/review_build_take.go | mainDoc, _, err := docAt(at.Main) → mainDoc, err, _ := docAt(at.Main)
+// witness: internal/tools/review_build_take.go | poolOnMain != nil && reflect.DeepEqual(*poolOnMain, *poolOnHead) { → poolOnMain != nil && reflect.DeepEqual(*poolOnMain, *poolOnMain) {
+func TestPreviewTake_NPRepairedPair_ADraftRepairingMainsPairStandsInFromItsHead(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, tt := range []struct{ name, mainYAML string }{
+		{name: "unparsed", mainYAML: "zerops:\n  - setup: site\n    build:\n      buildCommands: [true]\n     deployFiles: ./\n"},
+		{name: "pool without its ports", mainYAML: "zerops:\n  - setup: sitepool\n    run:\n      start: bun index.js\n  - setup: site\n    run:\n" + bunSiteRun},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newNewPartPreviewLabWith(t, nil, bunSiteRun, tt.mainYAML)
+			bindings := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead, Main: lab.appMain}}).bindings
+			i := slices.IndexFunc(bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+			if i < 0 || bindings[i].stage.ServiceStackTypeInfo.ServiceStackTypeVersionName != "bun@1.2" || !bindings[i].http {
+				t.Fatalf("bindings = %+v, want the part the repairing Draft adds standing in by its head's stage setup", bindings)
+			}
+		})
 	}
 }
