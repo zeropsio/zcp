@@ -191,7 +191,7 @@ func TestListServiceMetas_SameDeserializationAsRead(t *testing.T) {
 		Hostname:         "appdev",
 		Mode:             "standard",
 		Stages:           []topology.StageRef{{Hostname: "appstage"}},
-		CloseDeployMode:  topology.CloseModeGitPush,
+		CloseDeployMode:  retiredCloseModeGitPush,
 		BootstrapSession: "sess1",
 		BootstrappedAt:   "2026-03-04T12:00:00Z",
 	}

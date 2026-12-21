@@ -168,7 +168,7 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	// project that has no .zcp state yet.
 	stateDir := stateDirOf(rtInfo)
 	if stateDir != "" {
-		if err := workflow.MigrateStageKeys(stateDir); err != nil {
+		if err := workflow.MigrateServiceMetas(stateDir); err != nil {
 			logger.Warn("move pair records off the single-stage keys", "error", err)
 		}
 	}

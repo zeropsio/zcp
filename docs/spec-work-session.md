@@ -314,8 +314,7 @@ never offered.
      regardless of the eventual persistent close-mode.
    - `deployStates: [deployed] + closeDeployModes: [unset]` services →
      the `develop-strategy-review` atom asks the agent to confirm an
-     ongoing close-mode (`auto` / `manual`; legacy `git-push` input
-     folds to `auto`). Leaving it unset keeps the default mechanism but
+     ongoing close-mode (`auto` / `manual`). Leaving it unset keeps the default mechanism but
      re-fires the atom every session until confirmed.
    - Confirmed close-mode unlocks the close-mode-specific atoms
      (`develop-close-mode-{auto,manual}-*`).
@@ -468,7 +467,7 @@ autoClose = len(Services) > 0 &&
     # close-mode gate — denominator is RequiredServices(ws), NOT all Services:
     # deferred / out-of-scope roles are excluded, so a dev-only session is not
     # blocked by an unset stage half (autoCloseGateOpen).
-    every h in RequiredServices(ws) has meta[h].CloseDeployMode == auto &&  # manual/unset block; legacy git-push folds to auto at parse
+    every h in RequiredServices(ws) has meta[h].CloseDeployMode == auto &&  # manual/unset block
     # deploy+verify check — iterates ResolvedDeployTargets (pair-seam resolved:
     # evidence recorded at the resolved build target, e.g. the stage half of a
     # dev-scoped pair), NOT the raw Services list.
@@ -527,7 +526,7 @@ orthogonal axes follow:
                            (drives auto-close gating + per-mode atoms;
                            `action="close"` itself is always teardown;
                            delivery derives from GitPushState, §4.3):
-                           auto / manual (legacy git-push folds to auto)
+                           auto / manual
    - `git-push-setup`    — probe-proves auth, provisions GIT_TOKEN + helper,
                            stamps `GitPushState=configured`
    - `build-integration` — wires ZCP-managed CI:
@@ -627,7 +626,7 @@ post-first-deploy.
 ### 9.7 configuring git-push delivery mid-task
 
 1. Work session active, CloseDeployMode=auto. Deployed web.
-2. User wants delivery via git push. LLM calls `action="git-push-setup" service="web" remoteUrl=…` (the `git-push` close-mode value is retired — it folds to `auto`; delivery derives from `GitPushState`, not close-mode).
+2. User wants delivery via git push. LLM calls `action="git-push-setup" service="web" remoteUrl=…` (the `git-push` close-mode value is retired and refused; delivery derives from `GitPushState`, not close-mode).
 3. On probe success, ServiceMeta stamps `GitPushState=configured` + `RemoteURL`.
 4. Work session unchanged (capability not stored there).
 5. Next `action="status"` reads fresh → delivery now derives to push: the terminal act becomes commit-then-push — the agent commits the working tree itself, then `zerops_deploy strategy="git-push"` pushes the already-committed HEAD (it refuses a dirty tree or missing commit; it never commits for you) — and the push source no longer receives ZCP self-deploys.

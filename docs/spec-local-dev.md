@@ -136,7 +136,7 @@ ServiceMeta:
 
 Close-mode stays unset until the agent picks via `develop-strategy-review`
 (symmetric with container bootstrap). The close-mode values are `auto` and
-`manual` (a legacy `git-push` close-mode folds to `auto`). A local-only project
+`manual`; a local-only service takes `manual` only. A local-only project
 has no linked Zerops stage, so Zerops-side auto-deploy needs `adopt-local` to
 link a runtime first; until then delivery is either a git push to an external
 remote (configure via `git-push-setup` → `GitPushState=configured`, which ZCP

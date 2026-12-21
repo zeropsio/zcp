@@ -2240,12 +2240,14 @@ Stages []StageRef `json:"stages,omitempty"`
   at its first deploy (`TestBootstrapComplete_MultiPartPair_RecordsEachStagesSetup`).
 - Migration at start: a meta written before `stages` carried one `stageHostname`/`stageSetupName`,
   and later releases wrote those keys beside `stages`. Every start of a zcp that reads metas runs
-  `MigrateStageKeys` — `zcp serve`, and inside a Mate the unit's start (`zcp service start mate`), so
+  `MigrateServiceMetas` — `zcp serve`, and inside a Mate the unit's start (`zcp service start mate`), so
   the release moves the Mate's records itself before anything reads them: a meta with no `stages` gets
   `Stages = [{stageHostname, stageSetupName}]`, one with `stages` keeps them, and each is written again
   without the old keys. A meta carrying neither is not touched. No reader or writer knows the old keys
-  (`TestMigrateStageKeys_METASTAGEKEYS_OldKeysBecomeStagesAndGo`); every release since `stages` reads
-  them, so the last-good a start falls back to still sees the pair.
+  (`TestMigrateServiceMetas_METASTAGEKEYS_OldKeysBecomeStagesAndGo`); every release since `stages` reads
+  them, so the last-good a start falls back to still sees the pair. The same start writes a meta
+  stored with the retired `git-push` close-mode again as `auto`, or `manual` for a `local-only`
+  service (`TestMigrateServiceMetas_METACLOSEFOLD_RetiredGitPushCloseModeIsWrittenAgain`).
 - While an old zcp runs, dev servers are degraded: the old
   zcp's keeper and its SSH start do not know the supervisor and may collide with it on a declared
   port. This ends when the new zcp is back: `zcp init` at every container start, and each `zcp

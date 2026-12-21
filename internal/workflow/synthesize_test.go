@@ -41,7 +41,7 @@ func synthCorpus() []KnowledgeAtom {
 			ID: "develop-push-git", Priority: 3,
 			Axes: AxisVector{
 				Phases:           []Phase{PhaseDevelopActive},
-				CloseDeployModes: []topology.CloseDeployMode{topology.CloseModeGitPush},
+				CloseDeployModes: []topology.CloseDeployMode{retiredCloseModeGitPush},
 			},
 			Body: "Push to git.",
 		},
@@ -99,7 +99,7 @@ func TestSynthesize_AxisFiltering(t *testing.T) {
 		},
 		{
 			name:    "develop_local_dynamic_pushgit_dev",
-			env:     developEnvelope(EnvLocal, topology.ModeDev, topology.CloseModeGitPush, topology.RuntimeDynamic),
+			env:     developEnvelope(EnvLocal, topology.ModeDev, retiredCloseModeGitPush, topology.RuntimeDynamic),
 			wantIDs: []string{"develop-dynamic-local", "develop-push-git", "develop-dev-mode"},
 			wantNone: []string{
 				"idle-entry", "develop-dynamic-container",
@@ -864,7 +864,7 @@ func TestSynthesize_ServiceScopedAxesRequireSameService(t *testing.T) {
 func TestSynthesize_PrioritySort(t *testing.T) {
 	t.Parallel()
 
-	env := developEnvelope(EnvContainer, topology.ModeDev, topology.CloseModeGitPush, topology.RuntimeDynamic)
+	env := developEnvelope(EnvContainer, topology.ModeDev, retiredCloseModeGitPush, topology.RuntimeDynamic)
 	got, err := SynthesizeBodies(env, synthCorpus())
 	if err != nil {
 		t.Fatalf("Synthesize: %v", err)
@@ -887,7 +887,7 @@ func TestSynthesize_PrioritySort(t *testing.T) {
 func TestSynthesize_CompactionSafe(t *testing.T) {
 	t.Parallel()
 
-	env := developEnvelope(EnvContainer, topology.ModeDev, topology.CloseModeGitPush, topology.RuntimeDynamic)
+	env := developEnvelope(EnvContainer, topology.ModeDev, retiredCloseModeGitPush, topology.RuntimeDynamic)
 	corpus := synthCorpus()
 	first, err := SynthesizeBodies(env, corpus)
 	if err != nil {
@@ -1214,7 +1214,7 @@ func TestSynthesizeStrategySetup_LocalEnv(t *testing.T) {
 		Hostname:         "appdev",
 		Bootstrapped:     true,
 		Mode:             topology.PlanModeDev,
-		CloseDeployMode:  topology.CloseModeGitPush,
+		CloseDeployMode:  retiredCloseModeGitPush,
 		GitPushState:     topology.GitPushUnconfigured,
 		BuildIntegration: topology.BuildIntegrationNone,
 	}}
@@ -1237,7 +1237,7 @@ func TestSynthesizeStrategySetup_ContainerEnv(t *testing.T) {
 		Hostname:         "appdev",
 		Bootstrapped:     true,
 		Mode:             topology.PlanModeDev,
-		CloseDeployMode:  topology.CloseModeGitPush,
+		CloseDeployMode:  retiredCloseModeGitPush,
 		GitPushState:     topology.GitPushUnconfigured,
 		BuildIntegration: topology.BuildIntegrationNone,
 	}}

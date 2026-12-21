@@ -444,7 +444,7 @@ func TestEvaluateAutoClose_CloseDeployModeGate(t *testing.T) {
 		want      bool
 	}{
 		{"auto_enables", topology.CloseModeAuto, true, true},
-		{"git-push_enables", topology.CloseModeGitPush, true, true},
+		{"git-push_enables", retiredCloseModeGitPush, true, true},
 		{"manual_blocks", topology.CloseModeManual, true, false},
 		{"unset_blocks", topology.CloseModeUnset, true, false},
 		{"empty_blocks", "", true, false},
@@ -701,7 +701,7 @@ func TestEvaluateAutoClose_GitPushStandardPair(t *testing.T) {
 	}{
 		{
 			name:          "git-push configured, stage green → fires (ignores dev half)",
-			closeMode:     topology.CloseModeGitPush,
+			closeMode:     retiredCloseModeGitPush,
 			gitPushState:  topology.GitPushConfigured,
 			stageDeployed: true,
 			stageVerified: true,
@@ -709,7 +709,7 @@ func TestEvaluateAutoClose_GitPushStandardPair(t *testing.T) {
 		},
 		{
 			name:          "git-push configured, stage pending → blocks",
-			closeMode:     topology.CloseModeGitPush,
+			closeMode:     retiredCloseModeGitPush,
 			gitPushState:  topology.GitPushConfigured,
 			devDeployed:   true,
 			devVerified:   true,
@@ -718,7 +718,7 @@ func TestEvaluateAutoClose_GitPushStandardPair(t *testing.T) {
 		},
 		{
 			name:          "git-push configured, stage deployed but not verified → blocks",
-			closeMode:     topology.CloseModeGitPush,
+			closeMode:     retiredCloseModeGitPush,
 			gitPushState:  topology.GitPushConfigured,
 			stageDeployed: true,
 			stageVerified: false,
@@ -743,7 +743,7 @@ func TestEvaluateAutoClose_GitPushStandardPair(t *testing.T) {
 		},
 		{
 			name:          "git-push unconfigured (capability gap) → falls back to direct gate",
-			closeMode:     topology.CloseModeGitPush,
+			closeMode:     retiredCloseModeGitPush,
 			gitPushState:  topology.GitPushUnconfigured,
 			devDeployed:   true,
 			devVerified:   true,
@@ -753,7 +753,7 @@ func TestEvaluateAutoClose_GitPushStandardPair(t *testing.T) {
 		},
 		{
 			name:          "git-push unconfigured, stage missing → falls back to direct gate, blocks",
-			closeMode:     topology.CloseModeGitPush,
+			closeMode:     retiredCloseModeGitPush,
 			gitPushState:  topology.GitPushUnconfigured,
 			devDeployed:   true,
 			devVerified:   true,
@@ -825,8 +825,8 @@ func TestResolvedDeployTargets_StandardPair(t *testing.T) {
 		want      []string
 	}{
 		{"auto: both halves are targets", topology.CloseModeAuto, topology.GitPushUnconfigured, []string{"appdev", "appstage"}},
-		{"git-push configured: collapses to stage", topology.CloseModeGitPush, topology.GitPushConfigured, []string{"appstage"}},
-		{"git-push unconfigured: falls back to both", topology.CloseModeGitPush, topology.GitPushUnconfigured, []string{"appdev", "appstage"}},
+		{"git-push configured: collapses to stage", retiredCloseModeGitPush, topology.GitPushConfigured, []string{"appstage"}},
+		{"git-push unconfigured: falls back to both", retiredCloseModeGitPush, topology.GitPushUnconfigured, []string{"appdev", "appstage"}},
 		{"manual: keeps both (gate blocks elsewhere)", topology.CloseModeManual, topology.GitPushUnconfigured, []string{"appdev", "appstage"}},
 	}
 	for _, tc := range cases {

@@ -39,7 +39,7 @@ func TestBuildPlan_IdleBootstrappedOnly(t *testing.T) {
 
 	env := planEnvelope(PhaseIdle)
 	env.Services = []ServiceSnapshot{
-		{Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Bootstrapped: true, Mode: topology.ModeDev, CloseDeployMode: topology.CloseModeGitPush},
+		{Hostname: "appdev", RuntimeClass: topology.RuntimeDynamic, Bootstrapped: true, Mode: topology.ModeDev, CloseDeployMode: retiredCloseModeGitPush},
 		{Hostname: "db", RuntimeClass: topology.RuntimeManaged},
 	}
 	plan := BuildPlan(env)

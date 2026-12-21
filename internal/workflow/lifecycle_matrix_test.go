@@ -727,7 +727,7 @@ func developCloseModeScenarios() []matrixScenario {
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
 					Bootstrapped: true, Deployed: true,
-					CloseDeployMode:  topology.CloseModeGitPush,
+					CloseDeployMode:  retiredCloseModeGitPush,
 					GitPushState:     topology.GitPushConfigured,
 					BuildIntegration: topology.BuildIntegrationWebhook,
 					RemoteURL:        "git@github.com:org/repo.git",
@@ -761,7 +761,7 @@ func developCloseModeScenarios() []matrixScenario {
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
 					Bootstrapped: true, Deployed: false,
-					CloseDeployMode: topology.CloseModeGitPush,
+					CloseDeployMode: retiredCloseModeGitPush,
 					GitPushState:    topology.GitPushUnconfigured,
 					Stages:          []topology.StageRef{{Hostname: "appstage"}},
 				}},
@@ -809,13 +809,13 @@ func developGitPushMatrixScenarios() []matrixScenario {
 		mk("8.2 auto / configured / none", "Capability provisioned; close still does zcli (auto).",
 			topology.CloseModeAuto, topology.GitPushConfigured, topology.BuildIntegrationNone),
 		mk("8.3 git-push / unconfigured / none", "Mode flipped to git-push but capability missing — must chain to setup.",
-			topology.CloseModeGitPush, topology.GitPushUnconfigured, topology.BuildIntegrationNone),
+			retiredCloseModeGitPush, topology.GitPushUnconfigured, topology.BuildIntegrationNone),
 		mk("8.4 git-push / configured / webhook", "Full webhook CI.",
-			topology.CloseModeGitPush, topology.GitPushConfigured, topology.BuildIntegrationWebhook),
+			retiredCloseModeGitPush, topology.GitPushConfigured, topology.BuildIntegrationWebhook),
 		mk("8.5 git-push / configured / actions", "GitHub Actions CI.",
-			topology.CloseModeGitPush, topology.GitPushConfigured, topology.BuildIntegrationActions),
+			retiredCloseModeGitPush, topology.GitPushConfigured, topology.BuildIntegrationActions),
 		mk("8.6 git-push / broken / webhook", "Push capability previously broken; recovery atom expected.",
-			topology.CloseModeGitPush, topology.GitPushBroken, topology.BuildIntegrationWebhook),
+			retiredCloseModeGitPush, topology.GitPushBroken, topology.BuildIntegrationWebhook),
 	}
 }
 
@@ -978,7 +978,7 @@ func strategySetupScenarios() []matrixScenario {
 				Services: []ServiceSnapshot{{
 					Hostname: "appdev", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard,
-					CloseDeployMode: topology.CloseModeGitPush,
+					CloseDeployMode: retiredCloseModeGitPush,
 					GitPushState:    topology.GitPushUnconfigured,
 				}},
 			},
@@ -992,7 +992,7 @@ func strategySetupScenarios() []matrixScenario {
 				Services: []ServiceSnapshot{{
 					Hostname: "app", TypeVersion: "nodejs@22",
 					RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeLocalStage,
-					CloseDeployMode: topology.CloseModeGitPush,
+					CloseDeployMode: retiredCloseModeGitPush,
 					GitPushState:    topology.GitPushUnconfigured,
 				}},
 			},

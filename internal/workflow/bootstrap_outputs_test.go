@@ -1257,7 +1257,7 @@ func TestWriteBootstrapOutputs_ExpansionPreservesExistingFields(t *testing.T) {
 		Mode:                     topology.PlanModeDev,
 		BootstrapSession:         "original-sess",
 		BootstrappedAt:           "2026-01-15",
-		CloseDeployMode:          topology.CloseModeGitPush,
+		CloseDeployMode:          retiredCloseModeGitPush,
 		CloseDeployModeConfirmed: true,
 		GitPushState:             topology.GitPushConfigured,
 		BuildIntegration:         topology.BuildIntegrationNone,
@@ -1431,7 +1431,7 @@ func TestMergeExistingMeta(t *testing.T) {
 		Mode:                     topology.PlanModeDev,
 		BootstrappedAt:           "2026-01-15",
 		FirstDeployedAt:          "2026-01-16T10:00:00Z",
-		CloseDeployMode:          topology.CloseModeGitPush,
+		CloseDeployMode:          retiredCloseModeGitPush,
 		CloseDeployModeConfirmed: true,
 		GitPushState:             topology.GitPushConfigured,
 		RemoteURL:                "https://github.com/example/app.git",
@@ -1453,7 +1453,7 @@ func TestMergeExistingMeta(t *testing.T) {
 		t.Errorf("FirstDeployedAt not preserved: got %q", meta.FirstDeployedAt)
 	}
 	// New per-pair dimensions preserved.
-	if meta.CloseDeployMode != topology.CloseModeGitPush {
+	if meta.CloseDeployMode != retiredCloseModeGitPush {
 		t.Errorf("CloseDeployMode not preserved: got %q", meta.CloseDeployMode)
 	}
 	if !meta.CloseDeployModeConfirmed {

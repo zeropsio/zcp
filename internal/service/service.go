@@ -297,7 +297,7 @@ func mateStartJob() (childWatch, error) {
 // and the run left by looking.
 func mateLaunchSetup() {
 	// The release starting here moves zcp's pair records before anything reads them (spec-mate §2.8a.4).
-	if err := workflow.MigrateStageKeys(runtime.ContainerStateDir); err != nil {
+	if err := workflow.MigrateServiceMetas(runtime.ContainerStateDir); err != nil {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
 	}
 	// The goroutines read the store path taken here, never the var: it is the

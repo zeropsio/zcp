@@ -139,7 +139,7 @@ Three orthogonal per-pair axes, projected from the corresponding `ServiceMeta` f
 | `manual` | ZCP yields delivery orchestration. Tools remain callable; auto-close DOES NOT fire — explicit `action="close"` only. |
 | `unset` | Never chosen yet. Bootstrap leaves it empty; develop's `develop-strategy-review` atom prompts the agent whenever close-mode is unset (it can precede the first deploy). |
 
-The closed value set is `{unset, auto, manual}` (`validAtomEnumValues["closeDeployModes"]`). The legacy `git-push` close-mode value was retired — it folds to `auto` at parse/persist, and remote-push delivery is derived from `GitPushState` (see §8.3).
+The closed value set is `{unset, auto, manual}` (`validAtomEnumValues["closeDeployModes"]`). The legacy `git-push` close-mode value was retired — a stored one is folded at start (`docs/spec-workflows.md` §4.3), and remote-push delivery is derived from `GitPushState` (see §8.3).
 
 `gitPushStates` — git-push capability provisioned?
 
@@ -515,7 +515,7 @@ Subdomain activation is a deploy-handler concern (see `docs/spec-workflows.md` �
 ### 8.3 Close-Mode + Capability Updates
 
 Three orthogonal actions write to ServiceMeta atomically:
-- `zerops_workflow action="close-mode" closeMode={hostname:value}` writes `CloseDeployMode` and stamps `CloseDeployModeConfirmed=true`. The wire accepts `auto` / `git-push` / `manual` (`validCloseModes`), but a passed `git-push` FOLDS to `auto` at persist (legacy wire-compat) — push delivery derives from `GitPushState`, not from a close-mode value. The persisted `CloseDeployMode` value set is therefore `{auto, manual}` (plus the `unset` sentinel).
+- `zerops_workflow action="close-mode" closeMode={hostname:value}` writes `CloseDeployMode` and stamps `CloseDeployModeConfirmed=true`. The wire accepts `auto` / `manual` (`closeModeOptions`) — push delivery derives from `GitPushState`, not from a close-mode value. The persisted `CloseDeployMode` value set is `{auto, manual}` plus the `unset` sentinel.
 - `zerops_workflow action="git-push-setup" service="..." remoteUrl="..."` writes `GitPushState=configured` + `RemoteURL`.
 - `zerops_workflow action="build-integration" service="..." integration="..."` writes `BuildIntegration` (validates `webhook` / `actions`; refuses unless `GitPushState=configured`).
 

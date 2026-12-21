@@ -28,7 +28,7 @@ func TestParseMeta_FoldsLegacyGitPushCloseMode(t *testing.T) {
 	dir := t.TempDir()
 	if err := WriteServiceMeta(dir, &ServiceMeta{
 		Hostname:        "appdev",
-		CloseDeployMode: topology.CloseModeGitPush,
+		CloseDeployMode: retiredCloseModeGitPush,
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}

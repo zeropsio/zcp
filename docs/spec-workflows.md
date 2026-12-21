@@ -57,7 +57,7 @@ The lifecycle above is collapsed into a single typed `Phase` field carried in ev
 Invariant: at most one non-idle **stateful** phase per PID at a time. `strategy-setup`/`export-active`/`launch-production-active`/`pool-migrate-active` are stateless — they synthesize guidance and return without touching session state, so they never conflict with an active bootstrap/develop session. (`recipe-active` is an atom phases-axis value, not a `Phase` constant — bootstrap's recipe route runs under `bootstrap-active`.)
 
 `strategy-setup` replaces the retired `cicd-active` phase. Deploy configuration is now three orthogonal operations:
-- `zerops_workflow action="close-mode" closeMode={hostname:auto|manual}` — declares the develop session's done-ness ownership; delivery is derived from `GitPushState` (§4.3). Drives auto-close gating + selects which `develop-close-mode-*` atoms fire. Legacy `git-push` input is accepted but folds to `auto`.
+- `zerops_workflow action="close-mode" closeMode={hostname:auto|manual}` — declares the develop session's done-ness ownership; delivery is derived from `GitPushState` (§4.3). Drives auto-close gating + selects which `develop-close-mode-*` atoms fire. Any other value, the retired `git-push` included, is refused.
 - `zerops_workflow action="git-push-setup" service="..." remoteUrl="..." gitToken="..."` (container) or `... remoteUrl="..."` (local) — **probe-first verifier**. The handler probes the supplied (remoteUrl, gitToken) pair against the remote BEFORE writing any PROJECT state — no remote ref, no secret, no origin sync, no meta write (inline session-env credential helper — the ephemeral-.netrc era is over, nothing touches disk). The candidate token reaches the probe and the shallow-clone fix over the ssh session's stdin, read into a shell variable git alone gets as `GIT_TOKEN` — never on a command line, which every process on both containers sees for the call's length (`TestGitPushSetupContainer_CandidateTokenNeverOnACommandLine`, `TestGitAuthProbeCommands_TokenFromStdinOnly`). Container mode first self-heals the push source's LOCAL repo if needed (init-if-missing + set-if-absent identity + a HEAD guarantee — never a user-visible commit; git-contract fix §Git Lifecycle GLC-2/3) so the probe below is the real write-proof rather than its weaker read-only fallback; that local repair is best-effort and unconditional — it can happen even when the probe subsequently fails. On success: writes GIT_TOKEN as a SERVICE-scope var with the platform's `sensitive:true` flag on the push source (the 2026-08 userData model requires `sensitive` on every write — `spec-zerops-env-lifecycle.md` §1/§7), syncs `origin` + a url-scoped credential helper in the working tree's git config (the helper reads the live `$GIT_TOKEN` per invocation — fresh SSH sessions see a rotated value within seconds, NO restart involved), verifies a fresh session end-to-end, then stamps `meta.GitPushState=configured` + `meta.RemoteURL`. A re-call with the SAME canonical remote + a NEW gitToken is ROTATION intent (full probe → re-write → re-verify) — a vanished `/var/www/.git` on that path still triggers the non-destructive RECONSTRUCTION from the recorded remote, never the local self-heal, so the recorded history is never masked by a bare marker commit; token-less re-calls short-circuit after verifying the wiring exists (same reconstruction fallback). On probe failure: structured `GIT_TOKEN_INVALID`, no PROJECT state mutation (the local repo may already have been self-heal-repaired, independent of the failure). Local mode skips the token (uses local credential helper, no local self-heal); container mode requires HTTPS only (PAT auth; SCP-form SSH rejected). Pinned by `TestGitPushSetupContainer_*` (incl. `_SameRemoteNewToken_Rotates`, `_SessionAuthFails_NoStamp`, `_ReconstructsMissingGit`, `_EnsuresRepoHeadBeforeProbe`, `_RotationWithToken_MissingGitStillReconstructs`) + `TestGitPushSetupLocal_*`; the credential helper is owned by `internal/ops/git_credential.go`.
 - `zerops_workflow action="build-integration" service="..." integration="webhook|actions"` — chooses the ZCP-managed CI shape (requires `GitPushState=configured`). Records the choice and emits the handoff (workflow YAML body + `gh secret set` commands for actions, dashboard URL for webhook); ZCP does NOT verify that the agent committed the workflow / set secrets / completed OAuth — `BuildIntegration=actions/webhook` means "this integration shape was wired", not "the build trigger is confirmed live".
 
@@ -86,7 +86,7 @@ ServiceMeta {
   Hostname                 string           // service identifier
   Mode                     Mode             // standard | dev | simple | local-stage | local-only
   Stages                   []StageRef       // the pair's only stage list, each {hostname, setupName}: one per part of the app (standard / local-stage only; named explicitly on the plan target — no hostname-suffix derivation). A meta from before stages has them made from its stageHostname/stageSetupName when zcp starts, and no write carries those keys (spec-mate §2.8a.4).
-  CloseDeployMode          CloseDeployMode  // unset | auto | manual (legacy git-push folds to auto)
+  CloseDeployMode          CloseDeployMode  // unset | auto | manual
   CloseDeployModeConfirmed bool             // true after user explicitly confirms/sets close-mode
   GitPushState             GitPushState     // unconfigured | configured | broken (git-push capability, orthogonal to close-mode)
   RemoteURL                string           // configured git remote, without its credential (set when GitPushState=configured)
@@ -102,8 +102,8 @@ The three axis-bearing fields (`Mode`, `CloseDeployMode`,
 `internal/topology/`. They're orthogonal as RECORDS, but `CloseDeployMode` owns done-ness
 ownership while `GitPushState` owns the delivery mechanism: once
 `GitPushState=configured`, push is the terminal act of development for
-every close-mode except `manual` (the legacy `git-push` close-mode value
-folds to `auto` at parse — see §4.3). `Environment` is not persisted: environment is a property of
+every close-mode except `manual` (a record an older zcp left on the retired
+`git-push` close-mode is folded at start — see §4.3). `Environment` is not persisted: environment is a property of
 the currently running ZCP process (runtime-detected), not of a service.
 
 **`BootstrapSession == ""` convention.** Empty (JSON-wise: empty string, not
@@ -128,7 +128,7 @@ stateDiagram-v2
 
     note right of CloseModeSet
         Close-mode = auto | manual
-        (legacy git-push input folds to auto).
+        (the retired git-push is refused).
         GitPushState + BuildIntegration are
         orthogonal capability fields.
     end note
@@ -804,7 +804,7 @@ After the first deploy lands, three recorded dimensions describe the develop ses
 
 | Dimension | Field | Values | Meaning |
 |---|---|---|---|
-| Close-mode | `CloseDeployMode` | unset / auto / manual | Done-ness ownership + auto-close gating (legacy `git-push` folds to `auto` at parse) |
+| Close-mode | `CloseDeployMode` | unset / auto / manual | Done-ness ownership + auto-close gating |
 | Git-push capability | `GitPushState` + `RemoteURL` | unconfigured / configured / broken | Whether `strategy="git-push"` works |
 | Build integration | `BuildIntegration` | none / webhook / actions | Which ZCP-managed CI shape consumes pushes |
 
@@ -832,7 +832,7 @@ Pinned by `TestWatchIntegrationBuild_Decisions`,
 `TestWatchIntegrationBuild_Lifecycle_KeepsUnknownPending` and
 `TestGitPushBuildWatch_Decisions`.
 
-> **Legacy `git-push` close-mode value** — retired: delivery is now derived from `GitPushState` (above), so the old `git-push` close-mode value is redundant and folds one-way to `auto` at meta-parse (`foldLegacyCloseMode`). `action="close-mode"` still accepts it for one release window with a deprecation note. Git-push **setup** (`action="git-push-setup"`) is unaffected — that capability is what turns delivery into push.
+> **Legacy `git-push` close-mode value** — retired: delivery is now derived from `GitPushState` (above), so the old `git-push` close-mode value is gone: `action="close-mode"` refuses it, and a record an older zcp stored with it is written again at zcp's start (`MigrateServiceMetas`, `foldLegacyCloseMode`) as `auto`, or as `manual` for a `local-only` service, which has no Zerops runtime for `auto` to deploy to. Git-push **setup** (`action="git-push-setup"`) is unaffected — that capability is what turns delivery into push.
 
 ### 4.4 Setting and Changing Close-Mode + Capabilities
 
@@ -842,7 +842,7 @@ zerops_workflow action="git-push-setup" service="appdev" remoteUrl="git@github.c
 zerops_workflow action="build-integration" service="appdev" integration="webhook"
 ```
 
-- `action="close-mode"` validates to one of `auto`, `git-push`, or `manual` and writes `ServiceMeta.CloseDeployMode` + `CloseDeployModeConfirmed=true`.
+- `action="close-mode"` validates to one of `auto` or `manual` and writes `ServiceMeta.CloseDeployMode` + `CloseDeployModeConfirmed=true`.
 - `action="git-push-setup"` writes `GitPushState=configured` + `RemoteURL`.
 - `action="build-integration"` writes `BuildIntegration` (only valid when `GitPushState=configured`).
 - All three actions can be called at ANY time — before, during, or between develop flows — except where the last bullet refuses them.
@@ -1336,7 +1336,7 @@ visibility.
 
 | ID | Invariant |
 |----|-----------|
-| S1 | CloseDeployMode values: unset, auto, manual (the legacy `git-push` value folds one-way to `auto` at meta-parse — `foldLegacyCloseMode`; `action="close-mode"` still accepts it for one release window) |
+| S1 | CloseDeployMode values: unset, auto, manual (a stored retired `git-push` is folded at start — §4.3) |
 | S2 | Never auto-assigned — bootstrap leaves it `unset`; user opts in via `action="close-mode"` |
 | S3 | Set via explicit action="close-mode" / "git-push-setup" / "build-integration", writes to ServiceMeta |
 | S4 | Develop flow always reads CloseDeployMode + GitPushState + BuildIntegration fresh from meta |

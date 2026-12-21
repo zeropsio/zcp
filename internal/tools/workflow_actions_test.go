@@ -13,6 +13,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -141,5 +142,28 @@ func TestWorkflowActions_WAReset_DevelopResetLeavesBootstrapSession(t *testing.T
 	}
 	if engine.SessionID() != bootstrapSession {
 		t.Errorf("a refused reset cleared bootstrap's session")
+	}
+}
+
+// witness: internal/tools/workflow_close_mode.go | 	topology.CloseModeManual, → 	topology.CloseModeManual, "git-push",
+func TestWorkflowActions_WACloseMode_RetiredGitPushRefused(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
+		Hostname: "app", Mode: topology.PlanModeLocalOnly,
+		BootstrapSession: "s", BootstrappedAt: "2026-12-01",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := handleCloseMode(WorkflowInput{CloseModes: map[string]string{"app": "git-push"}}, dir, runtime.Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError {
+		t.Errorf("close-mode git-push was taken: %s", getTextContent(t, result))
+	}
+	meta, _ := workflow.ReadServiceMeta(dir, "app")
+	if meta == nil || meta.CloseDeployMode == topology.CloseModeAuto {
+		t.Errorf("a local-only service's record became auto: %+v", meta)
 	}
 }

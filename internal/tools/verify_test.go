@@ -692,7 +692,7 @@ func TestVerifyTool_PushSourceRedirect(t *testing.T) {
 			dir := t.TempDir()
 			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
 				Hostname: "appdev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
-				CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured,
+				CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured,
 				BootstrapSession: "s", BootstrappedAt: "2026-06-01", FirstDeployedAt: "2026-06-01",
 			}); err != nil {
 				t.Fatalf("WriteServiceMeta: %v", err)

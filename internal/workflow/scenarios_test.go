@@ -662,7 +662,7 @@ func TestScenario_S11_StrategySetupEmptyPlan(t *testing.T) {
 		Services: []ServiceSnapshot{{
 			Hostname:         "appdev",
 			Bootstrapped:     true,
-			CloseDeployMode:  topology.CloseModeGitPush,
+			CloseDeployMode:  retiredCloseModeGitPush,
 			GitPushState:     topology.GitPushUnconfigured,
 			BuildIntegration: topology.BuildIntegrationNone,
 			Mode:             topology.ModeDev,
@@ -1341,8 +1341,8 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			// could re-introduce the original P1 double-render bug.
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
-				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
+				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: true},
 			},
 		}},
 		{"develop-active/git-push/standard/container-never-deployed", StateEnvelope{
@@ -1353,8 +1353,8 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 			// async, atom prompts the record-deploy bridge call).
 			Phase: PhaseDevelopActive, Environment: EnvContainer,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
-				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}}, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
+				{Hostname: "appstage", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStage, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationWebhook, Bootstrapped: true, Deployed: false},
 			},
 		}},
 		{"develop-active/manual/dev/container", StateEnvelope{
@@ -1398,16 +1398,16 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		// Strategy-setup — git-push capability not yet configured.
 		{"strategy-setup/git-push-unconfigured/container", StateEnvelope{
 			Phase: PhaseStrategySetup, Environment: EnvContainer,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushUnconfigured, BuildIntegration: topology.BuildIntegrationNone, Bootstrapped: true, Deployed: false}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushUnconfigured, BuildIntegration: topology.BuildIntegrationNone, Bootstrapped: true, Deployed: false}},
 		}},
 		{"strategy-setup/git-push-unconfigured/local", StateEnvelope{
 			Phase: PhaseStrategySetup, Environment: EnvLocal,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushUnconfigured, BuildIntegration: topology.BuildIntegrationNone, Bootstrapped: true, Deployed: false}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushUnconfigured, BuildIntegration: topology.BuildIntegrationNone, Bootstrapped: true, Deployed: false}},
 		}},
 		// Strategy-setup — git-push configured, build-integration still pending.
 		{"strategy-setup/build-integration-pending/container", StateEnvelope{
 			Phase: PhaseStrategySetup, Environment: EnvContainer,
-			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, CloseDeployMode: topology.CloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationNone, Bootstrapped: true, Deployed: false}},
+			Services: []ServiceSnapshot{{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Mode: topology.ModeStandard, CloseDeployMode: retiredCloseModeGitPush, GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationNone, Bootstrapped: true, Deployed: false}},
 		}},
 
 		// Export — every sub-status drives a distinct atom fire-set per

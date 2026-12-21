@@ -54,7 +54,7 @@ func TestToolSchemaEnumsPinnedToOwners(t *testing.T) {
 		// git-push is a deliberately-hidden wire-compat value (folds to auto),
 		// so the schema surfaces only auto/manual (validation set ≠ presentation
 		// set — F1). The hidden-value exclusion is asserted separately below.
-		{"closeMode → closeModePresentationOptions", tag(WorkflowInput{}, "CloseModes"), closeModeStrings(closeModePresentationOptions)},
+		{"closeMode → closeModeOptions", tag(WorkflowInput{}, "CloseModes"), closeModeStrings(closeModeOptions)},
 		{"buildIntegration → validBuildIntegrations", tag(WorkflowInput{}, "Integration"), biKeys(validBuildIntegrations)},
 		{"bootstrapMode → workflow.ValidBootstrapModes", tag(WorkflowInput{}, "Plan"), workflow.ValidBootstrapModes()},
 		{"envClassification → topology.SecretClassificationValues", tag(WorkflowInput{}, "EnvClassifications"), topology.SecretClassificationValues()},

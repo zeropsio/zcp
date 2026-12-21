@@ -241,15 +241,14 @@ func TestIsPushSource(t *testing.T) {
 func TestCloseDeployModeValues(t *testing.T) {
 	t.Parallel()
 	set := map[CloseDeployMode]struct{}{
-		CloseModeUnset:   {},
-		CloseModeAuto:    {},
-		CloseModeGitPush: {},
-		CloseModeManual:  {},
+		CloseModeUnset:  {},
+		CloseModeAuto:   {},
+		CloseModeManual: {},
 	}
-	if len(set) != 4 {
-		t.Fatalf("CloseDeployMode constants must be 4 distinct values, got %d", len(set))
+	if len(set) != 3 {
+		t.Fatalf("CloseDeployMode constants must be 3 distinct values, got %d", len(set))
 	}
-	for _, want := range []CloseDeployMode{"unset", "auto", "git-push", "manual"} {
+	for _, want := range []CloseDeployMode{"unset", "auto", "manual"} {
 		if _, ok := set[want]; !ok {
 			t.Errorf("CloseDeployMode missing canonical value %q", want)
 		}

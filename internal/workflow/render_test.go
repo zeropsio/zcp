@@ -194,7 +194,7 @@ func TestRenderStatus_IdleRenders(t *testing.T) {
 		Envelope: StateEnvelope{
 			Phase: PhaseIdle,
 			Services: []ServiceSnapshot{
-				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Bootstrapped: true, Mode: topology.ModeDev, CloseDeployMode: topology.CloseModeGitPush},
+				{Hostname: "appdev", TypeVersion: "nodejs@22", RuntimeClass: topology.RuntimeDynamic, Bootstrapped: true, Mode: topology.ModeDev, CloseDeployMode: retiredCloseModeGitPush},
 				{Hostname: "db", TypeVersion: "postgresql@16", RuntimeClass: topology.RuntimeManaged},
 			},
 		},

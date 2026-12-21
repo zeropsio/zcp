@@ -67,17 +67,9 @@ const (
 	// dev half (the AttemptInfo.Strategy="zcli" mechanism). Auto-close fires
 	// on deploy+verify success per scope.
 	CloseModeAuto CloseDeployMode = "auto"
-	// CloseModeGitPush is the LEGACY value folded into CloseModeAuto at
-	// every meta read/write (spec-git-delivery-target §3): the delivery
-	// MECHANISM is no longer chosen by close-mode — it is derived from
-	// the ladder (GitPushState=configured ⇒ push is the terminal act).
-	// The constant survives only so legacy meta files and in-flight
-	// close-mode calls keep parsing; nothing reads it post-fold.
-	CloseModeGitPush CloseDeployMode = "git-push"
 	// CloseModeManual means ZCP yields close orchestration to the user.
 	// Tools remain callable; auto-close DOES NOT fire (gated by
-	// CloseDeployMode == auto — git-push folds to auto and never persists,
-	// manual keeps the session open).
+	// CloseDeployMode == auto; manual keeps the session open).
 	CloseModeManual CloseDeployMode = "manual"
 )
 

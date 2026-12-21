@@ -70,7 +70,7 @@ User's first action in any session is always `zerops_workflow action=status`. Th
 
 ### 1.3 All services bootstrapped (ServiceMeta complete for every non-managed service)
 
-- **Envelope**: `Services=[{laraveldev, mode=dev, closeDeployMode=auto}, {laravelstage, mode=stage, closeDeployMode=auto, gitPushState=configured}, {db, managed}]` — a service's `closeDeployMode` can never read back as `git-push` (legacy value folds to `auto` at meta read; delivery is derived from `gitPushState`, not stored as a close-mode).
+- **Envelope**: `Services=[{laraveldev, mode=dev, closeDeployMode=auto}, {laravelstage, mode=stage, closeDeployMode=auto, gitPushState=configured}, {db, managed}]` — a service's `closeDeployMode` can never read back as `git-push` (a stored retired value is folded at start; delivery is derived from `gitPushState`, not stored as a close-mode).
 - **Plan.Primary** = `{start develop, rationale: "All services ready for code work."}`
 - **Plan.Alternatives** = `[{start bootstrap, rationale: "Add more services."}]`
 - **Atoms**: `idle-develop-entry`.
@@ -405,8 +405,8 @@ Transient phase between auto-close trigger and explicit close tool call. Envelop
 ### 6.10 Close-mode mismatch with mode
 
 - **Trigger**: user calls `zerops_workflow action="close-mode" closeMode={"localonly": "auto"}`. `local-only` services have no Zerops runtime to push to with the default zcli mechanism.
-- **Response**: error `INVALID_PARAMETER` from `workflow_close_mode.go` with hint pointing at `action="adopt-local"` (link a runtime) or switching to `closeMode=git-push` / `closeMode=manual` (which don't need a stage).
-- **Plan.Primary** = `{retry with valid close-mode, rationale: "local-only supports git-push or manual only."}`
+- **Response**: error `INVALID_PARAMETER` from `workflow_close_mode.go` with hint pointing at `action="adopt-local"` (link a runtime) or switching to `closeMode=manual` (which needs no stage).
+- **Plan.Primary** = `{retry with valid close-mode, rationale: "local-only supports manual only."}`
 
 ### 6.11 Managed service deploy attempt
 

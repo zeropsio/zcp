@@ -57,7 +57,7 @@ func TestRoute_AllBootstrapped(t *testing.T) {
 			name: "git-push close-mode",
 			input: RouterInput{
 				ServiceMetas: []*ServiceMeta{{
-					Hostname: "appdev", BootstrappedAt: "2026-01-01", CloseDeployMode: topology.CloseModeGitPush,
+					Hostname: "appdev", BootstrappedAt: "2026-01-01", CloseDeployMode: retiredCloseModeGitPush,
 				}},
 				LiveServices: []string{"appdev"},
 			},
@@ -311,7 +311,7 @@ func TestRoute_StaleMetaFiltering(t *testing.T) {
 	t.Parallel()
 	input := RouterInput{
 		ServiceMetas: []*ServiceMeta{
-			{Hostname: "appdev", BootstrappedAt: "2026-01-01", CloseDeployMode: topology.CloseModeGitPush},
+			{Hostname: "appdev", BootstrappedAt: "2026-01-01", CloseDeployMode: retiredCloseModeGitPush},
 			{Hostname: "staleservice", BootstrappedAt: "2026-01-01", CloseDeployMode: topology.CloseModeAuto},
 		},
 		LiveServices: []string{"appdev"},

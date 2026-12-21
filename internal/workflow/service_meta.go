@@ -712,7 +712,6 @@ func NewServiceMeta(hostname string, mode topology.Mode) *ServiceMeta {
 
 // WriteServiceMeta writes service metadata to baseDir/services/{hostname}.json.
 func WriteServiceMeta(baseDir string, meta *ServiceMeta) error {
-	foldLegacyCloseMode(meta)
 	// The file gets the credential-free address; the caller's record is never changed, since
 	// callers share records across goroutines.
 	stored := *meta
@@ -935,15 +934,16 @@ func dropRemoteCredential(meta *ServiceMeta) {
 	meta.RemoteURL = topology.RepoURLWithoutCredential(meta.RemoteURL)
 }
 
-// MigrateStageKeys moves every meta under baseDir off the single-stage keys
-// a zcp before stages wrote (stageHostname, stageSetupName), and that later
-// releases kept writing beside stages: a meta without stages gets its one
-// stage from them, and every meta carrying them is written again without
-// them (spec-mate §2.8a.4). A meta carrying neither is not touched, and a
-// baseDir without metas is not created. Every start of a zcp that reads
-// metas runs it (serve, and the Mate unit's start), so no reader knows the
-// old keys.
-func MigrateStageKeys(baseDir string) error {
+// MigrateServiceMetas moves every meta under baseDir off what older zcps
+// stored. The single-stage keys a zcp before stages wrote (stageHostname,
+// stageSetupName), and that later releases kept writing beside stages: a meta
+// without stages gets its one stage from them, and every meta carrying them is
+// written again without them (spec-mate §2.8a.4). The retired git-push
+// close-mode: the meta is written again with it folded (foldLegacyCloseMode).
+// A meta carrying neither is not touched, and a baseDir without metas is not
+// created. Every start of a zcp that reads metas runs it (serve, and the Mate
+// unit's start), so no reader knows the old keys.
+func MigrateServiceMetas(baseDir string) error {
 	if _, names, err := serviceMetaFiles(baseDir); err != nil || len(names) == 0 {
 		return err
 	}
@@ -961,7 +961,7 @@ func MigrateStageKeys(baseDir string) error {
 			if err != nil {
 				return fmt.Errorf("migrate service meta %s: %w", name, err)
 			}
-			if !migrated {
+			if !migrated && !carriesRetiredCloseMode(clean) {
 				continue
 			}
 			meta, err := parseMeta(clean)
@@ -1035,17 +1035,34 @@ func foldLegacyServesHTTP(data []byte, meta *ServiceMeta) error {
 	return nil
 }
 
-// foldLegacyCloseMode is the one-way lazy migration of the retired
-// CloseModeGitPush value (spec-git-delivery-target §3/§9): close-mode now
-// records done-ness OWNERSHIP only (auto/manual/unset); the delivery
-// mechanism derives from the ladder (topology.DeriveDeliveryState — a
-// configured GitPushState makes push the terminal act regardless of
-// close-mode). Applied at the single deserialization path AND at write,
-// so any read sees the folded value and the next write persists it —
-// idempotent, no sweep needed.
+// retiredCloseModeGitPush is the close-mode value an older zcp stored; only
+// foldLegacyCloseMode reads it.
+const retiredCloseModeGitPush topology.CloseDeployMode = "git-push"
+
+// carriesRetiredCloseMode is whether a meta's JSON stores the retired git-push
+// close-mode.
+func carriesRetiredCloseMode(data []byte) bool {
+	var raw struct {
+		CloseDeployMode topology.CloseDeployMode `json:"closeDeployMode"`
+	}
+	return json.Unmarshal(data, &raw) == nil && raw.CloseDeployMode == retiredCloseModeGitPush
+}
+
+// foldLegacyCloseMode is the one-way migration of the retired git-push
+// close-mode a meta an older zcp wrote may carry: close-mode records
+// done-ness OWNERSHIP only (auto/manual/unset); the delivery mechanism
+// derives from the ladder (topology.DeriveDeliveryState). It folds to auto,
+// except for a local-only service, which has no Zerops runtime for auto to
+// deploy to, so it folds to manual. Applied at the single deserialization
+// path, since the state directory is one the agent's shell writes too, and
+// MigrateServiceMetas writes the folded value back at start.
 func foldLegacyCloseMode(meta *ServiceMeta) {
-	if meta.CloseDeployMode == topology.CloseModeGitPush {
-		meta.CloseDeployMode = topology.CloseModeAuto
+	if meta.CloseDeployMode != retiredCloseModeGitPush {
+		return
+	}
+	meta.CloseDeployMode = topology.CloseModeAuto
+	if meta.Mode == topology.PlanModeLocalOnly {
+		meta.CloseDeployMode = topology.CloseModeManual
 	}
 }
 

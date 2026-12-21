@@ -156,7 +156,7 @@ func TestTrackTriggerMissingWarning_DeclaredUnverified(t *testing.T) {
 	stateDir := t.TempDir()
 	seedLaunchGateReadyMeta(t, stateDir, "app", canonicalLaunchTestRemoteURL,
 		func(m *workflow.ServiceMeta) {
-			m.CloseDeployMode = topology.CloseModeGitPush
+			m.CloseDeployMode = topology.CloseModeAuto
 			m.BuildIntegrationVerifiedAt = ""
 		})
 
@@ -172,7 +172,7 @@ func TestTrackTriggerMissingWarning_DeclaredUnverified(t *testing.T) {
 func TestTrackTriggerMissingWarning_VerifiedClears(t *testing.T) {
 	stateDir := t.TempDir()
 	seedLaunchGateReadyMeta(t, stateDir, "app", canonicalLaunchTestRemoteURL,
-		func(m *workflow.ServiceMeta) { m.CloseDeployMode = topology.CloseModeGitPush })
+		func(m *workflow.ServiceMeta) { m.CloseDeployMode = topology.CloseModeAuto })
 
 	if warn := trackTriggerMissingWarning(stateDir, "app"); warn != "" {
 		t.Errorf("VerifiedAt-stamped integration must clear the warning; got %q", warn)

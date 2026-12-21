@@ -23,7 +23,7 @@ func threeStagePair() *ServiceMeta {
 }
 
 // witness: internal/workflow/service_meta.go | if raw["stages"], err = json.Marshal([]topology.StageRef{stage}); err != nil { → if _, err = json.Marshal([]topology.StageRef{stage}); err != nil {
-func TestMigrateStageKeys_METASTAGEKEYS_OldKeysBecomeStagesAndGo(t *testing.T) {
+func TestMigrateServiceMetas_METASTAGEKEYS_OldKeysBecomeStagesAndGo(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name      string
@@ -63,8 +63,8 @@ func TestMigrateStageKeys_METASTAGEKEYS_OldKeysBecomeStagesAndGo(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.json), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := MigrateStageKeys(dir); err != nil {
-				t.Fatalf("MigrateStageKeys: %v", err)
+			if err := MigrateServiceMetas(dir); err != nil {
+				t.Fatalf("MigrateServiceMetas: %v", err)
 			}
 			data, err := os.ReadFile(path)
 			if err != nil {

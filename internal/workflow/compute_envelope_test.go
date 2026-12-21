@@ -554,7 +554,7 @@ func TestComputeEnvelope_ParallelIO(t *testing.T) {
 	meta := &ServiceMeta{
 		Hostname:         "appdev",
 		Mode:             topology.PlanModeDev,
-		CloseDeployMode:  topology.CloseModeGitPush,
+		CloseDeployMode:  retiredCloseModeGitPush,
 		BootstrappedAt:   fixedTime.Format(time.RFC3339),
 		BootstrapSession: "sess-1",
 	}
