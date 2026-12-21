@@ -26,7 +26,8 @@ func TestOriginRequest_OROneRepo_OneAddressIsAskedForOneRepository(t *testing.T)
 		t.Fatalf("want asked for web only: %s", text)
 	}
 	for _, want := range []string{
-		"Nothing was asked: the person is already asked where the code at https://github.com/acme/app is kept, for repository \"web\"",
+		"Nothing was asked: an ask of where the code at https://github.com/acme/app is kept, for repository \"web\", is open",
+		"Should that ask be answered already, asked in another conversation,",
 		"Plan your parts into repository \"web\"",
 		"never ask for the same code in \"appdev\"",
 		"zerops_origin action=\"withdraw\" url=\"https://github.com/acme/app\" repo=\"web\"",
@@ -47,6 +48,45 @@ func TestOriginRequest_OROneRepo_OneAddressIsAskedForOneRepository(t *testing.T)
 	}
 	if again, text := originAnswerTo(t, srv, "https://github.com/acme/app"); again.Requested == nil {
 		t.Fatalf("the same repository asked again was not asked: %s", text)
+	}
+}
+
+// OR-ONEREPO — The open ask naming another branch than the request is told,
+// so the ref asked for is reconciled by asking again, never dropped.
+// witness: internal/tools/origin.go | 	if asked.Ref == req.Ref { → 	if true {
+func TestOriginRequest_OROneRepo_AnotherRefIsToldNotDropped(t *testing.T) {
+	stateDir := t.TempDir()
+	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://github.com/acme/app", Repo: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	srv, _, _ := originHQIn(t, stateDir, `[{"name":"web"},{"name":"appdev"}]`)
+
+	answer, text := originAnswerTo(t, srv, "https://github.com/acme/app/tree/develop")
+
+	if answer.Asked == nil {
+		t.Fatalf("want asked: %s", text)
+	}
+	if want := "That ask brings the default branch, not \"develop\" you asked for: if you need \"develop\", withdraw it and ask again naming it."; !strings.Contains(answer.NextActions, want) {
+		t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
+	}
+}
+
+// OR-ONEREPO — An ask HQ's state shows answered (its address the origin of
+// the repository it named) ends whichever repository asks now, so it never
+// holds a later ask of the address.
+// witness: internal/tools/origin.go | 	if c.Repo == c.Origin.Repo || topology.SameRepoURL(ask.URL, c.Origin.URL) { → 	if c.Repo == c.Origin.Repo {
+func TestOriginRequest_OROneRepo_AnAnsweredAskEnds(t *testing.T) {
+	stateDir := t.TempDir()
+	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://github.com/acme/app", Repo: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	srv, _, _ := originHQIn(t, stateDir, `[{"name":"web","origin":{"url":"https://github.com/acme/app","mode":"follow"}},{"name":"appdev"}]`)
+
+	if answer, text := originAnswerTo(t, srv, "https://github.com/acme/app"); answer.Connected == nil || answer.Connected.Repo != "web" {
+		t.Fatalf("want connected to web: %s", text)
+	}
+	if _, open, _ := workflow.ReadHQOriginAsk(stateDir, "web"); open {
+		t.Error("the answered ask of web stayed open")
 	}
 }
 

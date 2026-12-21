@@ -25,11 +25,13 @@ import (
 // hqOriginAsksDir is the open asks' directory under the state dir.
 const hqOriginAsksDir = "hq/origin-asks"
 
-// HQOriginAsk is one open ask: the address asked about and the repository in
-// HQ its code would come into.
+// HQOriginAsk is one open ask: the address asked about, the repository in
+// HQ its code would come into and the branch or tag it names ("" for the
+// default branch).
 type HQOriginAsk struct {
 	URL  string `json:"url"`
 	Repo string `json:"repo"`
+	Ref  string `json:"ref,omitempty"`
 }
 
 // hqOriginAskPath is repo's ask record, refusing a name that is no single

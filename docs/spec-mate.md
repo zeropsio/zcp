@@ -4484,11 +4484,13 @@ crosses the conversation.
   `main`, and never pushes that code as a branch of its own or copies it in. Kept in Mate is the
   person's answer, never a withdrawal. A repository followed outside GitHub, whose `main`
   HQ does not take, comes in that way too while `main` holds only HQ's initial commit
-  (`git fetch upstream HEAD:<branch>`), and `git fetch upstream HEAD` with `git merge FETCH_HEAD`
+  (`git fetch upstream HEAD`, its branch cut from `FETCH_HEAD`), and `git fetch upstream HEAD` with `git merge FETCH_HEAD`
   takes its new work in only after that: the origin's default branch is fetched by `HEAD`, never
   named `main`, since it may be `master` or `trunk`. An ask whose address another open ask names
   for another repository asks nothing: its `asked` answer names that repository, the one the
-  address's code comes into, and the agent plans its parts into it or withdraws that ask. The tool's description says the ask comes before a repository's code does.
+  address's code comes into (and the branch that ask brings, when the request names
+  another), and the agent plans its parts into it or withdraws that ask; an ask HQ's state shows
+  answered ends. The tool's description says the ask comes before a repository's code does.
 - **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and kept on GitHub the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) from GitHub's address, since HQ's mirror holds its default branch alone, and the branch cut from `FETCH_HEAD`; kept in Mate, HQ's follow brings that ref in as `main` itself, so the agent's branch starts from `main` and the ref's new work is merged from `upstream` by its name (`fetch upstream <ref>`, `merge FETCH_HEAD`); an address outside GitHub, which HQ does not take, comes in from the ref as a branch of its own. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its
@@ -4535,8 +4537,9 @@ crosses the conversation.
   written or imported, telling the agent to wait for the person's answer or remind them of the card,
   never to land around it, and to withdraw the ask only when the code no longer comes in at all.
   Kept in Mate is never a withdrawal for GitHub: the card answers it only after HQ's follow did, and
-  a follow only an Owner or Admin may record leaves a member's pick on the card for one of them; the
-  agent tells the person so, never that the code is kept in Mate. Outside GitHub HQ records no origin, so
+  a follow only an Owner or Admin may record holds nothing until one of them records it, whatever a
+  member picked; the agent tells the person that an Owner or Admin records it, never that the code
+  is kept in Mate. Outside GitHub HQ records no origin, so
   the agent withdraws the ask once the person picked, before it brings the history in. Once the ask ended, a repository kept in Mate whose `main`
   is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
   brings the followed code in as `main` itself and a seed would give `main` a history that code

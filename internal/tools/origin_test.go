@@ -553,7 +553,7 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 		"only a public one can be fetched",
 		// HQ does not take main from outside GitHub: while main holds only
 		// its initial commit, the followed history goes in as it is.
-		"while `main` still holds only HQ's initial commit, its history goes in exactly as it is, as a branch of its own (`zcp git appdev fetch upstream HEAD:<branch> && zcp git appdev push origin <branch>`)",
+		"while `main` still holds only HQ's initial commit, its history goes in exactly as it is, as a branch of its own (`zcp git appdev fetch upstream HEAD && zcp git appdev checkout -b <branch> FETCH_HEAD && zcp git appdev push origin <branch>`)",
 		"take its new work in on a branch of your own with `zcp git appdev fetch upstream HEAD && zcp git appdev merge FETCH_HEAD`",
 		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
 	} {

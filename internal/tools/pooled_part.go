@@ -734,12 +734,12 @@ func originRecorded(rows []hq.MateRepo, repository, url string) bool {
 
 // keptInMateWait is what a pick of keeping url's code in Mate means for the
 // wait: for GitHub, HQ's follow records it, and a follow only an owner or
-// admin may record waits for them (the card told the person so); outside
+// admin may record waits for them, never told as kept in Mate; outside
 // GitHub HQ records nothing, and the agent withdraws the ask once they
 // picked.
 func keptInMateWait(url string) string {
 	if ops.IsGitHubRepository(url) {
-		return "; a pick of keeping it in Mate holds once HQ's follow records it, which only an Owner or Admin of the application may do: a member's pick leaves the card open for one of them, so tell the person in one sentence that an Owner or Admin finishes it on the card — never that the code is kept in Mate — and never land around it"
+		return "; a pick of keeping it in Mate holds once HQ's follow records it, which only an Owner or Admin of the application may do: until then tell the person in one sentence that an Owner or Admin of the application records it — never that the code is kept in Mate — and never land around it"
 	}
 	return "; an address outside GitHub HQ records nothing for, so once they picked, withdraw the ask"
 }
