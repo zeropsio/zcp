@@ -51,10 +51,10 @@ func TestOriginRequest_OROneRepo_OneAddressIsAskedForOneRepository(t *testing.T)
 	}
 }
 
-// OR-ONEREPO — The open ask naming another branch than the request is told,
+// OR-ASKREF — The open ask naming another branch than the request is told,
 // so the ref asked for is reconciled by asking again, never dropped.
 // witness: internal/tools/origin.go | 	if asked.Ref == req.Ref { → 	if true {
-func TestOriginRequest_OROneRepo_AnotherRefIsToldNotDropped(t *testing.T) {
+func TestOriginRequest_ORAskRef_AnotherRefIsToldNotDropped(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://github.com/acme/app", Repo: "web"}); err != nil {
 		t.Fatal(err)
@@ -71,11 +71,11 @@ func TestOriginRequest_OROneRepo_AnotherRefIsToldNotDropped(t *testing.T) {
 	}
 }
 
-// OR-ONEREPO — An ask HQ's state shows answered (its address the origin of
+// OR-ASKENDS — An ask HQ's state shows answered (its address the origin of
 // the repository it named) ends whichever repository asks now, so it never
 // holds a later ask of the address.
 // witness: internal/tools/origin.go | 	case answer.Connected != nil: → 	case answer.Connected != nil && answer.Connected.Repo == answer.Connected.Origin.Repo:
-func TestOriginRequest_OROneRepo_AnAnsweredAskEnds(t *testing.T) {
+func TestOriginRequest_ORAskEnds_AnAnsweredAskEnds(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://github.com/acme/app", Repo: "web"}); err != nil {
 		t.Fatal(err)
