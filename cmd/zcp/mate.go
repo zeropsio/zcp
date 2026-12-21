@@ -201,11 +201,17 @@ const mateCapabilityPreviewsDraftWake = "previews-draft-wake"
 // person hold the Mate's stage (docs/spec-mate.md §2.8e Main's preview).
 const mateCapabilityStageHold = "stage-hold"
 
+// mateCapabilityServingAsk says this zcp reads ZCP_SERVING_FILE as two lines,
+// the id and ask (docs/mate-contract.md C-17): the server writes the second
+// line only to a zcp listing it, since an earlier zcp reads the whole file as
+// the id and HQ would refuse its every send.
+const mateCapabilityServingAsk = "serving-ask"
+
 // mateCapabilities is the one list of what this zcp offers the Mate and HQ:
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}, mateCapabilityChangeNewParts)
+	return append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold, mateCapabilityServingAsk}, mateCapabilityChangeNewParts)
 }
 
 // capabilitiesAnswer is zcp capabilities --json.

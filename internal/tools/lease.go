@@ -518,8 +518,8 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
 	}
 	took := ""
-	if rt.MateEnabled && mateCardOffer(change.Offer) && servesMateMessage() {
-		// No person watches a run that serves a Mate's message: it takes
+	if rt.MateEnabled && mateCardOffer(change.Offer) && answersMateAsk() {
+		// No person watches a turn that answers a Mate's ask: it takes
 		// the likely start in place of the card (LA-MATE-PRINCIPAL). An
 		// offer with no ask is the candidates' list, answered as always.
 		var answer *mcp.CallToolResult
@@ -963,11 +963,11 @@ func mateCardOffer(offer *ops.LeaseStartOffer) bool {
 	return offer != nil && offer.Ask != nil && offer.Into == nil
 }
 
-// servesMateMessage is whether this turn answers another Mate's ask: the
+// answersMateAsk is whether this turn answers another Mate's ask: the
 // server writes ZCP_SERVING_FILE before each turn, its second line "ask"
 // only then; a turn woken by a Mate's answer, follow-up or notice serves
 // its person, who gets the card (MM-SERVING, LA-MATE-PRINCIPAL).
-func servesMateMessage() bool {
+func answersMateAsk() bool {
 	turn, named, err := readServingFile(os.LookupEnv(servingFileEnv))
 	return err == nil && named && turn.ask
 }
