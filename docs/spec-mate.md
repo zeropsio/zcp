@@ -4556,13 +4556,19 @@ crosses the conversation.
   is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
   brings the followed code in as `main` itself and a seed would give `main` a history that code
   never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). A repository
-  an address outside GitHub was asked for (told answered, or withdrawn) whose `main` is still HQ's
-  empty first commit gets no seed either: its parts ride on the Draft, as on GitHub, so HQ can still
-  make that address's history `main` (zcp `TestPooledPlan_PPOutsideNoSeed_TheHistoryCanStillBecomeMain`).
-  The ask's words name kept in Mate as its one final answer, with nothing for an Owner or Admin to
-  record and nothing `zcp repo` reads; with no part wired they send the agent to plan first into the
-  repository, reading the stack from the address, then to bring the history in as its own branch's
-  Draft, merged before the parts' Draft (zcp `TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
+  an address outside GitHub was asked for and let go of (the person's answer the Mate told, else the
+  agent's withdrawal; its branch or tag kept) whose `main` is still HQ's empty first commit gets no
+  seed either: the birth reads that address's history, with no credential, pushes it as a change of
+  its own and asks HQ to land it, which makes it `main`, before anything of Mate's own; the parts'
+  setups then ride on a Draft cut from that `main`. So no order in which a person merges can leave
+  `main` holding a file the history shares nothing with, which HQ would refuse it onto for good. An
+  address that does not read refuses the plan before anything is opened
+  (zcp `TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory`,
+  `TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft`). The ask's
+  words name kept in Mate as its one final answer, with nothing for an Owner or Admin to record and
+  nothing `zcp repo` reads; with no part wired they send the agent to plan first into the
+  repository, reading the stack from the address, and never to push that history itself
+  (zcp `TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
   holds (`409 repo_mirrored`), which the seed's reread of `main` settles like any refusal. A
   repository that already diverged this way is brought in step by the realignment below. zcp
   `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_OAHeld_HeldUntilEnded`.

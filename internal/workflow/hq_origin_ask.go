@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -131,7 +132,9 @@ const hqOriginLetGoDir = "hq/origin-let-go"
 // answered), where the card's answer is the only record of the pick, so it
 // holds for every later bootstrap, not only the one it was let go of in.
 type HQOriginLetGoRecord struct {
-	URL      string    `json:"url"`
+	URL string `json:"url"`
+	// Ref is the branch or tag of URL the ask named, "" for its HEAD.
+	Ref      string    `json:"ref,omitempty"`
 	At       time.Time `json:"at"`
 	Answered bool      `json:"answered,omitempty"`
 }
@@ -153,19 +156,21 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered bool) error 
 	if err != nil {
 		return err
 	}
+	ref := ask.Ref
 	// A person's answer outlives a later withdrawal of the same address.
 	urls = slices.DeleteFunc(urls, func(l HQOriginLetGoRecord) bool {
 		if l.URL != ask.URL {
 			return false
 		}
 		answered = answered || l.Answered
+		ref = cmp.Or(ref, l.Ref)
 		return true
 	})
 	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("origin let-go record mkdir: %w", err)
 	}
-	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, At: time.Now().UTC().Truncate(time.Second), Answered: answered})
+	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: time.Now().UTC().Truncate(time.Second), Answered: answered})
 	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, urls); err != nil {
 		return fmt.Errorf("write origin let-go record: %w", err)
 	}

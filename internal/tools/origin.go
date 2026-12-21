@@ -217,16 +217,14 @@ func outsideGitHubWithdraw(req ops.OriginRequest) string {
 // wired the dev copy takes HQ's main and follows the address
 // (originFollowed); with none there is no dev copy and nothing in HQ to
 // read, so the agent plans first, reading the stack from the address
-// itself, into the repository — whose birth writes no seed
-// (askedOutsideGitHub), so main stays HQ's empty first commit — and the
-// history comes in as its own branch's Draft, merged before the parts'
-// Draft: once main holds a file, HQ can no longer make that history main.
+// itself, into the repository, whose birth lands the address's history as
+// main before anything of Mate's own (landHistory).
 func outsideGitHubKept(req ops.OriginRequest, route repoRoute, noPart bool) string {
 	if !noPart {
 		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route)
 	}
-	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — `git clone --depth 1 %[2]s /tmp/<dir>`, removed afterwards — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth writes no first commit of Mate's own: `main` stays HQ's initial commit, so the history can still become `main`, and the parts' setups ride on a Draft. Then %[3]s. Ask the person to merge that history's draft before the parts' Draft — once `main` holds a file, the history can no longer become `main` — then take `main` into the parts' branch with %[4]s",
-		req.Repo, req.URL, originFollowed(req, route), route.git("fetch origin main", "merge --no-edit FETCH_HEAD"))
+	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — `git clone --depth 1 %[2]s /tmp/<dir>`, removed afterwards — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
+		req.Repo, req.URL, originFollowed(req, route))
 }
 
 // originWithdrawWords says how an ask is taken back once the agent no

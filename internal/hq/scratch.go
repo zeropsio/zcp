@@ -179,6 +179,17 @@ func (s *Scratch) FetchTip(ctx context.Context, branch string) (head string, fou
 	return head, err == nil, err
 }
 
+// FetchAddress takes the whole history of ref (its HEAD for "") from
+// address, a repository outside HQ, into the scratch and answers its head.
+// The Mate's credential is scoped to HQ's address alone, so address is
+// asked with none: only a repository anyone may read answers.
+func (s *Scratch) FetchAddress(ctx context.Context, address, ref string) (string, error) {
+	if _, err := s.git(ctx, nil, "fetch", "-q", "--no-tags", address, cmp.Or(ref, "HEAD")); err != nil {
+		return "", err
+	}
+	return s.git(ctx, nil, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+}
+
 // FetchCommits takes only commits, named by their ids, into the scratch —
 // each one's tree, none of its history — for a read of files at commits a
 // build names rather than at a branch's tip.

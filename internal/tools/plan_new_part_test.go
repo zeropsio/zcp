@@ -197,7 +197,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 // from that first commit, and main is written nothing. A first push from
 // outside that lands on main meanwhile leaves the same Draft carrying them,
 // written nothing again.
-// witness: internal/tools/pooled_part.go | if onGitHub { → if false && onGitHub {
+// witness: internal/tools/pooled_part.go | case onGitHub: → case false:
 func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLabOn(t, false, true, nil)
@@ -250,6 +250,57 @@ func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnT
 	}
 	if got := lab.refHead("app", "refs/heads/main"); got != outside {
 		t.Errorf("main moved from the outside push %s to %s", outside, got)
+	}
+}
+
+// witness: internal/tools/pooled_part.go | 		case kept != nil: → 		case false:
+// witness: internal/tools/pooled_part.go | 	_, landErr := repos.SeedChange(ctx, change.Number) → 	landErr := error(nil)
+func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLabOn(t, false, true, nil)
+	lab.hq.mu.Lock()
+	lab.hq.lands = true
+	lab.hq.mu.Unlock()
+	root := lab.refHead("app", "refs/heads/main")
+	// The person's repository outside GitHub, two commits on its own branch.
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.git(t.Context(), "", "init", "-q", "-b", "pages", outside)
+	for i, body := range []string{"<p>one</p>\n", "<p>two</p>\n"} {
+		if err := os.WriteFile(filepath.Join(outside, "index.html"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		lab.hq.git(t.Context(), outside, "add", "-A")
+		lab.hq.git(t.Context(), outside, "-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit", "-qm", fmt.Sprintf("Page %d", i+1))
+	}
+	history := lab.hq.git(t.Context(), outside, "rev-parse", "HEAD")
+	if err := workflow.RecordHQOriginAnswered(lab.stateDir, workflow.HQOriginAsk{URL: outside, Repo: "app", Ref: "pages"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan into the repository kept in Mate: %v", err)
+	}
+
+	if main := lab.refHead("app", "refs/heads/main"); main != history {
+		t.Errorf("main = %s, want the address's history %s (HQ's first commit %s)", main, history, root)
+	}
+	lab.hq.mu.Lock()
+	for _, c := range lab.hq.changes {
+		if c.Title == ops.SeedTitle {
+			t.Errorf("a seed #%d was opened beside the history", c.Number)
+		}
+	}
+	lab.hq.mu.Unlock()
+	d := lab.birth.draft
+	if d == nil {
+		t.Fatal("the parts ride on no Draft")
+	}
+	head := lab.refHead("app", "refs/heads/"+d.branch)
+	if parent := lab.refHead("app", head+"^"); parent != history {
+		t.Errorf("the Draft's setups sit on %s, want main's history %s", parent, history)
 	}
 }
 

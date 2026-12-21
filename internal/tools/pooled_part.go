@@ -606,38 +606,52 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	}
 	switch state {
 	case ops.SeedMainWritten:
-		if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
-			return err
-		}
-		held, err := readSetupFiles(ctx, scratch, head)
-		if err != nil {
-			return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
-		}
-		if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, b.poolParts(parts)); len(lacks) > 0 {
-			return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, held, parts, schemas)
-		}
-		return nil
+		return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 	case ops.SeedMainUnborn:
 		return unbornMainRefusal(repos, full, repository)
 	case ops.SeedMainEmpty:
-		onDraft, err := emptyMainDraft(b.d.batch.stateDir, repos, full, repository)
+		onGitHub, err := emptyMainOnGitHub(repos, full, repository)
 		if err != nil {
 			return err
 		}
-		if onDraft {
+		kept, err := keptOutsideGitHub(b.d.batch.stateDir, full, repository)
+		if err != nil {
+			return err
+		}
+		switch {
+		case onGitHub:
 			// HQ's Core lands no first change into a repository GitHub
-			// mirrors (409 repo_mirrored), and an address outside GitHub
-			// asked for the repository brings its history in as main only
-			// onto HQ's empty first commit: the parts ride on the Draft,
-			// cut from that commit, which on GitHub reaches it as its pull
-			// request. A seed an earlier release opened here has no parent
-			// in that history and is closed first, so the Draft is never
-			// that seed's branch.
+			// mirrors (409 repo_mirrored): the parts ride on the Draft, cut
+			// from HQ's empty first commit, which reaches GitHub as its pull
+			// request. A seed an earlier release opened here, which HQ
+			// refused, has no parent in GitHub's history and is closed
+			// first, so the Draft is never that seed's branch.
 			err = b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository)
 			if err != nil {
 				return err
 			}
 			return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, setupFiles{}, parts, schemas)
+		case kept != nil:
+			// The history of an address outside GitHub becomes main only
+			// onto HQ's empty first commit: it lands here, before any
+			// change of Mate's own, so no order of later merges can shut
+			// it out; the parts then ride on the Draft over that main.
+			if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
+				return err
+			}
+			if err := b.landHistory(ctx, repos, scratch, full, repository, *kept); err != nil {
+				return err
+			}
+			head, state, err = b.readMain(ctx, scratch, full)
+			if err != nil {
+				return err
+			}
+			if state != ops.SeedMainWritten {
+				return platform.NewPlatformError(platform.ErrAPIError,
+					fmt.Sprintf("HQ answered the history of %s landed in %s, but its %s reads without it.", kept.URL, full, hqBase),
+					"Nothing was imported. Send the same plan again.")
+			}
+			return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 		}
 	}
 
@@ -695,6 +709,78 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError(fmt.Sprintf("%s's %s was written meanwhile, and seed #%d could not be closed", full, hqBase, change.Number), err)
 	}
 	return checkMainSetups(ctx, scratch, appID, repository, head, parts)
+}
+
+// checkWrittenMain is the birth onto a main holding code: seeds an earlier
+// run left open are closed, and the Draft carries each part's setups main
+// lacks (carryOnDraft).
+func (b *pooledBirth) checkWrittenMain(ctx context.Context, repos partRepositories, scratch *hq.Scratch, appID, repository, head string, parts []pooledPlanPart, schemas *schema.Schemas) error {
+	full := appID + "/" + repository
+	if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
+		return err
+	}
+	held, err := readSetupFiles(ctx, scratch, head)
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
+	}
+	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, b.poolParts(parts)); len(lacks) > 0 {
+		return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, held, parts, schemas)
+	}
+	return nil
+}
+
+// historyTitle is the title of the change that brings the history of an
+// address outside GitHub in as main.
+func historyTitle(url string) string { return "Bring in the code from " + url }
+
+// landHistory brings the history of kept, an address outside GitHub the
+// person kept in Mate for repository, in as its main while main is still
+// HQ's empty first commit: the history is read from the address, pushed as
+// a change of its own and landed by HQ's Core, which makes a first change
+// carrying a history of its own main with nothing of its root lost
+// (mate-hq spec/changes.md, "A Mate's ask to land"). A plan sent again
+// finds its own change and pushes the same head; an address that does not
+// read refuses before anything is opened.
+func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string, kept workflow.HQOriginLetGoRecord) error {
+	b.progress.say("reading the history of " + kept.URL)
+	head, err := scratch.FetchAddress(ctx, kept.URL, kept.Ref)
+	if err != nil {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s's %s is empty and its code is kept in Mate from %s, whose history could not be read (%v).", full, hqBase, kept.URL, err),
+			"Nothing was opened, written or imported. Mate reads only a repository anyone may read: once the address answers, send the same plan again.")
+	}
+	title := historyTitle(kept.URL)
+	b.progress.say("bringing the history of " + kept.URL + " into " + full)
+	var opened hq.OpenedChange
+	if err := b.d.askHQ(ctx, b.progress, "the history's change", func(ctx context.Context) (err error) {
+		opened, err = repos.OpenChange(ctx, repository, title, "")
+		return err
+	}); err != nil {
+		return pooledHQError("HQ did not open the history's change in "+full, err)
+	}
+	change := opened.Change
+	if !opened.Created && change.Title != title {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s's %s is empty. HQ returned this Mate's existing work #%d (%q), which is not the history's. The history of %s needs a change of its own.", full, hqBase, change.Number, change.Title, kept.URL),
+			fmt.Sprintf("Nothing was written to #%d and nothing was imported. Have a person settle #%d, then send the same plan again.", change.Number, change.Number))
+	}
+	if err := scratch.Push(ctx, head, change.Branch); err != nil {
+		return pooledHQError(fmt.Sprintf("Could not push the history of %s to #%d of %s", kept.URL, change.Number, full), err)
+	}
+	b.progress.say(fmt.Sprintf("asking HQ to land #%d of %s", change.Number, full))
+	_, landErr := repos.SeedChange(ctx, change.Number)
+	if landErr == nil {
+		return nil
+	}
+	// A refused ask is not a failure by itself: the history may be main
+	// already (a plan sent again after HQ landed it). main decides.
+	main, found, err := scratch.Fetch(ctx, hqBase)
+	if err == nil && found {
+		if onMain, err := scratch.IsAncestor(ctx, head, main); err == nil && onMain {
+			return nil
+		}
+	}
+	return pooledHQError(fmt.Sprintf("HQ did not land the history of %s as #%d of %s", kept.URL, change.Number, full), landErr)
 }
 
 // repositoryAddressRe finds a repository's address in a task's words: an
@@ -913,40 +999,30 @@ func keptInMateWait(url string) string {
 	return "; an address outside GitHub HQ records nothing for, so once they picked, withdraw the ask"
 }
 
-// emptyMainDraft is whether main, still HQ's empty first commit, has the
-// parts ride on the Draft rather than take the seed: kept on GitHub
-// (emptyMainOnGitHub, whose refusal of a followed origin it passes on), or
-// a repository an address outside GitHub was asked for (askedOutsideGitHub).
-func emptyMainDraft(stateDir string, repos partRepositories, full, repository string) (bool, error) {
-	onGitHub, err := emptyMainOnGitHub(repos, full, repository)
-	if err != nil || onGitHub {
-		return onGitHub, err
-	}
-	return askedOutsideGitHub(stateDir, full, repository)
-}
-
-// askedOutsideGitHub is whether an address outside GitHub was asked for
-// repository and let go of: the person's answer the Mate told
-// (OriginAnswered) or the agent's withdrawal. HQ records no origin for such
-// an address; its history comes in as a branch of its own, which HQ makes
-// main only while main is still HQ's empty first commit, so a seed of
-// Mate's own would shut that history out for good. A withdrawal of an ask
-// made by mistake costs only the seed: the parts ride on the Draft, as on
-// GitHub. A record that does not read refuses, for a wrong seed is never
-// undone.
-func askedOutsideGitHub(stateDir, full, repository string) (bool, error) {
+// keptOutsideGitHub is the address outside GitHub whose history repository
+// takes as main, nil for none: one an origin ask named for it and let go of —
+// the person's answer the Mate told (OriginAnswered), else the agent's
+// withdrawal, the newest first. The address came from the person's own words,
+// and HQ records no origin for it, so this record is all that brings its
+// history in; a seed of Mate's own would shut it out for good. A record that
+// does not read refuses, for a wrong seed is never undone.
+func keptOutsideGitHub(stateDir, full, repository string) (*workflow.HQOriginLetGoRecord, error) {
 	letGo, err := workflow.HQOriginLetGo(stateDir, repository)
 	if err != nil {
-		return false, platform.NewPlatformError(platform.ErrAPIError,
+		return nil, platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Whether an address outside GitHub was asked for %s is unknown: zcp's record did not read (%v)", full, err),
 			"Nothing was opened, written or imported. Send the same plan again.")
 	}
-	for _, l := range letGo {
-		if !ops.IsGitHubRepository(l.URL) {
-			return true, nil
+	var kept *workflow.HQOriginLetGoRecord
+	for i, l := range letGo {
+		if ops.IsGitHubRepository(l.URL) {
+			continue
+		}
+		if kept == nil || l.Answered && !kept.Answered || l.Answered == kept.Answered && l.At.After(kept.At) {
+			kept = &letGo[i]
 		}
 	}
-	return false, nil
+	return kept, nil
 }
 
 // emptyMainOnGitHub is what main, still HQ's empty first commit, takes:

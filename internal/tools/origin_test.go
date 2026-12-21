@@ -590,11 +590,9 @@ func TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository(t *testin
 			"no part of the app exists yet for \"app\", so plan first",
 			"`git clone --depth 1 https://gitlab.com/pages/hugo /tmp/<dir>`",
 			"zerops_workflow workflow=\"bootstrap\" into repository=\"app\"",
-			"Its birth writes no first commit of Mate's own",
-			"its history goes in exactly as it is, as a branch of its own",
-			"Ask the person to merge that history's draft before the parts' Draft",
-			"`zcp git app fetch origin main && zcp git app merge --no-edit FETCH_HEAD`",
-		}, []string{"take the code from HQ", "Declined"}},
+			"Its birth brings the address's history in as `main` itself, before anything of Mate's own",
+			"never push that history yourself",
+		}, []string{"take the code from HQ", "Declined", "merge that history"}},
 		{"a pool wired", originPoolState(t), []string{"take the code from HQ", "remote add upstream https://gitlab.com/pages/hugo"}, []string{"plan first", "Declined"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

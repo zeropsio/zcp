@@ -62,6 +62,10 @@ type fakeHQ struct {
 	http *http.Client
 
 	mu sync.Mutex
+	// lands is whether HQ's Core answers a Mate's ask to land
+	// (POST …/land): the first change into an empty repository, carrying a
+	// history of its own, made main; else the route is unknown, as before.
+	lands bool
 	// mate is HQ's answer to the Mate's state read; nil answers it 503.
 	mate  []byte
 	appID string
@@ -524,6 +528,8 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			change.Head = f.branchHead(r.Context(), change)
 			f.writeRefs()
 			writeHQJSON(w, http.StatusOK, wireChange(*change))
+		case f.lands && r.Method == http.MethodPost && len(parts) == 5 && parts[4] == "land":
+			f.land(w, r, change)
 		case r.Method == http.MethodPatch && len(parts) == 4:
 			f.editChange(w, r, change)
 		case r.Method == http.MethodPost && len(parts) == 5 && parts[4] == "attachments":
@@ -1055,6 +1061,27 @@ func (f *fakeHQ) mergeChange(repo string, number int) string {
 	f.writeRefs()
 	f.rejudge(repo)
 	return squash
+}
+
+// land is Core landing the Mate's change on its own ask: only onto main
+// still HQ's empty first commit, of a head with a root of its own, which
+// becomes main with no merge commit (mate-hq spec/changes.md, "A Mate's ask
+// to land"); every other change is refused not_first_change. f.mu is held.
+func (f *fakeHQ) land(w http.ResponseWriter, r *http.Request, change *labChange) {
+	ctx := r.Context()
+	dir := f.repoDir(f.appID, change.Repo)
+	head := f.branchHead(ctx, change)
+	_, noMain := f.lab.output(ctx, "git", "-C", dir, "rev-parse", "-q", "--verify", "refs/heads/main")
+	emptyMain := noMain == nil && f.git(ctx, dir, "rev-list", "--count", "main") == "1" &&
+		f.git(ctx, dir, "rev-parse", "main^{tree}") == f.git(ctx, dir, "hash-object", "-t", "tree", "/dev/null")
+	if head == nil || !emptyMain || slices.Contains(strings.Fields(f.git(ctx, dir, "rev-list", "--max-parents=0", *head)), f.git(ctx, dir, "rev-parse", "main")) {
+		writeHQJSON(w, http.StatusConflict, map[string]string{"code": "conflict", "reason": "not_first_change"})
+		return
+	}
+	f.git(ctx, dir, "update-ref", "refs/heads/main", *head)
+	change.State, change.Head, change.MergedSha, change.LandedHead = hq.ChangeMerged, head, head, head
+	f.writeRefs()
+	writeHQJSON(w, http.StatusOK, wireChange(*change))
 }
 
 // bringMainIn is HQ bringing main into the Mate's open change number in repo
