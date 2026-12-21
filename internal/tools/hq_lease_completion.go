@@ -11,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/httpc"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -50,6 +51,77 @@ func settledRelease(deps ops.LeaseDeps) leaseBranchRelease {
 	}
 }
 
+// mergedMainWait bounds how long a merged change's copies stay for main's
+// preview of their repository: a stage the stand-up imports and builds runs
+// within minutes, and one that never runs (its build failed, or no stage
+// runs the repository) frees its copies once it passed.
+const mergedMainWait = 30 * time.Minute
+
+// mergedMainWaits is whether what a merged change ran on keeps answering
+// (DP-34): its copies' and previews' addresses answer the merged code until
+// main's preview runs it, so after a merge the person always has an address
+// to open. It waits while HQ's state names change merged less than
+// mergedMainWait ago (its updatedAt) and the runs value names no main's
+// preview that serves (serves) running or asleep at the commit HQ names for
+// its repository's stage. A fact unread, or a change not merged, waits for
+// nothing: what ran it goes as at any settlement.
+func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time, serves func(mate.Run) bool) (until time.Time, wait bool) {
+	if change == nil || change.State != hq.ChangeMerged {
+		return time.Time{}, false
+	}
+	merged, err := time.Parse(time.RFC3339, change.UpdatedAt)
+	if err != nil {
+		return time.Time{}, false
+	}
+	until = merged.Add(mergedMainWait)
+	if !now.Before(until) {
+		return time.Time{}, false
+	}
+	status, err := mate.ReadStatus(mate.StatusFilePath())
+	if err != nil || status.Runs == nil {
+		return time.Time{}, false
+	}
+	for _, run := range *status.Runs {
+		if run.Slot != mate.RunMain || !serves(run) || run.State != mate.RunRunning && run.State != mate.RunAsleep {
+			continue
+		}
+		repo, err := read.Repo(run.Repo)
+		if err != nil || repo == nil {
+			return time.Time{}, false
+		}
+		if stage := repo.Stage(); stage == "" || run.Commit != nil && sameCommitPrefix(*run.Commit, stage) {
+			return time.Time{}, false
+		}
+	}
+	return until, true
+}
+
+// mergedCopiesWait is mergedMainWaits for the copies of repo on branch, a
+// change HQ answered settled in state: they wait on main's preview of repo.
+func mergedCopiesWait(frame hq.MateRead, repo, branch, state string, now time.Time) (time.Time, bool) {
+	if state != hq.ChangeMerged {
+		return time.Time{}, false
+	}
+	changes, err := frame.Changes(repo)
+	if err != nil {
+		return time.Time{}, false
+	}
+	i := slices.IndexFunc(changes, func(c hq.MateChange) bool { return c.Branch == branch && c.State == hq.ChangeMerged })
+	if i < 0 {
+		return time.Time{}, false
+	}
+	return mergedMainWaits(frame, &changes[i], now, func(run mate.Run) bool { return run.Repo == repo })
+}
+
+// sameCommitPrefix is whether two commit ids, either abbreviated, name the
+// same commit.
+func sameCommitPrefix(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
 // leaseGroupOnHQ is one group of agent-held leases of a repository in the
 // application HQ holds this Mate in.
 type leaseGroupOnHQ struct {
@@ -86,6 +158,11 @@ func releaseSettledLeases(
 		}
 		head, settled := answer.SettledHead()
 		if !settled {
+			continue
+		}
+		if until, wait := mergedCopiesWait(frame, group.repo, group.branch, answer.State, time.Now()); wait {
+			lines = append(lines, fmt.Sprintf("repository %q: branch %q was merged at %.12s; its copies keep the Draft's address answering until main's preview runs the merge, at the latest until %s",
+				group.repo, group.branch, head, until.UTC().Format("15:04 UTC")))
 			continue
 		}
 		checked := false

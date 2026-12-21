@@ -311,8 +311,23 @@ func mateLaunchSetup() {
 	// The release's move of older leases and pools runs beside the launch:
 	// its writes are the platform's processes, and nothing waits on them.
 	go migrateAtMateStart(env)
-	devGitReads, previewReads, passReads, recipeReads, codeMainReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go shareMateState(env, devGitReads, previewReads, passReads, recipeReads, codeMainReads)
+	devGitShared, previewReads, passShared, recipeReads, codeMainReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+	go shareMateState(env, devGitShared, previewReads, passShared, recipeReads, codeMainReads)
+	// The dev git observer and the preview pass judge their last read again
+	// each time a main's preview moves: a merged change's copies and
+	// previews wait for main to run it (tools.ReadAgainOn).
+	devGitAgain, passAgain := make(chan struct{}, 1), make(chan struct{}, 1)
+	mainMoved := func() {
+		for _, again := range []chan struct{}{devGitAgain, passAgain} {
+			select {
+			case again <- struct{}{}:
+			default:
+			}
+		}
+	}
+	devGitReads, passReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
+	go tools.ReadAgainOn(context.Background(), devGitShared, devGitAgain, devGitReads)
+	go tools.ReadAgainOn(context.Background(), passShared, passAgain, passReads)
 	go keepStandupOnRecipeMerge(env, recipeReads, path)
 	go keepRecipeOnCodeMain(env, codeMainReads)
 	go keepMateDevGit(env, devGitReads)
@@ -326,7 +341,7 @@ func mateLaunchSetup() {
 	replaceRuns := bootRuns
 	go func() {
 		defer close(runsSet)
-		replaceRuns(env, path)
+		replaceRuns(env, path, mainMoved)
 	}()
 	run := standupFirstLook(env, path)
 	// The server launches beside the runs' replacement, a set of Zerops reads that took 4-12 s
@@ -357,13 +372,13 @@ var bootRuns = mateBootRuns
 
 // mateBootRuns replaces the runs value the previous launch left, isolated
 // from the supervised server.
-func mateBootRuns(env func() func(string) string, statusPath string) {
+func mateBootRuns(env func() func(string) string, statusPath string, mainMoved func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			logMate(fmt.Sprintf("the runs at boot stopped: %v", r))
 		}
 	}()
-	tools.PublishMateRunsAtBoot(context.Background(), env, runtime.ContainerStateDir, statusPath, logMate)
+	tools.PublishMateRunsAtBoot(context.Background(), env, runtime.ContainerStateDir, statusPath, mainMoved, logMate)
 }
 
 // keepMatePreviews isolates the preview pass from the supervised server.

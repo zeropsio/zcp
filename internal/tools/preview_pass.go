@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -204,7 +205,7 @@ const (
 // did not answer decides nothing, and a change a patched read does not list
 // (hq.MateRead.Patched) is kept: one opened since the read, as like as one
 // gone.
-func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
+func previewFateOf(read hq.MateRead, number int, part string, live, held bool) previewFate {
 	if held {
 		return previewKeep
 	}
@@ -218,7 +219,14 @@ func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
 	switch {
 	case err != nil, change == nil && read.Patched():
 		return previewKeep
-	case change == nil, change.Settled():
+	case change == nil:
+		return previewDelete
+	case change.Settled():
+		// A merged change's preview of a part answers the merge until
+		// main's preview of that part runs it (DP-34).
+		if _, wait := mergedMainWaits(read, change, time.Now(), func(run mate.Run) bool { return run.Part == part }); wait {
+			return previewKeep
+		}
 		return previewDelete
 	case change.Previews == hq.PreviewsStop && live:
 		return previewStop
@@ -317,7 +325,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 		)
 		fate := previewKeep
 		if holdErr := ops.PreviewUnheld(d.stateDir, mark.Number, time.Now(), func(held bool) {
-			switch fate = previewFateOf(read, mark.Number, svc.IsLive(), held); fate {
+			switch fate = previewFateOf(read, mark.Number, mark.Part, svc.IsLive(), held); fate {
 			case previewStop:
 				process, err = d.client.StopService(ctx, svc.ID)
 			case previewDelete:

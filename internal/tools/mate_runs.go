@@ -114,10 +114,20 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	for _, stage := range slices.Sorted(maps.Keys(parts)) {
 		part := parts[stage]
 		i := slices.IndexFunc(read.services, func(svc platform.ServiceStack) bool { return svc.Name == stage })
-		if i < 0 || !read.services[i].HasDeployedCode() {
+		if i < 0 {
 			continue
 		}
 		svc := read.services[i]
+		// A stage with no code yet runs nothing, so it is said only while
+		// its first version builds or after that version failed: the
+		// merged code is on its way to main, or did not get there. Its
+		// address answers nothing until that version runs.
+		unborn := !svc.HasDeployedCode()
+		if unborn {
+			if state := read.stateOf(&svc, nil); state != mate.RunBuilding && state != mate.RunFailed {
+				continue
+			}
+		}
 		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Setup: part.setup, Host: stage, ServiceID: svc.ID,
 			// Main's pages are read at its active version's commit, which
 			// this read does not prove: unknown, never undescribed.
@@ -134,6 +144,9 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 			if old := before(run); run.FailedCommit == "" && read.unread[svc.ID] && old != nil && old.State == mate.RunFailed {
 				run.FailedCommit = old.FailedCommit
 			}
+		}
+		if unborn {
+			run.Address = ""
 		}
 		run.Listeners = httpListeners(svc.Ports, run.State)
 		runs = append(runs, run)
@@ -570,6 +583,10 @@ type mateRuns struct {
 	projectID, stateDir, statusPath string
 	log                             func(string)
 	launch                          bool // the launch's first publish: the value stored is the previous launch's
+	// mainMoved, when set, is told after a publish that changed a main's
+	// preview's state or commit: what a merged change ran on waits for main
+	// (mergedMainWaits), and nothing HQ says marks that moment.
+	mainMoved func()
 }
 
 // mateRunsReadAgain is how long a read Zerops answered as transient waits to
@@ -672,6 +689,7 @@ func (p mateRuns) publish(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, mateRunsPublishBound)
 	defer cancel()
 	var zerops mateRunsRead
+	moved := false
 	readZerops := func(ctx context.Context) {
 		zerops.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		p.read(ctx, &zerops)
@@ -693,10 +711,36 @@ func (p mateRuns) publish(ctx context.Context) {
 		if runs == nil {
 			runs = []mate.Run{}
 		}
+		moved = mainRunsMoved(stored, runs)
 		return runs
 	}); err != nil {
 		p.log(fmt.Sprintf("publish what runs: %v", err))
+		return
 	}
+	if moved && p.mainMoved != nil {
+		p.mainMoved()
+	}
+}
+
+// mainRunsMoved is whether a main's preview's state or commit differs
+// between two runs values.
+func mainRunsMoved(before, after []mate.Run) bool {
+	type standing struct{ state, commit string }
+	mains := func(runs []mate.Run) map[string]standing {
+		out := map[string]standing{}
+		for _, run := range runs {
+			if run.Slot != mate.RunMain {
+				continue
+			}
+			s := standing{state: run.State}
+			if run.Commit != nil {
+				s.commit = *run.Commit
+			}
+			out[run.Host] = s
+		}
+		return out
+	}
+	return !maps.Equal(mains(before), mains(after))
 }
 
 // errZeropsNotAsked is the Zerops part of a dev portion's composition: not
@@ -777,7 +821,7 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 // launch's value holds no fact of this one (forgotten): a Zerops that does not
 // answer leaves every preview unknown, and no keeper: the value then changes
 // only at zcp's own publishes.
-func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, stateDir, statusPath string, log func(string)) {
+func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, stateDir, statusPath string, mainMoved func(), log func(string)) {
 	lookup := env()
 	rt := runtime.DetectFrom(lookup)
 	if !rt.InContainer || !rt.MateEnabled {
@@ -791,7 +835,7 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 	// replaces without restarting it.
 	liveKey := func() string { return env()(hq.EnvKey) }
 	client, err := platform.NewKeyedProjectClient(boot, liveKey, apiHost, rt.ProjectID)
-	p := mateRuns{client: client, unread: err, projectID: rt.ProjectID, stateDir: stateDir, statusPath: statusPath, log: log, launch: true}
+	p := mateRuns{client: client, unread: err, projectID: rt.ProjectID, stateDir: stateDir, statusPath: statusPath, log: log, launch: true, mainMoved: mainMoved}
 	p.publish(boot)
 	if err != nil {
 		log(fmt.Sprintf("the runs are not kept: %v", err))

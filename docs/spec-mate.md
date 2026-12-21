@@ -2930,6 +2930,14 @@ on again. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
+A stage with no code yet is a run of the runs value only while its first version builds
+(`building`) or after it failed (`failed`), with no address and no commit (MR-UNBORN). After a
+merge, what the change ran on keeps answering until main's preview runs it: the change's dev copies
+(`docs/spec-workflows.md` §8 DP-34) and its previews (MR-MERGEDKEEP) stay while HQ's state names it
+merged less than 30 minutes ago and no main's preview of their repository or part runs, or sleeps,
+at its stage commit. No read of HQ's marks that moment, so each publish of the runs keeper that
+moves a main's preview hands the dev git observer and the preview pass their last read again
+(MR-AGAIN).
 
 **No build before Accept.** A Draft ends with a commit and a handover; the build runs once, at
 Accept (§2.8a.6), and the repository's tests in its CI on the pull request (§2.8a *Tests*).
