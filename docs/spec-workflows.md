@@ -416,9 +416,7 @@ stateDiagram-v2
 
 **No iterate**: bootstrap has no iteration. A failed step's checker keeps
 the step in progress with its details; `action="status"` answers the
-same step's guide and `complete` advances it once fixed. An
-`action="iterate"` is an unknown action; an older session's stored
-`iteration` counter is ignored.
+same step's guide and `complete` advances it once fixed.
 
 **Resume**: `action="resume" sessionId="..."` takes over dead session
 (PID check). Continues from current step. Also surfaced as
@@ -923,7 +921,7 @@ When deploy fails, the agent can iterate. The escalating guidance tiers are deli
 | 3-4 | SYSTEMATIC | "PREVIOUS FIXES FAILED" — walk the env-vars / bind-address / deployFiles / ports / start checklist. |
 | 5 | STOP | Present to user: what was tried, current error, "should I continue or will you debug manually?" — do NOT attempt another fix. |
 
-`defaultMaxIterations = 5` (`internal/workflow/session.go`) caps the session, so the STOP tier fires exactly once and then the session closes with `CloseReason=iteration-cap`. Continuing requires a fresh `zerops_workflow action=start`, making continuation an explicit user decision.
+At the STOP tier the agent hands the decision to the user: continuing is their explicit call, never another unasked fix.
 
 ### 4.8 Operational Details
 
@@ -1215,7 +1213,7 @@ WorkSession {
   Deploys         map[hostname][]DeployAttempt  // capped at 10
   Verifies        map[hostname][]VerifyAttempt  // capped at 10
   ClosedAt        RFC3339 (empty = open)
-  CloseReason     "explicit" | "auto-complete" | "abandoned" | "iteration-cap"
+  CloseReason     "explicit" | "auto-complete" | "abandoned"
 }
 ```
 

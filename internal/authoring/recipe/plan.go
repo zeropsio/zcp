@@ -419,15 +419,20 @@ func ReadPlan(outputRoot string) (*Plan, error) {
 var legacyClaudeMDTails = []string{"/claude-md/service-facts", "/claude-md/notes"}
 
 // foldLegacyClaudeMD moves a plan's pre-run-16 `codebase/<h>/claude-md/
-// {service-facts,notes}` bodies into the single `codebase/<h>/claude-md`
-// slot, the only one CLAUDE.md stitches, and deletes the sub-slot keys
-// (record-fragment no longer accepts them). A codebase whose single slot
-// is already authored keeps it as is: the sub-slot bodies were never
-// stitched, so its published CLAUDE.md does not change. A folded body
-// passes the single slot's finalize validators like any authored one.
+// {service-facts,notes}` bodies into an empty single `codebase/<h>/claude-md`
+// slot, the only one CLAUDE.md stitches, and deletes the sub-slot keys it
+// folded (record-fragment no longer accepts them). A codebase whose single
+// slot is already authored is left whole, sub-slot keys included: those
+// bodies were never stitched, so its published CLAUDE.md does not change,
+// and a person's words in them are not lost by the next plan write. A
+// folded body passes the single slot's finalize validators like any
+// authored one.
 func foldLegacyClaudeMD(p *Plan) {
 	for _, cb := range p.Codebases {
 		single := "codebase/" + cb.Hostname + "/claude-md"
+		if strings.TrimSpace(p.Fragments[single]) != "" {
+			continue
+		}
 		var bodies []string
 		for _, tail := range legacyClaudeMDTails {
 			id := "codebase/" + cb.Hostname + tail
@@ -438,7 +443,7 @@ func foldLegacyClaudeMD(p *Plan) {
 				delete(p.Fragments, id)
 			}
 		}
-		if len(bodies) > 0 && strings.TrimSpace(p.Fragments[single]) == "" {
+		if len(bodies) > 0 {
 			p.Fragments[single] = strings.Join(bodies, "\n\n")
 		}
 	}

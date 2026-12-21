@@ -61,7 +61,7 @@ const sourceWithOnlyProd = `zerops:
 // dev encodes iteration patterns that don't survive the prod build.
 func TestDeriveProdSetupBlock_PreferStage(t *testing.T) {
 	t.Parallel()
-	got, _, err := deriveProdSetupBlock(sourceWithDevAndStage)
+	got, _, err := deriveProdSetupBlock(sourceWithDevAndStage, setupNameProd)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestDeriveProdSetupBlock_PreferStage(t *testing.T) {
 // source — dev/stage absent — falls back to first non-prod block.
 func TestDeriveProdSetupBlock_FallbackToFirstNonProd(t *testing.T) {
 	t.Parallel()
-	got, _, err := deriveProdSetupBlock(sourceWithSimpleOnly)
+	got, _, err := deriveProdSetupBlock(sourceWithSimpleOnly, setupNameProd)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestDeriveProdSetupBlock_FallbackToFirstNonProd(t *testing.T) {
 // derivation copies build + run blocks unchanged.
 func TestDeriveProdSetupBlock_DevOnlyCopiesVerbatim(t *testing.T) {
 	t.Parallel()
-	got, _, err := deriveProdSetupBlock(sourceWithDevOnly)
+	got, _, err := deriveProdSetupBlock(sourceWithDevOnly, setupNameProd)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}
@@ -256,7 +256,7 @@ func TestDeriveProdSetupBlock_DropsMatesFramingAllowance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, framed, err := deriveProdSetupBlock(tc.source)
+			got, framed, err := deriveProdSetupBlock(tc.source, setupNameProd)
 			if err != nil {
 				t.Fatalf("derive: %v", err)
 			}
@@ -311,7 +311,7 @@ func yamlStringValues(v any) []string {
 // hasSetupNamed(prod) first so this shouldn't fire in practice).
 func TestDeriveProdSetupBlock_OnlyProdReturnsError(t *testing.T) {
 	t.Parallel()
-	_, _, err := deriveProdSetupBlock(sourceWithOnlyProd)
+	_, _, err := deriveProdSetupBlock(sourceWithOnlyProd, setupNameProd)
 	if err == nil {
 		t.Fatal("expected error when only setup:prod is available as template")
 	}
@@ -321,7 +321,7 @@ func TestDeriveProdSetupBlock_OnlyProdReturnsError(t *testing.T) {
 // failure handling.
 func TestDeriveProdSetupBlock_MalformedYAMLReturnsError(t *testing.T) {
 	t.Parallel()
-	_, _, err := deriveProdSetupBlock("zerops:\n  - setup: [unclosed")
+	_, _, err := deriveProdSetupBlock("zerops:\n  - setup: [unclosed", setupNameProd)
 	if err == nil {
 		t.Fatal("expected error for malformed yaml")
 	}
@@ -331,7 +331,7 @@ func TestDeriveProdSetupBlock_MalformedYAMLReturnsError(t *testing.T) {
 // response guidance carries the derived block + readiness checklist.
 func TestProdSetupGuidanceWithBlock_EmbedsBlockAndChecklist(t *testing.T) {
 	t.Parallel()
-	proposed, _, err := deriveProdSetupBlock(sourceWithDevOnly)
+	proposed, _, err := deriveProdSetupBlock(sourceWithDevOnly, setupNameProd)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}
@@ -356,7 +356,7 @@ func TestProdSetupGuidanceWithBlock_EmbedsBlockAndChecklist(t *testing.T) {
 // when the agent passes ProdSetupNameOverride.
 func TestProdSetupGuidanceWithBlock_HonoursOverrideName(t *testing.T) {
 	t.Parallel()
-	proposed, _, err := deriveProdSetupBlock(sourceWithDevOnly)
+	proposed, _, err := deriveProdSetupBlock(sourceWithDevOnly, setupNameProd)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}

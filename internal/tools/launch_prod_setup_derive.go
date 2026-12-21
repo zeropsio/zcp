@@ -15,8 +15,9 @@ const (
 	setupNameProd  = "prod"
 )
 
-// deriveProdSetupBlock produces a proposed `setup: prod` yaml fragment
-// derived from an existing source setup block. Item #6: replaces the
+// deriveProdSetupBlock produces a proposed `setup: <setupName>` yaml
+// fragment — the setup the source gate found missing, `prod` or a
+// promoted runtime's override — derived from an existing source setup block. Item #6: replaces the
 // generic `<placeholder>` atom template with concrete text the agent
 // can apply (and tweak) instead of guessing the runtime / build
 // commands / start command from scratch.
@@ -27,7 +28,7 @@ const (
 //     to the first non-prod setup; if only `setup: prod` exists (which
 //     shouldn't happen because the caller already checked hasSetupNamed),
 //     return ErrNoSourceSetup.
-//  3. Marshal a new block with `setup: prod` + the source's build/run
+//  3. Marshal a new block with `setup: <setupName>` + the source's build/run
 //     blocks verbatim, except that Mate's frame sources leave the run
 //     block (bundle.WithoutMateFraming): production keeps the app's own
 //     framing. framed reports whether any did, so the guidance says so
@@ -37,7 +38,7 @@ const (
 //
 // Returns the yaml fragment (with leading 2-space indent matching the
 // list-entry shape) ready to be appended to the source `zerops:` list.
-func deriveProdSetupBlock(sourceYAMLBody string) (block string, framed bool, err error) {
+func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, framed bool, err error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(sourceYAMLBody), &doc); err != nil {
 		return "", false, fmt.Errorf("derive prod setup: parse source yaml: %w", err)
@@ -53,7 +54,7 @@ func deriveProdSetupBlock(sourceYAMLBody string) (block string, framed bool, err
 	}
 
 	prod := map[string]any{
-		"setup": setupNameProd,
+		"setup": setupName,
 	}
 	if build, ok := template[platformBuildToken]; ok {
 		prod[platformBuildToken] = build

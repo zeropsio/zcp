@@ -119,7 +119,7 @@ Bootstrap runs three steps: `discover`, `provision`, `close`. `discover` and `pr
 
 | Step | Envelope | Plan.Primary | Atoms |
 |---|---|---|---|
-| `discover` | `route=recipe, step=discover` | `zerops_workflow action=iterate workflow=bootstrap step=provision` once the match is confirmed | `bootstrap-intro`, `bootstrap-route-options` (recipe shape + rename flow injected by `formatRecipeImportYAMLForGuide`) |
+| `discover` | `route=recipe, step=discover` | `zerops_workflow action=complete step=discover` once the match is confirmed | `bootstrap-intro`, `bootstrap-route-options` (recipe shape + rename flow injected by `formatRecipeImportYAMLForGuide`) |
 | `provision` | `route=recipe, step=provision` | `zerops_import args={yaml: <recipe-import-body>}` (once) → poll via `zerops_discover` until services are ACTIVE | `bootstrap-recipe-import`, `bootstrap-wait-active`, `bootstrap-env-var-discovery` |
 | `close` | `route=recipe, step=close` | `zerops_workflow action=close workflow=bootstrap` | `bootstrap-recipe-close` |
 
@@ -131,7 +131,7 @@ Bootstrap runs three steps: `discover`, `provision`, `close`. `discover` and `pr
 
 | Step | Envelope | Plan.Primary | Atoms |
 |---|---|---|---|
-| `discover` | `route=classic, step=discover` | `zerops_workflow action=iterate workflow=bootstrap step=provision` after plan confirmation | `bootstrap-intro`, `bootstrap-classic-plan-dynamic` or `bootstrap-classic-plan-static`, `bootstrap-runtime-classes`, `bootstrap-mode-prompt` |
+| `discover` | `route=classic, step=discover` | `zerops_workflow action=complete step=discover` after plan confirmation | `bootstrap-intro`, `bootstrap-classic-plan-dynamic` or `bootstrap-classic-plan-static`, `bootstrap-runtime-classes`, `bootstrap-mode-prompt` |
 | `provision` | `route=classic, step=provision` | `zerops_import args={yaml: <generated-import>}` → poll via `zerops_discover` | `bootstrap-provision-rules`, `bootstrap-wait-active`, `bootstrap-env-var-discovery` |
 | `close` | `route=classic, step=close` | `zerops_workflow action=close workflow=bootstrap` | `bootstrap-close` |
 
@@ -151,7 +151,7 @@ Edge case: plan generates `[postgresql@16]` with no runtimes.
 
 | Step | Envelope | Plan.Primary | Atoms |
 |---|---|---|---|
-| `discover` | `route=adopt, step=discover` | `zerops_workflow action=iterate workflow=bootstrap step=provision` after mode selection | `bootstrap-adopt-discover`, `bootstrap-mode-prompt` |
+| `discover` | `route=adopt, step=discover` | `zerops_workflow action=complete step=discover` after mode selection | `bootstrap-adopt-discover`, `bootstrap-mode-prompt` |
 | `provision` | `route=adopt, step=provision` | Adoption fast-path: `plan.IsAllExisting()` skips `zerops_import` and jumps straight toward close after `zerops_discover` confirms state | `bootstrap-provision-rules`, `bootstrap-env-var-discovery` |
 | `close` | `route=adopt, step=close` | `zerops_workflow action=close workflow=bootstrap` | `bootstrap-close` |
 
@@ -159,7 +159,7 @@ Edge case: plan generates `[postgresql@16]` with no runtimes.
 
 **Precondition**: the agent resumes a dead-PID bootstrap session explicitly with its `sessionId` (standalone may recover a sole interrupted session at startup).
 
-- **Plan.Primary** = `{iterate bootstrap at the step where the previous session stopped, rationale: "Continue the prior bootstrap at its last completed step."}`
+- **Plan.Primary** = `{status, rationale: "Bootstrap session is in progress — status gives the current step's guide; complete that step to advance."}`
 - **Atoms**: `bootstrap-resume`.
 
 ### 2.5 Recipe viability gate rejection
@@ -181,7 +181,7 @@ A `start` that conflicts with the active bootstrap returns `ErrWorkflowActive` n
 
 ### 2.7 Bootstrap provision failure
 
-Provision is single-shot: if a step checker fails, the session surfaces the error and escalates to the user. Bootstrap does not iterate; develop's iteration tiers and `defaultMaxIterations=5` do not apply to bootstrap.
+Provision is single-shot: if a step checker fails, the session surfaces the error and escalates to the user. Bootstrap does not iterate; develop's iteration tiers do not apply to bootstrap.
 
 - **Envelope**: `Phase=bootstrap-active, Bootstrap={route, step=provision, error}`.
 - **Plan.Primary** = `{zerops_logs or zerops_discover, rationale: "Diagnose the provision failure."}`
@@ -264,22 +264,18 @@ Triggers when every `WorkSession.Services` has `Deploys[last].Success=true AND V
 - **Plan.Secondary** = `{start develop with new intent, rationale: "Begin next task."}`
 - **Atoms**: `develop-closed-auto` (filtered on `phases=[develop-closed-auto]`).
 
-### 3.5 Iteration-cap close (an older zcp's record)
-
-- Only an older binary wrote `WorkSession.CloseReason=iteration-cap` (bootstrap's retired `action="iterate"`). Such a record still reads as a persisted close; `develop-closed-auto` names it and points at `workSession.deploys[].reason`.
-
-### 3.6 Explicit close (user-initiated mid-work)
+### 3.5 Explicit close (user-initiated mid-work)
 
 - **Envelope**: `Phase=idle, WorkSession.CloseReason=explicit`.
 - **Plan.Primary** = depending on service state (§1.3–1.5).
 
-### 3.7 `start develop` while develop-active
+### 3.6 `start develop` while develop-active
 
 - **Result**: `ErrWorkflowActive`.
 - **Plan.Primary** = `{close current develop, rationale: "Only one develop session per PID."}`
 - **Plan.Secondary** = `{continue current session, rationale: "Resume in-progress intent: <intent>"}`
 
-### 3.8 Compaction recovery (same PID, context compressed)
+### 3.7 Compaction recovery (same PID, context compressed)
 
 - **State dir read**: `WorkSession` for current PID reloaded from disk.
 - **Envelope**: full reconstruction — phase, services, progress, deploy/verify attempts.
@@ -288,14 +284,14 @@ Triggers when every `WorkSession.Services` has `Deploys[last].Success=true AND V
 
 Compaction-safety invariant: envelope is deterministic, so recovered guidance is byte-identical to pre-compaction guidance.
 
-### 3.9 Cross-PID (new process, same project)
+### 3.8 Cross-PID (new process, same project)
 
 - **State dir read**: no `WorkSession` for this PID.
 - **Envelope**: `Phase=idle` from this PID's POV.
 - **Plan.Primary** = idle branch logic.
 - Stale sessions from other PIDs are garbage-collected by age (separate concern).
 
-### 3.10 Pair keyed by its dev pool (after a pool migration's retire)
+### 3.9 Pair keyed by its dev pool (after a pool migration's retire)
 
 - **State dir read**: one meta keyed by the pool, marked as a pool dev half, naming the stage
   (`spec-workflows.md §13 PM-10`).

@@ -18,11 +18,9 @@ import (
 //
 //   - DeriveCloseState   — the single derive site (ClosedAt!="" => explicit/cap close).
 //   - ResolveLifecycle   — open OR auto-complete (incl. old-binary stamped) => FocusWork.
-//   - closeWorkSessionOnCap — explicit iteration-cap double-stamp guard.
 var closedAtAllowlist = map[string]bool{
-	"DeriveCloseState":      true,
-	"ResolveLifecycle":      true,
-	"closeWorkSessionOnCap": true,
+	"DeriveCloseState": true,
+	"ResolveLifecycle": true,
 }
 
 // TestNoRawClosedAtReads pins the derived-close invariant: no function outside
@@ -65,7 +63,7 @@ func TestNoRawClosedAtReads(t *testing.T) {
 		}
 	}
 	if len(violations) > 0 {
-		t.Errorf("raw `.ClosedAt ==/!= \"\"` read outside {DeriveCloseState, ResolveLifecycle, closeWorkSessionOnCap} — use workflow.IsOpen / DeriveCloseState (auto-complete is derived, ClosedAt stays \"\" on disk):\n  %s",
+		t.Errorf("raw `.ClosedAt ==/!= \"\"` read outside {DeriveCloseState, ResolveLifecycle} — use workflow.IsOpen / DeriveCloseState (auto-complete is derived, ClosedAt stays \"\" on disk):\n  %s",
 			strings.Join(violations, "\n  "))
 	}
 }

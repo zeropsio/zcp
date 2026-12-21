@@ -2147,10 +2147,11 @@ func verifyMultiFileDispatch(sess *Session, in RecipeInput) error {
 	if sess.OutputRoot == "" {
 		return fmt.Errorf("kind %q is multi-file and the session has no output root", kind)
 	}
-	if _, err := planCodebase(sess.Plan, kind, in.Codebase); err != nil {
+	cb, err := planCodebase(sess.Plan, kind, in.Codebase)
+	if err != nil {
 		return err
 	}
-	dir := multiFileBriefDir(sess.OutputRoot, kind, in.Codebase)
+	dir := multiFileBriefDir(sess.OutputRoot, kind, cb.Hostname)
 	indexPath := filepath.Join(dir, "index.md")
 	if !strings.Contains(in.DispatchedPrompt, indexPath) {
 		return fmt.Errorf("dispatch does not name the brief index %s — pass the briefPath build-subagent-prompt returned", indexPath)

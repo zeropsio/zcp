@@ -96,3 +96,28 @@ func TestBuildBrief_RBCODEBASE_CodebaseContentBindsPlanCodebase(t *testing.T) {
 		t.Fatalf("build-brief codebase-content: ok=%v err=%q", res.OK, res.Error)
 	}
 }
+
+// witness: internal/authoring/recipe/handlers.go | dir := multiFileBriefDir(sess.OutputRoot, kind, cb.Hostname) → dir := multiFileBriefDir(sess.OutputRoot, kind, in.Codebase+cb.Hostname)
+func TestVerifyDispatch_RBPHASEDIR_PlanWideKindIgnoresCarriedCodebase(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	store := NewStore(dir)
+	if _, err := store.OpenOrCreate("synth-showcase", filepath.Join(dir, "run")); err != nil {
+		t.Fatalf("OpenOrCreate: %v", err)
+	}
+	sess, _ := store.Get("synth-showcase")
+	sess.Plan = syntheticShowcasePlan()
+	sess.Current = PhaseEnvContent
+
+	in := RecipeInput{Action: "build-subagent-prompt", Slug: "synth-showcase", BriefKind: "env-content", Codebase: "api"}
+	built := dispatch(t.Context(), store, in)
+	if !built.OK || built.BriefPath == "" {
+		t.Fatalf("build-subagent-prompt: ok=%v briefPath=%q err=%q", built.OK, built.BriefPath, built.Error)
+	}
+	in.Action = "verify-subagent-dispatch"
+	in.DispatchedPrompt = "Read " + built.BriefPath + " and each part it lists.\n"
+	if res := dispatch(t.Context(), store, in); !res.OK {
+		t.Errorf("verify refused the index build returned for the same arguments: %q", res.Error)
+	}
+}

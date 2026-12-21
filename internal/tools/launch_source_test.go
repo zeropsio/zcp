@@ -43,3 +43,24 @@ func TestLaunchSource_LSOverride_GateChecksTheSetupEachRuntimePromotes(t *testin
 		})
 	}
 }
+
+// witness: internal/tools/launch_prod_setup_derive.go | "setup": setupName, → "setup": setupNameProd,
+func TestLaunchSource_LSPROPOSE_ProposedBlockNamesTheMissingSetup(t *testing.T) {
+	t.Parallel()
+	ssh := &stubSSHDeployer{responses: map[string][]byte{
+		"git rev-parse HEAD":   []byte("sha\n"),
+		"git remote get-url":   []byte("https://github.com/example/myapp\n"),
+		"/var/www/zerops.yaml": []byte("zerops:\n  - setup: dev\n    build:\n      base: nodejs@22\n    run:\n      base: nodejs@22\n      start: node index.js\n  - setup: prod\n    build:\n      base: nodejs@22\n    run:\n      base: nodejs@22\n      start: node index.js\n"),
+	}}
+	input := WorkflowInput{Workflow: workflowLaunchProduction, TargetService: "app", Promotables: []LaunchPromotableInput{{Hostname: "app", ProdSetupNameOverride: "worker"}}, ProductionProjectName: "myapp-prod"}
+	_, _, blocker := readAndValidateSourceState(context.Background(), pLP3MockClient(), ssh, pLP3ContainerRuntime(), nil, input, "src", t.TempDir(), "lid", false)
+	if blocker == nil {
+		t.Fatal("gate passed a launch whose worker setup is missing")
+	}
+	text := extractText(blocker)
+	_, block, _ := strings.Cut(text, "```yaml")
+	block, _, _ = strings.Cut(block, "```")
+	if !strings.Contains(block, "setup: worker") || strings.Contains(block, "setup: prod") {
+		t.Errorf("proposed block is not named for the missing setup worker:\n%s", block)
+	}
+}

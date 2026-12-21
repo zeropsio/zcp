@@ -130,7 +130,7 @@ type WorkSession struct {
     Deploys        map[string][]DeployAttempt         `json:"deploys"`         // per hostname, history capped at 10
     Verifies       map[string][]VerifyAttempt         `json:"verifies"`        // per hostname, capped at 10
     ClosedAt       string                             `json:"closedAt,omitempty"`
-    CloseReason    string                             `json:"closeReason,omitempty"` // explicit | auto-complete | abandoned (iteration-cap: an older zcp's)
+    CloseReason    string                             `json:"closeReason,omitempty"` // explicit | auto-complete | abandoned
 }
 
 type DeployAttempt struct {
@@ -169,9 +169,7 @@ half out of the session entirely (see §7.5).
 **`CloseReason` is written only on a PERSISTED close.** `auto-complete` is
 DERIVED at read time (§7.5), never stamped; `explicit` close and `abandoned`
 reset DELETE the file rather than stamp a reason. So a NEW binary persists no
-`CloseReason`. A stored `auto-complete` or `iteration-cap` (bootstrap's retired
-iterate stamped it) is back-compat only — written by an older binary, still
-honored on read.
+`CloseReason`.
 
 **Explicitly NOT stored** (read fresh from ServiceMeta/API when needed):
 strategy per service, mode per service, runtime type, port configuration,
@@ -481,7 +479,7 @@ autoClose = len(Services) > 0 &&
 
 Consequences of deriving rather than stamping:
 - **No `ClosedAt` is persisted** for auto-complete (an explicit close DELETES the
-  file; only an older binary's `iteration-cap` left `ClosedAt`+`CloseReason` on disk — see §3).
+  file, so no `ClosedAt`+`CloseReason` is left on disk — see §3).
   The work-session file stays open; the phase `develop-closed-auto` is recomputed
   every read. This is what makes the gate impossible to desync from the display —
   there is no event that can fire on one surface and not another (the bug class

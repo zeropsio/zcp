@@ -1548,7 +1548,7 @@ func readAndValidateRuntimeSource(
 		// existing dev/stage setup. Agent applies + tweaks instead of
 		// guessing from a generic template. Falls back to the generic
 		// message if derivation fails (malformed yaml, no template).
-		proposed, framed, derr := deriveProdSetupBlock(source.ZeropsYAMLBody)
+		proposed, framed, derr := deriveProdSetupBlock(source.ZeropsYAMLBody, wantSetup)
 		if derr != nil {
 			return nil, false, launchSourceControlBlockerResponse(corpus,
 				r.PushHostname+": "+prodSetupMissingGenericMessage(wantSetup, availableNames),
