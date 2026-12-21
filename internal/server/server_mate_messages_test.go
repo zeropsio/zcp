@@ -53,6 +53,9 @@ func TestServer_MateMessageTools_OnlyWhereAMateReachesItsHQ(t *testing.T) {
 			}
 			// The Chief's message card stands in only where it messages no Mate
 			// itself: HQ refuses its message to another person's Mate.
+			if got := slices.Contains(names, "zerops_board_propose"); tt.chief && got != tt.want {
+				t.Errorf("the Chief's zerops_board_propose registered = %v, want %v", got, tt.want)
+			}
 			if got := slices.Contains(names, "zerops_org_propose_message"); tt.chief && got == tt.want {
 				t.Errorf("zerops_org_propose_message registered = %v beside the direct messages %v", got, tt.want)
 			}

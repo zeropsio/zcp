@@ -29,6 +29,9 @@ type BoardProposal struct {
 	Brief string `json:"brief,omitempty"`
 	// Plan is the tasks of a plan in the agent's order (NewBoardPlan).
 	Plan []BoardPlanTask `json:"plan,omitempty"`
+	// For is the Mate a Chief's one task names to take it
+	// (ProposeBoardTaskFor); absent, the proposing Mate's own board.
+	For *BoardFor `json:"for,omitempty"`
 }
 
 // NewBoardProposal checks a proposal and writes nothing: title is one line of

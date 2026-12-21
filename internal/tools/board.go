@@ -143,6 +143,45 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, install
 	})
 }
 
+// ChiefBoardProposeInput is the Chief's zerops_board_propose input: one task
+// for a Mate of another person.
+type ChiefBoardProposeInput struct {
+	Mate  string `json:"mate"  jsonschema:"The Mate that takes the task: its name or its project id, a Mate zerops_list_mates does not list."`
+	Title string `json:"title" jsonschema:"The task in one line, at most 120 characters, as the board lists it."`
+	Brief string `json:"brief" jsonschema:"The whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Every member of the organization reads the board: no secret, value or excerpt of this conversation."`
+}
+
+// RegisterChiefBoard registers the Chief's zerops_board_propose over src: one
+// task for another person's Mate, which no message of the Chief reaches. The
+// proposal writes nothing: Mate draws the board card and the person's Put on
+// board puts the task on that Mate's application's board for it
+// (docs/spec-mate.md §6.11). installed reads the installed Mate's version,
+// which says whether it draws that card (mate.CarriesBoardFor).
+func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource, installed func() string) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "zerops_board_propose",
+		Description: "Propose a task for another person's Mate — one zerops_list_mates does not list — on its application's board: the Mate, the task's title and its brief. Mate shows a card; its Put on board writes it for that Mate, and that Mate's person takes it.",
+		Annotations: &mcp.ToolAnnotations{Title: "Propose a board task for a Mate", ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ChiefBoardProposeInput) (*mcp.CallToolResult, any, error) {
+		proposal, err := ops.ProposeBoardTaskFor(ctx, src, in.Mate, in.Title, in.Brief)
+		if err != nil {
+			return convertError(err), nil, nil
+		}
+		// A Mate older than the card draws no task for another Mate: nobody
+		// would see the proposal, so the person puts it by hand.
+		if !mate.CarriesBoardFor(installed()) {
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				"This Mate cannot show a board card for another Mate yet: it comes with a Mate update, so nothing was proposed",
+				"Give the person the title and brief and say where to put them: in a conversation of one of their own Mates in that application, as a Task the composer sends For "+proposal.For.MateName+". Without such a Mate, a task put with the Board's New task goes to any Mate there, so they tell "+proposal.For.MateName+"'s person it waits.")), nil, nil
+		}
+		return jsonResult(boardProposeAnswer{
+			Proposed: boardProposed{Board: proposal},
+			NextActions: "Nothing was written: Mate shows the task in a card in this conversation, where the person can edit the brief and put it on " + proposal.For.MateName + "'s board for it. " +
+				"Say one sentence — that you proposed it for " + proposal.For.MateName + ", whose person sees who put it and takes it — and never say that Mate is working on it.",
+		}), nil, nil
+	})
+}
+
 // boardProposal checks what the agent proposes: one task, or a plan of
 // several, never both.
 func boardProposal(in BoardProposeInput) (ops.BoardProposal, error) {

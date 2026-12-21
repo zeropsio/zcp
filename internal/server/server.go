@@ -421,6 +421,12 @@ func NewOrg(_ context.Context, org ops.OrgSource, store knowledge.Provider, rtIn
 	// message card to their own Mate instead.
 	if !tools.RegisterMateMessages(srv, httpc.Within(15*time.Second), rtInfo) {
 		tools.RegisterOrgProposeMessage(srv, org, uuid.NewString)
+	} else {
+		// Another person's Mate, which no message reaches, gets a board task.
+		tools.RegisterChiefBoard(srv, org, func() string {
+			installed, _ := mate.RunningVersion()
+			return installed
+		})
 	}
 	return s
 }

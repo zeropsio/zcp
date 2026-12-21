@@ -76,6 +76,13 @@ const (
 	// (CarriesBoardPlan). Set at mate's release.
 	BoardPlanMateVersion = "0.16.359"
 
+	// BoardForMateVersion is the first mate release whose board ask draws a
+	// Chief's task named for another Mate (`proposed.board.for`) and puts it
+	// on that Mate's application's board for it (docs/spec-mate.md §6.11): an
+	// older Mate draws no such card, so zcp refuses the proposal there
+	// (CarriesBoardFor). Set at mate's release.
+	BoardForMateVersion = "0.16.783"
+
 	// McpWakeMateVersion is the first mate release that wakes the
 	// conversation which proposed an MCP server once the person finished its
 	// card (`zerops_propose_mcp`): zcp tells the agent it is woken only from
@@ -359,6 +366,13 @@ func CarriesBoard(installed string) bool {
 func CarriesBoardPlan(installed string) bool {
 	core, _, _ := strings.Cut(installed, "-")
 	return carriesParts(core, BoardPlanMateVersion)
+}
+
+// CarriesBoardFor reports whether the installed mate version draws a
+// Chief's board card for another Mate. An unreadable version carries nothing.
+func CarriesBoardFor(installed string) bool {
+	core, _, _ := strings.Cut(installed, "-")
+	return carriesParts(core, BoardForMateVersion)
 }
 
 // CarriesMcpWake reports whether the installed mate version wakes the

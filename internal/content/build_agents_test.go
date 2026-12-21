@@ -1229,7 +1229,7 @@ func TestBuildAgentsMD_Chief(t *testing.T) {
 			if got := strings.Contains(out, "`zerops_publish_page`"); got != tc.wantPages {
 				t.Errorf("pages block = %v, want %v", got, tc.wantPages)
 			}
-			for _, direct := range []string{"`zerops_message_mate`", "no card for the person to press", "in this same turn", "Never wait, sleep or poll", "one summary", "never propose a message back", "as a *Task* the composer sends *For* that Mate"} {
+			for _, direct := range []string{"`zerops_message_mate`", "no card for the person to press", "in this same turn", "Never wait, sleep or poll", "one summary", "never propose a message back", "Propose its work as a task on its application's Board with `zerops_board_propose`"} {
 				if got := strings.Contains(out, direct); got != tc.wantMessages {
 					t.Errorf("direct messages %q = %v, want %v", direct, got, tc.wantMessages)
 				}

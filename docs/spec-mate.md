@@ -3622,7 +3622,7 @@ it exists. The Chief asks nobody on the person's behalf and uses no other creden
 asks an Admin themselves, in Mate or in Zerops. Act:
 `zerops_org_propose_service` (`restart` |
 `start` | `stop`), `zerops_org_propose_env`, `zerops_org_propose_domain`, `zerops_org_propose_access`,
-and `zerops_org_propose_message` where `zerops_message_mate` is not offered. Also `zerops_knowledge`, and in a Mate's
+and `zerops_org_propose_message` where `zerops_message_mate` is not offered, else `zerops_board_propose` for another person's Mate (§6.11). Also `zerops_knowledge`, and in a Mate's
 container `zerops_publish_page` (§5.9) and `zerops_list_mates` / `zerops_message_mate` (§6.10), which
 reach only its person's own Mates. The single-project surface acts on the empty own project and
 is not registered. A project's kind: the Chief registration; a Mate is tagged `mate` and runs a `zcp@*`
@@ -3853,8 +3853,7 @@ Mate, and to answer short. In a Mate's container the Chief messages its person's
 or polling; each answer wakes it as a new message, and once every asked Mate has answered it gives the
 person one summary of what each did, what is left and what waits for review. A colleague's Mate,
 which no message or card of the Chief reaches (HQ keeps messages within one owner's Mates), gets its work as a Board task the
-Chief writes and the person puts for that Mate, from a conversation of their own Mate in that application (a
-task the composer sends For it), whose person takes it. A Mate's message to the Chief is
+Chief proposes with `zerops_board_propose` and the person puts for that Mate, whose person takes it (§6.11). A Mate's message to the Chief is
 its own run, and the answer it ends with goes back to that Mate automatically. Outside a Mate's
 container, where no message tools register, project work goes as a `mate.message` proposal. A Mate's own section (`agents_application.md`)
 says stage and production are read with `zerops_observe` and changed only through the
@@ -5411,8 +5410,8 @@ ask to put it on the board (their words, or Mate's Put on board and `/board`): t
 proposed, never started. Work the agent finds unasked outside every open change — another part,
 another repository, an unrelated bug — is proposed, after a read of the board, and never started.
 
-**The tools.** Both register in a Mate's container (§2.0) and nowhere else, the Chief's org mode
-included (`internal/tools/board.go`). Both answer, without asking HQ, that a Mate whose state (§2.8)
+**The tools.** Both register in a Mate's container (§2.0) and nowhere else (`internal/tools/board.go`);
+the Chief has its own `zerops_board_propose`, below. Both answer, without asking HQ, that a Mate whose state (§2.8)
 names no application has no board.
 
 - `zerops_board_propose` takes `{ title, brief }`: `title` one line of 1–120 characters, `brief`
@@ -5456,6 +5455,19 @@ names no application has no board.
   for it yet) and any other refusal are each said in plain words that tell the agent whether asking
   again helps; where only the read failed, the agent may still propose, since the person sees the
   board before they put a task there.
+
+**The Chief's task for another person's Mate.** HQ keeps messages within one owner's Mates, so the
+Chief (§2.11) hands work to a Mate its person does not own as a task on that Mate's application's
+board. In a Mate's container where `zerops_message_mate` registers, the Chief's `zerops_board_propose`
+takes `{ mate, title, brief }`: `mate` resolved among the projects the person reaches to a Mate,
+never the Chief, `title` and `brief` one task's bounds; no plan. It writes nothing and asks HQ
+nothing beyond the organization read every org proposal makes, and answers
+`{"proposed":{"board":{"title","brief","for":{"projectId","mateName"}}},"nextActions":"…"}`. The
+card's Put on board is the person's direct put on that Mate's application (`POST
+/api/apps/{appId}/tasks` with `forMate`, no `from`, since the Chief is placed in no application);
+that Mate's person sees who put it and takes it. Below `BoardForMateVersion` it proposes nothing and
+tells the agent to give the person the title and brief, to be sent from a conversation of their own
+Mate in that application as a task For that Mate.
 
 **The route,** under `Authorization: Project <ZCP_API_KEY>`: `GET /api/mate/tasks` →
 `200 {"tasks":[task]}`, the open tasks (`queued`, `held`, `assigned`, `working`, `waiting`,

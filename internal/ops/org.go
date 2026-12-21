@@ -215,6 +215,22 @@ func (snap *orgSnapshot) project(p platform.Project) *orgProject {
 	return &orgProject{Project: p, Services: services, Class: ClassifyOrgProject(p, services)}
 }
 
+// mate resolves ref to a Mate among the projects the person reaches, never
+// the Chief: the one a proposal hands work to.
+func (snap *orgSnapshot) mate(ref string) (*orgProject, error) {
+	p, err := snap.resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	if p.Class.Kind == OrgKindChief {
+		return nil, invalid(fmt.Sprintf("%s is the Chief: you, not a Mate to hand work to", p.Name), "zerops_org_overview lists the Mates")
+	}
+	if p.Class.Kind != OrgKindMate {
+		return nil, invalid(fmt.Sprintf("%s is not a Mate", p.Name), "zerops_org_overview lists the Mates")
+	}
+	return p, nil
+}
+
 func (snap *orgSnapshot) resolve(ref string) (*orgProject, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {

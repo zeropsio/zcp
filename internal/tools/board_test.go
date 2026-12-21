@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -338,5 +339,83 @@ func TestBoardList_BD8_TellsEachTasksNeedsAndTheHeldState(t *testing.T) {
 	}
 	if fmt.Sprint(answer.Tasks) != fmt.Sprint(want) || !strings.Contains(answer.NextActions, "A held task is on the board too") {
 		t.Errorf("tasks = %+v, %q; want %+v and the held task told", answer.Tasks, answer.NextActions, want)
+	}
+}
+
+// chiefOrg is orgFake with the Chief's own project beside it.
+type chiefOrg struct{ orgFake }
+
+func (o chiefOrg) ListProjects(ctx context.Context) ([]platform.Project, error) {
+	projects, err := o.orgFake.ListProjects(ctx)
+	return append(projects, platform.Project{ID: "pChief", Name: "Chief", Status: "ACTIVE", Tags: []string{"chief"}}), err
+}
+
+// callChiefBoard calls the Chief's zerops_board_propose with args, its Mate
+// the installed version.
+func callChiefBoard(t *testing.T, installed string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	RegisterChiefBoard(srv, chiefOrg{}, func() string { return installed })
+	ctx := context.Background()
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ss.Close() })
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "zerops_board_propose", Arguments: args})
+	if err != nil || result == nil || result.StructuredContent != nil {
+		t.Fatalf("call: %+v, %v", result, err)
+	}
+	return result
+}
+
+// witness: internal/ops/board_for.go | proposal.For = &BoardFor{ProjectID: p.ID, MateName: p.Class.MateName} → proposal.For = &BoardFor{ProjectID: p.Name, MateName: p.Class.MateName}
+// witness: internal/ops/org.go | if p.Class.Kind == OrgKindChief { → if false {
+func TestBoardPropose_BD9_TheChiefsTaskNamesTheMateThatTakesIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, mate, title string
+		want              string // the answer's for and title, "" for a refusal
+	}{
+		{name: "by its name", mate: "rossy", title: "  Fix the rounding  ", want: "pRossy|Rossy|Fix the rounding"},
+		{name: "by its project id", mate: "pRossy", title: "Fix the rounding", want: "pRossy|Rossy|Fix the rounding"},
+		{name: "the Chief itself", mate: "pChief", title: "Fix the rounding"},
+		{name: "a project that is no Mate", mate: "pProd", title: "Fix the rounding"},
+		{name: "a Mate the person does not reach", mate: "Milo", title: "Fix the rounding"},
+		{name: "a title over two lines", mate: "Rossy", title: "Fix\nrounding"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			result := callChiefBoard(t, mate.BoardForMateVersion, map[string]any{"mate": tc.mate, "title": tc.title, "brief": " The total rounds each line. "})
+			if tc.want == "" {
+				if !result.IsError {
+					t.Errorf("proposed: %s", extractText(result))
+				}
+				return
+			}
+			var answer boardProposeAnswer
+			if result.IsError || json.Unmarshal([]byte(extractText(result)), &answer) != nil || answer.Proposed.Board.For == nil {
+				t.Fatalf("answer: %s", extractText(result))
+			}
+			board := answer.Proposed.Board
+			if got := board.For.ProjectID + "|" + board.For.MateName + "|" + board.Title; got != tc.want || board.Brief != "The total rounds each line." || board.Plan != nil {
+				t.Errorf("answer = %q %+v; want %q", got, board, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/board.go | if !mate.CarriesBoardFor(installed()) { → if mate.CarriesBoardFor(installed()) {
+func TestBoardPropose_BD10_TheChiefsTaskRefusedBelowTheMateThatDrawsIt(t *testing.T) {
+	t.Parallel()
+	result := callChiefBoard(t, mate.BoardPlanMateVersion, map[string]any{"mate": "Rossy", "title": "Fix the rounding", "brief": "The total rounds each line."})
+	if text := extractText(result); !result.IsError || !strings.Contains(text, "nothing was proposed") || !strings.Contains(text, "For Rossy") {
+		t.Errorf("below the version: %s", text)
 	}
 }
