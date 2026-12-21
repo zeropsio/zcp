@@ -150,8 +150,8 @@ def select(root, files, packages, by_range):
     selected = closure | (readers & by_dir.keys())
     # Lint of a package reads its own files and the types of what it imports:
     # filesystem readers cannot change its verdict, and of tools/ only the lint
-    # wrapper is a lint input. A commit lints its owners; a range (the gate, so
-    # every landing) also lints their importers.
+    # wrapper is a lint input. A commit lints its owners; a range (`--base`, run
+    # by hand) also lints their importers.
     lint = closure if by_range else owners
     if [reason for reason in wide if not reason.startswith("tools/")
             or reason == "tools/golangci-lint.sh"] or unresolved:
