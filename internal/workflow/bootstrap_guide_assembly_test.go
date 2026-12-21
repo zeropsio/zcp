@@ -694,8 +694,10 @@ func TestSynthesisEnvelope_PropagatesDiscoveredStatuses(t *testing.T) {
 
 // BG-POOLED-ROUTE — A Mate's pooled plan, its parts recorded as existing
 // targets, is guided as the classic plan it is: its provision guide never
-// carries the adoption's baseline commit.
+// carries the adoption's baseline commit, nor an import to make or wait on,
+// since discover built the parts.
 // witness: internal/workflow/bootstrap_guide_assembly.go | if b.Plan != nil && b.Plan.Repository == "" && b.Plan.IsAllExisting() { → if b.Plan != nil && b.Plan.IsAllExisting() {
+// witness: internal/workflow/bootstrap_guide_assembly.go | if step == StepProvision && b.Plan != nil && b.Plan.Repository != "" { → if false {
 func TestBootstrapGuide_BGPooledRoute_ThePooledPlanIsNoAdoption(t *testing.T) {
 	t.Parallel()
 	bs := NewBootstrapState()
@@ -705,7 +707,10 @@ func TestBootstrapGuide_BGPooledRoute_ThePooledPlanIsNoAdoption(t *testing.T) {
 	if env := bs.synthesisEnvelope(StepProvision, EnvContainer); env.Bootstrap.Route != BootstrapRouteClassic {
 		t.Errorf("route = %q, want classic", env.Bootstrap.Route)
 	}
-	if guide := bs.buildGuide(StepProvision, 0, EnvContainer); strings.Contains(guide, "baseline") {
-		t.Errorf("the pooled plan's provision guide carries the adoption's baseline commit:\n%s", guide)
+	guide := bs.buildGuide(StepProvision, EnvContainer)
+	for _, never := range []string{"baseline", "zerops_import", "After zerops_import"} {
+		if strings.Contains(guide, never) {
+			t.Errorf("the pooled plan's provision guide carries %q:\n%s", never, guide)
+		}
 	}
 }

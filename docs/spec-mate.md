@@ -4765,8 +4765,9 @@ crosses the conversation.
     and opens its change, as for code from anywhere else.
   - **Named in the task, the code comes first.** A pooled plan (§2.8) whose bootstrap task names a
     repository's address builds nothing until that code came into the plan's repository: with no
-    open ask for it, HQ naming no such origin and the address not let go of
-    (`zerops_origin action="withdraw"`), the birth is refused before anything is opened or written,
+    open ask for it, HQ naming none of the addresses as its origin and the address not let go of in
+    this bootstrap (`zerops_origin action="withdraw"`), the birth is refused before HQ is asked to
+    make or write anything,
     naming the `zerops_origin action="request"` to make; while the ask is open the birth waits on
     the person's pick, and once HQ brought the code in as `main` the same plan builds the parts
     onto it, so Mate's seed never becomes `main`'s first commit and the person's pick of keeping

@@ -69,7 +69,10 @@ type pooledBirth struct {
 	draft *planDraft
 	// named is the repository addresses the bootstrap's task names: their
 	// code comes in before anything is built (originNamedFirst).
-	named []string
+	named []namedAddress
+	// namedSince is when the bootstrap started: an address let go of
+	// before it holds nothing back.
+	namedSince time.Time
 	// composeDraft replaces composeGroupRecipePass's composition of a
 	// Draft's tier entries when set (tests).
 	composeDraft func(ctx context.Context, draft []bundle.GroupRuntime) (draftComposition, error)
@@ -285,6 +288,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	}
 	defer birth.progress.quiesce(ctx)
 	birth.named = repositoryAddresses(state.Intent)
+	birth.namedSince, _ = time.Parse(time.RFC3339, state.CreatedAt)
 
 	begun := time.Now()
 	stood, err := birth.ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
@@ -503,6 +507,9 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 			fmt.Sprintf("HQ cannot be asked for this Mate: %v. The plan needs HQ for its parts' repository.", err),
 			"Nothing was touched. Send the same plan again once the Mate's HQ identity is in zcp's environment.")
 	}
+	if err := originNamedFirst(d.batch.stateDir, hqc, repository, b.named, b.namedSince); err != nil {
+		return standupResponse{}, err
+	}
 	phase := time.Now()
 	appID, err := b.ensurePartRepository(ctx, hqc, repository)
 	if err != nil {
@@ -584,9 +591,6 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
-	if err := originNamedFirst(b.d.batch.stateDir, repos, full, repository, b.named); err != nil {
-		return err
-	}
 	if err := awaitOriginAnswer(b.d.batch.stateDir, repos, full, repository); err != nil {
 		return err
 	}
@@ -690,38 +694,93 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	return checkMainSetups(ctx, scratch, appID, repository, head, parts)
 }
 
-// repositoryAddressRe finds a repository's address in a task's words: a
-// GitHub, GitLab, Bitbucket or Codeberg owner/name, with or without its
-// scheme, or any https address ending in .git.
-var repositoryAddressRe = regexp.MustCompile(`(?i)(?:https?://)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)/[\w.-]+/[\w.-]+|https?://[^\s"'<>]+\.git\b`)
+// repositoryAddressRe finds a repository's address in a task's words: an
+// address on GitHub, GitLab, Bitbucket or Codeberg (with or without its
+// scheme, or as git@host:path), standing as a word of its own so a
+// subdomain's page (gist., api.) is none, or any http(s) address ending in
+// .git.
+var repositoryAddressRe = regexp.MustCompile(`(?i)(?:^|[\s(<\["'])(?:(?:https?://)?(?:www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)/|git@(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org):)([\w.-]+(?:/[\w.%-]+)+)|(?:^|[\s(<\["'])(https?://[^\s"'<>]+?\.git)\b`)
 
-// repositoryAddresses is the repository addresses text names, each as an
-// https address without a trailing .git or punctuation, once each.
-func repositoryAddresses(text string) []string {
-	var out []string
-	for _, m := range repositoryAddressRe.FindAllString(text, -1) {
-		m = strings.TrimRight(m, ".,;:)]}")
-		m = strings.TrimSuffix(m, ".git")
-		if !strings.HasPrefix(strings.ToLower(m), "http") {
-			m = "https://" + m
-		}
-		if !slices.ContainsFunc(out, func(u string) bool { return topology.SameRepoURL(u, m) }) {
-			out = append(out, m)
+// githubNonRepositories is the first segment of GitHub's own pages, which
+// name no repository.
+var githubNonRepositories = []string{"features", "orgs", "settings", "marketplace", "topics", "sponsors", "apps", "collections", "about", "pricing", "enterprise", "login", "explore", "notifications", "search"}
+
+// namedAddress is a repository address a task names: the repository's https
+// address, and the page as named (its branch's …/tree/<branch> kept), the
+// address an origin request takes.
+type namedAddress struct {
+	URL  string
+	Page string
+}
+
+// repositoryAddresses is the repository addresses text names, once each.
+func repositoryAddresses(text string) []namedAddress {
+	var out []namedAddress
+	for _, m := range repositoryAddressRe.FindAllStringSubmatch(text, -1) {
+		a, ok := namedAddressOf(m)
+		if ok && !slices.ContainsFunc(out, func(o namedAddress) bool { return topology.SameRepoURL(o.URL, a.URL) }) {
+			out = append(out, a)
 		}
 	}
 	return out
 }
 
-// originNamedFirst holds the parts' birth back while the bootstrap's task
-// names a repository address whose code has not come into repository: the
-// code comes in first, so main's history is the code's own and the person's
-// pick of where it is kept is never refused as unrelated to a first commit
-// of Mate's. It passes once HQ's state names the address as the
-// repository's origin (or mirrors the repository to GitHub), while the ask
-// for it is open (awaitOriginAnswer waits on that), or once the agent let
-// go of the address (zerops_origin action="withdraw"). A state that does
-// not read refuses, for a first commit landed too early is never undone.
-func originNamedFirst(stateDir string, repos partRepositories, full, repository string, named []string) error {
+// namedAddressOf reads one match of repositoryAddressRe.
+func namedAddressOf(m []string) (namedAddress, bool) {
+	if m[4] != "" {
+		u := strings.TrimSuffix(m[4], ".git")
+		if strings.HasPrefix(strings.ToLower(u), "http://") {
+			u = "https://" + u[len("http://"):]
+		}
+		return namedAddress{URL: u, Page: u}, true
+	}
+	host := strings.ToLower(m[1] + m[2])
+	segments := strings.Split(strings.TrimRight(m[3], "."), "/")
+	name, ref := segments, ""
+	switch host {
+	case "gitlab.com":
+		if i := slices.Index(segments, "-"); i >= 0 {
+			name = segments[:i]
+			if len(segments) > i+2 && segments[i+1] == "tree" {
+				ref = strings.Join(segments[i+2:], "/")
+			}
+		}
+	default:
+		name = segments[:2]
+		if len(segments) > 3 && segments[2] == "tree" {
+			ref = strings.Join(segments[3:], "/")
+		}
+	}
+	if len(name) < 2 || (host == "github.com" && slices.Contains(githubNonRepositories, strings.ToLower(name[0]))) {
+		return namedAddress{}, false
+	}
+	name = slices.Clone(name)
+	name[len(name)-1] = strings.TrimSuffix(name[len(name)-1], ".git")
+	u := "https://" + host + "/" + strings.Join(name, "/")
+	page := u
+	if ref = strings.TrimRight(ref, "."); ref != "" {
+		tree := "/tree/"
+		if host == "gitlab.com" {
+			tree = "/-/tree/"
+		}
+		page = u + tree + ref
+	}
+	return namedAddress{URL: u, Page: page}, true
+}
+
+// originNamedFirst holds the parts' birth back, before HQ is given or
+// asked to write anything, while the bootstrap's task names repository
+// addresses none of whose code came into repository: the code comes in
+// first, so main's history is the code's own and the person's pick of
+// where it is kept is never refused as unrelated to a first commit of
+// Mate's. It passes while the ask for repository is open
+// (awaitOriginAnswer waits on that), once HQ names one of the addresses as
+// repository's origin (or mirrors it to GitHub), and for addresses the
+// agent let go of in this bootstrap (zerops_origin action="withdraw" since
+// it started) or, when the task names several, another repository of the
+// application already follows. A state that does not read refuses, for a
+// first commit landed too early is never undone.
+func originNamedFirst(stateDir string, repos partRepositories, repository string, named []namedAddress, since time.Time) error {
 	if len(named) == 0 {
 		return nil
 	}
@@ -732,33 +791,57 @@ func originNamedFirst(stateDir string, repos partRepositories, full, repository 
 	if err != nil {
 		return platform.NewPlatformError(platform.ErrAPIError, err.Error(), "Nothing was opened, written or imported. Send the same plan again.")
 	}
-	var rows []hq.MateRepo
-	read := false
-	for _, url := range named {
-		if slices.ContainsFunc(letGo, func(u string) bool { return topology.SameRepoURL(u, url) }) {
-			continue
-		}
-		if !read {
-			if rows, err = repos.ReadMate(hq.MatePartRepos).Repos(); err != nil {
-				return pooledHQError(fmt.Sprintf("Whether the code of %s came into %s is unknown: HQ's state did not read. Nothing was opened, written or imported", url, full), err)
+	pending := slices.DeleteFunc(slices.Clone(named), func(a namedAddress) bool {
+		return slices.ContainsFunc(letGo, func(l workflow.HQOriginLetGoRecord) bool {
+			if l.At.Before(since) {
+				return false
 			}
-			read = true
-		}
-		if originRecorded(rows, repository, url) {
-			continue
-		}
-		for _, r := range rows {
-			if r.Name != repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url) {
-				return platform.NewPlatformError(platform.ErrInvalidParameter,
-					fmt.Sprintf("The task names %s, whose code is the application's repository %q, not %q: nothing is built in %s (refused)", url, r.Name, repository, full),
-					fmt.Sprintf("Nothing was opened, written or imported. Send the plan again with repository=%q, so the parts are built from that code. Should the address not be this plan's code, let go of it for %q: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", r.Name, repository, url, repository))
-			}
-		}
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The task names %s, and its code has not come into %s, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", url, full, hqBase),
-			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be no code to bring in (only a reference), let go of it: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", url, repository, hqBase, url, repository))
+			was := repositoryAddresses(l.URL)
+			return len(was) > 0 && topology.SameRepoURL(was[0].URL, a.URL)
+		})
+	})
+	if len(pending) == 0 {
+		return nil
 	}
-	return nil
+	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Whether the code the task names came into %q is unknown: HQ's state did not read. Nothing was opened, written or imported", repository), err)
+	}
+	for _, a := range named {
+		if originRecorded(rows, repository, a.URL) {
+			return nil
+		}
+	}
+	var unresolved []namedAddress
+	for _, a := range pending {
+		held := slices.IndexFunc(rows, func(r hq.MateRepo) bool {
+			return r.Name != repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, a.URL)
+		})
+		switch {
+		case held >= 0 && len(named) == 1:
+			return platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("The task names %s, whose code is the application's repository %q, not %q: nothing is built in %q (refused)", a.URL, rows[held].Name, repository, repository),
+				fmt.Sprintf("Nothing was opened, written or imported. Send the plan again with repository=%q, so the parts are built from that code. Should the address not be this plan's code, let go of it for %q: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", rows[held].Name, repository, a.Page, repository))
+		case held < 0:
+			unresolved = append(unresolved, a)
+		}
+	}
+	if len(unresolved) == 0 {
+		return nil
+	}
+	if len(unresolved) == 1 {
+		a := unresolved[0]
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The task names %s, and its code has not come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", a.URL, repository, hqBase),
+			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be only a reference, or should %s already hold that code, let go of it: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", a.Page, repository, hqBase, hqBase, a.Page, repository))
+	}
+	pages := make([]string, 0, len(unresolved))
+	for _, a := range unresolved {
+		pages = append(pages, a.Page)
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("The task names %s, and none of their code has come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares", strings.Join(pages, ", "), repository, hqBase),
+		fmt.Sprintf("Nothing was opened, written or imported. %q is one repository: ask the person where the code of the one address that is this plan's is kept, `zerops_origin action=\"request\" url=<that address> repo=%q why=\"<one line>\"`, and let go of each other one for %q, `zerops_origin action=\"withdraw\" url=<address> repo=%q` (another repository plans it in a bootstrap of its own). Tell the person in one sentence, end your turn, and send the same plan again once they picked.", repository, repository, repository, repository))
 }
 
 // awaitOriginAnswer holds the seed and a Draft's setups back while this

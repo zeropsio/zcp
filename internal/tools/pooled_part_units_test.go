@@ -1,10 +1,14 @@
 package tools
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -752,53 +756,69 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 
 // PP-NAMED-FIRST — A pooled plan whose bootstrap task names a repository's
 // address is built only once that code came into the plan's repository: with
-// no open ask, an origin HQ does not record for it and the address not let
-// go of, the birth is refused before anything lands, naming the
-// zerops_origin request to make; an open ask, HQ naming the address as the
-// repository's origin, an address the agent let go of (withdraw), or a task
-// naming no address let it go on; an address another repository of the
-// application already follows refuses naming that repository; a state that
-// does not read refuses.
-// witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, url) { → if true {
+// no open ask, no origin HQ records for any address named and the address
+// not let go of in this bootstrap, the birth is refused before anything
+// lands, naming the zerops_origin request to make (a branch page kept); an
+// open ask, HQ naming a named address as the repository's origin, an address
+// let go of since the bootstrap started, or a task naming no address let it
+// go on; a single address another repository follows refuses naming that
+// repository, and among several such an address is the other bootstrap's;
+// several addresses none in refuse naming each; a state that does not read
+// refuses.
+// witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, a.URL) { → if false {
 // witness: internal/tools/pooled_part.go | if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && open { → if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && !open {
+// witness: internal/tools/pooled_part.go | if l.At.Before(since) { → if false {
+// witness: internal/tools/pooled_part.go | case held >= 0 && len(named) == 1: → case held >= 0:
 func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) {
 	t.Parallel()
-	const url = "https://github.com/acme/shop"
+	const shop, api = "https://github.com/acme/shop", "https://github.com/acme/api"
 	heard := func(repos ...hq.MateRepo) hq.MateRead { return hq.HeardMateRead(hq.MateFacts{Repos: repos}) }
+	follows := func(name, url string) hq.MateRepo {
+		return hq.MateRepo{Name: name, Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginFollowed}}
+	}
+	unread := hq.MateRead{Cause: errors.New("never read")}
+	started := time.Now().Add(-time.Minute)
 	tests := []struct {
-		name    string
-		named   []string
-		asked   bool
-		letGo   bool
-		read    hq.MateRead
-		refused []string
+		name       string
+		task       string
+		asked      bool
+		letGoAt    time.Time
+		repository string
+		read       hq.MateRead
+		refused    []string
 	}{
-		{name: "the task names no address", read: hq.MateRead{Cause: errors.New("never read")}},
-		{name: "named, never asked", named: []string{url}, read: heard(hq.MateRepo{Name: "shop"}),
-			refused: []string{"The task names " + url, "zerops_origin action=\"request\" url=\"" + url + "\" repo=\"shop\"", "Nothing was opened, written or imported"}},
-		{name: "named and asked", named: []string{url}, asked: true, read: hq.MateRead{Cause: errors.New("never read")}},
-		{name: "named, kept in Mate", named: []string{url}, read: heard(hq.MateRepo{Name: "shop", Origin: &hq.RepoOrigin{URL: url + ".git", Mode: hq.OriginFollowed}})},
-		{name: "named, kept on GitHub", named: []string{url}, read: heard(hq.MateRepo{Name: "shop", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}})},
-		{name: "named, let go of", named: []string{url}, letGo: true, read: hq.MateRead{Cause: errors.New("never read")}},
-		{name: "named, another repository follows it", named: []string{url}, read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginFollowed}}),
+		{name: "the task names no address", task: "a todo app", read: unread},
+		{name: "named, never asked", task: "bring " + shop + " in", read: heard(hq.MateRepo{Name: "shop"}),
+			refused: []string{"The task names " + shop, "zerops_origin action=\"request\" url=\"" + shop + "\" repo=\"shop\"", "Nothing was opened, written or imported"}},
+		{name: "a branch page named", task: "bring " + shop + "/tree/develop in", read: heard(),
+			refused: []string{"url=\"" + shop + "/tree/develop\""}},
+		{name: "named and asked", task: shop, asked: true, read: unread},
+		{name: "named, kept in Mate", task: shop, read: heard(follows("shop", shop+".git"))},
+		{name: "named, kept on GitHub", task: shop, read: heard(hq.MateRepo{Name: "shop", Origin: &hq.RepoOrigin{URL: shop, Mode: hq.OriginOnGitHub}})},
+		{name: "named, let go of in this bootstrap", task: shop, letGoAt: time.Now(), read: unread},
+		{name: "named, let go of before it", task: shop, letGoAt: started.Add(-time.Hour), read: heard(), refused: []string{"zerops_origin action=\"request\""}},
+		{name: "named, another repository follows it", task: shop, read: heard(follows("web", shop)),
 			refused: []string{"repository=\"web\"", "zerops_origin action=\"withdraw\""}},
-		{name: "named, the state unread", named: []string{url}, read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, refused: []string{"HQ's state did not read"}},
+		{name: "two named, this one's in", task: shop + " and " + api, repository: "api", read: heard(follows("shop", shop), follows("api", api))},
+		{name: "two named, the other's in", task: shop + " and " + api, repository: "api", read: heard(follows("shop", shop)),
+			refused: []string{"url=\"" + api + "\" repo=\"api\""}},
+		{name: "two named, none in", task: shop + " and " + api, read: heard(), refused: []string{shop + ", " + api, "url=<that address>"}},
+		{name: "named, the state unread", task: shop, read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, refused: []string{"HQ's state did not read"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
+			repository := cmp.Or(tt.repository, "shop")
 			if tt.asked {
-				if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: url, Repo: "shop"}); err != nil {
+				if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: shop, Repo: repository}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if tt.letGo {
-				if err := endOriginAsks(stateDir, ops.OriginWithdrawal{URL: url, Repo: "shop"}); err != nil {
-					t.Fatal(err)
-				}
+			if !tt.letGoAt.IsZero() {
+				writeLetGo(t, stateDir, repository, shop, tt.letGoAt)
 			}
-			err := originNamedFirst(stateDir, stateReadRepos{read: tt.read}, "app-1/shop", "shop", tt.named)
+			err := originNamedFirst(stateDir, stateReadRepos{read: tt.read}, repository, repositoryAddresses(tt.task), started)
 			if (err != nil) != (tt.refused != nil) {
 				t.Fatalf("refused = %v, want %v", err, tt.refused != nil)
 			}
@@ -815,16 +835,61 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 	}
 }
 
-// PP-NAMED-ADDRS — The repository addresses a task's words name: GitHub-style owner/name with or without
-// its scheme and any https address ending in .git, as https addresses without .git or a sentence's
-// closing punctuation, each once.
-// witness: internal/tools/pooled_part.go | m = strings.TrimRight(m, ".,;:)]}") → m = strings.TrimRight(m, ")]}")
+// writeLetGo keeps a let-go of url for repo made at.
+func writeLetGo(t *testing.T, stateDir, repo, url string, at time.Time) {
+	t.Helper()
+	data, err := json.Marshal([]workflow.HQOriginLetGoRecord{{URL: url, At: at}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(stateDir, "hq", "origin-let-go")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, repo+".json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// PP-NAMED-ORDER — The named-code guard runs before the birth asks HQ for
+// anything: a plan it refuses has HQ make no repository.
+// witness: internal/tools/pooled_part.go | birth.named = repositoryAddresses(state.Intent) → birth.named = nil
+func TestPooledPlan_PPNamedOrder_RefusedBeforeTheRepositoryIsMade(t *testing.T) {
+	t.Parallel()
+	f := newPooledPlanFixture(t)
+	engine := workflow.NewMateEngine(f.dir, workflow.EnvContainer, nil)
+	if _, err := engine.BootstrapStartWithRoute("p1", "bring github.com/acme/shop in", workflow.BootstrapRouteClassic, ""); err != nil {
+		t.Fatalf("start bootstrap: %v", err)
+	}
+	text, isErr := f.send(t, engine, pooledParts("app"), "app")
+	if !isErr || !strings.Contains(text, "Whether the code the task names came into") {
+		t.Fatalf("the plan was not refused by the guard first: %s", text)
+	}
+	if hqCalls, imports := f.calls(); hqCalls != 0 || imports != 0 {
+		t.Errorf("HQ calls %d, imports %d: want no repository made and nothing imported", hqCalls, imports)
+	}
+}
+
+// PP-NAMED-ADDRS — The repository addresses a task's words name.
+// witness: internal/tools/pooled_part.go | segments := strings.Split(strings.TrimRight(m[3], "."), "/") → segments := strings.Split(m[3], "/")
+// witness: internal/tools/pooled_part.go | u = "https://" + u[len("http://"):] → u = u
+// witness: internal/tools/pooled_part.go | if len(name) < 2 || (host == "github.com" && slices.Contains(githubNonRepositories, strings.ToLower(name[0]))) { → if len(name) < 2 {
 func TestPooledPlan_PPNamedAddrs_TheTasksAddresses(t *testing.T) {
 	t.Parallel()
-	got := repositoryAddresses("Bring the Deno app (github.com/acme/deno-app, port 8000) in, like https://github.com/acme/deno-app.git and https://git.example.org/team/tool.git. See github.com/acme/later.")
-	want := []string{"https://github.com/acme/deno-app", "https://git.example.org/team/tool", "https://github.com/acme/later"}
+	got := repositoryAddresses("Bring the Deno app (github.com/acme/deno-app, port 8000) in, like https://github.com/acme/deno-app.git " +
+		"and http://git.example.org/team/tool.git. See github.com/acme/later. Branch https://github.com/acme/web/tree/release/2.1, " +
+		"gitlab.com/group/sub/project/-/tree/develop, git@codeberg.org:me/notes.git; not gist.github.com/u/abc, api.github.com/repos/a/b " +
+		"nor github.com/features/actions.")
+	want := []namedAddress{
+		{URL: "https://github.com/acme/deno-app", Page: "https://github.com/acme/deno-app"},
+		{URL: "https://git.example.org/team/tool", Page: "https://git.example.org/team/tool"},
+		{URL: "https://github.com/acme/later", Page: "https://github.com/acme/later"},
+		{URL: "https://github.com/acme/web", Page: "https://github.com/acme/web/tree/release/2.1"},
+		{URL: "https://gitlab.com/group/sub/project", Page: "https://gitlab.com/group/sub/project/-/tree/develop"},
+		{URL: "https://codeberg.org/me/notes", Page: "https://codeberg.org/me/notes"},
+	}
 	if !slices.Equal(got, want) {
-		t.Errorf("addresses = %q, want %q", got, want)
+		t.Errorf("addresses =\n%q\nwant\n%q", got, want)
 	}
 	if got := repositoryAddresses("Build a todo app with a database."); got != nil {
 		t.Errorf("addresses = %q, want none", got)

@@ -18,6 +18,9 @@ func (b *BootstrapState) buildGuide(step string, env Environment) string {
 	if step == StepClose && (b.Plan == nil || len(b.Plan.Targets) == 0) {
 		return closeGuidance
 	}
+	if step == StepProvision && b.Plan != nil && b.Plan.Repository != "" {
+		return pooledProvisionGuidance
+	}
 
 	// Errors here are build-time defects (corpus-load failure, malformed
 	// atom, unknown placeholder). Surface them in the guidance text rather
@@ -593,6 +596,10 @@ func planHasBuildFromGit(plan *ServicePlan) bool {
 	}
 	return false
 }
+
+// pooledProvisionGuidance is a Mate's pooled plan's provision: discover
+// already built its parts, so nothing is imported or waited on here.
+const pooledProvisionGuidance = "### Provision: the parts stand\n\nDiscover built this plan's parts from the repository: each dev pool runs, and each stage comes with main (on a Draft, once it merges). Import nothing and wait for nothing. When a part's setups need a dependency's variables, read their names with `zerops_discover includeEnvs=true` (keys only). Then complete provision, attesting in one line what was built and where."
 
 // PooledMainURLGuidance is a Mate's runtime-URL guidance once a pooled plan's
 // parts were built from main: there is no Draft to open.
