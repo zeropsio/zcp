@@ -98,7 +98,7 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 // witness: internal/tools/lease.go | return err == nil && named && turn.ask → return err == nil && named
 // witness: internal/tools/mate_messages.go | turn.ask = turn.message != "" && len(lines) > 1 && strings.TrimSpace(lines[1]) == "ask" → turn.ask = turn.message != "" && len(lines) > 1
 // witness: internal/tools/lease.go | return offer != nil && offer.Ask != nil && offer.Into == nil → return offer != nil && offer.Into == nil
-func TestAnswersMateAsk_LAMateServing_OnlyAnAsksTurn(t *testing.T) {
+func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
 	if mateCardOffer(&ops.LeaseStartOffer{Repo: "web"}) || mateCardOffer(nil) || !mateCardOffer(&ops.LeaseStartOffer{Ask: &ops.LeaseStartAsk{Work: "x"}}) {
 		t.Error("only an ask's offer is a card")
 	}
