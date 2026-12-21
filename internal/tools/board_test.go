@@ -87,7 +87,7 @@ func callBoard(t *testing.T, rt runtime.Info, h *boardHQ, installed string, name
 }
 
 // witness: internal/ops/board_proposal.go | case textUnits(brief) > BoardBriefMax: → case textUnits(brief) > BoardBriefMax+1:
-// witness: internal/ops/board_proposal.go | return len(utf16.Encode([]rune(s))) → return len([]rune(s))
+// witness: internal/ops/board_proposal.go | return len(utf16.Encode([]rune(s))) → return len([]rune(s)) + len(utf16.Encode(nil))
 func TestBoardPropose_BD1_AnswersTheCheckedProposalAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("é", 8000)
@@ -385,10 +385,11 @@ func TestBoardPropose_BD9_TheChiefsTaskNamesTheMateThatTakesIt(t *testing.T) {
 	for _, tc := range []struct {
 		name, mate, title string
 		want              string // the answer's for and title, "" for a refusal
+		refusal           string // words the refusal carries
 	}{
 		{name: "by its name", mate: "rossy", title: "  Fix the rounding  ", want: "pRossy|Rossy|Fix the rounding"},
 		{name: "by its project id", mate: "pRossy", title: "Fix the rounding", want: "pRossy|Rossy|Fix the rounding"},
-		{name: "the Chief itself", mate: "pChief", title: "Fix the rounding"},
+		{name: "the Chief itself", mate: "pChief", title: "Fix the rounding", refusal: "is the Chief"},
 		{name: "a project that is no Mate", mate: "pProd", title: "Fix the rounding"},
 		{name: "a Mate the person does not reach", mate: "Milo", title: "Fix the rounding"},
 		{name: "a title over two lines", mate: "Rossy", title: "Fix\nrounding"},
@@ -398,8 +399,8 @@ func TestBoardPropose_BD9_TheChiefsTaskNamesTheMateThatTakesIt(t *testing.T) {
 			t.Parallel()
 			result := callChiefBoard(t, mate.BoardForMateVersion, map[string]any{"mate": tc.mate, "title": tc.title, "brief": " The total rounds each line. "})
 			if tc.want == "" {
-				if !result.IsError {
-					t.Errorf("proposed: %s", extractText(result))
+				if !result.IsError || !strings.Contains(extractText(result), tc.refusal) {
+					t.Errorf("proposed or refused otherwise: %s", extractText(result))
 				}
 				return
 			}
