@@ -2,12 +2,14 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 )
 
 var messagePeers = hq.PeerList{Mates: []hq.Peer{
@@ -29,9 +31,9 @@ var askablePeers = hq.PeerList{
 	},
 }
 
-// witness: internal/tools/mate_messages.go | case len(mates)+len(unreached) > 1: → case len(mates) > 1:
-// witness: internal/tools/mate_messages.go | if u.ProjectID == to { → if u.ProjectID == "" {
-// witness: internal/tools/mate_messages.go | case len(unreached) == 1: → case len(unreached) == 9:
+// witness: internal/tools/mate_messages.go | case len(mates)+len(waits)+len(closed) > 1: → case len(mates) > 1:
+// witness: internal/tools/mate_messages.go | if u.ProjectID != to { → if u.ProjectID == "" {
+// witness: internal/tools/mate_messages.go | case len(closed) == 1: → case len(closed) == 9:
 // witness: internal/tools/mate_messages.go | case len(peers.Unreached) > 0: → case len(peers.Unreached) > 9:
 // witness: internal/tools/mate_messages.go | b.WriteString("\nNot askable from here:") → b.WriteString("")
 // witness: internal/tools/mate_messages.go | 		return reachedWords(refused.Said) → 		return notReachedWords
@@ -49,7 +51,7 @@ func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			peer, refusal := resolvePeer(askablePeers, tc.to)
+			peer, refusal := resolvePeer(askablePeers, tc.to, "")
 			if peer.ProjectID != tc.sent {
 				t.Errorf("resolvePeer(%q) sends to %q, want %q (refusal %q)", tc.to, peer.ProjectID, tc.sent, refusal)
 			}
@@ -60,10 +62,10 @@ func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t
 			}
 		})
 	}
-	if got := listMates(hq.PeerList{Unreached: askablePeers.Unreached}, ""); !strings.HasPrefix(got, noneReached) {
+	if got := listMates(hq.PeerList{Unreached: askablePeers.Unreached}, "", ""); !strings.HasPrefix(got, noneReached) {
 		t.Errorf("listMates(only unreached) = %q, want it to start %q", got, noneReached)
 	}
-	if got := listMates(hq.PeerList{}, ""); got != noPeers {
+	if got := listMates(hq.PeerList{}, "", ""); got != noPeers {
 		t.Errorf("listMates(none) = %q, want %q", got, noPeers)
 	}
 	if got := sendRefusal(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "project_not_reached", Said: hqLackingWords}); got != hqLackingWords {
@@ -75,16 +77,16 @@ func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t
 // witness: internal/tools/mate_messages.go | case len(mates) == 1: → case len(mates) == 9:
 func TestResolvePeer_MateNameInAnyCase_NamesThatMate(t *testing.T) {
 	t.Parallel()
-	peer, refusal := resolvePeer(messagePeers, " rhea ")
+	peer, refusal := resolvePeer(messagePeers, " rhea ", "")
 	if refusal != "" || peer.ProjectID != "p-shop" {
 		t.Errorf("resolvePeer = %+v, %q; want p-shop and no refusal", peer, refusal)
 	}
 }
 
-// witness: internal/tools/mate_messages.go | case len(mates)+len(unreached) > 1: → case len(mates)+len(unreached) > 2:
+// witness: internal/tools/mate_messages.go | case len(mates)+len(waits)+len(closed) > 1: → case len(mates)+len(waits)+len(closed) > 2:
 func TestResolvePeer_NameSeveralMatesGoBy_SendsToNone(t *testing.T) {
 	t.Parallel()
-	peer, refusal := resolvePeer(messagePeers, "Milo")
+	peer, refusal := resolvePeer(messagePeers, "Milo", "")
 	if !strings.Contains(refusal, "Several Mates") || peer.ProjectID != "" {
 		t.Errorf("resolvePeer = %+v, %q; want no Mate and a refusal listing the candidates", peer, refusal)
 	}
@@ -93,10 +95,112 @@ func TestResolvePeer_NameSeveralMatesGoBy_SendsToNone(t *testing.T) {
 // witness: internal/tools/mate_messages.go | if chief != "" && p.ProjectID == chief { → if chief != "" && p.ProjectID != chief {
 func TestListMates_PersonsChiefAmongThem_IsNamedTheChief(t *testing.T) {
 	t.Parallel()
-	for _, line := range strings.Split(listMates(messagePeers, "p-blog"), "\n")[1:] {
+	for _, line := range strings.Split(listMates(messagePeers, "p-blog", ""), "\n")[1:] {
 		if got, want := strings.Contains(line, "Chief"), strings.HasSuffix(line, "projectId p-blog"); got != want {
 			t.Errorf("line %q names the Chief = %v, want %v", line, got, want)
 		}
+	}
+}
+
+// waitingPeers are Mates of Dana's colleague Jana that the asking Mate,
+// owned by u-dana, reaches as HQ answers it: Finn at once, Kai once a
+// person sends the ask, Lea never, as Jana keeps her to her own Mates.
+var waitingPeers = hq.PeerList{
+	Mates: []hq.Peer{{ProjectID: "p-api", MateName: "Finn", OwnerUserID: "u-jana", OwnerName: "Jana", Awake: true, Receives: true, SignedIn: true}},
+	Unreached: []hq.Unreached{
+		{ProjectID: "p-bill", ProjectName: "Billing", MateName: "Kai", OwnerUserID: "u-jana", OwnerName: "Jana", Reason: hq.PeerWaitsForSend, Lacking: []string{"Petr"}, Words: hqLackingWords},
+		{ProjectID: "p-hr", MateName: "Lea", OwnerUserID: "u-jana", OwnerName: "Jana", Reason: hq.PeerOwnerOnly, Words: "Jana lets only her own Mates ask Lea."},
+		{ProjectID: "p-own", MateName: "Ivo", OwnerUserID: "u-dana", OwnerName: "Dana", Reason: hq.PeerOwnerOnly},
+	},
+}
+
+// witness: internal/tools/mate_messages.go | return waitingPeer(u), "" → return hq.Peer{}, ""
+// witness: internal/tools/mate_messages.go | case u.Reason == hq.PeerWaitsForSend: → case u.Reason == "":
+// witness: internal/tools/mate_messages.go | 	return ", " + ownerName + "'s Mate" → 	return ""
+// witness: internal/tools/mate_messages.go | if owner == "" || ownerUserID == "" || ownerUserID == owner { → if owner == "" || ownerUserID == "" {
+// witness: internal/tools/mate_messages.go | refused.Reason != "project_not_reached" → refused.Reason != "project_reached"
+// witness: internal/tools/mate_messages.go | words += "\n\n" + title + ":\n" + text → words += ""
+// witness: internal/tools/mate_messages.go | n > waitingWordsMax → n > 9*waitingWordsMax
+// witness: internal/tools/mate_messages.go | return unaskableWords(hq.Unreached{Reason: hq.PeerOwnerOnly, Words: refused.Said}) → return refused.Said
+func TestResolvePeer_MMWaits_AColleaguesMateIsAskedAtOnceOrItsAskWaitsForASendOrItsOwnerKeepsIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, to, sent string
+		refusal        []string
+	}{
+		{name: "at once", to: "finn", sent: "p-api"},
+		{name: "waits, by id", to: "p-bill", sent: "p-bill"},
+		{name: "waits, by name", to: "KAI", sent: "p-bill"},
+		{name: "owner only", to: "Lea", refusal: []string{"Lea, Jana's Mate cannot be asked from here", "Jana lets only her own Mates ask Lea."}},
+		{name: "owner only, no words", to: "p-own", refusal: []string{"Ivo cannot be asked from here", ownerOnlyWords}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			peer, refusal := resolvePeer(waitingPeers, tc.to, "u-dana")
+			if peer.ProjectID != tc.sent {
+				t.Errorf("resolvePeer(%q) asks %q, want %q (refusal %q)", tc.to, peer.ProjectID, tc.sent, refusal)
+			}
+			for _, want := range tc.refusal {
+				if !strings.Contains(refusal, want) {
+					t.Errorf("refusal %q lacks %q", refusal, want)
+				}
+			}
+		})
+	}
+
+	list := listMates(waitingPeers, "", "u-dana")
+	for _, want := range []string{
+		"- Finn, Jana's Mate: awake; projectId p-api",
+		"Mates whose ask waits for a person's Send.",
+		"- Kai (Billing), Jana's Mate, projectId p-bill: " + hqLackingWords,
+		"Not askable from here:\n- Lea, Jana's Mate, projectId p-hr: Jana lets only her own Mates ask Lea.",
+		"- Ivo, projectId p-own: " + ownerOnlyWords,
+	} {
+		if !strings.Contains(list, want) {
+			t.Errorf("list lacks %q:\n%s", want, list)
+		}
+	}
+	if unread := listMates(waitingPeers, "", ""); strings.Contains(unread, "Jana's") {
+		t.Errorf("an unread owner names owners:\n%s", unread)
+	}
+
+	refused := &hq.RefusedError{Status: 403, Code: "forbidden", Reason: "project_not_reached", Said: hqLackingWords}
+	said, waits := waitsForSend(fmt.Errorf("message a Mate: %w", refused))
+	if !waits || said != hqLackingWords {
+		t.Fatalf("waitsForSend(project_not_reached) = %q, %v; want HQ's words, true", said, waits)
+	}
+	if _, waits := waitsForSend(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "owner_only"}); waits {
+		t.Error("owner_only waits for a Send; want a refusal")
+	}
+	peer, _ := resolvePeer(waitingPeers, "Kai", "u-dana")
+	in := MessageMateInput{To: "Kai", Words: "Why do invoices fail?", AttachmentTitle: "the failing request", AttachmentText: "POST /invoices 500"}
+	ask, refusal := waitingAsk("prop-1", peer, in, said)
+	if refusal != "" {
+		t.Fatalf("waitingAsk refused: %s", refusal)
+	}
+	var params ops.OrgMateMessageParams
+	if err := json.Unmarshal(ask.Proposal.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	p := ask.Proposal
+	if p.ID != "prop-1" || p.Kind != ops.ProposalMateMessage || p.Reason != hqLackingWords || p.ProjectID != "p-bill" || p.Summary != "Ask Kai (Billing)" ||
+		params.To != (ops.OrgMateAddress{ProjectID: "p-bill", MateName: "Kai"}) || params.Words != "Why do invoices fail?\n\nthe failing request:\nPOST /invoices 500" || params.Attachment != nil {
+		t.Errorf("waiting ask = %+v, params %+v", p, params)
+	}
+	for _, want := range []string{"Nothing was sent yet", "do not ask Kai (Billing) again", "Go on with the rest of your work"} {
+		if !strings.Contains(ask.Note, want) {
+			t.Errorf("note %q lacks %q", ask.Note, want)
+		}
+	}
+	in.AttachmentText = strings.Repeat("x", waitingWordsMax)
+	if _, refusal := waitingAsk("prop-2", peer, in, said); !strings.Contains(refusal, "shorter excerpt") {
+		t.Errorf("an ask over %d characters = %q, want it refused", waitingWordsMax, refusal)
+	}
+	if got := sendRefusal(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "owner_only", Said: "Jana lets only her own Mates ask Lea."}); got != "Jana lets only her own Mates ask Lea." {
+		t.Errorf("sendRefusal(owner_only) = %q, want HQ's words", got)
+	}
+	if got := sendRefusal(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "owner_only"}); got != ownerOnlyWords {
+		t.Errorf("sendRefusal(owner_only, no words) = %q, want %q", got, ownerOnlyWords)
 	}
 }
 

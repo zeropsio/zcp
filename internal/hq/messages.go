@@ -23,6 +23,10 @@ type Peer struct {
 	Receives bool `json:"receives"`
 	// SignedIn: a login HQ records for it has the owner as its signer.
 	SignedIn bool `json:"signedIn"`
+	// OwnerUserID and OwnerName are whose Mate it is: the owner's Zerops
+	// user id and name ("" when Zerops lists none, and from an older HQ).
+	OwnerUserID string `json:"ownerUserId"`
+	OwnerName   string `json:"ownerName"`
 }
 
 // MessageAttachment is an excerpt a message carries beside its words.
@@ -74,13 +78,27 @@ type SentMessage struct {
 	Delivery string    `json:"delivery"`
 }
 
-// Unreached is one of the owner's other Mates this Mate cannot ask: some,
-// not all, of the people who can use this Mate cannot open its project.
-// Lacking names them; Words is HQ's own sentence naming them and the way on.
+// Why HQ lists a Mate as unreached.
+const (
+	// PeerWaitsForSend: some, not all, of the people who can use this Mate
+	// cannot open its project, so an ask goes once a person who can sends it.
+	PeerWaitsForSend = "send"
+	// PeerOwnerOnly: its owner lets only their own Mates ask it.
+	PeerOwnerOnly = "owner_only"
+)
+
+// Unreached is a Mate this Mate cannot ask at once. Reason says why:
+// PeerWaitsForSend, PeerOwnerOnly, or "" from an older HQ, which lists here
+// only its owner's Mates some of its people cannot open and lets no ask to
+// them through. Lacking names the people who cannot open its project; Words
+// is HQ's own sentence on why and the way on.
 type Unreached struct {
 	ProjectID   string   `json:"projectId"`
 	ProjectName string   `json:"projectName"`
 	MateName    string   `json:"mateName"`
+	OwnerUserID string   `json:"ownerUserId"`
+	OwnerName   string   `json:"ownerName"`
+	Reason      string   `json:"reason"`
 	Lacking     []string `json:"lacking"`
 	Words       string   `json:"words"`
 }

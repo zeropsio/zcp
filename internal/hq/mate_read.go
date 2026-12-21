@@ -212,6 +212,11 @@ func (r MateRead) Chief() (*Chief, error) {
 	return readOf(r, MateState.Chief)
 }
 
+// Owner is the Zerops user id of the Mate's owner, read with the chief part.
+func (r MateRead) Owner() (string, error) {
+	return readOf(r, MateState.Owner)
+}
+
 type unreadChange struct {
 	repos  []string
 	branch string

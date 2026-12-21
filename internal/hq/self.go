@@ -15,8 +15,11 @@ import (
 type MateFacts struct {
 	Rev       int64  `json:"rev"`
 	ProjectID string `json:"projectId"`
-	Name      string `json:"name"`
-	Face      string `json:"face"`
+	// OwnerUserID is the Zerops user id of the Mate's owner, "" for none; HQ
+	// sends it with the chief and startCandidates parts.
+	OwnerUserID string `json:"ownerUserId"`
+	Name        string `json:"name"`
+	Face        string `json:"face"`
 	// StandupRequestedBy is the person who asked for the stand-up, or nil.
 	StandupRequestedBy *string `json:"standupRequestedBy"`
 	// AppID is the application HQ holds the Mate in, nil for none.

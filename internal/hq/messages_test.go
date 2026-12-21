@@ -12,13 +12,14 @@ import (
 
 // witness: internal/hq/client.go | BuildID: refusal.BuildID, Said: refusal.Words} → BuildID: refusal.BuildID}
 // witness: internal/hq/messages.go | 	Unreached []Unreached `json:"unreached"` → 	Unreached []Unreached `json:"-"`
+// witness: internal/hq/messages.go | 	Reason      string   `json:"reason"` → 	Reason      string   `json:"-"`
 func TestClient_HMUnreached_HQsWordsOnWhoCannotBeAskedReachTheCaller(t *testing.T) {
 	t.Parallel()
 	const words = "Dana can use this Mate but cannot open the asked Mate's project in Zerops, so this Mate cannot ask it."
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, `{"mates":[{"projectId":"p-blog","projectName":"","mateName":"Milo","awake":true,"receives":true,"signedIn":true}],"unreached":[{"projectId":"p-ops","projectName":"","mateName":"Vera","lacking":["Dana"],"words":"`+words+`"}]}`)
+			_, _ = io.WriteString(w, `{"mates":[{"projectId":"p-blog","projectName":"","mateName":"Milo","awake":true,"receives":true,"signedIn":true}],"unreached":[{"projectId":"p-ops","projectName":"","mateName":"Vera","ownerUserId":"u-jana","ownerName":"Jana","reason":"send","lacking":["Dana"],"words":"`+words+`"}]}`)
 			return
 		}
 		w.WriteHeader(http.StatusForbidden)
@@ -33,7 +34,7 @@ func TestClient_HMUnreached_HQsWordsOnWhoCannotBeAskedReachTheCaller(t *testing.
 	}
 	want := PeerList{
 		Mates:     []Peer{{ProjectID: "p-blog", MateName: "Milo", Awake: true, Receives: true, SignedIn: true}},
-		Unreached: []Unreached{{ProjectID: "p-ops", MateName: "Vera", Lacking: []string{"Dana"}, Words: words}},
+		Unreached: []Unreached{{ProjectID: "p-ops", MateName: "Vera", OwnerUserID: "u-jana", OwnerName: "Jana", Reason: PeerWaitsForSend, Lacking: []string{"Dana"}, Words: words}},
 	}
 	if !reflect.DeepEqual(peers, want) {
 		t.Errorf("peers = %+v, want %+v", peers, want)
