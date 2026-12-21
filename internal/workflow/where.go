@@ -563,8 +563,39 @@ type WhereStage struct {
 	Hostname, Part, Version, Unread string
 	// MainRun is the state the runs value holds for the stage's main run
 	// (mate.Run.State), "" when it holds none; MainFailed is a failed main
-	// run's newest version's commit.
-	MainRun, MainFailed string
+	// run's newest version's commit; MainAddress is the address main serves
+	// at, "" when the runs value holds none.
+	MainRun, MainFailed, MainAddress string
+}
+
+// mainRunWords is a stage line's words for its main run: what serves and
+// where, never a bare "running", which an agent read as a build still
+// running and told the person main had no address yet.
+func mainRunWords(stage WhereStage) string {
+	at := ""
+	if stage.MainAddress != "" {
+		at = " at " + stage.MainAddress
+	}
+	switch stage.MainRun {
+	case "running":
+		if at == "" {
+			return "; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover"
+		}
+		return "; main is built and serves" + at + ": that is its address"
+	case "asleep":
+		return "; main is built and asleep" + at + ": opening it wakes it"
+	case "waking":
+		return "; main is built and waking" + at
+	case "building":
+		return "; main's new version is building" + at
+	case "failed":
+		words := "; main's newest build failed"
+		if stage.MainFailed != "" {
+			words += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))]
+		}
+		return words
+	}
+	return "; main run " + stage.MainRun + at
 }
 
 // WhereNoPart is where's line for a project with no part yet, the turn on
@@ -646,10 +677,7 @@ func RenderWhere(facts WhereFacts) string {
 			version = "runs no deployed version"
 		}
 		if stage.MainRun != "" {
-			version += "; main run " + stage.MainRun
-			if stage.MainFailed != "" {
-				version += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))]
-			}
+			version += mainRunWords(stage)
 		}
 		lines = append(lines, fmt.Sprintf("stage %s (part %s) %s", stage.Hostname, stage.Part, version))
 	}

@@ -581,7 +581,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 				item.Version = got.value
 			}
 			if run, ok := mainRuns[stage.Hostname]; ok {
-				item.MainRun, item.MainFailed = run.State, run.FailedCommit
+				item.MainRun, item.MainFailed, item.MainAddress = run.State, run.FailedCommit, run.Address
 			}
 			facts.Stages = append(facts.Stages, item)
 		}

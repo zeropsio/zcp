@@ -215,20 +215,23 @@ func TestWhere_WHSTAGE_PreservesActiveVersionName(t *testing.T) {
 	}
 }
 
-// WH-MAINRUN — A stage's line adds its main run's state as the runs value holds it, and the commit a failed main run failed at.
-// witness: internal/workflow/where.go | 			version += "; main run " + stage.MainRun → 			version += ""
-// witness: internal/workflow/where.go | 				version += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))] → 				version += ""
+// WH-MAINRUN — A stage's line adds its main run's state as the runs value holds it, in words no agent reads as a build still running, the address main serves at, and the commit a failed main run failed at.
+// witness: internal/workflow/where.go | 			version += mainRunWords(stage) → 			version += ""
+// witness: internal/workflow/where.go | 		at = " at " + stage.MainAddress → 		at = ""
+// witness: internal/workflow/where.go | 			words += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))] → 			words += ""
 func TestWhere_WHMAINRUN_StageLineSaysItsMainRunsState(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ state, failed, want string }{
-		{"building", "", "runs main 7e2d4c1; main run building"},
-		{"running", "", "runs main 7e2d4c1; main run running"},
-		{"failed", "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432", "runs main 7e2d4c1; main run failed at 9f8e7d6"},
-		{"", "", "runs main 7e2d4c1"},
+	for _, tc := range []struct{ state, failed, address, want string }{
+		{"building", "", "", "runs main 7e2d4c1; main's new version is building"},
+		{"running", "", "https://apistage-1c2d.prg1.zerops.app", "runs main 7e2d4c1; main is built and serves at https://apistage-1c2d.prg1.zerops.app: that is its address"},
+		{"running", "", "", "runs main 7e2d4c1; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover"},
+		{"asleep", "", "https://apistage-1c2d.prg1.zerops.app", "runs main 7e2d4c1; main is built and asleep at https://apistage-1c2d.prg1.zerops.app: opening it wakes it"},
+		{"failed", "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432", "", "runs main 7e2d4c1; main's newest build failed at 9f8e7d6"},
+		{"", "", "", "runs main 7e2d4c1"},
 	} {
-		t.Run(tc.state, func(t *testing.T) {
+		t.Run(tc.state+tc.address, func(t *testing.T) {
 			t.Parallel()
-			facts := WhereFacts{ReadAt: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC), Stages: []WhereStage{{Hostname: "apistage", Part: "api", Version: "main 7e2d4c1", MainRun: tc.state, MainFailed: tc.failed}}}
+			facts := WhereFacts{ReadAt: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC), Stages: []WhereStage{{Hostname: "apistage", Part: "api", Version: "main 7e2d4c1", MainRun: tc.state, MainFailed: tc.failed, MainAddress: tc.address}}}
 			want := "Where the work stands, read by zcp at 2026-11-25T12:00:00Z. A tool result you received after that is newer.\nstage apistage (part api) " + tc.want
 			if got := RenderWhere(facts); got != want {
 				t.Errorf("got %q, want %q", got, want)
