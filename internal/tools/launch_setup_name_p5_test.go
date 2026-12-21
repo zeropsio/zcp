@@ -133,49 +133,6 @@ func TestResolveLaunchSetupName_CascadePrecedence(t *testing.T) {
 	}
 }
 
-// launchTargetSetupName cascade (sister helper for the source-control
-// gate + pipelineCheckInputs construction). Same precedence as
-// resolveLaunchSetupName but takes WorkflowInput directly.
-func TestLaunchTargetSetupName_CascadePrecedence(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, ".zcp", "state")
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
-		Hostname:         "apidev",
-		Mode:             topology.PlanModeStandard,
-		Stages:           []topology.StageRef{{Hostname: "apistage", SetupName: "stage-from-meta"}},
-		PrimarySetupName: "primary-from-meta",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Run("override beats meta", func(t *testing.T) {
-		t.Parallel()
-		got := launchTargetSetupName(stateDir, "apidev",
-			WorkflowInput{ProdSetupNameOverride: "explicit"})
-		if got != "explicit" {
-			t.Errorf("got %q, want explicit", got)
-		}
-	})
-	t.Run("meta.StageSetupName when no override", func(t *testing.T) {
-		t.Parallel()
-		got := launchTargetSetupName(stateDir, "apidev", WorkflowInput{})
-		if got != "stage-from-meta" {
-			t.Errorf("got %q, want stage-from-meta", got)
-		}
-	})
-	t.Run("prod fallback when meta absent", func(t *testing.T) {
-		t.Parallel()
-		got := launchTargetSetupName(stateDir, "non-existent-host", WorkflowInput{})
-		if got != "prod" {
-			t.Errorf("got %q, want prod (deferred legacy default)", got)
-		}
-	})
-}
-
 // repoRootFromHere walks up from the current test file's working
 // directory to the repo root (looks for go.mod). Used by the
 // constant-grep test to scan internal/ from a deterministic root.

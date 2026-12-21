@@ -44,7 +44,7 @@ const productionDefaultLocation = "eu-central"
 
 // legacyDefaultSetupName is the deferred plan §P5 fallback the composer
 // uses when the caller-supplied SetupName is empty. The handler-side
-// cascade (resolveLaunchSetupName + launchTargetSetupName) keeps this
+// cascade (resolveLaunchSetupName) keeps this
 // constant as the tail entry so existing tests + flow-eval scenarios
 // continue to work; a follow-up that seeds PrimarySetupName /
 // StageSetupName on launch test fixtures will let us flip the empty

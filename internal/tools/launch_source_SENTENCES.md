@@ -1,0 +1,1 @@
+- LS-OVERRIDE — Launch's source gate checks each promoted runtime's zerops.yaml for the setup that runtime promotes, its per-promotable override included. Breaks: a launch whose runtime names its setup by override is refused for a missing `setup: prod` the composer never builds, or a missing setup on a second runtime passes the gate.

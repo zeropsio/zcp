@@ -1487,14 +1487,44 @@ func readAndValidateSourceState(
 		)
 	}
 
-	// A part whose pair is keyed by its dev pool is read from its origin and
-	// its stage, never the pool (§10 P-LP-17, P-LP-20).
+	// Every promoted runtime is read and checked with the setup it promotes,
+	// resolved once by resolveLaunchRuntimes (its per-promotable override
+	// included) — the setup the composer builds production with.
+	var first *LaunchSourceState
+	for _, r := range resolveLaunchRuntimes(stateDir, input) {
+		source, transient, blocker := readAndValidateRuntimeSource(ctx, client, sshDeployer, rt, corpus, sourceProjectID, stateDir, r, auditFail)
+		if blocker != nil {
+			return nil, transient, blocker
+		}
+		if first == nil {
+			first = source
+		}
+	}
+	return first, false, nil
+}
+
+// readAndValidateRuntimeSource reads one promoted runtime's source and checks
+// the prerequisites its launch needs: a zerops.yaml carrying the setup the
+// runtime promotes, and a git remote. A part whose pair is keyed by its dev
+// pool is read from its origin and its stage, never the pool (§10 P-LP-17,
+// P-LP-20).
+func readAndValidateRuntimeSource(
+	ctx context.Context,
+	client platform.Client,
+	sshDeployer ops.SSHDeployer,
+	rt runtime.Info,
+	corpus []workflow.KnowledgeAtom,
+	sourceProjectID string,
+	stateDir string,
+	r resolvedLaunchRuntime,
+	auditFail func(string),
+) (*LaunchSourceState, bool, *mcp.CallToolResult) {
 	var source *LaunchSourceState
 	var err error
-	if meta, _ := workflow.FindServiceMeta(stateDir, input.TargetService); meta.DevIsPool() {
-		source, err = readPoolPartSourceState(ctx, client, rt, sourceProjectID, meta, input.TargetService)
+	if meta, _ := workflow.FindServiceMeta(stateDir, r.ChoiceHostname); r.DevIsPool && meta != nil {
+		source, err = readPoolPartSourceState(ctx, client, rt, sourceProjectID, meta, r.ChoiceHostname)
 	} else {
-		source, err = readSourceState(ctx, client, sshDeployer, rt, sourceProjectID, input.TargetService, "")
+		source, err = readSourceState(ctx, client, sshDeployer, rt, sourceProjectID, r.PushHostname, "")
 	}
 	if err != nil {
 		auditFail("read source state: " + err.Error())
@@ -1510,10 +1540,10 @@ func readAndValidateSourceState(
 			"Source zerops.yaml is missing — write it (with the production setup block), commit, push, then re-call the launch workflow.",
 		)
 	}
-	wantSetup := launchTargetSetupName(stateDir, input.TargetService, input)
+	wantSetup := r.SetupName
 	if !hasSetupNamed(source.ZeropsYAMLBody, wantSetup) {
 		availableNames, _ := listSetupNames(source.ZeropsYAMLBody)
-		auditFail(fmt.Sprintf("source zerops.yaml lacks `setup: %s` block (found: %s)", wantSetup, strings.Join(availableNames, ", ")))
+		auditFail(fmt.Sprintf("%s: source zerops.yaml lacks `setup: %s` block (found: %s)", r.PushHostname, wantSetup, strings.Join(availableNames, ", ")))
 		// Item #6: derive a concrete proposed block from the source's
 		// existing dev/stage setup. Agent applies + tweaks instead of
 		// guessing from a generic template. Falls back to the generic
@@ -1521,11 +1551,11 @@ func readAndValidateSourceState(
 		proposed, framed, derr := deriveProdSetupBlock(source.ZeropsYAMLBody)
 		if derr != nil {
 			return nil, false, launchSourceControlBlockerResponse(corpus,
-				prodSetupMissingGenericMessage(wantSetup, availableNames),
+				r.PushHostname+": "+prodSetupMissingGenericMessage(wantSetup, availableNames),
 			)
 		}
 		return nil, false, launchSourceControlBlockerResponse(corpus,
-			prodSetupGuidanceWithBlock(wantSetup, availableNames, proposed, framed),
+			r.PushHostname+": "+prodSetupGuidanceWithBlock(wantSetup, availableNames, proposed, framed),
 		)
 	}
 	if source.RepoURL == "" {
@@ -1535,22 +1565,6 @@ func readAndValidateSourceState(
 		)
 	}
 	return source, false, nil
-}
-
-// launchTargetSetupName runs the same source-meta cascade used by the
-// launchTargetSetupName resolves the production setup name for one target
-// hostname for the pre-launch source gate + pipelineCheckInputs sites, so the
-// integration recommendation announced to the user matches what the launch
-// composer actually wrote into the production import yaml. It loads the source
-// meta and DELEGATES to resolveLaunchSetupName — the SINGLE owner of the
-// override → meta.ProdSetupName → meta.StageSetupName → meta.PrimarySetupName →
-// legacy "prod" cascade — so the gate and the bundle composer cannot drift
-// (this used to hand-copy the same ladder; the copy's doc-comment had already
-// gone stale, omitting ProdSetupName).
-func launchTargetSetupName(stateDir, targetHostname string, input WorkflowInput) string {
-	meta, _ := workflow.FindServiceMeta(stateDir, targetHostname)
-	name, _ := resolveLaunchSetupName(LaunchPromotableInput{Hostname: targetHostname}, strings.TrimSpace(input.ProdSetupNameOverride), meta)
-	return name
 }
 
 // boolStr returns t when cond, f otherwise.

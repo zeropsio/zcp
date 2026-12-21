@@ -243,7 +243,7 @@ func pipelineRuntimesForState(stateDir string, input WorkflowInput, state *launc
 	return []launchRuntimeProd{{
 		ProdHostname: prod,
 		RepoURL:      state.SourceRepoURL,
-		SetupName:    launchTargetSetupName(stateDir, state.TargetServiceHostname, input),
+		SetupName:    firstResolvedRuntime(resolveLaunchRuntimes(stateDir, WorkflowInput{TargetService: state.TargetServiceHostname, ProdSetupNameOverride: input.ProdSetupNameOverride})).SetupName,
 	}}
 }
 
