@@ -46,8 +46,7 @@ violations) BEFORE re-calling `complete-phase`. Steady state is
 two calls per codebase: first surfaces everything; second
 confirms. Don't queue fixes one-at-a-time — that's the anti-pattern
 run-32's feature-backend hit on `scaffold-yaml-leaked-comment`
-post-feature. The mechanic mirrors scaffold's close-out; see
-`briefs/feature/content_extension.md` for the full rule.
+post-feature. The mechanic mirrors scaffold's close-out.
 
 ## Per-feature commits — use the safe template, never the naked form
 

@@ -386,14 +386,15 @@ func TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends(t *testi
 			t.Fatal(err)
 		}
 		comp := composeLabWithYAML(t, lab, recipeReconcileClient(workerStage), recipePreviewYAML)
-		part, found, err := recipePartOf(t.Context(), comp, "workerstage")
-		if err != nil || !found {
-			t.Fatalf("part of workerstage = %+v, %v, %v", part, found, err)
-		}
-		tiers, err := planRecipeService(t.Context(), comp, part)
+		read, err := readRecipeTiers(t.Context(), comp)
 		if err != nil {
 			t.Fatal(err)
 		}
+		part, found := read.partOf("workerstage")
+		if !found {
+			t.Fatalf("part of workerstage = %+v, not found", part)
+		}
+		tiers := read.plan([]recipePart{part})
 		want := []string{"0 — AI Agent: adds workerstage", "3 — Stage: adds worker", "4 — Small Production: adds worker"}
 		if got := serviceTierEdits(tiers); strings.Join(got, "; ") != strings.Join(want, "; ") {
 			t.Errorf("service=workerstage edits = %q, want %q", got, want)

@@ -72,7 +72,7 @@ func TestGroupRecipe_RPUncomposed_RequiredUntilItComposes(t *testing.T) {
 	if text := strings.Join(texts, "\n"); !strings.Contains(text, "REQUIRED") || !strings.Contains(text, step) {
 		t.Errorf("a develop start does not carry the step:\n%s", text)
 	}
-	if got := readRecipeRequired(lab.stateDir); len(got) != 1 || got[0] != step {
+	if got := readRecipeRecord(lab.stateDir).Required; len(got) != 1 || got[0] != step {
 		t.Errorf("the step status reads = %v, want %q", got, step)
 	}
 
@@ -83,7 +83,7 @@ func TestGroupRecipe_RPUncomposed_RequiredUntilItComposes(t *testing.T) {
 	if len(report.required) != 0 {
 		t.Errorf("required = %v after the code landed, want none", report.required)
 	}
-	if got := readRecipeRequired(lab.stateDir); len(got) != 0 {
+	if got := readRecipeRecord(lab.stateDir).Required; len(got) != 0 {
 		t.Errorf("status still reads a required step: %v", got)
 	}
 	opened := lab.hq.findOf(labMate, labApp, hq.RecipeRepo)

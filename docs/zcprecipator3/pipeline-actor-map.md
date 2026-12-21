@@ -115,9 +115,6 @@ sections are estimated from typical run shapes.
 ║                                                                      ║
 ║   (run-21 R3-2: yaml-comment-style.md DROPPED — bare-yaml contract   ║
 ║    applies at feature too; teaching belongs in codebase-content)     ║
-║   (run-22 R2-RC-5: feature/content_extension.md marked DEPRECATED —  ║
-║    has been unloaded by BuildFeatureBrief since run-16 §6.2; header  ║
-║    marker added so future maintainers don't edit-without-effect)     ║
 ║                                                                      ║
 ║ READS — conditional                                                  ║
 ║   principles/init-commands-model.md  ─ planDeclaresSeed              ║
@@ -592,12 +589,6 @@ down once env-content is fully slimmed).
 `principles/yaml-comment-style.md` was dropped at feature by run-21
 R3-2 — same reasoning as scaffold (bare-yaml authoring contract;
 comment-style teaching belongs in codebase-content).
-
-`briefs/feature/content_extension.md` is **deprecated** (run-22
-R2-RC-5) — has not been loaded by `BuildFeatureBrief` since run-16
-§6.2. Header marker added so future maintainers don't edit-without-
-effect; FIX_SPEC `R2-RC-5` deprecation rationale + active-atom map
-in [`runs/22/CODEX_VERIFICATION.md` Tables A + B](runs/22/CODEX_VERIFICATION.md#L549).
 
 ### Atoms — conditional
 

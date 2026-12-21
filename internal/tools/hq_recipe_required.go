@@ -195,12 +195,6 @@ func recipeHeldBackSteps(layout recipe.Layout) []string {
 // that tries again once the step is done.
 const recipeRequiredAgain = `Then call zerops_workflow action="group-recipe", or let the next develop start try again.`
 
-// readRecipeRequired is what the last recipe pass recorded as required;
-// none when it recorded nothing or the record cannot be read.
-func readRecipeRequired(stateDir string) []string {
-	return readRecipeRecord(stateDir).Required
-}
-
 // readRecipeRecord is what the last recipe pass recorded; empty when it
 // recorded nothing or the record cannot be read.
 func readRecipeRecord(stateDir string) recipeRequiredRecord {

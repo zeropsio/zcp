@@ -164,7 +164,7 @@ func TestGroupRecipe_TierClosure_RefusalIsARequiredStep(t *testing.T) {
 	if closureStepOf(resp.Required) != step || !strings.Contains(resp.Message, "REQUIRED") {
 		t.Errorf("bootstrap response = required %v, message %q; want the step required and said", resp.Required, resp.Message)
 	}
-	if got := readRecipeRequired(lab.stateDir); closureStepOf(got) != step {
+	if got := readRecipeRecord(lab.stateDir).Required; closureStepOf(got) != step {
 		t.Errorf("the steps status reads = %v, want %q among them", got, step)
 	}
 	if text := recipeStatusText(t, lab); !strings.Contains(text, "→ REQUIRED: "+step) {
@@ -179,8 +179,8 @@ func TestGroupRecipe_TierClosure_StepGoneOnceItComposes(t *testing.T) {
 	t.Parallel()
 	lab := newClosureLab(t)
 	lab.proposeRecipe(lab.mock)
-	if closureStepOf(readRecipeRequired(lab.stateDir)) == "" {
-		t.Fatalf("the refusal is no required step: %v", readRecipeRequired(lab.stateDir))
+	if closureStepOf(readRecipeRecord(lab.stateDir).Required) == "" {
+		t.Fatalf("the refusal is no required step: %v", readRecipeRecord(lab.stateDir).Required)
 	}
 
 	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": closureFixed})
@@ -189,7 +189,7 @@ func TestGroupRecipe_TierClosure_StepGoneOnceItComposes(t *testing.T) {
 	if len(report.required) != 0 {
 		t.Errorf("required = %v once the recipe composes, want none (lines %v)", report.required, report.lines)
 	}
-	if got := readRecipeRequired(lab.stateDir); len(got) != 0 {
+	if got := readRecipeRecord(lab.stateDir).Required; len(got) != 0 {
 		t.Errorf("status still reads a required step: %v", got)
 	}
 	if text := recipeStatusText(t, lab); strings.Contains(text, "REQUIRED") {
@@ -208,8 +208,8 @@ func TestGroupRecipe_NonClosureComposeError_NoClosureStep(t *testing.T) {
 	t.Parallel()
 	lab := newClosureLab(t)
 	lab.proposeRecipe(lab.mock)
-	if closureStepOf(readRecipeRequired(lab.stateDir)) == "" {
-		t.Fatalf("the refusal is no required step: %v", readRecipeRequired(lab.stateDir))
+	if closureStepOf(readRecipeRecord(lab.stateDir).Required) == "" {
+		t.Fatalf("the refusal is no required step: %v", readRecipeRecord(lab.stateDir).Required)
 	}
 
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
@@ -228,7 +228,7 @@ func TestGroupRecipe_NonClosureComposeError_NoClosureStep(t *testing.T) {
 	if len(report.required) != 1 || !strings.Contains(report.required[0], `action="set-default-setup"`) {
 		t.Errorf("required = %v, want the unrecorded stage setup's step alone (lines %v)", report.required, report.lines)
 	}
-	if got := readRecipeRequired(lab.stateDir); closureStepOf(got) != "" || len(got) != len(report.required) {
+	if got := readRecipeRecord(lab.stateDir).Required; closureStepOf(got) != "" || len(got) != len(report.required) {
 		t.Errorf("the steps status reads = %v, want %v", got, report.required)
 	}
 }
@@ -240,8 +240,8 @@ func TestGroupRecipe_TierClosure_NothingLeftToCompose_StepGone(t *testing.T) {
 	t.Parallel()
 	lab := newClosureLab(t)
 	lab.proposeRecipe(lab.mock)
-	if closureStepOf(readRecipeRequired(lab.stateDir)) == "" {
-		t.Fatalf("the refusal is no required step: %v", readRecipeRequired(lab.stateDir))
+	if closureStepOf(readRecipeRecord(lab.stateDir).Required) == "" {
+		t.Fatalf("the refusal is no required step: %v", readRecipeRecord(lab.stateDir).Required)
 	}
 
 	if err := workflow.DeleteServiceMeta(lab.stateDir, "appdev"); err != nil {
@@ -249,7 +249,7 @@ func TestGroupRecipe_TierClosure_NothingLeftToCompose_StepGone(t *testing.T) {
 	}
 	lab.proposeRecipe(lab.mock)
 
-	if got := readRecipeRequired(lab.stateDir); len(got) != 0 {
+	if got := readRecipeRecord(lab.stateDir).Required; len(got) != 0 {
 		t.Errorf("status still reads a required step with no pair left: %v", got)
 	}
 }

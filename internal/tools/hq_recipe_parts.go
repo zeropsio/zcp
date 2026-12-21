@@ -410,17 +410,6 @@ func (t recipeTiers) newParts() []recipeNamedPart {
 	return parts
 }
 
-// recipePartOf is the part host names in this Mate's composed tiers or in
-// main's (recipeTiers.partOf), and whether one does.
-func recipePartOf(ctx context.Context, comp groupRecipeComposition, host string) (recipePart, bool, error) {
-	t, err := readRecipeTiers(ctx, comp)
-	if err != nil {
-		return recipePart{}, false, err
-	}
-	part, found := t.partOf(host)
-	return part, found, nil
-}
-
 // recipeTierFiles are the composed recipe's tier files.
 func recipeTierFiles(files []recipe.File) []recipe.File {
 	var tiers []recipe.File
@@ -430,16 +419,6 @@ func recipeTierFiles(files []recipe.File) []recipe.File {
 		}
 	}
 	return tiers
-}
-
-// planRecipeService is, for each tier file on main, what bringing part into
-// line with this Mate does (recipeTiers.tierEdit).
-func planRecipeService(ctx context.Context, comp groupRecipeComposition, part recipePart) ([]recipeServiceTier, error) {
-	t, err := readRecipeTiers(ctx, comp)
-	if err != nil {
-		return nil, err
-	}
-	return t.plan([]recipePart{part}), nil
 }
 
 // recipeTierBodies writes each planned tier's body over main.

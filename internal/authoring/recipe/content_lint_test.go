@@ -413,26 +413,6 @@ func TestScaffoldBrief_TeachesEditInPlace(t *testing.T) {
 	}
 }
 
-// TestContentExtensionAtom_MarkedDeprecated — run-22 R2-RC-5. The atom
-// is no longer loaded by `BuildFeatureBrief` (retired in run-16 §6.2)
-// and feature-phase teaching now lives in mount-vs-container.md. The
-// header comment marks the atom as deprecated so future authors don't
-// extend it.
-func TestContentExtensionAtom_MarkedDeprecated(t *testing.T) {
-	t.Parallel()
-
-	body, err := readAtom("briefs/feature/content_extension.md")
-	if err != nil {
-		t.Fatalf("read atom: %v", err)
-	}
-	if !strings.Contains(body, "Deprecated") {
-		t.Error("content_extension.md must carry a Deprecated marker (run-22 R2-RC-5)")
-	}
-	if !strings.Contains(body, "no longer loaded") {
-		t.Error("content_extension.md deprecation note must explain the atom is no longer loaded")
-	}
-}
-
 // TestEnvContentBrief_KeepsTierFlavorComments — run-22 R2-RC-6. The
 // per_tier_authoring atom must distinguish "canonical-set dedup"
 // (strip cross-tier repetition) from "per-tier flavor" (keep 1-2 line
