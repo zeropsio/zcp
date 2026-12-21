@@ -793,7 +793,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	}
 	pending := slices.DeleteFunc(slices.Clone(named), func(a namedAddress) bool {
 		return slices.ContainsFunc(letGo, func(l workflow.HQOriginLetGoRecord) bool {
-			if l.At.Before(since) {
+			if l.At.Before(since) && !l.Answered {
 				return false
 			}
 			was := repositoryAddresses(l.URL)

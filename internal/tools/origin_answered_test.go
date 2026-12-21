@@ -11,11 +11,12 @@ import (
 
 // OR-ANSWERED — The Mate's tell that the person answered an origin ask
 // outside GitHub ends zcp's open ask of that address and lets the address
-// go, so a plan the ask held, or whose task names the address, goes on while
-// HQ records no origin; the same tell again ends nothing and is no error, a
+// go, so a plan the ask held, or whose task names the address (in a bootstrap
+// started after the answer too), goes on while HQ records no origin; the same tell again ends nothing and is no error, a
 // GitHub address is refused (HQ's record ends that ask), and an open ask of
 // another address stays open.
-// witness: internal/tools/origin_answered.go | if err := letGoOf(stateDir, ask); err != nil { → if err := workflow.RecordHQOriginLetGo(stateDir, ask); err != nil {
+// witness: internal/tools/origin_answered.go | if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/pooled_part.go | if l.At.Before(since) && !l.Answered { → if l.At.Before(since) {
 // witness: internal/tools/origin_answered.go | if ops.IsGitHubRepository(w.URL) { → if false {
 func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 	t.Parallel()
@@ -38,7 +39,6 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
-			since := time.Now().Add(-time.Minute)
 			if tt.asked != "" {
 				if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: tt.asked, Repo: "app"}); err != nil {
 					t.Fatal(err)
@@ -66,7 +66,8 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 				t.Errorf("the plan is still held by the ask: %v", err)
 			}
 			named := repositoryAddresses("Bring in the code from " + gitlab)
-			if err := originNamedFirst(stateDir, unanswered, "app", named, since); err != nil {
+			later := time.Now().Add(time.Minute) // a bootstrap started after the answer
+			if err := originNamedFirst(stateDir, unanswered, "app", named, later); err != nil {
 				t.Errorf("the plan naming %s is still held: %v", gitlab, err)
 			}
 		})

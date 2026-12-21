@@ -126,15 +126,29 @@ func HQOriginAsks(stateDir string) ([]HQOriginAsk, error) {
 // bootstrap no longer holds the plan back.
 const hqOriginLetGoDir = "hq/origin-let-go"
 
-// HQOriginLetGoRecord is one address let go of, and when.
+// HQOriginLetGoRecord is one address let go of, and when. Answered: the
+// person answered its card outside GitHub (the Mate's tell, zcp origin
+// answered), where the card's answer is the only record of the pick, so it
+// holds for every later bootstrap, not only the one it was let go of in.
 type HQOriginLetGoRecord struct {
-	URL string    `json:"url"`
-	At  time.Time `json:"at"`
+	URL      string    `json:"url"`
+	At       time.Time `json:"at"`
+	Answered bool      `json:"answered,omitempty"`
 }
 
 // RecordHQOriginLetGo keeps that the agent let go of ask.URL for ask.Repo
 // now.
 func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk) error {
+	return recordHQOriginLetGo(stateDir, ask, false)
+}
+
+// RecordHQOriginAnswered keeps that the person answered the card of ask
+// outside GitHub now: a let-go that holds for every later bootstrap.
+func RecordHQOriginAnswered(stateDir string, ask HQOriginAsk) error {
+	return recordHQOriginLetGo(stateDir, ask, true)
+}
+
+func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered bool) error {
 	urls, err := HQOriginLetGo(stateDir, ask.Repo)
 	if err != nil {
 		return err
@@ -144,7 +158,7 @@ func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("origin let-go record mkdir: %w", err)
 	}
-	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, At: time.Now().UTC().Truncate(time.Second)})
+	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, At: time.Now().UTC().Truncate(time.Second), Answered: answered})
 	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, urls); err != nil {
 		return fmt.Errorf("write origin let-go record: %w", err)
 	}

@@ -67,7 +67,10 @@ func OriginAnswered(stateDir, rawURL, repo string) (OriginAnsweredResult, error)
 		return result, &OriginAnsweredRefusalError{Code: originAnsweredAskDiffers,
 			Message: fmt.Sprintf("the open ask of %s names %s, not %s: it stays open", w.Repo, ask.URL, w.URL)}
 	}
-	if err := letGoOf(stateDir, ask); err != nil {
+	if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
+		return result, err
+	}
+	if err := workflow.RecordHQOriginAnswered(stateDir, ask); err != nil {
 		return result, err
 	}
 	result.Ended = true
