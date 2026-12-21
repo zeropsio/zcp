@@ -765,7 +765,7 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 // repository, and among several such an address is the other bootstrap's;
 // several addresses none in refuse naming each; a state that does not read
 // refuses.
-// witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, a.URL) { → if false {
+// witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, a.URL) { → if originRecorded(rows, repository, a.URL+"/x") {
 // witness: internal/tools/pooled_part.go | if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && open { → if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && !open {
 // witness: internal/tools/pooled_part.go | if l.At.Before(since) { → if false {
 // witness: internal/tools/pooled_part.go | case held >= 0 && len(named) == 1: → case held >= 0:
