@@ -1477,7 +1477,7 @@ or a listed change with `same-files`. Where the person's default is to be asked,
 `nothing-in-common` starts the branch from main and asks nobody: only work that touches a waiting
 change's files is the person's call. `candidates.start` carries `{repo, candidates}` when the agent
 needs to resolve a base. An `ask` answers `requested.start` with
-`{id, repo, work, candidates, likely, reason}`. In both replies an entry is
+`{id, repo, work, candidates, likely, reason, branch}` (`branch`, the new branch, is optional). In both replies an entry is
 `{number, version, title, authorUserId, acceptedAt}`. Main is always a choice. Both replies
 reserve nothing. On `requested.start` the agent says one sentence and ends its turn. Mate
 opens the `start` ask with that payload. Its answer is `main` or `change:<number>@<version>`,
@@ -1503,6 +1503,14 @@ Draft asks the person: `requested.start` also carries `why: "same-files"` and `p
 `admitted`. Each start answers its one sentence as `placed`. A `combine` is sent to HQ at the open
 as `combine`, and a placement kept past the branch's leases is read back at its open (zcp
 `internal/ops/lease_place.go`).
+
+A turn that serves another Mate's message (`ZCP_SERVING_FILE` names a message, §6.10, C-17)
+draws no card: no person watches it. zcp acquires the likely start in its place: a new Draft
+from main where the card offers one, else the Draft the work names (`into`), else the asked
+likely Accepted version, and its `nextActions` tell the agent to say in its answer which start it
+took and to ask the asker there when another start would change the work. A card with no such
+start (work into a Draft set to merge while HQ admits no new Draft) acquires nothing and the
+question goes back in the answer (zcp `internal/tools/lease.go` mateServedStart).
 
 `zcp preview` opens a Draft. From zcp 9.298.0, it accepts
 `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` for a lease or

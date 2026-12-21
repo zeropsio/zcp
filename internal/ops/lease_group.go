@@ -226,6 +226,8 @@ type LeaseStartOffer struct {
 	Why    string
 	Places []LeaseStartPlace
 	Into   *LeaseStartInto
+	// Branch is the new branch the acquire names, which the card shows.
+	Branch string
 }
 
 type LeaseAcquireOutcome struct {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -239,7 +240,9 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 		// card draws the candidates and main alone.
 		Why    string            `json:"why,omitempty"`
 		Places []leaseStartPlace `json:"places,omitempty"`
-	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason}
+		// Branch is the new branch the work starts on, which z3 reads as optional.
+		Branch string `json:"branch,omitempty"`
+	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason, Branch: offer.Branch}
 	if len(offer.Places) > 0 {
 		question.Why = offer.Why
 		for _, p := range offer.Places {
@@ -262,10 +265,10 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 	var first string
 	for _, p := range offer.Places {
 		switch {
-		case p.Place == "into" && offer.Why == ops.PlaceWhySetToMerge:
+		case p.Place == placeInto && offer.Why == ops.PlaceWhySetToMerge:
 			first = fmt.Sprintf("Say one sentence: #%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again; the card asks whether it goes into #%d or becomes a Draft of its own. End your turn. ", p.Change, p.Change, p.Change)
 			into = fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place) and hand it over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".", p.Change, p.Change, p.Branch, p.Branch)
-		case p.Place == "on" && p.Version == 0:
+		case p.Place == placeOn && p.Version == 0:
 			first = fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on its branch), so the person can accept it. Then say one sentence: accept #%d first and this work starts as its own Draft on it, or it goes into #%d; the card asks. End your turn. ", p.Change, p.Change, p.Change, p.Change)
 		}
 	}
@@ -274,6 +277,16 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 	}
 	return first + answers + into
 }
+
+// The places of a placed card (ops.LeaseStartPlace).
+const (
+	placeInto = "into"
+	placeOn   = "on"
+	placeMain = "main"
+)
+
+// newDraftFromMain names the start a Mate-served acquire takes most often.
+const newDraftFromMain = "a new Draft from main"
 
 // leaseStartPlace is one row of the placed card, as z3 draws it.
 type leaseStartPlace struct {
@@ -493,14 +506,31 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// The refusal names every pool: it does not identify which token failed.
 		return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
 	}
+	took := ""
+	if change.Offer != nil && change.Offer.Into == nil && rt.MateEnabled && servesMateMessage() {
+		// No person watches a run that serves a Mate's message: it takes
+		// the likely start instead of a card (LA-MATE-PRINCIPAL).
+		start, words, ok := mateServedStart(change.Offer)
+		if ok {
+			change, err = ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
+			if err != nil {
+				return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
+			}
+		}
+		if !ok || (change.Offer != nil && change.Offer.Into == nil) {
+			return mateStartQuestion(change.Offer), nil, nil
+		}
+		took = words
+	}
 	if change.Offer != nil {
+		change.Offer.Branch = input.Branch
 		return leaseStartOffer(change.Offer), nil, nil
 	}
 	if rt.MateEnabled {
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(mateTookWords(took), leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
@@ -914,4 +944,85 @@ func leaseHQState(rt runtime.Info) func() hq.MateRead {
 		return nil
 	}
 	return func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartChanges) }
+}
+
+// servesMateMessage is whether this turn serves another Mate's message: the
+// server names that message in ZCP_SERVING_FILE before each turn, and writes
+// it empty for a person's turn (MM-SERVING, LA-MATE-PRINCIPAL).
+func servesMateMessage() bool {
+	serving, named, err := messageServing(os.LookupEnv(servingFileEnv))
+	return err == nil && named && serving.Message != ""
+}
+
+// mateServedStart is the start an acquire takes in place of the person's card
+// in a run serving a Mate's message (LA-MATE-PRINCIPAL): a new Draft from
+// main where the card offers one, else the Draft the work names, else the
+// asked likely base. words name it for the answer; false is a card with no
+// start to take, whose question goes back in the answer.
+func mateServedStart(offer *ops.LeaseStartOffer) (start ops.LeaseStartRequest, words string, ok bool) {
+	if offer == nil || offer.Ask == nil {
+		return ops.LeaseStartRequest{}, "", false
+	}
+	if len(offer.Places) > 0 {
+		for _, p := range offer.Places {
+			if p.Place == placeMain {
+				return ops.LeaseStartRequest{Base: &topology.ChangeVersion{}}, newDraftFromMain, true
+			}
+		}
+		if offer.Why == ops.PlaceWhySetToMerge {
+			return ops.LeaseStartRequest{}, "", false
+		}
+		for _, p := range offer.Places {
+			if p.Place == placeInto {
+				return ops.LeaseStartRequest{Place: &ops.LeasePlace{Grouping: ops.PlaceSameDraft, Into: p.Change, Work: offer.Ask.Work}},
+					fmt.Sprintf("added to #%d", p.Change), true
+			}
+		}
+		return ops.LeaseStartRequest{}, "", false
+	}
+	if offer.Ask.Likely == 0 {
+		return ops.LeaseStartRequest{Base: &topology.ChangeVersion{}}, newDraftFromMain, true
+	}
+	for _, c := range offer.Candidates {
+		if c.Number == offer.Ask.Likely {
+			return ops.LeaseStartRequest{Base: &topology.ChangeVersion{Number: c.Number, Version: c.AcceptedVersion}},
+				fmt.Sprintf("a new Draft on #%d's Accepted version %d", c.Number, c.AcceptedVersion), true
+		}
+	}
+	return ops.LeaseStartRequest{}, "", false
+}
+
+// mateTookWords tell the Mate that answers another Mate where its work
+// started, which its answer says (LA-MATE-PRINCIPAL).
+func mateTookWords(took string) string {
+	if took == "" {
+		return ""
+	}
+	return fmt.Sprintf("This turn serves a Mate's message, so no card asked a person where the work starts: it started as %s, the likely start. Say in your answer which start you took; if another start would change the work, ask in your answer which one the asker wants.", took)
+}
+
+// mateStartQuestion is the answer of a run serving a Mate's message where the
+// start needs a person's choice: nothing is acquired and no card is drawn;
+// the question goes back in the answer (LA-MATE-PRINCIPAL).
+func mateStartQuestion(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
+	choices := newDraftFromMain
+	if offer != nil {
+		var named []string
+		for _, p := range offer.Places {
+			switch p.Place {
+			case placeInto:
+				named = append(named, fmt.Sprintf("into #%d", p.Change))
+			case placeOn:
+				named = append(named, fmt.Sprintf("on #%d once it is accepted", p.Change))
+			case placeMain:
+				named = append(named, newDraftFromMain)
+			}
+		}
+		if len(named) > 0 {
+			choices = strings.Join(named, ", ")
+		}
+	}
+	return jsonResult(map[string]any{
+		"nextActions": "Nothing was acquired. This turn serves a Mate's message, so no card asks a person, and where this work starts needs a choice (" + choices + "). Ask that question in your answer, and end your turn.",
+	})
 }
