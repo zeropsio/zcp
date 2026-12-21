@@ -44,7 +44,7 @@ func TestListMates_PersonsChiefAmongThem_IsNamedTheChief(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_messages.go | 	if errors.Is(err, fs.ErrNotExist) { → 	if false {
+// witness: internal/tools/mate_messages.go | errors.Is(err, fs.ErrNotExist) → errors.Is(err, fs.ErrExist)
 func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
