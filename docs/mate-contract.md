@@ -214,6 +214,22 @@ is applied.
   `task_differs` when the lease already names another task.
 - Exit 1 answers `{"error":"…","code":"…"}` when the tell could not be applied.
 
+## The origin tell
+
+Outside GitHub HQ records no origin, so the person's answer on an origin ask's card (Keep in Mate)
+is the only record of it, and the server owns it. Once the person answered such a card, the server
+runs `zcp origin answered --repo <repo> --url <address> --json`, once zcp lists `origin-answered`,
+with the repository and address the ask named. zcp ends its open ask of that address and lets the
+address go, so the parts' birth the ask held goes on. The tell is safe to repeat. A GitHub address's
+ask is never ended by it: HQ's record of the person's pick ends that one.
+
+- Exit 0 answers `{"repo":"…","url":"…","ended":true}`; `ended` is false when no ask of the
+  repository was open (the tell repeated, or the agent withdrew it first).
+- Exit 3 answers `{"refused":{"code":"…","message":"…"}}`: `on_github` for a GitHub address,
+  `ask_differs` when the open ask of the repository names another address (it stays open).
+- Exit 1 answers `{"error":"…","code":"…"}` for bad usage, an address with credentials, a query or
+  a fragment, or an ask record that did not read.
+
 ## Touchpoints
 
 The Mate and zcp meet at these points and no others; anything else is a violation and needs this
@@ -255,6 +271,7 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `lease release --lease-id <id> --json` | a crew writer's copy at removal (DP-40), or one bound lease on archive (DP-35) | §6.3 |
 | `lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json` | a crew writer's copy at removal when the Mate recorded no id for it (DP-40) | the zcp release that has it |
 | `lease task --lease-id <id> --task <taskId> --json` | a task's lease at binding (The lease tell) | the zcp release that has it |
+| `origin answered --repo <repo> --url <address> --json` | the person's answer to an origin ask outside GitHub (The origin tell) | `origin-answered` |
 | `where [--lease <alias>]... --json` | a run's start (§2.8c) | W-5 |
 | `inventory --json` | §2.8d | `inventory` |
 | `git <host> ls-remote` | a checkout's remote health (§6.8) | |

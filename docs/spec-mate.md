@@ -4549,7 +4549,10 @@ crosses the conversation.
   a follow only an Owner or Admin may record holds nothing until one of them records it, whatever a
   member picked; the agent tells the person that an Owner or Admin records it, never that the code
   is kept in Mate. Outside GitHub HQ records no origin, so
-  the agent withdraws the ask once the person picked, before it brings the history in. Once the ask ended, a repository kept in Mate whose `main`
+  the card's answer is the only record: the Mate server tells zcp (`zcp origin answered`,
+  `docs/mate-contract.md` The origin tell), which ends the ask and lets the address go, and the agent
+  still may withdraw it once the person picked, before it brings the history in (zcp
+  `TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub`). Once the ask ended, a repository kept in Mate whose `main`
   is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
   brings the followed code in as `main` itself and a seed would give `main` a history that code
   never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
