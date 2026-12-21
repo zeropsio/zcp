@@ -3853,7 +3853,8 @@ Mate, and to answer short. In a Mate's container the Chief messages its person's
 or polling; each answer wakes it as a new message, and once every asked Mate has answered it gives the
 person one summary of what each did, what is left and what waits for review. A colleague's Mate,
 which no message or card of the Chief reaches (HQ keeps messages within one owner's Mates), gets its work as a Board task the
-Chief writes and the person puts on that application's Board for that Mate, whose person takes it. A Mate's message to the Chief is
+Chief writes and the person puts for that Mate, from a conversation of their own Mate in that application (a
+task the composer sends For it), whose person takes it. A Mate's message to the Chief is
 its own run, and the answer it ends with goes back to that Mate automatically. Outside a Mate's
 container, where no message tools register, project work goes as a `mate.message` proposal. A Mate's own section (`agents_application.md`)
 says stage and production are read with `zerops_observe` and changed only through the
