@@ -554,7 +554,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 			}
 		}
 	}
-	facts := workflow.WhereFacts{ReadAt: now, LeaseAliases: aliases, EditSteps: rt.MateEnabled, StandupSince: whereStandupSince(rt, mate.StatusFilePath())}
+	facts := workflow.WhereFacts{ReadAt: now, LeaseAliases: aliases, EditSteps: rt.MateEnabled, StandupSince: whereStandupSince(rt, mate.StatusFilePath()), Chief: rt.Chief}
 	repos := map[string]string{}
 	classicDevs := map[string]string{}
 	unreadClassic := map[string]string{}

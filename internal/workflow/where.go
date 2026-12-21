@@ -78,6 +78,9 @@ type WhereFacts struct {
 	// Repos are the application's repositories whose main holds a commit,
 	// as HQ named them; nil while HQ did not say.
 	Repos []WhereRepo
+	// Chief is a Chief's project, which holds no part of the application:
+	// its own instructions say what it is, so no bootstrap line is said.
+	Chief bool
 }
 
 // WhereRepo is an application's repository and the commit its main is at.
@@ -655,7 +658,7 @@ func RenderWhere(facts WhereFacts) string {
 		header += "\n" + facts.OwnStage.Words()
 	}
 	lines := []string{header}
-	if facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
+	if !facts.Chief && facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
 		lines = append(lines, WhereNoPart)
 		if len(facts.Repos) > 0 {
 			lines = append(lines, WhereRepoCode(facts.Repos))

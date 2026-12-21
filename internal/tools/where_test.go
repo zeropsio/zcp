@@ -888,3 +888,24 @@ func TestOpenChange_WGOpenStep_AsksOnlyForMissingDescription(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/where.go | StandupSince: whereStandupSince(rt, mate.StatusFilePath()), Chief: rt.Chief} → StandupSince: whereStandupSince(rt, mate.StatusFilePath())}
+func TestWhereFacts_WGChief_AChiefProjectSaysNoBootstrap(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		rt        runtime.Info
+		bootstrap bool
+	}{
+		{"a Chief", runtime.Info{Chief: true}, false},
+		{"a Mate", runtime.Info{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			answer := workflow.RenderWhere(whereFacts(workflow.StateEnvelope{}, nil, nil, nil, nil, nil, tc.rt, nil, time.Time{}, nil, nil))
+			if got := strings.Contains(answer, workflow.WhereNoPart); got != tc.bootstrap {
+				t.Errorf("bootstrap line said = %v, want %v:\n%s", got, tc.bootstrap, answer)
+			}
+		})
+	}
+}

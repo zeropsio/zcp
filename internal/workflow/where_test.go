@@ -107,7 +107,7 @@ func TestWhere_WHPoolCopy_NamesTheAcquireOutsideTheAppFolder(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | 	if facts.StandupSince == "" && len(facts.Copies) → 	if len(facts.Copies)
+// witness: internal/workflow/where.go | 	if !facts.Chief && facts.StandupSince == "" && len(facts.Copies) → 	if !facts.Chief && len(facts.Copies)
 // witness: internal/workflow/where.go | 	if facts.StandupSince != "" { → 	if false {
 func TestWhere_WHStandup_SaysTheWorkWaitsForIt(t *testing.T) {
 	t.Parallel()
@@ -736,6 +736,30 @@ func TestWhere_WHRepoCode_ARepositoryHoldingCodeIsReadBeforeAnyPart(t *testing.T
 		{"no part, code on main", WhereFacts{ReadAt: at, EditSteps: true, Repos: repos}, header + "\n" + WhereNoPart + "\n" + line},
 		{"no part, no code", WhereFacts{ReadAt: at, EditSteps: true}, header + "\n" + WhereNoPart},
 		{"a part exists", WhereFacts{ReadAt: at, Stages: []WhereStage{stage}, Repos: repos}, header + "\nstage appstage (part app) runs v1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RenderWhere(tc.facts); got != tc.want {
+				t.Errorf("where text:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/workflow/where.go | 	if !facts.Chief && facts.StandupSince == "" → 	if facts.StandupSince == ""
+func TestWhere_WHChief_AChiefIsNeverToldToBootstrap(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	header := "Where the work stands, read by zcp at 2026-12-21T00:00:00Z. A tool result you received after that is newer."
+	repos := []WhereRepo{{Name: "app", Main: "5fd3e752aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+	for _, tc := range []struct {
+		name  string
+		facts WhereFacts
+		want  string
+	}{
+		{"an empty Chief project", WhereFacts{ReadAt: at, EditSteps: true, Chief: true}, header},
+		{"a Chief whose HQ names code", WhereFacts{ReadAt: at, EditSteps: true, Chief: true, Repos: repos}, header},
+		{"an empty Mate project", WhereFacts{ReadAt: at, EditSteps: true}, header + "\n" + WhereNoPart},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
