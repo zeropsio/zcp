@@ -130,8 +130,10 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	// Setups a person wrote that a pool cannot run refuse the plan before
 	// anything is opened, except where the code is kept in Mate: there the
 	// fix goes on the Draft opened next, whose branch draftSetups reads.
-	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil && !keptInMate(repos, repository, err) {
-		return err
+	if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
+		if fixed, _ := fixedOnDraft(repos, repository, err); !fixed {
+			return err
+		}
 	}
 	// A plan names every part of its repository; a part whose pool setup main
 	// holds already stands, and its tier entries are main's: only the parts
@@ -177,8 +179,8 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	}
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
-		if keptInMate(repos, repository, err) {
-			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened)
+		if fixed, onGitHub := fixedOnDraft(repos, repository, err); fixed {
+			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened, onGitHub)
 		}
 		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
@@ -363,29 +365,31 @@ func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []p
 	return files, zeropsYAML, nil
 }
 
-// keptInMate is whether err is a refusal of setups a person wrote that a
-// pool cannot run, in repository whose code is kept in Mate (no origin, or
-// one only followed, as followedMainRefusal reads it): there the fix is the
+// fixedOnDraft is whether err is a refusal of setups a person wrote that a
+// pool cannot run, in a repository whose state reads: there the fix is the
 // agent's, on the Draft that carries the parts, which the person accepts —
-// zcp still never rewrites what a person wrote, and nobody is sent to push
-// to GitHub. Kept on GitHub, HQ takes main from GitHub and the fix is the
-// person's change there; a state that does not read, and any other err,
-// answer false and the refusal stands as zcp wrote it.
-func keptInMate(repos partRepositories, repository string, err error) bool {
+// zcp still never rewrites what a person wrote, and nobody is sent to fix it
+// by hand, wherever the code is kept. Kept on GitHub (onGitHub), the Draft
+// reaches GitHub as its pull request like every change of the Mate, and its
+// merge is the person's fix there (owner, 2026-12-21: a person is never
+// left to edit GitHub by hand for what Mate can carry). A state that does
+// not read, and any other err, answer false and the refusal stands as zcp
+// wrote it.
+func fixedOnDraft(repos partRepositories, repository string, err error) (fixed, onGitHub bool) {
 	var refused *ops.SetupRefusedError
 	if !errors.As(err, &refused) {
-		return false
+		return false, false
 	}
 	rows, readErr := repos.ReadMate(hq.MatePartRepos).Repos()
 	if readErr != nil {
-		return false
+		return false, false
 	}
 	for _, r := range rows {
 		if r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub {
-			return false
+			return true, true
 		}
 	}
-	return true
+	return true, false
 }
 
 // repairOnDraft is the refusal err of setups a person wrote, in a
@@ -394,7 +398,7 @@ func keptInMate(repos partRepositories, repository string, err error) bool {
 // zcp's, and the agent fixes exactly what the refusal names on that branch
 // (repoURL the repository's address in HQ, "" unknown), then sends the same
 // plan again, which adds the parts on the same Draft.
-func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange) error {
+func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange, onGitHub bool) error {
 	var said *platform.PlatformError
 	if !errors.As(err, &said) {
 		return err
@@ -410,7 +414,11 @@ func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange
 	} else {
 		kept.Message += fmt.Sprintf(" The parts ride on change #%d, on the branch %q, which zcp wrote nothing on.", opened.Change.Number, branch)
 	}
-	kept.Suggestion = fmt.Sprintf("Nothing was written or imported. The code of %s is kept in Mate, so the fix is yours, on change #%d, which the person accepts — never ask them to push it to GitHub or anywhere else: "+
+	where := "The code of %s is kept in Mate, so the fix is yours, on change #%d, which the person accepts"
+	if onGitHub {
+		where = "The code of %s is kept on GitHub, and the fix is still yours, on change #%d, which the person accepts and which reaches GitHub as its pull request"
+	}
+	kept.Suggestion = fmt.Sprintf("Nothing was written or imported. "+where+" — never ask them to fix it on GitHub by hand or to push it anywhere: "+
 		"in your own shell, where git asks `zcp hq git-credential`, %s, fix exactly what this names and nothing else (a port the pool lacks goes under that setup's run.ports as `- port: <n>` with `httpSupport: true`), commit, and `git push origin %s` (never main, never force). "+
 		"Then send the same plan again: zcp adds the parts on the same change. Tell the person in one sentence what the change fixes and that it waits for them to accept it.",
 		repository, opened.Change.Number, clone, branch)

@@ -967,14 +967,14 @@ func (l *newPartLab) pushAsMate(repo, branch string, files map[string]string) {
 	}
 }
 
-// NP-KEPT-REPAIR — Where the code is kept in Mate, a pool setup a person
-// wrote that a pool cannot run refuses the plan with the Draft that carries
-// the parts left open, nothing of zcp's on it, and its branch named for the
-// agent's own fix, never the person sent to GitHub; once the fix is pushed
-// there, the same plan adds the parts on that Draft. Kept on GitHub, the
-// plan is refused before anything is opened, the fix the person's there.
-// witness: internal/tools/pooled_draft.go | return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened) → return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
-// witness: internal/tools/pooled_draft.go | if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil && !keptInMate(repos, repository, err) { → if _, _, err := b.setupFilesOver(full, mainHead, held, parts, schemas); err != nil {
+// NP-KEPT-REPAIR — Wherever the code is kept, a pool setup a person wrote
+// that a pool cannot run refuses the plan with the Draft that carries the
+// parts left open, nothing of zcp's on it, and its branch named for the
+// agent's own fix, never the person sent to fix it on GitHub by hand; once
+// the fix is pushed there, the same plan adds the parts on that Draft. Kept
+// on GitHub, the refusal says the Draft reaches GitHub as its pull request.
+// witness: internal/tools/pooled_draft.go | if onGitHub { → if false {
+// witness: internal/tools/pooled_draft.go | if fixed, _ := fixedOnDraft(repos, repository, err); !fixed { → if true {
 func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -991,7 +991,7 @@ func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.Code != platform.ErrPrerequisiteMissing {
 			t.Fatalf("plan = %v, want the person's setup refused", err)
 		}
-		for _, want := range []string{"kept in Mate", "git push origin " + branch, "httpSupport: true", "accept", "never ask them to push it to GitHub"} {
+		for _, want := range []string{"kept in Mate", "git push origin " + branch, "httpSupport: true", "accept", "never ask them to fix it on GitHub by hand"} {
 			if !strings.Contains(refusal.Suggestion, want) {
 				t.Errorf("the suggestion lacks %q: %s", want, refusal.Suggestion)
 			}
@@ -1047,15 +1047,36 @@ func TestPlanNewPart_NPKeptRepair_KeptInMateTheFixGoesOnTheDraft(t *testing.T) {
 		lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
 		lab.hq.mu.Unlock()
 		lab.snapshotMate(t.Context())
+		mainBefore := lab.refHead("app", "refs/heads/main")
+		branch := "mate/" + labMate + "/1"
 
 		err := lab.plan()
 
 		var refusal *platform.PlatformError
-		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "once a change of theirs fixes it") {
-			t.Fatalf("plan = %v, want the person's change named", err)
+		if !errors.As(err, &refusal) || refusal.Code != platform.ErrPrerequisiteMissing {
+			t.Fatalf("plan = %v, want the person's setup refused", err)
 		}
-		if n := lab.hq.openCount("app"); n != 0 {
-			t.Errorf("%d changes open in app, want none opened", n)
+		for _, want := range []string{"kept on GitHub", "pull request", "git push origin " + branch, "never ask them to fix it on GitHub by hand"} {
+			if !strings.Contains(refusal.Suggestion, want) {
+				t.Errorf("the suggestion lacks %q: %s", want, refusal.Suggestion)
+			}
+		}
+		if strings.Contains(refusal.Suggestion, "once a change of theirs") {
+			t.Errorf("the suggestion still sends the person to GitHub: %s", refusal.Suggestion)
+		}
+		if lab.hq.answeredOpen("app", branch) == nil {
+			t.Fatalf("no change of the Mate is open on %s: the fix has no Draft to go on", branch)
+		}
+
+		lab.pushAsMate("app", branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+		if err := lab.plan(); err != nil {
+			t.Fatalf("the plan after the fix: %v", err)
+		}
+		if d := lab.birth.draft; d == nil || d.branch != branch {
+			t.Fatalf("draft = %+v, want the same change on %s", d, branch)
+		}
+		if got := lab.refHead("app", "refs/heads/main"); got != mainBefore {
+			t.Errorf("main moved from %s to %s", mainBefore, got)
 		}
 	})
 }
