@@ -11,7 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads In progress, In review, Merged, Live. → @outside-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads In progress, In review, Merged, Live.
+// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads Draft, Pull request, main, Production. → @outside-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads Draft, Pull request, main, Production.
 func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -65,7 +65,7 @@ func TestTemplates_TPSplit_AsksOnceHowToSplitSeveralPieces(t *testing.T) {
 	}
 }
 
-// witness: internal/content/templates/agents_shared.md | Offer to share a Preview only when you know the version running and its access. → Share the Preview as soon as the draft is described.
+// witness: internal/content/templates/agents_shared.md | then its Preview, shared only knowing its version and access. → then its Preview, shared as soon as the draft is described.
 // witness: internal/content/templates/agents_application.md | zerops://atoms/develop-mate-accept → zerops://playbooks/mate-application
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()
@@ -235,19 +235,19 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		"Call work in progress a **Draft** and name it by its change number, \"#N\".",
 		"Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them.",
 		"Files, configuration, ports and checks go in the change's description, never in the reply.",
-		"Never write a host: the Draft's card links to its address, a Draft address in a reply is drawn as its \"#N\", hostnames stay in tool calls, and pages are recorded as \"Pages\" says.",
-		"\"stage\" means only Stage, never the Preview.",
+		"Never write a host or build an address; record pages as \"Pages\" says.",
+		"Asked for a link before Merge, give the Draft's \"#N\": it opens its card, not the app; the card links to the Draft, then its Preview, shared only knowing its version and access.",
+		"After Merge it links nowhere: link your merged app in words, at its stage service's address from `zerops_discover`.",
+		"\"stage\" means only Stage.",
 		"**The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production.",
-		"The card reads In progress, In review, Merged, Live.",
-		"Offer to share a Preview only when you know the version running and its access.",
-		"Direct the person to the Preview in Mate to copy its link.",
-		"For an unavailable app or Preview address, use Mate’s **Addresses**",
+		"The card reads Draft, Pull request, main, Production.",
+		"Other addresses: Mate’s **Addresses**.",
 	} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("Mate address guidance lacks %q", want)
 		}
 	}
-	for _, unwanted := range []string{"Mate’s **Addresses**", "Direct the person to the Preview in Mate to copy its link."} {
+	for _, unwanted := range []string{"Mate’s **Addresses**", "link your merged app"} {
 		if strings.Contains(standalone, unwanted) {
 			t.Errorf("standalone guidance contains Mate address instruction %q", unwanted)
 		}

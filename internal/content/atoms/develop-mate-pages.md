@@ -25,5 +25,4 @@ Draft shows the pages after your next save, and tool results say them as a
 a deep link) goes in describe-change `try`, not in the file: its `setup` is a
 `setup:` of zerops.yaml, as in the file, never a dev server's name, and its
 caption one to three words naming the page (Sign-up), never a sentence of what
-it shows; a page every Draft of the service has goes in the file. Asked for a link, run `zcp where` and answer as it says; never
-write a host or build a URL.
+it shows; a page every Draft of the service has goes in the file.
