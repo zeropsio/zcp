@@ -45,7 +45,14 @@ func runWhereCmd(args []string) int {
 	if flags.NArg() != 0 {
 		return whereError(jsonOutput, fmt.Errorf("where: unexpected argument"))
 	}
-	rt := runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath))
+	getenv := mate.LiveLookup(mate.LiveEnvStorePath)
+	rt := runtime.DetectFrom(getenv)
+	// A Chief's project holds no part, so its where says no bootstrap line;
+	// a Chief mark that could not be read leaves the Mate's wording, as
+	// serve's single-project surface does then.
+	if rt.MateEnabled {
+		rt.Chief, _ = chiefOf(mate.HQIdentity(getenv))
+	}
 	if !rt.InContainer {
 		return whereError(jsonOutput, fmt.Errorf("where runs inside the project's zcp container"))
 	}
