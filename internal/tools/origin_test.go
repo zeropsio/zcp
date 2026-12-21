@@ -588,7 +588,7 @@ func TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository(t *testin
 	}{
 		{"no part", t.TempDir(), []string{
 			"no part of the app exists yet for \"app\", so plan first",
-			"`git clone --depth 1 https://gitlab.com/pages/hugo /tmp/<dir>`",
+			"its files as https://gitlab.com/pages/hugo serves them on the web, never a clone",
 			"zerops_workflow workflow=\"bootstrap\" into repository=\"app\"",
 			"Its birth brings the address's history in as `main` itself, before anything of Mate's own",
 			"never push that history yourself",

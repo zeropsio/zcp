@@ -223,7 +223,7 @@ func outsideGitHubKept(req ops.OriginRequest, route repoRoute, noPart bool) stri
 	if !noPart {
 		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route)
 	}
-	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — `git clone --depth 1 %[2]s /tmp/<dir>`, removed afterwards — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
+	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — its files as %[2]s serves them on the web, never a clone — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
 		req.Repo, req.URL, originFollowed(req, route))
 }
 
