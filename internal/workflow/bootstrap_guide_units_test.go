@@ -102,7 +102,7 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 			"built from repository \"app\" at the head of its main, the merged code",
 			"**apppool**: the part's dev pool (nodejs@22 toolchain), built from main",
 			"**appstage** (nodejs@22): the part's main's preview, running main.",
-			"There is no Draft: the code is in main",
+			"There is no Draft: the parts run main as it is",
 			"pools=[\"apppool\"]",
 		}},
 		{name: "riding on a Draft", draft: "mate/p1/3", want: []string{

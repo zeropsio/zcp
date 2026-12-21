@@ -647,7 +647,7 @@ func buildPooledTransitionMessage(plan *ServicePlan) string {
 			writeDependencies(&sb, t.Dependencies)
 		}
 		sb.WriteString("\nEach row of the discover answer's `parts` names the commit it was built at; a stage that row marks not built has its cause there.\n")
-		sb.WriteString("\nThere is no Draft: the code is in main, and nothing was committed, pushed or proposed. A release takes main to production. Tell the person in plain words: their repository's code is in the merged code and its preview runs at the address below.\n")
+		sb.WriteString("\nThere is no Draft: the parts run main as it is, and nothing waits for the person to open. A release takes main to production. Tell the person in plain words what runs: each stage shows what main holds at the address below; a main holding only the setups this birth committed holds none of their code yet, which comes in through a lease's branch.\n")
 		fmt.Fprintf(&sb, "\nNext: to change a part, take a lease of its pool on a branch of its own: `zerops_lease action=\"acquire\" pools=[%s] branch=\"<your branch>\"`. That branch's Draft is what the person opens in Mate.\n", strings.Join(pools, ", "))
 		return sb.String()
 	}
