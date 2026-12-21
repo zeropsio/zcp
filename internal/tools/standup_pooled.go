@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -356,11 +357,22 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		return "", false, "", ""
 	}
 
+	var stageRepo *hq.MateRepo
+	if draft == "" && slices.ContainsFunc(toBuild, func(s pooledService) bool { return s.kind == mate.RowStage }) {
+		stageRepo, _ = hqc.ReadMate(hq.MatePartRepos).Repo(sp.pair.RepoName)
+	}
 	var wg sync.WaitGroup
 	var started atomic.Bool
 	for _, s := range toBuild {
+		target := rowTargetOf(s, draft, stageRepo, commit)
+		if target == "" {
+			rows.set(s.host, func(in *ops.StandupRowInput) {
+				in.Class, in.Cause = platform.ClassRefused, fmt.Sprintf("%s is held (After merge: Only manually) with no commit to run: Update on its merged app builds it", s.host)
+			})
+			continue
+		}
 		wg.Go(func() {
-			ok := d.commitDeployOne(ctx, sp, s, live[s.host], commit, rows, progress)
+			ok := d.commitDeployOne(ctx, sp, s, live[s.host], target, rows, progress)
 			if !ok {
 				return
 			}
@@ -377,6 +389,32 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		ahead = head
 	}
 	return commit, true, ahead, draft
+}
+
+// rowTargetOf is the commit row s is built at: a pool's, and a Draft's new
+// part's, the commit the stand-up read (main's head, or the Draft's); a stage's
+// what HQ names for it (stageTargetOf).
+func rowTargetOf(s pooledService, draft string, repo *hq.MateRepo, commit string) string {
+	if s.kind != mate.RowStage || draft != "" {
+		return commit
+	}
+	return stageTargetOf(repo, commit)
+}
+
+// stageTargetOf is the commit a stage still without code is built at, from
+// HQ's decision for its repository's stage (hq.MateRepo.Stage, docs/spec-mate.md
+// §2.8e Main's preview): main's head tip while it follows main (HQ naming main,
+// or no stageHead, or HQ unread), the commit HQ pins while a person holds it,
+// and "" while it is held with nothing pinned: only Update builds that one.
+func stageTargetOf(repo *hq.MateRepo, tip string) string {
+	if repo == nil || !repo.StageHead.Named {
+		return tip
+	}
+	stage := repo.Stage()
+	if stage != "" && repo.MainHead != nil && stage == *repo.MainHead {
+		return tip
+	}
+	return stage
 }
 
 // keepBuilt is a service that has a build: never written, its row read from

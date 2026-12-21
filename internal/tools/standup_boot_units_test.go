@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -214,4 +215,100 @@ func TestStandup_NPCodeTrigger_AMoveOfACodeMainRunsTheStandupOnceTheRecipeHasMai
 	}
 	close(reads)
 	<-done
+}
+
+// stagedCodeMainRead is codeMainRead with HQ naming app's stageHead: stage,
+// or null where stage is "".
+func stagedCodeMainRead(appMain, stage string) hq.MateRead {
+	recipeMain := "g1"
+	head := hq.StageHead{Named: true}
+	if stage != "" {
+		head.Commit = &stage
+	}
+	repos := []hq.MateRepo{{Name: hq.RecipeRepo, MainHead: &recipeMain}, {Name: "app", MainHead: &appMain, StageHead: head}}
+	return hq.HeardMateRead(hq.MateFacts{Repos: repos})
+}
+
+// witness: internal/tools/standup_recipe_merged.go | mains[repo.Name] = main + " " + repo.Stage() → mains[repo.Name] = main
+func TestStandup_NPStageMove_APushAnUpdateAndFollowingAgainEachRunTheStandup(t *testing.T) {
+	t.Parallel()
+	steps := []struct {
+		name string
+		read hq.MateRead
+		runs bool
+	}{
+		{"the service's start, the stage following main", stagedCodeMainRead("a1", "a1"), false},
+		{"a push while it follows", stagedCodeMainRead("a2", "a2"), true},
+		{"the person holds it on a2", stagedCodeMainRead("a2", ""), true},
+		{"a push to the held stage's main, for its pool", stagedCodeMainRead("a3", ""), true},
+		{"the same read again", stagedCodeMainRead("a3", ""), false},
+		{"Update to main's head", stagedCodeMainRead("a3", "a3"), true},
+		{"a push while held on a3", stagedCodeMainRead("a4", "a3"), true},
+		{"the person lets it follow main again", stagedCodeMainRead("a4", "a4"), true},
+	}
+	failed := hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+	reads := make(chan hq.MateRead)
+	ran := make(chan struct{}, 16)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- struct{}{} })
+	}()
+	for _, s := range steps {
+		reads <- s.read
+		reads <- failed // handed over only once the step's stand-up returned
+		select {
+		case <-ran:
+			if !s.runs {
+				t.Errorf("%s: the stand-up ran though neither main nor stage moved", s.name)
+			}
+		default:
+			if s.runs {
+				t.Errorf("%s: a main or stage moved and no stand-up ran", s.name)
+			}
+		}
+	}
+	close(reads)
+	<-done
+}
+
+// witness: internal/tools/standup_pooled.go | if stage != "" && repo.MainHead != nil && stage == *repo.MainHead { → if stage != "" {
+// witness: internal/tools/standup_pooled.go | if repo == nil || !repo.StageHead.Named { → if repo == nil {
+// witness: internal/tools/standup_pooled.go | if s.kind != mate.RowStage || draft != "" { → if draft != "" {
+func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing.T) {
+	t.Parallel()
+	main, older := "a2", "a1"
+	cases := []struct {
+		name string
+		repo *hq.MateRepo
+		want string
+	}{
+		{"HQ unread", nil, "tip"},
+		{"an HQ naming no stageHead", &hq.MateRepo{Name: "app", MainHead: &main}, "tip"},
+		{"an HQ naming no stageHead nor main", &hq.MateRepo{Name: "app"}, "tip"},
+		{"following: HQ names main", &hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true, Commit: &main}}, "tip"},
+		{"held on an older commit", &hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true, Commit: &older}}, older},
+		{"held with nothing pinned", &hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true}}, ""},
+	}
+	for _, c := range cases {
+		if got := stageTargetOf(c.repo, "tip"); got != c.want {
+			t.Errorf("%s: built at %q, want %q", c.name, got, c.want)
+		}
+	}
+	held := &hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true}}
+	rows := []struct {
+		name  string
+		s     pooledService
+		draft string
+		want  string
+	}{
+		{"its stage, held", pooledService{host: "appstage", kind: mate.RowStage}, "", ""},
+		{"its pool, the stage held", pooledService{host: "apppool", kind: mate.RowPool}, "", "tip"},
+		{"a Draft's new part", pooledService{host: "appstage", kind: mate.RowStage}, "add-site", "tip"},
+	}
+	for _, r := range rows {
+		if got := rowTargetOf(r.s, r.draft, held, "tip"); got != r.want {
+			t.Errorf("%s: built at %q, want %q", r.name, got, r.want)
+		}
+	}
 }

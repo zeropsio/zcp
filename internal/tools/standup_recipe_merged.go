@@ -22,6 +22,9 @@ import (
 // failed has no code until a build from main succeeds, and the stand-up,
 // whose verdict the person reads, is what builds it again; with every stage
 // built the stand-up's first look finds nothing to do (one service list).
+// A move of the commit HQ names for a code repository's stage (an Update, or
+// a held stage let follow main again) runs it too: the stand-up builds a stage
+// still without code at that commit (stageTargetOf), never past it.
 func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead, standup func()) {
 	var main string
 	var code map[string]string
@@ -43,7 +46,7 @@ func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead,
 			was := main
 			main = moved
 			codeMoved := false
-			if mains, ok := codeMainsOf(read); ok && len(mains) > 0 {
+			if mains, ok := codeTargetsOf(read); ok && len(mains) > 0 {
 				codeMoved = code != nil && codeMainsMoved(code, mains)
 				code = mains
 			}
@@ -52,6 +55,23 @@ func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead,
 			}
 		}
 	}
+}
+
+// codeTargetsOf is codeMainsOf with, beside each code repository's main, the
+// commit HQ names for its stage (hq.MateRepo.Stage): a push, an Update and a
+// held stage let follow main again each move it.
+func codeTargetsOf(read hq.MateRead) (map[string]string, bool) {
+	mains, ok := codeMainsOf(read)
+	if !ok {
+		return nil, false
+	}
+	repos, _ := read.Repos()
+	for _, repo := range repos {
+		if main, ok := mains[repo.Name]; ok {
+			mains[repo.Name] = main + " " + repo.Stage()
+		}
+	}
+	return mains, true
 }
 
 // recipeMainOf is the recipe repository's main in read, "" while it has
