@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -112,4 +113,55 @@ func HQOriginAsks(stateDir string) ([]HQOriginAsk, error) {
 		}
 	}
 	return asks, nil
+}
+
+// The addresses the agent let go of — an ask withdrawn, or an address of the
+// task that is no code to bring in — one file per repository in HQ:
+//
+//	<stateDir>/hq/origin-let-go/<repo>.json   (0600)
+//
+// A pooled plan whose task names a repository's address is built only once
+// its code came in (tools: originNamedFirst); an address let go of for the
+// repository no longer holds the plan back.
+const hqOriginLetGoDir = "hq/origin-let-go"
+
+// RecordHQOriginLetGo keeps that the agent let go of ask.URL for ask.Repo.
+func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk) error {
+	if ask.Repo == "" || ask.Repo == "." || ask.Repo == ".." || strings.ContainsAny(ask.Repo, `/\`+"\x00") {
+		return fmt.Errorf("origin let-go record: %q is no repository name", ask.Repo)
+	}
+	urls, err := HQOriginLetGo(stateDir, ask.Repo)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(urls, ask.URL) {
+		return nil
+	}
+	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("origin let-go record mkdir: %w", err)
+	}
+	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, append(urls, ask.URL)); err != nil {
+		return fmt.Errorf("write origin let-go record: %w", err)
+	}
+	return nil
+}
+
+// HQOriginLetGo is the addresses the agent let go of for repo.
+func HQOriginLetGo(stateDir, repo string) ([]string, error) {
+	if repo == "" || repo == "." || repo == ".." || strings.ContainsAny(repo, `/\`+"\x00") {
+		return nil, fmt.Errorf("origin let-go record: %q is no repository name", repo)
+	}
+	data, err := os.ReadFile(filepath.Join(stateDir, hqOriginLetGoDir, repo+".json"))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("read origin let-go record of %s: %w", repo, err)
+	}
+	var urls []string
+	if err := json.Unmarshal(data, &urls); err != nil {
+		return nil, fmt.Errorf("decode origin let-go record of %s: %w", repo, err)
+	}
+	return urls, nil
 }

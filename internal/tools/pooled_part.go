@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -66,6 +67,9 @@ type pooledBirth struct {
 	// draft is the Draft the parts ride on, once the birth wrote them onto
 	// it; nil while main holds their setups.
 	draft *planDraft
+	// named is the repository addresses the bootstrap's task names: their
+	// code comes in before anything is built (originNamedFirst).
+	named []string
 	// composeDraft replaces composeGroupRecipePass's composition of a
 	// Draft's tier entries when set (tests).
 	composeDraft func(ctx context.Context, draft []bundle.GroupRuntime) (draftComposition, error)
@@ -280,6 +284,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 			"Nothing was touched. Run the bootstrap from the Mate's zcp."), WithRecoveryStatus())
 	}
 	defer birth.progress.quiesce(ctx)
+	birth.named = repositoryAddresses(state.Intent)
 
 	begun := time.Now()
 	stood, err := birth.ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
@@ -579,6 +584,9 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
+	if err := originNamedFirst(b.d.batch.stateDir, repos, full, repository, b.named); err != nil {
+		return err
+	}
 	if err := awaitOriginAnswer(b.d.batch.stateDir, repos, full, repository); err != nil {
 		return err
 	}
@@ -680,6 +688,77 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError(fmt.Sprintf("%s's %s was written meanwhile, and seed #%d could not be closed", full, hqBase, change.Number), err)
 	}
 	return checkMainSetups(ctx, scratch, appID, repository, head, parts)
+}
+
+// repositoryAddressRe finds a repository's address in a task's words: a
+// GitHub, GitLab, Bitbucket or Codeberg owner/name, with or without its
+// scheme, or any https address ending in .git.
+var repositoryAddressRe = regexp.MustCompile(`(?i)(?:https?://)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)/[\w.-]+/[\w.-]+|https?://[^\s"'<>]+\.git\b`)
+
+// repositoryAddresses is the repository addresses text names, each as an
+// https address without a trailing .git or punctuation, once each.
+func repositoryAddresses(text string) []string {
+	var out []string
+	for _, m := range repositoryAddressRe.FindAllString(text, -1) {
+		m = strings.TrimRight(m, ".,;:)]}")
+		m = strings.TrimSuffix(m, ".git")
+		if !strings.HasPrefix(strings.ToLower(m), "http") {
+			m = "https://" + m
+		}
+		if !slices.ContainsFunc(out, func(u string) bool { return topology.SameRepoURL(u, m) }) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// originNamedFirst holds the parts' birth back while the bootstrap's task
+// names a repository address whose code has not come into repository: the
+// code comes in first, so main's history is the code's own and the person's
+// pick of where it is kept is never refused as unrelated to a first commit
+// of Mate's. It passes once HQ's state names the address as the
+// repository's origin (or mirrors the repository to GitHub), while the ask
+// for it is open (awaitOriginAnswer waits on that), or once the agent let
+// go of the address (zerops_origin action="withdraw"). A state that does
+// not read refuses, for a first commit landed too early is never undone.
+func originNamedFirst(stateDir string, repos partRepositories, full, repository string, named []string) error {
+	if len(named) == 0 {
+		return nil
+	}
+	if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && open {
+		return nil
+	}
+	letGo, err := workflow.HQOriginLetGo(stateDir, repository)
+	if err != nil {
+		return platform.NewPlatformError(platform.ErrAPIError, err.Error(), "Nothing was opened, written or imported. Send the same plan again.")
+	}
+	var rows []hq.MateRepo
+	read := false
+	for _, url := range named {
+		if slices.ContainsFunc(letGo, func(u string) bool { return topology.SameRepoURL(u, url) }) {
+			continue
+		}
+		if !read {
+			if rows, err = repos.ReadMate(hq.MatePartRepos).Repos(); err != nil {
+				return pooledHQError(fmt.Sprintf("Whether the code of %s came into %s is unknown: HQ's state did not read. Nothing was opened, written or imported", url, full), err)
+			}
+			read = true
+		}
+		if originRecorded(rows, repository, url) {
+			continue
+		}
+		for _, r := range rows {
+			if r.Name != repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url) {
+				return platform.NewPlatformError(platform.ErrInvalidParameter,
+					fmt.Sprintf("The task names %s, whose code is the application's repository %q, not %q: nothing is built in %s (refused)", url, r.Name, repository, full),
+					fmt.Sprintf("Nothing was opened, written or imported. Send the plan again with repository=%q, so the parts are built from that code. Should the address not be this plan's code, let go of it for %q: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", r.Name, repository, url, repository))
+			}
+		}
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The task names %s, and its code has not come into %s, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", url, full, hqBase),
+			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be no code to bring in (only a reference), let go of it: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", url, repository, hqBase, url, repository))
+	}
+	return nil
 }
 
 // awaitOriginAnswer holds the seed and a Draft's setups back while this

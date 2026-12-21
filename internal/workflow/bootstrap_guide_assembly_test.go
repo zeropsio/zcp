@@ -691,3 +691,21 @@ func TestSynthesisEnvelope_PropagatesDiscoveredStatuses(t *testing.T) {
 		t.Errorf("Status in envelope: got %q, want %q", env.Services[0].Status, "READY_TO_DEPLOY")
 	}
 }
+
+// BG-POOLED-ROUTE — A Mate's pooled plan, its parts recorded as existing
+// targets, is guided as the classic plan it is: its provision guide never
+// carries the adoption's baseline commit.
+// witness: internal/workflow/bootstrap_guide_assembly.go | if b.Plan != nil && b.Plan.Repository == "" && b.Plan.IsAllExisting() { → if b.Plan != nil && b.Plan.IsAllExisting() {
+func TestBootstrapGuide_BGPooledRoute_ThePooledPlanIsNoAdoption(t *testing.T) {
+	t.Parallel()
+	bs := NewBootstrapState()
+	bs.Plan = &ServicePlan{Repository: "shop", Targets: []BootstrapTarget{
+		{Runtime: RuntimeTarget{DevHostname: "shoppool", ExplicitStage: "shopstage", Type: "nodejs@22", BootstrapMode: "standard", IsExisting: true}},
+	}}
+	if env := bs.synthesisEnvelope(StepProvision, EnvContainer); env.Bootstrap.Route != BootstrapRouteClassic {
+		t.Errorf("route = %q, want classic", env.Bootstrap.Route)
+	}
+	if guide := bs.buildGuide(StepProvision, 0, EnvContainer); strings.Contains(guide, "baseline") {
+		t.Errorf("the pooled plan's provision guide carries the adoption's baseline commit:\n%s", guide)
+	}
+}

@@ -162,7 +162,7 @@ func endAnsweredOriginAsk(stateDir string, c *originConnected) error {
 // every one naming its address.
 func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
 	if w.Repo != "" {
-		return workflow.EndHQOriginAsk(stateDir, w.Repo)
+		return letGoOf(stateDir, workflow.HQOriginAsk{URL: w.URL, Repo: w.Repo})
 	}
 	asks, err := workflow.HQOriginAsks(stateDir)
 	if err != nil {
@@ -170,12 +170,22 @@ func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
 	}
 	for _, ask := range asks {
 		if topology.SameRepoURL(ask.URL, w.URL) {
-			if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
+			if err := letGoOf(stateDir, ask); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// letGoOf ends the ask of ask.Repo and keeps that its address was let go
+// of, so a plan whose task names that address is no longer held back by it
+// (originNamedFirst).
+func letGoOf(stateDir string, ask workflow.HQOriginAsk) error {
+	if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
+		return err
+	}
+	return workflow.RecordHQOriginLetGo(stateDir, ask)
 }
 
 // originRepository resolves a pair's hostname to its wired repository. Keep

@@ -143,7 +143,9 @@ func (b *BootstrapState) synthesisEnvelope(step string, env Environment) StateEn
 	route := b.Route
 	if route == "" {
 		route = BootstrapRouteClassic
-		if b.Plan != nil && b.Plan.IsAllExisting() {
+		// A Mate's pooled plan records its parts as existing targets, but its
+		// discover built them from the repository: classic, never adopt.
+		if b.Plan != nil && b.Plan.Repository == "" && b.Plan.IsAllExisting() {
 			route = BootstrapRouteAdopt
 		}
 	}

@@ -4763,6 +4763,14 @@ crosses the conversation.
     it keeps that history as its `main` exactly as it is — the wiring joins nothing onto HQ's
     unwritten root (§10.10, `ops.BuildBaseBranchCommand`) — and the agent pushes it on a branch
     and opens its change, as for code from anywhere else.
+  - **Named in the task, the code comes first.** A pooled plan (§2.8) whose bootstrap task names a
+    repository's address builds nothing until that code came into the plan's repository: with no
+    open ask for it, HQ naming no such origin and the address not let go of
+    (`zerops_origin action="withdraw"`), the birth is refused before anything is opened or written,
+    naming the `zerops_origin action="request"` to make; while the ask is open the birth waits on
+    the person's pick, and once HQ brought the code in as `main` the same plan builds the parts
+    onto it, so Mate's seed never becomes `main`'s first commit and the person's pick of keeping
+    the code in Mate is never refused as unrelated. zcp `TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart`.
   - **After Mate's seed landed.** Code kept in Mate that comes in after the plan's seed (§2.8, the
     pooled birth) wrote `main` — the origin ask withdrawn as declined — shares no commit with it, and
     HQ judges such a change `unrelated` and never merges it, and lands any change onto a `main`
