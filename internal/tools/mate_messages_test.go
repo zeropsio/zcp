@@ -187,7 +187,8 @@ func TestResolvePeer_MMWaits_AColleaguesMateIsAskedAtOnceOrItsAskWaitsForASendOr
 		params.To != (ops.OrgMateAddress{ProjectID: "p-bill", MateName: "Kai"}) || params.Words != "Why do invoices fail?\n\nthe failing request:\nPOST /invoices 500" || params.Attachment != nil {
 		t.Errorf("waiting ask = %+v, params %+v", p, params)
 	}
-	for _, want := range []string{"Nothing was sent yet", "do not ask Kai (Billing) again", "Go on with the rest of your work"} {
+	// witness: internal/tools/mate_messages.go | When the person asks you for it again, ask again: → When the person asks you for it again, say it waits:
+	for _, want := range []string{"Nothing was sent yet", "do not ask Kai (Billing) again", "Go on with the rest of your work", "never say later that the ask still waits", "When the person asks you for it again, ask again"} {
 		if !strings.Contains(ask.Note, want) {
 			t.Errorf("note %q lacks %q", ask.Note, want)
 		}

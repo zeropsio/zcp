@@ -424,7 +424,7 @@ func waitingAsk(id string, peer hq.Peer, in MessageMateInput, said string) (*ops
 // waitingNote tells the agent what became of an ask that waits for a
 // person's Send, and what it does meanwhile.
 func waitingNote(label string) string {
-	return "Nothing was sent yet: not everyone who uses you can open " + label + "'s project, so the ask waits on a card in this conversation for one Send by a person who can. The card shows why; never restate it or ask them to send it. Once sent, " + label + "'s answer comes back to this conversation as a new message after your turn; if it is declined, nothing is sent and no answer comes. Go on with the rest of your work now: do not wait for it, do not ask " + label + " again, and do not reach its project another way while the ask waits."
+	return "Nothing was sent yet: not everyone who uses you can open " + label + "'s project, so the ask stands on a card in this conversation until a person who can open it sends it, or someone closes it with Not now. The card shows why; never restate it or ask them to send it. You are not told what becomes of the card: once sent, " + label + "'s answer comes back to this conversation as a new message after your turn; closed with Not now, nothing is sent and no answer comes. So never say later that the ask still waits or promise its answer: say only that it was put on a card for a person's Send. Go on with the rest of your work now: do not wait for it, and on your own do not ask " + label + " again or reach its project another way. When the person asks you for it again, ask again: that puts a new card here."
 }
 
 // sentWords tells the agent where its message went and when the answer

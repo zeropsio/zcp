@@ -5385,8 +5385,10 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   is the ask that waits: the result is the proposal document of §2.11, kind `mate.message`, to that
   Mate, its `reason` HQ's words and its words the ask's with an attachment folded in under its title
   (an approval carries words only; over 8000 characters together refuse it), and its `note` tells
-  the agent nothing was sent yet, the answer comes back to this conversation once a person sends it,
-  and to go on with its work, never asking again or reaching that project another way. Otherwise it sends
+  the agent nothing was sent yet, the answer comes back to this conversation once a person sends it
+  and none comes once someone closes it with Not now, that it is not told which (so it never says
+  later the ask still waits), and to go on with its work, never asking again on its own or reaching
+  that project another way; when the person asks for it again, it asks again, a new card. Otherwise it sends
   and answers one JSON document, as the proposal tools do, in the one text block:
   `{ "message": { "id", "chainId", "hop", "to": { "projectId", "projectName", "mateName" },
   "delivery" }, "note" }`. The Mate's client reads `message` to draw the ask and, until an answer
