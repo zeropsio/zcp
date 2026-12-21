@@ -402,9 +402,9 @@ func TestScratch_MergeBase(t *testing.T) {
 
 // TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit: an address outside
 // HQ answers its head; one served only at its path with .git is asked there
-// too; one that answers holding no commit is ErrAddressEmpty, never a
-// failure to read.
-// witness: internal/hq/scratch.go | 	if !strings.HasSuffix(address, ".git") { → 	if false {
+// too (fetchAddresses, since local git finds .git by itself); one that
+// answers holding no commit is ErrAddressEmpty, never a failure to read.
+// witness: internal/hq/scratch.go | 	return []string{address, address + ".git"} → 	return []string{address}
 // witness: internal/hq/scratch.go | 		if refs, lsErr := s.git(ctx, nil, "ls-remote", at); lsErr == nil && refs == "" { → 		if refs, lsErr := s.git(ctx, nil, "ls-remote", at); lsErr == nil && refs == "never" {
 func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 	t.Parallel()
@@ -436,6 +436,14 @@ func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 	run("clone", "-q", "--bare", work, filepath.Join(dir, "shop.git"))
 	run("init", "-q", "--bare", filepath.Join(dir, "empty"))
 
+	for address, want := range map[string][]string{
+		"https://git.example.com/team/shop":     {"https://git.example.com/team/shop", "https://git.example.com/team/shop.git"},
+		"https://git.example.com/team/shop.git": {"https://git.example.com/team/shop.git"},
+	} {
+		if got := fetchAddresses(address); !slices.Equal(got, want) {
+			t.Errorf("fetchAddresses(%q) = %q, want %q", address, got, want)
+		}
+	}
 	c := Client{id: Identity{Origin: "https://hq.example.com", Key: "the-key", OrgID: "org-1"}}
 	tests := []struct {
 		name    string

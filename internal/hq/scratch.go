@@ -187,12 +187,8 @@ func (s *Scratch) FetchTip(ctx context.Context, branch string) (head string, fou
 // address as kept drops, is asked there too. An address that answers and
 // holds no commit is ErrAddressEmpty.
 func (s *Scratch) FetchAddress(ctx context.Context, address, ref string) (string, error) {
-	tried := []string{address}
-	if !strings.HasSuffix(address, ".git") {
-		tried = append(tried, address+".git")
-	}
 	var err error
-	for _, at := range tried {
+	for _, at := range fetchAddresses(address) {
 		if _, err = s.git(ctx, nil, "fetch", "-q", "--no-tags", at, cmp.Or(ref, "HEAD")); err == nil {
 			return s.git(ctx, nil, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
 		}
@@ -204,6 +200,15 @@ func (s *Scratch) FetchAddress(ctx context.Context, address, ref string) (string
 		}
 	}
 	return "", err
+}
+
+// fetchAddresses is where an address outside HQ is asked: as kept, then,
+// for a server serving it only so, at its path with .git.
+func fetchAddresses(address string) []string {
+	if strings.HasSuffix(address, ".git") {
+		return []string{address}
+	}
+	return []string{address, address + ".git"}
 }
 
 // ErrAddressEmpty is an address outside HQ that answers and holds no commit.

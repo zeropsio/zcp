@@ -660,7 +660,7 @@ func TestOriginRequest_ORNoPart_TheCodeIsReadFromHQBeforeAnyDevCopy(t *testing.T
 // yet, a branch or tag the person named outside GitHub is what the birth
 // lands as main, so the words never send the agent to cut a branch of its
 // own from it.
-// witness: internal/tools/origin.go | 	case !noPart: → 	case false:
+// witness: internal/tools/origin.go | 	case !noPart: → 	case true:
 func TestOriginRequest_OROutsideRef_ANamedBranchLandsAsMainAtTheBirth(t *testing.T) {
 	t.Parallel()
 	app := "a1"
