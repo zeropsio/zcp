@@ -129,7 +129,7 @@ func runCrossing(log io.Writer, reinstall bool) int {
 }
 
 // oldUpdater reads what today's updater and Mate stores know for import.json: the committed
-// (last-good) versions, the rollback marks, the dev pin and the pending requests. It refuses a crossing
+// (last-good) versions, the rollback marks, the dev pin and the pending requests (importRequests). It refuses a crossing
 // the loader could not carry on from (loader design rev 7 D1): a committed Mate that declares no
 // mate.contract (the loader never starts one, so the Mate would stay down after any restart), and a
 // last-good zcp that is not self, the zcp crossing (the loader would run an imported zcp it cannot
@@ -186,7 +186,54 @@ func oldUpdater(store update.Store, now time.Time, self string) (crossing.Old, e
 	if pin, ok := mate.ActiveDevPin(now); ok {
 		o.PinReason, o.PinUntil = pin.Reason, pin.Until
 	}
+	_, reqs := store.Requests()
+	if o.Requests, err = importRequests(rec, reqs); err != nil {
+		return crossing.Old{}, err
+	}
 	return o, nil
+}
+
+// importRequests moves what today's updater was asked and never did into the loader's update requests,
+// so the import carries it on (LCROSS-OLD): a version a round named (Want, WantMate) and each pending
+// request. A request naming a version moves the component it names to it (What "mate" the Mate, else
+// zcp); one naming none, or one today's updater could not read, asks the newest of both, as a plain
+// Update does. Force does not carry: on the loader force is a drain of a busy Mate (zcp mate force), not a
+// request's, so the request goes as a plain update and the loader drains on its policy.
+func importRequests(rec update.Record, reqs []update.Request) ([]loader.Request, error) {
+	targets := make([]map[string]string, 0, len(reqs)+1)
+	round := map[string]string{}
+	if rec.Want != "" {
+		round[loader.ComponentZCP] = rec.Want
+	}
+	if rec.WantMate != "" {
+		round[loader.ComponentMate] = rec.WantMate
+	}
+	if len(round) > 0 {
+		targets = append(targets, round)
+	}
+	for _, r := range reqs {
+		switch {
+		case r.To == "":
+			targets = append(targets, map[string]string{loader.ComponentMate: "", loader.ComponentZCP: ""})
+		case r.What == update.WhatMate:
+			targets = append(targets, map[string]string{loader.ComponentMate: r.To})
+		default:
+			targets = append(targets, map[string]string{loader.ComponentZCP: r.To})
+		}
+	}
+	out := make([]loader.Request, 0, len(targets))
+	for _, t := range targets {
+		id, err := loader.NewID()
+		if err != nil {
+			return nil, err
+		}
+		req, err := loader.Update(id, t)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, req)
+	}
+	return out, nil
 }
 
 // todayAtWork refuses a crossing while today's updater has a transaction, a person's round or requests

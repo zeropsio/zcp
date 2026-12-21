@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/crossing"
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/testexec"
 	"github.com/zeropsio/zcp/internal/update"
@@ -246,5 +249,41 @@ func TestDrainToday_LcrossQuiet_IdleMateDrained(t *testing.T) {
 	})
 	if err != nil || !drained {
 		t.Fatalf("err = %v, drained = %v; want nil, true", err, drained)
+	}
+}
+
+// witness: internal/crossing/crossing.go | 	in.Requests = append(in.Requests, o.Requests...) → 	in.Requests = in.Requests[:0]
+func TestOldUpdater_LcrossOld_PendingRequestsReachTheImport(t *testing.T) {
+	store := seedOldStores(t)
+	if err := seedRecord(store, update.Record{Schema: 1, Phase: update.PhaseIdle, WantMate: "0.17.2"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"1-1.json": `{"schema":1,"what":"mate","to":"0.17.3"}`,
+		"1-2.json": `{"schema":1,"to":"v9.431.0"}`,
+		"1-3.json": `{"schema":1,"force":true}`,
+	} {
+		if err := seedFile(filepath.Join(store.Dir, "requests", name), []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o, err := oldUpdater(store, time.Now(), store.Binary("9.427.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := crossing.BuildImport(o).Requests
+	want := []map[string]string{
+		{"mate": "0.17.2"},
+		{"mate": "0.17.3"},
+		{"zcp": "9.431.0"},
+		{"mate": "", "zcp": ""},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("import requests %+v, want %d of them", got, len(want))
+	}
+	for i, r := range got {
+		if r.Kind != loader.KindUpdate || r.ID == "" || !maps.Equal(r.Targets, want[i]) {
+			t.Errorf("request %d = %+v, want an update with an id and targets %v", i, r, want[i])
+		}
 	}
 }

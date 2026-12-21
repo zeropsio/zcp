@@ -112,6 +112,9 @@ type Old struct {
 	Now       time.Time
 	PinReason string
 	PinUntil  time.Time // zero: no pin
+	// Requests are today's pending update requests, already in the loader's shape: they reach
+	// import.json, so a person's Update outlives the store the crossing retires.
+	Requests []loader.Request
 }
 
 // Import is import.json (C10).
@@ -167,6 +170,7 @@ func BuildImport(o Old) Import {
 	if !o.PinUntil.IsZero() {
 		in.Pin = &loader.PinState{Reason: o.PinReason, Until: o.PinUntil.UTC().Format(time.RFC3339)}
 	}
+	in.Requests = append(in.Requests, o.Requests...)
 	return in
 }
 
