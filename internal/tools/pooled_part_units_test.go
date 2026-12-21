@@ -662,6 +662,7 @@ func TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory(t *test
 	}{
 		{name: "kept in Mate, told by the Mate, with its branch", records: []func(*testing.T, string){answer(outside, "docs", "pages")}, url: outside, ref: "pages"},
 		{name: "withdrawn by the agent", records: []func(*testing.T, string){withdraw(outside)}, url: outside},
+		{name: "the answer over an earlier withdrawal of another address", records: []func(*testing.T, string){withdraw("https://codeberg.org/acme/docs"), answer(outside, "docs", "")}, url: outside},
 		{name: "the answer over a later withdrawal of another address", records: []func(*testing.T, string){answer(outside, "docs", ""), withdraw("https://codeberg.org/acme/docs")}, url: outside},
 		{name: "a GitHub address withdrawn", records: []func(*testing.T, string){withdraw("https://github.com/acme/docs")}},
 		{name: "asked for another repository", records: []func(*testing.T, string){answer(outside, "web", "")}},
