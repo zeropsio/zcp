@@ -815,9 +815,11 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 	}
 }
 
-// PP-NAMED-FIRST — the addresses a task's words name.
+// PP-NAMED-ADDRS — The repository addresses a task's words name: GitHub-style owner/name with or without
+// its scheme and any https address ending in .git, as https addresses without .git or a sentence's
+// closing punctuation, each once.
 // witness: internal/tools/pooled_part.go | m = strings.TrimRight(m, ".,;:)]}") → m = strings.TrimRight(m, ")]}")
-func TestPooledPlan_PPNamedFirst_TheTasksAddresses(t *testing.T) {
+func TestPooledPlan_PPNamedAddrs_TheTasksAddresses(t *testing.T) {
 	t.Parallel()
 	got := repositoryAddresses("Bring the Deno app (github.com/acme/deno-app, port 8000) in, like https://github.com/acme/deno-app.git and https://git.example.org/team/tool.git. See github.com/acme/later.")
 	want := []string{"https://github.com/acme/deno-app", "https://git.example.org/team/tool", "https://github.com/acme/later"}
