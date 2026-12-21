@@ -1078,8 +1078,13 @@ func (f *fakeHQ) land(w http.ResponseWriter, r *http.Request, change *labChange)
 		writeHQJSON(w, http.StatusConflict, map[string]string{"code": "conflict", "reason": "not_first_change"})
 		return
 	}
-	f.git(ctx, dir, "update-ref", "refs/heads/main", *head)
-	change.State, change.Head, change.MergedSha, change.LandedHead = hq.ChangeMerged, head, head, head
+	// Core keeps the change's history: one commit of the head's tree whose
+	// parents are main's empty first commit and the head (mate-hq
+	// box/server/writes.go, KeepsHistory).
+	landed := f.git(ctx, dir, "-c", "user.name=Mate", "-c", "user.email=mate@hq.invalid", "commit-tree", *head+"^{tree}",
+		"-p", f.git(ctx, dir, "rev-parse", "main"), "-p", *head, "-m", fmt.Sprintf("Land #%d", change.Number))
+	f.git(ctx, dir, "update-ref", "refs/heads/main", landed)
+	change.State, change.Head, change.MergedSha, change.LandedHead = hq.ChangeMerged, head, &landed, head
 	f.writeRefs()
 	writeHQJSON(w, http.StatusOK, wireChange(*change))
 }

@@ -183,12 +183,31 @@ func (s *Scratch) FetchTip(ctx context.Context, branch string) (head string, fou
 // address, a repository outside HQ, into the scratch and answers its head.
 // The Mate's credential is scoped to HQ's address alone, so address is
 // asked with none: only a repository anyone may read answers.
+// A server serving the repository only at its path with .git, which the
+// address as kept drops, is asked there too. An address that answers and
+// holds no commit is ErrAddressEmpty.
 func (s *Scratch) FetchAddress(ctx context.Context, address, ref string) (string, error) {
-	if _, err := s.git(ctx, nil, "fetch", "-q", "--no-tags", address, cmp.Or(ref, "HEAD")); err != nil {
-		return "", err
+	tried := []string{address}
+	if !strings.HasSuffix(address, ".git") {
+		tried = append(tried, address+".git")
 	}
-	return s.git(ctx, nil, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	var err error
+	for _, at := range tried {
+		if _, err = s.git(ctx, nil, "fetch", "-q", "--no-tags", at, cmp.Or(ref, "HEAD")); err == nil {
+			return s.git(ctx, nil, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+		}
+		if ref != "" {
+			continue
+		}
+		if refs, lsErr := s.git(ctx, nil, "ls-remote", at); lsErr == nil && refs == "" {
+			return "", ErrAddressEmpty
+		}
+	}
+	return "", err
 }
+
+// ErrAddressEmpty is an address outside HQ that answers and holds no commit.
+var ErrAddressEmpty = errors.New("the address holds no commit")
 
 // FetchCommits takes only commits, named by their ids, into the scratch —
 // each one's tree, none of its history — for a read of files at commits a

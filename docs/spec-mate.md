@@ -4550,19 +4550,21 @@ crosses the conversation.
   member picked; the agent tells the person that an Owner or Admin records it, never that the code
   is kept in Mate. Outside GitHub HQ records no origin, so
   the card's answer is the only record: the Mate server tells zcp (`zcp origin answered`,
-  `docs/mate-contract.md` The origin tell), which ends the ask and lets the address go, and the agent
-  still may withdraw it once the person picked, before it brings the history in (zcp
+  `docs/mate-contract.md` The origin tell), which ends the ask and lets the address go, the one record that brings its history in (zcp
   `TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub`). Once the ask ended, a repository kept in Mate whose `main`
   is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
   brings the followed code in as `main` itself and a seed would give `main` a history that code
   never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). A repository
-  an address outside GitHub was asked for and let go of (the person's answer the Mate told, else the
-  agent's withdrawal; its branch or tag kept) whose `main` is still HQ's empty first commit gets no
+  an address outside GitHub was kept in Mate for (the person's answer the Mate told, with the branch
+  or tag the ask named; a withdrawal alone brings nothing in, since the agent also lets go of an
+  address that was only a reference) whose `main` is still HQ's empty first commit gets no
   seed either: the birth reads that address's history, with no credential, pushes it as a change of
   its own and asks HQ to land it, which makes it `main`, before anything of Mate's own; the parts'
   setups then ride on a Draft cut from that `main`. So no order in which a person merges can leave
   `main` holding a file the history shares nothing with, which HQ would refuse it onto for good. An
-  address that does not read refuses the plan before anything is opened, and the plan's answer says
+  address that answers holding no commit has no history and takes the seed; one that does not read
+  (asked also at its path with `.git`) refuses the plan before anything is opened, naming the way
+  that still works: new code gets a new repository name, the address let go of for it. The plan's answer says
   that `main` already holds that history, so the agent never brings it in a second time
   (zcp `TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory`,
   `TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft`). The ask's

@@ -28,7 +28,7 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 	unanswered := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app"}}})}
 	withdraw := func(t *testing.T, stateDir, repo, url string) {
 		t.Helper()
-		if err := letGoOf(stateDir, workflow.HQOriginAsk{URL: url, Repo: repo}); err != nil {
+		if err := letGoOf(stateDir, workflow.HQOriginAsk{URL: url, Repo: repo}, false); err != nil {
 			t.Fatal(err)
 		}
 	}

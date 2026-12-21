@@ -140,18 +140,21 @@ type HQOriginLetGoRecord struct {
 }
 
 // RecordHQOriginLetGo keeps that the agent let go of ask.URL for ask.Repo
-// now.
-func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk) error {
-	return recordHQOriginLetGo(stateDir, ask, false)
+// now. asked: ask is the open ask this ends, whose Ref is the branch or tag
+// exactly, "" its HEAD; else no ask was open, and an earlier record's
+// branch or tag of the same address is kept.
+func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk, asked bool) error {
+	return recordHQOriginLetGo(stateDir, ask, false, asked)
 }
 
 // RecordHQOriginAnswered keeps that the person answered the card of ask
 // outside GitHub now: a let-go that holds for every later bootstrap.
-func RecordHQOriginAnswered(stateDir string, ask HQOriginAsk) error {
-	return recordHQOriginLetGo(stateDir, ask, true)
+// asked as for RecordHQOriginLetGo.
+func RecordHQOriginAnswered(stateDir string, ask HQOriginAsk, asked bool) error {
+	return recordHQOriginLetGo(stateDir, ask, true, asked)
 }
 
-func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered bool) error {
+func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked bool) error {
 	urls, err := HQOriginLetGo(stateDir, ask.Repo)
 	if err != nil {
 		return err
@@ -163,7 +166,9 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered bool) error 
 			return false
 		}
 		answered = answered || l.Answered
-		ref = cmp.Or(ref, l.Ref)
+		if !asked {
+			ref = cmp.Or(ref, l.Ref)
+		}
 		return true
 	})
 	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")

@@ -76,7 +76,7 @@ func OriginAnswered(stateDir, rawURL, repo string) (OriginAnsweredResult, error)
 	}
 	// The answer is written before the ask ends, so a tell cut off between
 	// the two leaves the ask open and a repeat completes it.
-	if err := workflow.RecordHQOriginAnswered(stateDir, ask); err != nil {
+	if err := workflow.RecordHQOriginAnswered(stateDir, ask, open); err != nil {
 		return result, err
 	}
 	if !open {

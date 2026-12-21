@@ -655,3 +655,25 @@ func TestOriginRequest_ORNoPart_TheCodeIsReadFromHQBeforeAnyDevCopy(t *testing.T
 		})
 	}
 }
+
+// TestOriginRequest_OROutside_ANamedBranchLandsAsMainAtTheBirth: with no part
+// yet, a branch or tag the person named outside GitHub is what the birth
+// lands as main, so the words never send the agent to cut a branch of its
+// own from it.
+// witness: internal/tools/origin.go | 	case !noPart: → 	case false:
+func TestOriginRequest_OROutside_ANamedBranchLandsAsMainAtTheBirth(t *testing.T) {
+	t.Parallel()
+	app := "a1"
+	asking := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}})
+	req := ops.OriginRequest{URL: "https://gitlab.com/pages/hugo", Repo: "app", Why: "to run it", Ref: "pages"}
+	got, err := originAnswerOf(req, asking, hq.Client{}, nil, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "The person named `pages`: the birth brings that branch or tag in as `main`."; !strings.Contains(got.NextActions, want) {
+		t.Errorf("the words lack %q: %s", want, got.NextActions)
+	}
+	if never := "never from main"; strings.Contains(got.NextActions, never) {
+		t.Errorf("the words say %q: %s", never, got.NextActions)
+	}
+}

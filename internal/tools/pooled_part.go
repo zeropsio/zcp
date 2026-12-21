@@ -590,7 +590,7 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // the agent's current Draft carries the parts (carryOnDraft), whose head
 // the parts' pools are born from, as it does on HQ's empty first commit of
 // a repository kept on GitHub or one an address outside GitHub was asked
-// for (emptyMainDraft); a repository with no `main` is refused
+// for (SeedMainEmpty); a repository with no `main` is refused
 // before any change is opened, for HQ lands a first change only onto its own
 // empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
@@ -639,22 +639,24 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 			// onto HQ's empty first commit: it lands here, before any
 			// change of Mate's own, so no order of later merges can shut
 			// it out; the parts then ride on the Draft over that main.
-			if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
-				return err
+			landed, landErr := b.landHistory(ctx, repos, scratch, full, repository, *kept)
+			if landErr != nil {
+				return landErr
 			}
-			if err := b.landHistory(ctx, repos, scratch, full, repository, *kept); err != nil {
-				return err
+			if landed {
+				head, state, err = b.readMain(ctx, scratch, full)
+				if err != nil {
+					return err
+				}
+				if state != ops.SeedMainWritten {
+					return platform.NewPlatformError(platform.ErrAPIError,
+						fmt.Sprintf("HQ answered the history of %s landed in %s, but its %s reads without it.", kept.URL, full, hqBase),
+						"Nothing was imported. Send the same plan again.")
+				}
+				return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 			}
-			head, state, err = b.readMain(ctx, scratch, full)
-			if err != nil {
-				return err
-			}
-			if state != ops.SeedMainWritten {
-				return platform.NewPlatformError(platform.ErrAPIError,
-					fmt.Sprintf("HQ answered the history of %s landed in %s, but its %s reads without it.", kept.URL, full, hqBase),
-					"Nothing was imported. Send the same plan again.")
-			}
-			return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
+			// An address holding no commit has no history to bring in:
+			// main takes the seed, as with no address.
 		}
 	}
 
@@ -744,7 +746,13 @@ func historyLandedLine(repository, url string) string {
 
 // historyTitle is the title of the change that brings the history of an
 // address outside GitHub in as main.
-func historyTitle(url string) string { return "Bring in the code from " + url }
+func historyTitle(url string) string {
+	title := []rune("Bring in the code from " + url)
+	if len(title) > changeTitleRunes {
+		return string(title[:changeTitleRunes-1]) + "…"
+	}
+	return string(title)
+}
 
 // landHistory brings the history of kept, an address outside GitHub the
 // person kept in Mate for repository, in as its main while main is still
@@ -752,15 +760,22 @@ func historyTitle(url string) string { return "Bring in the code from " + url }
 // a change of its own and landed by HQ's Core, which makes a first change
 // carrying a history of its own main with nothing of its root lost
 // (mate-hq spec/changes.md, "A Mate's ask to land"). A plan sent again
-// finds its own change and pushes the same head; an address that does not
+// finds its own change and pushes the same head. It answers false, with
+// nothing opened, for an address holding no commit; an address that does not
 // read refuses before anything is opened.
-func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string, kept workflow.HQOriginLetGoRecord) error {
+func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string, kept workflow.HQOriginLetGoRecord) (bool, error) {
 	b.progress.say("reading the history of " + kept.URL)
 	head, err := scratch.FetchAddress(ctx, kept.URL, kept.Ref)
-	if err != nil {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+	switch {
+	case errors.Is(err, hq.ErrAddressEmpty):
+		return false, nil
+	case err != nil:
+		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s's %s is empty and its code is kept in Mate from %s, whose history could not be read (%v).", full, hqBase, kept.URL, err),
-			"Nothing was opened, written or imported. Mate reads only a repository anyone may read: once the address answers, send the same plan again.")
+			fmt.Sprintf("Nothing was opened, written or imported. Mate reads only a repository anyone may read: once the address answers, send the same plan again. Should it stay unreadable (a private repository), new code gets a new repository name: plan into another repository, letting go of the address for it (`zerops_origin action=\"withdraw\" url=%q repo=\"<the new name>\"`), and its parts start from Mate's own setup.", kept.URL))
+	}
+	if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
+		return false, err
 	}
 	title := historyTitle(kept.URL)
 	b.progress.say("bringing the history of " + kept.URL + " into " + full)
@@ -769,22 +784,22 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 		opened, err = repos.OpenChange(ctx, repository, title, "")
 		return err
 	}); err != nil {
-		return pooledHQError("HQ did not open the history's change in "+full, err)
+		return false, pooledHQError("HQ did not open the history's change in "+full, err)
 	}
 	change := opened.Change
 	if !opened.Created && change.Title != title {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s's %s is empty. HQ returned this Mate's existing work #%d (%q), which is not the history's. The history of %s needs a change of its own.", full, hqBase, change.Number, change.Title, kept.URL),
 			fmt.Sprintf("Nothing was written to #%d and nothing was imported. Have a person settle #%d, then send the same plan again.", change.Number, change.Number))
 	}
 	if err := scratch.Push(ctx, head, change.Branch); err != nil {
-		return pooledHQError(fmt.Sprintf("Could not push the history of %s to #%d of %s", kept.URL, change.Number, full), err)
+		return false, pooledHQError(fmt.Sprintf("Could not push the history of %s to #%d of %s", kept.URL, change.Number, full), err)
 	}
 	b.progress.say(fmt.Sprintf("asking HQ to land #%d of %s", change.Number, full))
 	_, landErr := repos.SeedChange(ctx, change.Number)
 	if landErr == nil {
 		b.history = kept.URL
-		return nil
+		return true, nil
 	}
 	// A refused ask is not a failure by itself: the history may be main
 	// already (a plan sent again after HQ landed it). main decides.
@@ -792,10 +807,10 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 	if err == nil && found {
 		if onMain, err := scratch.IsAncestor(ctx, head, main); err == nil && onMain {
 			b.history = kept.URL
-			return nil
+			return true, nil
 		}
 	}
-	return pooledHQError(fmt.Sprintf("HQ did not land the history of %s as #%d of %s", kept.URL, change.Number, full), landErr)
+	return false, pooledHQError(fmt.Sprintf("HQ did not land the history of %s as #%d of %s", kept.URL, change.Number, full), landErr)
 }
 
 // repositoryAddressRe finds a repository's address in a task's words: an
@@ -1005,19 +1020,20 @@ func originRecorded(rows []hq.MateRepo, repository, url string) bool {
 // keptInMateWait is what a pick of keeping url's code in Mate means for the
 // wait: for GitHub, HQ's follow records it, and a follow only an owner or
 // admin may record waits for them, never told as kept in Mate; outside
-// GitHub HQ records nothing, and the agent withdraws the ask once they
-// picked.
+// GitHub HQ records nothing, and Mate ends the ask once they kept it in
+// Mate (zcp origin answered).
 func keptInMateWait(url string) string {
 	if ops.IsGitHubRepository(url) {
 		return "; a pick of keeping it in Mate holds once HQ's follow records it, which only an Owner or Admin of the application may do: until then tell the person in one sentence that an Owner or Admin of the application records it — never that the code is kept in Mate — and never land around it"
 	}
-	return "; an address outside GitHub HQ records nothing for, so once they picked, withdraw the ask"
+	return "; outside GitHub HQ records nothing, and Mate ends the ask itself once they kept the code in Mate: only that answer brings the history in, never a withdrawal"
 }
 
 // keptOutsideGitHub is the address outside GitHub whose history repository
-// takes as main, nil for none: one an origin ask named for it and let go of —
-// the person's answer the Mate told (OriginAnswered), else the agent's
-// withdrawal, the newest first. The address came from the person's own words,
+// takes as main, nil for none: the person's answer to an origin ask for it
+// that the Mate told (OriginAnswered), the newest first. A withdrawal alone
+// brings nothing in, for the agent also lets go of an address that was only a
+// reference, or whose code should not come in. The address came from the person's own words,
 // and HQ records no origin for it, so this record is all that brings its
 // history in; a seed of Mate's own would shut it out for good. A record that
 // does not read refuses, for a wrong seed is never undone.
@@ -1030,10 +1046,10 @@ func keptOutsideGitHub(stateDir, full, repository string) (*workflow.HQOriginLet
 	}
 	var kept *workflow.HQOriginLetGoRecord
 	for i, l := range letGo {
-		if ops.IsGitHubRepository(l.URL) {
+		if !l.Answered || ops.IsGitHubRepository(l.URL) {
 			continue
 		}
-		if kept == nil || l.Answered && !kept.Answered || l.Answered == kept.Answered && l.At.After(kept.At) {
+		if kept == nil || !l.At.Before(kept.At) {
 			kept = &letGo[i]
 		}
 	}

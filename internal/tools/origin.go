@@ -162,7 +162,15 @@ func endAnsweredOriginAsk(stateDir string, c *originConnected) error {
 // every one naming its address.
 func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
 	if w.Repo != "" {
-		return letGoOf(stateDir, workflow.HQOriginAsk{URL: w.URL, Repo: w.Repo})
+		// The open ask's branch or tag is kept with the address it names.
+		ask, open, err := workflow.ReadHQOriginAsk(stateDir, w.Repo)
+		if err != nil {
+			return err
+		}
+		if open && topology.SameRepoURL(ask.URL, w.URL) {
+			return letGoOf(stateDir, ask, true)
+		}
+		return letGoOf(stateDir, workflow.HQOriginAsk{URL: w.URL, Repo: w.Repo}, false)
 	}
 	asks, err := workflow.HQOriginAsks(stateDir)
 	if err != nil {
@@ -170,7 +178,7 @@ func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
 	}
 	for _, ask := range asks {
 		if topology.SameRepoURL(ask.URL, w.URL) {
-			if err := letGoOf(stateDir, ask); err != nil {
+			if err := letGoOf(stateDir, ask, true); err != nil {
 				return err
 			}
 		}
@@ -180,12 +188,12 @@ func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
 
 // letGoOf ends the ask of ask.Repo and keeps that its address was let go
 // of, so a plan whose task names that address is no longer held back by it
-// (originNamedFirst).
-func letGoOf(stateDir string, ask workflow.HQOriginAsk) error {
+// (originNamedFirst). asked: ask is the open ask, its branch or tag exact.
+func letGoOf(stateDir string, ask workflow.HQOriginAsk, asked bool) error {
 	if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
 		return err
 	}
-	return workflow.RecordHQOriginLetGo(stateDir, ask)
+	return workflow.RecordHQOriginLetGo(stateDir, ask, asked)
 }
 
 // originRepository resolves a pair's hostname to its wired repository. Keep
@@ -203,13 +211,14 @@ func originRepository(stateDir, name string) (string, *workflow.ServiceMeta) {
 
 // outsideGitHubWithdraw is, for an address outside GitHub, how its ask ends
 // once the person picked: HQ follows GitHub alone and records no origin for
-// it, so the agent withdraws the ask before it brings the history in as a
-// branch of its own. "" for GitHub, whose ask HQ's record of the follow ends.
+// it, so Mate ends the ask with the person's answer, the one record that
+// brings the history in; a withdrawal brings nothing in. "" for GitHub, whose
+// ask HQ's record of the follow ends.
 func outsideGitHubWithdraw(req ops.OriginRequest) string {
 	if ops.IsGitHubRepository(req.URL) {
 		return ""
 	}
-	return " Outside GitHub, Mate ends the ask once they picked; should a plan still be held by it after their pick, withdraw it the same way."
+	return " Outside GitHub, Mate ends the ask itself once they kept the code in Mate, and only that answer brings its history in: a withdrawal means the code does not come in."
 }
 
 // outsideGitHubKept is what kept in Mate, the one answer an ask outside
@@ -225,6 +234,19 @@ func outsideGitHubKept(req ops.OriginRequest, route repoRoute, noPart bool) stri
 	}
 	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — its files as %[2]s serves them on the web, never a clone — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
 		req.Repo, req.URL, originFollowed(req, route))
+}
+
+// outsideRefWords is what a branch or tag the person named outside GitHub
+// means: with no part the birth lands it as main itself, so no branch of
+// the agent's own starts from it; with a part, as for originRefWords.
+func outsideRefWords(req ops.OriginRequest, route repoRoute, noPart bool) string {
+	switch {
+	case !noPart:
+		return originRefWords(req, route, false, hq.OriginFollowed)
+	case req.Ref == "":
+		return ""
+	}
+	return fmt.Sprintf(" The person named %s: the birth brings that branch or tag in as `main`.", "`"+req.Ref+"`")
 }
 
 // originWithdrawWords says how an ask is taken back once the agent no
@@ -296,7 +318,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		return originAnswer{
 			Requested: &originRequested{Origin: req},
 			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you they kept it in Mate, the one answer there is: it is final — HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything and `zcp repo` never reads it. Then %[3]s; only a public one can be fetched. %[4]s End your turn.",
-				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), originWithdrawWords(req)+originRefWords(req, route, false, hq.OriginFollowed)),
+				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), originWithdrawWords(req)+outsideRefWords(req, route, noPart)),
 		}, nil
 	}
 	return originAnswer{

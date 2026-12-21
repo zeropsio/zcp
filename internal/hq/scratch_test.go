@@ -4,6 +4,7 @@ package hq
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -394,6 +395,75 @@ func TestScratch_MergeBase(t *testing.T) {
 			t.Parallel()
 			if got, err := scratch.MergeBase(t.Context(), tt.a, tt.b); err != nil || got != tt.want {
 				t.Errorf("MergeBase = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit: an address outside
+// HQ answers its head; one served only at its path with .git is asked there
+// too; one that answers holding no commit is ErrAddressEmpty, never a
+// failure to read.
+// witness: internal/hq/scratch.go | 	if !strings.HasSuffix(address, ".git") { → 	if false {
+// witness: internal/hq/scratch.go | 		if refs, lsErr := s.git(ctx, nil, "ls-remote", at); lsErr == nil && refs == "" { → 		if refs, lsErr := s.git(ctx, nil, "ls-remote", at); lsErr == nil && refs == "never" {
+func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "GIT_") {
+			env = append(env, entry)
+		}
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...) //nolint:gosec // G204: a test's own git
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	work := filepath.Join(dir, "work")
+	run("init", "-q", "-b", "main", work)
+	run("-C", work, "commit", "-q", "--allow-empty", "-m", "one")
+	tip := run("-C", work, "rev-parse", "HEAD")
+	run("clone", "-q", "--bare", work, filepath.Join(dir, "shop.git"))
+	run("init", "-q", "--bare", filepath.Join(dir, "empty"))
+
+	c := Client{id: Identity{Origin: "https://hq.example.com", Key: "the-key", OrgID: "org-1"}}
+	tests := []struct {
+		name    string
+		address string
+		want    string
+		empty   bool
+	}{
+		{name: "served only with .git", address: filepath.Join(dir, "shop"), want: tip},
+		{name: "named with .git", address: filepath.Join(dir, "shop.git"), want: tip},
+		{name: "no commit", address: filepath.Join(dir, "empty"), empty: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			scratch, err := c.OpenScratch(t.Context(), "app-1", "docs")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(scratch.Close)
+			got, err := scratch.FetchAddress(t.Context(), tt.address, "")
+			if tt.empty {
+				if !errors.Is(err, ErrAddressEmpty) {
+					t.Fatalf("err = %v, want ErrAddressEmpty", err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("FetchAddress = %q, %v; want %q", got, err, tt.want)
 			}
 		})
 	}

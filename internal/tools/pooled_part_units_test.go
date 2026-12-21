@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -632,15 +633,16 @@ func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/pooled_part.go | 		if ops.IsGitHubRepository(l.URL) { → 		if false {
-// witness: internal/tools/pooled_part.go | 		if kept == nil || l.Answered && !kept.Answered || l.Answered == kept.Answered && l.At.After(kept.At) { → 		if kept == nil {
+// witness: internal/tools/pooled_part.go | 		if !l.Answered || ops.IsGitHubRepository(l.URL) { → 		if !l.Answered {
+// witness: internal/tools/pooled_part.go | 		if !l.Answered || ops.IsGitHubRepository(l.URL) { → 		if ops.IsGitHubRepository(l.URL) {
+// witness: internal/tools/pooled_part.go | 		if kept == nil || !l.At.Before(kept.At) { → 		if kept == nil {
 func TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory(t *testing.T) {
 	t.Parallel()
 	const outside = "https://gitlab.com/pages/hugo"
 	answer := func(url, repo, ref string) func(t *testing.T, dir string) {
 		return func(t *testing.T, dir string) {
 			t.Helper()
-			if err := workflow.RecordHQOriginAnswered(dir, workflow.HQOriginAsk{URL: url, Repo: repo, Ref: ref}); err != nil {
+			if err := workflow.RecordHQOriginAnswered(dir, workflow.HQOriginAsk{URL: url, Repo: repo, Ref: ref}, true); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -648,7 +650,7 @@ func TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory(t *test
 	withdraw := func(url string) func(t *testing.T, dir string) {
 		return func(t *testing.T, dir string) {
 			t.Helper()
-			if err := workflow.RecordHQOriginLetGo(dir, workflow.HQOriginAsk{URL: url, Repo: "docs"}); err != nil {
+			if err := workflow.RecordHQOriginLetGo(dir, workflow.HQOriginAsk{URL: url, Repo: "docs"}, false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -661,10 +663,10 @@ func TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory(t *test
 		refused bool
 	}{
 		{name: "kept in Mate, told by the Mate, with its branch", records: []func(*testing.T, string){answer(outside, "docs", "pages")}, url: outside, ref: "pages"},
-		{name: "withdrawn by the agent", records: []func(*testing.T, string){withdraw(outside)}, url: outside},
-		{name: "the answer over an earlier withdrawal of another address", records: []func(*testing.T, string){withdraw("https://codeberg.org/acme/docs"), answer(outside, "docs", "")}, url: outside},
+		{name: "withdrawn by the agent, a reference only", records: []func(*testing.T, string){withdraw(outside)}},
 		{name: "the answer over a later withdrawal of another address", records: []func(*testing.T, string){answer(outside, "docs", ""), withdraw("https://codeberg.org/acme/docs")}, url: outside},
-		{name: "a GitHub address withdrawn", records: []func(*testing.T, string){withdraw("https://github.com/acme/docs")}},
+		{name: "the newer of two answers", records: []func(*testing.T, string){answer("https://codeberg.org/acme/docs", "docs", ""), answer(outside, "docs", "")}, url: outside},
+		{name: "a GitHub address answered", records: []func(*testing.T, string){answer("https://github.com/acme/docs", "docs", "")}},
 		{name: "asked for another repository", records: []func(*testing.T, string){answer(outside, "web", "")}},
 		{name: "never asked"},
 		{name: "the record unread", refused: true, records: []func(*testing.T, string){func(t *testing.T, dir string) {
@@ -961,5 +963,81 @@ func TestPooledPlan_PPNamedAddrs_TheTasksAddresses(t *testing.T) {
 	}
 	if got := repositoryAddresses("Build a todo app with a database."); got != nil {
 		t.Errorf("addresses = %q, want none", got)
+	}
+}
+
+// TestLetGo_PPOutsideKept_TheOpenAsksBranchIsExact: the branch or tag kept
+// with an address is the open ask's exactly, its HEAD included, when a
+// withdrawal or the person's answer ends it; only a record with no ask open
+// keeps an earlier one's.
+// witness: internal/workflow/hq_origin_ask.go | 		if !asked { → 		if true {
+// witness: internal/tools/origin.go | 		if open && topology.SameRepoURL(ask.URL, w.URL) { → 		if false {
+func TestLetGo_PPOutsideKept_TheOpenAsksBranchIsExact(t *testing.T) {
+	t.Parallel()
+	const outside = "https://gitlab.com/pages/hugo"
+	ask := func(ref string) func(t *testing.T, dir string) {
+		return func(t *testing.T, dir string) {
+			t.Helper()
+			if err := workflow.RecordHQOriginAsk(dir, workflow.HQOriginAsk{URL: outside, Repo: "docs", Ref: ref}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	answered := func(ref string, asked bool) func(t *testing.T, dir string) {
+		return func(t *testing.T, dir string) {
+			t.Helper()
+			if err := workflow.RecordHQOriginAnswered(dir, workflow.HQOriginAsk{URL: outside, Repo: "docs", Ref: ref}, asked); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	withdrawn := func(t *testing.T, dir string) {
+		t.Helper()
+		if err := endOriginAsks(dir, ops.OriginWithdrawal{URL: outside, Repo: "docs"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name  string
+		steps []func(t *testing.T, dir string)
+		want  string
+	}{
+		{name: "the ask withdrawn by its repository", steps: []func(*testing.T, string){ask("pages"), withdrawn}, want: "pages"},
+		{name: "a new answer for its HEAD", steps: []func(*testing.T, string){answered("develop", true), answered("", true)}},
+		{name: "a repeated tell", steps: []func(*testing.T, string){answered("develop", true), answered("", false)}, want: "develop"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for _, step := range tt.steps {
+				step(t, dir)
+			}
+			letGo, err := workflow.HQOriginLetGo(dir, "docs")
+			if err != nil || len(letGo) != 1 {
+				t.Fatalf("records = %v, %v; want one", letGo, err)
+			}
+			if letGo[0].Ref != tt.want {
+				t.Errorf("ref = %q, want %q", letGo[0].Ref, tt.want)
+			}
+		})
+	}
+}
+
+// TestHistoryTitle_PPOutsideHistory_BoundedForHQ: the history's change title
+// stays within the 120 characters HQ keeps, so a long address is never
+// refused on every plan.
+// witness: internal/tools/pooled_part.go | 	if len(title) > changeTitleRunes { → 	if false {
+func TestHistoryTitle_PPOutsideHistory_BoundedForHQ(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{97, 98, 300} {
+		url := "https://gitlab.com/" + strings.Repeat("a", n-len("https://gitlab.com/"))
+		title := historyTitle(url)
+		if got := utf8.RuneCountInString(title); got > changeTitleRunes {
+			t.Errorf("a %d-character address: title of %d characters", n, got)
+		}
+		if n == 97 && title != "Bring in the code from "+url {
+			t.Errorf("a %d-character address cut: %q", n, title)
+		}
 	}
 }

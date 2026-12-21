@@ -277,7 +277,7 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 		lab.hq.git(t.Context(), outside, "-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit", "-qm", fmt.Sprintf("Page %d", i+1))
 	}
 	history := lab.hq.git(t.Context(), outside, "rev-parse", "HEAD")
-	if err := workflow.RecordHQOriginAnswered(lab.stateDir, workflow.HQOriginAsk{URL: outside, Repo: "app", Ref: "pages"}); err != nil {
+	if err := workflow.RecordHQOriginAnswered(lab.stateDir, workflow.HQOriginAsk{URL: outside, Repo: "app", Ref: "pages"}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -285,8 +285,11 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 		t.Fatalf("plan into the repository kept in Mate: %v", err)
 	}
 
-	if main := lab.refHead("app", "refs/heads/main"); main != history {
-		t.Errorf("main = %s, want the address's history %s (HQ's first commit %s)", main, history, root)
+	// Core lands the history as one commit over HQ's first commit that keeps
+	// the address's history as its second parent.
+	main := lab.refHead("app", "refs/heads/main")
+	if first, kept := lab.refHead("app", main+"^1"), lab.refHead("app", main+"^2"); first != root || kept != history {
+		t.Errorf("main %s has parents %s and %s, want HQ's first commit %s and the address's history %s", main, first, kept, root, history)
 	}
 	lab.hq.mu.Lock()
 	for _, c := range lab.hq.changes {
@@ -300,8 +303,8 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 		t.Fatal("the parts ride on no Draft")
 	}
 	head := lab.refHead("app", "refs/heads/"+d.branch)
-	if parent := lab.refHead("app", head+"^"); parent != history {
-		t.Errorf("the Draft's setups sit on %s, want main's history %s", parent, history)
+	if parent := lab.refHead("app", head+"^"); parent != main {
+		t.Errorf("the Draft's setups sit on %s, want main %s", parent, main)
 	}
 	if said := historyLandedLine("app", lab.birth.history); !strings.Contains(said, outside) || !strings.Contains(said, "never bring it in again") {
 		t.Errorf("the plan's answer says %q of the history, want that %s is main's and never brought in again", said, outside)
