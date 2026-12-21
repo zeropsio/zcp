@@ -11,7 +11,7 @@ import (
 
 // non-parallel: what a moved main tells is one per process.
 // witness: internal/ops/lease_mate_status.go | moved = mainRunsMoved(stored, runs) → moved = false
-func TestPublishMateRuns_MRAgain_EveryPublishThatMovesAMainTellsIt(t *testing.T) {
+func TestPublishMateRuns_MRMainMoved_EveryPublishThatMovesAMainTellsIt(t *testing.T) {
 	dir := t.TempDir()
 	statusPath := filepath.Join(dir, "status.json")
 	told := 0
