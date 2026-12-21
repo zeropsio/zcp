@@ -211,7 +211,7 @@ const mateCapabilityServingAsk = "serving-ask"
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold, mateCapabilityServingAsk}, mateCapabilityChangeNewParts)
+	return append(append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}, mateCapabilityChangeNewParts), mateCapabilityServingAsk)
 }
 
 // capabilitiesAnswer is zcp capabilities --json.

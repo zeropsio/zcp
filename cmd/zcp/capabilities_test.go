@@ -25,3 +25,11 @@ func TestCapabilities_CapOne_SameListAsStatus(t *testing.T) {
 		t.Fatalf("capabilities %+v, want contract %d and %v", got, mate.SupportedContract, status.Capabilities)
 	}
 }
+
+// witness: cmd/zcp/mate.go | mateCapabilityChangeNewParts), mateCapabilityServingAsk) → mateCapabilityChangeNewParts))
+func TestCapabilities_CapServingAsk_ListsTheAskLineReader(t *testing.T) {
+	t.Parallel()
+	if !slices.Contains(mateCapabilities(), "serving-ask") {
+		t.Fatalf("capabilities %v lack serving-ask", mateCapabilities())
+	}
+}
