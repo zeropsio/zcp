@@ -67,6 +67,9 @@ type pooledBirth struct {
 	// draft is the Draft the parts ride on, once the birth wrote them onto
 	// it; nil while main holds their setups.
 	draft *planDraft
+	// history is the address outside GitHub whose history this birth
+	// brought in as main (landHistory); "" for none.
+	history string
 	// named is the repository addresses the bootstrap's task names: their
 	// code comes in before anything is built (originNamedFirst).
 	named []namedAddress
@@ -312,7 +315,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		populateStacks(ctx, resp, schemaCache)
 	}
 	rows := pooledPlanRows(stood)
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, birth.draft) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, birth.draft) + historyLandedLine(repository, birth.history) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -729,6 +732,16 @@ func (b *pooledBirth) checkWrittenMain(ctx context.Context, repos partRepositori
 	return nil
 }
 
+// historyLandedLine is what the plan's answer says once the birth brought
+// the history of url in as repository's main: the agent never brings it in
+// again, since a second copy is a Draft with nothing in it for the person.
+func historyLandedLine(repository, url string) string {
+	if url == "" {
+		return ""
+	}
+	return fmt.Sprintf(" The main of %q already holds the history of %s, brought in at this birth before anything of Mate's own: that code is in, so never bring it in again (no remote, fetch, branch or Draft of it); a change to it is made on a lease's branch like any other.", repository, url)
+}
+
 // historyTitle is the title of the change that brings the history of an
 // address outside GitHub in as main.
 func historyTitle(url string) string { return "Bring in the code from " + url }
@@ -770,6 +783,7 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 	b.progress.say(fmt.Sprintf("asking HQ to land #%d of %s", change.Number, full))
 	_, landErr := repos.SeedChange(ctx, change.Number)
 	if landErr == nil {
+		b.history = kept.URL
 		return nil
 	}
 	// A refused ask is not a failure by itself: the history may be main
@@ -777,6 +791,7 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err == nil && found {
 		if onMain, err := scratch.IsAncestor(ctx, head, main); err == nil && onMain {
+			b.history = kept.URL
 			return nil
 		}
 	}

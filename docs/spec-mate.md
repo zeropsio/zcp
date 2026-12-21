@@ -4562,7 +4562,8 @@ crosses the conversation.
   its own and asks HQ to land it, which makes it `main`, before anything of Mate's own; the parts'
   setups then ride on a Draft cut from that `main`. So no order in which a person merges can leave
   `main` holding a file the history shares nothing with, which HQ would refuse it onto for good. An
-  address that does not read refuses the plan before anything is opened
+  address that does not read refuses the plan before anything is opened, and the plan's answer says
+  that `main` already holds that history, so the agent never brings it in a second time
   (zcp `TestKeptOutsideGitHub_PPOutsideKept_ThePersonsAnswerNamesTheHistory`,
   `TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft`). The ask's
   words name kept in Mate as its one final answer, with nothing for an Owner or Admin to record and

@@ -255,6 +255,7 @@ func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnT
 
 // witness: internal/tools/pooled_part.go | 		case kept != nil: → 		case false:
 // witness: internal/tools/pooled_part.go | 	_, landErr := repos.SeedChange(ctx, change.Number) → 	landErr := error(nil)
+// witness: internal/tools/pooled_part.go | 	if url == "" { → 	if true {
 func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLabOn(t, false, true, nil)
@@ -301,6 +302,9 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 	head := lab.refHead("app", "refs/heads/"+d.branch)
 	if parent := lab.refHead("app", head+"^"); parent != history {
 		t.Errorf("the Draft's setups sit on %s, want main's history %s", parent, history)
+	}
+	if said := historyLandedLine("app", lab.birth.history); !strings.Contains(said, outside) || !strings.Contains(said, "never bring it in again") {
+		t.Errorf("the plan's answer says %q of the history, want that %s is main's and never brought in again", said, outside)
 	}
 }
 
