@@ -910,11 +910,11 @@ func executeLaunchMutation(
 	// the new-project mutation path's hard-read — every failure is a
 	// real publish attempt and SHOULD persist a publish-rejected audit
 	// entry (writeAudit=true).
-	source, _, blocker := readAndValidateSourceState(ctx, client, sshDeployer, rt, corpus, input, sourceProjectID, stateDir, launchID, true)
+	_, _, blocker := readAndValidateSourceState(ctx, client, sshDeployer, rt, corpus, input, sourceProjectID, stateDir, launchID, true)
 	if blocker != nil {
 		return blocker, nil, nil
 	}
-	_ = source // kept for the legacy single-runtime readAndValidate flow's auditFail side-effects; per-runtime sources are read inside composeLaunchBundleInputs.
+	// Per-runtime sources are read inside composeLaunchBundleInputs.
 
 	resolved := resolveLaunchRuntimes(stateDir, input)
 	// primaryRuntime is resolved here (not at its historical position

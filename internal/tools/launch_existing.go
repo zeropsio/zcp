@@ -165,7 +165,6 @@ func executeExistingProjectMutation(
 	if blocker != nil {
 		return blocker
 	}
-	_ = source // legacy single-runtime auditFail side-effects; per-runtime sources are read in composeLaunchBundleInputs.
 
 	resolved := resolveLaunchRuntimes(stateDir, input)
 

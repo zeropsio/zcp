@@ -77,7 +77,7 @@ func preflightCloseModeDualHalves(stateDir string, closeModes map[string]topolog
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("close-mode conflict for pair %q: input map carries divergent values across both halves (%s)",
 				canonical, strings.Join(pairs, ", ")),
-			fmt.Sprintf("Pass a single value for the pair: closeMode={%q:\"<auto|git-push|manual>\"}. Both halves of a pair share one canonical close-mode written to the pair's dev-half meta.", canonical))
+			fmt.Sprintf("Pass a single value for the pair: closeMode={%q:\"<auto|manual>\"}. Both halves of a pair share one canonical close-mode written to the pair's dev-half meta.", canonical))
 	}
 	return nil
 }
@@ -225,9 +225,8 @@ func handleCloseModeList(stateDir string) (*mcp.CallToolResult, any, error) {
 			""), WithRecoveryStatus()), nil, nil
 	}
 	// Presentation set = the real decision (done-ness ownership): auto or
-	// manual. The legacy git-push value is still ACCEPTED on write (folded
-	// to auto) but is no longer offered — delivery mechanism derives from
-	// the ladder, not from close-mode (spec-git-delivery-target §2/§3).
+	// manual, the only values a write takes — delivery mechanism derives
+	// from the ladder, not from close-mode (spec-git-delivery-target §2/§3).
 	options := closeModeOptions
 
 	entries := make([]closeModeListEntry, 0, len(metas))
