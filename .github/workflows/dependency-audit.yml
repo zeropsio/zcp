@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+# One group for every ref: two red runs at once would each open the shared issue.
+concurrency:
+  group: dependency-audit
+
 jobs:
   audit:
     name: audit

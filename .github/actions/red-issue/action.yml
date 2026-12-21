@@ -27,8 +27,9 @@ runs:
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         set -euo pipefail
-        open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
-          --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+        # Its own issue only: a person's issue under the same title is never commented on or closed.
+        open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+          --jq '[.[] | select(.title == env.TITLE and .author.login == "app/github-actions") | .number][0] // empty')
         what="$GITHUB_WORKFLOW on $GITHUB_REF_NAME at ${GITHUB_SHA:0:10} ($GITHUB_EVENT_NAME): $RUN_URL"
         case "$RESULT" in
           failure)
