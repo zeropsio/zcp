@@ -526,7 +526,8 @@ func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
 // naming the asked address as the repository's origin, or the repository
 // mirrored to GitHub, ends the ask and the birth goes on; a state that did
 // not read, or names another address it only follows, leaves it open, and
-// the refusal says a follow only an owner or admin may record waits for them.
+// the refusal says a member's pick waits on the card for an Owner or Admin,
+// never that the code is kept in Mate.
 // witness: internal/tools/pooled_part.go | (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) → (r.Origin.URL != "" || r.Origin.Mode == hq.OriginOnGitHub)
 func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 	t.Parallel()
@@ -569,7 +570,7 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 				if !errors.As(err, &refusal) {
 					t.Fatalf("refusal %T, want a platform error", err)
 				}
-				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "only an owner or admin may record waits for them"} {
+				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "an Owner or Admin finishes it on the card — never that the code is kept in Mate"} {
 					if !strings.Contains(refusal.Message+" "+refusal.Suggestion, want) {
 						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
 					}

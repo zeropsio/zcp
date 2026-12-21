@@ -30,7 +30,7 @@ func TestOriginRequest_ORNoCopy_HistoryNeverCopiedAsFiles(t *testing.T) {
 		return answer.NextActions
 	}
 	github := ask("https://github.com/acme/notes")
-	for _, want := range []string{"Kept in Mate: HQ brings the code in as main itself", "never push that code as a branch of its own or copy its files in"} {
+	for _, want := range []string{"Recorded, HQ brings the code in as main itself", "never push that code as a branch of its own or copy its files in"} {
 		if !strings.Contains(github, want) {
 			t.Errorf("GitHub nextActions lacks %q: %s", want, github)
 		}

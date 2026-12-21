@@ -101,9 +101,9 @@ func TestOriginRequest_WritesNothing_NamesTheRepositoryThePairWillWire(t *testin
 		"Once the change has an accepted version, HQ alone puts that branch on GitHub and opens its pull request there. The person merges the accepted work in Mate",
 		"Never push to GitHub — HQ alone does, and `zcp git` refuses it",
 		"Never push `main` and never force-push",
-		"Kept in Mate: HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in.",
-		"HQ stays the origin and GitHub is only followed — in its dev service: `zcp git appdev remote add upstream https://github.com/zeropsio/mate && zcp git appdev remote set-url --push upstream no_push && zcp git appdev fetch upstream`",
-		"take its new work in on a branch of your own with `zcp git appdev merge upstream/main`",
+		"Recorded, HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in.",
+		"HQ stays the origin and GitHub is only followed — in its dev service: `zcp git appdev remote add upstream https://github.com/zeropsio/mate && zcp git appdev remote set-url --push upstream no_push`",
+		"take its new work in on a branch of your own with `zcp git appdev fetch upstream HEAD && zcp git appdev merge FETCH_HEAD`",
 		"a private one is read with HQ's read token for it, and when HQ holds none, say so",
 		// HQ takes main from GitHub: an existing history is never merged
 		// onto the initial commit HQ seeds main with.
@@ -549,12 +549,12 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Mate asks whether appdev follows https://gitlab.com/acme/app — a repository outside GitHub is only followed, never pushed to",
-		"`zcp git appdev remote add upstream https://gitlab.com/acme/app && zcp git appdev remote set-url --push upstream no_push && zcp git appdev fetch upstream`",
+		"`zcp git appdev remote add upstream https://gitlab.com/acme/app && zcp git appdev remote set-url --push upstream no_push`",
 		"only a public one can be fetched",
 		// HQ does not take main from outside GitHub: while main holds only
 		// its initial commit, the followed history goes in as it is.
-		"while `main` still holds only HQ's initial commit, its history goes in exactly as it is, as a branch of its own (`zcp git appdev checkout -b <branch> upstream/main && zcp git appdev push origin <branch>`)",
-		"take its new work in on a branch of your own with `zcp git appdev merge upstream/main`",
+		"while `main` still holds only HQ's initial commit, its history goes in exactly as it is, as a branch of its own (`zcp git appdev fetch upstream HEAD:<branch> && zcp git appdev push origin <branch>`)",
+		"take its new work in on a branch of your own with `zcp git appdev fetch upstream HEAD && zcp git appdev merge FETCH_HEAD`",
 		"HQ makes that history `main` on merge. Never merge or rebase it onto `main`'s initial commit, or merge that commit into it",
 	} {
 		if !strings.Contains(answer.NextActions, want) {

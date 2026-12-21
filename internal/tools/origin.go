@@ -41,9 +41,12 @@ type originWithdrawn struct {
 }
 
 type originAnswer struct {
-	Requested   *originRequested `json:"requested,omitempty"`
-	Connected   *originConnected `json:"connected,omitempty"`
-	Withdrawn   *originWithdrawn `json:"withdrawn,omitempty"`
+	Requested *originRequested `json:"requested,omitempty"`
+	Connected *originConnected `json:"connected,omitempty"`
+	Withdrawn *originWithdrawn `json:"withdrawn,omitempty"`
+	// Asked is an ask of the address already open for another repository:
+	// one address comes into one repository, so nothing is asked.
+	Asked       *originConnected `json:"asked,omitempty"`
 	NextActions string           `json:"nextActions"`
 }
 
@@ -241,6 +244,15 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code lives in %s: work there, and plan your parts into repository %q — never bring the same code into a second repository, and never ask for a token: %s.",
 				req.URL, holder, req.Repo, holder, holder, originFromHolder(holder, appID, stateDir)) + originRefWords(req, repoDevHost(stateDir, appID, holder), true, origin.Mode)}, nil
 	}
+	asked, err := originAskedFor(stateDir, req)
+	if err != nil {
+		return originAnswer{}, err
+	}
+	if asked.Repo != "" {
+		return originAnswer{Asked: &originConnected{Origin: req, Repo: asked.Repo},
+			NextActions: fmt.Sprintf("Nothing was asked: the person is already asked where the code at %[1]s is kept, for repository %[2]q, and one address comes into one repository. Plan your parts into repository %[2]q and wait for that answer, which a message of its own brings — never ask for the same code in %[3]q, which would bring one history into two repositories. Should %[2]q be the wrong repository for it, withdraw that ask (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and ask again.",
+				asked.URL, asked.Repo, req.Repo)}, nil
+	}
 	if !ops.IsGitHubRepository(req.URL) {
 		return originAnswer{
 			Requested: &originRequested{Origin: req},
@@ -254,6 +266,22 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHubFrom(route, mergeGuidanceOf(hq.HeardState(state)), originGitHubStart(req)), originInMate(req, route, true),
 			originWithdrawWords(req)+originRefWords(req, route, false, ""), originNoPartWords(req.Repo, noPart, false)),
 	}, nil
+}
+
+// originAskedFor is the repository another open ask of req's address names
+// (workflow.HQOriginAsks), with the address as it asked it; none is zero: the person is asked once per
+// address, for the one repository its code comes into.
+func originAskedFor(stateDir string, req ops.OriginRequest) (workflow.HQOriginAsk, error) {
+	asks, err := workflow.HQOriginAsks(stateDir)
+	if err != nil {
+		return workflow.HQOriginAsk{}, fmt.Errorf("read open origin asks: %w", err)
+	}
+	for _, ask := range asks {
+		if ask.Repo != req.Repo && topology.SameRepoURL(ask.URL, req.URL) {
+			return ask, nil
+		}
+	}
+	return workflow.HQOriginAsk{}, nil
 }
 
 // originNoPartWords is, for a repository no part is wired to yet, how its
@@ -398,7 +426,7 @@ func originOnGitHubFrom(route repoRoute, guide mergeGuidance, start []string) st
 func originInMate(req ops.OriginRequest, route repoRoute, asking bool) string {
 	main := "HQ's main is the branch HQ follows. "
 	if asking {
-		main = "HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in. "
+		main = "it holds once HQ records the follow, which only an Owner or Admin of the application may do: a member's pick leaves the card open for one of them and no message comes until it is recorded, so until then tell the person, if they ask, that an Owner or Admin finishes it on the card — never that the code is kept in Mate. Recorded, HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in. "
 	}
 	return "Kept in Mate: " + main + "HQ stays the origin and GitHub is only followed — " + originFollowed(req, route) +
 		"; a private one is read with HQ's read token for it, and when HQ holds none, say so."
@@ -410,23 +438,24 @@ func originInMate(req ops.OriginRequest, route repoRoute, asking bool) string {
 // repository's origin with HQ's read token for a private one when HQ holds
 // one, and HQ takes its `main` itself; one elsewhere first comes in as a
 // branch of its own (originAsItsOwnBranch), its new work merged only once
-// `main` shares its history.
+// `main` shares its history. Its code is fetched by name — the asked branch
+// or tag, else the remote's HEAD — and taken from FETCH_HEAD, never from a
+// remote-tracking `upstream/main`: an origin's default branch may be master
+// or trunk.
 func originFollowed(req ops.OriginRequest, route repoRoute) string {
 	where := originGitWhere(route)
-	follow := route.git("remote add upstream "+req.URL, "remote set-url --push upstream no_push", "fetch upstream")
-	merge := route.git("merge upstream/" + hqBase)
-	if req.Ref != "" {
-		merge = route.git("fetch upstream "+req.Ref, "merge FETCH_HEAD")
+	follow := route.git("remote add upstream "+req.URL, "remote set-url --push upstream no_push")
+	ref := req.Ref
+	if ref == "" {
+		ref = symbolicHeadRef
 	}
+	merge := route.git("fetch upstream "+ref, "merge FETCH_HEAD")
 	if ops.IsGitHubRepository(req.URL) {
 		return fmt.Sprintf("%s: %s, and take its new work in on a branch of your own with %s", where, follow, merge)
 	}
 	// HQ takes `main` from GitHub alone: a repository followed elsewhere
 	// first comes in as a branch of its own.
-	onto := []string{"checkout -b <branch> upstream/" + hqBase}
-	if req.Ref != "" {
-		onto = originFetchOnto(req, "upstream")
-	}
+	onto := originFetchOnto(req, "upstream")
 	return fmt.Sprintf("%s: %s; "+
 		"while `main` still holds only HQ's initial commit, %s; after that, take its new work in on a branch of your own with %s",
 		where, follow, originAsItsOwnBranch(route, onto...), merge)
