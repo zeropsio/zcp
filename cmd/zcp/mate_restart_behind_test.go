@@ -2,7 +2,7 @@ package main
 
 import "testing"
 
-// witness: cmd/zcp/mate_restart.go | return update.Due(latest, installed, "", false, pinned) → return update.Due(latest, installed, "", false, false)
+// witness: cmd/zcp/mate_restart.go | return update.Due(latest, installed, "", pinned) → return update.Due(latest, installed, "", false)
 func TestMateStatus_MSTPin_ZCPBehindUnderPin(t *testing.T) {
 	tests := []struct {
 		installed, latest string
