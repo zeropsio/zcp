@@ -18,9 +18,12 @@ VERSION=2.8.0
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)
 
-# golangci-lint can't read what a Go newer than the one it was built for writes, so every run uses the toolchain of go.mod.
-GOTOOLCHAIN=$(awk '$1 == "toolchain" { print $2 }' "$ROOT/go.mod")
-export GOTOOLCHAIN
+# The Go every lint reads the standard library of: golangci-lint v2.8 cannot read what Go 1.26 and
+# later compile, so it lints against the release go.mod's go line names as zcp's floor, which no
+# code may use more of (vet's stdversion); builds and govulncheck use go.mod's toolchain. Raising
+# the go line past 1.25 fails here until golangci-lint moves (v2.14 reads Go 1.27). Keep it equal to
+# the lint job's Go in .github/workflows/ci.yml.
+export GOTOOLCHAIN=go1.25.12
 
 pinned() {
 	[ -x "$1" ] && [ "$("$1" version --short 2>/dev/null)" = "$VERSION" ]

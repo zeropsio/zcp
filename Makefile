@@ -1,4 +1,4 @@
-.PHONY: help setup check-changed test test-short test-race lint lint-fast lint-local vet build build-nocorpuscheck install all clean release release-patch release-after-ci schema-sync catalog-sync e2e-build e2e-deploy e2e-zcp e2e-zcp-fast e2e-zcp-deploy flow-eval-local dc-live dc-live-full dc-live-remote
+.PHONY: help setup check-changed test test-short test-race lint lint-fast lint-local vet vulncheck build build-nocorpuscheck install all clean release release-patch release-after-ci schema-sync catalog-sync e2e-build e2e-deploy e2e-zcp e2e-zcp-fast e2e-zcp-deploy flow-eval-local dc-live dc-live-full dc-live-remote
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "none")
@@ -82,6 +82,9 @@ lint-local: ## Manually lint all packages (native only, offline)
 
 vet: ## Run go vet
 	go vet ./...
+
+vulncheck: ## Fail on a known advisory reachable from zcp's code, in a module or in Go itself (CI's lint job and scripts/gate)
+	GOTOOLCHAIN=$$(awk '$$1 == "toolchain" { print $$2 }' go.mod) go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 vet-tags: ## Compile-check build-tagged test files (api/e2e) so they can't silently rot
 	# go test ./... (default tags) never compiles these, so a signature/struct
