@@ -224,7 +224,9 @@ address go, so the parts' birth the ask held goes on. The tell is safe to repeat
 ask is never ended by it: HQ's record of the person's pick ends that one.
 
 - Exit 0 answers `{"repo":"…","url":"…","ended":true}`; `ended` is false when no ask of the
-  repository was open (the tell repeated, or the agent withdrew it first).
+  repository was open (the tell repeated, or the agent withdrew it first). Either way zcp keeps the
+  answer, so a later plan whose task names the address is not held by it. `--repo` is HQ's
+  repository name as the ask named it (or a wired pair's hostname).
 - Exit 3 answers `{"refused":{"code":"…","message":"…"}}`: `on_github` for a GitHub address,
   `ask_differs` when the open ask of the repository names another address (it stays open).
 - Exit 1 answers `{"error":"…","code":"…"}` for bad usage, an address with credentials, a query or

@@ -153,7 +153,14 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered bool) error 
 	if err != nil {
 		return err
 	}
-	urls = slices.DeleteFunc(urls, func(l HQOriginLetGoRecord) bool { return l.URL == ask.URL })
+	// A person's answer outlives a later withdrawal of the same address.
+	urls = slices.DeleteFunc(urls, func(l HQOriginLetGoRecord) bool {
+		if l.URL != ask.URL {
+			return false
+		}
+		answered = answered || l.Answered
+		return true
+	})
 	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("origin let-go record mkdir: %w", err)

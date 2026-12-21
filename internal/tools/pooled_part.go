@@ -796,6 +796,9 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 			if l.At.Before(since) && !l.Answered {
 				return false
 			}
+			if topology.SameRepoURL(l.URL, a.URL) {
+				return true
+			}
 			was := repositoryAddresses(l.URL)
 			return len(was) > 0 && topology.SameRepoURL(was[0].URL, a.URL)
 		})
@@ -848,8 +851,9 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 // Mate's ask of where repository's code is kept is open
 // (workflow.ReadHQOriginAsk): Mate's own first commit landed before the code
 // comes in leaves `main` a history the origin's never shares, which no
-// mirror can follow and only a realignment brings back in step. The ask ends
-// only on HQ's record: once HQ's state, read now, names the asked address
+// mirror can follow and only a realignment brings back in step. Here the
+// ask ends only on HQ's record (outside GitHub the Mate's tell of the card's
+// answer ends it before, OriginAnswered): once HQ's state, read now, names the asked address
 // as the repository's origin — the person kept the code on GitHub, or in
 // Mate and HQ followed it — and the record is cleared then. Kept in Mate is
 // an answer, never a withdrawal; a state that does not read, or names
