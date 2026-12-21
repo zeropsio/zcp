@@ -45,6 +45,7 @@ func TestListMates_PersonsChiefAmongThem_IsNamedTheChief(t *testing.T) {
 }
 
 // witness: internal/tools/mate_messages.go | errors.Is(err, fs.ErrNotExist) → errors.Is(err, fs.ErrExist)
+// witness: internal/tools/mate_messages.go | turn.message = strings.TrimSpace(lines[0]) → turn.message = strings.TrimSpace(string(raw))
 func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -63,6 +64,7 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 		refused bool
 	}{
 		{name: "a message's turn", path: write("served", "m-41\n"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-41"}}`},
+		{name: "an ask's turn", path: write("ask", "m-42\nask\n"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-42"}}`},
 		{name: "a person's turn", path: write("empty", ""), set: true, want: `{"to":"p-shop","words":"w","serving":{}}`},
 		{name: "no file yet", path: filepath.Join(dir, "absent"), set: true, want: `{"to":"p-shop","words":"w","serving":{}}`},
 		{name: "a server that says nothing", set: false, want: `{"to":"p-shop","words":"w"}`},

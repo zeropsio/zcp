@@ -123,21 +123,37 @@ const servingFileEnv = "ZCP_SERVING_FILE"
 // messageServing is the message a send serves, read from the serving file
 // at each send because one zcp serves the thread's every turn: no variable
 // is a server that says nothing (named false: HQ's own rule), an empty or
-// absent file a turn no message started, else the id the file holds. A file
-// that is there but unreadable refuses the send, never reads as a person's
-// turn.
+// absent file a turn no message started, else the id on the file's first
+// line. A file that is there but unreadable refuses the send, never reads as
+// a person's turn.
 func messageServing(path string, set bool) (serving hq.MessageServing, named bool, err error) {
+	turn, named, err := readServingFile(path, set)
+	return hq.MessageServing{Message: turn.message}, named, err
+}
+
+// servingTurn is the serving file: line 1 the id of the message the turn
+// serves (empty for a person's turn), line 2 "ask" only when the turn
+// answers another Mate's ask (docs/mate-contract.md C-17).
+type servingTurn struct {
+	message string
+	ask     bool
+}
+
+func readServingFile(path string, set bool) (turn servingTurn, named bool, err error) {
 	if !set {
-		return hq.MessageServing{}, false, nil
+		return servingTurn{}, false, nil
 	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return hq.MessageServing{}, true, nil
+		return servingTurn{}, true, nil
 	}
 	if err != nil {
-		return hq.MessageServing{}, false, fmt.Errorf("read %s: %w", servingFileEnv, err)
+		return servingTurn{}, false, fmt.Errorf("read %s: %w", servingFileEnv, err)
 	}
-	return hq.MessageServing{Message: strings.TrimSpace(string(raw))}, true, nil
+	lines := strings.SplitN(string(raw), "\n", 3)
+	turn.message = strings.TrimSpace(lines[0])
+	turn.ask = turn.message != "" && len(lines) > 1 && strings.TrimSpace(lines[1]) == "ask"
+	return turn, true, nil
 }
 
 // mateLabel is how the agent is told a Mate: "<mateName> (<projectName>)",

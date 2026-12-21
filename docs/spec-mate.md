@@ -1504,7 +1504,7 @@ Draft asks the person: `requested.start` also carries `why: "same-files"` and `p
 as `combine`, and a placement kept past the branch's leases is read back at its open (zcp
 `internal/ops/lease_place.go`).
 
-A turn that serves another Mate's message (`ZCP_SERVING_FILE` names a message, §6.10, C-17)
+A turn that answers another Mate's ask (`ZCP_SERVING_FILE`'s second line is `ask`, §6.10, C-17)
 draws no card: no person watches it. zcp acquires the likely start in its place: a new Draft
 from main where the card offers one, else the Draft the work names (`into`), else the asked
 likely Accepted version, and its `nextActions` tell the agent to say in its answer which start it

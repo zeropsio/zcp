@@ -963,12 +963,13 @@ func mateCardOffer(offer *ops.LeaseStartOffer) bool {
 	return offer != nil && offer.Ask != nil && offer.Into == nil
 }
 
-// servesMateMessage is whether this turn serves another Mate's message: the
-// server names that message in ZCP_SERVING_FILE before each turn, and writes
-// it empty for a person's turn (MM-SERVING, LA-MATE-PRINCIPAL).
+// servesMateMessage is whether this turn answers another Mate's ask: the
+// server writes ZCP_SERVING_FILE before each turn, its second line "ask"
+// only then; a turn woken by a Mate's answer, follow-up or notice serves
+// its person, who gets the card (MM-SERVING, LA-MATE-PRINCIPAL).
 func servesMateMessage() bool {
-	serving, named, err := messageServing(os.LookupEnv(servingFileEnv))
-	return err == nil && named && serving.Message != ""
+	turn, named, err := readServingFile(os.LookupEnv(servingFileEnv))
+	return err == nil && named && turn.ask
 }
 
 // mateServedStart is the start an acquire takes in place of the person's card

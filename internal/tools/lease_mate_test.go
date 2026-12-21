@@ -95,7 +95,8 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 // Only a file naming a message makes the turn a Mate's; an empty one is a
 // person's turn.
 // The candidates' list an acquire without an ask answers is no card.
-// witness: internal/tools/lease.go | return err == nil && named && serving.Message != "" → return err == nil && named && serving.Message == ""
+// witness: internal/tools/lease.go | return err == nil && named && turn.ask → return err == nil && named
+// witness: internal/tools/mate_messages.go | turn.ask = turn.message != "" && len(lines) > 1 && strings.TrimSpace(lines[1]) == "ask" → turn.ask = turn.message != "" && len(lines) > 1
 // witness: internal/tools/lease.go | return offer != nil && offer.Ask != nil && offer.Into == nil → return offer != nil && offer.Into == nil
 func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
 	if mateCardOffer(&ops.LeaseStartOffer{Repo: "web"}) || mateCardOffer(nil) || !mateCardOffer(&ops.LeaseStartOffer{Ask: &ops.LeaseStartAsk{Work: "x"}}) {
@@ -106,7 +107,7 @@ func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
 	for _, c := range []struct {
 		body string
 		want bool
-	}{{"msg-1\n", true}, {"", false}} {
+	}{{"msg-1\nask\n", true}, {"msg-1\nanswer\n", false}, {"msg-1\n", false}, {"", false}, {"\nask", false}} {
 		if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
 			t.Fatal(err)
 		}
