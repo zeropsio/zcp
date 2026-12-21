@@ -134,9 +134,6 @@ func isAppendFragmentID(id string) bool {
 		return true
 	case strings.HasSuffix(id, "/knowledge-base"):
 		return true
-	case strings.Contains(id, "/claude-md/"):
-		// Legacy sub-slots — append for back-compat.
-		return true
 	}
 	return false
 }
@@ -235,13 +232,13 @@ func isValidFragmentID(plan *Plan, id string) bool {
 			return false
 		}
 		tail := rest[slash+1:]
-		// Run-16 §6.5 — single-slot claude-md primary, plus legacy
-		// back-compat sub-slots. Run-21-prep — whole-yaml `zerops-yaml`
+		// Run-16 §6.5 — single-slot claude-md (the pre-run-16 sub-slots
+		// claude-md/{service-facts,notes} are folded into it at ReadPlan,
+		// foldLegacyClaudeMD). Run-21-prep — whole-yaml `zerops-yaml`
 		// replaces the per-block `zerops-yaml-comments/<block>` shape.
 		switch tail {
 		case fragmentTailIntro, fragmentTailIG, "knowledge-base",
-			"claude-md", "claude-md/service-facts", "claude-md/notes",
-			"zerops-yaml":
+			"claude-md", "zerops-yaml":
 			return true
 		}
 		// Run-16 §6.5 — slotted IG: `codebase/<h>/integration-guide/<n>`.

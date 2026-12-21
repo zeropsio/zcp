@@ -415,11 +415,7 @@ func joinClauses(parts []string) string {
 // Run-16 §6.7a — primary path is the single-slot
 // `codebase/<h>/claude-md` fragment authored by the dedicated
 // claudemd-author sub-agent. The template carries one extract marker
-// (`claude-md`) that resolves to that fragment. Legacy sub-slots
-// (`claude-md/service-facts`, `claude-md/notes`) stay accepted by
-// isValidFragmentID for back-compat but are NOT substituted by this
-// stitch path; recipes still relying on legacy sub-slots ship the
-// pre-run-16 template via a separate render path (none today).
+// (`claude-md`) that resolves to that fragment.
 func AssembleCodebaseClaudeMD(plan *Plan, hostname string) (string, []string, error) {
 	if !codebaseKnown(plan, hostname) {
 		return "", nil, fmt.Errorf("unknown codebase %q", hostname)
@@ -433,19 +429,10 @@ func AssembleCodebaseClaudeMD(plan *Plan, hostname string) (string, []string, er
 		"FRAMEWORK": plan.Framework,
 		"HOSTNAME":  hostname,
 	})
-	// Run-16 §6.7a — primary (and only) path is the single-slot
-	// `codebase/<h>/claude-md` fragment authored by the dedicated
-	// claudemd-author sub-agent at phase 5. Legacy sub-slot ids
-	// (`claude-md/service-facts`, `claude-md/notes`) stay accepted by
-	// isValidFragmentID for record-time back-compat, but stitch does
-	// NOT synthesize a single-slot fragment from them. The earlier
-	// synthesizer reconstructed a body opening with `## Zerops service
-	// facts` — the very heading the run-16 slot-shape refusal +
-	// finalize validator both reject, making the legacy back-compat
-	// path dead-on-arrival (reviewer D-6). Recipes still on the legacy
-	// shape fail loudly here with "missing fragment
-	// codebase/<h>/claude-md", which is the migration signal the user
-	// needs to author the single-slot form via claudemd-author.
+	// Run-16 §6.7a — the single-slot `codebase/<h>/claude-md` fragment
+	// authored by the claudemd-author sub-agent at phase 5 is the only
+	// source. A plan.json still carrying the pre-run-16 sub-slots had
+	// them folded into it at ReadPlan (foldLegacyClaudeMD).
 	prefix := "codebase/" + hostname
 	body, missing, err := substituteFragmentMarkers(body, plan.Fragments, prefix)
 	if err != nil {

@@ -364,16 +364,6 @@ func TestCheckSlotShape_ClaudeMD_RefusesNoH2(t *testing.T) {
 	}
 }
 
-func TestCheckSlotShape_LegacyClaudeMDSubslots_NotConstrained(t *testing.T) {
-	t.Parallel()
-	// Legacy `claude-md/service-facts` and `claude-md/notes` sub-slots stay
-	// back-compat-accepted (per §6.5) — slot-shape refusal targets only the
-	// new single-slot `codebase/<h>/claude-md` form.
-	if msgs := checkSlotShape("codebase/api/claude-md/service-facts", "## Zerops service facts\n- port 3000"); len(msgs) > 0 {
-		t.Errorf("legacy claude-md sub-slot should be unconstrained: %v", msgs)
-	}
-}
-
 func TestCheckSlotShape_UnknownFragment_NoOpinion(t *testing.T) {
 	t.Parallel()
 	// Unknown fragment IDs fall through to the existing isValidFragmentID

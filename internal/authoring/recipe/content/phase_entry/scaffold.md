@@ -245,7 +245,7 @@ If `ok:true`: all your work passes the gate; safe to terminate.
 
 If `ok:false` with violations:
 - Violations on `codebase/<host>/{integration-guide,knowledge-base,
-  claude-md/*}` ids → fix via `record-fragment mode=replace
+  claude-md}` ids → fix via `record-fragment mode=replace
   fragmentId=codebase/<host>/<name> fragment=<corrected body>`.
 - Violations on `<SourceRoot>/zerops.yaml` (yaml-comment-missing-
   causal-word, etc.) → ssh-edit the yaml file directly; it's not a

@@ -260,7 +260,7 @@ func ContractFor(s Surface) (SurfaceContract, bool) {
 //   - codebase/<host>/intro                            → SurfaceCodebaseIG (intro lives in the codebase README alongside IG)
 //   - codebase/<host>/integration-guide                → SurfaceCodebaseIG
 //   - codebase/<host>/knowledge-base                   → SurfaceCodebaseKB
-//   - codebase/<host>/claude-md/{service-facts,notes}  → SurfaceCodebaseCLAUDE
+//   - codebase/<host>/claude-md                        → SurfaceCodebaseCLAUDE
 //
 // Returns ("", false) for unknown ids — caller treats as no contract
 // to attach.
@@ -306,12 +306,8 @@ func SurfaceFromFragmentID(fragmentID string) (Surface, bool) {
 			return SurfaceCodebaseIG, true
 		case tail == "knowledge-base":
 			return SurfaceCodebaseKB, true
-		case tail == "claude-md",
-			strings.HasPrefix(tail, "claude-md/"):
-			// Run-15 collapsed CLAUDE.md to a single fragment id
-			// (`codebase/<h>/claude-md`); the legacy split forms
-			// (`claude-md/service-facts`, `claude-md/notes`) remain
-			// recognized for back-compat.
+		case tail == "claude-md":
+			// Run-15 collapsed CLAUDE.md to a single fragment id.
 			return SurfaceCodebaseCLAUDE, true
 		case tail == "zerops-yaml":
 			// Run-21-prep — whole-yaml fragment shape replaces the per-

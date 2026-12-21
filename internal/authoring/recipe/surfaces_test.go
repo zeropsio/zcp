@@ -94,8 +94,7 @@ func TestSurfaceFromFragmentID(t *testing.T) {
 		{"codebase/api/intro", SurfaceCodebaseIG},
 		{"codebase/api/integration-guide", SurfaceCodebaseIG},
 		{"codebase/api/knowledge-base", SurfaceCodebaseKB},
-		{"codebase/api/claude-md/service-facts", SurfaceCodebaseCLAUDE},
-		{"codebase/api/claude-md/notes", SurfaceCodebaseCLAUDE},
+		{"codebase/api/claude-md", SurfaceCodebaseCLAUDE},
 	}
 	for _, tc := range cases {
 		got, ok := SurfaceFromFragmentID(tc.id)

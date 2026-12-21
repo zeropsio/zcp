@@ -33,10 +33,9 @@ func readFileBytes(path string) ([]byte, error) {
 // refusal at finalize is cross-phase and the agent has to re-load
 // context.
 //
-// Legacy fragment IDs (back-compat per §6.5) — `codebase/<h>/integration-guide`
-// without the `/<n>` slot suffix, `codebase/<h>/claude-md/{service-facts,notes}`
-// sub-slots — are NOT subject to the new constraints; they fall
-// through to an empty slice.
+// The legacy fragment ID `codebase/<h>/integration-guide` without the
+// `/<n>` slot suffix (back-compat per §6.5) is NOT subject to the new
+// constraints; it falls through to an empty slice.
 func checkSlotShape(fragmentID, body string) []string {
 	return checkSlotShapeWithPlan(fragmentID, body, nil)
 }

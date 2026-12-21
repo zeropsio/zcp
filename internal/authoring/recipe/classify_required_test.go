@@ -85,7 +85,6 @@ func TestSurfaceFromFragmentID_SlottedIG(t *testing.T) {
 		{"codebase/worker/knowledge-base", SurfaceCodebaseKB, true},
 		{"codebase/api/zerops-yaml", SurfaceCodebaseZeropsComments, true},
 		{"codebase/api/claude-md", SurfaceCodebaseCLAUDE, true},
-		{"codebase/api/claude-md/notes", SurfaceCodebaseCLAUDE, true},
 	}
 
 	for _, tc := range cases {

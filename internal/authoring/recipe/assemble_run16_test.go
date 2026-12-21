@@ -1,7 +1,6 @@
 package recipe
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -54,32 +53,6 @@ func TestMergeSlottedIGFragments_FallsBackToLegacy(t *testing.T) {
 	out := mergeSlottedIGFragments(input, "api")
 	if out["codebase/api/integration-guide"] != "### 2. Legacy single-fragment" {
 		t.Errorf("legacy IG should be preserved when no slots present, got %q", out["codebase/api/integration-guide"])
-	}
-}
-
-// Run-16 reviewer D-6 — the legacy `claude-md/{service-facts,notes}`
-// sub-slot back-compat synthesizer was dropped because its synthesized
-// body opened with the very `## Zerops service facts` heading that the
-// run-16 slot-shape refusal + finalize validator both reject. Recipes
-// still on the legacy form fail loudly at stitch with a "missing
-// fragment codebase/<h>/claude-md" error — that's the migration signal.
-func TestAssembleClaudeMD_LegacySubslotsOnly_FailsWithMissingFragment(t *testing.T) {
-	t.Parallel()
-	plan := &Plan{
-		Slug:      "synth",
-		Framework: "nest",
-		Codebases: []Codebase{{Hostname: "api", Role: RoleAPI, BaseRuntime: "nodejs@22"}},
-		Fragments: map[string]string{
-			"codebase/api/claude-md/service-facts": "Port 3000",
-			"codebase/api/claude-md/notes":         "Dev loop",
-		},
-	}
-	_, missing, err := AssembleCodebaseClaudeMD(plan, "api")
-	if err != nil {
-		t.Fatalf("AssembleCodebaseClaudeMD should not error on missing single-slot (returns it as missing): %v", err)
-	}
-	if !slices.Contains(missing, "codebase/api/claude-md") {
-		t.Errorf("expected `codebase/api/claude-md` in missing list when only legacy sub-slots present; got missing=%v", missing)
 	}
 }
 

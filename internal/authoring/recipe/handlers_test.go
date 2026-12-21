@@ -1297,7 +1297,6 @@ func TestRecordFragment_ResponseCarriesSurfaceContract(t *testing.T) {
 		{"env/2/import-comments/api", SurfaceEnvImportComments, ""},
 		{"codebase/api/integration-guide", SurfaceCodebaseIG, "platform-invariant"},
 		{"codebase/api/knowledge-base", SurfaceCodebaseKB, "platform-invariant"},
-		{"codebase/api/claude-md/notes", SurfaceCodebaseCLAUDE, ""},
 	}
 	for _, tc := range cases {
 		res := dispatch(t.Context(), store, RecipeInput{
