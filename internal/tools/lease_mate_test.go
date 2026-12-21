@@ -95,7 +95,7 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 // Only a file naming a message and ask makes the turn a Mate's; any other is
 // its person's.
 // The candidates' list an acquire without an ask answers is no card.
-// witness: internal/tools/lease.go | return err == nil && named && turn.ask → return err == nil && named
+// witness: internal/tools/lease.go | return err == nil && named && turn.ask → return err == nil && named && !turn.ask
 // witness: internal/tools/mate_messages.go | turn.ask = turn.message != "" && len(lines) > 1 && strings.TrimSpace(lines[1]) == "ask" → turn.ask = turn.message != "" && len(lines) > 1
 // witness: internal/tools/lease.go | return offer != nil && offer.Ask != nil && offer.Into == nil → return offer != nil && offer.Into == nil
 func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
