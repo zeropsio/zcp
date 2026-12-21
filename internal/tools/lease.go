@@ -300,10 +300,21 @@ type leaseStartPlace struct {
 // that Draft's branch, and its handover says it is added work
 // (LP-PLACE-ANSWERS).
 func leaseIntoAnswer(into ops.LeaseStartInto) *mcp.CallToolResult {
+	return leaseIntoAnswerSaid(into, "")
+}
+
+// leaseIntoAnswerSaid is leaseIntoAnswer in a turn serving a Mate's message,
+// where served (mateTookWords) says the start was taken without a card and
+// the placement is said in the answer (LA-MATE-PRINCIPAL).
+func leaseIntoAnswerSaid(into ops.LeaseStartInto, served string) *mcp.CallToolResult {
+	say := "Say to the person: "
+	if served != "" {
+		say = served + " Say in your answer: "
+	}
 	return jsonResult(map[string]any{
 		"placed": map[string]any{"into": into.Number, "branch": into.Branch},
-		"nextActions": fmt.Sprintf("Say to the person: %s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".",
-			ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number),
+		"nextActions": fmt.Sprintf("%s%s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".",
+			say, ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number),
 	})
 }
 
@@ -507,20 +518,20 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
 	}
 	took := ""
-	if change.Offer != nil && change.Offer.Into == nil && rt.MateEnabled && servesMateMessage() {
+	if rt.MateEnabled && mateCardOffer(change.Offer) && servesMateMessage() {
 		// No person watches a run that serves a Mate's message: it takes
-		// the likely start instead of a card (LA-MATE-PRINCIPAL).
-		start, words, ok := mateServedStart(change.Offer)
-		if ok {
-			change, err = ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
-			if err != nil {
-				return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
-			}
+		// the likely start in place of the card (LA-MATE-PRINCIPAL). An
+		// offer with no ask is the candidates' list, answered as always.
+		var answer *mcp.CallToolResult
+		change, took, answer, err = mateServedAcquire(change.Offer, func(start ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
+			return ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
+		})
+		if err != nil {
+			return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
 		}
-		if !ok || (change.Offer != nil && change.Offer.Into == nil) {
-			return mateStartQuestion(change.Offer), nil, nil
+		if answer != nil {
+			return answer, nil, nil
 		}
-		took = words
 	}
 	if change.Offer != nil {
 		change.Offer.Branch = input.Branch
@@ -946,6 +957,12 @@ func leaseHQState(rt runtime.Info) func() hq.MateRead {
 	return func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartChanges) }
 }
 
+// mateCardOffer is an offer that draws a person's card: an ask's, not the
+// candidates' list an acquire without one answers, nor work into a Draft.
+func mateCardOffer(offer *ops.LeaseStartOffer) bool {
+	return offer != nil && offer.Ask != nil && offer.Into == nil
+}
+
 // servesMateMessage is whether this turn serves another Mate's message: the
 // server names that message in ZCP_SERVING_FILE before each turn, and writes
 // it empty for a person's turn (MM-SERVING, LA-MATE-PRINCIPAL).
@@ -963,14 +980,17 @@ func mateServedStart(offer *ops.LeaseStartOffer) (start ops.LeaseStartRequest, w
 	if offer == nil || offer.Ask == nil {
 		return ops.LeaseStartRequest{}, "", false
 	}
+	if offer.Why == ops.PlaceWhySetToMerge {
+		// Work into a Draft set to merge ends the person's merge wish, and
+		// its card's main names a new Draft its branch never is: the
+		// asker chooses.
+		return ops.LeaseStartRequest{}, "", false
+	}
 	if len(offer.Places) > 0 {
 		for _, p := range offer.Places {
 			if p.Place == placeMain {
 				return ops.LeaseStartRequest{Base: &topology.ChangeVersion{}}, newDraftFromMain, true
 			}
-		}
-		if offer.Why == ops.PlaceWhySetToMerge {
-			return ops.LeaseStartRequest{}, "", false
 		}
 		for _, p := range offer.Places {
 			if p.Place == placeInto {
@@ -990,6 +1010,29 @@ func mateServedStart(offer *ops.LeaseStartOffer) (start ops.LeaseStartRequest, w
 		}
 	}
 	return ops.LeaseStartRequest{}, "", false
+}
+
+// mateServedAcquire answers a card's offer in a turn serving a Mate's
+// message (LA-MATE-PRINCIPAL): again acquires the likely start; work placed
+// into a Draft answers as into, saying it was taken; a start that needs a
+// choice sends the question back in the answer. A nil answer is an acquired
+// change, with took its start's words.
+func mateServedAcquire(offer *ops.LeaseStartOffer, again func(ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error)) (change ops.LeaseAcquireOutcome, took string, answer *mcp.CallToolResult, err error) {
+	start, words, ok := mateServedStart(offer)
+	if !ok {
+		return ops.LeaseAcquireOutcome{}, "", mateStartQuestion(offer), nil
+	}
+	change, err = again(start)
+	switch {
+	case err != nil:
+		return ops.LeaseAcquireOutcome{}, "", nil, err
+	case change.Offer == nil:
+		return change, words, nil, nil
+	case change.Offer.Into != nil:
+		return ops.LeaseAcquireOutcome{}, "", leaseIntoAnswerSaid(*change.Offer.Into, mateTookWords(words)), nil
+	default:
+		return ops.LeaseAcquireOutcome{}, "", mateStartQuestion(change.Offer), nil
+	}
 }
 
 // mateTookWords tell the Mate that answers another Mate where its work

@@ -16,6 +16,7 @@ import (
 // person's card, says which, and sends back a question it cannot settle.
 // witness: internal/tools/lease.go | if p.Place == placeMain { → if p.Place == placeOn {
 // witness: internal/tools/lease.go | if offer.Why == ops.PlaceWhySetToMerge { → if false {
+// witness: internal/tools/lease.go | say = served + " Say in your answer: " → say = served + " Say to the person: "
 func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 	t.Parallel()
 	ask := &ops.LeaseStartAsk{Work: "Cake sizes", Reason: ops.StartSameFiles}
@@ -32,8 +33,8 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 		{"needs: into the Draft the work names", &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhyNeeds,
 			Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "on", Change: 3}}},
 			ops.LeaseStartRequest{Place: &ops.LeasePlace{Grouping: ops.PlaceSameDraft, Into: 3, Work: "Cake sizes"}}, "added to #3", true},
-		{"set to merge without main: asked back", &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhySetToMerge,
-			Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}}}, ops.LeaseStartRequest{}, "", false},
+		{"set to merge: asked back, even beside main", &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhySetToMerge,
+			Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "main", Without: []int{3}}}}, ops.LeaseStartRequest{}, "", false},
 		{"ask: the likely Accepted version", &ops.LeaseStartOffer{Ask: &ops.LeaseStartAsk{Work: "x", Likely: 5, Reason: ops.StartSameFiles},
 			Candidates: []hq.StartCandidate{{Number: 5, AcceptedVersion: 2}}},
 			ops.LeaseStartRequest{Base: &topology.ChangeVersion{Number: 5, Version: 2}}, "a new Draft on #5's Accepted version 2", true},
@@ -59,6 +60,32 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 	if !strings.Contains(q, "Nothing was acquired") || !strings.Contains(q, "into #3") || strings.Contains(q, "requested") {
 		t.Errorf("question = %s", q)
 	}
+	needs := cases[1].offer
+	var asked ops.LeaseStartRequest
+	intoChange, intoTook, into, err := mateServedAcquire(needs, func(start ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
+		asked = start
+		return ops.LeaseAcquireOutcome{Offer: &ops.LeaseStartOffer{Into: &ops.LeaseStartInto{Number: 3, Branch: "cake"}}}, nil
+	})
+	intoText := resultText(t, into)
+	if intoChange.Offer != nil || intoTook != "" {
+		t.Errorf("into answered a change %+v, took %q", intoChange, intoTook)
+	}
+	if err != nil || !reflect.DeepEqual(asked, cases[1].want) || !strings.Contains(intoText, "no card asked a person") ||
+		!strings.Contains(intoText, "Say in your answer: Adding this to #3.") || strings.Contains(intoText, "Say to the person") {
+		t.Errorf("into: asked %+v, answer %s, err %v", asked, intoText, err)
+	}
+	took, words, none, err := mateServedAcquire(cases[0].offer, func(ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
+		return ops.LeaseAcquireOutcome{LeaseChange: ops.LeaseChange{}, Placed: "A new Draft from main."}, nil
+	})
+	if err != nil || none != nil || words != "a new Draft from main" || took.Placed == "" {
+		t.Errorf("main: change %+v, words %q, answer %v, err %v", took, words, none, err)
+	}
+	againChange, _, again, _ := mateServedAcquire(cases[0].offer, func(ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
+		return ops.LeaseAcquireOutcome{Offer: &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhySetToMerge, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3}}}}, nil
+	})
+	if againChange.Offer != nil || again == nil || !strings.Contains(resultText(t, again), "Nothing was acquired") {
+		t.Error("a second card was not sent back as the question")
+	}
 	card := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: ask, Branch: "cake-sizes"}))
 	if !strings.Contains(card, `"branch":"cake-sizes"`) {
 		t.Errorf("card %s lacks its branch", card)
@@ -67,8 +94,13 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 
 // Only a file naming a message makes the turn a Mate's; an empty one is a
 // person's turn.
+// The candidates' list an acquire without an ask answers is no card.
 // witness: internal/tools/lease.go | return err == nil && named && serving.Message != "" → return err == nil && named && serving.Message == ""
+// witness: internal/tools/lease.go | return offer != nil && offer.Ask != nil && offer.Into == nil → return offer != nil && offer.Into == nil
 func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
+	if mateCardOffer(&ops.LeaseStartOffer{Repo: "web"}) || mateCardOffer(nil) || !mateCardOffer(&ops.LeaseStartOffer{Ask: &ops.LeaseStartAsk{Work: "x"}}) {
+		t.Error("only an ask's offer is a card")
+	}
 	path := filepath.Join(t.TempDir(), "serving")
 	t.Setenv(servingFileEnv, path)
 	for _, c := range []struct {

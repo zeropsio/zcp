@@ -1509,8 +1509,9 @@ draws no card: no person watches it. zcp acquires the likely start in its place:
 from main where the card offers one, else the Draft the work names (`into`), else the asked
 likely Accepted version, and its `nextActions` tell the agent to say in its answer which start it
 took and to ask the asker there when another start would change the work. A card with no such
-start (work into a Draft set to merge while HQ admits no new Draft) acquires nothing and the
-question goes back in the answer (zcp `internal/tools/lease.go` mateServedStart).
+start (work into a Draft set to merge, whose added work ends the person's merge wish) acquires
+nothing and the question goes back in the answer; an acquire without an ask still answers its
+candidates' list (zcp `internal/tools/lease.go` mateServedStart).
 
 `zcp preview` opens a Draft. From zcp 9.298.0, it accepts
 `zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` for a lease or
