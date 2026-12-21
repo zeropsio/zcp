@@ -241,7 +241,7 @@ type poolMigrateCall struct {
 	partPools []string
 }
 
-// handlePoolMigrate is the read side of workflow="pool-migrate": it names the
+// poolMigrateRun is the read side of workflow="pool-migrate": it names the
 // part's current step from direct reads only — the service list and process
 // list a just-made import cannot be missing from — renders the pool stanza
 // for the provision step, carries the census of the dev service's unsaved
@@ -250,18 +250,6 @@ type poolMigrateCall struct {
 // reason it finds. It writes nothing: no state file, no meta, no env, no
 // ref; the one SSH call is the census, read-only git on the dev service, and
 // the env comparison reads no secret.
-func handlePoolMigrate(
-	ctx context.Context,
-	projectID string,
-	client platform.Client,
-	sshDeployer ops.SSHDeployer,
-	input WorkflowInput,
-	stateDir string,
-	rt runtime.Info,
-) (*mcp.CallToolResult, any, error) {
-	return poolMigrateRun(ctx, poolMigrateDeps{projectID: projectID, client: client, ssh: sshDeployer, stateDir: stateDir, rt: rt, hqAddress: func() string { return hqAddress(rt) }}, input)
-}
-
 func poolMigrateRun(ctx context.Context, d poolMigrateDeps, input WorkflowInput) (*mcp.CallToolResult, any, error) {
 	dr, final, failed := readPoolMigrate(ctx, d, input)
 	switch {
@@ -275,23 +263,6 @@ func poolMigrateRun(ctx context.Context, d poolMigrateDeps, input WorkflowInput)
 		return failed, nil, nil
 	}
 	return d.respond(resp), nil, nil
-}
-
-// handlePoolMigrateEnv is the env step, zerops_workflow workflow="pool-migrate"
-// action="pool-env": it re-runs every check of the read side, then gives the
-// settled pool the dev service's own env (ops.ApplyPoolMigrateEnv) — secrets
-// read on the dev and written by zcp, so no value passes through the agent —
-// and answers what it did with the step that follows.
-func handlePoolMigrateEnv(
-	ctx context.Context,
-	projectID string,
-	client platform.Client,
-	sshDeployer ops.SSHDeployer,
-	input WorkflowInput,
-	stateDir string,
-	rt runtime.Info,
-) (*mcp.CallToolResult, any, error) {
-	return poolMigrateEnvRun(ctx, poolMigrateDeps{projectID: projectID, client: client, ssh: sshDeployer, stateDir: stateDir, rt: rt, hqAddress: func() string { return hqAddress(rt) }}, input)
 }
 
 // poolMigrateHandler is the handler of a pool-migrate call the tool answers
@@ -310,6 +281,11 @@ func poolMigrateHandler(input WorkflowInput) func(context.Context, poolMigrateDe
 	return nil
 }
 
+// poolMigrateEnvRun is the env step, zerops_workflow workflow="pool-migrate"
+// action="pool-env": it re-runs every check of the read side, then gives the
+// settled pool the dev service's own env (ops.ApplyPoolMigrateEnv) — secrets
+// read on the dev and written by zcp, so no value passes through the agent —
+// and answers what it did with the step that follows.
 func poolMigrateEnvRun(ctx context.Context, d poolMigrateDeps, input WorkflowInput) (*mcp.CallToolResult, any, error) {
 	if wf := strings.TrimSpace(input.Workflow); wf != "" && wf != workflowPoolMigrate {
 		return convertError(platform.NewPlatformError(

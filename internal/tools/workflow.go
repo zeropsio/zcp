@@ -578,11 +578,6 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		if input.Workflow == workflowExport {
 			return handleExport(ctx, projectID, engine, client, input, sshDeployer, stateDir, rt)
 		}
-		// pool-migrate is a stateless read-side narrowing like export: every
-		// call re-reads live state and names the part's current step.
-		if input.Workflow == workflowPoolMigrate {
-			return handlePoolMigrate(ctx, projectID, client, sshDeployer, input, stateDir, rt)
-		}
 		// workflow="recipe" without action must not be steered INTO the
 		// hard-blocked start combination — reuse the block's routing.
 		if input.Workflow == workflowRecipe {
@@ -643,7 +638,7 @@ func WithPoolOrchestratorsForWorkflow(swarm ops.SwarmFactory) WorkflowOption {
 
 // handleEngineFreeAction answers the actions that run without the workflow
 // engine; a nil result means input.Action is not one of them.
-func handleEngineFreeAction(ctx context.Context, projectID string, client platform.Client, httpClient ops.HTTPDoer, input WorkflowInput, stateDir string, sshDeployer ops.SSHDeployer, rt runtime.Info) (*mcp.CallToolResult, any, error) {
+func handleEngineFreeAction(ctx context.Context, projectID string, client platform.Client, httpClient ops.HTTPDoer, input WorkflowInput, stateDir string, rt runtime.Info) (*mcp.CallToolResult, any, error) {
 	// record-deploy bridges manual deployers (zcli, CI/CD outside MCP) to
 	// MCP-tracked state by stamping FirstDeployedAt on the meta. Workflow-
 	// less — runs without an active session because external deployers may
@@ -656,16 +651,11 @@ func handleEngineFreeAction(ctx context.Context, projectID string, client platfo
 	if input.Action == "mac-pair" {
 		return handleMacPair(ctx, rt)
 	}
-	// pool-env is the pool-migrate flow's env step: stateless like the flow,
-	// so it needs no engine (workflow_pool_migrate.go).
-	if input.Action == "pool-env" {
-		return handlePoolMigrateEnv(ctx, projectID, client, sshDeployer, input, stateDir, rt)
-	}
 	return nil, nil, nil
 }
 
 func handleWorkflowAction(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, logFetcher platform.LogFetcher, input WorkflowInput, stateDir, selfHostname string, mounter ops.Mounter, sshDeployer ops.SSHDeployer, rt runtime.Info, apiHost string, birth *pooledBirth, swarm ops.SwarmFactory, work serverWork) (*mcp.CallToolResult, any, error) {
-	if result, _, err := handleEngineFreeAction(ctx, projectID, client, httpClient, input, stateDir, sshDeployer, rt); result != nil || err != nil {
+	if result, _, err := handleEngineFreeAction(ctx, projectID, client, httpClient, input, stateDir, rt); result != nil || err != nil {
 		return result, nil, err
 	}
 	if hqRepositoryActionsRefused(rt) && hqRepositoryActions[input.Action] {
@@ -693,9 +683,6 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		}
 		if input.Workflow == workflowLaunchProduction {
 			return handleLaunchProduction(ctx, projectID, client, httpClient, schemaCache, input, stateDir, rt, sshDeployer, apiHost)
-		}
-		if input.Workflow == workflowPoolMigrate {
-			return handlePoolMigrate(ctx, projectID, client, sshDeployer, input, stateDir, rt)
 		}
 		if input.Workflow == workflowDevelop {
 			return handleDevelopStart(ctx, projectID, engine, client, httpClient, schemaCache, input, stateDir, rt, sshDeployer)

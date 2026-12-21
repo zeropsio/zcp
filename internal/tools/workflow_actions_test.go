@@ -15,54 +15,65 @@ import (
 // witness: internal/content/atoms_lint.go | "record-deploy", "release", "pool-env", "retire", → "record-deploy", "release", "pool-env", "retire", "build",
 func TestWorkflowActions_WAVocab_DispatcherMatchesTheVocabulary(t *testing.T) {
 	t.Parallel()
-	src, err := fs.ReadFile(poolGuardToolsSource, "workflow.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := parser.ParseFile(token.NewFileSet(), "workflow.go", src, 0)
-	if err != nil {
-		t.Fatal(err)
+	// workflow.go dispatches the actions; pool-migrate's own calls are
+	// picked before it, by poolMigrateHandler in workflow_pool_migrate.go.
+	names := []string{"workflow.go", "workflow_pool_migrate.go"}
+	files := make([]*ast.File, 0, len(names))
+	for _, name := range names {
+		src, err := fs.ReadFile(poolGuardToolsSource, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
 	}
 	consts := map[string]string{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		if spec, ok := n.(*ast.ValueSpec); ok {
-			for i, name := range spec.Names {
-				if i < len(spec.Values) {
-					if v, ok := stringLiteral(spec.Values[i], nil); ok {
-						consts[name.Name] = v
-					}
-				}
-			}
-		}
-		return true
-	})
-	dispatched := map[string]bool{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.BinaryExpr: // the guards before the switch: input.Action == "X"
-			if sel, ok := n.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Action" && n.Op == token.EQL {
-				if v, ok := stringLiteral(n.Y, consts); ok {
-					dispatched[v] = true
-				}
-			}
-		case *ast.FuncDecl:
-			if n.Name.Name != "handleWorkflowAction" {
-				return true
-			}
-			ast.Inspect(n.Body, func(in ast.Node) bool {
-				if cc, ok := in.(*ast.CaseClause); ok {
-					for _, e := range cc.List {
-						if v, ok := stringLiteral(e, consts); ok {
-							dispatched[v] = true
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if spec, ok := n.(*ast.ValueSpec); ok {
+				for i, name := range spec.Names {
+					if i < len(spec.Values) {
+						if v, ok := stringLiteral(spec.Values[i], nil); ok {
+							consts[name.Name] = v
 						}
 					}
 				}
-				return true
-			})
-			return false
-		}
-		return true
-	})
+			}
+			return true
+		})
+	}
+	dispatched := map[string]bool{}
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.BinaryExpr: // the guards before the switch: input.Action == "X"
+				if sel, ok := n.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Action" && n.Op == token.EQL {
+					if v, ok := stringLiteral(n.Y, consts); ok && v != "" { // "" is no action, not one
+						dispatched[v] = true
+					}
+				}
+			case *ast.FuncDecl:
+				if n.Name.Name != "handleWorkflowAction" {
+					return true
+				}
+				ast.Inspect(n.Body, func(in ast.Node) bool {
+					if cc, ok := in.(*ast.CaseClause); ok {
+						for _, e := range cc.List {
+							if v, ok := stringLiteral(e, consts); ok {
+								dispatched[v] = true
+							}
+						}
+					}
+					return true
+				})
+				return false
+			}
+			return true
+		})
+	}
 	for action := range dispatched {
 		if !slices.Contains(content.AcceptedWorkflowActions, action) {
 			t.Errorf("the dispatcher takes action %q, which content.AcceptedWorkflowActions lacks", action)

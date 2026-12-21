@@ -777,7 +777,7 @@ func TestPoolMigrate_MissingService_NamesCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock := platform.NewMock()
-	result, _, err := handlePoolMigrate(context.Background(), "proj-1", mock, &poolMigrateSSH{}, WorkflowInput{Workflow: "pool-migrate"}, stateDir, runtime.Info{InContainer: true, ServiceName: "zcp"})
+	result, _, err := dispatchPoolMigrate(mock, &poolMigrateSSH{}, WorkflowInput{Workflow: "pool-migrate"}, stateDir, runtime.Info{InContainer: true, ServiceName: "zcp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -860,7 +860,7 @@ func TestPoolMigrate_ReadSideWritesNothing(t *testing.T) {
 			for id, rows := range f.env {
 				mock.WithServiceEnv(id, rows)
 			}
-			if _, _, err := handlePoolMigrate(context.Background(), "proj-1", mock, f.ssh, f.input, stateDir, f.rt); err != nil {
+			if _, _, err := dispatchPoolMigrate(mock, f.ssh, f.input, stateDir, f.rt); err != nil {
 				t.Fatal(err)
 			}
 			if after := snapshotTree(t, stateDir); !reflect.DeepEqual(before, after) {
@@ -903,7 +903,7 @@ func TestPoolMigrate_ReadSide_InAMate_OldPairChangeRecord_ReadNotMoved(t *testin
 	}
 	before := snapshotTree(t, stateDir)
 	mock := platform.NewMock().WithServicesDirect(f.services).WithServices(f.services)
-	result, _, err := handlePoolMigrate(context.Background(), "proj-1", mock, f.ssh, f.input, stateDir, f.rt)
+	result, _, err := dispatchPoolMigrate(mock, f.ssh, f.input, stateDir, f.rt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -933,7 +933,7 @@ func TestPoolMigrate_RepeatCall_SameStep(t *testing.T) {
 	}
 	mock := platform.NewMock().WithServicesDirect(f.services).WithServices(f.services)
 	call := func() string {
-		result, _, err := handlePoolMigrate(context.Background(), "proj-1", mock, f.ssh, f.input, stateDir, f.rt)
+		result, _, err := dispatchPoolMigrate(mock, f.ssh, f.input, stateDir, f.rt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1254,4 +1254,13 @@ func TestPoolMigrate_Guidance_EachAtomOncePerFlow(t *testing.T) {
 	if g, _ := status["guidance"].(string); !strings.Contains(g, plan) || !strings.Contains(g, envAtom) || status["step"] != first["step"] {
 		t.Errorf("action=status answers step %v without the whole guidance:\n%s", status["step"], g)
 	}
+}
+
+// dispatchPoolMigrate answers one pool-migrate call as the tool dispatches it
+// (poolMigrateHandler), with the deps a configured tool gives it.
+func dispatchPoolMigrate(client platform.Client, ssh ops.SSHDeployer, input WorkflowInput, stateDir string, rt runtime.Info) (*mcp.CallToolResult, any, error) {
+	return poolMigrateHandler(input)(context.Background(), poolMigrateDeps{
+		projectID: "proj-1", client: client, ssh: ssh, stateDir: stateDir, rt: rt,
+		hqAddress: func() string { return hqAddress(rt) },
+	}, input)
 }
