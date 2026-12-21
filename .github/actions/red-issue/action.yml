@@ -1,0 +1,49 @@
+# Keeps one open issue while a scheduled check is red, assigned to the maintainer who answers it:
+# GitHub mails the assignee on the issue and on each comment, apart from the "Run failed" mails
+# every workflow sends, which arrive by the hundred and are not read one by one. The first red
+# opens it, each further red comments, the next green run of main closes it. The text names the run
+# only: in a public repository the issue lists no finding.
+name: Red issue
+description: Open, comment or close the one issue that says a scheduled check is red.
+inputs:
+  title:
+    description: The issue's title, one per check.
+    required: true
+  result:
+    description: The checking job's result (needs.<job>.result).
+    required: true
+  assignee:
+    description: The GitHub login mailed on a red.
+    default: krls2020
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TITLE: ${{ inputs.title }}
+        RESULT: ${{ inputs.result }}
+        ASSIGNEE: ${{ inputs.assignee }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+          --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+        what="$GITHUB_WORKFLOW on $GITHUB_REF_NAME at ${GITHUB_SHA:0:10} ($GITHUB_EVENT_NAME): $RUN_URL"
+        case "$RESULT" in
+          failure)
+            if [ -n "$open" ]; then
+              gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "Still red. $what"
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --assignee "$ASSIGNEE" \
+                --body "Red: $what
+
+        Read the run's log, then a bench reviews it and updates, replaces or accepts what it found; nothing is bumped automatically. The next green run of main closes this issue."
+            fi ;;
+          success)
+            # Only main's green says the check is clean; a branch's green leaves the issue open.
+            if [ -n "$open" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+              gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "Green again. $what"
+            fi ;;
+          *) echo "result $RESULT: the issue stays as it is" ;;
+        esac

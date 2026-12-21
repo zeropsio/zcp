@@ -26,3 +26,24 @@ jobs:
       - name: Check schema drift
         run: |
           go run ./cmd/zcp schema check --strict
+
+  # A red opens one issue that mails the maintainer: the run's own "Run failed" mail went 12 days
+  # unread among CI's (12-08 to 12-19).
+  report:
+    name: report
+    needs: [drift]
+    if: ${{ always() }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/actions
+
+      - uses: ./.github/actions/red-issue
+        with:
+          title: Daily schema drift is red
+          result: ${{ needs.drift.result }}
