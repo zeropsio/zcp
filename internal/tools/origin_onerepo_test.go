@@ -74,7 +74,7 @@ func TestOriginRequest_OROneRepo_AnotherRefIsToldNotDropped(t *testing.T) {
 // OR-ONEREPO — An ask HQ's state shows answered (its address the origin of
 // the repository it named) ends whichever repository asks now, so it never
 // holds a later ask of the address.
-// witness: internal/tools/origin.go | 	if c.Repo == c.Origin.Repo || topology.SameRepoURL(ask.URL, c.Origin.URL) { → 	if c.Repo == c.Origin.Repo {
+// witness: internal/tools/origin.go | 	case answer.Connected != nil: → 	case answer.Connected != nil && answer.Connected.Repo == answer.Connected.Origin.Repo:
 func TestOriginRequest_OROneRepo_AnAnsweredAskEnds(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://github.com/acme/app", Repo: "web"}); err != nil {
