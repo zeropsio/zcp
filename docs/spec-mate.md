@@ -582,7 +582,7 @@ The server's rule that makes this safe: it refuses to start on state written by 
 moves or restores the server's state.
 
 **`zcp mate status --json`** answers `{stage, linkReason, installed, minimum, belowFloor, latest,
-contract, updateAvailable, updater, zcp}` — the one reader of "is there a newer
+contract, updateAvailable, loader?, zcp}` — the one reader of "is there a newer
 mate" in the whole product. **`stage`** is where the container stands on its way to being a Mate,
 derived at each status by `mate.StageOf` from `ZCP_MATE_ENABLED` in the live env store, the boot
 file's `readyAt` and the state file's `link` and `reason` (`docs/mate-contract.md`), and never stored: `plain` (the
@@ -591,14 +591,8 @@ says `stopped`), `mate` (`linked`), `unclaimed` (`no_key`: installed, waiting fo
 `refused` (`key_refused`), else `linking` (a key, no open link: `starting`, `closed`, any other
 reason). **`linkReason`** is the state file's `reason`, present when it names one. The text status
 opens with `stage: <stage>`, the reason in parentheses. `installed` is `current`; `updateAvailable` is `current` older than the version to
-run; `updater` is `{protocol: 1, phase: "idle", runningVersion: current, failedVersion}` while a
-Mate is installed, with `failedVersion` only when it is newer than `current`. While the keep job's
-record holds a deferral whose `from` is `current` (the running Mate answered its last question not
-now, §2.1d), the phase is `postponed` with `postponedSince` (the first not now of the unbroken row),
-`postponedFor` (what was asked for: the Mate version to run, or `zcp <version>`) and, when the Mate
-gave one, `postponedWhy` (its own words, opaque to zcp, at most 300 bytes), all plain strings. A
-Mate's automatic updates switched off by its organization reads the same while a newer release is
-out. The text status adds one line for it. Every status reads both releases from their sources;
+run. In a crossed container, `loader` holds the release loader's `state.json` (docs/mate-contract.md).
+Otherwise status reads both releases from their sources.
 `--local` answers without a network call, from the releases as zcp last read them (the release list
 in `~/.zcp/mate/manifest.json`, §2.1c; zcp's latest in `~/.cache/zcp/update.json`, which reads as
 unknown when it is older than the installed zcp), for the Mate server's own read at its boot, which
@@ -615,8 +609,8 @@ container) reads it the same way; in a Mate container the container restart is z
 git-describe build) reads it the same way. `behind: true` is `update.Due` for a known `latest`: a
 release older than it, or a dev build with no active dev pin (§2.1a).
 **`devPin: {since, until, reason}`** is present only while a dev pin is active. The text status adds
-one line when zcp is behind, saying the updater installs it once the Mate is idle, and one line naming
-the updater's phase while it is neither idle nor postponed; it names a dev zcp that is not behind with its latest release, and with any dev build
+one line when zcp is behind, saying the updater installs it once the Mate is idle.
+It names a dev zcp that is not behind with its latest release, and with any dev build
 installed it ends with the active pin, or with the rule that replaces the build when there is none.
 
 ### 2.1b Disabling — the reverse direction
@@ -3720,9 +3714,7 @@ reason holding a value (§5.8's rules), each before anything is observed and nev
 checks the environment as above and, when a service is named or `restart` names hostnames, that
 environment's `status` (a service's own secret restarts that service). Only a running service is
 restarted: one that runs nothing (stopped, or waiting for its first deploy) is named in
-`notRunning`, and its next start or release reads the value. A Mate below `SecretAskMateVersion`
-(`internal/mate/manifest.go`), whose engine opens no card for it, is refused before anything is
-observed, the agent told that Mate asks once it updates. It answers no proposal but env request's
+`notRunning`, and its next start or release reads the value. zcp answers with the env request's
 `requested` shape, so Mate's engine opens a `secret` ask on the call (§5.8), its own kind so a
 client that cannot write that project offers nothing:
 `{"requested": {"key", "label", "why", "scope": "shared" | "service", "serviceHostname"?,
@@ -3772,10 +3764,8 @@ scopes (a server the organization defines, each Mate signing in itself):
   "note": "Nothing is set up yet. The person adds it on the card and types any key there: …"
 }
 ```
-The note says how the agent learns the outcome. A Mate at or past `McpWakeMateVersion` wakes the
-proposing conversation once the person finished the card, so the note tells the agent to end its
-turn without asking the person to message it; an older Mate tells the agent nothing until the
-person writes, so its note says their next message tells it.
+Finishing the card wakes the proposing conversation. The note tells the agent to end its turn
+without asking the person to message it.
 
 `name` is a key every agent's config takes (letters, digits, `-`, `_`, at most 64), never `zerops`;
 `title` defaults to it. `scope` defaults to `mate`; only `mate` is set up so far, and for `project`
@@ -3787,7 +3777,7 @@ provider's token prefix, a long run of letters and digits that is not a UUID, a 
 key-named query value in an address, a key-named flag with a literal value — is refused with a
 plain error saying to declare a field instead. The client adds an approved server for all the
 Mate's agents as the person (`mcp.servers.add`), signs in where it needs to, draws the card's state
-from the server list, and tells the agent with the person's next message which agents have it.
+from the server list, and tells the agent which agents have it when the conversation wakes.
 
 **A Mate proposes a reveal.** Agents never read a secret's value: zcp answers names, and masks a
 secret even on an explicit read. In a Mate's container (`ZCP_MATE_ENABLED`, project mode),
@@ -3884,8 +3874,8 @@ neither its project nor `zerops_observe` shows included. The shared section tell
 | OM-6 | `zerops_org_propose_domain` returns a `domain.add` proposal of the shape above for the organization's project, onto one of its service's web ports, and changes nothing. `TestProposeOrgAction_DomainAdd_Shape`, `TestProposeOrgAction_DomainAdd_RefusesWhatCannotGoLive`. |
 | OM-7 | `zerops_org_propose_access` returns an `access.set` proposal of the shape above for the organization's project or application, each person once, at a level Mate gives, and changes nothing. `TestProposeOrgAction_AccessSet_Shape`, `TestProposeOrgAction_AccessSet_RefusesWhatCannotBeGiven`. |
 | OM-8 | A Mate's `zerops_propose_service` and `zerops_propose_env` return a `service.*` or `env.set` proposal of the shape above for its application's stage or production, checked against HQ's observation of that one environment — an `env.set` carrying the running services its card restarts and the named ones that run nothing — and change nothing; only a Mate's project mode registers them. `TestProposeAppAction_Shape`, `TestProposeAppAction_ReadsOnlyTheTarget_OneEnvironment`, `TestProposeAppAction_Refuses`, `TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing`, `TestServer_AppProposeToolGating`. |
-| OM-8a | A Mate's `zerops_propose_env secret=true` answers env request's `requested` shape with the environment and the running services its card restarts, always sensitive, never a value: a value, a key holding one or a reason holding one is refused before anything is observed and never repeated; `generate` passes only the directives the card makes as zParser does; a Mate below `SecretAskMateVersion` is refused. `TestProposeSecretAsk_Shape`, `TestProposeSecretAsk_RefusesAValue`, `TestProposeSecretAsk_RefusesWhatIsNotThere`, `TestSecretGenerate_AllowList`, `TestSecretGenerate_ExpandsAsTheCardMakesIt`, `TestCarriesSecretAsk`. |
-| OM-9 | A Mate's `zerops_propose_mcp` returns an `mcp.add` proposal of the shape above from its own project, never carrying a secret value, and runs nothing; only a Mate's project mode registers it. Its note says the agent is woken once the card is finished only for a Mate at or past `McpWakeMateVersion`, and that the person's next message tells it for an older one. `TestProposeMcp_Shape`, `TestProposeMcp_McpWoken_NoteByMateVersion`, `TestCarries_McpWakeVersion_FromItsRelease`, `TestProposeMcp_RefusesSecretsAndWhatCannotConnect`, `TestMcpPropose_OverMCP_ProposesAndRunsNothing`, `TestServer_AppProposeToolGating`. |
+| OM-8a | A Mate's `zerops_propose_env secret=true` answers env request's `requested` shape with the environment and the running services its card restarts, always sensitive, never a value: a value, a key holding one or a reason holding one is refused before anything is observed and never repeated; `generate` passes only the directives the card makes as zParser does. |
+| OM-9 | A Mate's `zerops_propose_mcp` returns an `mcp.add` proposal of the shape above from its own project, never carrying a secret value, and runs nothing; only a Mate's project mode registers it. Its note says finishing the card wakes the agent. |
 | OM-10 | A Mate's `zerops_propose_reveal` returns an `env.reveal` proposal of the shape above naming a key in its application's stage or production or its own project, never a value, titled by the agent's plain-words label: a key, label or reason holding one is refused before anything is read, and a key its stage or production place does not hold is refused; only a Mate's project mode registers it. |
 | OM-11 | A Mate's `zerops_propose_create_service` returns a `service.create` proposal of the shape above for its application's production: hostnames the production tier on `main` declares and production's observed status lacks, with the recipe head the tier was read at, never an import; anything else is refused by the hostname. It creates nothing; only a Mate's project mode registers it. `TestProposeCreateService_DeclaredAndMissing_Shape`, `TestProposeCreateService_Refuses`, `TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks`, `TestServer_AppProposeToolGating`. |
 | OM-12 | A Mate's `zerops_propose_release` returns a `release.offer` proposal of the shape above carrying the `head` and `suggestion` of HQ's `releaseOffer`, and answers "Nothing waits for release" while HQ names none, or "No production yet", naming Put it live, while HQ's facts name no production. It releases nothing; only a Mate's project mode registers it. `TestClient_ReleaseOffer_DecodesWhatWaitsAndNone`, `TestProposeRelease_WhatWaits_ShapeAndNothing`, `TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes`, `TestServer_AppProposeToolGating`. |
@@ -4197,13 +4187,12 @@ the values those entries reference.
   finished answer without `alreadySet`) until it updates, accepted as mild. An ask counts as
   answered once the vault holds the key written since it was asked (another row, or the held row's
   `lastUpdate` later); `again=true` asks after a message said declined. The save writes the vault
-  from the person's client and the engine words the `saved` message, so zcp never sees it. From
-  `CardRestartMateVersion` on the card then restarts the running readers from the
-  person's client, the `saved` answer naming those it restarted (`restarted`) and one that did not
-  and why (`notRestarted`); a restart that fails offers Try again and Finish without restart.
-  `requested` names the `readers` and `restartAfterSave`, the live runtimes restarted after the
-  save: by the card, the agent told to restart none of them itself, or — below that version — by the
-  agent with `zerops_manage action="restart"` once the message says saved. The service running
+  from the person's client and the engine words the `saved` message, so zcp never sees it.
+  The person's client restarts the running readers. The `saved` answer lists successful restarts
+  (`restarted`) and any failure with its reason (`notRestarted`). A failed restart offers Try again
+  and Finish without restart.
+  `requested` names the `readers` and the live runtimes the card restarts on save
+  (`restartAfterSave`). The agent is told to restart none of them itself. The service running
   the session is never among them, nor a service that has the key only by its name, which is named instead. Detail: spec-zerops-env-lifecycle §7. Additive both ways: an
   older mate ignores `replace`, `alreadyAsked` and the other new fields.
 - **A secret for stage or production.** `zerops_propose_env secret=true` (§2.11)
@@ -4212,8 +4201,7 @@ the values those entries reference.
   environment's vault with the person's own access to its project, restarts the named services,
   and answers saved or declined. A card open for a key and vault matches only an ask for the same
   environment, a `set` answer, which names this Mate's vault, never settles one, and neither does a
-  saved answer naming another project. An engine older than it opens no ask for the call, so zcp
-  refuses the ask below `SecretAskMateVersion`.
+  saved answer naming another project.
 - **The organization's AI key, for an app.** In a Mate, `zerops_env action=ai-key`
   asks HQ for the organization's key as the Mate (`POST /api/mate/ai-key`, one bounded try) and
   sets it in the Shared vault: the key sensitive under the variable HQ names (`NEBIUS_API_KEY`),
@@ -5515,9 +5503,7 @@ nothing beyond the organization read every org proposal makes, and answers
 `{"proposed":{"board":{"title","brief","for":{"projectId","mateName"}}},"nextActions":"…"}`. The
 card's Put on board is the person's direct put on that Mate's application (`POST
 /api/apps/{appId}/tasks` with `forMate`, no `from`, since the Chief is placed in no application);
-a person's Mate starts it when its person takes it, an automated Mate by itself. Below `BoardForMateVersion` it proposes nothing and
-tells the agent to give the person the title and brief, to be sent from a conversation of their own
-Mate in that application as a task For that Mate.
+a person's Mate starts it when its person takes it, an automated Mate by itself.
 
 **The route,** under `Authorization: Project <ZCP_API_KEY>`: `GET /api/mate/tasks` →
 `200 {"tasks":[task]}`, the open tasks (`queued`, `held`, `assigned`, `working`, `waiting`,
@@ -5546,18 +5532,12 @@ unasked work found outside every open change and points at
 `zerops_knowledge uri="zerops://playbooks/board"`, which holds the rest: list first, steps that
 build on each other as one plan, never start it, one sentence, never a token asked of the person.
 
-The first Mate that draws the board card is `BoardMateVersion` (`internal/mate/manifest.go`); below
-it `zerops_board_propose` refuses, nothing proposed, and tells the agent to name what it found in one
-sentence and never start it. The first Mate that draws a plan's card is `BoardPlanMateVersion`;
-below it a plan is refused, nothing proposed, and the agent is told to propose its tasks one by one
-in the order they land and to say in each brief which of them it builds on.
-
 ### Invariants
 
 | ID | Invariant |
 |---|---|
-| MT-1 | A Mate's agent proposes a board task and lists the board's open tasks only in a Mate's container: the proposal writes nothing, asks HQ nothing, answers `proposed.board` with the trimmed title (1–120 characters, one line) and brief (1–8,000), and is refused below `BoardMateVersion`; the list is one bounded `GET /api/mate/tasks` under the project key, at most 100 tasks with who has each and where it came from, and each failure says whether asking again helps; a Mate in no application has no board for either (§6.11). zcp `internal/tools/board_SENTENCES.md`. |
-| MT-2 | A plan proposed for the board is 2–20 tasks, each a plan-local key (1–40 of `a-z0-9-`, its own), a task's title and brief, and needs naming only keys of the same plan, never in a circle; it writes nothing, asks HQ nothing, answers `proposed.board.plan` in the agent's order, and is refused below `BoardPlanMateVersion` with the agent told to propose the tasks one by one; the list tells each task's needs and the held state when HQ carries them (§6.11). zcp `internal/ops/board_plan_SENTENCES.md`, `internal/tools/board_SENTENCES.md`. |
+| MT-1 | A Mate's agent proposes a board task and lists the board's open tasks only in a Mate's container: the proposal writes nothing, asks HQ nothing, answers `proposed.board` with the trimmed title (1–120 characters, one line) and brief (1–8,000); the list is one bounded `GET /api/mate/tasks` under the project key, at most 100 tasks with who has each and where it came from, and each failure says whether asking again helps; a Mate in no application has no board for either (§6.11). zcp `internal/tools/board_SENTENCES.md`. |
+| MT-2 | A plan proposed for the board is 2–20 tasks, each a plan-local key (1–40 of `a-z0-9-`, its own), a task's title and brief, and needs naming only keys of the same plan, never in a circle; it writes nothing, asks HQ nothing, answers `proposed.board.plan` in the agent's order; the list tells each task's needs and the held state when HQ carries them (§6.11). zcp `internal/ops/board_plan_SENTENCES.md`, `internal/tools/board_SENTENCES.md`. |
 
 ## 8. Agent sign-in
 

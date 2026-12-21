@@ -13,7 +13,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -62,11 +61,11 @@ func boardRuntime(t *testing.T, app bool) runtime.Info {
 }
 
 // callBoard calls one board tool with args on a server RegisterBoard alone
-// registers, in a container whose Mate is the installed version.
-func callBoard(t *testing.T, rt runtime.Info, h *boardHQ, installed string, name string, args map[string]any) *mcp.CallToolResult {
+// registers.
+func callBoard(t *testing.T, rt runtime.Info, h *boardHQ, name string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterBoard(srv, h.doer(), rt, func() string { return installed })
+	RegisterBoard(srv, h.doer(), rt)
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
@@ -108,7 +107,7 @@ func TestBoardPropose_BD1_AnswersTheCheckedProposalAndWritesNothing(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := &boardHQ{status: http.StatusOK, body: `{}`}
-			result := callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_propose", map[string]any{"title": tc.title, "brief": tc.brief})
+			result := callBoard(t, boardRuntime(t, true), h, "zerops_board_propose", map[string]any{"title": tc.title, "brief": tc.brief})
 			if n := len(h.seen()); n != 0 {
 				t.Errorf("the proposal asked HQ %d times, want none", n)
 			}
@@ -129,29 +128,6 @@ func TestBoardPropose_BD1_AnswersTheCheckedProposalAndWritesNothing(t *testing.T
 	}
 }
 
-// witness: internal/mate/manifest.go | return carriesParts(core, BoardMateVersion) → core, _, _ = strings.Cut(installed, "+"); return carriesParts(core, BoardMateVersion)
-// witness: internal/tools/board.go | if !mate.CarriesBoard(version) { → if mate.CarriesBoard(version) {
-func TestBoardPropose_BD2_RefusedBelowTheMateThatDrawsTheCard(t *testing.T) {
-	t.Parallel()
-	for installed, want := range map[string]bool{
-		mate.BoardMateVersion:                 true,
-		mate.BoardMateVersion + "-dev.a1b2c3": true,
-		"0.16.0":                              false,
-		"":                                    false,
-	} {
-		if got := mate.CarriesBoard(installed); got != want {
-			t.Errorf("CarriesBoard(%q) = %v, want %v", installed, got, want)
-		}
-	}
-	for installed, carries := range map[string]bool{mate.BoardMateVersion: true, "0.16.0": false} {
-		result := callBoard(t, boardRuntime(t, true), &boardHQ{status: http.StatusOK}, installed, "zerops_board_propose",
-			map[string]any{"title": "Rounding", "brief": "The invoice total rounds each line first."})
-		if refused := result.IsError && strings.Contains(extractText(result), "nothing was proposed"); refused == carries {
-			t.Errorf("a Mate that draws the card = %v: refused = %v: %s", carries, refused, extractText(result))
-		}
-	}
-}
-
 // witness: internal/tools/board.go | case t.Taker.Kind == hq.TakerPerson && t.Taker.MateProjectID == own: → case t.Taker.Kind == hq.TakerPerson && t.Taker.MateProjectID == "":
 // witness: internal/tools/board.go | return "a person, on the Board" → return t.Label
 func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
@@ -164,7 +140,7 @@ func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
 		{"id":"t5","title":"Dark mode","state":"taken","label":"","mate":{"projectId":"mate-5","name":"Ada"},"taker":{"kind":"person","userId":"u2","mateProjectId":"mate-5"},"source":{"kind":"conversation","mateProjectId":"mate-5"}},
 		{"id":"t6","title":"Export orders","state":"queued","label":"","mate":null,"taker":null,"source":{"kind":"board","title":"Export orders","putBy":"u3"}}
 	]}`}
-	result := callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_list", map[string]any{})
+	result := callBoard(t, boardRuntime(t, true), h, "zerops_board_list", map[string]any{})
 	if got := h.seen(); len(got) != 1 || got[0] != "GET /api/mate/tasks Project unit-key" {
 		t.Errorf("requests = %q, want one GET /api/mate/tasks under the Mate's key", got)
 	}
@@ -188,7 +164,7 @@ func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
 		tasks = append(tasks, fmt.Sprintf(`{"id":"t%d","title":"Task %d","state":"queued"}`, i, i))
 	}
 	h = &boardHQ{status: http.StatusOK, body: `{"tasks":[` + strings.Join(tasks, ",") + `]}`}
-	if err := json.Unmarshal([]byte(extractText(callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_list", map[string]any{}))), &answer); err != nil {
+	if err := json.Unmarshal([]byte(extractText(callBoard(t, boardRuntime(t, true), h, "zerops_board_list", map[string]any{}))), &answer); err != nil {
 		t.Fatal(err)
 	}
 	if len(answer.Tasks) != boardListMax || answer.More != 30 {
@@ -213,7 +189,7 @@ func TestBoardList_BD4_SaysEachFailureAndWhetherToAskAgain(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := &boardHQ{status: tc.status, body: tc.body}
-			result := callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_list", map[string]any{})
+			result := callBoard(t, boardRuntime(t, true), h, "zerops_board_list", map[string]any{})
 			if !result.IsError || !strings.Contains(extractText(result), tc.want) {
 				t.Errorf("answer = %q, want an error saying %q", extractText(result), tc.want)
 			}
@@ -236,7 +212,7 @@ func TestBoard_BD5_AMateInNoApplicationHasNoBoard(t *testing.T) {
 	} {
 		for _, app := range []bool{true, false} {
 			h := &boardHQ{status: http.StatusOK, body: `{"tasks":[]}`}
-			result := callBoard(t, boardRuntime(t, app), h, mate.BoardPlanMateVersion, call.name, call.args)
+			result := callBoard(t, boardRuntime(t, app), h, call.name, call.args)
 			if refused := result.IsError && strings.Contains(extractText(result), "no application"); refused == app {
 				t.Errorf("%s in an application = %v: refused = %v: %s", call.name, app, refused, extractText(result))
 			}
@@ -256,7 +232,7 @@ func TestBoardPropose_BD6_AnswersThePlanInOrderAndWritesNothing(t *testing.T) {
 		map[string]any{"key": "page", "title": "Show the discount", "brief": "Show it on the order page.", "needs": []any{"api", "schema"}},
 	}
 	h := &boardHQ{status: http.StatusOK, body: `{}`}
-	result := callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_propose", map[string]any{"tasks": plan})
+	result := callBoard(t, boardRuntime(t, true), h, "zerops_board_propose", map[string]any{"tasks": plan})
 	var answer struct {
 		Proposed struct {
 			Board map[string]json.RawMessage `json:"board"`
@@ -279,42 +255,8 @@ func TestBoardPropose_BD6_AnswersThePlanInOrderAndWritesNothing(t *testing.T) {
 		{"tasks": plan, "title": "Discounts"},
 		{"tasks": plan, "brief": "Discounts on orders."},
 	} {
-		if result := callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_propose", args); !result.IsError || !strings.Contains(extractText(result), "never both") {
+		if result := callBoard(t, boardRuntime(t, true), h, "zerops_board_propose", args); !result.IsError || !strings.Contains(extractText(result), "never both") {
 			t.Errorf("a plan with a title or brief: %s", extractText(result))
-		}
-	}
-}
-
-// witness: internal/tools/board.go | if !mate.CarriesBoardPlan(version) { → if mate.CarriesBoardPlan(version) {
-func TestBoardPropose_BD7_APlanRefusedBelowTheMateThatDrawsIt(t *testing.T) {
-	t.Parallel()
-	for installed, want := range map[string]bool{
-		mate.BoardPlanMateVersion:                 true,
-		mate.BoardPlanMateVersion + "-dev.a1b2c3": true,
-		mate.BoardMateVersion:                     false,
-		"":                                        false,
-	} {
-		if got := mate.CarriesBoardPlan(installed); got != want {
-			t.Errorf("CarriesBoardPlan(%q) = %v, want %v", installed, got, want)
-		}
-	}
-	plan := map[string]any{"tasks": []any{
-		map[string]any{"key": "schema", "title": "Add the column", "brief": "Add it."},
-		map[string]any{"key": "api", "title": "Serve it", "brief": "Serve it.", "needs": []any{"schema"}},
-	}}
-	one := map[string]any{"title": "Rounding", "brief": "The invoice total rounds each line first."}
-	for _, installed := range []string{mate.BoardPlanMateVersion, mate.BoardMateVersion} {
-		carries := installed == mate.BoardPlanMateVersion
-		h := &boardHQ{status: http.StatusOK}
-		result := callBoard(t, boardRuntime(t, true), h, installed, "zerops_board_propose", plan)
-		if refused := result.IsError && strings.Contains(extractText(result), "nothing was proposed") && strings.Contains(extractText(result), "one by one"); refused == carries {
-			t.Errorf("a Mate that draws the plan card = %v: refused = %v: %s", carries, refused, extractText(result))
-		}
-		if result := callBoard(t, boardRuntime(t, true), h, installed, "zerops_board_propose", one); result.IsError {
-			t.Errorf("one task refused on %s: %s", installed, extractText(result))
-		}
-		if n := len(h.seen()); n != 0 {
-			t.Errorf("the proposal asked HQ %d times, want none", n)
 		}
 	}
 }
@@ -329,7 +271,7 @@ func TestBoardList_BD8_TellsEachTasksNeedsAndTheHeldState(t *testing.T) {
 		{"id":"t3","title":"Show it","state":"held","needs":[{"taskId":"t0","state":"met","title":"Plan the discount"},{"taskId":"t2","state":"waiting"},{"taskId":"t9","state":"broken"}]}
 	]}`}
 	var answer boardListAnswer
-	result := callBoard(t, boardRuntime(t, true), h, mate.BoardPlanMateVersion, "zerops_board_list", map[string]any{})
+	result := callBoard(t, boardRuntime(t, true), h, "zerops_board_list", map[string]any{})
 	if result.IsError || json.Unmarshal([]byte(extractText(result)), &answer) != nil {
 		t.Fatalf("answer: %s", extractText(result))
 	}
@@ -353,12 +295,11 @@ func (o chiefOrg) ListProjects(ctx context.Context) ([]platform.Project, error) 
 	return append(projects, platform.Project{ID: "pChief", Name: "Chief", Status: "ACTIVE", Tags: []string{"chief"}}), err
 }
 
-// callChiefBoard calls the Chief's zerops_board_propose with args, its Mate
-// the installed version.
-func callChiefBoard(t *testing.T, installed string, args map[string]any) *mcp.CallToolResult {
+// callChiefBoard calls the Chief's zerops_board_propose with args.
+func callChiefBoard(t *testing.T, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterChiefBoard(srv, chiefOrg{}, func() string { return installed })
+	RegisterChiefBoard(srv, chiefOrg{})
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
@@ -397,7 +338,7 @@ func TestBoardPropose_BD9_TheChiefsTaskNamesTheMateThatTakesIt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			result := callChiefBoard(t, mate.BoardForMateVersion, map[string]any{"mate": tc.mate, "title": tc.title, "brief": " The total rounds each line. "})
+			result := callChiefBoard(t, map[string]any{"mate": tc.mate, "title": tc.title, "brief": " The total rounds each line. "})
 			if tc.want == "" {
 				if !result.IsError || !strings.Contains(extractText(result), tc.refusal) {
 					t.Errorf("proposed or refused otherwise: %s", extractText(result))
@@ -413,14 +354,5 @@ func TestBoardPropose_BD9_TheChiefsTaskNamesTheMateThatTakesIt(t *testing.T) {
 				t.Errorf("answer = %q %+v; want %q", got, board, tc.want)
 			}
 		})
-	}
-}
-
-// witness: internal/tools/board.go | if !mate.CarriesBoardFor(installed()) { → if mate.CarriesBoardFor(installed()) {
-func TestBoardPropose_BD10_TheChiefsTaskRefusedBelowTheMateThatDrawsIt(t *testing.T) {
-	t.Parallel()
-	result := callChiefBoard(t, mate.BoardPlanMateVersion, map[string]any{"mate": "Rossy", "title": "Fix the rounding", "brief": "The total rounds each line."})
-	if text := extractText(result); !result.IsError || !strings.Contains(text, "nothing was proposed") || !strings.Contains(text, "For Rossy") {
-		t.Errorf("below the version: %s", text)
 	}
 }

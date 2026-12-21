@@ -260,12 +260,8 @@ func TestEnvTool_Request_WithoutVaultAsks_AsksEachTime(t *testing.T) {
 	}
 }
 
-// TestEnvTool_Request_NamesTheRestartAfterTheSave: the person's save writes
-// the vault from their own client and zcp never sees it (live, 10-26 20:56:
-// "Neither has restarted yet"). A Mate whose card restarts the readers has the
-// agent restart nothing itself; an older one's agent restarts each once a
-// message says saved — never the service running this session. A key no entry
-// references restarts nothing: the answer names who has it by name.
+// The card restarts running readers on save and skips the service running
+// this session. For an unreferenced key the answer lists services that have it by name.
 func TestEnvTool_Request_NamesTheRestartAfterTheSave(t *testing.T) {
 	t.Parallel()
 
@@ -275,43 +271,32 @@ func TestEnvTool_Request_NamesTheRestartAfterTheSave(t *testing.T) {
 		wantReaders []string
 		wantRestart []string
 		wantNext    []string
-		// cardRestarts: the Mate's card restarts the readers at the save.
-		cardRestarts bool
 	}{
 		{
 			name:        "a Shared key a runtime reads",
 			args:        map[string]any{"action": "request", "project": true, "key": "STRIPE_SECRET_KEY", "label": "Stripe secret key", "why": "for checkout"},
 			wantReaders: []string{"web"},
 			wantRestart: []string{"web"},
-			wantNext:    []string{"Saving restarts nothing", `zerops_manage action="restart" serviceHostname="web"`},
-		},
-		{
-			name:         "a Mate whose card restarts: the agent restarts nothing itself",
-			args:         map[string]any{"action": "request", "project": true, "key": "STRIPE_SECRET_KEY", "label": "Stripe secret key", "why": "for checkout"},
-			wantReaders:  []string{"web"},
-			wantRestart:  []string{"web"},
-			wantNext:     []string{"the person's card restarts web", "Restart none of these yourself"},
-			cardRestarts: true,
+			wantNext:    []string{"the person's card restarts web", "Restart none of these yourself"},
 		},
 		{
 			name:        "a replaced Shared key this session's service reads too",
 			args:        map[string]any{"action": "request", "project": true, "key": "FOO", "label": "Foo", "why": "for the API", "replace": true, "replaceWhy": "it is a placeholder"},
 			wantReaders: []string{"api", "zcp"},
 			wantRestart: []string{"api"},
-			wantNext:    []string{`serviceHostname="api"`, "zcp", "runs this session"},
+			wantNext:    []string{"the person's card restarts api", "zcp reads it too but runs this session: never restart it"},
 		},
 		{
 			name:        "a service's own key another service reads by its host",
 			args:        map[string]any{"action": "request", "serviceHostname": "api", "key": "TOKEN", "label": "Token", "why": "for the worker", "replace": true, "replaceWhy": "it expired"},
 			wantReaders: []string{"worker"},
 			wantRestart: []string{"worker"},
-			wantNext:    []string{`serviceHostname="worker"`, "only by its own name (api)"},
+			wantNext:    []string{"the person's card restarts worker", "only by its own name (api)"},
 		},
 		{
-			name:         "a key nothing references yet restarts nothing and names who has it by name",
-			args:         map[string]any{"action": "request", "project": true, "key": "SENTRY_DSN", "label": "Sentry DSN", "why": "for error reports"},
-			wantNext:     []string{"No zerops.yaml entry references SENTRY_DSN yet", "deploy", "only by its own name (api, worker, web)", "when it says saved"},
-			cardRestarts: true,
+			name:     "a key nothing references yet restarts nothing and names who has it by name",
+			args:     map[string]any{"action": "request", "project": true, "key": "SENTRY_DSN", "label": "Sentry DSN", "why": "for error reports"},
+			wantNext: []string{"No zerops.yaml entry references SENTRY_DSN yet", "deploy", "only by its own name (api, worker, web)", "when it says saved"},
 		},
 	}
 	for _, tt := range tests {
@@ -320,7 +305,7 @@ func TestEnvTool_Request_NamesTheRestartAfterTheSave(t *testing.T) {
 			mock := readersMock().
 				WithAppVersionUserData("av-web", []platform.ServiceEnvVar{{Key: "STRIPE_KEY", Content: "${STRIPE_SECRET_KEY}"}})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterEnv(srv, mock, "proj-1", "zcp", WithAskCard(), WithCardRestarts(func() bool { return tt.cardRestarts }))
+			RegisterEnv(srv, mock, "proj-1", "zcp", WithAskCard())
 
 			got := parseRequest(t, callTool(t, srv, "zerops_env", tt.args))
 			if got.Requested == nil {
@@ -336,9 +321,6 @@ func TestEnvTool_Request_NamesTheRestartAfterTheSave(t *testing.T) {
 				if !strings.Contains(got.NextActions, want) {
 					t.Errorf("nextActions lacks %q: %s", want, got.NextActions)
 				}
-			}
-			if strings.Contains(got.NextActions, `serviceHostname="zcp"`) {
-				t.Errorf("nextActions names a restart of this session's own service: %s", got.NextActions)
 			}
 			if n := mock.CallCounts["RestartService"]; n != 0 {
 				t.Errorf("a request restarted %d service(s) before anything was saved", n)

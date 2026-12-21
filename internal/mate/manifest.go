@@ -46,49 +46,8 @@ const (
 	// person hint (docs/spec-mate.md §3.13), and no longer passes --refresh.
 	// 0.16.533 is the first with the fenced exit and the candidate's closed
 	// admission the in-place updater needs (docs/mate-contract.md, the updater seam).
-	MinimumMateVersion = "0.16.533"
-
-	// SecretAskMateVersion is the first mate release whose engine opens a
-	// card for a stage or production secret (`zerops_propose_env
-	// secret=true`, docs/spec-mate.md §2.11): an older Mate shows the call
-	// as a plain row and nobody is asked, so zcp refuses the ask there
-	// (CarriesSecretAsk). Set at mate's release.
-	SecretAskMateVersion = "0.16.224"
-
-	// CardRestartMateVersion is the first mate release whose ask card, in the
-	// Mate's own project, restarts the running services that read a saved
-	// value and tells the agent which: zcp tells the agent to restart nothing
-	// itself only from it on (CarriesCardRestart); an older card restarts
-	// nothing, so the agent restarts them. Set at mate's release.
-	CardRestartMateVersion = "0.16.226"
-
-	// BoardMateVersion is the first mate release whose engine opens a board
-	// ask from `zerops_board_propose`'s answer and draws its card, whose Put
-	// on board writes the task (docs/spec-mate.md §6.11): an older Mate shows
-	// the call as a plain row and nobody can put the task on the board, so
-	// zcp refuses the proposal there (CarriesBoard). Set at mate's release.
-	BoardMateVersion = "0.16.346"
-
-	// BoardPlanMateVersion is the first mate release whose board ask draws a
-	// plan — several tasks with their needs — as one card whose Put on board
-	// writes them all (docs/spec-mate.md §6.11): an older Mate draws no plan,
-	// so zcp refuses one there and the agent proposes its tasks one by one
-	// (CarriesBoardPlan). Set at mate's release.
-	BoardPlanMateVersion = "0.16.359"
-
-	// BoardForMateVersion is the first mate release whose board ask draws a
-	// Chief's task named for another Mate (`proposed.board.for`) and puts it
-	// on that Mate's application's board for it (docs/spec-mate.md §6.11): an
-	// older Mate draws no such card, so zcp refuses the proposal there
-	// (CarriesBoardFor). Set at mate's release.
-	BoardForMateVersion = "0.16.783"
-
-	// McpWakeMateVersion is the first mate release that wakes the
-	// conversation which proposed an MCP server once the person finished its
-	// card (`zerops_propose_mcp`): zcp tells the agent it is woken only from
-	// it on (CarriesMcpWake); an older Mate tells the agent with the person's
-	// next message, so the agent waits for it. Set at mate's release.
-	McpWakeMateVersion = "0.16.664"
+	// 0.16.811 is the oldest Mate linked to HQ on 2026-12-21: every version gate below it is cut, so one floor stands.
+	MinimumMateVersion = "0.16.811"
 
 	// defaultManifestURL is GitHub's own "latest release" redirect for the
 	// fork's stable release asset. The fork's release workflow triggers only
@@ -336,56 +295,6 @@ func compareSemver(a, b string) (int, error) {
 		return 0, fmt.Errorf("version %q: %w", b, err)
 	}
 	return semver.Compare(av, bv), nil
-}
-
-// CarriesSecretAsk reports whether the installed mate version (a release, or
-// a dev build judged by the release it was cut from) opens a card for a
-// stage or production secret. An unreadable version carries nothing.
-func CarriesSecretAsk(installed string) bool {
-	core, _, _ := strings.Cut(installed, "-")
-	return carriesParts(core, SecretAskMateVersion)
-}
-
-// CarriesCardRestart reports whether the installed mate version's ask card
-// restarts a saved value's readers in the Mate's own project. An unreadable
-// version carries nothing.
-func CarriesCardRestart(installed string) bool {
-	core, _, _ := strings.Cut(installed, "-")
-	return carriesParts(core, CardRestartMateVersion)
-}
-
-// CarriesBoard reports whether the installed mate version draws the board
-// card for a proposed task. An unreadable version carries nothing.
-func CarriesBoard(installed string) bool {
-	core, _, _ := strings.Cut(installed, "-")
-	return carriesParts(core, BoardMateVersion)
-}
-
-// CarriesBoardPlan reports whether the installed mate version draws a plan
-// of tasks as one board card. An unreadable version carries nothing.
-func CarriesBoardPlan(installed string) bool {
-	core, _, _ := strings.Cut(installed, "-")
-	return carriesParts(core, BoardPlanMateVersion)
-}
-
-// CarriesBoardFor reports whether the installed mate version draws a
-// Chief's board card for another Mate. An unreadable version carries nothing.
-func CarriesBoardFor(installed string) bool {
-	core, _, _ := strings.Cut(installed, "-")
-	return carriesParts(core, BoardForMateVersion)
-}
-
-// CarriesMcpWake reports whether the installed mate version wakes the
-// proposing conversation once an MCP card is finished. An unreadable
-// version carries nothing.
-func CarriesMcpWake(installed string) bool {
-	core, _, _ := strings.Cut(installed, "-")
-	return carriesParts(core, McpWakeMateVersion)
-}
-
-func carriesParts(minimum, accepting string) bool {
-	cmp, err := compareSemver(minimum, accepting)
-	return err == nil && cmp >= 0
 }
 
 // VersionOlder reports whether installed names a strictly older release

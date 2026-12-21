@@ -28,9 +28,6 @@ type envOptions struct {
 	// asks is true where a Mate's client draws a request's card (WithAskCard,
 	// WithVaultAsks): request is offered only then.
 	asks bool
-	// cardRestarts says whether this Mate's ask card restarts a saved
-	// value's readers (WithCardRestarts); nil or false: the agent does.
-	cardRestarts func() bool
 	// pools answers each dev pool and the part it serves (WithPoolLinks);
 	// nil refuses no pool's link to another part.
 	pools ops.PoolPartsFunc

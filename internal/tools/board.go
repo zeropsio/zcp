@@ -11,7 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -78,9 +77,8 @@ const boardListMax = 100
 // every open change, after reading the board's open tasks
 // (docs/spec-mate.md §6.11). The proposal writes nothing: Mate draws a card
 // and the person's own client puts the task, or the plan's tasks, on the
-// board. installed reads the installed Mate's version, which says whether it
-// draws that card (mate.CarriesBoard, mate.CarriesBoardPlan).
-func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, installed func() string) {
+// board.
+func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_board_propose",
 		Description: "Propose a task for your application's board: unasked work found outside every open change — another part or repository, an unrelated bug — or work the person asks to put there. Steps building on each other: one plan with needs. List the board first (zerops_board_list). Mate shows a card; Put on board writes it. Other asked work: do it now.",
@@ -93,14 +91,6 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, install
 		if refusal := noBoard(rt, "nothing was proposed"); refusal != "" {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, refusal, "")), nil, nil
 		}
-		// A Mate older than the card shows the call as a plain row: nobody
-		// would see the proposal, let alone put it on the board.
-		version := installed()
-		if !mate.CarriesBoard(version) {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				"This Mate cannot show a board card yet: it comes with a Mate update, so nothing was proposed",
-				"Tell the person in one sentence what you found and that it is outside this work; never start it yourself.")), nil, nil
-		}
 		if proposal.Plan == nil {
 			return jsonResult(boardProposeAnswer{
 				Proposed: boardProposed{Board: proposal},
@@ -108,12 +98,6 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, install
 					"Say one sentence — that you proposed it for the board, in its card — and never start that work yourself, on no branch. " +
 					"Then go on with what the person asked for.",
 			}), nil, nil
-		}
-		// A Mate older than the plan card draws one task's card at most.
-		if !mate.CarriesBoardPlan(version) {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				"This Mate cannot show a plan card yet: it comes with a Mate update, so nothing was proposed",
-				"Propose the plan's tasks one by one, each with title and brief, in the order they must land, and say in each brief which of them it builds on.")), nil, nil
 		}
 		return jsonResult(boardProposeAnswer{
 			Proposed: boardProposed{Board: proposal},
@@ -155,9 +139,8 @@ type ChiefBoardProposeInput struct {
 // task for another person's Mate, which no message of the Chief reaches. The
 // proposal writes nothing: Mate draws the board card and the person's Put on
 // board puts the task on that Mate's application's board for it
-// (docs/spec-mate.md §6.11). installed reads the installed Mate's version,
-// which says whether it draws that card (mate.CarriesBoardFor).
-func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource, installed func() string) {
+// (docs/spec-mate.md §6.11).
+func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_board_propose",
 		Description: "Propose a task on a Mate's application's board, named for that Mate: for another person's Mate, one zerops_list_mates does not list, which no message reaches. Give the Mate, the task's title and its brief. Mate shows a card; its Put on board writes the task for that Mate.",
@@ -166,13 +149,6 @@ func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource, installed func() str
 		proposal, err := ops.ProposeBoardTaskFor(ctx, src, in.Mate, in.Title, in.Brief)
 		if err != nil {
 			return convertError(err), nil, nil
-		}
-		// A Mate older than the card draws no task for another Mate: nobody
-		// would see the proposal, so the person puts it by hand.
-		if !mate.CarriesBoardFor(installed()) {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				"This Mate cannot show a board card for another Mate yet: it comes with a Mate update, so nothing was proposed",
-				"Give the person the title and brief and say where to put them: in a conversation of one of their own Mates in that application, as a Task the composer sends For "+proposal.For.MateName+". Without such a Mate, a task put with the Board's New task goes to any Mate there, so they tell "+proposal.For.MateName+"'s person it waits.")), nil, nil
 		}
 		return jsonResult(boardProposeAnswer{
 			Proposed: boardProposed{Board: proposal},

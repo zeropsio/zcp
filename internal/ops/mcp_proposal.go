@@ -17,14 +17,8 @@ import (
 // ProposalMcpAdd is the kind of a proposal to connect an MCP server.
 const ProposalMcpAdd = "mcp.add"
 
-// McpProposeNote follows an mcp.add proposal on a Mate that tells the agent
-// with the person's next message.
-const McpProposeNote = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. Their next message tells you which of this Mate's agents have it, and whether it waits for them to sign in."
-
-// McpProposeWakeNote follows an mcp.add proposal on a Mate that wakes the
-// proposing conversation once the person finished the card
-// (mate.CarriesMcpWake).
-const McpProposeWakeNote = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. Once they finish, you are woken with which of this Mate's agents have it, so end your turn here without asking them to message you."
+// McpProposeNote tells the agent that finishing the card wakes the conversation.
+const McpProposeNote = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. Once they finish, you are woken with which of this Mate's agents have it, so end your turn here without asking them to message you."
 
 // McpScopeNote follows a proposal for more than this Mate: only the Mate is
 // set up for now.
@@ -134,9 +128,8 @@ var mcpScopes = map[string]bool{"mate": true, "project": true, "org": true}
 
 // ProposeMcp validates a server for this Mate's agents and returns it as a
 // proposal. It runs nothing: the person adds it on the card, typing any key
-// there, and their client writes it for every agent. woken: the Mate wakes
-// the agent once the card is finished, so the note says so.
-func ProposeMcp(projectID, projectName string, newID func() string, woken bool, in McpProposalInput) (*OrgProposalResult, error) {
+// there, and their client writes it for every agent.
+func ProposeMcp(projectID, projectName string, newID func() string, in McpProposalInput) (*OrgProposalResult, error) {
 	why := strings.TrimSpace(in.Why)
 	if why == "" {
 		return nil, invalid("a proposal needs a reason", "Say in one sentence what it is and why, for the person deciding")
@@ -154,9 +147,6 @@ func ProposeMcp(projectID, projectName string, newID func() string, woken bool, 
 		return nil, fmt.Errorf("encode proposal params: %w", err)
 	}
 	note := McpProposeNote
-	if woken {
-		note = McpProposeWakeNote
-	}
 	if params.Scope != mcpScopeMate {
 		note += McpScopeNote
 	}

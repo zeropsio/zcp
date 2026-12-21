@@ -25,7 +25,6 @@ import (
 	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/knowledge"
-	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -423,10 +422,7 @@ func NewOrg(_ context.Context, org ops.OrgSource, store knowledge.Provider, rtIn
 		tools.RegisterOrgProposeMessage(srv, org, uuid.NewString)
 	} else {
 		// Another person's Mate, which no message reaches, gets a board task.
-		tools.RegisterChiefBoard(srv, org, func() string {
-			installed, _ := mate.RunningVersion()
-			return installed
-		})
+		tools.RegisterChiefBoard(srv, org)
 	}
 	return s
 }
@@ -450,10 +446,7 @@ func (s *Server) registerMateCards(httpClient *http.Client, projectID, stateDir 
 	tools.RegisterAppPropose(s.server, httpClient, projectID, s.rtInfo)
 	tools.RegisterMcpPropose(s.server, projectID, s.rtInfo)
 	_ = tools.RegisterMateMessages(s.server, httpClient, s.rtInfo)
-	tools.RegisterBoard(s.server, httpClient, s.rtInfo, func() string {
-		installed, _ := mate.RunningVersion()
-		return installed
-	})
+	tools.RegisterBoard(s.server, httpClient, s.rtInfo)
 }
 
 func (s *Server) newWorkflowEngine(stateDir string) *workflow.Engine {
@@ -626,10 +619,7 @@ func (s *Server) registerTools() {
 	// pool setup.
 	var envOpts []tools.EnvOption
 	if s.rtInfo.InContainer && s.rtInfo.MateEnabled {
-		envOpts = append(envOpts, tools.WithOrgAIKey(httpClient), tools.WithVaultAsks(stateDir), tools.WithPoolLinks(stateDir), tools.WithCardRestarts(func() bool {
-			installed, _ := mate.RunningVersion()
-			return mate.CarriesCardRestart(installed)
-		}))
+		envOpts = append(envOpts, tools.WithOrgAIKey(httpClient), tools.WithVaultAsks(stateDir), tools.WithPoolLinks(stateDir))
 	}
 	tools.RegisterEnv(s.server, s.client, projectID, s.rtInfo.ServiceName, envOpts...)
 

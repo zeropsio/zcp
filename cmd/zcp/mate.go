@@ -76,19 +76,18 @@ const mateVerbStatus = "status"
 // never a fresh install — and about this zcp against its latest release, with
 // whether a container restart would change either (§2.9).
 type mateStatusResult struct {
-	Stage           mate.Stage          `json:"stage"`
-	LinkReason      string              `json:"linkReason,omitempty"`
-	Installed       string              `json:"installed"`
-	Minimum         string              `json:"minimum"`
-	BelowFloor      bool                `json:"belowFloor"`
-	Latest          string              `json:"latest"`
-	Contract        int                 `json:"contract"`
-	Capabilities    []string            `json:"capabilities"`
-	UpdateAvailable bool                `json:"updateAvailable"`
-	CheckedAt       string              `json:"checkedAt"`
-	Error           string              `json:"error,omitempty"`
-	LastRead        *mateLastRead       `json:"lastRead,omitempty"`
-	Updater         *mate.UpdaterStatus `json:"updater,omitempty"`
+	Stage           mate.Stage    `json:"stage"`
+	LinkReason      string        `json:"linkReason,omitempty"`
+	Installed       string        `json:"installed"`
+	Minimum         string        `json:"minimum"`
+	BelowFloor      bool          `json:"belowFloor"`
+	Latest          string        `json:"latest"`
+	Contract        int           `json:"contract"`
+	Capabilities    []string      `json:"capabilities"`
+	UpdateAvailable bool          `json:"updateAvailable"`
+	CheckedAt       string        `json:"checkedAt"`
+	Error           string        `json:"error,omitempty"`
+	LastRead        *mateLastRead `json:"lastRead,omitempty"`
 	// Loader is state.json as the release loader wrote it, in a crossed container (C2).
 	Loader *loader.State    `json:"loader,omitempty"`
 	ZCP    zcpReleaseStatus `json:"zcp"`
@@ -321,16 +320,6 @@ func printMateStatus(result mateStatusResult, asJSON bool) {
 	default:
 		fmt.Fprintf(os.Stdout, "mate: installed %s, latest %s\n", installed, result.Latest)
 	}
-	if u := result.Updater; u != nil && u.Phase != mate.PhaseIdle && u.Phase != mate.PhasePostponed {
-		fmt.Fprintf(os.Stdout, "updater: %s%s%s\n", u.Phase, prefixed(" ", u.To), prefixed(" ", u.FailedVersion))
-	}
-	if u := result.Updater; u != nil && u.Phase == mate.PhasePostponed {
-		why := ""
-		if u.PostponedWhy != "" {
-			why = ": " + u.PostponedWhy
-		}
-		fmt.Fprintf(os.Stdout, "mate: update to %s postponed since %s%s\n", u.PostponedFor, u.PostponedSince, why)
-	}
 	devZCP := !update.IsRelease(result.ZCP.Installed)
 	switch {
 	case result.ZCP.Behind:
@@ -522,12 +511,4 @@ func printMateUpdateResult(result mateUpdateResult, asJSON bool) {
 	if result.Error != "" {
 		fmt.Fprintf(os.Stderr, "mate update: %s\n", result.Error)
 	}
-}
-
-// prefixed is s after p, "" for an empty s.
-func prefixed(p, s string) string {
-	if s == "" {
-		return ""
-	}
-	return p + s
 }

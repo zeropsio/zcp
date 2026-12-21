@@ -39,22 +39,13 @@ func noAskCard(key string) *mcp.CallToolResult {
 		fmt.Sprintf("Ask the person in one sentence to add %s themselves where this project's values are set (its variables in Zerops), and never to paste it into the chat. An app has its service's own value by its name; reference a Shared one in run.envVariables.", name)))
 }
 
-// WithCardRestarts tells a request whether this Mate's ask card restarts the
-// readers once the person saves (mate.CarriesCardRestart), asked at each
-// request so a Mate update counts at once.
-func WithCardRestarts(carries func() bool) EnvOption {
-	return func(o *envOptions) { o.cardRestarts = carries }
-}
-
 // envRequestResult is the answer to action=request: Requested when the
 // person was asked, AlreadySet when the key is in that vault already.
 // AlreadyAsked (RFC 3339) is when the open ask for this key and vault was
 // made, on a repeat while it is open: the person's prompt is that one — Mate
 // opens no second card for a key and vault whose card is open.
 // Readers are the services whose deployed run.envVariables read the key now;
-// RestartAfterSave the running ones restarted once it saves — by the person's
-// card where it restarts (mate.CarriesCardRestart), else by the agent once a
-// message says saved; zcp sees neither the save nor the message.
+// RestartAfterSave names the running readers the person's card restarts on save.
 type envRequestResult struct {
 	Requested        *ops.EnvRequestResult `json:"requested,omitempty"`
 	AlreadySet       *ops.EnvRequestResult `json:"alreadySet,omitempty"`
@@ -109,8 +100,7 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 			open = &held
 		}
 	}
-	cardRestarts := options.cardRestarts != nil && options.cardRestarts()
-	restart := restartAfterSaveWords(req.Key, plan, input, selfHostname, cardRestarts)
+	restart := restartAfterSaveWords(req.Key, plan, input, selfHostname)
 	answer := envRequestResult{
 		Requested:        req,
 		Readers:          plan.readers[req.Key],
@@ -183,16 +173,10 @@ func ownVaultAskWords(key string) string {
 		"Once the message says saved it is in this container a few seconds later, with no restart. ", key) + ownVaultUseWords([]string{key})
 }
 
-// restartAfterSaveWords names what restarts once the person saves. A card
-// that restarts (cardRestarts, mate.CarriesCardRestart) restarts the running
-// readers from the person's own client and the saved message names them, so
-// the agent restarts nothing; an older card restarts nothing, so the agent
-// restarts each once a message says saved — zcp sees neither the save nor the
-// message, and the save can come days later, to another zcp. Never the
-// service running this session; a key nothing references says how a service
-// reads it and names the services that have it by name, never restarted for it.
-// A key of the Mate's own vault restarts nothing and says how it is used.
-func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHostname string, cardRestarts bool) string {
+// restartAfterSaveWords names the running readers the card restarts on save.
+// The service running this session and services that have the key only by
+// name are never restarted by the card.
+func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHostname string) string {
 	switch {
 	case plan.ownVault:
 		return ownVaultAskWords(key)
@@ -200,22 +184,13 @@ func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHos
 		return "Saving restarts nothing, and nothing needs it: " + poolEnvHint([]string{key}, input.ServiceHostname)
 	case plan.boxOwner:
 		return "Saving restarts nothing, and nothing needs it: " + boxEnvHint([]string{key}, input.ServiceHostname)
-	case plan.unlisted && cardRestarts:
-		return fmt.Sprintf("Once saved, the person's card restarts the running services that read %s; the message names those it restarted and one that did not.", key)
 	case plan.unlisted:
-		return fmt.Sprintf("Saving restarts nothing, and zcp could not list the services to name the ones that read %s: when it says saved, restart each that does (zerops_manage action=\"restart\").", key)
+		return fmt.Sprintf("Once saved, the person's card restarts the running services that read %s; the message names those it restarted and one that did not.", key)
 	}
 	parts := []string{"Saving restarts nothing."}
-	if len(plan.targets) > 0 && cardRestarts {
+	if len(plan.targets) > 0 {
 		parts = []string{fmt.Sprintf("Once saved, the person's card restarts %s, since a running process keeps the env it started with; the message names those it restarted and one that did not. Restart none of these yourself.",
 			strings.Join(targetNames(plan.targets), ", "))}
-	} else if len(plan.targets) > 0 {
-		calls := make([]string, 0, len(plan.targets))
-		for _, t := range plan.targets {
-			calls = append(calls, fmt.Sprintf("zerops_manage action=\"restart\" serviceHostname=%q", t.hostname))
-		}
-		parts = []string{fmt.Sprintf("Saving restarts nothing: when it says saved, restart each service that reads %s, since a running process keeps the env it started with — %s.",
-			key, strings.Join(calls, "; "))}
 	}
 	if len(plan.targets) > 0 && plan.uncertain {
 		parts = append(parts, "zcp could not read every service's deployed env, so this names each runtime that might read it.")
