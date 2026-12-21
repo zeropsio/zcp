@@ -73,7 +73,7 @@ type extracts struct {
 
 // PullRecipes fetches recipes from the API and writes them to the output directory.
 func PullRecipes(cfg *Config, root, filter string, dryRun bool) ([]PullResult, error) {
-	apiURL := cfg.APIURL + "?filters%5BrecipeCategories%5D%5Bslug%5D%5B%24ne%5D=service-utility&populate%5BrecipeCategories%5D=true&populate%5BrecipeLanguageFrameworks%5D%5Bpopulate%5D=*&pagination%5BpageSize%5D=100"
+	apiURL := cfg.APIURL + "?" + cfg.excludeCategoriesQuery() + "populate%5BrecipeCategories%5D=true&populate%5BrecipeLanguageFrameworks%5D%5Bpopulate%5D=*&pagination%5BpageSize%5D=100"
 
 	var apiResp APIResponse
 	err := fetchJSON(context.Background(), func(ctx context.Context) (*http.Request, error) {

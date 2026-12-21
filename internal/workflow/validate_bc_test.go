@@ -4,7 +4,8 @@
 // Sunday-release 2026-05-18 moved Zerops upstream identifiers to OS-prefixed
 // composite form for runtimes (`alpine/nodejs@22`) and mode-encoded composite
 // form for managed deps (`postgresql:single@18`). The legacy split shape
-// (`type: nodejs@22 + os: alpine`, `type: postgresql@18 + mode: NON_HA`) is
+// (`type: nodejs@22`, `type: postgresql@18 + mode: NON_HA`; the `os:` sibling
+// is gone from RuntimeTarget) is
 // still accepted by the Zerops API for BC; ZCP's plan validator accepts both
 // shapes via type-equivalence (topology.TypesAreEquivalent), without
 // rewriting plan.Type in place — recipe match comparisons rely on the
@@ -47,7 +48,7 @@ func TestValidateBootstrapTargets_LegacyShapePassesValidation(t *testing.T) {
 	targets := []BootstrapTarget{
 		{
 			Runtime: RuntimeTarget{
-				DevHostname: "appdev", Type: "nodejs@22", Os: "alpine",
+				DevHostname: "appdev", Type: "nodejs@22",
 				BootstrapMode: "standard", ExplicitStage: "appstage",
 			},
 			Dependencies: []Dependency{
@@ -64,9 +65,6 @@ func TestValidateBootstrapTargets_LegacyShapePassesValidation(t *testing.T) {
 	if targets[0].Runtime.Type != "nodejs@22" {
 		t.Errorf("Runtime.Type unexpectedly rewritten: got %q, want %q (agent's submitted shape preserved)",
 			targets[0].Runtime.Type, "nodejs@22")
-	}
-	if targets[0].Runtime.Os != "alpine" {
-		t.Errorf("Runtime.Os unexpectedly cleared: got %q, want %q", targets[0].Runtime.Os, "alpine")
 	}
 	if targets[0].Dependencies[0].Type != "postgresql@18" {
 		t.Errorf("Dependency.Type unexpectedly rewritten: got %q, want %q",

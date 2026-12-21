@@ -233,7 +233,6 @@ func TestHandleExport_MissingZeropsYaml_ChainsToScaffold(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if result.IsError {
 		t.Fatalf("scaffold chain should not error, got: %s", getTextContent(t, result))
@@ -266,7 +265,6 @@ func TestHandleExport_MissingGitRemote_ChainsToGitPushSetup(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if result.IsError {
 		t.Fatalf("missing-remote chain should not error, got: %s", getTextContent(t, result))
@@ -308,7 +306,6 @@ func TestHandleExport_ClassifyPrompt(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if result.IsError {
 		t.Fatalf("classify prompt should not error, got: %s", getTextContent(t, result))
@@ -358,7 +355,6 @@ func TestHandleExport_ClassifyPromptCarriesSuggestedBucket(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if result.IsError {
 		t.Fatalf("classify-prompt should not error: %s", getTextContent(t, result))
@@ -429,7 +425,6 @@ func TestHandleExport_SystemEnvsDroppedFromClassifyPrompt(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if result.IsError {
 		t.Fatalf("classify-prompt should not error: %s", getTextContent(t, result))
@@ -486,7 +481,6 @@ func TestHandleExport_GitPushUnconfigured_DeliversComposeReady(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":           "export",
 		"targetService":      "appdev",
-		"variant":            "dev",
 		"envClassifications": map[string]any{"LOG_LEVEL": "plain-config"},
 	})
 	if result.IsError {
@@ -534,7 +528,6 @@ func TestHandleExport_PublishReady(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"APP_KEY":   "auto-secret",
 			"DB_HOST":   "infrastructure",
@@ -595,7 +588,6 @@ func TestHandleExport_NilSSH_Errors(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if !result.IsError {
 		t.Fatalf("nil SSH should error, got: %s", getTextContent(t, result))
@@ -734,7 +726,6 @@ func TestHandleExport_PartialClassifications_RePromptsClassify(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"APP_KEY": "auto-secret",
 			// DB_HOST and LOG_LEVEL intentionally omitted
@@ -775,7 +766,6 @@ func TestHandleExport_ExtraClassificationKeys_NoSuppress(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"LOG_LEVEL":    "plain-config",
 			"GHOST_VAR":    "plain-config", // not in projectEnvs — informational
@@ -813,7 +803,6 @@ func TestHandleExport_SSHReadError_Propagates(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if !result.IsError {
 		t.Fatalf("SSH read error must propagate, got: %s", getTextContent(t, result))
@@ -850,7 +839,6 @@ func TestHandleExport_ClassifyPromptDoesNotLeakValues(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 	if result.IsError {
 		t.Fatalf("classify-prompt should not error, got: %s", getTextContent(t, result))
@@ -957,7 +945,6 @@ func TestHandleExport_ValidationFailed(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"LOG_LEVEL": "plain-config",
 		},
@@ -1026,7 +1013,6 @@ func TestHandleExport_ValidationOutranksGitPushSetup(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"LOG_LEVEL": "plain-config",
 		},
@@ -1084,7 +1070,6 @@ func TestHandleExport_RemoteURLDrift_SurfacesWarning(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"LOG_LEVEL": "plain-config",
 		},
@@ -1166,7 +1151,6 @@ func TestHandleExport_RemoteURLAligned_NoWarning(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"LOG_LEVEL": "plain-config",
 		},
@@ -1229,7 +1213,6 @@ func TestHandleExport_FreshMetaCacheSeed(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":           "export",
 		"targetService":      "appdev",
-		"variant":            "dev",
 		"envClassifications": map[string]any{"LOG_LEVEL": "plain-config"},
 	})
 	if result.IsError {

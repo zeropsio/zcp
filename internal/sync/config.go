@@ -2,6 +2,7 @@ package sync
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -83,6 +84,26 @@ func LoadConfig(root string) (*Config, error) {
 	cfg.Paths.Output = expandEnv(cfg.Paths.Output)
 
 	return cfg, nil
+}
+
+// excludeCategoriesQuery is the Strapi filter that leaves out recipes of
+// cfg.ExcludeCategories, as a query-string prefix ("" when none are excluded,
+// else ending in "&"). Every recipe list the sync asks for (pull, cache
+// clear's slug list) filters through it, so .sync.yaml's exclude_categories
+// is the one place the excluded categories are named.
+func (c *Config) excludeCategoriesQuery() string {
+	const key = "filters%5BrecipeCategories%5D%5Bslug%5D"
+	switch len(c.ExcludeCategories) {
+	case 0:
+		return ""
+	case 1:
+		return key + "%5B%24ne%5D=" + url.QueryEscape(c.ExcludeCategories[0]) + "&"
+	}
+	var b strings.Builder
+	for i, cat := range c.ExcludeCategories {
+		fmt.Fprintf(&b, "%s%%5B%%24notIn%%5D%%5B%d%%5D=%s&", key, i, url.QueryEscape(cat))
+	}
+	return b.String()
 }
 
 // RemapSlug returns the remapped slug if one exists, otherwise the original.

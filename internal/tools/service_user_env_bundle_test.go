@@ -64,7 +64,6 @@ func TestExport_ServiceUserEnv_CarriedNotYamlBaked(t *testing.T) {
 	result := callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"APP_KEY": "auto-secret",
 		},

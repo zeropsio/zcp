@@ -76,7 +76,7 @@ func clearOne(baseURL, token, slug string) CacheClearResult {
 }
 
 func fetchAllSlugs(cfg *Config) ([]string, error) {
-	apiURL := cfg.APIURL + "?filters%5BrecipeCategories%5D%5Bslug%5D%5B%24ne%5D=service-utility&pagination%5BpageSize%5D=100&fields%5B0%5D=slug"
+	apiURL := cfg.APIURL + "?" + cfg.excludeCategoriesQuery() + "pagination%5BpageSize%5D=100&fields%5B0%5D=slug"
 
 	var apiResp APIResponse
 	err := fetchJSON(context.Background(), func(ctx context.Context) (*http.Request, error) {

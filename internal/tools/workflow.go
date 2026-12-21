@@ -142,15 +142,6 @@ type WorkflowInput struct {
 	// multiple runtimes exist in the project.
 	TargetService string `json:"targetService,omitempty" jsonschema:"Runtime service hostname. Used by: action=\"adopt-local\" (local env stage link target — must be a live runtime service, not managed); action=\"record-deploy\" (external-deploy ack target — stamps FirstDeployedAt on its ServiceMeta, no-op when meta is missing); workflow=\"export\" (the runtime service to package into a self-referential single-repo bundle — buildFromGit + zerops.yaml + code); workflow=\"launch-production\" (the runtime service to promote into the new production project — pair-keyed dev-half hostname; a stage-half is normalized to the dev half)."`
 
-	// Variant is DEPRECATED + IGNORED (accepted only for backward
-	// compatibility — the MCP input schema is strict, so removing the
-	// field would reject installed agents/recipes that still pass it).
-	// The export dev/stage variant dimension was removed: the chosen
-	// targetService hostname alone determines which half of a pair is
-	// packaged (`appdev` → dev, `appstage` → stage). The handler never
-	// reads this field.
-	Variant string `json:"variant,omitempty" jsonschema:"Deprecated; ignored, no effect."`
-
 	// EnvClassifications carries the per-env user-resolved classification
 	// bucket map for workflow="export" Phase B. Empty on the first
 	// export calls (classify prompt); populated on the publish call
@@ -174,7 +165,7 @@ type WorkflowInput struct {
 
 	// Launch-production workflow (Phase D.1 read-side, D.2 mutation).
 	// Per-request inputs threaded across calls — same stateless pattern
-	// as export's WorkflowInput.{TargetService, Variant, EnvClassifications}.
+	// as export's WorkflowInput.{TargetService, EnvClassifications}.
 	ProductionProjectName string   `json:"productionProjectName,omitempty" jsonschema:"Launch-production only: target project name in Zerops. Must not collide with existing projects in the org. Required for ready-to-launch."`
 	Region                string   `json:"region,omitempty"                jsonschema:"Launch-production only: target region code (default 'eu-central')."`
 	ProdOperation         string   `json:"prodOperation,omitempty"         jsonschema:"Bring-up management operation for action=prod-ops: which operation to run on the launched production project. One of: status, logs, env-keys, restart, stop, start, scale (container range via runtimeScaling={host:{minContainers,maxContainers}}), enable-subdomain (prod service's zerops.app subdomain, off by default), delete-service. Every call also needs productionProjectName; the launch-window token is read from the staged ZCP_LAUNCH_TOKEN secret on the source push service (pass launchKey only as fallback when the staged secret is gone)."`

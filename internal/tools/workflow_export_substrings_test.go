@@ -160,7 +160,6 @@ func driveScaffoldRequired(t *testing.T) *mcp.CallToolResult {
 	return callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 }
 
@@ -181,7 +180,6 @@ func driveGitPushSetupRequired(t *testing.T) *mcp.CallToolResult {
 	return callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 }
 
@@ -208,7 +206,6 @@ func driveClassifyPrompt(t *testing.T) *mcp.CallToolResult {
 	return callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 	})
 }
 
@@ -241,7 +238,6 @@ func driveValidationFailed(t *testing.T) *mcp.CallToolResult {
 	return callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"LOG_LEVEL": "plain-config",
 		},
@@ -274,7 +270,6 @@ func drivePublishReady(t *testing.T) *mcp.CallToolResult {
 	return callTool(t, srv, "zerops_workflow", map[string]any{
 		"workflow":      "export",
 		"targetService": "appdev",
-		"variant":       "dev",
 		"envClassifications": map[string]any{
 			"APP_KEY":   "auto-secret",
 			"DB_HOST":   "infrastructure",

@@ -146,16 +146,13 @@ func renderCorrectedTarget(probe map[string]json.RawMessage, leaked []string) st
 
 // RuntimeTarget describes a runtime service to bootstrap.
 //
-// Os is a BC-only field (Sunday-release 2026-05-18 deprecated splitting
-// type vs OS). The canonical shape is the composite Type identifier
-// (`alpine/nodejs@22`); legacy callers sending `type: nodejs@22` plus
-// `os: alpine` are normalized at validation time. New code should
-// populate Type with the composite identifier directly and leave Os
-// empty.
+// Type carries the OS in the composite identifier (`alpine/nodejs@22`);
+// a bare `nodejs@22` validates by type equivalence. There is no `os`
+// sibling: it had no reader, so an `os: ubuntu` beside a bare type was
+// silently dropped, and the strict input schema now refuses it.
 type RuntimeTarget struct {
 	DevHostname   string        `json:"devHostname"`
 	Type          string        `json:"type"`
-	Os            string        `json:"os,omitempty"` // BC: legacy os sibling, normalized into Type
 	IsExisting    bool          `json:"isExisting,omitempty"`
 	BootstrapMode topology.Mode `json:"bootstrapMode"`           // required: standard, dev, or simple
 	ExplicitStage string        `json:"stageHostname,omitempty"` // explicit stage hostname for standard mode
