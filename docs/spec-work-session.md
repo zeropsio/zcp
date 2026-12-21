@@ -400,8 +400,9 @@ The 10-iteration cap stays in bootstrap/recipe (existing behavior).
 
 ### 6.5 `action="reset"` for work session
 
-Deletes the work session file, unregisters, returns "work session reset".
-Equivalent to close without summary. Intended for recovery after
+`workflow="develop"` deletes the work session file and unregisters it, as close
+does without a summary; bootstrap's session stays. A workflow reset does not own
+is refused. Intended for recovery after
 inconsistency, not as a normal flow step.
 
 ---

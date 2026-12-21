@@ -695,10 +695,7 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		// develop / recipe engine state. Diagnose-before-destruct
 		// pattern (DiagnosedDestruction + ConfirmDestructive) — same
 		// shape as zerops_import override. FIX 1 PR 2.
-		if input.Workflow == workflowLaunchProduction {
-			return handleLaunchReset(ctx, stateDir, projectID, client, input, apiHost)
-		}
-		return handleReset(ctx, engine, client, projectID)
+		return handleResetAction(ctx, engine, client, projectID, stateDir, rt, input, apiHost)
 	case "iterate":
 		return handleIterate(ctx, engine, schemaCache)
 	case "complete":
@@ -882,6 +879,25 @@ func detectActiveWorkflow(engine *workflow.Engine) (name, step string) {
 		return workflowBootstrap, state.Bootstrap.CurrentStepName()
 	}
 	return "", ""
+}
+
+// handleResetAction routes action=reset to the owner of the named workflow's
+// state: develop's reset discards the current work session (close without a
+// summary), and only bootstrap's session is the engine's to reset.
+func handleResetAction(ctx context.Context, engine *workflow.Engine, client platform.Client, projectID, stateDir string, rt runtime.Info, input WorkflowInput, apiHost string) (*mcp.CallToolResult, any, error) {
+	if input.Workflow == workflowLaunchProduction {
+		return handleLaunchReset(ctx, stateDir, projectID, client, input, apiHost)
+	}
+	if input.Workflow == "" || input.Workflow == workflowBootstrap {
+		return handleReset(ctx, engine, client, projectID)
+	}
+	if input.Workflow == workflowDevelop {
+		return handleWorkSessionClose(ctx, engine, client, projectID, rt, input)
+	}
+	return convertError(platform.NewPlatformError(
+		platform.ErrInvalidParameter,
+		fmt.Sprintf("reset is supported for workflow=\"bootstrap\", \"develop\" or \"launch-production\" (got %q)", input.Workflow),
+		""), WithRecoveryStatus()), nil, nil
 }
 
 // resetReport is the structured audit returned by handleReset so the agent

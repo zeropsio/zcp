@@ -9,7 +9,11 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/content"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // witness: internal/content/atoms_lint.go | "record-deploy", "release", "pool-env", "retire", → "record-deploy", "release", "pool-env", "retire", "build",
@@ -99,4 +103,43 @@ func stringLiteral(e ast.Expr, consts map[string]string) (string, bool) {
 		return v, ok
 	}
 	return "", false
+}
+
+// witness: internal/tools/workflow.go | 	if input.Workflow == "" || input.Workflow == workflowBootstrap { → 	if input.Workflow != workflowLaunchProduction {
+func TestWorkflowActions_WAReset_DevelopResetLeavesBootstrapSession(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	engine := workflow.NewEngine(dir, workflow.EnvLocal, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterWorkflow(srv, nil, nil, "proj1", nil, engine, nil, dir, "", nil, nil, runtime.Info{}, "")
+
+	if _, err := engine.BootstrapStart("proj1", "a node app"); err != nil {
+		t.Fatal(err)
+	}
+	bootstrapSession := engine.SessionID()
+	if bootstrapSession == "" {
+		t.Fatal("bootstrap start opened no session")
+	}
+	if err := workflow.SaveWorkSession(dir, workflow.NewWorkSession("proj1", "local", "fix the login", []string{"app"})); err != nil {
+		t.Fatal(err)
+	}
+
+	result := callTool(t, srv, "zerops_workflow", map[string]any{"action": "reset", "workflow": "develop"})
+	if result.IsError {
+		t.Fatalf("reset develop: %s", getTextContent(t, result))
+	}
+	if engine.SessionID() != bootstrapSession {
+		t.Errorf("reset develop cleared bootstrap's session %q (now %q)", bootstrapSession, engine.SessionID())
+	}
+	if ws, _ := workflow.CurrentWorkSession(dir); ws != nil {
+		t.Errorf("reset develop left the work session open: %+v", ws)
+	}
+
+	refused := callTool(t, srv, "zerops_workflow", map[string]any{"action": "reset", "workflow": "export"})
+	if !refused.IsError {
+		t.Errorf("reset of a workflow it does not own was accepted: %s", getTextContent(t, refused))
+	}
+	if engine.SessionID() != bootstrapSession {
+		t.Errorf("a refused reset cleared bootstrap's session")
+	}
 }
