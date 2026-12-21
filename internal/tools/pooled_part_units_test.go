@@ -966,13 +966,13 @@ func TestPooledPlan_PPNamedAddrs_TheTasksAddresses(t *testing.T) {
 	}
 }
 
-// TestLetGo_PPOutsideKept_TheOpenAsksBranchIsExact: the branch or tag kept
+// TestLetGo_PPOutsideRef_TheOpenAsksBranchIsExact: the branch or tag kept
 // with an address is the open ask's exactly, its HEAD included, when a
 // withdrawal or the person's answer ends it; only a record with no ask open
 // keeps an earlier one's.
 // witness: internal/workflow/hq_origin_ask.go | 		if !asked { → 		if true {
-// witness: internal/tools/origin.go | 		if open && topology.SameRepoURL(ask.URL, w.URL) { → 		if false {
-func TestLetGo_PPOutsideKept_TheOpenAsksBranchIsExact(t *testing.T) {
+// witness: internal/tools/origin.go | 		if open && topology.SameRepoURL(ask.URL, w.URL) { → 		if open && false {
+func TestLetGo_PPOutsideRef_TheOpenAsksBranchIsExact(t *testing.T) {
 	t.Parallel()
 	const outside = "https://gitlab.com/pages/hugo"
 	ask := func(ref string) func(t *testing.T, dir string) {
@@ -1024,11 +1024,11 @@ func TestLetGo_PPOutsideKept_TheOpenAsksBranchIsExact(t *testing.T) {
 	}
 }
 
-// TestHistoryTitle_PPOutsideHistory_BoundedForHQ: the history's change title
+// TestHistoryTitle_PPOutsideTitle_BoundedForHQ: the history's change title
 // stays within the 120 characters HQ keeps, so a long address is never
 // refused on every plan.
 // witness: internal/tools/pooled_part.go | 	if len(title) > changeTitleRunes { → 	if false {
-func TestHistoryTitle_PPOutsideHistory_BoundedForHQ(t *testing.T) {
+func TestHistoryTitle_PPOutsideTitle_BoundedForHQ(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{97, 98, 300} {
 		url := "https://gitlab.com/" + strings.Repeat("a", n-len("https://gitlab.com/"))
