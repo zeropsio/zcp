@@ -3,7 +3,9 @@ package ops
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -14,6 +16,10 @@ import (
 // actionNameMap, the single source of the normalization) — checked by both
 // hasLiveSubdomainEnable and ObservePublicAccessAll's batched fan-out.
 const liveOpActionSubdomainEnable = "subdomain-enable"
+
+// liveOpActionSubdomainDisable is the normalized action of a
+// "stack.disableSubdomainAccess" process.
+const liveOpActionSubdomainDisable = "subdomain-disable"
 
 // PublicDomainRoute is one custom-domain routing detail for a service — one
 // entry per domain × location pair from platform.PublicHTTPRouting
@@ -230,6 +236,34 @@ const platformSubdomainSuffix = ".zerops.app"
 func IsPlatformSubdomain(domain string) bool {
 	name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
 	return strings.HasSuffix(name, platformSubdomainSuffix)
+}
+
+// SubdomainSwitchedOff reports whether the newest request to switch serviceID's
+// subdomain, in the project's process history, asked for it off, however its
+// process ended. Zerops starts no process when it switches a subdomain off
+// itself, as a version with no HTTP port goes live.
+func SubdomainSwitchedOff(ctx context.Context, client platform.Client, projectID, serviceID string) (bool, error) {
+	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
+	if err != nil {
+		return false, fmt.Errorf("list the project's processes: %w", err)
+	}
+	var newest time.Time
+	off := false
+	for _, p := range processes {
+		action := actionNameMap[p.ActionName]
+		if (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) ||
+			!slices.ContainsFunc(p.ServiceStacks, func(s platform.ServiceStackRef) bool { return s.ID == serviceID }) {
+			continue
+		}
+		created, err := time.Parse(time.RFC3339, p.Created)
+		if err != nil {
+			return false, fmt.Errorf("parse the start of process %s %q: %w", p.ID, p.Created, err)
+		}
+		if created.After(newest) {
+			newest, off = created, action == liveOpActionSubdomainDisable
+		}
+	}
+	return off, nil
 }
 
 // hasLiveSubdomainEnable reports whether a live process is currently enabling

@@ -111,9 +111,9 @@ func openMainsPreview(ctx context.Context, client platform.Client, httpClient op
 
 // recordMainsPublicAccess reconciles the public-access record of a main's
 // preview with the version it runs now (PA-2), and reports whether that version
-// has no HTTP port. It runs before and after each deploy of main: once a
-// version without a port is live, nothing shows whether a person switched the
-// subdomain off before it.
+// has no HTTP port. It runs before and after each deploy of main: once a version
+// without a port is live, only the project's process history, which is short,
+// shows whether a person switched the subdomain off.
 func recordMainsPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir, hostname string) (portless bool, err error) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil {
@@ -126,21 +126,32 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 	if !eligible || meta == nil {
 		return false, nil
 	}
+	portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
+	if rec := meta.PublicAccessFor(hostname); rec.SubdomainEnabledByZcpAt == "" || rec.Intent == topology.PublicAccessNone {
+		return portless, nil
+	}
 	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
 	if err != nil {
 		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
 	}
-	obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
-	rec, changed := topology.ReconcilePublicAccess(meta.PublicAccessFor(hostname), obs.Observed)
-	if changed {
-		if err := workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
-			m.SetPublicAccess(hostname, rec)
-			return nil
-		}); err != nil {
-			return false, fmt.Errorf("record the public access of %s: %w", hostname, err)
+	if portless && obs.Observed.Subdomain == topology.SubdomainOff {
+		closed, err := ops.SubdomainSwitchedOff(ctx, client, projectID, svc.ID)
+		if err != nil {
+			return false, fmt.Errorf("read who switched off the subdomain of %s: %w", hostname, err)
 		}
+		obs.Observed.Portless = !closed
 	}
-	return obs.Observed.Portless, nil
+	if err := workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
+		rec, changed := topology.ReconcilePublicAccess(m.PublicAccessFor(hostname), obs.Observed)
+		if !changed {
+			return workflow.ErrSkipWrite
+		}
+		m.SetPublicAccess(hostname, rec)
+		return nil
+	}); err != nil {
+		return false, fmt.Errorf("record the public access of %s: %w", hostname, err)
+	}
+	return portless, nil
 }
 
 // ensurePublicAccessAt is ensurePublicAccess's body. listener nil derives

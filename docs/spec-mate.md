@@ -2936,9 +2936,10 @@ keeps no history of a subdomain's switches a pass could read whole, so a subdoma
 off before zcp ever switched it on is switched on once, and one zcp switched on that is off while
 its version has an HTTP port is never switched on again: a person closed it. Zerops itself switches
 the subdomain off when a version with no HTTP port goes live. zcp then drops the record and keeps the
-intent, so the next `main` with a port gets its address (MR-FIRSTPORT). Before each deploy zcp
-records what it observes, so a person's close made while `main` had a port stays closed through a
-`main` without one. A commit whose deploy failed on the stage is left failed until `main`
+intent, so the next `main` with a port gets its address (MR-FIRSTPORT). A person's switch-off runs a
+`stack.disableSubdomainAccess` process and Zerops's own does not, so the newest request to
+switch the subdomain, however it ended, says whether a person closed it. zcp also records what it observes before each deploy, since
+that history is short: a person's close stays closed through a `main` without a port. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).
@@ -4492,7 +4493,7 @@ crosses the conversation.
   answered ends. An address outside GitHub the person already kept in Mate for the same repository
   and the same branch or tag asks nothing either: HQ holds no record of that answer, so zcp reads
   its own (the origin tell's), answers `answered` (`origin`: `url`, `repo`, `why`) and says how
-  the work goes on (zcp `TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain`). The tool's description says the ask comes before a repository's code does.
+  the work goes on (OR-ONCE). The tool's description says the ask comes before a repository's code does.
 - **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and kept on GitHub the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) from GitHub's address, since HQ's mirror holds its default branch alone, and the branch cut from `FETCH_HEAD`; kept in Mate, HQ's follow brings that ref in as `main` itself, so the agent's branch starts from `main` and the ref's new work is merged from `upstream` by its name (`fetch upstream <ref>`, `merge FETCH_HEAD`); an address outside GitHub, which HQ does not take, comes in from the ref as a branch of its own. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its

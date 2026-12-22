@@ -123,6 +123,7 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 // witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL)
 // witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Answered && topology.SameRepoURL(l.URL, req.URL)
 // witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil
+// witness: internal/workflow/hq_origin_ask.go | if withdrawn && l.Answered { → if withdrawn && l.Answered && false {
 func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
 	const gitlab = "https://gitlab.com/acme/shop"
@@ -131,12 +132,17 @@ func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		withdrawn bool
+		then      *workflow.HQOriginAsk // an ask withdrawn after the answer
 		again     ops.OriginRequest
 		asks      bool
 	}{
 		{name: "the same ask", again: ops.OriginRequest{URL: gitlab, Repo: "app"}},
 		{name: "another branch", again: ops.OriginRequest{URL: gitlab, Repo: "app", Ref: "develop"}, asks: true},
 		{name: "another repository", again: ops.OriginRequest{URL: gitlab, Repo: "docs"}, asks: true},
+		{name: "the same ask, another branch's withdrawn since", then: &workflow.HQOriginAsk{URL: gitlab, Repo: "app", Ref: "develop"},
+			again: ops.OriginRequest{URL: gitlab, Repo: "app"}},
+		{name: "another branch, its ask withdrawn", then: &workflow.HQOriginAsk{URL: gitlab, Repo: "app", Ref: "develop"},
+			again: ops.OriginRequest{URL: gitlab, Repo: "app", Ref: "develop"}, asks: true},
 		{name: "withdrawn, never answered", withdrawn: true, again: ops.OriginRequest{URL: gitlab, Repo: "app"}, asks: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -152,6 +158,11 @@ func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 				}
 			} else if _, err := OriginAnswered(dir, gitlab, "app"); err != nil {
 				t.Fatal(err)
+			}
+			if tc.then != nil {
+				if err := letGoOf(dir, *tc.then, true); err != nil {
+					t.Fatal(err)
+				}
 			}
 			got, err := originAnswerOf(tc.again, state, hq.Client{}, nil, dir)
 			if err != nil {

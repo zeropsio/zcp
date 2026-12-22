@@ -1155,21 +1155,32 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 
 // Zerops switches a stage's subdomain off when a main without a port goes live.
 // The next main with a port gets its address, unless a person switched the
-// subdomain off while the main before had a port.
-// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort) → obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort) && false
+// subdomain off while the main before had a port, also during the deploy.
+// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !closed → obs.Observed.Portless = closed
+// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !closed → obs.Observed.Portless = !closed || true
+// witness: internal/ops/public_access.go | if created.After(newest) { → if created.After(newest) || true {
+// witness: internal/ops/public_access.go | (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) → action != liveOpActionSubdomainDisable
 // witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
 	defer restore()
 	const stamp = "2026-12-01T10:00:00Z"
+	switched := func(to, day, status string) platform.Process {
+		return platform.Process{ID: "p-" + to, ActionName: "stack." + to + "SubdomainAccess", Status: status, Created: "2026-12-" + day + "T10:00:00.5Z"}
+	}
 	for _, tc := range []struct {
-		name string
-		on   bool // the subdomain while the main with a port still ran
-		want int
+		name     string
+		on       bool               // the subdomain while the main with a port still ran
+		switches []platform.Process // the subdomain's switches, oldest last
+		want     int
 	}{
-		{"on until the port went", true, 1},
-		{"switched off by a person", false, 0},
+		{"on until the port went", true, nil, 1},
+		{"switched off by a person", false, nil, 0},
+		{"switched off by a person during the deploy", true, []platform.Process{switched("disable", "20", platform.ProcessStatusFinished), switched("enable", "01", platform.ProcessStatusFinished)}, 0},
+		{"switched off and on again", true, []platform.Process{switched("enable", "21", platform.ProcessStatusFinished), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
+		{"a switch-off still waiting behind the deploy", true, []platform.Process{switched("disable", "20", platform.ProcessStatusPending)}, 0},
+		{"switched off, then on without a port to serve", true, []platform.Process{switched("enable", "21", platform.ProcessStatusFailed), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
 	} {
 		stage := runsTestService("apistage", 3000, "v-port")
 		stage.ProjectID, stage.SubdomainAccess = "project", tc.on
@@ -1199,6 +1210,10 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 		first, bare, again := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
 		// Main moves to a commit without a port. The deploy does not start here: HQ's identity names no organisation.
 		pass("v-port", first, bare)
+		for i := range tc.switches {
+			tc.switches[i].ServiceStacks = []platform.ServiceStackRef{{ID: stage.ID, Name: stage.Name}}
+		}
+		mock.WithProjectProcesses(tc.switches)
 		// Zerops took the port and the subdomain with it.
 		stage.Ports, stage.SubdomainAccess = nil, false
 		pass("v-bare", bare, bare)

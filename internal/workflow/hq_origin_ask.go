@@ -142,7 +142,8 @@ type HQOriginLetGoRecord struct {
 // RecordHQOriginLetGo keeps that the agent let go of ask.URL for ask.Repo
 // now. asked: ask is the open ask this ends, whose Ref is the branch or tag
 // exactly, "" its HEAD; else no ask was open, and an earlier record's
-// branch or tag of the same address is kept.
+// branch or tag of the same address is kept. An answer the person gave for
+// the address stays as it was, whichever branch or tag this ask named.
 func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk, asked bool) error {
 	return recordHQOriginLetGo(stateDir, ask, false, asked)
 }
@@ -159,8 +160,9 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked bool)
 	if err != nil {
 		return err
 	}
-	ref := ask.Ref
-	// A person's answer outlives a later withdrawal of the same address.
+	ref, at, withdrawn := ask.Ref, time.Now().UTC().Truncate(time.Second), !answered
+	// A person's answer, with its branch or tag and its time, outlives a later
+	// withdrawal of the same address.
 	urls = slices.DeleteFunc(urls, func(l HQOriginLetGoRecord) bool {
 		if l.URL != ask.URL {
 			return false
@@ -169,13 +171,16 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked bool)
 		if !asked {
 			ref = cmp.Or(ref, l.Ref)
 		}
+		if withdrawn && l.Answered {
+			ref, at = l.Ref, l.At
+		}
 		return true
 	})
 	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("origin let-go record mkdir: %w", err)
 	}
-	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: time.Now().UTC().Truncate(time.Second), Answered: answered})
+	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: at, Answered: answered})
 	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, urls); err != nil {
 		return fmt.Errorf("write origin let-go record: %w", err)
 	}
