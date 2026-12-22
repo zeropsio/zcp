@@ -200,15 +200,12 @@ func configureClaude(env Env) error {
 // mateSkillOverrides is how a Mate's Claude Code lists the skills it brings
 // itself: its bundled ones and the anthropic-skills a Claude account adds.
 // Every conversation starts with that list, so a skill a Mate rarely needs is
-// listed by its name alone ("name-only": it loads whole when the agent or a
-// person calls it), and one that drives a device or a Google Drive connector no
-// Mate container has is off. A skill missing here keeps its description:
-// dataviz, xlsx, pdf, docx and pptx because their triggers matter, claude-api
-// because Haiku never opened it by its name alone and answered from memory,
-// init and security-review because theirs are one line, and every skill a person or a
-// repository adds. These are user settings, so a person's own entry in the
-// project's settings wins. Claude Code drops the whole map on one value it does
-// not know.
+// listed by its name alone, and one that drives a device or a connector no Mate
+// container has is off.
+//
+// A skill missing here keeps its description. claude-api needs its own: by name
+// alone Haiku never opened it and answered from memory. Claude Code drops the
+// whole map on one value it does not know.
 var mateSkillOverrides = map[string]string{
 	"claude-approvals":         "name-only",
 	"code-review":              "name-only",
