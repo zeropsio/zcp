@@ -57,7 +57,8 @@ type Info struct {
 // A transient answer (platform.IsTransient: the network, a timeout, the rate
 // limit, Zerops' own 5xx) is asked again once after startupRetryWait, with
 // one stderr line: a serve that fails here takes the zerops_* tools from its
-// agent's whole conversation (AU-RETRY).
+// agent's whole conversation (AU-RETRY). A caller whose time ends before that
+// is told at once, with no line: its second ask would never go out.
 func Resolve(ctx context.Context, client platform.Client) (*Info, error) {
 	return resolve(ctx, client, startupRetryWait, os.Stderr)
 }
@@ -68,6 +69,11 @@ func Resolve(ctx context.Context, client platform.Client) (*Info, error) {
 // resolving after that is dropped as one that failed.
 const startupRetryWait = 10 * time.Second
 
+func endsWithin(ctx context.Context, wait time.Duration) bool {
+	deadline, bounded := ctx.Deadline()
+	return bounded && time.Until(deadline) <= wait
+}
+
 func resolve(ctx context.Context, client platform.Client, wait time.Duration, log io.Writer) (*Info, error) {
 	creds, err := ResolveCredentials()
 	if err != nil {
@@ -75,7 +81,7 @@ func resolve(ctx context.Context, client platform.Client, wait time.Duration, lo
 	}
 
 	userInfo, project, err := readIdentity(ctx, client)
-	if err != nil && platform.IsTransient(err) {
+	if err != nil && platform.IsTransient(err) && !endsWithin(ctx, wait) {
 		fmt.Fprintf(log, "zcp: Zerops did not answer the start-up read (%v); asking again in %s\n", err, wait)
 		timer := time.NewTimer(wait)
 		select {

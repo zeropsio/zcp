@@ -5288,6 +5288,15 @@ the network and takes the cores and memory the Mate itself runs on; where the mo
   be running: a time limit belongs on the command, under the caller's own limit (`zcp run <host>
   timeout 540 …` under a 600 s one). A long-running
   dev server is `zerops_dev_server`'s, never a `zcp run`.
+- **Node's heap.** Node sizes its heap from the RAM Zerops grants the container at that moment, some
+  256 MB on an idle service, so a build the service has RAM for died there. The script gives every
+  Node a heap of 75 % of the RAM the service may grow to (a lease: its pool), through
+  `NODE_OPTIONS`; a heap size already in it stands, and so does one the command sets itself. It is one
+  process's ceiling, not a share kept free: beside a running dev server a command sets a smaller one. The
+  maximum is read from Zerops at each call, within 4 s; unread, Node's own default holds. zcp owns the
+  measure (`ops.ServiceNodeHeap`): `zcp node-heap <host>` answers it on one line,
+  `{"maxRamGb":2,"heapMb":1536}`, or `{"error":…}` with exit 1, for the Mate, which gives a crewmate's
+  setup and check the same heap.
 - **No credential.** The call is the plain passthrough in every container, relaying nothing: git
   against the Mate's HQ is `zcp git`'s (§6.8).
 - **Its own scope.** An ssh session into a Zerops container is served by the platform's agent, so

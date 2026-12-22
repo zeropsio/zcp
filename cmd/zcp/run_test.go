@@ -18,7 +18,7 @@ func runTestDeps(t *testing.T, ssh *fakeGitSSH) (gitCmdDeps, *strings.Builder, *
 
 // The command's stdin, stdout, stderr and exit code are its own: a heredoc
 // or a pipe feeds it, and its answer is the call's.
-// witness: cmd/zcp/run.go | argv, d.stdin, stdout, stderr) → argv, nil, stdout, stderr)
+// witness: cmd/zcp/run.go | argv, heap, d.stdin, stdout, stderr) → argv, heap, nil, stdout, stderr)
 func TestRunRunCmd_Command_StdinStdoutStderrAndExitCodeAreItsOwn(t *testing.T) {
 	t.Parallel()
 	ssh := &fakeGitSSH{run: func(stdin io.Reader, stdout, stderr io.Writer) (int, error) {

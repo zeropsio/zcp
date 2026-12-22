@@ -35,7 +35,7 @@ func (f *failingUserInfo) GetUserInfo(ctx context.Context) (*platform.UserInfo, 
 	return f.Mock.GetUserInfo(ctx)
 }
 
-// witness: internal/auth/auth.go | if err != nil && platform.IsTransient(err) { → if err != nil && false {
+// witness: internal/auth/auth.go | platform.IsTransient(err) && !endsWithin(ctx, wait) { → platform.IsTransient(err) && endsWithin(ctx, wait) {
 func TestResolve_AURetry_TransientStartupReadAskedAgainOnce(t *testing.T) {
 	unavailable := platform.NewPlatformError(platform.ErrNetworkError, "Service Unavailable", "")
 	refused := platform.NewPlatformError(platform.ErrAuthTokenExpired, "token expired", "")
@@ -45,9 +45,11 @@ func TestResolve_AURetry_TransientStartupReadAskedAgainOnce(t *testing.T) {
 		wantErr   error
 		wantCalls int
 		wantLine  bool
+		within    time.Duration // the caller's time, 0 for none
 	}{
 		{name: "one transient answer, then the project", errs: []error{unavailable}, wantCalls: 2, wantLine: true},
 		{name: "two transient answers fail after one retry", errs: []error{unavailable, unavailable}, wantErr: unavailable, wantCalls: 2, wantLine: true},
+		{name: "a caller whose time ends before the retry is told at once", errs: []error{unavailable}, wantErr: unavailable, wantCalls: 1, within: 4 * time.Second},
 		{name: "a refusal is not asked again", errs: []error{refused}, wantErr: refused, wantCalls: 1},
 	}
 	for _, tt := range tests {
@@ -60,7 +62,13 @@ func TestResolve_AURetry_TransientStartupReadAskedAgainOnce(t *testing.T) {
 				errs: tt.errs,
 			}
 			var log bytes.Buffer
-			info, err := resolve(context.Background(), client, time.Millisecond, &log)
+			ctx, wait := context.Background(), time.Millisecond
+			if tt.within > 0 {
+				bounded, cancel := context.WithTimeout(ctx, tt.within)
+				defer cancel()
+				ctx, wait = bounded, startupRetryWait
+			}
+			info, err := resolve(ctx, client, wait, &log)
 			if tt.wantErr == nil {
 				if err != nil {
 					t.Fatalf("resolve: %v", err)

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 	"syscall"
 
@@ -22,7 +23,8 @@ import (
 // (ops.ServiceRunDir), else in the service's checkout, found as `zcp git`
 // finds it (gitTargetOf: the same refusals, the same lease check). Each
 // argument reaches the command as data; a shell line goes in as
-// `sh -c '<line>'`. stdin, stdout and stderr are the command's, and so is the
+// `sh -c '<line>'`. Node gets a heap that follows the service's RAM maximum
+// (serviceNodeHeap). stdin, stdout and stderr are the command's, and so is the
 // exit code; zcp's own are `zcp git`'s (gitExitRefused and the others).
 // Ctrl-C or SIGTERM stop the call, not the command: a time limit belongs on
 // the command itself, under the caller's own limit (`zcp run <host>
@@ -120,16 +122,30 @@ func runRunCmd(ctx context.Context, args []string, cwd string, d gitCmdDeps) int
 	if host == d.rt.ServiceName {
 		return refuse(fmt.Sprintf("%q is this container itself; %s", host, d.hostVerb().elsewhere))
 	}
+	if d.leaseDeps != nil {
+		// The lease check and the heap ask with one client, built within the
+		// time of the first that asks.
+		build := d.leaseDeps
+		var once sync.Once
+		var deps ops.LeaseDeps
+		var err error
+		d.leaseDeps = func(ctx context.Context) (ops.LeaseDeps, error) {
+			once.Do(func() { deps, err = build(ctx) })
+			return deps, err
+		}
+	}
 	target, stop, stopped := gitTargetOf(ctx, host, d)
 	if stopped {
 		return stop
 	}
+	// Without a heap the command runs on Node's own.
+	heap, _ := serviceNodeHeap(ctx, host, d.leaseDeps)
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	var gone atomic.Bool
 	stdout := readerGone{w: d.stdout, stop: stopRun, gone: &gone}
 	stderr := readerGone{w: d.stderr, stop: stopRun, gone: &gone}
-	code, err := ops.RunInService(runCtx, d.ssh, host, ops.ServiceRunDir(host, target.dir, cwd), argv, d.stdin, stdout, stderr)
+	code, err := ops.RunInService(runCtx, d.ssh, host, ops.ServiceRunDir(host, target.dir, cwd), argv, heap, d.stdin, stdout, stderr)
 	if gone.Load() {
 		return runExitReaderGone
 	}

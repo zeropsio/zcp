@@ -26,10 +26,12 @@ import (
 // that fired, a process the kernel killed for memory — is its 128+n, where
 // sshd would report a signalled top process and ssh end with its own 255.
 // The script first moves its shell into a scope of its own (ownScopeStep):
-// over ssh it would run under the platform agent's task limit.
-func BuildServiceRunCommand(dir string, argv []string) string {
+// over ssh it would run under the platform agent's task limit. Node gets heap
+// (NodeHeap.step).
+func BuildServiceRunCommand(dir string, argv []string, heap NodeHeap) string {
 	var b strings.Builder
 	b.WriteString(ownScopeStep(ownScopeRun))
+	b.WriteString(heap.step())
 	b.WriteString("cd ")
 	b.WriteString(ShellQuote(dir))
 	b.WriteString(" &&")
@@ -58,15 +60,15 @@ func ServiceRunDir(host, checkout, cwd string) string {
 	return checkout
 }
 
-// RunInService runs argv in host at dir over ssh, the caller's stdin, stdout
-// and stderr passed through, and returns the command's exit code. When no
+// RunInService runs argv in host at dir over ssh, Node given heap, the caller's
+// stdin, stdout and stderr passed through, and returns the command's exit code. When no
 // answer of the command came back — ssh ended with its own 255, could not
 // run, or ctx stopped it — it returns an error saying so, with exit code 255
 // (or -1 when ssh did not end by itself). A stopped call's command may still
 // be running in host: nothing but its own end, or a limit it was started
 // under, stops it.
-func RunInService(ctx context.Context, ssh SSHStdioRunner, host, dir string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	exit, err := ssh.ExecSSHStdio(ctx, host, BuildServiceRunCommand(dir, argv), stdin, stdout, stderr)
+func RunInService(ctx context.Context, ssh SSHStdioRunner, host, dir string, argv []string, heap NodeHeap, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	exit, err := ssh.ExecSSHStdio(ctx, host, BuildServiceRunCommand(dir, argv, heap), stdin, stdout, stderr)
 	if err != nil {
 		return exit, fmt.Errorf("run the command over ssh: %w", err)
 	}

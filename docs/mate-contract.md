@@ -275,6 +275,7 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `origin answered --repo <repo> --url <address> --json` | the person's answer to an origin ask outside GitHub (The origin tell) | `origin-answered` |
 | `where [--lease <alias>]... --json` | a run's start (§2.8c) | W-5 |
 | `inventory --json` | §2.8d | `inventory` |
+| `node-heap <host>` | Node's heap for a crewmate's setup and check (§6.9); any other end than exit 0 is an unread one | the zcp release that has it |
 | `git <host> ls-remote` | a checkout's remote health (§6.8) | |
 | `git <alias> fetch origin refs/heads/<branch>` | brings the copy to the Draft's head before the run's first task there, and the Mate's own copy to each head handed to the Draft during the run | |
 | `git <alias> fetch origin --stdin` | the object ids, one per line on stdin, of the file contents the copy's blobless clone lacks for that head, in one call before its tree moves there; at most §6.8's 1 MiB of stdin | |
