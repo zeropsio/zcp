@@ -60,7 +60,7 @@ func TestWork_WorkLock_HeldLockNoReady(t *testing.T) {
 //
 // non-parallel: t.Setenv puts a fake ssh, which prints its arguments, first on PATH.
 //
-// witness: internal/service/work.go | 	if err := platform.OwnSSHMasters(); err != nil { → 	if err := error(nil); err != nil {
+// witness: internal/service/work.go | 	if err := platform.OwnSSHMasters(); err != nil { → 	if _, err := platform.OwnSSHMasters, error(nil); err != nil {
 func TestWork_WorkSSH_MasterOfItsOwn(t *testing.T) {
 	const child = "ZCP_TEST_SSH_OF_WORKS_CHILD"
 	if os.Getenv(child) == "1" {
