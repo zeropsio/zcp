@@ -4974,8 +4974,10 @@ for git (§5.10), the recipe proposed and its AI Agent tier read for the stand-u
 names checked before HQ is asked for it, whether this project is the Chief (§2.11). zcp reads the key from the
 live env store at each call, its Zerops calls included, so a regenerated key is the one it presents,
 without a restart of zcp or of the agent that started it. A refusal is HQ's word on
-the key (`key_refused`, `key_too_wide`, `key_not_sensitive`, `not_a_mate`), said once and asked again
-on the bounded backoff of §0 rule 4; a call HQ or Zerops does not answer is retried the same way.
+the key (`key_refused`, `key_too_wide`, `key_not_sensitive`, `not_a_mate`), said once; what
+keeps the dev services' git on HQ then asks no more on a clock, only at the next read of the Mate's state,
+which its link's opening brings, or at the service's next start. A call HQ or Zerops does not answer is
+retried on the bounded backoff of §0 rule 4.
 A dev service stores no Git credential: a relayed call — `zcp git` or zcp's own wiring — presents
 the key over its ssh session only (§2.8, §3.3, §10.10).
 

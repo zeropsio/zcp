@@ -171,7 +171,7 @@ func TestMateService_AStartThatDidNotSettleIsTakenAgainOnlyOnceItsWaitIsOver(t *
 	}
 }
 
-// witness: internal/tools/hq_dev_git.go | clock.arm(!settled) → clock.arm(true)
+// witness: internal/tools/hq_dev_git.go | clock.arm(!idle) → clock.arm(true)
 func TestMateService_SettledGitStopsItsClockUntilAStateChangeNeedsARetry(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
@@ -210,6 +210,52 @@ func TestMateService_SettledGitStopsItsClockUntilAStateChangeNeedsARetry(t *test
 		if got, ok := <-receipts; !ok || got != step.armed {
 			t.Fatalf("after %s: retry clock armed = %t (receipt = %t), want %t", step.after, got, ok, step.armed)
 		}
+	}
+}
+
+// TestMateService_ARefusedMateIsNotAskedForByAClock: HQ refuses a project it
+// holds no Mate of (403 not_a_mate). The start waits for the next read of the
+// Mate's state, which its link's opening hands over, and settles by it; no
+// clock asks HQ meanwhile.
+// witness: internal/tools/hq_dev_git.go | refused = hqRefused(read.Err()) → refused = false
+func TestMateService_ARefusedMateIsNotAskedForByAClock(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.wire()
+	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+		m.HQ.Origin = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read := func() hq.MateRead {
+		return hqIdentity(lab.rt).ReadMate(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches)
+	}
+	stateRead := make(chan hq.MateRead, 1)
+	answered := read()
+	lab.hq.answerWith(http.StatusForbidden, "not_a_mate", 1, func(r *http.Request) bool { return r.URL.Path == "/api/mate/state" })
+	stateRead <- read()
+	ticks := make(chan time.Time)
+	var armed []bool
+	clock := devGitRetryClock{ticks, func(on bool) { armed = append(armed, on) }}
+	looks, atRefusal := 0, 0
+	deps := func(ctx context.Context) (devGitDeps, bool) {
+		if looks++; looks == 1 {
+			stateRead <- answered
+		} else {
+			atRefusal = len(armed)
+			close(ticks)
+		}
+		return lab.devGitDeps(ctx)
+	}
+
+	keepMateDevGit(t.Context(), deps, time.Now(), clock, stateRead, func(string) {})
+
+	if atRefusal != 1 || len(armed) != 1 || armed[0] {
+		t.Errorf("the retry clock was armed %v (%d of them at the refusal), want it stopped once, there", armed, atRefusal)
+	}
+	if lab.meta().HQ.Origin == nil {
+		t.Error("the read after the refusal did not settle the start")
 	}
 }
 

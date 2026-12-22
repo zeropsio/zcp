@@ -654,11 +654,14 @@ func (e *gitError) Error() string {
 func (e *gitError) Unwrap() error { return e.err }
 
 // gitUnreachableWords are what git says when HQ did not answer it: no host,
-// no connection, a cut or stalled transfer (gitLowSpeed), an HTTP 5xx or 429.
+// no connection, a cut or stalled transfer (gitLowSpeed), an HTTP 5xx or 429,
+// or HQ's own words for a workspace with no room now ("Git workspace is full,
+// try again in a minute"), which git prints in place of a status.
 var gitUnreachableWords = []string{
 	"Could not resolve host", "Connection refused", "Connection timed out", "Operation timed out",
 	"Failed to connect", "Recv failure", "transfer closed", "RPC failed", "Empty reply",
 	"Operation too slow", "Connection reset",
+	"Git workspace is",
 }
 
 // gitHTTPStatus finds the status git names in "The requested URL returned

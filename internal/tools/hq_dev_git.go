@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -138,12 +139,16 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 // keepMateDevGit keeps every wired pair's dev service on this Mate's HQ for
 // as long as ctx lasts. The first read from stateRead is the start's; an
 // unsettled start runs again on a later read or on hqAttemptDue's backoff.
-// Once settled, its retry clock stops until a read leaves work outstanding.
+// Once settled, its retry clock stops until a read leaves work outstanding;
+// HQ's refusal stops it too (docs/spec-mate.md §0 rule 4), until a later read.
 // Missing dependencies leave the start unsettled. Lease settlement follows
 // each read. Each new line from a look goes to log.
 func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps, bool), started time.Time, clock devGitRetryClock, stateRead <-chan hq.MateRead, log func(string)) {
 	var (
 		settled bool
+		// refused: HQ refused this Mate at the last start's read. Its link
+		// opening replaces the state file, which hands over the next read.
+		refused bool
 		retry   hqPairState
 	)
 	sayNew := func(said map[string]bool, lines []string) map[string]bool {
@@ -161,8 +166,13 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 		if settled || !hqAttemptDue(retry, at) {
 			return
 		}
+		refused = false
 		var lines []string
-		lines, settled = startDevGit(ctx, d.httpClient, d.ssh, d.rt, d.stateDir, self)
+		lines, settled = startDevGit(ctx, d.httpClient, d.ssh, d.rt, d.stateDir, func() hq.MateRead {
+			read := self()
+			refused = hqRefused(read.Err())
+			return read
+		})
 		retry = nextHQAttempt(retry, at, "", false)
 		saidStart = sayNew(saidStart, lines)
 	}
@@ -172,7 +182,7 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 	// Every reader of one look shares one read of the Mate's state: the one
 	// handed over, or else one asked of HQ when first needed.
 	look := func(handed func() hq.MateRead, turn func(devGitDeps, func() hq.MateRead)) {
-		wasSettled := settled
+		wasIdle := settled || refused
 		if d, ok := deps(ctx); ok {
 			if d.ssh != nil {
 				d.ssh = boundedSSH{SSHDeployer: d.ssh}
@@ -185,10 +195,10 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			}
 			turn(d, self)
 		} else {
-			settled = false
+			settled, refused = false, false
 		}
-		if settled != wasSettled {
-			clock.arm(!settled)
+		if idle := settled || refused; idle != wasIdle {
+			clock.arm(!idle)
 		}
 	}
 	// The first read is the start's; reads that ended are the loop's to see.
@@ -228,6 +238,13 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 			})
 		}
 	}
+}
+
+// hqRefused reports whether err is HQ's refusal of this Mate, which asking
+// again does not change; HQ not answering is none.
+func hqRefused(err error) bool {
+	var refused *hq.RefusedError
+	return errors.As(err, &refused) && refused.Class() == platform.ClassRefused
 }
 
 // devGitStateChanged wakes a settled start only for an application or a
