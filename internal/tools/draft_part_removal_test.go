@@ -148,7 +148,7 @@ func TestCarryDroppedParts_NPKeepsParts_ADraftDroppingNoSetupWritesNothing(t *te
 	}
 }
 
-// witness: internal/tools/draft_tier_repair.go | if slices.Contains(bundle.TierHostnames(drafted), host) || !bundle.TierListsService(edited, host) { → if true {
+// witness: internal/ops/bundle/group_parts.go | vaultOnly || reflect.DeepEqual(kept, stood) { → vaultOnly && false {
 func TestDraftTierRepair_NPTakeOutClash_TheRepairKeepsWhatTheDraftTookOut(t *testing.T) {
 	t.Parallel()
 	lab, hqc, draft, head, bodies := takeOutLab(t)
