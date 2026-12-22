@@ -34,7 +34,7 @@ func (*queueRunner) Run(context.Context, string, time.Duration, []bool) (string,
 	return `[]`, "", false, nil
 }
 
-// witness: internal/ops/browser_queue.go | 		queue.saw(readBrowserCallID(callPath)) → 		queue.saw("")
+// witness: internal/ops/browser_queue.go | 		queue.saw(holder.CallID) → 		queue.saw("")
 func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testing.T) {
 	call := filepath.Join(t.TempDir(), "default.call")
 	synctest.Test(t, func(t *testing.T) {
@@ -77,6 +77,37 @@ func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testi
 		}
 		if r.QueuedMs != q.Waited.Milliseconds() || !slices.Equal(r.QueuedBehind, q.Behind) {
 			t.Errorf("result queuedMs %d, queuedBehind %v; want %d, %v", r.QueuedMs, r.QueuedBehind, q.Waited.Milliseconds(), q.Behind)
+		}
+	})
+}
+
+// BQ-BUSY — three calls waited 100 s each for the browser and were told only
+// that it was busy.
+// witness: internal/ops/browser_queue.go | 		int(q.Waited.Seconds()), behind, holds) → 		0, behind, holds)
+func TestBrowserQueue_BQBusy_ACallWhoseTurnDidNotComeSaysItStoodInAQueue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "default.call")
+	synctest.Test(t, func(t *testing.T) {
+		publish := func(id string) {
+			if _, err := publishBrowserCall(path, BrowserCall{ID: id}, "", time.Now()); err != nil {
+				t.Error(err)
+			}
+		}
+		publish("toolu_first")
+		time.AfterFunc(60*time.Second, func() { publish("toolu_second") })
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+		defer cancel()
+		_, err := waitBrowserTurn(ctx, func() (bool, error) { return false, nil }, path)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want the deadline", err)
+		}
+		for _, want := range []string{"busy", "queue 100 s", "behind 2 calls", "call toolu_second has held the browser for 40 s", "Nothing of this call ran"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %q, want it to say %q", err, want)
+			}
+		}
+		_, err = waitBrowserTurn(ctx, func() (bool, error) { return false, nil }, path+".none")
+		if err == nil || !strings.Contains(err.Error(), "another call holds the browser") {
+			t.Errorf("error = %v, want a holder without an id called another call", err)
 		}
 	})
 }

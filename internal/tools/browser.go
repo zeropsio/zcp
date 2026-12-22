@@ -79,7 +79,7 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			"Each step's errorKind: selector-not-found, not-editable, timeout, wedge, invalid-command " +
 			"(fix the command, not the page), stale-ref, " +
 			"script-timeout (your eval's promise never settled; the page is alive), " +
-			"slow-page, server-error (the message says what to do) or other. " +
+			"slow-page, page-not-loaded, server-error (the message says what to do) or other. " +
 			"commands[] vocabulary (<sel> is a CSS selector): " +
 			"[\"find\",\"role\",\"button\",\"click\",\"--name\",\"Submit\"], [\"find\",\"label\",\"<text>\",\"check\"], " +
 			"[\"find\",\"label\",\"<text>\",\"fill\",\"<value>\"], [\"find\",\"text\",\"<text>\",\"click\"], " +

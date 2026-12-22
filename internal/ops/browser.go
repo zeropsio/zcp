@@ -124,7 +124,10 @@ const (
 	// that found it, and each caller command after it, which did not run.
 	// Stamped by the walk; the browser is kept.
 	ErrorKindServerError = "server-error"
-	ErrorKindOther       = "other"
+	// ErrorKindPageNotLoaded is a wait zcp ended because a module of the
+	// page's code did not load. Stamped by the walk; the browser is kept.
+	ErrorKindPageNotLoaded = "page-not-loaded"
+	ErrorKindOther         = "other"
 )
 
 // classifyStepError maps one step's raw agent-browser error text to an

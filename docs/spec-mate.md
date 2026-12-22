@@ -960,8 +960,8 @@ base tab is always the first, and a caller's tab list or switch reaches only the
 tabs (**A call's popups** below). A deadline, cancel, fork exhaustion, unanswered step, CDP wedge or failed
 cleanup stops the service instead; the stop has its own bound, so a cleanup that hung
 on a spinning tab cannot spend it. A waiting call gives up while a sixth of its time
-is left and answers busy without touching the browser, so a late waiter is never cut
-mid-walk. The unit caps memory at 75% of the container's ceiling at its start and
+is left and answers busy, with how long it stood in the queue and which call holds the
+browser, without touching it, so a late waiter is never cut mid-walk. The unit caps memory at 75% of the container's ceiling at its start and
 sets `OOMScoreAdjust=1000`, so Chrome, not the agent, is the first to die of memory.
 
 Each step answers agent-browser's own `error` text verbatim with an `errorKind` beside it:
@@ -979,6 +979,11 @@ is `slow-page` too, and the service is kept; a request that gets no answer leave
 (the page answered 5xx — the document's status read once after the first-paint wait, never a
 step, or that plain request's — so each caller command after it comes back as a `server-error`
 step that did not run while the screenshot and the canned tail run, and the service is kept),
+`page-not-loaded` (a caller's polling `wait` that zcp ended because the page's own document
+threw "Failed to fetch dynamically imported module" at least 2 s before: nothing asks for that
+module again until the page is opened again. The daemon runs one command at a time and does not
+drop a wait whose client went away, so such a wait is asked in turns of 2 s, each `--timeout 2000`;
+`wait --url`, `--load`, `--download` and a wait for a time are asked whole),
 `selector-not-found`, `not-editable`, `timeout` or `other`. A server error anywhere in the walk
 puts its message on the result: the status and where to read the server's logs. Otherwise an
 open that is `slow-page`, or `timeout` (agent-browser answered that its own wait for the page's

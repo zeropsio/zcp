@@ -31,19 +31,19 @@ type browserCallHolder struct {
 	TargetID string `json:"targetId,omitempty"`
 }
 
-// readBrowserCallID is the id of the call the call file at path names, ""
+// readBrowserCall is the call the call file at path names, without an id
 // when there is none or it cannot be read: a call that publishes no id, or
 // the moment between one holder's withdrawal and the next one's publish.
-func readBrowserCallID(path string) string {
+func readBrowserCall(path string) browserCallHolder {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return browserCallHolder{}
 	}
 	var holder browserCallHolder
 	if json.Unmarshal(data, &holder) != nil {
-		return ""
+		return browserCallHolder{}
 	}
-	return holder.CallID
+	return holder
 }
 
 type browserCallKey struct{}

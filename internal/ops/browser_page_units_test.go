@@ -430,7 +430,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 				chrome := newFakeChrome().dialedBy(t)
 				chrome.pages["t2"] = "about:blank"
 				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){
-					"wait --text Ready": func(*tabsBrowser) (bool, string) { return tc.waitPasses, "Timeout 25000ms exceeded." },
+					"wait --text Ready --timeout 2000": func(*tabsBrowser) (bool, string) { return tc.waitPasses, "Timeout 25000ms exceeded." },
 				}}
 				run := func(ctx context.Context, args []string) (string, string, error) {
 					if slices.Equal(args, []string{"get", "cdp-url"}) {
@@ -451,7 +451,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 				if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != len(steps) {
 					t.Fatalf("steps = %s (%v)", out, err)
 				}
-				if b.ranIn("wait", "--text", "Ready") == "" {
+				if b.ranIn("wait", "--text", "Ready", "--timeout", "2000") == "" {
 					t.Fatal("the caller's wait did not run")
 				}
 				if tc.waitPasses {
@@ -530,5 +530,145 @@ func TestBrowserPage_BPFailedHold_TheHoldingPagesAnswerIsNoFaultOfTheApps(t *tes
 	p.observe(browserCDPMessage{SessionID: "s1", Method: "Network.responseReceived", Params: json.RawMessage(app)})
 	if got, want := p.failure(), "document answered HTTP 500: https://app.example/"; got != want {
 		t.Fatalf("after the app: failure = %q, want %q", got, want)
+	}
+}
+
+// BP-MODULE — a cold dev server drops one of a page's modules: the page stays
+// blank and a Mate's wait stood out its whole time, 25 to 120 s, on each of 22
+// looks in one day.
+// non-parallel: the existing fake DevTools connection replaces browserCDPDial.
+// witness: internal/ops/browser_warm.go | w.page.session.moduleLost(browserModuleGrace) { → false {
+// witness: internal/ops/browser_cdp.go | 	if world == 0 || world != p.world || p.module != "" { → 	if p.module != "" {
+// witness: internal/ops/browser_cdp.go | 	p.world, p.module, p.lostScript = world, "", "" → 	p.world = world
+func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testing.T) {
+	const own, frame = 7, 9
+	world := func(id int, frameID string) map[string]any {
+		return map[string]any{"method": "Runtime.executionContextCreated", "sessionId": "S1-t2", "params": map[string]any{
+			"context": map[string]any{"id": id, "auxData": map[string]any{"isDefault": true, "frameId": frameID}}}}
+	}
+	lost := map[string]any{"method": "Network.loadingFailed", "sessionId": "S1-t2", "params": map[string]any{"type": "Script", "errorText": "net::ERR_FAILED"}}
+	fault := func(world int) map[string]any {
+		return map[string]any{"method": "Runtime.exceptionThrown", "sessionId": "S1-t2", "params": map[string]any{"exceptionDetails": map[string]any{
+			"executionContextId": world, "text": "Uncaught (in promise)",
+			"exception": map[string]any{"description": "TypeError: Failed to fetch dynamically imported module: https://example.invalid/src/page.tsx"}}}}
+	}
+	type event struct {
+		at  time.Duration
+		msg map[string]any
+	}
+	const never = time.Hour
+	for _, tc := range []struct {
+		name   string
+		events []event
+		shows  time.Duration
+		passes bool
+		kind   string
+		within time.Duration
+	}{
+		{"the module was lost before the wait", []event{{0, lost}, {0, fault(own)}}, never, false, ErrorKindPageNotLoaded, 4 * time.Second},
+		{"the module is lost while the wait runs", []event{{8 * time.Second, lost}, {9 * time.Second, fault(own)}}, never, false, ErrorKindPageNotLoaded, 13 * time.Second},
+		{"the page reloads itself and loads", []event{{0, fault(own)}, {time.Second, world(own+1, "t2")}}, 20 * time.Second, true, "", 22 * time.Second},
+		{"what it waits for shows all the same", []event{{0, fault(own)}}, time.Second, true, "", 2 * time.Second},
+		{"a frame inside the page lost the module", []event{{0, world(frame, "inner")}, {0, fault(frame)}}, 20 * time.Second, true, "", 22 * time.Second},
+		{"a healthy slow page", nil, 50 * time.Second, true, "", 52 * time.Second},
+		{"a healthy page that never shows it", nil, never, false, "", 60 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				chrome := newFakeChrome().dialedBy(t)
+				chrome.pages["t2"] = "about:blank"
+				var begun time.Time
+				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){
+					"wait --text Ready --timeout 2000": func(*tabsBrowser) (bool, string) {
+						if left := tc.shows - time.Since(begun); left <= 2*time.Second {
+							time.Sleep(left)
+							return true, ""
+						}
+						time.Sleep(2 * time.Second)
+						return false, "Wait timed out after 2000ms"
+					},
+				}}
+				run := func(ctx context.Context, args []string) (string, string, error) {
+					if slices.Equal(args, []string{"get", "cdp-url"}) {
+						return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
+					}
+					if slices.Equal(args, browserPaintWait) {
+						begun = time.Now()
+						chrome.send(world(own, "t2"))
+						for _, e := range tc.events {
+							if e.at == 0 {
+								chrome.send(e.msg)
+								continue
+							}
+							time.AfterFunc(e.at, func() { chrome.send(e.msg) })
+						}
+						synctest.Wait()
+					}
+					return b.run(ctx, args)
+				}
+				wait := []string{"wait", "--text", "Ready", "--timeout", "60000"}
+				steps, caller, _ := buildCanonicalBatch("https://example.invalid/", [][]string{wait, {"click", "#next"}}, "", false)
+				out, _, _, err := runCallSteps(t.Context(), steps, run, caller)
+				if err != nil {
+					t.Fatalf("walk: %v", err)
+				}
+				took := time.Since(begun)
+				var got []BrowserStepResult
+				if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != len(steps) {
+					t.Fatalf("steps = %s (%v)", out, err)
+				}
+				waited := got[slices.IndexFunc(got, func(s BrowserStepResult) bool { return slices.Equal(s.Command, wait) })]
+				if waited.Success != tc.passes || waited.ErrorKind != tc.kind || took > tc.within {
+					t.Fatalf("wait = %+v after %v; want success %t, kind %q within %v", waited, took, tc.passes, tc.kind, tc.within)
+				}
+				if ran := b.ranIn("click", "#next") != ""; ran != tc.passes {
+					t.Errorf("the next step ran = %t, want %t", ran, tc.passes)
+				}
+				switch {
+				case tc.kind != "":
+					if !strings.Contains(waited.Note, "src/page.tsx") || !strings.Contains(waited.Note, "net::ERR_FAILED") {
+						t.Errorf("note = %q, want the module and why the browser lost it", waited.Note)
+					}
+					if waited.Error == nil || !strings.Contains(*waited.Error, "Open it again") {
+						t.Errorf("error = %v, want what to do next", waited.Error)
+					}
+				case !tc.passes:
+					if waited.Error == nil || *waited.Error != "Wait timed out after 60000ms" || took != 60*time.Second {
+						t.Errorf("error = %v after %v, want the wait's own whole time", waited.Error, took)
+					}
+				}
+			})
+		})
+	}
+}
+
+// A wait zcp may end early is asked in turns; any other command, and a wait
+// for something the daemon hears only while it listens, is asked whole.
+// witness: internal/ops/browser_args.go | err == nil && !target { → err == nil && target {
+func TestBrowserPollingWait(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		cmd   []string
+		whole time.Duration
+		turn  []string
+	}{
+		{[]string{"wait", "#a"}, 25 * time.Second, []string{"wait", "#a", "--timeout", "2000"}},
+		{[]string{"wait", "--timeout", "90000", "--text", "42"}, 90 * time.Second, []string{"wait", "--timeout", "2000", "--text", "42"}},
+		{[]string{"wait", "--fn", "window.ok", "--timeout", "9000"}, 9 * time.Second, []string{"wait", "--fn", "window.ok", "--timeout", "2000"}},
+		{[]string{"wait", "500"}, 0, nil},
+		{[]string{"wait", "--load", "networkidle"}, 0, nil},
+		{[]string{"wait", "--url", "**/done", "--timeout", "9000"}, 0, nil},
+		{[]string{"wait", "--download"}, 0, nil},
+		{[]string{"wait"}, 0, nil},
+		{[]string{"click", "#a"}, 0, nil},
+	} {
+		whole, turnOf := browserPollingWait(tc.cmd)
+		if whole != tc.whole {
+			t.Errorf("%q polls %v, want %v", tc.cmd, whole, tc.whole)
+			continue
+		}
+		if whole > 0 && !slices.Equal(turnOf(2*time.Second), tc.turn) {
+			t.Errorf("a turn of %q = %q, want %q", tc.cmd, turnOf(2*time.Second), tc.turn)
+		}
 	}
 }

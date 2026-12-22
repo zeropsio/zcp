@@ -25,12 +25,20 @@ func (q *BrowserQueue) saw(id string) {
 	}
 }
 
-// holderWords names the call the queue last saw holding the browser.
-func (q BrowserQueue) holderWords() string {
-	if len(q.Behind) == 0 {
-		return "another call"
+// busyWords says that the browser is a queue whose turn did not come: how long
+// the call stood in it, behind how many calls it saw, and the call holder
+// names, in the browser since when.
+func (q BrowserQueue) busyWords(holder browserCallHolder, now time.Time) string {
+	behind, holds := "", "another call holds the browser"
+	if len(q.Behind) > 1 {
+		behind = fmt.Sprintf(", behind %d calls", len(q.Behind))
 	}
-	return "call " + q.Behind[len(q.Behind)-1]
+	if holder.CallID != "" {
+		held := max(0, now.Sub(time.UnixMilli(holder.Since)))
+		holds = fmt.Sprintf("call %s has held the browser for %d s", holder.CallID, int(held.Seconds()))
+	}
+	return fmt.Sprintf("the browser is busy: this container has one and its calls queue for it, one at a time. This call stood in the queue %d s%s and its turn did not come; %s. Nothing of this call ran: call again once that call has answered",
+		int(q.Waited.Seconds()), behind, holds)
 }
 
 // waitBrowserTurn retries take every browserLockPoll until it takes the
@@ -51,11 +59,12 @@ func waitBrowserTurn(ctx context.Context, take func() (bool, error), callPath st
 			}
 			return queue, nil
 		}
-		queue.saw(readBrowserCallID(callPath))
+		holder := readBrowserCall(callPath)
+		queue.saw(holder.CallID)
 		select {
 		case <-ctx.Done():
 			queue.Waited = time.Since(begun)
-			return queue, fmt.Errorf("the browser is busy with %s for longer than this call can wait: %w", queue.holderWords(), ctx.Err())
+			return queue, fmt.Errorf("%s: %w", queue.busyWords(holder, time.Now()), ctx.Err())
 		case <-time.After(browserLockPoll):
 		}
 	}

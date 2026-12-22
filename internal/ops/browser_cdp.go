@@ -310,7 +310,20 @@ type browserPageSession struct {
 	target  string
 	mu      sync.Mutex
 	fault   string
+
+	// world is the page's own script world, one per document; module is the
+	// fault that left its code unloaded, thrown at moduleAt; lostScript is
+	// the first script request that failed for it without an answer.
+	world      int64
+	module     string
+	moduleAt   time.Time
+	lostScript string
 }
+
+// browserModuleFault is Chrome's error for a module script that did not load
+// when the page's code imported it: nothing asks for that module again until
+// the page is opened again.
+const browserModuleFault = "Failed to fetch dynamically imported module"
 
 func openBrowserPage(ctx context.Context, run browserStepExec, target string) (*browserPageSession, error) {
 	if target == "" {
@@ -349,17 +362,47 @@ func openBrowserPage(ctx context.Context, run browserStepExec, target string) (*
 }
 
 // observe remembers the first page exception or failed document/script
-// response of the call's own tab. The DevTools reader delivers the events in
-// order; reading the stored failure never waits for another event.
+// response of the call's own tab, and the module fault of the document it
+// shows now. The DevTools reader delivers the events in order; reading the
+// stored failure never waits for another event.
 func (p *browserPageSession) observe(msg browserCDPMessage) {
 	if msg.SessionID != p.session {
 		return
 	}
 	var fault string
 	switch msg.Method {
+	case "Runtime.executionContextsCleared":
+		p.newDocument(0)
+	case "Runtime.executionContextCreated":
+		var event struct {
+			Context struct {
+				ID  int64 `json:"id"`
+				Aux struct {
+					IsDefault bool   `json:"isDefault"`
+					FrameID   string `json:"frameId"`
+				} `json:"auxData"`
+			} `json:"context"`
+		}
+		// A page target's own frame carries the target's id.
+		if json.Unmarshal(msg.Params, &event) == nil && event.Context.Aux.IsDefault && event.Context.Aux.FrameID == p.target {
+			p.newDocument(event.Context.ID)
+		}
+	case "Network.loadingFailed":
+		var event struct {
+			Type string `json:"type"`
+			Text string `json:"errorText"`
+		}
+		if json.Unmarshal(msg.Params, &event) == nil && event.Type == "Script" && event.Text != "" {
+			p.mu.Lock()
+			if p.lostScript == "" {
+				p.lostScript = event.Text
+			}
+			p.mu.Unlock()
+		}
 	case "Runtime.exceptionThrown":
 		var event struct {
 			Details struct {
+				World     int64  `json:"executionContextId"`
 				Text      string `json:"text"`
 				Exception struct {
 					Description string `json:"description"`
@@ -373,6 +416,9 @@ func (p *browserPageSession) observe(msg browserCDPMessage) {
 			}
 			if description != "" {
 				fault = "uncaught page error: " + description
+			}
+			if strings.Contains(description, browserModuleFault) {
+				p.moduleFailed(event.Details.World, fault)
 			}
 		}
 	case "Network.responseReceived":
@@ -411,9 +457,45 @@ func devsupAnswered(headers map[string]string) bool {
 	return false
 }
 
+// newDocument forgets the module fault of the document before: a reload asks
+// for every module again.
+func (p *browserPageSession) newDocument(world int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.world, p.module, p.lostScript = world, "", ""
+}
+
+// moduleFailed keeps the module fault a page's own document threw, with why
+// the browser lost the script when it said so. A frame inside the page, whose
+// world is another, throws no fault of the page's.
+func (p *browserPageSession) moduleFailed(world int64, fault string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if world == 0 || world != p.world || p.module != "" {
+		return
+	}
+	if p.lostScript != "" {
+		fault += " (" + p.lostScript + ")"
+	}
+	p.module, p.moduleAt = capUTF8(fault, browserOutputCap), time.Now()
+}
+
+// moduleLost reports whether the document the page shows threw a module fault
+// at least settled ago.
+func (p *browserPageSession) moduleLost(settled time.Duration) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.module != "" && time.Since(p.moduleAt) >= settled
+}
+
+// failure is the fault a failed step carries: the module fault of the
+// document the page shows, else the first fault of the call.
 func (p *browserPageSession) failure() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.module != "" {
+		return p.module
+	}
 	return p.fault
 }
 

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // A command reaches agent-browser as its argv, and agent-browser takes its
@@ -108,13 +109,65 @@ func browserWaitTimeout(cmd []string) (at int, ms int64, ok bool) {
 		return 0, 0, false
 	}
 	for j := 1; j+1 < len(own); j++ {
-		if cmd[own[j]] != "--timeout" {
+		if cmd[own[j]] != browserTimeoutFlag {
 			continue
 		}
 		ms, err := strconv.ParseInt(cmd[own[j+1]], 10, 64)
 		return own[j+1], ms, err == nil
 	}
 	return 0, 0, false
+}
+
+// browserTimeoutFlag is a wait's own time, in milliseconds.
+const browserTimeoutFlag = "--timeout"
+
+// browserWaitDefault is agent-browser's own time for a wait without a
+// --timeout (0.39.1).
+const browserWaitDefault = 25 * time.Second
+
+// browserPollingWait answers how long a wait for a selector, a text or a
+// script polls the page, and that wait for a part of its time. Any other
+// command, and a wait for a time, an address, a load state or a download,
+// answers 0: those are asked whole.
+func browserPollingWait(cmd []string) (whole time.Duration, turnOf func(time.Duration) []string) {
+	own, _ := browserCommandArgs(cmd)
+	if len(own) < 2 || cmd[own[0]] != browserCmdWait {
+		return 0, nil
+	}
+	at, ms, timed := browserWaitTimeout(cmd)
+	target := false
+	for i := 1; i < len(own); i++ {
+		switch arg := cmd[own[i]]; arg {
+		case "--url", "-u", "--load", "-l", "--download", "-d":
+			return 0, nil
+		case browserTimeoutFlag:
+			if !timed {
+				return 0, nil
+			}
+			i++
+		default:
+			if _, err := strconv.ParseUint(arg, 10, 64); err == nil && !target {
+				return 0, nil
+			}
+			target = true
+		}
+	}
+	if !target {
+		return 0, nil
+	}
+	whole = browserWaitDefault
+	if timed {
+		whole = time.Duration(ms) * time.Millisecond
+	}
+	return whole, func(turn time.Duration) []string {
+		value := strconv.FormatInt(turn.Milliseconds(), 10)
+		if !timed {
+			return append(slices.Clone(cmd), browserTimeoutFlag, value)
+		}
+		part := slices.Clone(cmd)
+		part[at] = value
+		return part
+	}
 }
 
 // capBrowserWait lowers a wait command's own --timeout to browserWaitCapMs
@@ -157,7 +210,7 @@ func browserScripts(cmd []string) (scripts [][]int, opaque []int) {
 		}
 	case browserCmdWait:
 		rest = slices.Clone(rest)
-		if at := slices.IndexFunc(rest, func(i int) bool { return cmd[i] == "--timeout" }); at >= 0 {
+		if at := slices.IndexFunc(rest, func(i int) bool { return cmd[i] == browserTimeoutFlag }); at >= 0 {
 			rest = slices.Delete(rest, at, min(at+2, len(rest)))
 		}
 		is := func(names ...string) func(int) bool {

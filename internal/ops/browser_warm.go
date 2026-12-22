@@ -468,7 +468,7 @@ walk:
 			if followTabs && w.page.session != nil && isCommand(step, browserCmdOpen) && len(step) > 1 {
 				answer, walkErr = w.page.session.navigate(ctx, step[1])
 			} else {
-				answer, cut, walkErr = w.ask(ctx, at, step)
+				answer, cut, walkErr = w.askOrWait(ctx, at, step)
 			}
 			if walkErr != nil {
 				break walk
@@ -551,6 +551,8 @@ type browserAnswer struct {
 	Success bool            `json:"success"`
 	Data    json.RawMessage `json:"data"`
 	Error   *string         `json:"error"`
+	// kind is the ErrorKind the walk itself gives the answer, "" for none.
+	kind string
 }
 
 // ownStep answers a step the walk does not hand agent-browser as written,
@@ -606,6 +608,50 @@ func (w *browserWalk) ask(ctx context.Context, at int, step []string) (answer br
 	return answer, false, nil
 }
 
+// browserWaitTurn is how long one turn of a caller's wait runs. The daemon
+// answers one command at a time and does not drop a wait whose client went
+// away, so a wait zcp may end early is asked turn by turn. browserModuleGrace
+// is how long after a module fault the wait still goes on: what already
+// showed passes, and a page that reloads itself starts anew.
+const (
+	browserWaitTurn    = 2 * time.Second
+	browserModuleGrace = 2 * time.Second
+)
+
+// browserModuleLost is the error of a wait ended on a page whose code did not
+// load; the step's note names the module.
+const browserModuleLost = "wait ended after %d s of its %d s: a module of the page did not load (its fault is in the note), and the page asks for it no more until it is opened again. Open it again in a new call: a dev server that was still starting often serves it then. If it fails again, read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
+
+// askOrWait asks step, and a wait that polls the page turn by turn until it
+// passes, its own time runs out, or the page it polls lost a module of its
+// code (browserPageSession.moduleLost). A wait in a tab the page opened is
+// not ended for the page's fault.
+func (w *browserWalk) askOrWait(ctx context.Context, at int, step []string) (browserAnswer, bool, error) {
+	whole, turnOf := browserPollingWait(step)
+	if w.page.session == nil || whole <= browserWaitTurn || slices.Equal(step, browserPaintWait) {
+		return w.ask(ctx, at, step)
+	}
+	begun := time.Now()
+	for spent := time.Duration(0); ; {
+		turn := min(browserWaitTurn, whole-spent)
+		answer, cut, err := w.ask(ctx, at, turnOf(turn))
+		if err != nil || cut || answer.Success || answer.Error == nil || !strings.Contains(*answer.Error, browserWaitTimedOut) {
+			return answer, cut, err
+		}
+		spent = max(spent+turn, time.Since(begun))
+		if spent >= whole {
+			text := fmt.Sprintf("%s after %dms", browserWaitTimedOut, whole.Milliseconds())
+			answer.Error = &text
+			return answer, false, nil
+		}
+		if (w.tabs == nil || w.tabs.active == w.tabs.own) && w.page.session.moduleLost(browserModuleGrace) {
+			text := fmt.Sprintf(browserModuleLost, int(spent.Seconds()), int(whole.Seconds()))
+			answer.Error, answer.kind = &text, ErrorKindPageNotLoaded
+			return answer, false, nil
+		}
+	}
+}
+
 // stepResult is the result the answer gives step. A step that may have acted
 // and failed in a popup that closed under it says it is not run again. The
 // paint wait is zcp's own: a page that did not paint within it is no failed
@@ -623,7 +669,7 @@ func (a browserAnswer) stepResult(step []string, closedUnder bool) BrowserStepRe
 		text := *errText + "; " + browserClosedUnderNote
 		errText = &text
 	}
-	result := BrowserStepResult{Command: step, Success: a.Success, Result: withoutLifecycle(data), Error: errText}
+	result := BrowserStepResult{Command: step, Success: a.Success, Result: withoutLifecycle(data), Error: errText, ErrorKind: a.kind}
 	if slices.Equal(step, browserPaintWait) && !result.Success && result.Error != nil && strings.Contains(*result.Error, browserWaitTimedOut) {
 		result.Success, result.Error, result.Result = true, nil, slices.Clone(browserNoPaint)
 	}
