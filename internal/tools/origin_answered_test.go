@@ -119,7 +119,7 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 
 // OR-ONCE — An origin ask outside GitHub the person already answered asks
 // nothing and goes on with the stored answer.
-// witness: internal/tools/origin.go | 	if answered { → 	if false {
+// witness: internal/tools/origin.go | 	if answered { → 	if answered && false {
 // witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL)
 // witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Answered && topology.SameRepoURL(l.URL, req.URL)
 // witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil

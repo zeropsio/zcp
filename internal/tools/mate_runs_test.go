@@ -1156,7 +1156,7 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // Zerops switches a stage's subdomain off when a main without a port goes live.
 // The next main with a port gets its address, unless a person switched the
 // subdomain off while the main before had a port.
-// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort) → obs.Observed.Portless = false
+// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort) → obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort) && false
 // witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
