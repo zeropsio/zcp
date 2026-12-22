@@ -707,8 +707,6 @@ func handleWorkflowAction(ctx context.Context, projectID string, engine *workflo
 		}
 		return handleBootstrapSkip(ctx, engine, client, projectID, rt, schemaCache, input)
 	case "status":
-		// The pairs' records an older zcp wrote move into the change ledger.
-		_, _ = workflow.HQChanges(engine.StateDir())
 		// SPINE-1 fix: resolve precedence from DISK via the single
 		// ResolveLifecycle resolver (not the in-memory detectActiveWorkflow),
 		// so the dispatcher and the envelope agree. Focus rule (§5.3/§6.2):

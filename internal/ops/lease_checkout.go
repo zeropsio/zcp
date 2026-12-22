@@ -646,7 +646,7 @@ func leaseTokenScope(d LeaseDeps, pool, repo string) (scope string, bind bool) {
 	if recorded := readPoolTokenScope(d.StateDir, pool); recorded != "" {
 		return recorded, false
 	}
-	if repo == "" || IsHQRemote(repo, hqURL) || retiredHQDefault(def, repo, hqURL) {
+	if repo == "" || IsHQRemote(repo, hqURL) || def.HQ && topology.SameRepoURL(def.Repo, repo) {
 		return "", false
 	}
 	scope = leaseHelperScope(repo)
@@ -752,10 +752,7 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 	}
 	code, suggestion := classifyCheckoutFailure(err, onHQ)
 	tokenCode := code == platform.ErrGitTokenMissing || code == platform.ErrGitTokenInvalid
-	switch repoScope := leaseHelperScope(repo); {
-	case tokenCode && retiredHQDefault(d.poolRepository(rec.PoolHostname), repo, hqURL):
-		code, suggestion = platform.ErrPrerequisiteMissing, retiredHQDefaultSuggestion(repo)
-	case tokenCode && repoScope != "" && !strings.EqualFold(repoScope, tokenScope):
+	if repoScope := leaseHelperScope(repo); tokenCode && repoScope != "" && !strings.EqualFold(repoScope, tokenScope) {
 		code, suggestion = platform.ErrPrerequisiteMissing, foreignHostSuggestion(repoScope, tokenScope)
 	}
 	pe := platform.NewPlatformError(code,
@@ -839,22 +836,6 @@ func classifyCheckoutFailure(err error, onHQ bool) (code, suggestion string) {
 	}
 	return platform.ErrSSHDeployFailed,
 		"Check the repo URL and that the container can reach the git host"
-}
-
-// retiredHQDefault reports whether repo is the pool's repository recorded
-// wired in the Mate's HQ (def.HQ) while that HQ is not the one the Mate links
-// to now (hqURL): an HQ repository the Mate left, whose host never was the
-// person's token's.
-func retiredHQDefault(def poolRepository, repo, hqURL string) bool {
-	return def.HQ && topology.SameRepoURL(def.Repo, repo) && !IsHQRemote(repo, hqURL)
-}
-
-// retiredHQDefaultSuggestion is what a checkout of the pool's repository says
-// when it is an HQ repository the Mate has left (retiredHQDefault) and git
-// asked for a credential there: no person's token answers it.
-func retiredHQDefaultSuggestion(repo string) string {
-	return "The repository " + repo + " is the pool's repository, recorded while it was on this Mate's HQ, and the Mate links to another HQ now: no person's token answers it. " +
-		"Name the repository on the HQ this Mate links to now with repo=<its address there> (zerops_workflow action=\"status\" names each pair's repository); the next repository pass moves the pool's record to it. Never ask for a token or make one up"
 }
 
 // foreignHostSuggestion is what a checkout says when git asked for a

@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // TestHQChangeLedger_OneFilePerChange: each change the Mate holds is a file of
@@ -219,100 +217,5 @@ func TestHQChangeLedger_HoldIsOneAtATime(t *testing.T) {
 	pass()
 	if err := <-got; err != nil {
 		t.Fatalf("a describe that waits for the pass to let go: %v", err)
-	}
-}
-
-// TestHQChangeLedger_MigrationFromPairsDedupsAcrossPairs: the first pass moves
-// each pair's change on record — and the words kept for it — into the ledger,
-// one entry per change however many pairs share its repository, and clears
-// the pairs' fields; a second pass changes nothing. The branch a record names
-// goes through branchOf, which maps the branch a released zcp kept.
-func TestHQChangeLedger_MigrationFromPairsDedupsAcrossPairs(t *testing.T) {
-	t.Parallel()
-	stateDir := t.TempDir()
-	pair := func(dev string, ref *HQRepoRef) {
-		t.Helper()
-		if err := WriteServiceMeta(stateDir, &ServiceMeta{
-			Hostname: dev, Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: dev + "stage"}},
-			BootstrapSession: "test", BootstrappedAt: "2026-10-02", HQ: ref,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pair("appsdev", &HQRepoRef{AppID: "app-1", Repo: "appsdev", Change: 2, Branch: "pool-previews"})
-	pair("hqpool", &HQRepoRef{AppID: "app-1", Repo: "appsdev", Change: 2, Branch: "pool-previews",
-		ChangeDescription: &ChangeDescription{Text: "the words", Change: 2}})
-	pair("webpool", &HQRepoRef{AppID: "app-1", Repo: "appsdev"})
-	pair("apidev", &HQRepoRef{AppID: "app-1", Repo: "apidev", Change: 4, Branch: "mate/p-mate"})
-	branchOf := func(number int, branch string) string {
-		if branch == "mate/p-mate" {
-			return fmt.Sprintf("mate/p-mate/%d", number)
-		}
-		return branch
-	}
-
-	for range 2 {
-		if err := MovePairChangesToLedger(stateDir, branchOf); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	listed, err := ListHQChanges(stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := make([]string, 0, len(listed))
-	for _, c := range listed {
-		words := ""
-		if c.Description != nil {
-			words = c.Description.Text
-		}
-		got = append(got, fmt.Sprintf("%v#%d@%s[%s]%s", c.Repos, c.Number, c.Branch, words, c.Source))
-	}
-	want := []string{"[appsdev]#2@pool-previews[the words]pair", "[apidev]#4@mate/p-mate/4[]pair"}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("ledger = %v, want %v", got, want)
-	}
-	metas, err := ListServiceMetas(stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range metas {
-		if m.HQ == nil || m.HQ.Repo == "" {
-			t.Errorf("%s lost its repository: %+v", m.Hostname, m.HQ)
-			continue
-		}
-		if m.HQ.Change != 0 || m.HQ.Branch != "" || m.HQ.ChangeDescription != nil {
-			t.Errorf("%s still records a change: %+v", m.Hostname, m.HQ)
-		}
-	}
-}
-
-// TestHQChangeLedger_MigrationKeepsTheLedgersWords: a pair record a downgraded
-// zcp wrote again moves in once more, but never writes over words or a branch
-// the ledger already keeps for that change.
-func TestHQChangeLedger_MigrationKeepsTheLedgersWords(t *testing.T) {
-	t.Parallel()
-	stateDir := t.TempDir()
-	if err := RecordHQChange(stateDir, HQChange{AppID: "app-1", Repos: []string{"appsdev"}, Number: 2, Branch: "pool-previews",
-		Source: HQChangeFromOpen, Description: &ChangeDescription{Text: "newer words", Change: 2}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteServiceMeta(stateDir, &ServiceMeta{
-		Hostname: "appsdev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appsstage"}},
-		BootstrapSession: "test", BootstrappedAt: "2026-10-02",
-		HQ: &HQRepoRef{AppID: "app-1", Repo: "appsdev", Change: 2, ChangeDescription: &ChangeDescription{Text: "older words", Change: 2}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := MovePairChangesToLedger(stateDir, func(_ int, branch string) string { return branch }); err != nil {
-		t.Fatal(err)
-	}
-	c, found, err := ReadHQChange(stateDir, "app-1", 2)
-	if err != nil || !found {
-		t.Fatalf("change #2: %v", err)
-	}
-	if c.Branch != "pool-previews" || c.Description == nil || c.Description.Text != "newer words" || c.Source != HQChangeFromOpen {
-		t.Errorf("change #2 = %+v, want the ledger's branch, words and source kept", c)
 	}
 }

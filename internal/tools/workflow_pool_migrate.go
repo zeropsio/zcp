@@ -485,11 +485,9 @@ func readPoolMigrateDev(ctx context.Context, d poolMigrateDeps, input WorkflowIn
 	}
 
 	resp.Census = census
-	// The Mate's changes, read where they lie: the read side writes nothing,
-	// so a pair record an older zcp kept is folded in, never moved (PM-1).
 	var changes []workflow.HQChange
 	if rt.MateEnabled && meta.HQ != nil {
-		changes, _ = workflow.PeekHQChanges(stateDir)
+		changes, _ = workflow.ListHQChanges(stateDir)
 	}
 	resp.WorkBranch = poolMigrateWorkBranchOf(meta, census, rt, changes)
 	resp.addGuidance(corpus, poolMigrateMoveAtomID)

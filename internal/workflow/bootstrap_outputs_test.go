@@ -1525,11 +1525,11 @@ func TestMergeExistingMetaKeepsThePairsRepositoryRecords(t *testing.T) {
 		Mode:         topology.PlanModeSimple,
 		GitPushState: topology.GitPushConfigured,
 		RemoteURL:    "https://hq.acme.example/git/a1/todoapp.git",
-		HQ:           &HQRepoRef{AppID: "a1", Repo: "todoapp", Change: 1},
+		HQ:           &HQRepoRef{AppID: "a1", Repo: "todoapp", WiredAt: "2026-10-01T12:00:00Z"},
 	}
 	meta := &ServiceMeta{Hostname: "todoapp", Stages: []topology.StageRef{{Hostname: "todoappstage"}}, Mode: topology.PlanModeStandard}
 	mergeExistingMeta(meta, existing)
-	if meta.HQ == nil || meta.HQ.Repo != "todoapp" || meta.HQ.Change != 1 {
+	if meta.HQ == nil || meta.HQ.Repo != "todoapp" || meta.HQ.WiredAt != existing.HQ.WiredAt {
 		t.Fatalf("an expansion keeps the pair's HQ record, got %+v", meta.HQ)
 	}
 	if meta.GitPushState != topology.GitPushConfigured || meta.RemoteURL != existing.RemoteURL {

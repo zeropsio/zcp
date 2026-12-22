@@ -1350,14 +1350,15 @@ func TestServiceMeta_Repo_NilByDefault(t *testing.T) {
 
 // TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped: a pair record from
 // before deliveries failed fast may still name a delivery owed to HQ
-// (`hq.pending`). It reads as it did otherwise, and its next write leaves the
-// owed delivery out: nothing finishes it any more, and its work is committed
-// in the checkout, which the pair's next delivery sends (spec-mate §10.10).
+// (`hq.pending`), and one from before the change ledger its change, branch
+// and words. It reads as it did otherwise, and its next write leaves them
+// out: the work is committed in the checkout, which the pair's next delivery
+// sends (spec-mate §10.10), and a change is the ledger's.
 func TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	legacy := `{"hostname":"appdev","mode":"standard","stages":[{"hostname":"appstage"}],"bootstrapSession":"s","bootstrappedAt":"2026-10-02",` +
-		`"hq":{"appId":"app-1","repo":"appdev","branch":"mate/p-mate","change":3,"pending":{"title":"Add a footer","since":"2026-10-03T10:00:00Z"}}}`
+		`"hq":{"appId":"app-1","repo":"appdev","branch":"mate/p-mate","change":3,"changeDescription":{"text":"the words","change":3},"pending":{"title":"Add a footer","since":"2026-10-03T10:00:00Z"}}}`
 	path := filepath.Join(dir, "services", "appdev.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -1367,11 +1368,11 @@ func TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped(t *testing.T) {
 	}
 
 	meta, err := ReadServiceMeta(dir, "appdev")
-	if err != nil || meta == nil || meta.HQ == nil || meta.HQ.Repo != "appdev" || meta.HQ.Change != 3 {
+	if err != nil || meta == nil || meta.HQ == nil || meta.HQ.Repo != "appdev" {
 		t.Fatalf("the legacy record reads as %+v, %v; want its HQ record", meta, err)
 	}
 	if err := UpsertServiceMeta(dir, "appdev", func(m *ServiceMeta, _ bool) error {
-		m.HQ.Change = 4
+		m.HQ.WiredAt = "2026-10-04T10:00:00Z"
 		return nil
 	}); err != nil {
 		t.Fatalf("upsert: %v", err)
@@ -1386,8 +1387,13 @@ func TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped(t *testing.T) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	if _, kept := raw.HQ["pending"]; kept || string(raw.HQ["change"]) != "4" {
-		t.Errorf("the record after its next write = %s; want the owed delivery gone and the write applied", data)
+	for _, old := range []string{"pending", "change", "branch", "changeDescription"} {
+		if _, kept := raw.HQ[old]; kept {
+			t.Errorf("the record after its next write still holds hq.%s: %s", old, data)
+		}
+	}
+	if string(raw.HQ["wiredAt"]) != `"2026-10-04T10:00:00Z"` {
+		t.Errorf("the record after its next write = %s; want the write applied", data)
 	}
 }
 

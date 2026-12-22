@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -18,46 +16,6 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// retiredHQ is an HQ the pair was wired at before the Mate moved to the one
-// it links to now: nothing answers there.
-const retiredHQ = "https://retired-hq.invalid"
-
-// retireHQ leaves the lab's wired pair as a zcp from before the move left it:
-// origin, the persisted helper and the record all on retiredHQ, with no
-// record of the credential the dev service holds or of how its code is kept.
-func (l *hqLab) retireHQ() {
-	l.t.Helper()
-	retired := retiredHQ + "/git/" + labApp + "/appdev.git"
-	current := l.git("remote", "get-url", "origin")
-	l.git("config", "--unset-all", "credential."+hqScopeOf(l.t, current)+".helper")
-	l.git("config", "credential."+retiredHQ+".helper", "!f() { echo username=mate; echo password=$GIT_TOKEN; }; f")
-	l.git("remote", "set-url", "origin", retired)
-	if err := workflow.UpdateServiceMeta(l.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
-		m.RemoteURL = retired
-		m.HQ.Origin = nil
-		return nil
-	}); err != nil {
-		l.t.Fatal(err)
-	}
-}
-
-// hqScopeOf is the scope git keeps a helper for remote's host under.
-func hqScopeOf(t *testing.T, remote string) string {
-	t.Helper()
-	u, err := url.Parse(remote)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.Scheme + "://" + u.Host
-}
-
-// gitConfig is every value the pair's checkout holds for key, "" for none.
-func (l *hqLab) gitConfig(key string) string {
-	l.t.Helper()
-	out, _ := l.hq.lab.output(l.t.Context(), "git", "-C", l.pair, "config", "--get-all", key)
-	return strings.TrimSpace(string(out))
-}
-
 // mateStart is the Mate's start as it reaches the pair's dev service.
 func (l *hqLab) mateStart() []string {
 	l.t.Helper()
@@ -66,60 +24,6 @@ func (l *hqLab) mateStart() []string {
 		return hqIdentity(l.rt).ReadMate(hq.MatePartRepos)
 	}))
 	return lines
-}
-
-// TestDevService_WiredAtARetiredHQIsMovedToTheCurrentOne: a pair wired
-// before its Mate moved HQ has origin, git's helper and its record on the
-// retired one and holds a credential HQ no longer takes. The Mate's start —
-// and develop's start, the repository pass — points origin at the pair's
-// repository on the current HQ, gives git a helper for it and none for the
-// retired one, and hands the dev service the Mate's current credential, so
-// plain git in its sessions reaches HQ.
-func TestDevService_WiredAtARetiredHQIsMovedToTheCurrentOne(t *testing.T) {
-	t.Parallel()
-	mateStart := func(l *hqLab) { l.mateStart() }
-	developStart := func(l *hqLab) { l.developStart() }
-	for _, tc := range []struct {
-		name  string
-		start func(*hqLab)
-		// refused: a refused push marked the pair.
-		refused bool
-	}{
-		{name: "the Mate's start", start: mateStart},
-		{name: "develop's start", start: developStart},
-		{name: "the Mate's start, a pair a refused push marked", start: mateStart, refused: true},
-		{name: "develop's start, a pair a refused push marked", start: developStart, refused: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			lab := newHQLab(t)
-			lab.wire()
-			want := lab.git("remote", "get-url", "origin")
-			lab.retireHQ()
-			if tc.refused {
-				degradeGitPushStateToBroken(lab.stateDir, "appdev")
-			}
-
-			tc.start(lab)
-
-			if got := lab.git("remote", "get-url", "origin"); got != want {
-				t.Errorf("origin = %q, want the repository on the current HQ %q", got, want)
-			}
-			if got := lab.meta().RemoteURL; got != want {
-				t.Errorf("the record's remote = %q, want %q", got, want)
-			}
-			if got := lab.gitConfig("credential." + retiredHQ + ".helper"); got != "" {
-				t.Errorf("git still holds a helper for the retired HQ: %q", got)
-			}
-			if held := lab.ssh.gitToken(t.Context(), "svc-appdev"); held != "" {
-				t.Errorf("the dev service holds GIT_TOKEN %q, want no Git credential stored there", held)
-			}
-			if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git fetch -q origin"); err != nil {
-				t.Errorf("git in the dev service cannot reach the current HQ through the relay: %v\n%s", err, out)
-			}
-			assertNoSecretOnDisk(t, lab.stateDir, labKey)
-		})
-	}
 }
 
 // devGitDeps is the lab's Mate as its service reaches it.
@@ -284,16 +188,14 @@ func TestRepositoryPass_APairARefusedPushMarkedKeepsItsBackoffAfterANewCredentia
 	}
 }
 
-// TestDevService_ARemoteThatIsNotItsHQRepositoryIsNeverMoved: only an
-// address of the pair's own repository on an HQ — `/git/[<org>/]<app>/<repo>.git`
-// — is a retired wiring. A record naming any other remote, a GitHub
-// repository an adopt found, is the person's, and its origin stays.
+// TestDevService_ARemoteThatIsNotItsHQRepositoryIsNeverMoved: a record naming
+// a remote that is not on the Mate's HQ — a GitHub repository an adopt found,
+// another git host — is the person's, and its origin stays.
 func TestDevService_ARemoteThatIsNotItsHQRepositoryIsNeverMoved(t *testing.T) {
 	t.Parallel()
 	for _, remote := range []string{
 		"https://github.com/acme/app.git",
-		retiredHQ + "/git/another-app/appdev.git",
-		retiredHQ + "/git/" + labApp + "/another-repo.git",
+		"https://git.example.invalid/git/another-app/appdev.git",
 	} {
 		t.Run(remote, func(t *testing.T) {
 			t.Parallel()
@@ -349,7 +251,6 @@ func TestMateService_EveryCommandOnADevServiceIsBounded(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
-	lab.retireHQ()
 	ssh := &unansweringSSH{}
 	ticks := make(chan time.Time)
 	close(ticks)

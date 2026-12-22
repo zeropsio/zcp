@@ -413,8 +413,7 @@ func lazySelf(ask func() hq.MateRead) func() hq.MateRead {
 	return sync.OnceValue(ask)
 }
 
-// keepHQPairCurrent is one wired pair's turn of a pass: moved off an HQ the
-// Mate no longer links to (moveFromRetiredHQ), wired again in the
+// keepHQPairCurrent is one wired pair's turn of a pass: wired again in the
 // application HQ holds the Mate in now, if that moved, how its code is kept
 // (recordHQOrigin), its checkout's origin on its repository in HQ
 // (hqPairOrigin), and its `main` against HQ's (hqPairMain). Its repository's changes are the
@@ -430,14 +429,13 @@ func keepHQPairCurrent(
 	self func() hq.MateRead,
 	m *workflow.ServiceMeta,
 ) (string, bool) {
-	moved, _ := moveFromRetiredHQ(ctx, sshDeployer, stateDir, hqc, m)
 	read := self()
 	if read.Err() != nil {
-		return joinNext(moved, read.Standing()), false
+		return read.Standing(), false
 	}
 	app, err := read.App()
 	if err != nil {
-		return joinNext(moved, err.Error()), false
+		return err.Error(), false
 	}
 	if app == nil {
 		return "HQ holds this Mate in no application now, so its repository takes nothing from it — it will once the Mate is in one; nothing else is blocked.", false
@@ -448,14 +446,14 @@ func keepHQPairCurrent(
 	}
 	state, err := read.State()
 	if err != nil {
-		return joinNext(moved, err.Error()), false
+		return err.Error(), false
 	}
 	if _, err := read.Repo(m.HQ.Repo); err != nil {
-		return joinNext(moved, err.Error()), false
+		return err.Error(), false
 	}
 	recordHQOrigin(stateDir, m, state)
 	lines := []string{}
-	for _, line := range []string{moved, hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m), hqPairMain(ctx, sshDeployer, httpClient, rt, hqc, m)} {
+	for _, line := range []string{hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m), hqPairMain(ctx, sshDeployer, httpClient, rt, hqc, m)} {
 		if line != "" {
 			lines = append(lines, line)
 		}
@@ -688,8 +686,8 @@ func wireHQPair(
 			return attempt
 		}
 	}
-	left, err := recordHQWiring(stateDir, m, repo, remote)
-	if err != nil {
+	prior := m.HQ
+	if err := recordHQWiring(stateDir, m, repo, remote); err != nil {
 		return hqWiringOutcome{line: fmt.Sprintf("repository %q is wired but recording it failed (%v) — the next pass re-reads it.", repo.Name, err)}
 	}
 	// Wiring can keep the origin it replaced as a remote of its own. Read
@@ -700,8 +698,16 @@ func wireHQPair(
 	}
 
 	line := fmt.Sprintf("repository %q wired in HQ; work goes on branches cut from %q and lands on it by a person's merge, never by pushing %q", repo.Name, hqBase, hqBase)
-	if left != 0 {
-		line += fmt.Sprintf(". This Mate moved to another application, and #%d stays in the one it was opened in", left)
+	if prior != nil && prior.AppID != repo.AppID {
+		var left []string
+		for _, c := range changesIn(hqChanges(stateDir), prior.AppID, prior.Repo) {
+			if c.Told == nil || c.Told.State == hq.ChangeOpen {
+				left = append(left, fmt.Sprintf("#%d", c.Number))
+			}
+		}
+		if len(left) > 0 {
+			line += ". This Mate moved to another application; still in the one it left: " + strings.Join(left, ", ")
+		}
 	}
 	if kept := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m); kept != "" {
 		line += "; " + kept
@@ -715,13 +721,6 @@ func wireHQCheckout(ctx context.Context, httpClient ops.HTTPDoer, sshDeployer op
 	relayed, err := hqRelayed(sshDeployer, httpClient, rt)
 	if err != nil {
 		return hqWiringOutcome{line: fmt.Sprintf("repository %q is ready in HQ but git cannot reach it: %v — retrying on the next pass.", repoName, err)}
-	}
-	// A wired pair's remote on an HQ the Mate no longer links to is zcp's
-	// own wiring: it moves to the current HQ first.
-	if hqPairWired(m) {
-		if line, moved := moveFromRetiredHQ(ctx, sshDeployer, stateDir, hqc, m); !moved {
-			return hqWiringOutcome{line: line}
-		}
 	}
 	// A remote on this Mate's HQ is ours to point again — a wiring that
 	// stopped half-way, or the application the Mate left; any other one the
@@ -771,23 +770,20 @@ func wireHQCheckout(ctx context.Context, httpClient ops.HTTPDoer, sshDeployer op
 
 // recordHQWiring records an available repository. A pool's delivery fields
 // follow in the same write because it has no checkout to point at origin.
-func recordHQWiring(stateDir string, m *workflow.ServiceMeta, repo hq.Repo, remote string) (int, error) {
-	var (
-		left     int
-		recorded *workflow.ServiceMeta
-	)
+func recordHQWiring(stateDir string, m *workflow.ServiceMeta, repo hq.Repo, remote string) error {
+	var recorded *workflow.ServiceMeta
 	if err := workflow.UpdateServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta) error {
-		meta.HQ, left = wiredHQRecord(meta.HQ, repo)
+		meta.HQ = wiredHQRecord(meta.HQ, repo)
 		if meta.DevIsPool() {
 			meta.GitPushState, meta.RemoteURL, meta.TrackedRef = topology.GitPushConfigured, remote, hqBase
 		}
 		recorded = meta
 		return nil
 	}); err != nil {
-		return 0, fmt.Errorf("record HQ wiring: %w", err)
+		return fmt.Errorf("record HQ wiring: %w", err)
 	}
 	*m = *recorded
-	return left, nil
+	return nil
 }
 
 var hqBranchURLAuthority = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s\p{Z}/?#<>"]*@[^\s\p{Z}/?#<>"]*`)
@@ -831,21 +827,14 @@ func reservedRepository(hostname, repoName string) (line, remedy string) {
 }
 
 // wiredHQRecord is the pair's HQ record once it is wired to repo. Wired
-// again to the same repository it keeps everything else; wired to another —
-// the Mate moved to another application — its change stays with the old
-// application (left is the change left there, 0 for none).
-func wiredHQRecord(prior *workflow.HQRepoRef, repo hq.Repo) (record *workflow.HQRepoRef, left int) {
-	wiredAt := time.Now().UTC().Format(time.RFC3339)
+// again to the same repository it keeps everything else.
+func wiredHQRecord(prior *workflow.HQRepoRef, repo hq.Repo) *workflow.HQRepoRef {
+	record := workflow.HQRepoRef{AppID: repo.AppID, Repo: repo.Name}
 	if prior != nil && prior.AppID == repo.AppID && prior.Repo == repo.Name {
-		kept := *prior
-		kept.WiredAt = wiredAt
-		return &kept, 0
+		record = *prior
 	}
-	record = &workflow.HQRepoRef{AppID: repo.AppID, Repo: repo.Name, WiredAt: wiredAt}
-	if prior != nil {
-		left = prior.Change
-	}
-	return record, left
+	record.WiredAt = time.Now().UTC().Format(time.RFC3339)
+	return &record
 }
 
 // hqRelayed runs zcp's own git against HQ in a pair's dev service as relayed

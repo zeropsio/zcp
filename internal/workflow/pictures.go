@@ -201,17 +201,12 @@ func RecordPictureUpload(stateDir, id, target, url string) error {
 // longer than bounds.keepFor before now, and, newest to oldest, every one past
 // bounds.maxBytes of files on disk; never the newest, nor one a kept
 // description names. A forgotten picture loses its file, and its entry too
-// unless it is on one of the Mate's current changes — one the change ledger
-// keeps, or a pair's record an older zcp wrote — and younger than
-// PictureAddressKeepFor (its address is all that is left then); an entry
-// whose file is already gone is forgotten the same way. Nothing is pruned
-// while the pairs' directory or the ledger cannot be read: which pictures a
-// kept description names is unknown then.
+// unless it is on one of the Mate's current changes, one the change ledger
+// keeps, and younger than PictureAddressKeepFor (its address is all that is
+// left then); an entry whose file is already gone is forgotten the same way.
+// Nothing is pruned while the ledger cannot be read: which pictures a kept
+// description names is unknown then.
 func prunePictures(stateDir string, index *pictureIndex, now time.Time, bounds pictureBounds) {
-	metas, err := readablePairs(stateDir)
-	if err != nil {
-		return
-	}
 	changes, err := ListHQChanges(stateDir)
 	if err != nil {
 		return
@@ -224,20 +219,6 @@ func prunePictures(stateDir string, index *pictureIndex, now time.Time, bounds p
 			for _, id := range PictureRefs(c.Description.Text) {
 				named[id] = true
 			}
-		}
-	}
-	for _, m := range metas {
-		if m.HQ == nil {
-			continue
-		}
-		if m.HQ.Change != 0 {
-			current[PictureTarget(m.HQ.AppID, m.HQ.Change)] = true
-		}
-		if m.HQ.ChangeDescription == nil {
-			continue
-		}
-		for _, id := range PictureRefs(m.HQ.ChangeDescription.Text) {
-			named[id] = true
 		}
 	}
 	keepFile := make([]bool, len(index.Pictures))
@@ -287,27 +268,6 @@ func addressKept(pic Picture, current map[string]bool, now time.Time) bool {
 		}
 	}
 	return false
-}
-
-// readablePairs is every pair record that parses. One that does not is
-// skipped: its words could never go onto a change either. Only a directory
-// that cannot be read fails it.
-func readablePairs(stateDir string) ([]*ServiceMeta, error) {
-	dir, names, err := serviceMetaFiles(stateDir)
-	if err != nil {
-		return nil, err
-	}
-	var metas []*ServiceMeta
-	for _, name := range names {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		if meta, err := parseMeta(data); err == nil && meta != nil {
-			metas = append(metas, meta)
-		}
-	}
-	return metas, nil
 }
 
 // pictureFileSize is the size of the picture id's file, and whether it is on

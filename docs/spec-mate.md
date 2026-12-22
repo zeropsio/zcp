@@ -6446,11 +6446,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   `TestOpenChange_AnswerLost_AnswersTheChangeItOpened`,
   `TestOpenChange_AnswerAndStateLost_SaysUnknownNeverNothing`). A describe needs no such read: it
   puts the same words again, and HQ has no read of a change's words (*A describe waits out an HQ
-  that is away*, below). The pairs' records an earlier zcp wrote (`ServiceMeta.HQ {change,
-  branch, changeDescription}`) move into the ledger at every read of it, one change however many
-  pairs share its repository, and are cleared (`TestHQChangeLedger_MigrationFromPairsDedupsAcrossPairs`);
-  released zcp recorded the Mate's local branch `mate/<mateId>` under the same key, which moves in
-  as its change's `mate/<mateId>/<n>`. In a
+  that is away*, below). A pair's record (`ServiceMeta.HQ`) names its
+  repository, never a change (`TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped`). In a
   repository whose code is kept on GitHub (`origin.mode` `github`, read from the Mate's state (§2.8)
   at the call and recorded, the pair's record when no state was heard) the branch is pushed to
   origin, HQ, like any other, and the answer adds that HQ alone pushes to GitHub: it puts the
@@ -6736,14 +6733,9 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   checkout, a sync's push, the release guard's fetch — runs as a relayed script, and the agent's
   runs through `zcp git <alias>` (`spec-workflows.md` §8 DP-12, DP-16). A pool's warm clone of a repository on HQ
   runs as a relayed script that a zcp process of its own holds until the clone ends (DP-32).
-- **A Mate moved to another HQ.** A wired pair whose record names its own repository
-  (`/git/[<org>/]<app>/<repo>.git` of its HQ record) on another host than the HQ the Mate links to now
-  was wired before the move; any other remote is the person's and is never moved. At the Mate's service start, and at
-  every repository pass, its checkout's `origin` is pointed at the repository's address on the
-  current HQ while it still names the retired one (an origin anywhere else is not moved), git's
-  helper for the retired host goes and HQ's is written for the current one, and the record follows.
-  A pair keyed by its dev pool has no checkout to point: only its record follows.
-  A start that could not finish — the dev service stopped, HQ not answering — is taken again on the
+- **A remote outside this Mate's HQ** is the person's: neither the Mate's service start nor the
+  repository pass moves it (`TestDevService_ARemoteThatIsNotItsHQRepositoryIsNeverMoved`).
+- **A start that could not finish** — the dev service stopped, HQ not answering — is taken again on the
   pass's backoff; each command on a dev service is bounded
   to 15 s. A pair a refused push marked keeps the pass's backoff: the pass wires it again. The project key
   is never written into the dev service or a pool: they run the application's code and its dependencies. The

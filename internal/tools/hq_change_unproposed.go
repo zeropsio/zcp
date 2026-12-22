@@ -29,7 +29,7 @@ func unproposedLeaseBranches(stateDir string, rt runtime.Info, pools []string) [
 	if err != nil {
 		return nil
 	}
-	changes, _ := workflow.PeekHQChanges(stateDir)
+	changes, _ := workflow.ListHQChanges(stateDir)
 	seen := map[string]bool{}
 	var out []unproposedBranch
 	for _, l := range leases {

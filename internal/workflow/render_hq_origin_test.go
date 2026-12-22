@@ -56,25 +56,6 @@ func TestRenderStatus_ADevHalfSaysHowItsRepositorysCodeIsKept(t *testing.T) {
 	}
 }
 
-// TestRenderStatus_NoPairNamesAChange: a change is its repository's, so no
-// pair's line names one — not the dev half's of a pair whose record an older
-// zcp wrote with a change, nor its stage's.
-func TestRenderStatus_NoPairNamesAChange(t *testing.T) {
-	t.Parallel()
-	meta := &ServiceMeta{
-		Hostname: "appdev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
-		BootstrappedAt: "2026-10-22", GitPushState: topology.GitPushConfigured,
-		HQ: &HQRepoRef{AppID: "app-1", Repo: "app", Change: 7, Branch: "fix-login"},
-	}
-	runtime := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
-	for _, host := range []string{"appdev", "appstage"} {
-		line := renderServiceLine(buildOneSnapshot(platform.ServiceStack{Name: host, Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: runtime}, meta, nil))
-		if strings.Contains(line, "change") {
-			t.Errorf("%s's line names a change: %s", host, line)
-		}
-	}
-}
-
 // TestRenderStatus_ChangesBlockPerRepository: status names each repository's
 // changes in one line — by number and branch, with their standing and the
 // leases on their branch — and the branches leases hold with no change yet.

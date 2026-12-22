@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -280,13 +279,12 @@ func devGitStateChanged(read hq.MateRead, stateDir string) bool {
 	return false
 }
 
-// startDevGit is the Mate's start for every wired pair's dev service: a pair
-// wired at an HQ the Mate no longer links to is moved to the current one
-// (moveFromRetiredHQ), and origin is its repository in HQ, moved there from
-// GitHub where an older zcp pointed it (hqPairOrigin) — a move develop's
-// start tells the agent, since nothing said here reaches it. settled is false when a pair could not be brought there —
-// HQ or the dev service not answering — so the caller tries again. self is
-// the look's read of the Mate's state.
+// startDevGit is the Mate's start for every wired pair's dev service: origin
+// is its repository in HQ, moved there from GitHub where an older zcp pointed
+// it (hqPairOrigin) — a move develop's start tells the agent, since nothing
+// said here reaches it. settled is false when a pair could not be brought
+// there — HQ or the dev service not answering — so the caller tries again.
+// self is the look's read of the Mate's state.
 func startDevGit(
 	ctx context.Context,
 	httpClient ops.HTTPDoer,
@@ -321,20 +319,10 @@ func startPairDevGit(
 	self func() hq.MateRead,
 	m *workflow.ServiceMeta,
 ) (string, bool) {
-	var said []string
-	settled := true
-	say := func(line string) {
-		if line != "" {
-			said = append(said, line)
-		}
-	}
-	line, moved := moveFromRetiredHQ(ctx, sshDeployer, stateDir, hqc, m)
-	say(line)
-	settled = settled && moved
 	// Where origin points is the pass's to keep for a pair set up to push; a
 	// pair a refused push marked is wired again by the pass instead.
 	if m.GitPushState != topology.GitPushConfigured {
-		return strings.Join(said, "; "), settled
+		return "", true
 	}
 	read := self()
 	state, err := read.State()
@@ -342,14 +330,11 @@ func startPairDevGit(
 		err = mateRepositoryReadError(read)
 	}
 	if err != nil {
-		say(err.Error())
-		return strings.Join(said, "; "), false
+		return err.Error(), false
 	}
 	recordHQOrigin(stateDir, m, state)
-	line = hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m)
-	say(line)
-	settled = settled && !strings.Contains(line, "could not")
-	return strings.Join(said, "; "), settled
+	line := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m)
+	return line, !strings.Contains(line, "could not")
 }
 
 // wiredDevGitPairs is this Mate's HQ and the hostnames of its wired pairs,
@@ -390,68 +375,6 @@ func withPairLocked(ctx context.Context, stateDir, hostname string, turn func(*w
 		return "", true
 	}
 	return turn(m)
-}
-
-// moveFromRetiredHQ moves a wired pair whose record names its repository on
-// another HQ than the one the Mate links to — wired before the Mate moved —
-// to the repository's address on the current one: the checkout's origin
-// while it still names the retired repository, git's helper, and the record.
-// moved is false when the move could not be made; "" and true when there is
-// nothing to move. A pair keyed by its dev pool has no checkout of its own —
-// the pool's hostname reaches a random container of it, possibly someone's
-// lease (docs/spec-workflows.md §8 PS-3) — so only its record follows.
-func moveFromRetiredHQ(ctx context.Context, sshDeployer ops.SSHDeployer, stateDir string, hqc hq.Client, m *workflow.ServiceMeta) (string, bool) {
-	retired := m.RemoteURL
-	if !isRetiredHQRepository(retired, hqc.Address(), m.HQ) {
-		return "", true
-	}
-	current, err := hqc.RepoURL(m.HQ.AppID, m.HQ.Repo)
-	if err != nil {
-		return fmt.Sprintf("it is wired at %s, an HQ this Mate no longer links to, and its repository on %s cannot be named: %v", retired, hqc.Address(), err), false
-	}
-	var out []byte
-	if !m.DevIsPool() {
-		out, err = sshDeployer.ExecSSH(ctx, m.Hostname, ops.BuildGitHQMoveCommand(hqPairWorkingDir(m), retired, current, hqc.Address()))
-	}
-	if err != nil {
-		return fmt.Sprintf("it is wired at %s, an HQ this Mate no longer links to, and its checkout could not be moved to %s (%v) — retrying", retired, current, err), false
-	}
-	if err := workflow.UpsertServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta, existed bool) error {
-		if !existed || meta.RemoteURL != retired {
-			return workflow.ErrSkipWrite
-		}
-		meta.RemoteURL = current
-		return nil
-	}); err != nil {
-		return fmt.Sprintf("its checkout is on %s now, but recording it failed (%v) — retrying", current, err), false
-	}
-	m.RemoteURL = current
-	if !strings.Contains(string(out), ops.HQMovedMarker) {
-		return "", true
-	}
-	return fmt.Sprintf("it was wired at %s, an HQ this Mate no longer links to, so its checkout's origin is its repository on the current HQ now (%s)", retired, current), true
-}
-
-// isRetiredHQRepository reports whether remote is the repository ref names
-// on an HQ other than the one at address: https, a path of
-// `/git/[<org>/]<app>/<repo>.git` naming ref's application and repository,
-// on another host. Only such an address is a wiring zcp made before the Mate
-// moved; any other remote — a GitHub repository an adopt recorded — is the
-// person's.
-func isRetiredHQRepository(remote, address string, ref *workflow.HQRepoRef) bool {
-	if remote == "" || ref == nil || ops.IsHQRemote(remote, address) {
-		return false
-	}
-	u, err := url.Parse(remote)
-	if err != nil || !strings.EqualFold(u.Scheme, "https") {
-		return false
-	}
-	segments := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
-	if n := len(segments); n < 3 || n > 4 || segments[0] != "git" {
-		return false
-	}
-	tail := segments[len(segments)-2:]
-	return tail[0] == ref.AppID && tail[1] == ref.Repo+".git"
 }
 
 // boundedSSH runs each command within devGitSSHWithin.

@@ -176,9 +176,8 @@ func (m *ServiceMeta) SetRepoBaseline(appVersionID string, provenance topology.R
 }
 
 // HQRepoRef is what a pair needs to keep working on its repository in HQ
-// across sessions: which repository it is, and its change toward `main`.
-// `main` moves only by a person's merge, so the Mate's work lands through a
-// change.
+// across sessions: which repository it is. The Mate's changes there are the
+// change ledger's (HQChange), never a pair's.
 type HQRepoRef struct {
 	// AppID is the HQ application the repository belongs to — the one HQ held
 	// the Mate in when it was wired. A Mate moved to another application is
@@ -189,18 +188,6 @@ type HQRepoRef struct {
 	Repo string `json:"repo"`
 	// WiredAt is when the repository was wired, RFC3339.
 	WiredAt string `json:"wiredAt,omitempty"`
-	// Change is the number of the Mate's open change in Repo as the Mate's
-	// own state in HQ last named it, 0 for none. Recorded rather than
-	// re-derived: a pass reads what became of it from that state.
-	Change int `json:"change,omitempty"`
-	// Branch is the branch Change is bound to, by its short name, as HQ named
-	// it — the work's place, a handed change's included; "" for none, or a
-	// change recorded before branches were.
-	Branch string `json:"branch,omitempty"`
-	// ChangeDescription is what the Mate wrote about its change while HQ did
-	// not take the edit: there only until the change carries it, and never
-	// longer than the change it was written for.
-	ChangeDescription *ChangeDescription `json:"changeDescription,omitempty"`
 	// Origin is how the Mate's own state in HQ last said Repo's code is
 	// kept; nil until zcp read it from an HQ that names its repositories.
 	// Recorded so status names it without asking HQ.

@@ -10,8 +10,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // fakePNG is not a picture anyone could look at; the store never decodes one.
@@ -130,12 +128,7 @@ func TestKeepPicture_ForgetsByAgeAndSize(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
 			if tt.described != "" {
-				if err := WriteServiceMeta(stateDir, &ServiceMeta{
-					Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}, BootstrapSession: "test", BootstrappedAt: "2026-09-29",
-					HQ: &HQRepoRef{AppID: "a1", Repo: "appdev", ChangeDescription: &ChangeDescription{Text: tt.described}},
-				}); err != nil {
-					t.Fatalf("WriteServiceMeta: %v", err)
-				}
+				writeChange(t, stateDir, 1, tt.described)
 			}
 			for i, after := range tt.taken {
 				if _, err := keepPicture(stateDir, fakePNG(i+1), 800, 600, start.Add(after), tt.bounds); err != nil {
@@ -164,18 +157,16 @@ func TestKeepPicture_ForgetsByAgeAndSize(t *testing.T) {
 	}
 }
 
-// writePair writes a pair whose current change in HQ is appdev#change of
-// application a1, with words kept for it when described is not "".
-func writePair(t *testing.T, stateDir string, change int, described string) {
+// writeChange keeps change number of application a1's repository appdev in
+// the ledger, with words kept for it when described is not "".
+func writeChange(t *testing.T, stateDir string, number int, described string) {
 	t.Helper()
-	ref := &HQRepoRef{AppID: "a1", Repo: "appdev", Change: change}
+	c := HQChange{AppID: "a1", Repos: []string{"appdev"}, Number: number, Branch: "fix-login", Source: HQChangeFromOpen}
 	if described != "" {
-		ref.ChangeDescription = &ChangeDescription{Text: described, Change: change}
+		c.Description = &ChangeDescription{Text: described, Change: number}
 	}
-	if err := WriteServiceMeta(stateDir, &ServiceMeta{
-		Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}, BootstrapSession: "test", BootstrappedAt: "2026-09-29", HQ: ref,
-	}); err != nil {
-		t.Fatalf("WriteServiceMeta: %v", err)
+	if err := RecordHQChange(stateDir, c); err != nil {
+		t.Fatalf("RecordHQChange: %v", err)
 	}
 }
 
@@ -196,16 +187,18 @@ func TestKeepPicture_PrunedPictureKeepsItsAddress(t *testing.T) {
 		pruneAfter    time.Duration // when the picture that prunes is taken
 		wantAddress   bool
 	}{
-		{name: "its change is the pair's current one", currentChange: 1, pruneAfter: 72 * time.Hour, wantAddress: true},
-		{name: "the pair moved on to another change", currentChange: 2, pruneAfter: 72 * time.Hour},
-		{name: "the pair has no change now", pruneAfter: 72 * time.Hour},
+		{name: "its change is the Mate's current one", currentChange: 1, pruneAfter: 72 * time.Hour, wantAddress: true},
+		{name: "the Mate moved on to another change", currentChange: 2, pruneAfter: 72 * time.Hour},
+		{name: "the Mate has no change now", pruneAfter: 72 * time.Hour},
 		{name: "older than an address is kept", currentChange: 1, pruneAfter: PictureAddressKeepFor + time.Hour},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
-			writePair(t, stateDir, tt.currentChange, "")
+			if tt.currentChange != 0 {
+				writeChange(t, stateDir, tt.currentChange, "")
+			}
 			for i := 1; i <= 2; i++ {
 				if _, err := keepPicture(stateDir, fakePNG(i), 800, 600, start, bounds); err != nil {
 					t.Fatalf("keep picture %d: %v", i, err)
@@ -292,7 +285,7 @@ func TestKeptPicture_ReadsWithoutWriting(t *testing.T) {
 func TestKeepPicture_EntryWithoutItsFile(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	writePair(t, stateDir, 1, "")
+	writeChange(t, stateDir, 1, "")
 	for i := 1; i <= 3; i++ {
 		if _, err := KeepPicture(stateDir, fakePNG(i), 800, 600); err != nil {
 			t.Fatalf("KeepPicture %d: %v", i, err)
@@ -376,22 +369,20 @@ func TestKeepPicture_CountsTheBytesOnDisk(t *testing.T) {
 	}
 }
 
-// TestKeepPicture_UnreadablePairRecords: a pair record that cannot be parsed
-// is skipped — its words could never go on anyway — and the prune goes on
-// for the rest; only a pairs' directory that cannot be read at all stops
-// it, since what a kept description names is unknown then.
-func TestKeepPicture_UnreadablePairRecords(t *testing.T) {
+// PIC-UNREADLEDGER — A change's file that cannot be parsed is skipped and the prune goes on for the rest; a ledger that cannot be read at all stops the prune, since which pictures a kept description names is unknown then. Breaks: a picture a described change shows is deleted while the ledger is unreadable.
+// witness: internal/workflow/pictures.go | changes, err := ListHQChanges(stateDir) → changes, err := func() ([]HQChange, error) { c, _ := ListHQChanges(stateDir); return c, nil }()
+func TestKeepPicture_PICUnreadLedger(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
-		spoil    func(t *testing.T, servicesDir string)
+		spoil    func(t *testing.T, ledger string)
 		wantKept []string
 	}{
 		{
 			name: "an unparseable record",
 			spoil: func(t *testing.T, dir string) {
 				t.Helper()
-				if err := os.WriteFile(filepath.Join(dir, "webdev.json"), []byte("{not json"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "a1", "2.json"), []byte("{not json"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -416,8 +407,8 @@ func TestKeepPicture_UnreadablePairRecords(t *testing.T) {
 				t.Skip("root reads any directory")
 			}
 			stateDir := t.TempDir()
-			writePair(t, stateDir, 1, "![The count](shot-1)")
-			tt.spoil(t, filepath.Join(stateDir, "services"))
+			writeChange(t, stateDir, 1, "![The count](shot-1)")
+			tt.spoil(t, filepath.Join(stateDir, hqChangesDir))
 			bounds := pictureBounds{keepFor: 48 * time.Hour, maxBytes: 1}
 			for i := 1; i <= 3; i++ {
 				if _, err := keepPicture(stateDir, fakePNG(i), 800, 600, time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC), bounds); err != nil {

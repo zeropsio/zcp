@@ -11,6 +11,13 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
+// When devKeyedPair's repository was wired, and when a write made while the
+// pair moves wired it again.
+const (
+	pairWiredAt      = "2026-10-01T12:00:00Z"
+	pairWiredAgainAt = "2026-10-09T12:00:00Z"
+)
+
 // devKeyedPair is a dev/stage pair as the retire finds it: keyed by its dev
 // service, every carried and every dropped field set.
 func devKeyedPair() *ServiceMeta {
@@ -37,8 +44,7 @@ func devKeyedPair() *ServiceMeta {
 		},
 		Repo: &topology.Repo{BaselineAppVersion: "av-1", Provenance: topology.RepoProvenanceExisting},
 		HQ: &HQRepoRef{
-			AppID: "app-1", Repo: "appdev", WiredAt: "2026-10-01T12:00:00Z",
-			Change: 7, Branch: "feat-x",
+			AppID: "app-1", Repo: "appdev", WiredAt: pairWiredAt,
 		},
 	}
 }
@@ -232,7 +238,7 @@ func TestMigratePairToPool_Resume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		moved.HQ.Change = 8 // HQ wrote to the pool-keyed pair before the cut
+		moved.HQ.WiredAt = pairWiredAgainAt // HQ wrote to the pool-keyed pair before the cut
 		if err := WriteServiceMeta(dir, moved); err != nil {
 			t.Fatal(err)
 		}
@@ -240,8 +246,8 @@ func TestMigratePairToPool_Resume(t *testing.T) {
 		if err != nil {
 			t.Fatalf("MigratePairToPool: %v", err)
 		}
-		if got.HQ.Change != 8 {
-			t.Errorf("the finished move lost HQ's write: change %d", got.HQ.Change)
+		if got.HQ.WiredAt != pairWiredAgainAt {
+			t.Errorf("the finished move lost HQ's write: wired at %s", got.HQ.WiredAt)
 		}
 		if files := metaFiles(t, dir); !reflect.DeepEqual(files, []string{"apppool.json"}) {
 			t.Errorf("files = %v, want only apppool.json", files)
@@ -282,7 +288,7 @@ func TestRevertPoolPair_InverseOfWhatTheFileHoldsNow(t *testing.T) {
 	}
 	// HQ moved on while the pair was keyed by the pool.
 	if err := UpdateServiceMeta(dir, "apppool", func(m *ServiceMeta) error {
-		m.HQ.Change, m.HQ.Branch = 9, "feat-y"
+		m.HQ.WiredAt = pairWiredAgainAt
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -293,7 +299,7 @@ func TestRevertPoolPair_InverseOfWhatTheFileHoldsNow(t *testing.T) {
 		t.Fatalf("RevertPoolPair: %v", err)
 	}
 	want := devKeyedPair()
-	want.HQ.Change, want.HQ.Branch = 9, "feat-y"
+	want.HQ.WiredAt = pairWiredAgainAt
 	onDisk, err := ReadServiceMeta(dir, "appdev")
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +327,7 @@ func TestRevertPoolPair_HalfDoneMove_TakesThePoolKeyedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved.HQ.Change = 8
+	moved.HQ.WiredAt = pairWiredAgainAt
 	if err := WriteServiceMeta(dir, moved); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +335,7 @@ func TestRevertPoolPair_HalfDoneMove_TakesThePoolKeyedFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RevertPoolPair: %v", err)
 	}
-	if got.Hostname != "appdev" || got.HQ.Change != 8 || got.DevIsPool() {
+	if got.Hostname != "appdev" || got.HQ.WiredAt != pairWiredAgainAt || got.DevIsPool() {
 		t.Errorf("reverted %+v; want the dev-keyed pair carrying the pool file's write", got)
 	}
 	if files := metaFiles(t, dir); !reflect.DeepEqual(files, []string{"appdev.json"}) {
@@ -559,7 +565,7 @@ func TestMigratePairToPools_Resume(t *testing.T) {
 			t.Fatal(err)
 		}
 		web := devKeyedMultiPart().partOnPool("appdev", multiPartMoves()[0], []string{"webpool", "apipool"})
-		web.HQ.Change = 8
+		web.HQ.WiredAt = pairWiredAgainAt
 		if err := WriteServiceMeta(dir, web); err != nil {
 			t.Fatal(err)
 		}
@@ -567,8 +573,8 @@ func TestMigratePairToPools_Resume(t *testing.T) {
 		if err != nil {
 			t.Fatalf("MigratePairToPools: %v", err)
 		}
-		if got[0].HQ.Change != 8 || got[1].HQ.Change != 7 {
-			t.Errorf("changes = %d, %d; want the written part kept and the other carried", got[0].HQ.Change, got[1].HQ.Change)
+		if got[0].HQ.WiredAt != pairWiredAgainAt || got[1].HQ.WiredAt != pairWiredAt {
+			t.Errorf("wired at %s, %s; want the written part kept and the other carried", got[0].HQ.WiredAt, got[1].HQ.WiredAt)
 		}
 		if files := metaFiles(t, dir); !reflect.DeepEqual(files, []string{"apipool.json", "webpool.json"}) {
 			t.Errorf("files = %v", files)
@@ -634,7 +640,7 @@ func TestRevertPoolPairs_MergesWhatTheFilesHoldNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := UpdateServiceMeta(dir, "webpool", func(m *ServiceMeta) error {
-		m.HQ.Change, m.HQ.Branch = 9, "feat-y"
+		m.HQ.WiredAt = pairWiredAgainAt
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -651,7 +657,7 @@ func TestRevertPoolPairs_MergesWhatTheFilesHoldNow(t *testing.T) {
 		t.Fatalf("RevertPoolPairs: %v", err)
 	}
 	want := devKeyedMultiPart()
-	want.HQ.Change, want.HQ.Branch = 9, "feat-y"
+	want.HQ.WiredAt = pairWiredAgainAt
 	want.PublicAccess["apistage"] = topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}
 	onDisk, err := ReadServiceMeta(dir, "appdev")
 	if err != nil {

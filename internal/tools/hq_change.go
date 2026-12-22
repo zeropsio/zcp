@@ -27,11 +27,10 @@ const hqBase = "main"
 // changeTitleRunes bounds a title: HQ keeps at most 120 characters.
 const changeTitleRunes = 120
 
-// hqChanges is every change the ledger keeps, the pairs' records an older zcp
-// wrote moved into it first (workflow.HQChanges). A ledger that cannot be
-// read reads as none: every reader says only what it knows.
+// hqChanges is every change the ledger keeps. A ledger that cannot be read
+// reads as none: every reader says only what it knows.
 func hqChanges(stateDir string) []workflow.HQChange {
-	changes, _ := workflow.HQChanges(stateDir)
+	changes, _ := workflow.ListHQChanges(stateDir)
 	return changes
 }
 

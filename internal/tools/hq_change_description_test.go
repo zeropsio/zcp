@@ -461,7 +461,7 @@ func TestDescribeChange_Refusals(t *testing.T) {
 				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
 					Hostname: dev, Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: strings.TrimSuffix(dev, "dev") + "stage"}},
 					BootstrapSession: "test", BootstrappedAt: "2026-10-02", GitPushState: topology.GitPushConfigured,
-					HQ: &workflow.HQRepoRef{AppID: labApp, Repo: dev, Change: 1},
+					HQ: &workflow.HQRepoRef{AppID: labApp, Repo: dev},
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -491,11 +491,6 @@ func TestDescribeChange_Refusals(t *testing.T) {
 			}
 			if len(fake.calls) != 0 {
 				t.Errorf("a refusal asked HQ %v; it must ask nothing", fake.calls)
-			}
-			for _, dev := range tt.pairs {
-				if m, _ := workflow.FindServiceMeta(stateDir, dev); m.HQ.ChangeDescription != nil {
-					t.Errorf("%s keeps %+v after a refusal", dev, m.HQ.ChangeDescription)
-				}
 			}
 			kept, err := workflow.ListHQChanges(stateDir)
 			if err != nil {

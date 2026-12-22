@@ -41,7 +41,10 @@ func TestHQPass_HWPoolApp_RecordsTheRepositoryInTheNewApplication(t *testing.T) 
 				BootstrapSession: "test", BootstrappedAt: "2026-11-30",
 			}
 			if !tt.unwired {
-				meta.HQ = &workflow.HQRepoRef{AppID: "old", Repo: "app", Change: 7}
+				meta.HQ = &workflow.HQRepoRef{AppID: "old", Repo: "app"}
+				if err := workflow.RecordHQChange(stateDir, workflow.HQChange{AppID: "old", Repos: []string{"app"}, Number: 7, Branch: "fix-login"}); err != nil {
+					t.Fatal(err)
+				}
 				meta.RemoteURL = oldRemote
 			}
 			if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
@@ -94,11 +97,8 @@ func TestHQPass_HWPoolApp_RecordsTheRepositoryInTheNewApplication(t *testing.T) 
 			if got.HQ == nil || got.HQ.AppID != tt.app || got.HQ.Repo != "app" || got.RemoteURL != tt.remote {
 				t.Fatalf("pair points at %+v, %q; want app in %s", got.HQ, got.RemoteURL, tt.app)
 			}
-			if tt.wired && (ensured != "app" || got.HQ.Change != 0 || got.GitPushState != topology.GitPushConfigured || got.TrackedRef != "main") {
+			if tt.wired && (ensured != "app" || got.GitPushState != topology.GitPushConfigured || got.TrackedRef != "main") {
 				t.Errorf("ensured %q, record %+v, git-push %s, tracked ref %q", ensured, got.HQ, got.GitPushState, got.TrackedRef)
-			}
-			if tt.refused && got.HQ.Change != 7 {
-				t.Errorf("refused move dropped change #7: %+v", got.HQ)
 			}
 		})
 	}

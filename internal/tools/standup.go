@@ -1124,7 +1124,7 @@ func (d standupDeps) recordPoolRepository(ctx context.Context, hqc hq.Client, ap
 			"Tell the person the recipe's buildFromGit for this part's stage names a repository that does not exist; the recipe repository's AI Agent tier needs fixing before this part can stand up.")
 		return
 	}
-	if _, err := recordHQWiring(d.batch.stateDir, meta, hq.Repo{AppID: appID, Name: sp.pair.RepoName}, remote); err != nil {
+	if err := recordHQWiring(d.batch.stateDir, meta, hq.Repo{AppID: appID, Name: sp.pair.RepoName}, remote); err != nil {
 		sp.fail(fmt.Sprintf("recording %s for the dev pool %s failed: %v", sp.repository, pool, err), "Call zerops_standup again; it continues from here.")
 		return
 	}
