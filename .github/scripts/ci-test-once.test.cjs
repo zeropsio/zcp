@@ -18,5 +18,8 @@ test('CI runs delegated JS files once with dependencies required', () => {
   assert.match(delegated[0], /PACKAGES: \$\{\{ steps\.shard\.outputs\.packages \}\}/);
   assert.match(delegated[0], /go test -race \$PACKAGES -count=1/);
   assert.match(workflow, /go list \.\/\.\.\. \| node \.github\/scripts\/test-shard\.cjs \$\{\{ strategy\.job-total \}\} \$\{\{ matrix\.shard \}\}/);
-  assert.ok(workflow.indexOf('npm ci --prefix internal/dataconsole/console/webui') < workflow.indexOf('go test -race'), 'dependencies precede tests');
+  for (const dir of ['internal/dataconsole/console/webui', 'internal/content/welcomejs']) {
+    const install = workflow.indexOf(`npm ci --prefix ${dir}`);
+    assert.ok(install >= 0 && install < workflow.indexOf('go test -race'), `${dir}'s dependencies precede the tests`);
+  }
 });

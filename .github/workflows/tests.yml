@@ -95,6 +95,9 @@ jobs:
       - name: Data Console webui deps (npm ci)
         run: npm ci --prefix internal/dataconsole/console/webui
 
+      - name: Welcome panel test deps (npm ci)
+        run: npm ci --prefix internal/content/welcomejs
+
       # The shard's packages, heaviest first: go test starts test binaries in
       # the order it lists them. It refuses a split that leaves a package of
       # go list out or puts one in two shards.

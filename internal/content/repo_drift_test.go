@@ -65,8 +65,8 @@ import (
 //   - go.sum                                  binary noise
 //   - **/testdata/**                          frozen test fixtures
 //   - **/node_modules/**, **/assets/vendor/** third-party code vendored into the tree
-//     (14 MB of welcomejs/node_modules alone; the scan's cost under -race
-//     scales with bytes, and third-party text cannot carry our vocabulary)
+//     (the scan's cost scales with bytes, and third-party text cannot carry
+//     our vocabulary)
 //
 // Adding a new retired token: extend `retiredIdentifiers` below + run
 // `go test ./internal/content -run RLRetired` to surface every

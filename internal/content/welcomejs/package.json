@@ -1,0 +1,9 @@
+{
+  "name": "zcp-welcomejs",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Test-only jsdom for the welcome panel's node:test suite. Outside the Go import graph; never embedded in or served by zcp.",
+  "devDependencies": {
+    "jsdom": "29.1.1"
+  }
+}
