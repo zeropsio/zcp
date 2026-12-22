@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -130,6 +131,36 @@ func reportMateCopy(ctx context.Context, d LeaseDeps, statusPath string, target 
 	return nil
 }
 
+// ReportUnsupervisedCopy records one look at classic dev service target,
+// whose dev setup runs no supervisor (ds read with *NoSupervisorError): no
+// supervisor writes its state, so its listeners report it
+// (UnsupervisedServerStates), running while one holds an HTTP port beyond
+// loopback and unknown otherwise, in one write with them as its dev servers.
+// A platform read that failed reports the link lost and stores no servers.
+func ReportUnsupervisedCopy(ctx context.Context, d LeaseDeps, statusPath string, target MateCopyTarget, ds *DevServers) error {
+	servers, readErr := UnsupervisedServerStates(ctx, d.Client, d.ProjectID, ds)
+	event := mate.CopyEvent{Kind: mate.CopyLinkLost}
+	var read *mateCopyServerRead
+	if readErr == nil {
+		read = &mateCopyServerRead{servers: servers, at: ds.ReadAt}
+		if len(servers) > 0 {
+			event = mate.CopyEvent{Kind: mate.CopyReport, Report: string(devsup.StatusRunning)}
+		}
+	}
+	if err := storeMateCopyEvent(d.StateDir, statusPath, target, event, d.now().UTC(), "", read); err != nil {
+		return fmt.Errorf("publish unsupervised copy: %w", err)
+	}
+	if readErr != nil {
+		return fmt.Errorf("read unsupervised copy: %w", readErr)
+	}
+	return nil
+}
+
+// ErrNoSupervisorWait is AwaitMateServer's answer for a classic dev service
+// whose dev setup runs no supervisor: nothing there answers a wait, so its
+// copy keeps its state until its next look (ReportUnsupervisedCopy).
+var ErrNoSupervisorWait = errors.New("no supervisor runs the dev service: it holds no wait")
+
 // statusCopyReport is the copy state in an older supervisor's status answer:
 // the status of the preview server it runs for service, stopped where it
 // declares none or has not taken it up. ok is false where ds holds no status
@@ -151,7 +182,8 @@ func statusCopyReport(ds *DevServers, service string) (devsup.Status, bool) {
 
 // AwaitMateServer holds one wait for a copy and refreshes the server list
 // when the supervisor answers. A lost connection writes unknown once. A
-// supervisor without copy-state holds no wait. If publishing fails, next
+// supervisor without copy-state holds no wait; a classic dev service whose
+// dev setup runs none answers ErrNoSupervisorWait and records nothing. If publishing fails, next
 // carries the observation to wait from without retrying the failed write.
 func AwaitMateServer(ctx context.Context, d LeaseDeps, statusPath, root string, target MateCopyTarget) (next MateCopyTarget, err error) {
 	if target.Pool != "" {
@@ -170,6 +202,10 @@ func AwaitMateServer(ctx context.Context, d LeaseDeps, statusPath, root string, 
 		}
 	}
 	ds, err := readDevServers(ctx, d.SSH, target.Hostname, root, d.now)
+	var noSupervisor *NoSupervisorError
+	if target.Pool == "" && errors.As(err, &noSupervisor) {
+		return next, fmt.Errorf("copy wait on %s: %w", target.Hostname, ErrNoSupervisorWait)
+	}
 	if err != nil {
 		return next, recordLostCopy(ctx, d, statusPath, target, err)
 	}

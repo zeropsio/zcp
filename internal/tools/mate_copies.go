@@ -249,8 +249,9 @@ func previewCopy(ctx context.Context, d ops.LeaseDeps, req MatePreviewRequest, h
 }
 
 // KeepMateCopies keeps the Mate-wide projection beside the supervised server.
-// File replacement is the event; only a copy whose state is unknown is read
-// again on a timer (readUnknown), never a liveness check of a known one.
+// File replacement is the event; only a copy whose state is unknown, or a
+// classic dev service no supervisor runs (no wait answers for it), is read
+// again on a timer (readUnknown), never a liveness check of a supervised one.
 func KeepMateCopies(ctx context.Context, env func() func(string) string, statusPath string, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
@@ -322,6 +323,9 @@ type mateCopyWaitKey struct{ host, acquired, branch string }
 type mateCopyWaited struct {
 	key    mateCopyWaitKey
 	target ops.MateCopyTarget
+	// reread: target holds no wait (ops.ErrNoSupervisorWait); its look
+	// reads it again.
+	reread bool
 }
 
 // mateCopyActive is a copy's held wait, or with read its reads while unknown.
@@ -392,7 +396,11 @@ func (o *mateCopyObserver) run(ctx context.Context, watcher *fsnotify.Watcher, c
 
 func (o *mateCopyObserver) finishWait(ctx context.Context, result mateCopyWaited) {
 	delete(o.active, result.key)
-	if result.target.State != "" {
+	switch {
+	case result.reread:
+		// Nothing reports its app's stop: its look after copyRereadEvery does.
+		o.startRead(ctx, result.key, result.target, len(copyRereads))
+	case result.target.State != "":
 		if d, ok := o.deps(ctx); ok {
 			o.startWait(ctx, result.key, result.target, d)
 		}
@@ -426,14 +434,15 @@ func (o *mateCopyObserver) scan(ctx context.Context) {
 
 // readUnknown reads an unknown copy until observe sees it leave unknown and
 // cancels: at once, then after each pause of copyRereads, then every
-// copyRereadEvery. A read that fails, or one the platform client is not yet
+// copyRereadEvery; from reads past the pauses of a copy just read (a classic
+// dev service no supervisor runs, which holds no wait). A read that fails, or one the platform client is not yet
 // built for, leaves the copy unknown for the next. The cancel ends only the
 // pause: a read runs to its end, since its own state report is what makes
 // observe cancel, and a lease's servers and address are read after it.
-func (o *mateCopyObserver) readUnknown(ctx context.Context, target ops.MateCopyTarget) {
+func (o *mateCopyObserver) readUnknown(ctx context.Context, target ops.MateCopyTarget, from int) {
 	stop := ctx.Done()
 	ctx = context.WithoutCancel(ctx)
-	for reads := 0; ; reads++ {
+	for reads := from; ; reads++ {
 		select {
 		case <-stop:
 			return
@@ -549,7 +558,7 @@ func (o *mateCopyObserver) observe(ctx context.Context) {
 			return
 		}
 		if target.State == mate.CopyUnknown {
-			o.startRead(ctx, key, target)
+			o.startRead(ctx, key, target, 0)
 			return
 		}
 		if o.seen[key] == target.StateAt {
@@ -613,12 +622,12 @@ func (o *mateCopyObserver) readCheckouts(ctx context.Context, leases []mate.Leas
 	}
 }
 
-func (o *mateCopyObserver) startRead(ctx context.Context, key mateCopyWaitKey, target ops.MateCopyTarget) {
+func (o *mateCopyObserver) startRead(ctx context.Context, key mateCopyWaitKey, target ops.MateCopyTarget, from int) {
 	readCtx, cancel := context.WithCancel(ctx)
 	o.active[key] = mateCopyActive{at: target.StateAt, read: true, cancel: cancel}
 	go func() {
 		defer cancel()
-		o.readUnknown(readCtx, target)
+		o.readUnknown(readCtx, target, from)
 		select {
 		case o.done <- mateCopyWaited{key: key}:
 		case <-ctx.Done():
@@ -636,7 +645,10 @@ func (o *mateCopyObserver) startWait(ctx context.Context, key mateCopyWaitKey, t
 		root := supervisorRoot(o.stateDir, target.Hostname)
 		next, err := ops.AwaitMateServer(waitCtx, ld, o.statusPath, root, target)
 		result := mateCopyWaited{key: key}
-		if err != nil && waitCtx.Err() == nil {
+		switch {
+		case errors.Is(err, ops.ErrNoSupervisorWait):
+			result.target, result.reread = target, true
+		case err != nil && waitCtx.Err() == nil:
 			o.log("copy observer could not wait for a dev server")
 			result.target = next
 		}
@@ -712,7 +724,8 @@ func lookMateDevServices(ctx context.Context, stateDir, statusPath string, ssh o
 }
 
 // lookMateDevService reads classic dev service host's branch, checkout, dev
-// servers and copy state into the status file.
+// servers and copy state into the status file: one whose dev setup runs no
+// supervisor is reported from its listeners (ops.ReportUnsupervisedCopy).
 func lookMateDevService(ctx context.Context, stateDir, statusPath string, ssh ops.SSHDeployer, client platform.Client, projectID, host string, log func(string)) {
 	lookCtx, cancel := context.WithTimeout(ctx, devGitSSHWithin)
 	root := supervisorRoot(stateDir, host)
@@ -721,19 +734,28 @@ func lookMateDevService(ctx context.Context, stateDir, statusPath string, ssh op
 	}
 	checkout, branch, branchErr := ops.ReadCopyCheckout(lookCtx, ssh, host, root, time.Now())
 	read, serverErr := ops.ReadDevServers(lookCtx, ssh, host, root)
+	var noSupervisor *ops.NoSupervisorError
+	unsupervised := errors.As(serverErr, &noSupervisor)
+	ld := ops.LeaseDeps{StateDir: stateDir, SSH: ssh, Client: client, ProjectID: projectID}
 	var servers *[]topology.DevServerState
 	var serversAt time.Time
-	if serverErr == nil {
+	var reportErr error
+	switch {
+	case serverErr == nil:
 		states := ops.DevServerStates(lookCtx, client, projectID, &ops.DevServerResult{Hostname: host, Read: read})
 		servers = &states
 		serversAt = read.ReadAt
+	case unsupervised:
+		reportErr = ops.ReportUnsupervisedCopy(lookCtx, ld, statusPath, ops.MateCopyTarget{Hostname: host}, read)
 	}
 	cancel()
-	if branchErr != nil || serverErr != nil {
+	if branchErr != nil || (serverErr != nil && !unsupervised) {
 		log("copy observer could not read every fact for " + host)
 	}
-	ld := ops.LeaseDeps{StateDir: stateDir, SSH: ssh, Client: client, ProjectID: projectID}
-	if err := ops.ReportMateCopy(ctx, ld, statusPath, ops.MateCopyTarget{Hostname: host}, read); err != nil {
+	if !unsupervised {
+		reportErr = ops.ReportMateCopy(ctx, ld, statusPath, ops.MateCopyTarget{Hostname: host}, read)
+	}
+	if reportErr != nil {
 		log("copy observer could not report " + host)
 	}
 	var branchRead *string

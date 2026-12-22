@@ -146,7 +146,15 @@ it `stopped` whatever runs, and zcp reports that answer as it comes. `unknown` m
 was lost. An older supervisor can remain on a held lease or a classic dev service. One without the
 `copy-state` capability is reported from its `status` answer: the status of the preview server it runs, `stopped` where it
 declares none; it holds no transition wait, so its copy keeps the state its last read gave until
-zcp reads it again (an acquire, a dev-server call, `zcp preview`, an unpark, boot). On zcp's own
+zcp reads it again (an acquire, a dev-server call, `zcp preview`, an unpark, boot). A classic dev
+service whose dev setup runs no supervisor has no writer: each look at it reports it from the
+listeners read with its dev servers (`ss -ltn`), `running` while a listener at an address beyond
+loopback holds one of the service's HTTP ports and `unknown` otherwise; its `devServers` are those
+listeners, one `running` entry per such port named after the service (`<hostname>:<port>` when
+several) with the port's address, and `[]` when none listens. A look whose platform read fails is a
+lost link and stores no servers. It holds no wait: zcp looks at it again five minutes after a look
+found it running, so its app's stop shows within about five minutes, and reads it `unknown` as below;
+`zerops_dev_server` still answers it `no_supervisor`. On zcp's own
 boot every
 held copy first becomes `unknown`, then the supervisor's snapshot reports its state. zcp reads a
 held copy that is `unknown` until a read answers: at once, then after 10 s, 30 s and 90 s, then

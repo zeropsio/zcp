@@ -346,11 +346,11 @@ func (c *Container) Restarts(name string) (int, string) {
 }
 
 // Stop ends every process in the container, as a stop of it does: the
-// supervisor and its servers end; its files stay.
+// supervisor, its servers and the foreign listeners end; its files stay.
 func (c *Container) Stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Running, c.Servers = false, nil
+	c.Running, c.Servers, c.Foreign = false, nil, nil
 }
 
 // ownEditBase answers zcp's read of the repository before it edits files
@@ -549,17 +549,24 @@ func (c *Container) read() string {
 	return b.String()
 }
 
-// listen is `ss -ltn` of the running servers' ports.
+// listen is `ss -ltn` of the running servers' ports and the foreign
+// listeners' (Loopback names those listening at 127.0.0.1 only).
 func (c *Container) listen() string {
 	var b strings.Builder
 	b.WriteString("State  Recv-Q Send-Q Local Address:Port Peer Address:Port\n")
+	held := map[int]bool{}
 	for name, s := range c.Servers {
-		port := c.serverPort(name)
-		switch {
-		case port == 0 || s.Status != devsup.StatusRunning:
-		case c.Loopback[port]:
+		if port := c.serverPort(name); port != 0 && s.Status == devsup.StatusRunning {
+			held[port] = true
+		}
+	}
+	for port := range c.Foreign {
+		held[port] = true
+	}
+	for port := range held {
+		if c.Loopback[port] {
 			fmt.Fprintf(&b, "LISTEN 0      511        127.0.0.1:%d      0.0.0.0:*\n", port)
-		default:
+		} else {
 			fmt.Fprintf(&b, "LISTEN 0      4096               *:%d            *:*\n", port)
 		}
 	}

@@ -136,6 +136,55 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 	return urls, nil
 }
 
+// UnsupervisedServerStates are the dev servers of a dev service whose dev
+// setup runs no supervisor (ds read with *NoSupervisorError), from its
+// listeners alone (docs/spec-mate.md §1.0a): one entry, running, per HTTP
+// port of the service a listener holds beyond loopback, named after the
+// service (`<hostname>:<port>` when several), with the port's public URL
+// while the subdomain serves it; none when no such port listens. err says a
+// platform read failed, so which ports are routed is unknown.
+func UnsupervisedServerStates(ctx context.Context, client platform.Client, projectID string, ds *DevServers) ([]topology.DevServerState, error) {
+	if client == nil {
+		return nil, errNoPlatformClient
+	}
+	services, err := client.ListServices(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list services: %w", err)
+	}
+	svc := findServiceByHostname(services, ds.Hostname)
+	var ports []int
+	if svc != nil {
+		for _, p := range svc.Ports {
+			if IsHTTPPort(p) && ds.Reachable[p.Port] && !slices.Contains(ports, p.Port) {
+				ports = append(ports, p.Port)
+			}
+		}
+	}
+	slices.Sort(ports)
+	subdomainHost := ""
+	if len(ports) > 0 && svc.SubdomainAccess {
+		proj, err := client.GetProject(ctx, projectID)
+		if err != nil {
+			return nil, fmt.Errorf("read project: %w", err)
+		}
+		subdomainHost = proj.SubdomainHost
+	}
+	out := make([]topology.DevServerState, 0, len(ports))
+	for _, port := range ports {
+		entry := topology.DevServerState{Name: ds.Hostname, Port: port, Status: string(devsup.StatusRunning), ReadAt: ds.ReadAt.UTC()}
+		if len(ports) > 1 {
+			entry.Name = fmt.Sprintf("%s:%d", ds.Hostname, port)
+		}
+		if subdomainHost != "" {
+			if entry.URL, err = subdomainURLForPort(ctx, client, subdomainHost, svc, port, nil); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, entry)
+	}
+	return out, nil
+}
+
 var errNoPlatformClient = errors.New("no platform client")
 
 // LeasePreviewURL is a lease's public address: the pool's subdomain on the

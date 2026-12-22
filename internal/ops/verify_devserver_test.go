@@ -271,7 +271,7 @@ func TestReadDevServers_ABindOnlyOnLoopbackIsRead(t *testing.T) {
 		"LISTEN 0 511 127.0.0.1:3000 0.0.0.0:*\n" +
 		"LISTEN 0 511 *:3000 *:*\n" +
 		"LISTEN 0 511 0.0.0.0:8080 0.0.0.0:*\n"
-	got := loopbackOnlyPorts(out)
+	got, _ := listenPorts(out)
 	for port, want := range map[int]bool{13773: true, 4000: true, 3000: false, 8080: false} {
 		if got[port] != want {
 			t.Errorf("port %d loopback-only = %v, want %v", port, got[port], want)

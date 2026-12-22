@@ -134,6 +134,9 @@ type DevServers struct {
 	// LoopbackOnly holds the TCP ports the container listens on only at a
 	// loopback address (`ss -ltn`); a port absent here is public or unread.
 	LoopbackOnly map[int]bool
+	// Reachable holds the TCP ports a listener holds at an address beyond
+	// loopback, read with LoopbackOnly; a port absent here is not or unread.
+	Reachable map[int]bool
 }
 
 // SupervisorVersion is `zcp-devsup ctl version`.
@@ -200,7 +203,7 @@ func readDevServers(ctx context.Context, ssh SSHDeployer, hostname, root string,
 	if !ds.DeclarationExists {
 		ds.Declared = devsup.Declaration{Version: devsupFormat, Servers: []devsup.Server{}}
 	}
-	ds.LoopbackOnly = loopbackOnlyPorts(sections["listen"].body)
+	ds.LoopbackOnly, ds.Reachable = listenPorts(sections["listen"].body)
 	version := sections["version"]
 	if version.code == devsupCodeAbsent {
 		return ds, &NoSupervisorError{Hostname: hostname}
@@ -293,12 +296,11 @@ func RecheckSentence(hostname, name string, names []string) string {
 	return fmt.Sprintf("Check %s again in about 30 s with %s.", strings.Join(names, ", "), call)
 }
 
-// observeListeners re-reads which ports listen on a loopback address only: a
-// server this call started listens only now. An unreadable answer keeps the
-// last read.
+// observeListeners re-reads which ports listen, and where: a server this
+// call started listens only now. An unreadable answer keeps the last read.
 func (ds *DevServers) observeListeners(ctx context.Context, ssh SSHDeployer) {
 	if out, err := ssh.ExecSSH(ctx, ds.Hostname, "ss -ltn 2>/dev/null"); err == nil {
-		ds.LoopbackOnly = loopbackOnlyPorts(string(out))
+		ds.LoopbackOnly, ds.Reachable = listenPorts(string(out))
 	}
 }
 
@@ -324,9 +326,9 @@ func groupListenPorts(ctx context.Context, ssh SSHDeployer, hostname string, pgi
 	return ports
 }
 
-// loopbackOnlyPorts reads `ss -ltn` output: the ports whose every listening
-// socket is bound to a loopback address.
-func loopbackOnlyPorts(out string) map[int]bool {
+// listenPorts reads `ss -ltn` output: the ports whose every listening socket
+// is bound to a loopback address, and those a socket holds beyond loopback.
+func listenPorts(out string) (loopbackOnly, reachable map[int]bool) {
 	loopback := map[int]bool{}
 	public := map[int]bool{}
 	for line := range strings.SplitSeq(out, "\n") {
@@ -349,7 +351,7 @@ func loopbackOnlyPorts(out string) map[int]bool {
 	for port := range public {
 		delete(loopback, port)
 	}
-	return loopback
+	return loopback, public
 }
 
 func cutLastColon(addr string) (host, port string, ok bool) {

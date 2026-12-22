@@ -255,7 +255,7 @@ func (unansweringSwarm) Renew(context.Context, string, string) (platform.SwarmCo
 	return platform.SwarmContainer{}, platform.NewPlatformError(platform.ErrNetworkError, "the orchestrator at http://orch.devpool.zerops did not answer: connect: connection refused", "")
 }
 
-// witness: internal/tools/mate_copies.go | for reads := 0; ; reads++ { → for reads := 0; reads < 1; reads++ {
+// witness: internal/tools/mate_copies.go | for reads := from; ; reads++ { → for reads := from; reads < 1; reads++ {
 func TestMateCopies_MCReread_AnUnknownCopyIsReadUntilAReadAnswers(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -993,4 +993,137 @@ type copyWriteDuringRunsRead struct {
 func (c *copyWriteDuringRunsRead) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
 	c.write()
 	return c.Mock.GetProjectProcessesDirect(ctx, projectID)
+}
+
+// unsupervisedApp is a classic dev service no supervisor runs, its app
+// started by hand: tcp 3000 with HTTP support and tcp 5432 without, its
+// subdomain on.
+func unsupervisedApp(t *testing.T) (dir, path string, client *platform.Mock) {
+	t.Helper()
+	dir = t.TempDir()
+	path = filepath.Join(dir, "status.json")
+	branch := "feat-x"
+	if err := mate.UpdateStatus(path, func(s *mate.Status) {
+		// As an earlier look left it: the app served, its subdomain was off.
+		s.Copies = &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "appdev", Branch: &branch,
+			State: mate.CopyRunning, StateAt: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano),
+			DevServers:       &[]topology.DevServerState{{Name: "appdev", Port: 3000, Status: "running", ReadAt: time.Now().UTC().Add(-time.Hour)}},
+			DevServersReadAt: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := platform.ServiceStack{ID: "svc-appdev", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
+		Ports: []platform.Port{{Port: 3000, Protocol: "tcp", HTTPSupport: true}, {Port: 5432, Protocol: "tcp"}}}
+	client = platform.NewMock().WithServices([]platform.ServiceStack{svc}).WithService(&svc).
+		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"})
+	return dir, path, client
+}
+
+// appdevRun is the dev run the copies give classic dev service appdev.
+func appdevRun(t *testing.T, path string) mate.Run {
+	t.Helper()
+	status, err := mate.ReadStatus(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := mateDevRuns(status.Copies, map[string]mateRunPart{"appstage": {repo: "app", dev: "appdev", setup: "prod"}}, nil, nil, nil)
+	if len(runs) != 1 {
+		t.Fatalf("runs = %+v, want appdev's one", runs)
+	}
+	return runs[0]
+}
+
+// witness: internal/ops/dev_server_envelope.go | if IsHTTPPort(p) && ds.Reachable[p.Port] && !slices.Contains(ports, p.Port) { → if IsHTTPPort(p) && !slices.Contains(ports, p.Port) {
+func TestMateCopies_MCUnsupervised_AListenerOnItsHTTPPortRunsIt(t *testing.T) {
+	t.Parallel()
+	const address = "https://appdev-abc1-3000.prg1.zerops.app"
+	for _, tc := range []struct {
+		name          string
+		container     func() *devservertest.Container
+		sshDown       bool
+		servicesFail  bool
+		wantState     string
+		wantAddress   string
+		wantListeners []mate.RunListener
+	}{
+		{name: "a listener on its HTTP port", container: func() *devservertest.Container {
+			return &devservertest.Container{Foreign: map[int]int{3000: 200}}
+		}, wantState: mate.RunRunning, wantAddress: address, wantListeners: []mate.RunListener{{Server: "appdev", Port: 3000, State: mate.RunRunning}}},
+		{name: "a listener on loopback only", container: func() *devservertest.Container {
+			return &devservertest.Container{Foreign: map[int]int{3000: 200}, Loopback: map[int]bool{3000: true}}
+		}, wantState: mate.RunUnknown, wantListeners: []mate.RunListener{}},
+		{name: "a listener only on its port with no HTTP support", container: func() *devservertest.Container {
+			return &devservertest.Container{Foreign: map[int]int{5432: 200}}
+		}, wantState: mate.RunUnknown, wantListeners: []mate.RunListener{}},
+		{name: "a read that failed", container: func() *devservertest.Container {
+			return &devservertest.Container{Foreign: map[int]int{3000: 200}}
+		}, sshDown: true, wantState: mate.RunUnknown, wantListeners: []mate.RunListener{{Server: "appdev", Port: 3000, State: mate.RunUnknown}}},
+		{name: "its service unread", container: func() *devservertest.Container {
+			return &devservertest.Container{Foreign: map[int]int{3000: 200}}
+		}, servicesFail: true, wantState: mate.RunUnknown, wantListeners: []mate.RunListener{{Server: "appdev", Port: 3000, State: mate.RunUnknown}}},
+		{name: "a supervisor runs it, its server stopped, another process on its port", container: func() *devservertest.Container {
+			c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"web","port":3000,"command":"run web","preview":true}]}`)
+			c.Servers["web"].Status = devsup.StatusStopped
+			c.Foreign = map[int]int{3000: 200}
+			return c
+		}, wantState: mate.RunAsleep, wantListeners: []mate.RunListener{{Server: "web", Port: 3000, State: mate.RunAsleep}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, path, client := unsupervisedApp(t)
+			if tc.servicesFail {
+				client.WithError("ListServices", platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""))
+			}
+			ssh := &downSSH{Container: tc.container()}
+			ssh.down.Store(tc.sshDown)
+			lookMateDevService(t.Context(), dir, path, ssh, client, "proj-1", "appdev", func(message string) { t.Log(message) })
+			run := appdevRun(t, path)
+			var listeners []mate.RunListener
+			if run.Listeners != nil {
+				listeners = *run.Listeners
+			}
+			if run.State != tc.wantState || run.Address != tc.wantAddress || !slices.Equal(listeners, tc.wantListeners) {
+				t.Errorf("run = %s at %q listening %+v, want %s at %q listening %+v", run.State, run.Address, listeners, tc.wantState, tc.wantAddress, tc.wantListeners)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/mate_copies.go | o.startRead(ctx, result.key, result.target, len(copyRereads)) → _ = result.target
+func TestMateCopies_MCUnsupervisedStop_ItsStopShowsWithinFiveMinutes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir, path, client := unsupervisedApp(t)
+		if err := mate.UpdateStatus(path, func(s *mate.Status) {
+			s.Copies.DevServices[0].State = mate.CopyUnknown
+		}); err != nil {
+			t.Fatal(err)
+		}
+		container := &devservertest.Container{Foreign: map[int]int{3000: 200}}
+		o := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }, ssh: container,
+			done: make(chan mateCopyWaited, 4), scanDone: make(chan struct{}, 1),
+			active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{}, checkoutRead: map[mateCopyWaitKey]bool{},
+			deps: func(context.Context) (devGitDeps, bool) {
+				return devGitDeps{client: client, ssh: container, rt: runtime.Info{ProjectID: "proj-1"}}, true
+			}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		changed := make(chan struct{}, 1)
+		watcher := &fsnotify.Watcher{Events: make(chan fsnotify.Event), Errors: make(chan error)}
+		o.observe(ctx)
+		go o.run(ctx, watcher, changed)
+		synctest.Wait()
+		// Each look replaces the status file: the observer hears it.
+		changed <- struct{}{}
+		synctest.Wait()
+		if run := appdevRun(t, path); run.State != mate.RunRunning {
+			t.Fatalf("with its app serving the copy runs %s, want running", run.State)
+		}
+		container.Stop()
+		time.Sleep(5*time.Minute + time.Second)
+		synctest.Wait()
+		if run := appdevRun(t, path); run.State != mate.RunUnknown || run.Address != "" {
+			t.Errorf("five minutes after its app stopped the copy runs %s at %q, want unknown with no address", run.State, run.Address)
+		}
+	})
 }
