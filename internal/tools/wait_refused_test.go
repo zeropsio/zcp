@@ -13,7 +13,7 @@ import (
 
 // BW-REFUSED — A wait whose read Zerops refuses answers the refusal in Zerops' words with the process id, never a timeout.
 // witness: internal/tools/manage.go | case ctx.Err() != nil, known && pe.Code == platform.ErrAPITimeout: → case err != nil:
-// witness: internal/tools/deploy_poll.go | result.TimedOut, result.Refused = cut.TimedOut, cut.Refused → result.TimedOut = true
+// witness: internal/tools/deploy_poll.go | result.TimedOut, result.Refused = cut.TimedOut, cut.Refused → result.TimedOut = cut.Refused != ""
 func TestWait_BWRefused_SaysTheRefusalWithItsProcess(t *testing.T) {
 	t.Parallel()
 	refusal := platform.NewPlatformError(platform.ErrPermissionDenied, "Insufficient permissions", "")
