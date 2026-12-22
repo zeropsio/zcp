@@ -329,6 +329,9 @@ func buildBranchesTemplate() (bare, mainSHA, featSHA string, err error) {
 		{dir: work, args: []string{"commit", "-q", "-m", "feat"}},
 		{dir: work, args: []string{"rev-parse", "HEAD"}, sha: &featSHA},
 		{dir: dir, args: []string{"init", "-q", "--bare", "-b", "main", bare}},
+		// The push would leave git's own maintenance running in bare, whose lock
+		// file comes and goes under a case's copy.
+		{dir: bare, args: []string{"config", "maintenance.auto", "false"}},
 		{dir: work, args: []string{"push", "-q", bare, "main", "feat"}},
 	}
 	for _, s := range steps {
