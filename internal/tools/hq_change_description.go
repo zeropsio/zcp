@@ -69,6 +69,9 @@ type changeDescriptionResult struct {
 	PullRequestURL string   `json:"pullRequestUrl,omitempty"`
 	Described      bool     `json:"described"`
 	Kept           bool     `json:"kept,omitempty"`
+	// Replaced is what the description before this one said and this one does
+	// not, for the agent to put back what still holds.
+	Replaced string `json:"replaced,omitempty"`
 	// Labels are HQ's standing for the described head at handover.
 	Labels []string `json:"labels,omitempty"`
 	// Try is the result's pages as HQ keeps them with this description.
@@ -694,6 +697,13 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return refused, nil, nil
 	}
 	target.Branch = workcopy.branch
+	var replaced string
+	if openedPick == nil {
+		text, replaced, err = wordsOverHeld(ctx, hqc, target.Repo, workcopy.branch, text)
+		if err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+	}
 	service, parts := changeService(stateDir, target, input.Service, target.Branch)
 	kept := changesIn(hqChanges(stateDir), target.AppID, target.Repo)
 	// The change the ledger names, when it names one, is checked before HQ
@@ -750,17 +760,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
-	var checked string // what the hand-over's zerops.yaml checks say (HC-ZEROPSCHECK)
-	if input.Handover.Bool() {
-		var heads map[string]string
-		heads, checked, err = handoverHeads(ctx, deps, state, number, target, workcopy)
-		if err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
-		}
-		ask, err = handoverAskOf(stateDir, target.AppID, state, number, heads, input)
-		if err != nil {
-			return convertError(err, WithRecoveryStatus()), nil, nil
-		}
+	ask, checked, err := handedOverAsk(ctx, deps, state, number, target, workcopy, input, ask)
+	if err != nil {
+		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	if input.Combine != nil && ask != nil {
 		combine := slices.Clone(input.Combine)
@@ -812,6 +814,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
+		Replaced:       replaced,
 		Pages:          workcopy.pages(ctx, ssh, stateDir, rt),
 	}
 	result.Try, shotWords = tryAnswer(answer, try, shotWords)
@@ -835,6 +838,20 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.Message += checked + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	result.Message = mergeWishEndedWords(ask.Scope, before, number) + result.Message
 	return jsonResult(result), nil, nil
+}
+
+// handedOverAsk is ask, or the handover's when input hands the change over,
+// with what its zerops.yaml checks say (HC-ZEROPSCHECK).
+func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, workcopy descriptionCopy, input WorkflowInput, ask *handoverAsk) (*handoverAsk, string, error) {
+	if !input.Handover.Bool() {
+		return ask, "", nil
+	}
+	heads, checked, err := handoverHeads(ctx, deps, state, number, target, workcopy)
+	if err != nil {
+		return nil, "", err
+	}
+	ask, err = handoverAskOf(deps.StateDir, target.AppID, state, number, heads, input)
+	return ask, checked, err
 }
 
 // reasonBuildOpen is HQ's refusal of added work while a build runs.
@@ -1388,16 +1405,10 @@ func describedChangeGone(stateDir string, target changeTarget, pick changePick, 
 		pick.Name, target.Repo)
 }
 
-// describeText prepares the words carried by the addressed revision.
+// describeText prepares the words carried by the addressed revision, "" for
+// the ones the change holds.
 func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 	text := strings.TrimSpace(input.Description)
-	if text == "" {
-		return "", platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			`describe-change needs the words: pass description="…" in markdown.`,
-			"Say what the change does and why, and how you checked it.",
-		)
-	}
 	if strings.ContainsRune(text, 0) {
 		return "", platform.NewPlatformError(
 			platform.ErrInvalidParameter,
@@ -1412,6 +1423,50 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 		return "", refusal
 	}
 	return text, nil
+}
+
+// replacedMaxRunes bounds what an answer repeats of a replaced description.
+const replacedMaxRunes = 1500
+
+// wordsOverHeld is the text a describe puts on this Mate's open change on
+// branch, the change's own when the call gives none, and the lines it takes
+// away. A failed read refuses only the call that gave no text.
+func wordsOverHeld(ctx context.Context, hqc hq.Client, repo, branch, text string) (string, string, error) {
+	change, err := hqc.Bounded(hqConnectBound, hqCallTimeout).OpenChangeOnBranch(ctx, repo, branch)
+	held := ""
+	if err == nil && change != nil {
+		held = strings.TrimSpace(change.Body)
+	}
+	switch {
+	case text != "":
+		return text, linesWithout(held, text), nil
+	case err != nil:
+		return "", "", fmt.Errorf("the call gives no description, and the one the change holds was not read: %w", err)
+	case held == "":
+		return "", "", platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			fmt.Sprintf(`The change on %q has no description yet, so describe-change needs one: pass description="…" in markdown.`, branch),
+			"Say what the change does and why, and how you checked it.",
+		)
+	}
+	return held, "", nil
+}
+
+// linesWithout is held's lines that text does not carry, cut at
+// replacedMaxRunes. A picture's line is left out: the next one replaces it.
+func linesWithout(held, text string) string {
+	var gone []string
+	for line := range strings.Lines(held) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "<img ") && !strings.Contains(text, line) {
+			gone = append(gone, line)
+		}
+	}
+	lines := []rune(strings.Join(gone, "\n"))
+	if len(lines) > replacedMaxRunes {
+		return string(lines[:replacedMaxRunes]) + "…"
+	}
+	return string(lines)
 }
 
 // describeLengthRefusal refuses words longer than a change's description

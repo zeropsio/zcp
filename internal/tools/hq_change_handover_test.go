@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,9 @@ type handoverRig struct {
 	srv   *mcp.Server
 	mu    sync.Mutex
 	edits []hq.ChangeEdit
+	// open is HQ's answer to the read of the Draft's open change; "" is the
+	// recorded ready one.
+	open string
 }
 
 func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response, error)) *handoverRig {
@@ -52,7 +56,7 @@ func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response
 			rig.edits = append(rig.edits, edit)
 			rig.mu.Unlock()
 		case req.Method+" "+req.URL.Path == "GET /api/mate/changes":
-			return previewTestAnswer(`{"change":` + ready + `}`), nil
+			return previewTestAnswer(`{"change":` + cmp.Or(rig.open, ready) + `}`), nil
 		}
 		return answer(req)
 	})
@@ -83,7 +87,7 @@ func refusalCode(t *testing.T, body string) string {
 	return wire.Code
 }
 
-// witness: internal/tools/hq_change_description.go | if input.Handover.Bool() { → if true {
+// witness: internal/tools/hq_change_description.go | if !input.Handover.Bool() { → if false {
 func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
@@ -100,6 +104,67 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 		t.Errorf("working note words = %s, want the Draft kept working", body)
 	}
 	t.Logf("working note sent %+v and said %s", edits[0], body)
+}
+
+// witness: internal/tools/hq_change_description.go | held = strings.TrimSpace(change.Body) → held = ""
+// witness: internal/tools/hq_change_description.go | Replaced:       replaced, → Replaced:       "",
+// witness: internal/tools/hq_change_description.go | return text, linesWithout(held, text), nil → return text, linesWithout(held, text), err
+// witness: internal/tools/hq_change_description.go | && !strings.HasPrefix(line, "<img ") && → &&
+func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
+	t.Parallel()
+	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
+	for _, tc := range []struct {
+		name, held, description  string
+		unread                   bool
+		wantBody, wantReplaced   string
+		wantRefusal, wantMessage string
+	}{
+		{name: "none given keeps the change's own", held: held, wantBody: held},
+		{name: "none given and none held", wantRefusal: platform.ErrInvalidParameter, wantMessage: "no description yet"},
+		{name: "none given and an unreadable change", unread: true, wantRefusal: platform.ErrUnknown, wantMessage: "was not read"},
+		{name: "a new one names what it leaves out", held: held, description: "Adds the item count.\nSorted.",
+			wantBody: "Adds the item count.\nSorted.", wantReplaced: "The Pay button makes a real write."},
+		{name: "a new one over an unreadable change", unread: true, description: "Sorted.", wantBody: "Sorted."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
+			})
+			var change map[string]any
+			if err := json.Unmarshal([]byte(recordedOpenChange(t, "draft.ready")), &change); err != nil {
+				t.Fatal(err)
+			}
+			change["body"] = tc.held
+			raw, err := json.Marshal(change)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rig.open = string(raw)
+			if tc.unread {
+				rig.open = "7"
+			}
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature"}
+			if tc.description != "" {
+				input["description"] = tc.description
+			}
+			body, failed := rig.call(t, input)
+			edits := rig.written()
+			if tc.wantRefusal != "" {
+				if !failed || refusalCode(t, body) != tc.wantRefusal || !strings.Contains(body, tc.wantMessage) || len(edits) != 0 {
+					t.Fatalf("describe = %s, edits %+v; want %s saying %q and nothing written", body, edits, tc.wantRefusal, tc.wantMessage)
+				}
+				return
+			}
+			var answer changeDescriptionResult
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || len(edits) != 1 {
+				t.Fatalf("describe = %s, edits %+v, want one write", body, edits)
+			}
+			if edits[0].Body == nil || *edits[0].Body != tc.wantBody || answer.Replaced != tc.wantReplaced {
+				t.Errorf("wrote %+v and replaced %q, want %q and %q", edits[0], answer.Replaced, tc.wantBody, tc.wantReplaced)
+			}
+		})
+	}
 }
 
 // A working note written for one revision never lands on a newer one HQ
