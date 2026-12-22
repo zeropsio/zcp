@@ -173,12 +173,9 @@ func TestRedeployAppVersion_SendsYamlAndSetup_ReturnsProcess(t *testing.T) {
 	}
 }
 
-// TestAppVersionName_ANameReadOnceIsNotSearchedAgain: a version's name never
-// changes, so the search is asked once; a version it does not return yet is
-// asked for again.
-//
+// AV-NAME — A version's name never changes, so zcp searches for it once; a version the search does not return yet is asked for again.
 // witness: internal/platform/zerops_appversion.go | maps.Copy(z.versionNames, names) → maps.Copy(z.versionNames, map[string]string{})
-func TestAppVersionName_ANameReadOnceIsNotSearchedAgain(t *testing.T) {
+func TestAppVersionName_AVName_ReadOnceIsNotSearchedAgain(t *testing.T) {
 	t.Parallel()
 	var searches atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

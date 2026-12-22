@@ -1227,9 +1227,10 @@ func (c upAtClient) ListServicesDirect(context.Context, string) ([]platform.Serv
 	return []platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus(status)}}, nil
 }
 
+// SB-LOOK — The stand-up sees the runtimes up by its own reads on a wait's clock (BW-LOOK), sooner at a push.
 // witness: internal/tools/standup.go | 		case <-time.After(watch.LookPause(time.Since(start))): → 		case <-time.After(watch.LookPause(time.Since(start)) * 1000):
 // witness: internal/tools/standup.go | 		case <-wakes: → 		case <-make(chan int):
-func TestStandup_BWLook_TheRuntimesAreSeenUpByTheWaitsOwnReads(t *testing.T) {
+func TestStandup_SBLook_TheRuntimesAreSeenUpByTheWaitsOwnReads(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name         string
