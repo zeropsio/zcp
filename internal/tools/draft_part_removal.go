@@ -43,8 +43,8 @@ type draftRemoval struct {
 // Draft is change number, titled title, at heads in each repository it
 // touches. A tier already without them is written nothing; a read or a
 // write HQ did not answer leaves the hand-over to go on, its line asking for
-// it again; a join HQ refuses (the Draft closed meanwhile, a Mate below changes
-// protocol 4) refuses the hand-over.
+// it again; a join HQ refuses (the Draft closed meanwhile) refuses the
+// hand-over.
 func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID string, number int, title, branch string, heads map[string]string) (draftRemoval, error) {
 	dropped := map[string][]string{}
 	var named []string

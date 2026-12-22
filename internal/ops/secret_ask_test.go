@@ -68,8 +68,8 @@ func TestProposeSecretAsk_Shape(t *testing.T) {
 			if !reflect.DeepEqual(gotDoc, wantDoc) {
 				t.Errorf("ask\n got %s\nwant %s", raw, tt.want)
 			}
-			if !strings.Contains(got.NextActions, "never send them to a Vault page") {
-				t.Errorf("next actions %q do not keep the person out of the Vault", got.NextActions)
+			if !strings.Contains(got.NextActions, "never ask for the value in the chat") {
+				t.Errorf("next actions %q do not keep the value out of the chat", got.NextActions)
 			}
 		})
 	}

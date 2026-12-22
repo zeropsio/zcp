@@ -39,7 +39,7 @@ func TestProductionKnowsMergedWorkThePairHoldsNoRecordOf(t *testing.T) {
 		t.Fatalf("the ledger keeps %+v; want no record", kept)
 	}
 	text := hqLaunchProductionNextStep(lab.hq.client(), lab.rt, lab.stateDir)
-	if !strings.Contains(text, "out of what is merged to main") || strings.Contains(text, "branch of your own") || strings.Contains(text, "merge ") {
+	if !strings.Contains(text, "out of what main already holds") || strings.Contains(text, "branch of your own") {
 		t.Fatalf("the guidance forgot the work HQ has merged: %s", text)
 	}
 	if !strings.Contains(text, "on the project's card in Mate") || strings.Contains(text, "both offered in this conversation") {
@@ -64,7 +64,7 @@ func TestProduction_HCProdLanded_KnowsWorkLandedInAChangeThatClosed(t *testing.T
 	lab.hq.mu.Unlock()
 	lab.snapshotMate(t.Context())
 	text := hqLaunchProductionNextStep(lab.hq.client(), lab.rt, lab.stateDir)
-	if !strings.Contains(text, "out of what is merged to main") || strings.Contains(text, "none of this Mate's work") {
+	if !strings.Contains(text, "out of what main already holds") || strings.Contains(text, "none of this Mate's work") {
 		t.Fatalf("the guidance forgot the work that landed before the change closed: %s", text)
 	}
 }

@@ -167,9 +167,8 @@ names, replaced whole in one rename, never holding a credential:
   would never find its `main` and stay queued. A file without `deliveries` is a server's that names ids alone,
   and zcp reads HQ whole on each new id there.
 - The server replaces the file whenever its link opens or closes and whenever HQ delivers one of
-  those six, and acknowledges that delivery to HQ only once the file names it. A server that
-  advertises previews to HQ writes `ended` and `closed`, and one that advertises their protocol 2
-  also `wake` (`docs/spec-mate.md` §2.8e).
+  those six, and acknowledges that delivery to HQ only once the file names it. It always
+  writes `ended`, `closed` and `wake` (`docs/spec-mate.md` §2.8e).
 - A wake is a standing fact: `wake` names it until 32 later wakes push it out, and every read zcp
   takes carries the list as the file stood before HQ was asked. Which wakes it worked zcp keeps in
   its own state directory, not here, so a reload or restart of zcp neither works a wake twice nor

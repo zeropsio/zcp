@@ -2663,8 +2663,10 @@ zerops.yaml that carries the change's wiring (§2.8e *Wiring*). A run creates ev
 of its part set before it submits any part, then runs the parts side by side; no build waits for
 another, and HQ holds one open build per change. HQ's rechecks after a move of `main` (an origin
 `rebuild` it starts by itself, `zeropsio/mate-hq:spec/protocol.md`, Preview builds) reach the Mate as
-any `build` delivery and are taken like any build. A move of `main` rebuilds every open accepted change built on the older `main`, on
-today's `main`; Merge waits until that Rebuild passes, and only a recheck a person stopped, or one
+any `build` delivery and are taken like any build. Where the application's
+`afterAccept` follows `main` (`zeropsio/mate-hq:spec/follow.md`), a move of `main` rebuilds every
+open accepted change built on the older `main`, on today's `main`, and Merge waits until that
+Rebuild passes; by default the Preview built at Accept counts and nothing rebuilds by itself. Only a recheck a person stopped, or one
 that could not start, leaves the change `main-moved` for a person to update. Each Mate takes its
 rebuilds in turn.
 
@@ -5356,8 +5358,8 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 
 - `zerops_list_mates`, no input, lists the peers: each one's name and project, a plain state and
   its `projectId`; after them, the owner's other Mates HQ answers as unreached, each with HQ's words
-  on who cannot open its project and the way on. The state is the first of these that holds: "needs an update" (it has not
-  advertised `identity.messages`), "asleep" (its link to HQ is closed), "not signed in" (no login
+  on who cannot open its project and the way on. The state is the first of these that holds: "needs an update" (it is
+  below HQ's version floor, §2.8e *Which Mate HQ serves*), "asleep" (its link to HQ is closed), "not signed in" (no login
   of it has the owner as its present signer), else "awake". HQ's peers do not mark the person's
   Chief, so zcp names the peer whose project the `chief` of the Mate's state (§2.8) names as "your
   person's Chief"; no state heard marks none.
@@ -5381,23 +5383,23 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 - `POST /api/mate/messages` with `{ "to": <projectId>, "words": <1–8000 characters>,
   "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> } }` → `201 { "id",
   "chainId", "hop", "to", "delivery" }`. `delivery` is, first that holds: `on-update` when the
-  receiver has not advertised `identity.messages`, `on-wake` when its link is closed, `on-sign-in`
+  receiver is below HQ's version floor, `on-wake` when its link is closed, `on-sign-in`
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
   reason }`: `400 invalid/to|words|attachment|serving` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),
   `403 forbidden/automated` (the caller is an automated Mate, whose peers list is empty too),
   `404 not_found/mate_not_found` (no Mate there, another person's, automated, ownerless, or in a
   project none of the asking Mate's people can open, alike so nothing leaks),
   `403 forbidden/project_not_reached` (some of them cannot open it: `lacking` names them and
-  `words`, which zcp passes to the agent unchanged, say so and the way on), `409 conflict/self`, `409 conflict/cannot_receive` (the caller's own latest
-  overview does not advertise `identity.messages`, so it could not take the answer),
+  `words`, which zcp passes to the agent unchanged, say so and the way on), `409 conflict/self`, `409 conflict/cannot_receive` (the caller is
+  below HQ's version floor, so it could not take the answer),
   `409 conflict/too_many_hops`, and `429 too_many_requests/messages_per_hour`. `serving` names the
   message the sending run answers, as the Mate server's serving file holds it at the send (C-17 of
   `docs/mate-contract.md`): with `message`, the ask joins that message's chain one hop on; `{}` (a
   turn no message started, a person's) starts a chain of its own at hop 1; without `serving` (a
   server that writes no serving file) HQ chains it to the sender project's highest open message.
 
-**What HQ and the Mate server do with it.** A Mate that takes messages says so in its overview,
-`identity.messages = { "protocol": 1 }`, and only such a link gets `message` frames. HQ re-checks
+**What HQ and the Mate server do with it.** Only a Mate at HQ's version floor or above
+gets `message` frames; one below keeps them waiting until it is updated. HQ re-checks
 the owner and sends `{ "type": "message", "message": { id, chainId, hop, kind: "ask" | "answer",
 inReplyTo?, from, words, attachment?, end?, sentAt } }` when the link is open, and again after each
 later link opening for every message not yet taken, oldest first; an asleep receiver is never

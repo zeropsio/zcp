@@ -19,7 +19,7 @@ type Peer struct {
 	MateName    string `json:"mateName"`
 	// Awake: its link to HQ is open now.
 	Awake bool `json:"awake"`
-	// Receives: its last overview advertised identity.messages.
+	// Receives: it runs a version HQ serves (docs/spec-mate.md §2.8e).
 	Receives bool `json:"receives"`
 	// SignedIn: a login HQ records for it has the owner as its signer.
 	SignedIn bool `json:"signedIn"`

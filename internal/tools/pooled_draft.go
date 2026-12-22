@@ -163,9 +163,6 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 				fmt.Sprintf("The branch %q of this conversation's lease holds this Mate's change of the recipe repository %q, which takes no code repository, so the plan's parts cannot ride on it (refused).", leased, hq.RecipeRepo),
 				"Nothing was written or imported. Acquire a lease of the work the parts belong to, on a branch of its own, then send the same plan again.")
 		}
-		if errors.As(err, &refused) && refused.Reason == reasonMateNeedsUpdate {
-			return mateNeedsUpdate(platform.ErrPrerequisiteMissing, "Nothing was opened, written or imported.", "Send the same plan again after it.")
-		}
 		return pooledHQError("HQ did not open the Draft that carries the parts in "+full, err)
 	}
 	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == ""}

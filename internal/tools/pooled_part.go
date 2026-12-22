@@ -558,6 +558,9 @@ func pooledHQError(what string, err error) error {
 	}
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) {
+		if refused.Reason == reasonMateNeedsUpdate {
+			return mateNeedsUpdate(platform.ErrPrerequisiteMissing, sentenceOf(what)+" Nothing was imported.", "Send the same plan again after it.")
+		}
 		way = "Nothing was imported. Change what HQ's refusal names, then send the same plan again."
 	}
 	return causedError(err, platform.ErrAPIError, fmt.Sprintf("%s (%s): %v.", what, class, err), way)

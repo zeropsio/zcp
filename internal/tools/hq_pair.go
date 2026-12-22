@@ -171,7 +171,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 		for _, repo := range repos {
 			read := self()
 			unread := func(cause error) string {
-				return fmt.Sprintf("Whether its work reached main is unknown because the Mate's state was not read (%v). The first release, on the project's card in Mate, makes production out of what is merged to main.", cause)
+				return fmt.Sprintf("Whether its work reached main is unknown because the Mate's state was not read (%v). While the application has no production, %s.", cause, ops.FirstRelease)
 			}
 			state, err := read.State()
 			if err != nil {
@@ -213,19 +213,15 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 			}
 		}
 	}
-	production := "the first release"
-	if guide.limited || !guide.known {
-		production += ", by " + guide.who() + ","
-	}
-	production += " on the project's card in Mate makes production out of what is merged to main, and each later one updates it." + guide.note()
+	production := "While the application has no production, " + ops.FirstRelease + ". Each later release updates it." + guide.note()
 	if len(open) > 0 {
 		return "Tell the person which work is still open in HQ: " + strings.Join(open, ", and ") +
-			". No release includes that work until it is merged to main; " + production
+			". No release includes that work until it is merged to main. " + production
 	}
 	if merged {
-		return "Tell the person: " + production
+		return "Tell the person how production comes. " + production
 	}
-	return "Tell the person: none of this Mate's work has reached its repository's main yet — it goes there by a branch of your own, pushed and merged first, then " + production
+	return "Tell the person: none of this Mate's work has reached its repository's main yet — it goes there by a branch of your own, pushed and merged first. " + production
 }
 
 // changeNamesWords joins the numbered names of a repository's open work.

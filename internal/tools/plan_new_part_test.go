@@ -362,7 +362,7 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 
 // NP-OLD-MATE — A plan adding a part on a Mate below the version HQ serves is
 // refused naming the Mate's update, with nothing opened or written.
-// witness: internal/tools/pooled_draft.go | if errors.As(err, &refused) && refused.Reason == reasonMateNeedsUpdate { → if false && errors.As(err, &refused) {
+// witness: internal/tools/pooled_part.go | if refused.Reason == reasonMateNeedsUpdate { → if false {
 func TestPlanNewPart_NPOldMate_BelowHQsVersionFloorIsRefusedNamingTheUpdate(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true)
