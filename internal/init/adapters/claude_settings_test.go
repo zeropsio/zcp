@@ -44,6 +44,7 @@ func TestClaudeSettings_CSSkills_MateListsSkillsByName(t *testing.T) {
 			"anthropic-skills:deep-research":         "name-only",
 			"anthropic-skills:iphone-widget-builder": "off",
 			"dataviz":                                "",
+			"claude-api":                             "",
 			"anthropic-skills:xlsx":                  "",
 			"anthropic-skills:pdf":                   "",
 			"anthropic-skills:docx":                  "",

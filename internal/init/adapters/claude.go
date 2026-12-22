@@ -203,13 +203,13 @@ func configureClaude(env Env) error {
 // listed by its name alone ("name-only": it loads whole when the agent or a
 // person calls it), and one that drives a device or a Google Drive connector no
 // Mate container has is off. A skill missing here keeps its description:
-// dataviz, xlsx, pdf, docx and pptx because their triggers matter, init and
-// security-review because theirs are one line, and every skill a person or a
+// dataviz, xlsx, pdf, docx and pptx because their triggers matter, claude-api
+// because Haiku never opened it by its name alone and answered from memory,
+// init and security-review because theirs are one line, and every skill a person or a
 // repository adds. These are user settings, so a person's own entry in the
 // project's settings wins. Claude Code drops the whole map on one value it does
 // not know.
 var mateSkillOverrides = map[string]string{
-	"claude-api":               "name-only",
 	"claude-approvals":         "name-only",
 	"code-review":              "name-only",
 	"eval-builder":             "name-only",
