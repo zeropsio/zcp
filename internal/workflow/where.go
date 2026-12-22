@@ -30,11 +30,6 @@ const EditHandedOver = "handed over"
 // head: HQ builds it on the Preview, and nothing of it waits on the agent.
 const EditAccepting = "accepting"
 
-const editRepairConflict = "repair conflict"
-const editRecipeRepairedByZcp = "recipe conflict repaired by zcp"
-const editRepairPreview = "repair failed Preview"
-const editDescribe = "describe change"
-
 // WhereFacts holds the facts read for a turn, including reasons for missed reads.
 type WhereFacts struct {
 	ReadAt       time.Time
@@ -149,32 +144,10 @@ type WhereCopy struct {
 // EditCopy is the checkout and branch ref as read for this call.
 type EditCopy struct {
 	Name   string
+	Lease  bool
 	Dirty  bool
 	Unread string
 	Ref    *topology.BranchRef
-}
-
-// EditChange is HQ's open change, as answered for this branch now.
-type EditChange struct {
-	Number      int
-	Repo        string
-	Branch      string
-	Head        string
-	DraftKind   string
-	DraftReason string
-	// FailedElsewhere marks a failed Draft whose Preview build failed in
-	// the change's other repositories, not in Repo.
-	FailedElsewhere bool
-	Conflicts       bool
-	// Told is whether HQ told the Mate to bring main into the accepted
-	// change: its side carries the conflict notice HQ keeps when it finds the
-	// clash. A clash HQ did not tell is shown, never repaired by the agent.
-	Told bool
-	// RecipeClashOnly is whether the recipe repository alone clashes with
-	// main: zcp's pass merges main in there itself and hands the change over
-	// again (draftTierRepairTurn), so the code repository asks nothing.
-	RecipeClashOnly bool
-	AcceptedHead    string
 }
 
 // EditStep is the next action and the copy that needs it.
@@ -187,6 +160,17 @@ type EditStep struct {
 	Head          string
 	Number        int
 	ReadyToSwitch bool
+	// Subject names the change a step of its standing concerns ("Draft #7"),
+	// "" for a step of the copy itself.
+	Subject string
+	// KeptAccept is a clash of an accepted version, whose repair builds under
+	// the person's kept Accept.
+	KeptAccept bool
+	// Lease is whether Copy is a lease, whose servers sync after a push. In
+	// and GitAt name the place and its git where no copy is known.
+	Lease     bool
+	In, GitAt string
+	GitHub    GitHubBranch
 }
 
 // PlanEdit decides the next step from the copies' own reads and HQ's answer.
@@ -210,6 +194,9 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 	for _, workcopy := range copies {
 		if workcopy.Unread != "" || workcopy.Ref == nil {
 			continue
+		}
+		if change != nil && change.PushedByPerson && (workcopy.Ref.HistoryUnknown || workcopy.Ref.Behind > 0) {
+			return ChangeStep(*change).inCopy(workcopy)
 		}
 		if workcopy.Ref.HistoryUnknown {
 			return EditStep{Action: "pull then push if needed", Copy: workcopy.Name}
@@ -240,41 +227,18 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 	if change.Head == "" || change.Head != copies[0].Ref.Head {
 		return EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}
 	}
-	if change.DraftKind == hq.DraftFailed && !change.FailedElsewhere {
-		return EditStep{Action: editRepairPreview, Copy: copies[0].Name, Repo: change.Repo, Head: change.Head, Number: change.Number}
+	// The copy holds a person's push already: what is left is its handover.
+	at := *change
+	at.PushedByPerson = false
+	return ChangeStep(at).inCopy(copies[0])
+}
+
+// inCopy is step, done in workcopy.
+func (step EditStep) inCopy(workcopy EditCopy) EditStep {
+	if step.OfChange() {
+		step.Copy, step.Lease = workcopy.Name, workcopy.Lease
 	}
-	// A Draft failed only in other repositories holds nothing to repair here.
-	handedOver := change.DraftKind == hq.DraftReady || change.DraftKind == hq.DraftAccepting || change.DraftKind == hq.DraftFailed ||
-		(change.DraftKind == "" && change.AcceptedHead == change.Head)
-	if change.Conflicts && change.Told && change.DraftKind == "" && change.AcceptedHead == change.Head {
-		if change.RecipeClashOnly {
-			return EditStep{Action: editRecipeRepairedByZcp, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
-		}
-		return EditStep{Action: editRepairConflict, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number, ReadyToSwitch: true}
-	}
-	if change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head {
-		return EditStep{Action: editDescribe, Copy: copies[0].Name, Branch: change.Branch, Head: change.Head, Number: change.Number}
-	}
-	if change.DraftKind == hq.DraftWorking {
-		return EditStep{Action: editDescribe, Head: change.Head, Number: change.Number}
-	}
-	if change.DraftKind == hq.DraftAccepting {
-		return EditStep{Action: EditAccepting, Head: change.Head, Number: change.Number}
-	}
-	if change.DraftKind == hq.DraftBlocked {
-		why := ""
-		if change.DraftReason != "" {
-			why = " (" + change.DraftReason + ")"
-		}
-		return EditStep{Action: fmt.Sprintf("draft #%d is blocked%s. Mate shows its standing", change.Number, why)}
-	}
-	if change.DraftKind == hq.DraftRuleStopped {
-		return EditStep{Action: fmt.Sprintf("the rule for draft #%d stopped at its failure or notice limit. Mate shows the Draft's standing", change.Number)}
-	}
-	if !handedOver {
-		return EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}
-	}
-	return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number}
+	return step
 }
 
 // RecipeSetupWait is what a recipe change Core holds for a setup waits for,
@@ -371,39 +335,10 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 		}
 	case classic.Step == nil:
 		return EditStep{Action: EditUnknown, Reason: "checkout " + classic.Name + " handover has not been checked"}, false
-	case classic.Step.Action != EditHandedOver && classic.Step.Action != EditAccepting && !classic.Step.ReadyToSwitch:
+	case !classic.Step.HandedOver():
 		return occupied, false
 	}
 	return EditStep{}, true
-}
-
-// Words names the action and, when relevant, the copy or change it concerns.
-func (step EditStep) Words() string {
-	if step.Action == EditUnknown {
-		return "unknown: " + step.Reason
-	}
-	if step.Action == EditHandedOver {
-		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number)
-	}
-	if step.Action == EditAccepting {
-		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head))
-	}
-	if step.Action == editRepairConflict {
-		return fmt.Sprintf("Change #%d at %s no longer merges cleanly with main, and HQ told this Mate to bring main in: fetch origin and merge origin/main into %q in %s, never rebase. Resolve, verify and push, then hand it over again: %s. It builds again under the person's kept acceptance", step.Number, ShortEditHead(step.Head), step.Branch, step.Copy, HandoverRepairCall("", step.Branch, ""))
-	}
-	if step.Action == editRecipeRepairedByZcp {
-		return fmt.Sprintf("Change #%d at %s clashes with main only in the recipe repository %q, and HQ told this Mate to bring main in: zcp merges main in there itself and hands the change over again. Nothing in %q or in %s is yours to do for it; never edit %q by hand. Where that merge stopped on an entry both sides have their own way, a line of its own in this answer names it: take that to the person and run its call. With no such line: End your turn", step.Number, ShortEditHead(step.Head), hq.RecipeRepo, step.Branch, step.Copy, hq.RecipeRepo)
-	}
-	if step.Action == editRepairPreview {
-		return fmt.Sprintf("Read the failed Preview with zerops_check_log repo=%q change=%d expectedHead=%q. Fix the app in %s, verify its original readiness check in that Draft, then commit, push and hand it over: %s. Ask before changing the check. Keep the person's deployment instructions", step.Repo, step.Number, step.Head, step.Copy, HandoverRepairCall("", step.Branch, ""))
-	}
-	if step.Action == editDescribe && step.Branch != "" {
-		return fmt.Sprintf("Hand the pushed revision of change #%d over with %s", step.Number, HandoverCall(step.Copy, step.Branch, step.Head))
-	}
-	if step.Copy != "" {
-		return step.Action + " in " + step.Copy
-	}
-	return step.Action
 }
 
 // ShortEditHead is the commit identifier shown in edit handover replies.
@@ -548,7 +483,7 @@ func RenderWhere(facts WhereFacts) string {
 		if owned {
 			named++
 		}
-		lines = append(lines, whereCopyLine(worktree, owned, 0))
+		lines = append(lines, whereCopyLine(worktree, owned, worktree.Lease && !owned && len(facts.LeaseAliases) > 0, 0))
 	}
 	for _, stage := range stages {
 		version := "runs " + stage.Version
@@ -621,7 +556,7 @@ func fitWhereLines(lines []string, named []WhereCopy) string {
 	extra := budget - minimum
 	for i, copy := range named {
 		limit := headings[i] + extra/(len(named)-i)
-		line := whereCopyLine(copy, true, limit)
+		line := whereCopyLine(copy, true, false, limit)
 		lines[i+1] = line
 		extra -= len(line) - headings[i]
 	}
@@ -658,7 +593,9 @@ func whereCopyName(worktree WhereCopy, named bool) string {
 	return name
 }
 
-func whereCopyLine(worktree WhereCopy, named bool, limit int) string {
+// whereCopyLine is one copy's line. named is whether the conversation holds it,
+// others whether another one does, which its step then only stands for.
+func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 	name := whereCopyName(worktree, named)
 	if limit > 0 && limit < len(name)+len(": …") {
 		return name
@@ -712,7 +649,11 @@ func whereCopyLine(worktree WhereCopy, named bool, limit int) string {
 	}
 	base := fmt.Sprintf("%s: ", name)
 	if worktree.Step != nil {
-		base += "step: " + worktree.Step.Words() + "; "
+		words := worktree.Step.Words()
+		if others {
+			words = worktree.Step.State()
+		}
+		base += "step: " + words + "; "
 	}
 	change := ""
 	if worktree.Branch != mainBranch && worktree.HasHQ {

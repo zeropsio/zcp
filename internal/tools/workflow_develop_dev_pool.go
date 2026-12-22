@@ -42,6 +42,8 @@ type editBriefingContent struct {
 	matches []workflow.MatchedRender
 	lines   []string
 	plan    workflow.Plan
+	// copies are the working copies the lines are about.
+	copies []workflow.WhereCopy
 }
 
 func readEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom) (editBriefingContent, error) {
@@ -86,7 +88,7 @@ func readEditBriefing(ctx context.Context, client platform.Client, projectID, st
 	for _, pool := range missing {
 		lines = append(lines, fmt.Sprintf("%s: step: acquire a lease of this pool for the branch.", pool))
 	}
-	return editBriefingContent{matches: matches, lines: lines, plan: editNext(facts.Copies, missing)}, nil
+	return editBriefingContent{matches: matches, lines: lines, plan: editNext(facts.Copies, missing), copies: facts.Copies}, nil
 }
 
 // Reserve the fixed copy lines before the shared composer demotes atom bodies.

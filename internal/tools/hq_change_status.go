@@ -136,20 +136,19 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func()
 		}
 	}
 	changes = hqChangesStatus(local, leases, waiting, now, &heard)
-	if asks := askedWords(stateDir, heard, changes); len(asks) > 0 {
-		standing = strings.Join(append([]string{standing}, asks...), "\n")
-		standing = strings.TrimPrefix(standing, "\n")
-	}
 	return changes, false, problems, standing, &heard
 }
 
-// askedWords is what HQ's standing of each open change in changes asks of
-// the agent until it is done — its branch on GitHub holding work Mate did not
-// put there, or a person's push through HQ's Git — on every read while it
-// stands, not only once as the pass says it (hqChangeStanding): the pass
-// runs at develop's start, and the person asks for that work turns later,
-// in a turn that starts with a lease, not develop.
-func askedWords(stateDir string, state hq.MateState, changes []workflow.HQRepoChanges) []string {
+// askedWords is the step of each open change in changes HQ waits on the agent
+// for (workflow.EditStep.Asks), on every read while it stands, not only once
+// as the pass says it (hqChangeStanding): the pass runs at develop's start,
+// and the person asks for that work turns later, in a turn that starts with a
+// lease, not develop. copies are the working copies the answer read, and
+// answer its words so far: a step a copy's line says already is not repeated.
+func askedWords(stateDir string, state *hq.MateState, changes []workflow.HQRepoChanges, copies []workflow.WhereCopy, answer string) []string {
+	if state == nil {
+		return nil
+	}
 	appID, err := state.App()
 	if err != nil || appID == nil {
 		return nil
@@ -165,19 +164,19 @@ func askedWords(stateDir string, state hq.MateState, changes []workflow.HQRepoCh
 			if err != nil || s == nil || s.Number != line.Number {
 				continue
 			}
-			now := standingOf(*s)
-			if label := standingLabel(now); label != labelDiverged && label != labelPushed {
-				continue
-			}
 			said[line.Number] = true
-			gh := gitHubBranchOf(state, *s, repo.Repo)
-			route := repoDevHost(stateDir, *appID, gh.repo)
-			if w := standingWords(mateChangeName(*s), line.Branch, now, workflow.HQChangeTold{}, route, line.Leases, gh, recipeClashOf(*s)); w != "" {
+			step := openChangeStep(stateDir, *appID, *state, *s, repo.Repo, line.Branch, copies, nil)
+			if w := step.Words(); step.Asks() && !strings.Contains(answer, w) {
 				words = append(words, w)
 			}
 		}
 	}
 	return words
+}
+
+// withAsks is standing with askedWords' lines after it.
+func withAsks(standing string, asks []string) string {
+	return strings.TrimPrefix(strings.Join(append([]string{standing}, asks...), "\n"), "\n")
 }
 
 // hqStateProblems forwards every HQ finding from the Mate's state HQ answered.

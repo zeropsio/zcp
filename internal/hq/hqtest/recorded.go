@@ -5,6 +5,8 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 )
 
@@ -71,6 +73,16 @@ func Change(tb testing.TB, name string) string { tb.Helper(); return body(tb, "c
 
 // Standing is HQ's recorded standing name of the Mate's change (standings.json).
 func Standing(tb testing.TB, name string) string { tb.Helper(); return body(tb, "standings", name) }
+
+// Standings is the name of every standing HQ recorded.
+func Standings(tb testing.TB) []string {
+	tb.Helper()
+	read, err := recorded("standings")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return slices.Sorted(maps.Keys(read.Answers))
+}
 
 // Recipe is HQ's recorded answer name of the Mate's stage tier read
 // (recipe.json).

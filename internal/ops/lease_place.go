@@ -148,6 +148,14 @@ type LeaseStartPlace struct {
 	Version int
 	Without []int
 	Branch  string
+	// SetToMerge is an into whose Draft is set to merge (DraftSetToMerge):
+	// the added work ends that merge wish, which the card says.
+	SetToMerge bool
+}
+
+// placeInto is the row that adds the work to open Draft c.
+func placeInto(c hq.MateChange) LeaseStartPlace {
+	return LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch, SetToMerge: DraftSetToMerge(c)}
 }
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md
@@ -209,7 +217,7 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 	}
 	d := placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhySameFiles}
 	for _, c := range open {
-		d.Places = append(d.Places, LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch})
+		d.Places = append(d.Places, placeInto(c))
 	}
 	for _, c := range candidates {
 		d.Places = append(d.Places, LeaseStartPlace{Place: "on", Change: c.Number, Version: c.AcceptedVersion})
@@ -224,7 +232,7 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 // §2.3, line 60).
 func setToMergeCard(c hq.MateChange, open []hq.MateChange, newDraft string) placeDecision {
 	d := placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhySetToMerge,
-		Places: []LeaseStartPlace{{Place: "into", Change: c.Number, Branch: c.Branch}}}
+		Places: []LeaseStartPlace{placeInto(c)}}
 	if newDraftRefusal(newDraft, open) == nil {
 		without := make([]int, 0, len(open))
 		for _, o := range open {
@@ -267,7 +275,7 @@ func placeOnNeeded(candidates []hq.StartCandidate, n int, own []hq.MateChange) (
 			fmt.Sprintf("If #%d has merged, its work is on main: acquire again with needs none. If it is a teammate's open Draft, tell the person it needs accepting first; a teammate's Draft is never added to.", n))
 	}
 	return placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhyNeeds, Places: []LeaseStartPlace{
-		{Place: "into", Change: n, Branch: c.Branch}, {Place: "on", Change: n},
+		placeInto(c), {Place: "on", Change: n},
 	}}, nil
 }
 

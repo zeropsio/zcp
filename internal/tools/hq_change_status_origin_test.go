@@ -50,7 +50,11 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	wired := t.TempDir()
 	writeWiredPair(t, wired, "codedev", "code")
 	rt := runtime.Info{InContainer: true, MateEnabled: true}
-	if _, _, _, standing, _ := statusHQChanges(rt, wired, time.Now(), mateChangesRead(rt), false); !strings.Contains(standing, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
-		t.Errorf("a changes read says %q, want the fetch from GitHub by address", standing)
+	open, asLastRead, _, _, read := statusHQChanges(rt, wired, time.Now(), mateChangesRead(rt), false)
+	if asLastRead {
+		t.Error("a changes read answered as last read")
+	}
+	if words := strings.Join(askedWords(wired, read, open, nil, ""), "\n"); !strings.Contains(words, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
+		t.Errorf("a changes read says %q, want the fetch from GitHub by address", words)
 	}
 }

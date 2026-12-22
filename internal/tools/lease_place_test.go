@@ -46,8 +46,10 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 // The placed answers: into names the Draft, its branch and the added scope;
 // the card carries its why and places for the new card and its candidates
 // for the old one; a card waiting on a Draft hands it over first and tells
-// the person to accept it first; a card on a Draft set to merge says the
-// added work ends that wish and how into works on that Draft's branch.
+// the person to accept it first; whatever the card asks for, a Draft in it
+// that is set to merge says the added work ends that wish, and into works on
+// that Draft's branch in one call.
+// witness: internal/tools/lease.go | if p.SetToMerge { → if false {
 // witness: internal/tools/lease.go | case p.Place == placeOn && p.Version == 0: → case false:
 func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	t.Parallel()
@@ -59,16 +61,23 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	}
 	needs := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
 		Why: ops.PlaceWhyNeeds, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "on", Change: 3}}}))
-	for _, want := range []string{`"why":"needs"`, `{"place":"on","change":3}`, "hand it over now", "accept #3 first", "End your turn", `same-draft:`} {
+	for _, want := range []string{`"why":"needs"`, `{"place":"on","change":3}`, "hand it over now", "accept #3 first", "End your turn", `acquire branch=\"cake\" with no place`} {
 		if !strings.Contains(needs, want) {
 			t.Errorf("needs card %s lacks %s", needs, want)
 		}
 	}
 	merge := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
-		Why: ops.PlaceWhySetToMerge, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "main", Without: []int{3}}}}))
+		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "main", Without: []int{3}}}}))
 	for _, want := range []string{`"why":"set-to-merge"`, "ends that wish", `acquire branch=\"cake\" with no place`, `handoverScope=\"added\"`} {
 		if !strings.Contains(merge, want) {
 			t.Errorf("set-to-merge card %s lacks %s", merge, want)
+		}
+	}
+	mixed := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
+		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "into", Change: 4, Branch: "pie"}}}))
+	for _, want := range []string{`"why":"same-files"`, "#3 is set to merge", `acquire branch=\"pie\" with no place`} {
+		if !strings.Contains(mixed, want) {
+			t.Errorf("card with one Draft set to merge %s lacks %s", mixed, want)
 		}
 	}
 	card := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web",

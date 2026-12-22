@@ -442,6 +442,9 @@ const (
 	StandingNotMerged = "not-merged"
 	StandingMainMoved = "main-moved"
 	StandingSending   = "sending"
+	// StandingRebuildFailed is an accepted change whose Preview, built again
+	// with a moved main, failed.
+	StandingRebuildFailed = "rebuild-failed"
 	// StandingMergeWaits is an automatic Merge's wait; its reason "setup" is
 	// Core's landing of a recipe change waiting for a setup to reach main.
 	StandingMergeWaits = "merge-waits"

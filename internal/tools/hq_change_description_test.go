@@ -122,7 +122,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 						change.Repos[i].Mergeability = hq.MergeUnrelated
 					}
 				}
-				edit = editChange(change, "code")
+				edit = editChange(change, "code", nil)
 			}
 			ref := &topology.BranchRef{Head: head, Published: true}
 			copies := []workflow.EditCopy{{Name: "pool-1", Ref: ref}}
@@ -157,7 +157,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			if strings.Contains(got.Message, "End your turn") != tc.wantTurnEnd {
 				t.Errorf("handover = %q, want end of turn: %v", got.Message, tc.wantTurnEnd)
 			}
-			if strings.Contains(got.Message, "describe change") != tc.wantDescribe {
+			if strings.Contains(got.Message, "is not handed over: verify") != tc.wantDescribe {
 				t.Errorf("handover = %q, want describe step: %v", got.Message, tc.wantDescribe)
 			}
 			t.Logf("%s: %s", step.Action, got.Message)
@@ -784,6 +784,9 @@ func recordedOpenChange(t *testing.T, standing string) string {
 		t.Fatal(err)
 	}
 	answer.Change["standing"] = json.RawMessage(hqtest.Standing(t, standing))
+	if standing != "draft.working" {
+		answer.Change["next"] = json.RawMessage("null") // the recorded one is the working Draft's
+	}
 	data, err := json.Marshal(answer.Change)
 	if err != nil {
 		t.Fatal(err)

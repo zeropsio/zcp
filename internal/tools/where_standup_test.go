@@ -55,7 +55,7 @@ func TestWhere_WGPoolCopy_CountsOnlyTheConversationsOwnLeases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{pool}, Leases: tc.leases}
-			facts := whereFacts(env, nil, nil, nil, nil, nil, runtime.Info{}, tc.aliases, time.Time{}, nil, nil)
+			facts := whereFacts(env, nil, nil, nil, nil, nil, runtime.Info{}, tc.aliases, time.Time{}, nil, nil, nil)
 			if len(facts.Uncopied) != tc.want || (tc.want == 1 && facts.Uncopied[0].Pool != "apppool") {
 				t.Errorf("uncopied = %+v, want %d of apppool", facts.Uncopied, tc.want)
 			}

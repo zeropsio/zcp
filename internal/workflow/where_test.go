@@ -149,7 +149,7 @@ func TestWhere_WHDetached_NamesTheBranch(t *testing.T) {
 		t.Run(tc.branch, func(t *testing.T) {
 			t.Parallel()
 			workcopy := WhereCopy{Name: "dev", Part: "api", Branch: tc.branch, DevServers: []topology.DevServerState{}}
-			if got := whereCopyLine(workcopy, false, 0); got != tc.want {
+			if got := whereCopyLine(workcopy, false, false, 0); got != tc.want {
 				t.Errorf("line = %q; want %q", got, tc.want)
 			}
 		})
@@ -170,7 +170,7 @@ func TestWhere_WHCounts_NamesSingularAndPluralWork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			worktree := WhereCopy{Name: "pool-1", Part: "api", Branch: "feat", Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{FileCount: tc.count, UnpushedCommits: tc.count}, DevServers: []topology.DevServerState{}}
-			if got := whereCopyLine(worktree, false, 0); got != tc.want {
+			if got := whereCopyLine(worktree, false, false, 0); got != tc.want {
 				t.Errorf("line = %q, want %q", got, tc.want)
 			}
 		})
@@ -449,38 +449,42 @@ func TestPlanEdit_WHOpen_PublishedWithoutChange(t *testing.T) {
 // witness: internal/workflow/where.go | change.Head != copies[0].Ref.Head → change.Head == copies[0].Ref.Head
 func TestPlanEdit_WHHead_ChangeAtAnotherHead(t *testing.T) {
 	t.Parallel()
-	runEditCases(t, []editPlanCase{{name: "other head", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "new", Published: true}}}, change: &EditChange{Number: 7, Head: "old", DraftKind: hq.DraftReady}, fresh: true, want: EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}}})
+	runEditCases(t, []editPlanCase{{name: "other head", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "new", Published: true}}}, change: &EditChange{Number: 7, Head: "old", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}}})
 }
 
-// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftWorking { → if change.DraftKind != hq.DraftWorking {
+// witness: internal/workflow/change_step.go | case kind == hq.DraftWorking: → case kind == "none":
 func TestPlanEdit_WHDescribe_DraftAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}}
-	describe := EditStep{Action: "describe change", Number: 7, Head: "head"}
-	runEditCases(t, []editPlanCase{{name: "draft", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftWorking}, fresh: true, want: describe}})
+	describe := EditStep{Action: "describe change", Subject: "Draft #7", Copy: "pool-1", Number: 7, Head: "head"}
+	runEditCases(t, []editPlanCase{{name: "draft", copies: copies, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftWorking)}, fresh: true, want: describe}})
 }
 
-// witness: internal/workflow/where.go | return EditStep{Action: EditHandedOver, Head: change.Head, Number: change.Number} → return EditStep{Action: "describe change", Head: change.Head, Number: change.Number}
+// witness: internal/workflow/change_step.go | draft == nil && c.AcceptedHead == c.Head: → draft == nil:
 func TestPlanEdit_WHHanded_ReadyOrAcceptedAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}}
-	handed := EditStep{Action: EditHandedOver, Number: 7, Head: "head"}
+	handed := func(subject string) EditStep {
+		return EditStep{Action: EditHandedOver, Subject: subject, Copy: "pool-1", Number: 7, Head: "head", ReadyToSwitch: true}
+	}
 	unknown := EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}
 	runEditCases(t, []editPlanCase{
-		{name: "ready", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, want: handed},
-		{name: "accepted", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "head"}, fresh: true, want: handed},
+		{name: "ready", copies: copies, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: handed("Draft #7")},
+		{name: "accepted", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "head"}, fresh: true, want: handed("Change #7")},
 		{name: "accepted at another head", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "old"}, fresh: true, want: unknown},
 	})
 }
 
-// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftAccepting { → if change.DraftKind == hq.DraftReady {
+// witness: internal/workflow/change_step.go | case kind == hq.DraftAccepting: → case kind == "none":
 func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: "head", Published: true}}}
-	accepting := EditStep{Action: EditAccepting, Number: 7, Head: "head"}
+	accepting := EditStep{Action: EditAccepting, Subject: "Draft #7", Copy: "appdev", Number: 7, Head: "head", ReadyToSwitch: true}
+	newer := accepting
+	newer.Subject = "Change #7"
 	runEditCases(t, []editPlanCase{
-		{name: "accepting", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftAccepting}, fresh: true, want: accepting},
-		{name: "accepting a newer draft", copies: copies, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftAccepting, AcceptedHead: "old"}, fresh: true, want: accepting},
+		{name: "accepting", copies: copies, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftAccepting)}, fresh: true, want: accepting},
+		{name: "accepting a newer draft", copies: copies, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftAccepting), AcceptedHead: "old"}, fresh: true, want: newer},
 	})
 	classic := &WhereCopy{Name: "appdev", Branch: "feature", Step: &accepting}
 	if got := MissingEditCopyStep("other", classic); got != (EditStep{Action: "checkout other", Copy: "appdev"}) {
@@ -488,15 +492,17 @@ func TestPlanEdit_WHAccepting_AcceptBuildingAtHead(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | if change.DraftKind == hq.DraftFailed && !change.FailedElsewhere { → if change.DraftKind != hq.DraftFailed && !change.FailedElsewhere {
-// witness: internal/workflow/where.go | verify its original readiness check in that Draft → verify any readiness check
+// witness: internal/workflow/change_step.go | case failedPreview(c) && !c.Elsewhere.Failed: → case failedPreview(c) && c.Elsewhere.Failed:
+// witness: internal/workflow/change_step.go | verify its original readiness check in that Draft → verify any readiness check
 func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: "head", Published: true}}}
-	repair := EditStep{Action: editRepairPreview, Repo: "app", Copy: "appdev", Head: "head", Number: 7}
+	repair := EditStep{Action: editRepairPreview, Subject: "Draft #7", Repo: "app", Copy: "appdev", Head: "head", Number: 7}
+	newer := repair
+	newer.Subject = "Change #7"
 	runEditCases(t, []editPlanCase{
-		{name: "first Accept failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", DraftKind: hq.DraftFailed}, fresh: true, want: repair},
-		{name: "new draft failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", DraftKind: hq.DraftFailed, AcceptedHead: "old"}, fresh: true, want: repair},
+		{name: "first Accept failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", Standing: draftStanding(hq.DraftFailed)}, fresh: true, want: repair},
+		{name: "new draft failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", Standing: draftStanding(hq.DraftFailed), AcceptedHead: "old"}, fresh: true, want: newer},
 	})
 	for _, want := range []string{`zerops_check_log repo="app" change=7 expectedHead="head"`, "Fix the app in appdev",
 		"verify its original readiness check in that Draft", "Ask before changing the check", "Keep the person's deployment instructions", "push and hand it over", "handover=true"} {
@@ -507,37 +513,52 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 }
 
 // witness: internal/workflow/where.go | call := `zerops_workflow action="describe-change" handover=true` → call := `zerops_workflow action="describe-change"`
-// witness: internal/workflow/where.go | change.DraftKind == hq.DraftWorking && change.AcceptedHead != "" && change.AcceptedHead != change.Head → false
-// witness: internal/workflow/where.go | , and HQ told this Mate to bring main in: fetch origin → : fetch origin
-// witness: internal/workflow/where.go | 	if change.Conflicts && change.Told && change.DraftKind == "" → 	if change.Conflicts && change.DraftKind == ""
-// witness: internal/workflow/where.go | . It builds again under the person's kept acceptance", step.Number → ", step.Number
-// witness: internal/workflow/where.go | 		if change.RecipeClashOnly { → 		if false {
+// witness: internal/workflow/change_step.go | case c.Next.Mates(hq.NextMergeMain) && !c.Elsewhere.Clash: → case !c.Elsewhere.Clash:
+// witness: internal/workflow/change_step.go | ". It builds again under the person's kept acceptance" → ""
+// witness: internal/workflow/change_step.go | case c.RecipeClashOnly && side.ClashTold(): → case false:
+// witness: internal/workflow/change_step.go | s.KeptAccept = draft == nil → s.KeptAccept = true
 func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
 	t.Parallel()
 	const accepted = "aa0db2f75b8ff6d84565d776c6967fc2d7530762"
 	const repaired = "aeab739e24f93a386063142a73426ca7dcf633b70"
+	merge := &hq.ChangeNext{Move: hq.NextMergeMain, Who: hq.NextWho{Mate: true, Group: "mate"}}
+	clash := func(draft, notice string) hq.ChangeStanding {
+		standing := draftStanding(draft)
+		if draft == "" {
+			standing = hq.ChangeStanding{}
+		}
+		standing.Change = &hq.StandingSide{Kind: hq.StandingConflict, Notice: notice}
+		return standing
+	}
 	for _, tt := range []struct {
-		name, head, checkout, draft, action string
-		words                               []string
-		move                                bool
+		name, head, checkout string
+		standing             hq.ChangeStanding
+		next                 *hq.ChangeNext
+		recipeOnly           bool
+		action               string
+		words                []string
+		move                 bool
 	}{
-		{"accepted conflict", accepted, accepted, "", editRepairConflict,
-			[]string{"Change #7 at aa0db2f no longer merges cleanly", "HQ told this Mate to bring main in", `merge origin/main into "fix-items" in appdev`, "push", `action="describe-change" handover=true branch="fix-items" expectedHead=<the commit you pushed>`, "builds again under the person's kept acceptance"}, true},
-		{"told, the recipe repository alone clashing", accepted, accepted, "", editRecipeRepairedByZcp,
-			[]string{"clashes with main only in the recipe repository \"group\"", "zcp merges main in there itself", "Nothing in \"fix-items\" or in appdev is yours to do", "End your turn"}, true},
-		{"accepted conflict HQ did not tell", accepted, accepted, "", EditHandedOver,
-			[]string{"handed over at aa0db2f (change #7)"}, true},
-		{"pushed repair draft", repaired, repaired, hq.DraftWorking, editDescribe,
+		{"accepted conflict", accepted, accepted, clash("", "taken"), merge, false, editRepairConflict,
+			[]string{"Change #7 at aa0db2f no longer merges cleanly with main", "HQ told this Mate to bring main in", "in appdev, merge origin/main in (`zcp git appdev fetch origin && zcp git appdev merge origin/main`)", "push", `action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead=<the commit you pushed>`, "builds again under the person's kept acceptance"}, true},
+		{"a ready Draft's conflict", repaired, repaired, clash(hq.DraftReady, "taken"), merge, false, editRepairConflict,
+			[]string{"merge origin/main in"}, true},
+		{"told, the recipe repository alone clashing", accepted, accepted, clash("", "taken"), merge, true, editRecipeRepairedByZcp,
+			[]string{"clashes with main only in the recipe repository \"group\"", "zcp merges main in there itself", "Nothing in \"fix-items\" is yours to do", "end your turn"}, true},
+		{"the recipe clash behind a newer Draft", repaired, repaired, clash(hq.DraftReady, "taken"), nil, true, editRecipeClashHeld,
+			[]string{"a newer Draft of it waits for the person"}, true},
+		{"accepted conflict HQ did not tell", accepted, accepted, clash("", ""), nil, false, editConflictWaits,
+			[]string{"HQ has not told this Mate to repair it", "change nothing on it for the clash"}, true},
+		{"pushed repair draft", repaired, repaired, clash(hq.DraftWorking, "taken"), nil, false, editDescribe,
 			[]string{`action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead="` + repaired + `"`}, false},
-		{"checkout moved", accepted, repaired, "", EditUnknown,
+		{"checkout moved", accepted, repaired, clash("", "taken"), merge, false, EditUnknown,
 			[]string{"HQ's change head differs from the checkout"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			copies := []EditCopy{{Name: "appdev", Ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
 			change := &EditChange{Number: 7, Repo: "app", Branch: "fix-items", Head: tt.head,
-				Conflicts: tt.draft == "", Told: tt.action != EditHandedOver, AcceptedHead: accepted, DraftKind: tt.draft,
-				RecipeClashOnly: tt.action == editRecipeRepairedByZcp}
+				AcceptedHead: accepted, Standing: tt.standing, Next: tt.next, RecipeClashOnly: tt.recipeOnly}
 			step := PlanEdit(copies, change, true)
 			if step.Action != tt.action {
 				t.Errorf("action = %q, want %q", step.Action, tt.action)
@@ -547,12 +568,21 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 					t.Errorf("words %q lack %q", got, want)
 				}
 			}
+			if kept := strings.Contains(step.Words(), "kept acceptance"); kept != (tt.action == editRepairConflict && tt.standing.Draft == nil) {
+				t.Errorf("words %q say the kept Accept: %t", step.Words(), kept)
+			}
 			classic := &WhereCopy{Name: "appdev", Branch: change.Branch, Step: &step}
 			if moved := MissingEditCopyStep("other", classic).Action == "checkout other"; moved != tt.move {
 				t.Errorf("can hand a classic copy to unrelated work = %t, want %t", moved, tt.move)
 			}
 		})
 	}
+}
+
+// draftStanding is the standing of a change whose Draft is kind, nothing
+// accepted beside it.
+func draftStanding(kind string) hq.ChangeStanding {
+	return hq.ChangeStanding{Draft: &hq.StandingSide{Kind: kind}}
 }
 
 // witness: internal/workflow/where.go | head = head[:7] → head = head[:8]
@@ -585,7 +615,7 @@ func TestEditStep_WHStepWords_NamesStepAndShortCommit(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | base += "step: " + worktree.Step.Words() + "; " → base += ""
+// witness: internal/workflow/where.go | words := worktree.Step.Words() → words := ""
 func TestWhere_WHEditLine_ShowsStepAndStanding(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -600,9 +630,9 @@ func TestWhere_WHEditLine_ShowsStepAndStanding(t *testing.T) {
 func TestPlanEdit_WHGroup_AllCopiesBeforeHandover(t *testing.T) {
 	t.Parallel()
 	runEditCases(t, []editPlanCase{
-		{name: "other unread", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Unread: "checkout unread"}}, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, want: EditStep{Action: "read", Copy: "pool-2"}},
-		{name: "own work remains actionable", copies: []EditCopy{{Name: "pool-1", Dirty: true, Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Unread: "checkout unread"}}, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, want: EditStep{Action: "commit", Copy: "pool-1"}},
-		{name: "other dirty", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Dirty: true, Ref: &topology.BranchRef{Head: "head", Published: true}}}, change: &EditChange{Number: 7, Head: "head", DraftKind: hq.DraftReady}, fresh: true, want: EditStep{Action: "commit", Copy: "pool-2"}},
+		{name: "other unread", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Unread: "checkout unread"}}, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: EditStep{Action: "read", Copy: "pool-2"}},
+		{name: "own work remains actionable", copies: []EditCopy{{Name: "pool-1", Dirty: true, Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Unread: "checkout unread"}}, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: EditStep{Action: "commit", Copy: "pool-1"}},
+		{name: "other dirty", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}, {Name: "pool-2", Dirty: true, Ref: &topology.BranchRef{Head: "head", Published: true}}}, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: EditStep{Action: "commit", Copy: "pool-2"}},
 	})
 }
 

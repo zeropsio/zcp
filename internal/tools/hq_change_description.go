@@ -263,7 +263,7 @@ func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 				refs[workcopy.name] = whereEvent{baseUnpushed: readBaseUnpushed(ctx, ssh, read)}
 			}
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classic}}
-			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil)
+			planWhereEdits(&facts, nil, map[string]whereEvent{workcopy.name: read}, refs, nil, nil)
 			classic = facts.Copies[0]
 		}
 		return descriptionCopy{}, missingDescriptionCopy(target, &classic)
@@ -364,7 +364,7 @@ func branchLeases(stateDir, appID, repo string, addressed descriptionCopy) ([]de
 	return others, acquiredAt, nil
 }
 
-func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, target changeTarget, addressed descriptionCopy) (workflow.EditStep, *hq.Change, []descriptionCopy) {
+func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, target changeTarget, addressed descriptionCopy, mate mateStateOf) (workflow.EditStep, *hq.Change, []descriptionCopy) {
 	ssh := deps.SSH
 	others, acquiredAt, err := branchLeases(deps.StateDir, target.AppID, target.Repo, addressed)
 	if err != nil {
@@ -376,7 +376,7 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 	group = append(group, others...)
 	copies := make([]workflow.EditCopy, 0, len(group))
 	for _, copy := range group {
-		item := workflow.EditCopy{Name: copy.name}
+		item := workflow.EditCopy{Name: copy.name, Lease: copy.lease}
 		if copy.checkout != "" {
 			// The branch as pushed is the whole copy: the checkout holds
 			// another branch, at most at this one's pushed head.
@@ -395,38 +395,13 @@ func readHandoverStep(ctx context.Context, deps ops.LeaseDeps, hqc hq.Client, ta
 	current, err := hqc.OpenChangeOnBranch(ctx, target.Repo, addressed.branch)
 	var change *workflow.EditChange
 	if err == nil && current != nil {
-		change = editChange(current, target.Repo)
+		change = editChange(current, target.Repo, mate)
 	}
-	return workflow.PlanEdit(copies, change, err == nil), current, group
-}
-
-// editChange is current as the planner reads it in repo, the repository of
-// the copies it plans for: the change's head, standing against main and
-// accepted head there.
-func editChange(current *hq.Change, repo string) *workflow.EditChange {
-	in, _ := current.In(repo)
-	head := ""
-	if in.Head != nil {
-		head = *in.Head
+	step := workflow.PlanEdit(copies, change, err == nil)
+	if addressed.checkout != "" && step.OfChange() && step.Copy == addressed.name {
+		step.In = repoRoute{host: addressed.name}.checkedOut(addressed.branch)
 	}
-	change := &workflow.EditChange{Number: current.Number, Repo: repo, Branch: current.Branch, Head: head}
-	if draft := current.Standing.Draft; draft != nil {
-		change.DraftKind, change.DraftReason = draft.Kind, draft.Reason
-		change.FailedElsewhere = draft.Kind == hq.DraftFailed && current.PreviewBuild != nil && !buildFailedIn(*current.PreviewBuild, repo)
-	}
-	if current.Standing.Change != nil {
-		change.Conflicts = current.Standing.Change.Kind == hq.StandingConflict || in.Mergeability == hq.StandingConflict
-		change.Told = current.Standing.Change.ClashTold()
-		change.RecipeClashOnly = recipeReposClashOnly(current.Repos)
-	}
-	if current.AcceptedVersion != nil {
-		for _, accepted := range current.AcceptedVersion.Repos {
-			if accepted.Repo == repo {
-				change.AcceptedHead = accepted.Head
-			}
-		}
-	}
-	return change
+	return step, current, group
 }
 
 // buildFailedIn reports whether a failed build's failure is in repo: repo
@@ -472,7 +447,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		current = nil
 	}
 	prefix := fmt.Sprintf("Description saved for %s at %s", name, at)
-	handedOver := step.Action == workflow.EditHandedOver && step.Head == head && step.Number == number
+	handedOver := step.HandedOver() && step.Head == head && step.Number == number
 	switch {
 	case current != nil && unrelatedIn(current, repo):
 		r.Message = prefix + ". " + unrelatedHistoryWords(number, repo)
@@ -480,12 +455,14 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		r.Message = fmt.Sprintf("%s and handed over at %s. HQ accepted it again in this handover, so it builds with no person's press: Mate shows its outcome. End your turn.", prefix, at)
 	case r.pressed == pressedAfterFailure && r.Handover != nil:
 		r.Message = fmt.Sprintf("%s and handed over at %s. Its failed builds ended the acceptance they kept, so this repair waits for the person's: tell the author about #%d as your instructions' \"Words for the person\" say, and leave the Draft's actions to the Mate app. End your turn.", prefix, at, number)
+	case handedOver && current != nil && step.Told():
+		r.Message = fmt.Sprintf("%s and handed over at %s. %s.", prefix, at, step.Words())
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as your instructions' \"Words for the person\" say; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
 		r.Message += " Its Preview builds only when the person accepts it in Mate. Leave the Draft's actions to the Mate app. End your turn."
-	case handedOver && current != nil:
+	case handedOver && current != nil && current.Standing.Draft == nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
 	case step.Action == workflow.EditAccepting && current != nil:
 		r.Message = prefix + ". Mate shows the current Preview build and merge outcome. End your turn."
@@ -495,7 +472,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		case hq.PreviewBuildPassed, hq.PreviewBuildFailed, hq.PreviewBuildStopped, hq.PreviewBuildUnavailable, hq.PreviewBuildVoid:
 			r.Message = fmt.Sprintf("%s. Its Preview build result is %s. Mate shows the change's standing. End your turn.", prefix, r.PreviewBuildState)
 		}
-	case r.Handover != nil:
+	case r.Handover != nil, handedOver && current != nil:
 		// HQ acknowledged the handover of the pushed head: whatever the
 		// read after it shows, it is handed over; a copy's uncommitted
 		// work is outside it.
@@ -804,7 +781,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
-			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
+			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 			return step
 		}
 		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, len(try) > 0, callerLines), nil, nil
@@ -825,7 +802,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.Handover = answer.Handover
 	before, _ := state.Change(number)
 	result.pressed = handoverPressOf(before, answer)
-	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy)
+	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 	var heard *hq.MateChange
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)

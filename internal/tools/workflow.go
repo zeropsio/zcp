@@ -1291,6 +1291,7 @@ func handleLifecycleStatus(ctx context.Context, engine *workflow.Engine, client 
 	if err != nil {
 		return convertError(wrapStageErr("Edit briefing", err), WithRecoveryStatus()), nil, nil
 	}
+	envelope.HQStateStanding = withAsks(standing, askedWords(engine.StateDir(), mateState, changes, edit.copies, strings.Join(edit.lines, "\n")))
 	matches, err := workflow.Synthesize(envelope, corpus)
 	if err != nil {
 		return convertError(wrapStageErr("Synthesize guidance", err), WithRecoveryStatus()), nil, nil

@@ -323,30 +323,6 @@ func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
 	return false, false
 }
 
-// recipeClash is what zcp does with an Accepted version's clash in the
-// recipe repository alone, which the agent's words say: clashNotRecipe where the
-// clash is not the recipe repository's alone, recipeClashRepaired where the pass
-// repairs it (tierRepairOf), recipeClashHeld where HQ told it but a newer
-// handed-over Draft keeps it from the repair.
-type recipeClash int
-
-const (
-	clashNotRecipe recipeClash = iota
-	recipeClashRepaired
-	recipeClashHeld
-)
-
-// recipeClashOf is c's recipeClash.
-func recipeClashOf(c hq.MateChange) recipeClash {
-	if !recipeClashOnly(c) {
-		return clashNotRecipe
-	}
-	if repair, _ := tierRepairOf(c); !repair && c.Standing.Change.ClashTold() && c.Standing.Draft != nil {
-		return recipeClashHeld
-	}
-	return recipeClashRepaired
-}
-
 // recipeClashOnly is whether c's branch clashes with main in the recipe
 // repository and in no code repository: the clash the agent cannot repair,
 // having no write path to the recipe's entries.

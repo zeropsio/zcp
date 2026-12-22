@@ -100,7 +100,7 @@ func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 		t.Fatalf("into words = %q", got)
 	}
 	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, "")
-	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3"}, {Place: "main", Without: []int{3}}}
+	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3", SetToMerge: true}, {Place: "main", Without: []int{3}}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("set-to-merge card = %+v, want %+v", d.Places, want)
 	}
@@ -126,6 +126,7 @@ func TestLeaseStart_LPPlaceUnrelated_StartsFromMainSayingWhy(t *testing.T) {
 // the person's word: a card with into, the Accepted versions and main
 // without the open Drafts; the setting main says it will not show them.
 // witness: internal/ops/lease_place.go | if setting == hq.NewWorkMain { → if true {
+// witness: internal/ops/lease_place.go | SetToMerge: DraftSetToMerge(c)} → SetToMerge: false}
 func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testing.T) {
 	t.Parallel()
 	separate := LeasePlace{Grouping: PlaceSeparate, Work: "Cake sizes"}
@@ -138,6 +139,9 @@ func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testi
 	want := []LeaseStartPlace{{Place: "into", Change: 7, Branch: "work-7"}, {Place: "on", Change: 2, Version: 3}, {Place: "main", Without: []int{7}}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("card places = %+v, want %+v", d.Places, want)
+	}
+	if d, _ := decidePlace(nil, hq.NewWorkAsk, separate, []hq.MateChange{ownDraft(3, hq.DraftAccepting), ownDraft(7, "")}, ""); !d.Places[0].SetToMerge || d.Places[1].SetToMerge {
+		t.Fatalf("card places = %+v, want #3 alone set to merge", d.Places)
 	}
 }
 

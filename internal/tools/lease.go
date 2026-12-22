@@ -245,6 +245,9 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason, Branch: offer.Branch}
 	if len(offer.Places) > 0 {
 		question.Why = offer.Why
+		if intoEndsMerge(offer.Places) {
+			question.Why = ops.PlaceWhySetToMerge
+		}
 		for _, p := range offer.Places {
 			question.Places = append(question.Places, leaseStartPlace{Place: p.Place, Change: p.Change, Version: p.Version, Without: p.Without})
 		}
@@ -255,27 +258,48 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	})
 }
 
-// placedCardActions tells the agent what to say beside the card and how each
-// answer acquires (LP-PLACE-ANSWERS): a card on a Draft set to merge says the
-// added work ends its merge wish, and a card waiting on a Draft's Accept
-// hands that Draft over first.
-func placedCardActions(offer *ops.LeaseStartOffer) string {
-	answers := `When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`
-	into := ` For into:<number>, acquire with place grouping="same-draft:<number>".`
-	var first string
-	for _, p := range offer.Places {
-		switch {
-		case p.Place == placeInto && offer.Why == ops.PlaceWhySetToMerge:
-			first = fmt.Sprintf("Say one sentence: #%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again; the card asks whether it goes into #%d or becomes a Draft of its own. End your turn. ", p.Change, p.Change, p.Change)
-			into = fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place) and hand it over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".", p.Change, p.Change, p.Branch, p.Branch)
-		case p.Place == placeOn && p.Version == 0:
-			first = fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on its branch), so the person can accept it. Then say one sentence: accept #%d first and this work starts as its own Draft on it, or it goes into #%d; the card asks. End your turn. ", p.Change, p.Change, p.Change, p.Change)
+// intoEndsMerge is whether every Draft the card offers to add to is set to
+// merge, which z3's card says under each such row for the whole card's why. A
+// card that mixes them leaves it to the sentence beside it (placedCardActions).
+func intoEndsMerge(places []ops.LeaseStartPlace) bool {
+	into := false
+	for _, p := range places {
+		if p.Place == placeInto {
+			if !p.SetToMerge {
+				return false
+			}
+			into = true
 		}
 	}
-	if first == "" {
-		first = "Say one sentence that you asked where to start in the card, then end your turn. "
+	return into
+}
+
+// placedCardActions tells the agent what to say beside the card and how each
+// answer acquires in one call (LP-PLACE-ANSWERS): the first card already says
+// that adding work to a Draft set to merge ends its merge wish, so into works
+// on that Draft's branch and asks nothing again; a card waiting on a Draft's
+// Accept hands that Draft over first.
+func placedCardActions(offer *ops.LeaseStartOffer) string {
+	answers := `When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`
+	var first, into string
+	for _, p := range offer.Places {
+		switch {
+		case p.Place == placeInto:
+			into += fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place).", p.Change, p.Change, p.Branch, p.Branch)
+			if p.SetToMerge {
+				first += fmt.Sprintf("#%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again. ", p.Change, p.Change)
+			}
+		case p.Place == placeOn && p.Version == 0:
+			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on its branch), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, p.Change, p.Change)
+		}
 	}
-	return first + answers + into
+	if into != "" {
+		into += " Hand work added to a Draft over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\"."
+	}
+	if first == "" {
+		return "Say one sentence that you asked where to start in the card, then end your turn. " + answers + into
+	}
+	return first + "Say that in one sentence; the card asks where the work goes. End your turn. " + answers + into
 }
 
 // The places of a placed card (ops.LeaseStartPlace).
@@ -485,7 +509,7 @@ func leaseHandoverStep(ctx context.Context, deps ops.LeaseDeps, httpClient ops.H
 		return "Step: unknown: HQ was not read."
 	}
 	workcopy := descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: target.Branch, lease: true}
-	step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy)
+	step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy, mateStateAsked(rt))
 	return "Step: " + step.Words() + "."
 }
 

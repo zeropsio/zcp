@@ -55,7 +55,7 @@ func RenderEditCopies(facts WhereFacts) string {
 	var b strings.Builder
 	b.WriteString("### Edit copies\n")
 	for _, copy := range copies {
-		fmt.Fprintf(&b, "- %s", whereCopyLine(copy, false, 0))
+		fmt.Fprintf(&b, "- %s", whereCopyLine(copy, false, false, 0))
 		if copy.Path != "" {
 			fmt.Fprintf(&b, "; checkout %s", copy.Path)
 		}
