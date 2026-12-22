@@ -73,6 +73,8 @@ type leaseSupervisorResult struct {
 type serverProcess struct {
 	Pid         int   `json:"pid"`
 	LeaderStart int64 `json:"leaderStart"`
+	// Status is empty when the answer names none.
+	Status devsup.Status `json:"status"`
 }
 
 // live reports whether the answer named a running process.

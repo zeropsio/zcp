@@ -114,14 +114,20 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 // whose declared run changed, so every other one would go on serving the
 // files from before the checkout — those a warm container's boot started on
 // the image's /var/www among them (DP-13). A refused reload restarts nothing
-// (the supervisor did not take the checked-out declaration). It
-// answers, sorted, the servers left on the files from before the checkout:
+// (the supervisor did not take the checked-out declaration). A server that
+// crashed on those files, for want of a dependency the prepare command
+// installs, is started once too: a reload leaves it down. It answers, sorted, the servers left on the files from before the checkout:
 // each the supervisor did not restart, every one it ran when the reload was
 // refused.
 func restartPreCheckoutServers(ctx context.Context, ssh SSHDeployer, alias string, found map[string]serverProcess, reloaded devsup.State, reloadErr error) []string {
 	var left []string
 	for _, name := range slices.Sorted(maps.Keys(found)) {
 		before := found[name]
+		if before.Status == devsup.StatusCrashed && reloadErr == nil && reloaded.Servers[name].Status == devsup.StatusCrashed {
+			// Best effort: the acquire's dev server read names one still down.
+			_, _ = supervisorCtl(ctx, ssh, alias, "restart", name)
+			continue
+		}
 		if !before.live() {
 			continue
 		}

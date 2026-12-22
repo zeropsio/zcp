@@ -292,15 +292,19 @@ func TestLeaseAcquire_FailedPrepareAndSupervisor_NameNoSecretZcpHolds(t *testing
 	}
 }
 
+// witness: internal/ops/lease_prepare.go | if before.Status == devsup.StatusCrashed && → if before.Status == devsup.StatusStopped &&
+// witness: internal/ops/lease_prepare.go | reloaded.Servers[name].Status == devsup.StatusCrashed → reloaded.Servers[name].Status != devsup.StatusCrashed
 // witness: internal/ops/lease_prepare.go | if !ok || now.Pid != before.Pid || now.LeaderStart != before.LeaderStart { → if !ok || now.Pid == before.Pid || now.LeaderStart != before.LeaderStart {
 func TestLeaseAcquire_LPCheckoutRuns_RestartsTheServersTheReloadLeftOnTheOldFiles(t *testing.T) {
 	t.Parallel()
 	// The warm container's boot started api and web on the image's files;
 	// worker is declared stopped. The reload restarts web (its declared run
-	// changed on the branch) and leaves api running as it found it.
+	// changed on the branch) and leaves api running as it found it. admin
+	// crashed on the image's files and jobs did too, but the reload starts jobs.
 	const found = `{"supervisor":{"version":"v1"},"servers":{` +
-		`"api":{"pid":100,"leaderStart":5},"web":{"pid":101,"leaderStart":6},"worker":{"pid":0}}}`
-	const reloaded = `{"servers":{"api":{"pid":100,"leaderStart":5},"web":{"pid":201,"leaderStart":9},"worker":{"pid":0}}}` +
+		`"api":{"pid":100,"leaderStart":5},"web":{"pid":101,"leaderStart":6},"worker":{"pid":0,"status":"stopped"},"admin":{"pid":0,"status":"crashed"},"jobs":{"pid":0,"status":"crashed"}}}`
+	const reloaded = `{"servers":{"api":{"pid":100,"leaderStart":5},"web":{"pid":201,"leaderStart":9},"worker":{"pid":0,"status":"stopped"},` +
+		`"admin":{"pid":0,"status":"crashed"},"jobs":{"pid":0,"status":"starting"}}}` +
 		"\n@@zcp-devsup ctl 0\n"
 	tests := []struct {
 		name     string
@@ -338,8 +342,8 @@ func TestLeaseAcquire_LPCheckoutRuns_RestartsTheServersTheReloadLeftOnTheOldFile
 					restarted = append(restarted, c)
 				}
 			}
-			if len(restarted) != 1 || !strings.Contains(restarted[0], "'api'") {
-				t.Errorf("restarts = %q, want api's alone: the server the reload left running on the files from before the checkout", restarted)
+			if len(restarted) != 2 || !strings.Contains(restarted[0], "'admin'") || !strings.Contains(restarted[1], "'api'") {
+				t.Errorf("restarts = %q, want admin's, which crashed before the install, and api's, still on the files from before the checkout", restarted)
 			}
 			if strings.Join(view.PreCheckout, ",") != strings.Join(tt.wantLeft, ",") {
 				t.Errorf("servers left on the old files = %q, want %q", view.PreCheckout, tt.wantLeft)
