@@ -48,14 +48,44 @@ func TestRefreshMateInstructions_MrRules_OwnFileWithImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(rules, strings.TrimRight(body, "\n")) {
-		t.Errorf("the rules file does not start with the body BuildAgentsMD composes:\n%s", rules)
+	if !strings.HasPrefix(rules, mateRulesHead+strings.TrimRight(body, "\n")) {
+		t.Errorf("the rules file does not start with its head and the body BuildAgentsMD composes:\n%s", rules)
 	}
 	if !strings.HasSuffix(rules, "\n@../apidev/CLAUDE.md\n@../appdev/CLAUDE.md\n") {
 		t.Errorf("the rules file lacks the repositories' includes:\n%s", rules)
 	}
 	if strings.Contains(rules, agentMarkerBegin) {
 		t.Errorf("the rules file carries managed markers")
+	}
+}
+
+// MR-RULES: the rules file is read-only, so an agent that writes through the
+// link ~/.codex/AGENTS.md is refused; a refresh still replaces the text.
+// witness: internal/content/mate_rules.go | const ownedFileMode = 0o444 → const ownedFileMode = 0o644
+func TestRefreshMateInstructions_MrRules_ReadOnlyAndStillRefreshed(t *testing.T) {
+	t.Parallel()
+	root := mateRoot(t, "", "")
+	path := MateRulesPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("an older release's text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, repos := range [][]string{nil, {"appdev"}, {"appdev"}} {
+		if _, _, _, err := RefreshMateInstructions(root, mateRT, false, repos, false); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o444 {
+			t.Errorf("mode = %o, want 444", info.Mode().Perm())
+		}
+	}
+	if rules := readText(t, path); !strings.HasSuffix(rules, "\n@../appdev/CLAUDE.md\n") {
+		t.Errorf("the refresh did not replace the read-only text:\n%s", rules)
 	}
 }
 

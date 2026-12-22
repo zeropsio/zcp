@@ -405,3 +405,78 @@ func loadCodexTOML(t *testing.T, home string) map[string]any {
 	}
 	return config
 }
+
+// TestCodex_AACodexRules_LinkedInAMate: Codex puts ~/.codex/AGENTS.md into
+// every conversation, so in a Mate it links to zcp's rules file, also when
+// config.toml is current already. Outside a Mate zcp removes its link. A
+// file with other text stays, and the error names it.
+// witness: internal/init/adapters/codex.go | if err := os.Symlink(rules, path); err != nil { → if err := error(nil); err != nil {
+// witness: internal/init/adapters/codex.go | if !linked { → if true {
+func TestCodex_AACodexRules_LinkedInAMate(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		mate     bool
+		text     *string
+		link     string
+		wantLink string
+		wantText string
+		wantErr  bool
+	}{
+		{name: "a Mate", mate: true, wantLink: "$RULES"},
+		{name: "already linked", mate: true, link: "$RULES", wantLink: "$RULES"},
+		{name: "an empty file", mate: true, text: new(string), wantLink: "$RULES"},
+		{name: "a link to a missing file", mate: true, link: "/nowhere/AGENTS.md", wantLink: "$RULES"},
+		{name: "a person's file", mate: true, text: ptr("Answer in Czech.\n"), wantText: "Answer in Czech.\n", wantErr: true},
+		{name: "no Mate"},
+		{name: "Mate turned off", link: "$RULES"},
+		{name: "a person's file, no Mate", text: ptr("Answer in Czech.\n"), wantText: "Answer in Czech.\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			env := newCodexEnv(t, home)
+			root, err := filepath.EvalSymlinks(env.BaseDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := filepath.Join(root, ".zcp", "AGENTS.zcp.md")
+			path := filepath.Join(home, ".codex", "AGENTS.md")
+			// The config is current, so RefreshServer rewrites nothing in it.
+			if err := adapters.NewCodex().ContainerInit(env); err != nil {
+				t.Fatal(err)
+			}
+			if tt.text != nil {
+				err = os.WriteFile(path, []byte(*tt.text), 0o644)
+			} else if tt.link != "" {
+				err = os.Symlink(strings.ReplaceAll(tt.link, "$RULES", rules), path)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			env.RT.MateEnabled = tt.mate
+			for range 2 {
+				err := adapters.NewCodex().RefreshServer(env)
+				if (err != nil) != tt.wantErr || err != nil && !strings.Contains(err.Error(), path) {
+					t.Fatalf("RefreshServer = %v, want an error naming %s: %v", err, path, tt.wantErr)
+				}
+			}
+			link, _ := os.Readlink(path)
+			if want := strings.ReplaceAll(tt.wantLink, "$RULES", rules); link != want {
+				t.Errorf("link = %q, want %q", link, want)
+			}
+			if tt.wantLink != "" {
+				return
+			}
+			text, err := os.ReadFile(path)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if string(text) != tt.wantText {
+				t.Errorf("text = %q, want %q", text, tt.wantText)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }

@@ -1,6 +1,6 @@
 # zcp's rules in a Mate
 
-- MR-RULES — in a Mate zcp's instructions are its own file, `.zcp/AGENTS.zcp.md`, written whole (atomically) with the running zcp's text and one include per workspace repository relative to it; no one else writes it. Breaks: zcp's rules drift from the running zcp, or a repository's instructions stop loading.
+- MR-RULES — in a Mate zcp's instructions are its own file, `.zcp/AGENTS.zcp.md`, written whole (atomically) with the running zcp's text and one include per workspace repository relative to it; it is read-only (0444), so a write through a link to it is refused. Breaks: zcp's rules drift from the running zcp, or a repository's instructions stop loading.
 - MR-MIGRATE — a Mate's AGENTS.md and CLAUDE.md still holding zcp's managed block get one line in its place (AGENTS.md the pointer that imports the rules file, CLAUDE.md the include of AGENTS.md), once, every line outside it kept. Breaks: an existing Mate keeps the old block, or loses the person's lines.
 - MR-ONCE — a Mate's AGENTS.md or CLAUDE.md without the block is the person's and is never written; a missing one is created with its one line. Breaks: zcp rewrites a document people edit.
 - MR-SAVED — the one migrating rewrite reads the file again before it replaces it and leaves it as saved when it changed meanwhile; the next start tries again. Breaks: a person's save in that moment is lost.

@@ -19,8 +19,8 @@ const MateRulesRel = ".zcp/AGENTS.zcp.md"
 
 // MateRulesPointer is the one line AGENTS.md carries for zcp's rules. Claude
 // Code imports the file through it (CLAUDE.md imports AGENTS.md, which imports
-// this); OpenCode's config lists the file (internal/init/adapters); Codex
-// reads AGENTS.md and is told to read the file.
+// this); OpenCode's config lists the file and ~/.codex/AGENTS.md links to it
+// (internal/init/adapters).
 const MateRulesPointer = "zcp's rules for this Mate, kept current by zcp with each release (read them first): @" + MateRulesRel + "\n"
 
 // claudeWrapperLine is CLAUDE.md's include of AGENTS.md.
@@ -38,15 +38,19 @@ func MateRulesPath(root string) string {
 	return filepath.Join(root, filepath.FromSlash(MateRulesRel))
 }
 
-// BuildMateRules is the rules file's text: the body BuildAgentsMD composes,
-// then one include per repository of the workspace where WorkspaceImports
+// mateRulesHead tells an agent that already has the file in its context not
+// to follow the pointer in AGENTS.md and read it a second time.
+const mateRulesHead = "zcp's rules for this Mate, the whole of `" + MateRulesRel + "`: you have them now, do not open the file.\n\n"
+
+// BuildMateRules is the rules file's text: mateRulesHead, the body BuildAgentsMD
+// composes, then one include per repository of the workspace where WorkspaceImports
 // holds, relative to the file (it sits one directory below the workspace).
 func BuildMateRules(rt runtime.Info, guided bool, repos []string) (string, error) {
 	body, err := BuildAgentsMD(rt, guided)
 	if err != nil {
 		return "", err
 	}
-	text := strings.TrimRight(body, "\n") + "\n"
+	text := mateRulesHead + strings.TrimRight(body, "\n") + "\n"
 	if imports := mateRepoImports(rt, repos); imports != "" {
 		text += "\n" + imports
 	}
@@ -107,10 +111,16 @@ func RefreshMateInstructions(root string, rt runtime.Info, guided bool, repos []
 	return rulesChanged, agentsChanged, claudeChanged, err
 }
 
-// writeOwnedFile writes a file zcp alone owns, atomically, when it differs.
+// ownedFileMode is read-only for its owner too: ~/.codex/AGENTS.md links to
+// the rules file, so an agent that writes its own instructions there would
+// otherwise change the rules of every agent of the Mate.
+const ownedFileMode = 0o444
+
+// writeOwnedFile writes a file zcp alone owns, atomically, when it differs,
+// and keeps it read-only.
 func writeOwnedFile(path string, text []byte) (bool, error) {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, text) {
-		return false, nil
+		return false, keepOwned(path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
@@ -118,7 +128,18 @@ func writeOwnedFile(path string, text []byte) (bool, error) {
 	if err := replaceManagedFile(path, text, nil); err != nil {
 		return false, err
 	}
-	return true, nil
+	return true, keepOwned(path)
+}
+
+func keepOwned(path string) error {
+	info, err := os.Stat(path)
+	if err == nil && info.Mode().Perm() != ownedFileMode {
+		err = os.Chmod(path, ownedFileMode)
+	}
+	if err != nil {
+		return fmt.Errorf("make %s read-only: %w", path, err)
+	}
+	return nil
 }
 
 // MigrateMateInstructions makes AGENTS.md and CLAUDE.md the person's, once:

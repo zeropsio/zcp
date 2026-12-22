@@ -1,7 +1,9 @@
 package adapters
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -9,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/zeropsio/zcp/internal/content"
 )
 
 // Canonical MCP server name. Matches templates/mcp-config.json and
@@ -120,12 +124,56 @@ func (Codex) ContainerInit(env Env) error {
 	if err := SaveTOMLFile(configPath, data); err != nil {
 		return fmt.Errorf("write %s: %w", configPath, err)
 	}
+	return linkCodexRules(env)
+}
+
+// linkCodexRules makes ~/.codex/AGENTS.md a link to a Mate's rules file.
+// Codex puts that file whole into every conversation and never expands the
+// import in the workspace's AGENTS.md. Outside a Mate it removes the link.
+func linkCodexRules(env Env) error {
+	root := env.BaseDir
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	path, rules := filepath.Join(env.Home, ".codex", "AGENTS.md"), content.MateRulesPath(root)
+	target, err := os.Readlink(path)
+	linked := err == nil && target == rules
+	if !content.UsesMateRules(env.RT) {
+		if !linked {
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("remove the link to zcp's rules: %w", err)
+		}
+		return nil
+	}
+	if linked {
+		return nil
+	}
+	existing, err := os.ReadFile(path)
+	switch {
+	case err == nil && strings.TrimSpace(string(existing)) != "":
+		return fmt.Errorf("link %s to %s: the file has other instructions, so Codex does not get zcp's rules; move them to %s and delete the file",
+			path, rules, filepath.Join(root, "AGENTS.md"))
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("link %s to %s: %w", path, rules, err)
+	}
+	// An empty file or a link to a missing file gives Codex nothing.
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("link %s to %s: %w", path, rules, err)
+	}
+	if err := os.Symlink(rules, path); err != nil {
+		return fmt.Errorf("link %s to %s: %w", path, rules, err)
+	}
 	return nil
 }
 
-// RefreshServer is ContainerInit for a running Mate, skipped while zcp's
-// server and project trust are already current: ContainerInit re-encodes the
-// whole config.toml, which drops a person's comments and layout.
+// RefreshServer is ContainerInit for a running Mate. It leaves config.toml
+// alone while zcp's server and project trust are current: ContainerInit
+// re-encodes the whole file, which drops a person's comments and layout.
 func (c Codex) RefreshServer(env Env) error {
 	if env.Home == "" {
 		return fmt.Errorf("codex adapter: Env.Home is empty")
@@ -151,7 +199,7 @@ func (c Codex) RefreshServer(env Env) error {
 	wantProjects, _ := want["projects"].(map[string]any)
 	if reflect.DeepEqual(servers[codexMCPServerKey], wantServers[codexMCPServerKey]) &&
 		reflect.DeepEqual(projects[projectPath], wantProjects[projectPath]) {
-		return nil
+		return linkCodexRules(env)
 	}
 	return c.ContainerInit(env)
 }

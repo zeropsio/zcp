@@ -5358,11 +5358,15 @@ file, `.zcp/AGENTS.zcp.md`, which zcp alone writes, whole and atomically, with t
 one include per workspace repository. It writes it at each serve's start, after a tool call that changes
 the pairs, and at `zcp work`'s start once the release loader has committed that zcp, so an update reaches
 the rules before the next session loads them. `AGENTS.md` carries one line that imports the file (Claude
-Code follows it through `CLAUDE.md`'s `@AGENTS.md`; OpenCode's config lists the file; Codex is told to read it), and `CLAUDE.md` the include
+Code follows it through `CLAUDE.md`'s `@AGENTS.md`; OpenCode's config lists the file; Codex gets it whole in every
+conversation, a crewmate's too, through the link `~/.codex/AGENTS.md`), and `CLAUDE.md` the include
 of `AGENTS.md`. zcp writes those two files only to create a missing one or, once, to put that line in place
 of the old ZCP managed block, keeping every line outside it and leaving a file saved meanwhile as saved
 (`internal/content/mate_rules_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md`). Outside a Mate the
-managed block stays. MCP server instructions cannot carry the rules: Claude Code cuts them at about 4 KB.
+managed block stays. The rules file belongs to the container's user and is read-only, so an agent that saves its own
+instructions to `~/.codex/AGENTS.md` is refused instead of changing every agent's rules; an agent that changes the
+mode first can still write it, and zcp's next refresh writes the text back. A `~/.codex/AGENTS.md` with other text
+stays as it is, and zcp logs that Codex does not get the rules. MCP server instructions cannot carry the rules: Claude Code cuts them at about 4 KB.
 
 **One rule, one home.** "App code lives where it runs, on Zerops — a runtime service zcp mounts or a
 lease — is edited on its mount and runs there with `zcp run <host>`; with neither, one is made
