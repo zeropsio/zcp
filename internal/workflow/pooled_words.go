@@ -78,6 +78,7 @@ func BornOnDraft(stateDir string, number int) *BirthDraft {
 
 const (
 	nothingToApprove = "The code is as it was, so there is nothing to approve."
+	emptyPlaceWords  = "The place for your app is ready, and there is nothing in it yet. Send me the code's address, or tell me what to build in it."
 	nextIsADraft     = "When you want something in the code changed, I prepare it as a Draft and you look at it first."
 )
 
@@ -221,7 +222,8 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 			Quoted("The code is on main, but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs.") +
 			"\n\n" + personWordsRules + " Then go on in this turn: the fix goes on a lease's branch, and its Draft's handover says what to tell them."
 	case len(served) == 0 && placeholder:
-		return "Main holds only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. Go on in this turn: write the code they asked for on a lease's branch, and its Draft's handover says what to tell them."
+		return "Main holds only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. When they asked for an app, go on in this turn: write it on a lease's branch, and its Draft's handover says what to tell them. When they asked only for a place for one, this is your whole message, with what they said comes next in its second sentence:\n\n" +
+			Quoted(emptyPlaceWords) + "\n\n" + personWordsRules + " Then end your turn."
 	case len(served) == 0:
 		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state."
 	}

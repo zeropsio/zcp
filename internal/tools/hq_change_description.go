@@ -489,15 +489,21 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 }
 
 // readyWords say what to tell the author of a ready Draft: the instructions'
-// words, and for the Draft their code was brought in on, once a server runs
-// it, the first message about it.
+// words, and for the Draft their code was brought in on the first message
+// about it. A server that did not read as running (its read runs out of time
+// or meets its restart) leaves the words standing: the agent sees the app
+// first, because a missing read must not cost the person where their code is.
 func (r *changeDescriptionResult) readyWords(born *workflow.BirthDraft) string {
 	number := r.PullRequest
-	if born == nil || len(r.DraftURLs) == 0 {
+	if born == nil {
 		return fmt.Sprintf("Tell the author about #%d as your instructions' \"Words for the person\" say;", number)
 	}
-	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in natural words of their language, with \"Draft\" and \"main\" kept as they are:\n\n%s\n\n"+
-		"Add at most one sentence of your own: what you changed in their code to make it run, or what they need to try it. A later message about #%d says what changed since, as your instructions' \"Words for the person\" say;", number, workflow.Quoted(born.FirstWords()), number)
+	seen := ""
+	if len(r.DraftURLs) == 0 {
+		seen = "Its server did not read as running just now: say this once you saw the app in the Draft, and bring its server up first when you did not. "
+	}
+	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n%s\n\n%s"+
+		"Add at most one sentence of your own: what you changed in their code to make it run, or what they need to try it. A later message about #%d says what changed since, as your instructions' \"Words for the person\" say;", number, workflow.Quoted(born.FirstWords()), seen, number)
 }
 
 // unrelatedIn reports whether HQ judges change's head in repo a history

@@ -98,9 +98,10 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "cannot merge as it is", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | " Its Preview builds only when the person accepts it in Mate. Leave → " Leave
 		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | if born == nil || len(r.DraftURLs) == 0 { → if born == nil || len(r.DraftURLs) != 0 {
-		{name: "ready, the Draft the code was brought in on", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, wantDraft: []string{draftURL}, wantMessage: "> Done, it runs in Draft #7. Your code is on main as it was.", wantTurnEnd: true},
-		{name: "ready, brought in and not running", answer: readyDraft, born: &workflow.BirthDraft{Number: 7}, wantMessage: "Tell the author about #7 as your instructions'", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | in place of the three parts your instructions name → beside the three parts your instructions name
+		{name: "ready, the Draft the code was brought in on", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, wantDraft: []string{draftURL}, wantMessage: "in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n> Done, it runs in Draft #7. Your code is on main as it was.", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | if len(r.DraftURLs) == 0 { → if len(r.DraftURLs) != 0 {
+		{name: "ready, brought in, its server not read", answer: readyDraft, born: &workflow.BirthDraft{Number: 7}, wantMessage: "that you can send on.\n\nIts server did not read as running just now", wantTurnEnd: true},
 		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
