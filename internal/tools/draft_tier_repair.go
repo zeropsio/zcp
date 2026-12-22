@@ -357,11 +357,12 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 // branch holds — the agent's (group-recipe branch=), or the values zcp gave a
 // part's callers — kept (bundle.KeepTierEdits). A person's edits on main stay
 // as they are; a service both added alike is main's; an entry both changed or
-// added differently, or one the branch removed and main changed, fails the
-// merge, so neither side's work is dropped in silence. A branch that holds main already is left as it
-// is, with no commit, so a run over a stale read of HQ's mergeability merges
-// and hands over nothing twice. It answers the merge's commit and the titles
-// of the tiers main holds and the branch does not, which gain nothing.
+// added differently, or one the branch removed and main changed beyond added
+// vault values, fails the merge, so neither side's work is dropped in
+// silence. A branch that holds main already is left as it is, with no commit,
+// so a run over a stale read of HQ's mergeability merges and hands over
+// nothing twice. It answers the merge's commit and the titles of the tiers
+// main holds and the branch does not, which gain nothing.
 func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (commit string, gained []string, err error) {
 	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
 	if err != nil {
@@ -409,7 +410,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 		}
 		edited, lost := bundle.KeepTierEdits(body, before, drafted)
 		if len(lost) > 0 {
-			both = append(both, fmt.Sprintf("%s: %s", tierTitle(path), strings.Join(lost, ", ")))
+			both = append(both, fmt.Sprintf("%s: %s", tierTitle(path), strings.Join(lost, "; ")))
 		}
 		for _, host := range bundle.TierHostnames(drafted) {
 			if slices.Contains(bundle.TierHostnames(before), host) || bundle.TierListsService(edited, host) {
@@ -433,7 +434,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 		}
 	}
 	if len(both) > 0 {
-		return "", nil, fmt.Errorf("main and the branch each changed the same entry in their own way, and which one holds is a person's choice (%s)", strings.Join(both, "; "))
+		return "", nil, fmt.Errorf("main and the branch disagree on an entry, and which one holds is a person's choice (%s)", strings.Join(both, " | "))
 	}
 	tree, err := scratch.TreeWith(ctx, main, files)
 	if err != nil {

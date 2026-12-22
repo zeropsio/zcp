@@ -232,9 +232,9 @@ func TierHostnames(body string) []string {
 // it alone, and the vault values drafted added to a service main changed
 // too. A service drafted alone added, or removed as main left it, is the
 // caller's. lost names what both changed or added differently, what drafted
-// removed and main changed, and what no edit here writes: by hostname, as
-// "its project settings", or as "the whole file" where it does not parse;
-// mainBody then holds main's version of it.
+// removed and main changed by more than added vault values, and what no edit
+// here writes: by hostname, as "its project settings", or as the whole file
+// where it does not parse; body then holds main's version of it.
 func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string) {
 	was, okWas := tierParts(before)
 	now, okNow := tierParts(drafted)
@@ -242,7 +242,7 @@ func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string
 		if drafted == before || drafted == mainBody {
 			return mainBody, nil
 		}
-		return mainBody, []string{"the whole file"}
+		return mainBody, []string{"the whole file, which does not parse"}
 	}
 	onMain, _ := tierParts(mainBody)
 	body, drafted = mainBody, strings.ReplaceAll(drafted, "\r\n", "\n")
@@ -265,8 +265,13 @@ func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string
 	}
 	for _, part := range slices.Sorted(maps.Keys(was)) {
 		_, drafts := now[part]
-		if kept, listed := onMain[part]; !drafts && listed && !reflect.DeepEqual(kept, was[part]) {
-			lost = append(lost, part)
+		kept, listed := onMain[part]
+		if drafts || !listed || reflect.DeepEqual(kept, was[part]) {
+			continue
+		}
+		// Values main gave it, zcp's own links among them, go with it.
+		if _, vaultOnly := addedVaultKeys(was[part], kept); !vaultOnly {
+			lost = append(lost, part+", which the branch removes and main changed")
 		}
 	}
 	return body, lost

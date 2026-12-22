@@ -825,7 +825,7 @@ func TestDraftTierRepair_NPBothEdit_AnEntryBothChangedIsAPersonsChoice(t *testin
 	if at := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); at != head {
 		t.Errorf("the branch moved from %s to %s", head, at)
 	}
-	if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": cache, db") || !strings.Contains(lines[0], "tell the person") {
+	if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": cache; db") || !strings.Contains(lines[0], "tell the person") {
 		t.Errorf("the turn says %q, want the changed db and the cache both added named for the person", lines)
 	}
 }
