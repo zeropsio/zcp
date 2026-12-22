@@ -120,7 +120,7 @@ func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
 // An idle lease's status names who frees it: zcp frees a change's leases only
 // in a Mate.
 // witness: internal/tools/lease.go | freed = "zcp releases a change's leases → freed = "Zerops releases a change's leases
-func TestLeaseStatusNext_AnIdleLeaseNamesWhoFreesIt(t *testing.T) {
+func TestLeaseStatusNext_LRIdleWords_AnIdleLeaseNamesWhoFreesIt(t *testing.T) {
 	t.Parallel()
 	idle := []ops.LeaseView{{Alias: "webpool-1", Idle: &ops.LeaseIdle{Since: "2026-12-20T10:00:00Z"}}}
 	for _, tt := range []struct {
