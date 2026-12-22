@@ -870,24 +870,6 @@ func tierClash(t *testing.T, hqc hq.Client, app, head string, keep map[string]st
 	return settleTierChoice(t.Context(), hqc, clashedDraft(told, app, head, false), t.TempDir(), "add-site", keep)
 }
 
-// witness: internal/tools/draft_tier_repair.go | empty: len(files)+len(gone) == 0} → empty: false}
-func TestDraftTierChoice_NPEmptied_AChangeLeftWithNoRecipeWorkSaysItsWayOut(t *testing.T) {
-	t.Parallel()
-	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
-	path, head := editDraftTier(t, lab, hqc, draftDBInHA)
-	// main gains everything else the branch holds, and its own db.
-	bodies := lab.hq.recipeFiles(head)
-	bodies[path] = strings.Replace(bodies[path], draftDBInHA, draftDB+"    mode: NON_HA\n", 1)
-	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The same site", bodies)
-	asked, _ := tierClash(t, hqc, app, head, nil)
-
-	line, err := tierClash(t, hqc, app, head, map[string]string{tierTitle(path) + ": db": bundle.KeepMain + " " + askedStamp(t, asked)})
-
-	if err != nil || !strings.Contains(line, `action="close-change" branch="add-site"`) || strings.Contains(line, "nothing is yours to do") {
-		t.Errorf("main's db chosen answers %q, %v; want the change's way to land said", line, err)
-	}
-}
-
 // The person's choice is written with the merge and handed over again; a
 // choice that leaves an entry open, or names none, writes nothing.
 // witness: internal/tools/draft_tier_choice.go | 			chosen[part] = side → 			chosen[part] = side[:0] + bundle.KeepMain

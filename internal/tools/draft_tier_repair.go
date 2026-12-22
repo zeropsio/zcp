@@ -121,9 +121,6 @@ func repairDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateC
 	if handBack {
 		line += handBackLine(ctx, hqc, c, words, merged)
 	}
-	if merge.empty && len(c.Heads()) > 1 {
-		line = strings.TrimSuffix(line, ": nothing is yours to do") + fmt.Sprintf(". Nothing of the change is left in the recipe repository now, and HQ merges no change holding a repository with nothing to merge: tell the person so in plain words, close it with zerops_workflow action=\"close-change\" branch=%q, and open its other repositories' work again on a branch of another name, which they accept anew", c.Branch)
-	}
 	if len(merge.gained) > 0 {
 		line += fmt.Sprintf(". The tiers main gained since the Draft began (%s) carry none of its new parts, which its plan composed for the tiers it saw: the environments made from them get the parts only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\"); tell the person so in plain words",
 			strings.Join(merge.gained, ", "))
@@ -374,7 +371,6 @@ type draftTierMerge struct {
 	commit   string
 	gained   []string
 	disputes []tierDispute
-	empty    bool
 }
 
 // draftDrops are the setups change's code drops, by repository address, read
@@ -551,5 +547,5 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 	if err := scratch.Push(ctx, commit, branch); err != nil {
 		return draftTierMerge{}, err
 	}
-	return draftTierMerge{commit: commit, gained: gained, disputes: disputes, empty: len(files)+len(gone) == 0}, nil
+	return draftTierMerge{commit: commit, gained: gained, disputes: disputes}, nil
 }
