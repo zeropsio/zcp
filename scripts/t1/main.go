@@ -221,7 +221,8 @@ type packageRun struct {
 
 // goTest runs the named cases of one package; it takes one package by construction (runCases).
 func goTest(root string, env []string, dir string, names []string) packageRun {
-	args := []string{"test", "-json", "-run", "^(" + strings.Join(names, "|") + ")$", dir}
+	// CI vets every package on main.
+	args := []string{"test", "-vet=off", "-json", "-run", "^(" + strings.Join(names, "|") + ")$", dir}
 	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Dir, cmd.Env, cmd.Stderr = root, env, os.Stderr
 	out, err := cmd.Output()
