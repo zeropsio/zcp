@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -47,7 +48,10 @@ type originAnswer struct {
 	// Asked is an ask of the address already open for another repository:
 	// one address comes into one repository, so nothing is asked. Its Repo
 	// is the repository that open ask names, not one holding the origin.
-	Asked       *originConnected `json:"asked,omitempty"`
+	Asked *originConnected `json:"asked,omitempty"`
+	// Answered is an address outside GitHub the person already kept in Mate
+	// for this repository, so nothing is asked again.
+	Answered    *originRequested `json:"answered,omitempty"`
 	NextActions string           `json:"nextActions"`
 }
 
@@ -141,8 +145,31 @@ func keepOriginAsk(stateDir string, answer originAnswer) error {
 		return workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: req.Repo, Ref: req.Ref})
 	case answer.Connected != nil:
 		return endAnsweredOriginAsk(stateDir, answer.Connected)
+	case answer.Answered != nil:
+		req := answer.Answered.Origin
+		ask, open, err := workflow.ReadHQOriginAsk(stateDir, req.Repo)
+		if err != nil || !open || ask.Ref != req.Ref || !topology.SameRepoURL(ask.URL, req.URL) {
+			return err
+		}
+		return workflow.EndHQOriginAsk(stateDir, req.Repo)
 	}
 	return nil
+}
+
+// originAnsweredBefore reports whether the person already kept req's address
+// in Mate for req's repository, with the same branch or tag. HQ records no
+// origin outside GitHub, so zcp's record of the Mate's tell is the only one.
+func originAnsweredBefore(stateDir string, req ops.OriginRequest) (bool, error) {
+	if ops.IsGitHubRepository(req.URL) {
+		return false, nil
+	}
+	letGo, err := workflow.HQOriginLetGo(stateDir, req.Repo)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(letGo, func(l workflow.HQOriginLetGoRecord) bool {
+		return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL)
+	}), nil
 }
 
 // endAnsweredOriginAsk ends the ask HQ's state shows answered: the address is
@@ -259,7 +286,8 @@ func originWithdrawWords(req ops.OriginRequest) string {
 
 // originAnswerOf answers a checked request from the Mate's state in HQ:
 // connected when the asked address already is the origin of the asked
-// repository, or of another one of the application; else asked. An error
+// repository, or of another one of the application; answered when the person
+// already kept an address outside GitHub in Mate for it; else asked. An error
 // when the state's application or repositories were not read: whether the
 // address already is an origin is then unknown. remotes reads the
 // application's repositories with their remotes now (nil: unread), for a
@@ -304,6 +332,15 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code lives in %s: work there, and plan your parts into repository %q — never bring the same code into a second repository, and never ask for a token: %s.",
 				req.URL, holder, req.Repo, holder, holder, originFromHolder(holder, appID, stateDir)) + originRefWords(req, repoDevHost(stateDir, appID, holder), true, origin.Mode)}, nil
+	}
+	answered, err := originAnsweredBefore(stateDir, req)
+	if err != nil {
+		return originAnswer{}, err
+	}
+	if answered {
+		return originAnswer{Answered: &originRequested{Origin: req},
+			NextActions: fmt.Sprintf("Nothing was asked: the person already answered, %[1]s is kept in Mate for repository %[2]q. The answer is final and no other message brings it, so go on with it now and never ask them again. HQ records nothing for an address outside GitHub and holds none of its code, so `zcp repo` never reads it; only a public one can be fetched. If the code is still to come in, %[3]s.%[4]s",
+				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), outsideRefWords(req, route, noPart))}, nil
 	}
 	asked, err := originAskedFor(stateDir, req)
 	if err != nil {

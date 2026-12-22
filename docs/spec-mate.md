@@ -4485,7 +4485,10 @@ crosses the conversation.
   for another repository asks nothing: its `asked` answer names that repository, the one the
   address's code comes into (and the branch that ask brings, when the request names
   another), and the agent plans its parts into it or withdraws that ask; an ask HQ's state shows
-  answered ends. The tool's description says the ask comes before a repository's code does.
+  answered ends. An address outside GitHub the person already kept in Mate for the same repository
+  and the same branch or tag asks nothing either: HQ holds no record of that answer, so zcp reads
+  its own (the origin tell's), answers `answered` (`origin`: `url`, `repo`, `why`) and says how
+  the work goes on (zcp `TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain`). The tool's description says the ask comes before a repository's code does.
 - **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and kept on GitHub the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) from GitHub's address, since HQ's mirror holds its default branch alone, and the branch cut from `FETCH_HEAD`; kept in Mate, HQ's follow brings that ref in as `main` itself, so the agent's branch starts from `main` and the ref's new work is merged from `upstream` by its name (`fetch upstream <ref>`, `merge FETCH_HEAD`); an address outside GitHub, which HQ does not take, comes in from the ref as a branch of its own. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its

@@ -2,10 +2,12 @@ package tools
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -110,6 +112,69 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 			later := time.Now().Add(time.Minute) // a bootstrap started after the answer
 			if err := originNamedFirst(stateDir, unanswered, repo, named, later); err != nil {
 				t.Errorf("the plan naming %s is still held: %v", tt.told, err)
+			}
+		})
+	}
+}
+
+// OR-ONCE — An origin ask outside GitHub the person already answered asks
+// nothing and goes on with the stored answer.
+// witness: internal/tools/origin.go | 	if answered { → 	if false {
+// witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL)
+// witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Answered && topology.SameRepoURL(l.URL, req.URL)
+// witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil
+func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
+	t.Parallel()
+	const gitlab = "https://gitlab.com/acme/shop"
+	app := "a1"
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}, {Name: "docs"}}})
+	for _, tc := range []struct {
+		name      string
+		withdrawn bool
+		again     ops.OriginRequest
+		asks      bool
+	}{
+		{name: "the same ask", again: ops.OriginRequest{URL: gitlab, Repo: "app"}},
+		{name: "another branch", again: ops.OriginRequest{URL: gitlab, Repo: "app", Ref: "develop"}, asks: true},
+		{name: "another repository", again: ops.OriginRequest{URL: gitlab, Repo: "docs"}, asks: true},
+		{name: "withdrawn, never answered", withdrawn: true, again: ops.OriginRequest{URL: gitlab, Repo: "app"}, asks: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			ask := workflow.HQOriginAsk{URL: gitlab, Repo: "app"}
+			if err := workflow.RecordHQOriginAsk(dir, ask); err != nil {
+				t.Fatal(err)
+			}
+			if tc.withdrawn {
+				if err := letGoOf(dir, ask, true); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := OriginAnswered(dir, gitlab, "app"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := originAnswerOf(tc.again, state, hq.Client{}, nil, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if asks := got.Requested != nil; asks != tc.asks || (got.Answered != nil) == tc.asks {
+				t.Fatalf("answer = %+v, want asked %v", got, tc.asks)
+			}
+			if tc.asks {
+				return
+			}
+			if want := "go on with it now and never ask them again"; !strings.Contains(got.NextActions, want) {
+				t.Errorf("next actions lack %q: %s", want, got.NextActions)
+			}
+			// An ask an older zcp opened again would hold the birth.
+			if err := workflow.RecordHQOriginAsk(dir, ask); err != nil {
+				t.Fatal(err)
+			}
+			if err := keepOriginAsk(dir, got); err != nil {
+				t.Fatal(err)
+			}
+			if _, open, err := workflow.ReadHQOriginAsk(dir, "app"); err != nil || open {
+				t.Errorf("the ask open = %v (%v), want it ended", open, err)
 			}
 		})
 	}
