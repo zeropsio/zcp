@@ -585,6 +585,19 @@ func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 			wantSugg: []string{"HQ", "another Mate's open change"},
 		},
 		{
+			name: "HQ has no room for the push now",
+			repo: leaseHQRepo,
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (Git workspace is full, try again in a minute)\nDone\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
+			},
+			code:      platform.ErrSSHDeployFailed,
+			wantMsg:   []string{"hqpool-3", "Git workspace is full, try again in a minute"},
+			wantSugg:  []string{"sync the same branch", "zerops_lease action=sync lease=hqpool-3"},
+			notInSugg: "branch of your own",
+		},
+		{
 			name: "the source does not answer ssh",
 			answer: func(t *testing.T) syncAnswer {
 				t.Helper()

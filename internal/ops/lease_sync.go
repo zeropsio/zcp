@@ -364,7 +364,8 @@ func pushLeaseBranch(ctx context.Context, ssh git.SSHExecutor, alias, branch str
 	return push, commit, nil
 }
 
-// syncPushRefusal is the refusal of a push that failed: origin's rules
+// syncPushRefusal is the refusal of a push that failed: HQ has no room for the
+// push now (its words come as a rejected ref, and the same push passes later), origin's rules
 // refused the branch (a hook or a protected branch — HQ's branch rule for a
 // repository on HQ), origin moved on (non-fast-forward: the agent integrates
 // it, never a forced push), or what the checkout's failures say (no
@@ -377,6 +378,10 @@ func syncPushRefusal(err error, alias, branch string, onHQ bool, summary string)
 	}
 	var pe *platform.PlatformError
 	switch {
+	case onHQ && strings.Contains(summary, "Git workspace is"):
+		pe = platform.NewPlatformError(platform.ErrSSHDeployFailed,
+			fmt.Sprintf("HQ has no room to take branch %s from lease %s now (%s), so no other lease was touched", branch, alias, summary),
+			"Nothing is wrong with the branch or the credential, and the commits stay in the lease. Once HQ has room again, sync the same branch: "+LeaseSyncCall(alias))
 	case strings.Contains(summary, "remote rejected") || strings.Contains(output, "[remote rejected]"):
 		suggestion := "Origin's own rules (a protected branch or a hook) refused the branch: nothing is wrong with the credential. Push a branch the repository takes, or ask whoever owns it"
 		switch {
