@@ -902,7 +902,7 @@ func TestDraftTierChoice_NPChosen_ThePersonsChoiceIsMergedAndHandedOver(t *testi
 
 // A choice of neither side, or on no branch, is refused with nothing written.
 // witness: internal/tools/draft_tier_choice.go | 		if side := keep[key]; side != bundle.KeepMain && side != bundle.KeepBranch { → 		if side := keep[key]; side == "" {
-func TestGroupRecipeKeep_NPChosen_ANeitherSideChoiceIsRefused(t *testing.T) {
+func TestGroupRecipeKeep_NPNoSide_ANeitherSideChoiceIsRefused(t *testing.T) {
 	t.Parallel()
 	rt := runtime.Info{InContainer: true, MateEnabled: true}
 	for _, tc := range []struct{ branch, side, want string }{
