@@ -26,11 +26,11 @@ func ListProjectServicesDirect(ctx context.Context, client platform.Client, proj
 	return client.ListServicesDirect(ctx, projectID)
 }
 
-// LookupService combines ListProjectServices + FindService into one
+// LookupService combines ListProjectServicesDirect + FindService into one
 // call. Returns the canonical ErrServiceNotFound + "Available: ..."
 // suggestion when the hostname is absent in the project.
 func LookupService(ctx context.Context, client platform.Client, projectID, hostname string) (*platform.ServiceStack, error) {
-	services, err := ListProjectServices(ctx, client, projectID)
+	services, err := ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -279,6 +280,29 @@ func (z *ZeropsClient) ListServiceAppVersionNames(ctx context.Context, projectID
 		names[item.ID] = name
 	}
 	return names, nil
+}
+
+// AppVersionName answers a name read before from memory, else searches the
+// service's versions and keeps every name it reads.
+func (z *ZeropsClient) AppVersionName(ctx context.Context, projectID, serviceID, versionID string) (string, bool, error) {
+	z.versionNamesMu.Lock()
+	name, ok := z.versionNames[versionID]
+	z.versionNamesMu.Unlock()
+	if ok {
+		return name, true, nil
+	}
+	names, err := z.ListServiceAppVersionNames(ctx, projectID, serviceID)
+	if err != nil {
+		return "", false, err
+	}
+	z.versionNamesMu.Lock()
+	defer z.versionNamesMu.Unlock()
+	if z.versionNames == nil {
+		z.versionNames = map[string]string{}
+	}
+	maps.Copy(z.versionNames, names)
+	name, ok = names[versionID]
+	return name, ok, nil
 }
 
 // mapDirectAppVersion projects the SDK's GetAppVersion (as returned by the

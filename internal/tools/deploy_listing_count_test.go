@@ -1,5 +1,5 @@
 // Tests for: the service listings zerops_deploy, zerops_deploy_batch and
-// zerops_manage make. ListServices is an ES-backed search (CLAUDE.md, §3.5):
+// zerops_manage make. Each is a read the agent waits for:
 // the pool and Box checks the dev-pool work added read a service's type from
 // one list the call already holds, so a call in a project without a pool
 // lists no more than it did before pools existed.
@@ -17,14 +17,20 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// Listings each call made before the pool and Box checks (measured on
-// origin/main with these same tests): a call makes no more.
+// Lists of the project's services each call makes, the envelope of its result
+// included.
 const (
-	wantSelfDeployListings  = 3
-	wantCrossDeployListings = 3
+	wantSelfDeployListings  = 4
+	wantCrossDeployListings = 4
 	wantBatchListings       = 6
 	wantManageListings      = 1
 )
+
+// serviceLists counts every list of the project's services, by the search or
+// by the direct read.
+func serviceLists(mock *platform.Mock) int {
+	return mock.CallCount("ListServices") + mock.CallCount("ListServicesDirect")
+}
 
 func listingCountServices() []platform.ServiceStack {
 	return []platform.ServiceStack{
@@ -68,8 +74,8 @@ func TestDeployTool_NoPoolProject_ListsAsBeforePools(t *testing.T) {
 			if result.IsError {
 				t.Fatalf("deploy: %s", getTextContent(t, result))
 			}
-			if n := mock.CallCount("ListServices"); n > tt.want {
-				t.Errorf("ListServices calls = %d, want at most %d (the count before the pool checks)", n, tt.want)
+			if n := serviceLists(mock); n > tt.want {
+				t.Errorf("service lists = %d, want at most %d", n, tt.want)
 			}
 		})
 	}
@@ -91,11 +97,12 @@ func TestDeployBatchTool_NoPoolProject_ListsAsBeforePools(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("batch: %s", getTextContent(t, result))
 	}
-	if n := mock.CallCount("ListServices"); n > wantBatchListings {
-		t.Errorf("ListServices calls = %d, want at most %d (the count before the pool checks)", n, wantBatchListings)
+	if n := serviceLists(mock); n > wantBatchListings {
+		t.Errorf("service lists = %d, want at most %d", n, wantBatchListings)
 	}
 }
 
+// witness: internal/ops/manage.go | client.ListServicesDirect(ctx, projectID) → client.ListServices(ctx, projectID)
 func TestManageTool_StopRestart_ListsTheServicesOnce(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"stop", "restart"} {
@@ -109,8 +116,11 @@ func TestManageTool_StopRestart_ListsTheServicesOnce(t *testing.T) {
 			if result.IsError {
 				t.Fatalf("%s: %s", action, getTextContent(t, result))
 			}
-			if n := mock.CallCount("ListServices"); n != wantManageListings {
-				t.Errorf("ListServices calls = %d, want %d: the Box check reads the service the %s resolved", n, wantManageListings, action)
+			if n := mock.CallCount("ListServices"); n != 0 {
+				t.Errorf("searches = %d: a %s must not wait for Zerops' search", n, action)
+			}
+			if n := serviceLists(mock); n != wantManageListings {
+				t.Errorf("service lists = %d, want %d: the Box check reads the service the %s resolved", n, wantManageListings, action)
 			}
 		})
 	}
@@ -147,8 +157,8 @@ func TestDeployTool_RedirectedDeploy_ListsNothing(t *testing.T) {
 			if !strings.Contains(text, "push-delivery-required") {
 				t.Fatalf("want the delivery redirect: %s", text)
 			}
-			if n := mock.CallCount("ListServices"); n != 0 {
-				t.Errorf("ListServices calls = %d, want none before the redirect refused", n)
+			if n := serviceLists(mock); n != 0 {
+				t.Errorf("service lists = %d, want none before the redirect refused", n)
 			}
 		})
 	}

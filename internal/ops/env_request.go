@@ -294,7 +294,7 @@ func EnvRequest(ctx context.Context, client platform.Client, projectID string, i
 		}
 		markAlreadySet(result, envs)
 	} else {
-		svc, err := resolveService(ctx, client, projectID, in.Hostname)
+		svc, err := LookupService(ctx, client, projectID, in.Hostname)
 		if err != nil {
 			return nil, err
 		}

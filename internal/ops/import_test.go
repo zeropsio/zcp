@@ -466,7 +466,7 @@ func TestImport_DeletingServiceConflict_WaitsAndSucceeds(t *testing.T) {
 			t.Errorf("expected projectId=proj-1, got %s", result.ProjectID)
 		}
 		if callCount < 3 {
-			t.Errorf("expected at least 3 ListServices calls (2 DELETING + 1 clear), got %d", callCount)
+			t.Errorf("expected at least 3 service lists (2 DELETING + 1 clear), got %d", callCount)
 		}
 	})
 }
@@ -561,7 +561,7 @@ func TestImport_DeletingServiceNoConflict(t *testing.T) {
 	}
 	// Should check only once — no conflict, no polling.
 	if callCount != 1 {
-		t.Errorf("expected 1 ListServices call (no conflict), got %d", callCount)
+		t.Errorf("expected 1 service list (no conflict), got %d", callCount)
 	}
 }
 
@@ -630,7 +630,7 @@ type deletingMock struct {
 	listServicesFunc func() []platform.ServiceStack
 }
 
-func (d *deletingMock) ListServices(_ context.Context, _ string) ([]platform.ServiceStack, error) {
+func (d *deletingMock) ListServicesDirect(_ context.Context, _ string) ([]platform.ServiceStack, error) {
 	return d.listServicesFunc(), nil
 }
 

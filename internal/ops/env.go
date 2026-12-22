@@ -375,7 +375,7 @@ func envSet(
 		return res, nil
 	}
 
-	svc, err := resolveService(ctx, client, projectID, hostname)
+	svc, err := LookupService(ctx, client, projectID, hostname)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +612,7 @@ func EnvDelete(
 		return &EnvDeleteResult{Process: lastProc}, nil
 	}
 
-	svc, err := resolveService(ctx, client, projectID, hostname)
+	svc, err := LookupService(ctx, client, projectID, hostname)
 	if err != nil {
 		return nil, err
 	}

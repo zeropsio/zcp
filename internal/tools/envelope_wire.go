@@ -154,7 +154,7 @@ func freshEnvelope(
 // from. The first is the default lease reader: the project's leases
 // reconciled against the pool orchestrators within timeout, with a held
 // lease's alias and mount checked on this host (envelopeLeaseHost). The
-// second is the stage version reader, within the same timeout. A Mate's
+// second is the stage version reader. A Mate's
 // envelope adds its HQ and the reader of a change's previews, which it passes
 // by. Then come extra, where a later reader replaces an earlier one. A stage
 // whose pair's dev half is a pool deploys from a held lease of it, so an
@@ -163,7 +163,7 @@ func freshEnvelope(
 func leaseEnvelopeOptions(client platform.Client, projectID, stateDir string, rt runtime.Info, timeout time.Duration, extra ...workflow.EnvelopeOption) []workflow.EnvelopeOption {
 	options := []workflow.EnvelopeOption{
 		workflow.WithLeaseReader(leaseReader(client, projectID, stateDir, envelopeLeaseHost(rt), timeout)),
-		workflow.WithVersionNames(stageVersionNames(client, projectID, timeout)),
+		workflow.WithVersionName(stageVersionName(client, projectID)),
 	}
 	if rt.MateEnabled {
 		options = append(options, workflow.WithLeaseHQ(mateChangesRead(rt)), workflow.WithPreviewNames(previewNames(client)))
@@ -183,19 +183,23 @@ func previewNames(client platform.Client) workflow.PreviewNames {
 	}
 }
 
-// stageVersionNames reads a stage's version names from the Zerops search,
-// because the direct service read names no version. The read is bounded by
-// timeout and never retried: a stage's version is never worth more wait than
-// its leases (docs/spec-mate.md §1.7).
-func stageVersionNames(client platform.Client, projectID string, timeout time.Duration) workflow.VersionNames {
-	return func(ctx context.Context, serviceID string) (map[string]string, error) {
-		ctx, cancel := context.WithTimeout(ctx, timeout)
+// versionNameTimeout bounds one read of a stage version's name. The
+// search may not answer for tens of seconds after a build, which is when the
+// agent waits for that build's end.
+const versionNameTimeout = time.Second
+
+// stageVersionName reads the name of a stage's version from the Zerops
+// search, because the direct reads name no version. A read that fails is
+// never retried: the next envelope asks again (docs/spec-mate.md §1.7).
+func stageVersionName(client platform.Client, projectID string) workflow.VersionName {
+	return func(ctx context.Context, serviceID, versionID string) (string, bool, error) {
+		ctx, cancel := context.WithTimeout(ctx, versionNameTimeout)
 		defer cancel()
-		names, err := client.ListServiceAppVersionNames(ctx, projectID, serviceID)
+		name, ok, err := client.AppVersionName(ctx, projectID, serviceID, versionID)
 		if err != nil {
-			return nil, fmt.Errorf("read stage version names: %w", err)
+			return "", false, fmt.Errorf("read a stage version's name: %w", err)
 		}
-		return names, nil
+		return name, ok, nil
 	}
 }
 

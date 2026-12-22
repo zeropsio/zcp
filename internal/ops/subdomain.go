@@ -148,7 +148,7 @@ func Subdomain(
 		)
 	}
 
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,8 +158,7 @@ func Subdomain(
 		return nil, err
 	}
 
-	// Authoritative state — GetService is REST-backed, unlike ListServices
-	// which reads from Elasticsearch and can lag by seconds.
+	// The service itself, read by its id.
 	detail, err := client.GetService(ctx, svc.ID)
 	if err != nil {
 		return nil, err

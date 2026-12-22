@@ -50,11 +50,10 @@ type LeaseRead struct {
 	NotAnswering string
 }
 
-// VersionNames reads, for one service, the name of each of its app versions:
-// version id → name, and no entry for a version the read did not return. It
-// is injected (WithVersionNames) by the carrier, which bounds each read by
-// the same wait as its leases.
-type VersionNames func(ctx context.Context, serviceID string) (map[string]string, error)
+// VersionName reads the name of one app version of a service; false when the
+// read did not return that version. It is injected (WithVersionName) by the
+// carrier, which bounds each read.
+type VersionName func(ctx context.Context, serviceID, versionID string) (string, bool, error)
 
 // PreviewNames reads which of services are a change's previews
 // (docs/spec-mate.md §2.8e): the hostname of each service whose mark decodes.
@@ -70,7 +69,7 @@ type envelopeConfig struct {
 	leaseReads   map[string]LeaseRead
 	leasesAlways bool
 	leaseHQ      func() hq.MateRead
-	versionNames VersionNames
+	versionName  VersionName
 	previewNames PreviewNames
 	preview      func(StateEnvelope, []platform.ServiceStack)
 	edit         bool
@@ -121,10 +120,10 @@ func WithLeaseActivity(reads map[string]LeaseRead) EnvelopeOption {
 	return func(c *envelopeConfig) { c.leaseReads = reads }
 }
 
-// WithVersionNames injects the reader that names the version each pair's
+// WithVersionName injects the reader that names the version each pair's
 // stage runs (ServiceSnapshot.Version). Without it no envelope carries one.
-func WithVersionNames(r VersionNames) EnvelopeOption {
-	return func(c *envelopeConfig) { c.versionNames = r }
+func WithVersionName(r VersionName) EnvelopeOption {
+	return func(c *envelopeConfig) { c.versionName = r }
 }
 
 // WithPreviewNames injects the reader of a change's previews: the envelope
@@ -253,7 +252,7 @@ func ComputeEnvelope(
 		records = readLeaseRecordSnapshots(stateDir)
 		removeOpenedLeaseStarts(stateDir, cfg.leaseHQ, records)
 	}
-	withVersions := readStageVersions(ctx, cfg.versionNames, rt, services, snapshots)
+	withVersions := readStageVersions(ctx, cfg.versionName, rt, services, snapshots)
 	if cfg.preview != nil {
 		preview := envelope
 		if cfg.leases != nil {
@@ -274,7 +273,7 @@ func ComputeEnvelope(
 // version set on a copy, so a preview already handed out keeps its own. A
 // stage whose read failed, or did not return its ACTIVE version, carries none.
 // The version's commit is what topology.AppVersionCommit reads from its name.
-func readStageVersions(ctx context.Context, read VersionNames, rt runtime.Info, services []platform.ServiceStack, snapshots []ServiceSnapshot) func() []ServiceSnapshot {
+func readStageVersions(ctx context.Context, read VersionName, rt runtime.Info, services []platform.ServiceStack, snapshots []ServiceSnapshot) func() []ServiceSnapshot {
 	if !rt.MateEnabled || read == nil {
 		return func() []ServiceSnapshot { return snapshots }
 	}
@@ -295,8 +294,7 @@ func readStageVersions(ctx context.Context, read VersionNames, rt runtime.Info, 
 		}
 		active := svc.ActiveAppVersion
 		wg.Go(func() {
-			names, err := read(ctx, svc.ID)
-			name, named := names[active.ID]
+			name, named, err := read(ctx, svc.ID, active.ID)
 			if err != nil || !named {
 				return
 			}

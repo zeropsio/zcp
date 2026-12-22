@@ -295,6 +295,13 @@ func (m *Mock) ListServiceAppVersionNames(_ context.Context, _, serviceID string
 	return names, nil
 }
 
+// AppVersionName answers from the seeded versions, without a memory.
+func (m *Mock) AppVersionName(ctx context.Context, projectID, serviceID, versionID string) (string, bool, error) {
+	names, err := m.ListServiceAppVersionNames(ctx, projectID, serviceID)
+	name, ok := names[versionID]
+	return name, ok, err
+}
+
 // RedeployAppVersion records the call and returns the seeded process (see
 // WithRedeployAppVersionProcess), defaulting to a synthesized PENDING
 // stack.deploy process when unseeded.

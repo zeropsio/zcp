@@ -73,8 +73,9 @@ func TestStageVersion_VERStates_ActiveVersionOnly(t *testing.T) {
 				{ID: "stage-id", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node, ActiveAppVersion: tc.active},
 			}).WithProject(&platform.Project{ID: "proj-1", Name: "demo"})
 			answers := map[string]map[string]string{"dev-id": {devID: "zcp " + newerCommit}, "stage-id": tc.names}
-			read := func(_ context.Context, serviceID string) (map[string]string, error) {
-				return answers[serviceID], tc.err
+			read := func(_ context.Context, serviceID, versionID string) (string, bool, error) {
+				name, ok := answers[serviceID][versionID]
+				return name, ok, tc.err
 			}
 			rt := runtime.Info{InContainer: true, ServiceName: "zcp", ProjectID: "proj-1", MateEnabled: tc.mate}
 
@@ -82,7 +83,7 @@ func TestStageVersion_VERStates_ActiveVersionOnly(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := ComputeEnvelope(context.Background(), client, dir, "proj-1", rt, fixedTime, WithVersionNames(read))
+			got, err := ComputeEnvelope(context.Background(), client, dir, "proj-1", rt, fixedTime, WithVersionName(read))
 			if err != nil {
 				t.Fatalf("an envelope with a stage version read: %v", err)
 			}

@@ -646,8 +646,11 @@ hard-gates on it, and `zerops_process action="wait"` blocks until the work drain
   discover, and a check reading the search could still find a service CREATING
   that discover already read ACTIVE, failing the step on a service that is up
   (`TestCheckProvision_SearchLagsTheDirectRead_Pass`; hit live in the e2e tier).
-  The ES searches stay for the history/timeline (`ops.Events`) and resolve/poll
-  callers.
+  The tools that start a process or wait for one (import, manage, delete, subdomain,
+  the SSH deploy), hostname resolution (`ops.LookupService`) and the lease list read
+  it too: the search may not answer for tens of seconds after a build, exactly when
+  the agent waits for that build's end. The ES searches stay for the
+  history/timeline (`ops.Events`) and the callers not named here.
 - **"Busy" = a live process referencing the service** — status `PENDING`,
   `RUNNING`, `ROLLBACKING`, or `CANCELING` (`ops.IsProcessLive`, the SDK's
   non-terminal set). The live process alone makes the service busy. Its embedded

@@ -204,7 +204,7 @@ func TestServiceEligible_EmptyMode_NonSystem_True(t *testing.T) {
 
 func TestServiceEligible_LookupFails_False(t *testing.T) {
 	t.Parallel()
-	mock := autoEnableTestMock(t, false).WithError("ListServices", &platform.PlatformError{
+	mock := autoEnableTestMock(t, false).WithError("ListServicesDirect", &platform.PlatformError{
 		Code:    platform.ErrAPIError,
 		Message: "transient lookup failure",
 	})

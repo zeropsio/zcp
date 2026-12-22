@@ -110,7 +110,7 @@ func DeployLocalFromListing(
 	}
 
 	if services == nil {
-		listed, err := client.ListServices(ctx, projectID)
+		listed, err := client.ListServicesDirect(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list services: %w", err)
 		}

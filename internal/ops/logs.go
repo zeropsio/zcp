@@ -91,7 +91,7 @@ func FetchLogs(
 			"Use formats like 30s, 5m, 1h, 7d, or ISO 8601 (RFC3339)")
 	}
 
-	svc, err := resolveService(ctx, client, projectID, hostname)
+	svc, err := LookupService(ctx, client, projectID, hostname)
 	if err != nil {
 		return nil, err
 	}

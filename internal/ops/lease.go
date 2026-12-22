@@ -674,8 +674,10 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 		byPool[r.PoolHostname] = append(byPool[r.PoolHostname], r)
 	}
 	// One listing of the project's services: every pool, and the warm
-	// counts, resolve from it.
-	services, err := ListProjectServices(ctx, d.Client, d.ProjectID)
+	// counts, resolve from it. Every envelope waits for it, so it is the
+	// direct read: Zerops' search may not answer for tens of seconds after a
+	// build.
+	services, err := ListProjectServicesDirect(ctx, d.Client, d.ProjectID)
 	if pool != "" {
 		if err != nil {
 			return LeaseStatusView{}, err

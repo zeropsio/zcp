@@ -1558,34 +1558,33 @@ func TestLeaseOwnership_AliasReused_AnotherLeasesRecordLeftAlone(t *testing.T) {
 	}
 }
 
-// laggingSearch is a platform client whose service search does not list the
-// pool yet (the search lags writes, §3.5) and whose read by id fails with
-// byID.
-type laggingSearch struct {
+// shortList is a platform client whose service list does not have the
+// pool and whose read by id fails with byID.
+type shortList struct {
 	platform.Client
 	byID error
 }
 
-func (l laggingSearch) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
-	all, err := l.Client.ListServices(ctx, projectID)
+func (l shortList) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
+	all, err := l.Client.ListServicesDirect(ctx, projectID)
 	// A copy: the mock answers its own slice.
 	return slices.DeleteFunc(slices.Clone(all), func(s platform.ServiceStack) bool { return s.Name == groupHQPool }), err
 }
 
-func (l laggingSearch) GetService(context.Context, string) (*platform.ServiceStack, error) {
+func (l shortList) GetService(context.Context, string) (*platform.ServiceStack, error) {
 	return nil, l.byID
 }
 
 // TestLeaseOwnership_LaggingSearch_ByIDReadFails_RefusalCarriesItsError: a
-// pool the search misses is read by id before it counts as gone (DP-20); a
+// pool the list misses is read by id before it counts as gone (DP-20); a
 // read by id that fails for any other reason leaves the lease unverified, and
-// the refusal carries that read's own failure — never the search's "no such
+// the refusal carries that read's own failure — never the list's "no such
 // service", which would say the pool is gone.
 func TestLeaseOwnership_LaggingSearch_ByIDReadFails_RefusalCarriesItsError(t *testing.T) {
 	t.Parallel()
 	of := newOwnFixture(t)
 	of.acquire(t, groupHQPool)
-	of.deps.Client = laggingSearch{Client: of.deps.Client, byID: platform.NewPlatformError(platform.ErrNetworkError, "dial tcp api.zerops.io: i/o timeout", "")}
+	of.deps.Client = shortList{Client: of.deps.Client, byID: platform.NewPlatformError(platform.ErrNetworkError, "dial tcp api.zerops.io: i/o timeout", "")}
 
 	_, err := LeaseRelease(context.Background(), of.deps, ownHQAlias, true)
 	var pe *platform.PlatformError
@@ -1593,7 +1592,7 @@ func TestLeaseOwnership_LaggingSearch_ByIDReadFails_RefusalCarriesItsError(t *te
 		t.Fatalf("err = %v, want a refusal", err)
 	}
 	if pe.Code == platform.ErrServiceNotFound || !strings.Contains(pe.Message, "i/o timeout") {
-		t.Errorf("refusal = %s: %s; want the read by id's own failure, never the search's", pe.Code, pe.Message)
+		t.Errorf("refusal = %s: %s; want the read by id's own failure, never the list's", pe.Code, pe.Message)
 	}
 	if of.rawRecord(t, ownHQAlias) == nil || len(of.hq.releaseLog()) != 0 {
 		t.Errorf("record %v, releases %v: want the record kept and nothing released", of.rawRecord(t, ownHQAlias), of.hq.releaseLog())
@@ -1941,18 +1940,18 @@ func TestLeaseOwnership_StopHeldByOther_RenewUnanswered_NothingMountedOrWritten(
 	})
 }
 
-// laggingSearchByID is a platform client whose service search does not list
-// the pool yet (the search lags writes, §3.5) while its read by id finds it.
-type laggingSearchByID struct{ platform.Client }
+// shortListByID is a platform client whose service list does not have
+// the pool while its read by id finds it.
+type shortListByID struct{ platform.Client }
 
-func (l laggingSearchByID) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
-	all, err := l.Client.ListServices(ctx, projectID)
+func (l shortListByID) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
+	all, err := l.Client.ListServicesDirect(ctx, projectID)
 	// A copy: the mock answers its own slice.
 	return slices.DeleteFunc(slices.Clone(all), func(s platform.ServiceStack) bool { return s.Name == groupHQPool }), err
 }
 
-// TestLeaseOwnership_LaggingSearch_TheReadByIDDecides: a search that misses
-// the pool is no proof it is gone (§3.5): the read by id decides. Found, the
+// TestLeaseOwnership_LaggingSearch_TheReadByIDDecides: a list that misses
+// the pool is no proof it is gone: the read by id decides. Found, the
 // release goes to the orchestrator with the lease and status reads the lease
 // held; a read by id that fails otherwise leaves status reading it
 // unverified — never lost, never a release that drops a live lease.
@@ -1963,7 +1962,7 @@ func TestLeaseOwnership_LaggingSearch_TheReadByIDDecides(t *testing.T) {
 		of := newOwnFixture(t)
 		of.acquire(t, groupHQPool)
 		lease := of.hq.leaseOf(ownHQContainer)
-		of.deps.Client = laggingSearchByID{Client: of.deps.Client}
+		of.deps.Client = shortListByID{Client: of.deps.Client}
 
 		if v := hqView(t, of.deps); v.State != LeaseStateHeld || v.Unverified {
 			t.Errorf("status = %+v, want held: the read by id finds the pool", v)
@@ -1980,7 +1979,7 @@ func TestLeaseOwnership_LaggingSearch_TheReadByIDDecides(t *testing.T) {
 		t.Parallel()
 		of := newOwnFixture(t)
 		of.acquire(t, groupHQPool)
-		of.deps.Client = laggingSearch{Client: of.deps.Client, byID: platform.NewPlatformError(platform.ErrNetworkError, "dial tcp api.zerops.io: i/o timeout", "")}
+		of.deps.Client = shortList{Client: of.deps.Client, byID: platform.NewPlatformError(platform.ErrNetworkError, "dial tcp api.zerops.io: i/o timeout", "")}
 
 		status, err := LeaseStatus(context.Background(), of.deps, "")
 		if err != nil {

@@ -282,7 +282,7 @@ func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID
 // services would be REPLACED — destructive — so the response can name
 // them explicitly instead of leaving the wipe silent (B10).
 func listExistingHostnames(ctx context.Context, client platform.Client, projectID string) (map[string]bool, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services for override warning: %w", err)
 	}
@@ -342,7 +342,7 @@ func waitForDeletingServices(
 		wantSet[h] = true
 	}
 	deleting := func(ctx context.Context) (map[string]string, error) {
-		services, err := client.ListServices(ctx, projectID)
+		services, err := client.ListServicesDirect(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list services for DELETING check: %w", err)
 		}

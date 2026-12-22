@@ -49,6 +49,11 @@ type ZeropsClient struct {
 	// org the pushes read again at each connect.
 	projectID string
 
+	// versionNames are the version names read so far, by version id
+	// (AppVersionName).
+	versionNamesMu sync.Mutex
+	versionNames   map[string]string
+
 	// keyRefused hears Zerops refusing the key (OnKeyRefused).
 	keyRefused keyRefusalHook
 	// base is the transport under the key: the upload, which no request

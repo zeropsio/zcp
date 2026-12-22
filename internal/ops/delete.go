@@ -23,7 +23,7 @@ func Delete(
 		)
 	}
 
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}

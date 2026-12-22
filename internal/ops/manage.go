@@ -458,23 +458,12 @@ func clampedFields(p ScaleParams, eff *platform.CustomAutoscaling) []string {
 	return out
 }
 
-// resolveService is a convenience wrapper that fetches services and resolves
-// hostname. Use for READ paths (logs, env get) that may legitimately resolve
-// a system service. Mutating paths use resolveUserVisibleService.
-func resolveService(ctx context.Context, client platform.Client, projectID, hostname string) (*platform.ServiceStack, error) {
-	services, err := client.ListServices(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	return FindService(services, hostname)
-}
-
-// resolveUserVisibleService is resolveService for MUTATING paths: it refuses a
+// resolveUserVisibleService is LookupService for MUTATING paths: it refuses a
 // hostname that resolves to a system-category service (core, build*, L7) so a
 // typo'd or copied system hostname is rejected at ZCP instead of reaching the
 // platform's own guard.
 func resolveUserVisibleService(ctx context.Context, client platform.Client, projectID, hostname string) (*platform.ServiceStack, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}

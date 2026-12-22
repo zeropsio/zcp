@@ -32,6 +32,8 @@ func serveSeveralOrgs(t *testing.T) *httptest.Server {
 				`{"id":"cu-owner","clientId":"org-owner","userId":"user-1"}]}`)
 		case path == "project/proj-b":
 			fmt.Fprintf(w, `{"id":"proj-b","clientId":%q,"name":"b","status":"ACTIVE"}`, owner)
+		case path == "project/proj-b/service-stack":
+			fmt.Fprintf(w, `{"list":[{"id":"svc-api","name":"api","projectId":"proj-b","clientId":%q,"status":"ACTIVE"}]}`, owner)
 		case strings.HasSuffix(path, "/search"):
 			var body struct {
 				Search []struct {
@@ -51,8 +53,6 @@ func serveSeveralOrgs(t *testing.T) *httptest.Server {
 				fmt.Fprint(w, `{"items":[]}`)
 			case path == "project/search":
 				fmt.Fprintf(w, `{"items":[{"id":"proj-b","clientId":%q,"name":"b","status":"ACTIVE"}]}`, owner)
-			case path == "service-stack/search":
-				fmt.Fprintf(w, `{"items":[{"id":"svc-api","name":"api","projectId":"proj-b","clientId":%q,"status":"ACTIVE"}]}`, owner)
 			default:
 				fmt.Fprint(w, `{"items":[]}`)
 			}

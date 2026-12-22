@@ -1090,8 +1090,8 @@ func TestHandBackOutcome_WarmKeptOrRemoved(t *testing.T) {
 
 // TestLeaseStatus_ListsTheServicesOnce: status — the envelope's lease reader
 // too, after every tool result in a project with a pool — lists the
-// project's services once (an ES-backed search) and resolves every pool, and
-// the warm counts, from that one list: never a search per pool.
+// project's services once and resolves every pool, and the warm counts, from
+// that one list.
 func TestLeaseStatus_ListsTheServicesOnce(t *testing.T) {
 	t.Parallel()
 	for _, named := range []string{"", testPoolHost} {
@@ -1110,7 +1110,7 @@ func TestLeaseStatus_ListsTheServicesOnce(t *testing.T) {
 				{ID: "svc-app", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).WithServiceEnv("svc-web", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}})
 			wf.hold(t, 5, true)
-			before := mock.CallCount("ListServices")
+			before := mock.CallCount("ListServicesDirect")
 
 			status, err := LeaseStatus(context.Background(), wf.deps, named)
 			if err != nil {
@@ -1119,8 +1119,8 @@ func TestLeaseStatus_ListsTheServicesOnce(t *testing.T) {
 			if len(status.Leases) == 0 || len(status.Warm) == 0 {
 				t.Fatalf("status = %+v, want the lease and the warm counts read", status)
 			}
-			if n := mock.CallCount("ListServices") - before; n != 1 {
-				t.Errorf("ListServices calls = %d, want 1: every pool resolved from the one list", n)
+			if n := mock.CallCount("ListServicesDirect") - before; n != 1 {
+				t.Errorf("service lists = %d, want 1: every pool resolved from the one list", n)
 			}
 		})
 	}

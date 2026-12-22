@@ -173,8 +173,8 @@ type LeaseGitFor func(LeaseTargetInfo) git.SSHExecutor
 
 // DeploySSHFromListing is DeploySSHWithLeases resolving its source and target
 // from services — the project's services as one listing the caller already
-// read for its own checks — rather than a listing of its own (each is an
-// ES-backed search, docs/spec-workflows.md §3.5). nil services: it lists them.
+// read for its own checks — rather than a listing of its own. nil services: it
+// lists them.
 //
 // leaseGit is the executor of the deploy's git reads in a lease source: for a
 // lease of a repository on the Mate's HQ the relayed one (RelayedSSH, as
@@ -259,7 +259,7 @@ func deploySSH(
 	lease *LeaseTargetInfo,
 ) (*DeployResult, error) {
 	if services == nil {
-		listed, err := client.ListServices(ctx, projectID)
+		listed, err := client.ListServicesDirect(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list services: %w", err)
 		}

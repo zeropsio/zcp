@@ -182,6 +182,10 @@ type Client interface {
 	// ListServiceAppVersionNames reads names from the service's search index.
 	// The caller must compare its IDs with the direct list: search can lag.
 	ListServiceAppVersionNames(ctx context.Context, projectID, serviceID string) (map[string]string, error)
+	// AppVersionName is one version's name; false when the search does not
+	// return that version yet. A version's name never changes, so a client
+	// searches for it once and then answers it from memory.
+	AppVersionName(ctx context.Context, projectID, serviceID, versionID string) (string, bool, error)
 
 	// RedeployAppVersion re-deploys an existing appVersion via PUT
 	// /app-version/{id}/deploy — the ONLY in-place recovery for a never-
