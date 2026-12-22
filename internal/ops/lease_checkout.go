@@ -940,7 +940,7 @@ func handBackOutcome(alias string, view LeaseView, err error) (what, next string
 		return "the container and the lease were removed (the pool already had its warm container, or the container ran an outdated version)",
 			leaseGoneNext
 	case view.keptWarm:
-		return "the container was released with a reset and stays in the pool, and the lease was removed",
+		return "the container was released with a reset and kept as the pool's warm container, and the lease was removed",
 			leaseGoneNext
 	case view.State == LeaseStateLost:
 		return "the orchestrator no longer held the container for this lease, so nothing was left to hand back and the record was dropped",

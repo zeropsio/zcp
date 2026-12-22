@@ -1066,7 +1066,7 @@ func TestHandBackOutcome_WarmKeptOrRemoved(t *testing.T) {
 		want   string
 		banned []string
 	}{
-		{"kept", LeaseView{State: LeaseStateReleased, keptWarm: true}, "kept as the pool's warm container", []string{"removed", "stays reserved"}},
+		{"kept", LeaseView{State: LeaseStateReleased, keptWarm: true}, "kept as the pool's warm container", []string{"the container and the lease were removed", "stays reserved"}},
 		{"removed", LeaseView{State: LeaseStateReleased, containerRemoved: true}, "removed", []string{"kept", "stays reserved", "could not be reset"}},
 	}
 	for _, tt := range tests {
