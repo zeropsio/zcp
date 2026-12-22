@@ -322,7 +322,8 @@ func TestOpenCode_ContainerInit_ContainerAgentsMDLoadsInEveryDirectory(t *testin
 // TestOpenCode_AARulesFile_MateRulesAreListed: in a Mate zcp's rules are a
 // file of their own, which AGENTS.md names with an import only Claude Code
 // follows, so OpenCode's instructions name it beside AGENTS.md, once, behind a
-// user's own; outside a Mate there is no such file and it is not listed.
+// user's own; outside a Mate, and once Mate is turned off, it is not listed.
+// witness: internal/init/adapters/opencode.go | return []string{agents}, []string{rules} → return []string{agents}, nil
 // witness: internal/init/adapters/opencode.go | if content.UsesMateRules(env.RT) { → if false {
 func TestOpenCode_AARulesFile_MateRulesAreListed(t *testing.T) {
 	t.Parallel()
@@ -336,6 +337,7 @@ func TestOpenCode_AARulesFile_MateRulesAreListed(t *testing.T) {
 		{name: "a Mate set up before", mate: true, initial: []string{"docs/STYLE.md", "$AGENTS"}, want: []string{"docs/STYLE.md", "$AGENTS", "$RULES"}},
 		{name: "already listed", mate: true, initial: []string{"$RULES", "$AGENTS"}, want: []string{"$RULES", "$AGENTS"}},
 		{name: "no Mate", want: []string{"$AGENTS"}},
+		{name: "Mate turned off", initial: []string{"docs/STYLE.md", "$AGENTS", "$RULES"}, want: []string{"docs/STYLE.md", "$AGENTS"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

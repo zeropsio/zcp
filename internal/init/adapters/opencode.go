@@ -119,12 +119,13 @@ func (OpenCode) ContainerInit(env Env) error {
 	// too: a file unchanged by the merge is not written, and a file that
 	// changed while it was merged is merged again, so a save in between
 	// is never renamed away.
+	listed, unlisted := containerInstructions(env)
 	for range 3 {
 		raw, err := os.ReadFile(configPath)
 		if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("read %s: %w", configPath, err)
 		}
-		out, err := mergeOpenCodeConfig(raw, configPath, containerInstructions(env))
+		out, err := mergeOpenCodeConfig(raw, configPath, listed, unlisted)
 		if err != nil {
 			return err
 		}
@@ -146,8 +147,9 @@ func (OpenCode) ContainerInit(env Env) error {
 func (o OpenCode) RefreshServer(env Env) error { return o.ContainerInit(env) }
 
 // mergeOpenCodeConfig is raw with zcp's server, its permission rule and the
-// project's instruction files merged in, indented as OpenCode's file is.
-func mergeOpenCodeConfig(raw []byte, configPath string, instructions []string) ([]byte, error) {
+// project's instruction files (listed) merged in and zcp's own that no longer
+// hold (unlisted) taken out, indented as OpenCode's file is.
+func mergeOpenCodeConfig(raw []byte, configPath string, listed, unlisted []string) ([]byte, error) {
 	var err error
 	var doc []jsonMember
 	if len(bytes.TrimSpace(raw)) > 0 {
@@ -195,13 +197,14 @@ func mergeOpenCodeConfig(raw []byte, configPath string, instructions []string) (
 				return nil, fmt.Errorf("parse %s: instructions: %w", configPath, err)
 			}
 		}
-		listed := len(paths)
-		for _, path := range instructions {
+		before := slices.Clone(paths)
+		paths = slices.DeleteFunc(paths, func(path string) bool { return slices.Contains(unlisted, path) })
+		for _, path := range listed {
 			if !slices.Contains(paths, path) {
 				paths = append(paths, path)
 			}
 		}
-		if len(paths) > listed {
+		if !slices.Equal(paths, before) {
 			value, err := json.Marshal(paths)
 			if err != nil {
 				return nil, fmt.Errorf("encode %s: instructions: %w", configPath, err)
@@ -245,19 +248,20 @@ func withZeropsAllow(rules []jsonMember) []jsonMember {
 }
 
 // containerInstructions are the instruction files zcp keeps in the project
-// root: AGENTS.md and, in a Mate, zcp's own rules file. Each by its real path:
+// root: AGENTS.md and, in a Mate, zcp's own rules file, which is unlisted once
+// the container is no Mate (its file stays there). Each by its real path:
 // OpenCode keys the instruction files it loads by real path, so the file its
 // own lookup finds from the project root loads once.
-func containerInstructions(env Env) []string {
+func containerInstructions(env Env) (listed, unlisted []string) {
 	root := env.BaseDir
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
-	paths := []string{filepath.Join(root, "AGENTS.md")}
+	agents, rules := filepath.Join(root, "AGENTS.md"), content.MateRulesPath(root)
 	if content.UsesMateRules(env.RT) {
-		paths = append(paths, content.MateRulesPath(root))
+		return []string{agents, rules}, nil
 	}
-	return paths
+	return []string{agents}, []string{rules}
 }
 
 // openCodeServerEntry is OpenCode's local (stdio) MCP server shape: the
