@@ -365,6 +365,7 @@
                     "alpine/bun@1",
                     "alpine/bun@1.3",
                     "alpine/bun@1.4",
+                    "alpine/bun@1.5",
                     "alpine/bun@canary",
                     "alpine/bun@latest",
                     "alpine/bun@nightly",
@@ -482,6 +483,7 @@
                     "ubuntu/bun@1",
                     "ubuntu/bun@1.3",
                     "ubuntu/bun@1.4",
+                    "ubuntu/bun@1.5",
                     "ubuntu/bun@canary",
                     "ubuntu/bun@latest",
                     "ubuntu/bun@nightly",
@@ -868,6 +870,7 @@
                     "alpine/bun@1",
                     "alpine/bun@1.3",
                     "alpine/bun@1.4",
+                    "alpine/bun@1.5",
                     "alpine/bun@canary",
                     "alpine/bun@latest",
                     "alpine/bun@nightly",
@@ -942,6 +945,7 @@
                     "ubuntu/bun@1",
                     "ubuntu/bun@1.3",
                     "ubuntu/bun@1.4",
+                    "ubuntu/bun@1.5",
                     "ubuntu/bun@canary",
                     "ubuntu/bun@latest",
                     "ubuntu/bun@nightly",
@@ -2146,6 +2150,7 @@
               "alpine/bun@1",
               "alpine/bun@1.3",
               "alpine/bun@1.4",
+              "alpine/bun@1.5",
               "alpine/bun@canary",
               "alpine/bun@latest",
               "alpine/bun@nightly",
@@ -2269,6 +2274,7 @@
               "ubuntu/bun@1",
               "ubuntu/bun@1.3",
               "ubuntu/bun@1.4",
+              "ubuntu/bun@1.5",
               "ubuntu/bun@canary",
               "ubuntu/bun@latest",
               "ubuntu/bun@nightly",
@@ -2517,6 +2523,7 @@
                                 "alpine/bun@1",
                                 "alpine/bun@1.3",
                                 "alpine/bun@1.4",
+                                "alpine/bun@1.5",
                                 "alpine/bun@canary",
                                 "alpine/bun@latest",
                                 "alpine/bun@nightly",
@@ -2571,6 +2578,7 @@
                                 "ubuntu/bun@1",
                                 "ubuntu/bun@1.3",
                                 "ubuntu/bun@1.4",
+                                "ubuntu/bun@1.5",
                                 "ubuntu/bun@canary",
                                 "ubuntu/bun@latest",
                                 "ubuntu/bun@nightly",
@@ -2632,6 +2640,7 @@
                                   "alpine/bun@1",
                                   "alpine/bun@1.3",
                                   "alpine/bun@1.4",
+                                  "alpine/bun@1.5",
                                   "alpine/bun@canary",
                                   "alpine/bun@latest",
                                   "alpine/bun@nightly",
@@ -2686,6 +2695,7 @@
                                   "ubuntu/bun@1",
                                   "ubuntu/bun@1.3",
                                   "ubuntu/bun@1.4",
+                                  "ubuntu/bun@1.5",
                                   "ubuntu/bun@canary",
                                   "ubuntu/bun@latest",
                                   "ubuntu/bun@nightly",
@@ -2964,59 +2974,10 @@
                             "properties": {
                               "base": {
                                 "enum": [
-                                  "alpine/nginx@1.22",
-                                  "alpine/nginx@latest",
-                                  "alpine/php-apache@8.3",
-                                  "alpine/php-apache@8.3+2.4",
-                                  "alpine/php-apache@8.4",
-                                  "alpine/php-apache@8.4+2.4",
-                                  "alpine/php-apache@8.5",
-                                  "alpine/php-apache@8.5+2.4",
-                                  "alpine/php-apache@latest",
-                                  "alpine/php-nginx@8.3",
-                                  "alpine/php-nginx@8.3+1.22",
-                                  "alpine/php-nginx@8.4",
-                                  "alpine/php-nginx@8.4+1.22",
-                                  "alpine/php-nginx@8.5",
-                                  "alpine/php-nginx@8.5+1.28",
-                                  "alpine/php-nginx@latest",
-                                  "ubuntu/nginx@1.22",
-                                  "ubuntu/nginx@latest",
-                                  "ubuntu/php-apache@8.3",
-                                  "ubuntu/php-apache@8.3+2.4",
-                                  "ubuntu/php-apache@8.4",
-                                  "ubuntu/php-apache@8.4+2.4",
-                                  "ubuntu/php-apache@8.5",
-                                  "ubuntu/php-apache@8.5+2.4",
-                                  "ubuntu/php-apache@latest",
-                                  "ubuntu/php-nginx@8.3",
-                                  "ubuntu/php-nginx@8.3+1.22",
-                                  "ubuntu/php-nginx@8.4",
-                                  "ubuntu/php-nginx@8.4+1.22",
-                                  "ubuntu/php-nginx@8.5",
-                                  "ubuntu/php-nginx@8.5+1.28",
-                                  "ubuntu/php-nginx@latest"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "base"
-                            ]
-                          },
-                          "then": {
-                            "properties": {
-                              "routing": false
-                            }
-                          }
-                        },
-                        {
-                          "if": {
-                            "properties": {
-                              "base": {
-                                "enum": [
                                   "alpine/bun@1",
                                   "alpine/bun@1.3",
                                   "alpine/bun@1.4",
+                                  "alpine/bun@1.5",
                                   "alpine/bun@canary",
                                   "alpine/bun@latest",
                                   "alpine/bun@nightly",
@@ -3075,6 +3036,7 @@
                                   "ubuntu/bun@1",
                                   "ubuntu/bun@1.3",
                                   "ubuntu/bun@1.4",
+                                  "ubuntu/bun@1.5",
                                   "ubuntu/bun@canary",
                                   "ubuntu/bun@latest",
                                   "ubuntu/bun@nightly",
@@ -3142,6 +3104,56 @@
                               "siteConfigPath": false
                             }
                           }
+                        },
+                        {
+                          "if": {
+                            "properties": {
+                              "base": {
+                                "enum": [
+                                  "alpine/nginx@1.22",
+                                  "alpine/nginx@latest",
+                                  "alpine/php-apache@8.3",
+                                  "alpine/php-apache@8.3+2.4",
+                                  "alpine/php-apache@8.4",
+                                  "alpine/php-apache@8.4+2.4",
+                                  "alpine/php-apache@8.5",
+                                  "alpine/php-apache@8.5+2.4",
+                                  "alpine/php-apache@latest",
+                                  "alpine/php-nginx@8.3",
+                                  "alpine/php-nginx@8.3+1.22",
+                                  "alpine/php-nginx@8.4",
+                                  "alpine/php-nginx@8.4+1.22",
+                                  "alpine/php-nginx@8.5",
+                                  "alpine/php-nginx@8.5+1.28",
+                                  "alpine/php-nginx@latest",
+                                  "ubuntu/nginx@1.22",
+                                  "ubuntu/nginx@latest",
+                                  "ubuntu/php-apache@8.3",
+                                  "ubuntu/php-apache@8.3+2.4",
+                                  "ubuntu/php-apache@8.4",
+                                  "ubuntu/php-apache@8.4+2.4",
+                                  "ubuntu/php-apache@8.5",
+                                  "ubuntu/php-apache@8.5+2.4",
+                                  "ubuntu/php-apache@latest",
+                                  "ubuntu/php-nginx@8.3",
+                                  "ubuntu/php-nginx@8.3+1.22",
+                                  "ubuntu/php-nginx@8.4",
+                                  "ubuntu/php-nginx@8.4+1.22",
+                                  "ubuntu/php-nginx@8.5",
+                                  "ubuntu/php-nginx@8.5+1.28",
+                                  "ubuntu/php-nginx@latest"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "base"
+                            ]
+                          },
+                          "then": {
+                            "properties": {
+                              "routing": false
+                            }
+                          }
                         }
                       ],
                       "description": "Runtime configuration.",
@@ -3152,6 +3164,7 @@
                             "alpine/bun@1",
                             "alpine/bun@1.3",
                             "alpine/bun@1.4",
+                            "alpine/bun@1.5",
                             "alpine/bun@canary",
                             "alpine/bun@latest",
                             "alpine/bun@nightly",
@@ -3232,6 +3245,7 @@
                             "ubuntu/bun@1",
                             "ubuntu/bun@1.3",
                             "ubuntu/bun@1.4",
+                            "ubuntu/bun@1.5",
                             "ubuntu/bun@canary",
                             "ubuntu/bun@latest",
                             "ubuntu/bun@nightly",
@@ -3331,8 +3345,7 @@
                             },
                             "required": [
                               "timing",
-                              "command",
-                              "allContainers"
+                              "command"
                             ],
                             "type": "object"
                           },
