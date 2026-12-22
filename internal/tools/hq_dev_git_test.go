@@ -4,8 +4,11 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -220,6 +223,46 @@ func TestDevService_ARemoteThatIsNotItsHQRepositoryIsNeverMoved(t *testing.T) {
 				t.Errorf("the record's remote = %q, want %q kept", got, remote)
 			}
 		})
+	}
+}
+
+// HW-OLDSTORE — A pair record from before the change ledger, its change, branch and words still on it, is read at the Mate's start and at develop's: the pair stays wired to its repository in HQ and its checkout stays on that repository. Breaks: a Mate whose stored records are old starts with its dev services wired to nothing.
+// witness: internal/workflow/service_meta.go | if err := json.Unmarshal(data, &meta); err != nil { → dec := json.NewDecoder(strings.NewReader(string(data))); dec.DisallowUnknownFields(); if err := dec.Decode(&meta); err != nil {
+func TestMateStart_HWOldStore(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.wire()
+	origin, wired := lab.git("remote", "get-url", "origin"), lab.meta()
+	path := filepath.Join(lab.stateDir, "services", "appdev.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]any
+	if err := json.Unmarshal(data, &record); err != nil {
+		t.Fatal(err)
+	}
+	pair, ok := record["hq"].(map[string]any)
+	if !ok {
+		t.Fatalf("the wired pair's record holds no hq: %s", data)
+	}
+	pair["change"], pair["branch"] = 7, "fix-login"
+	pair["changeDescription"] = map[string]any{"text": "the words", "change": 7}
+	if data, err = json.Marshal(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	lab.mateStart()
+	lab.developStart()
+
+	if got := lab.git("remote", "get-url", "origin"); got != origin {
+		t.Errorf("origin = %q after a start on an old record, want %q kept", got, origin)
+	}
+	if got := lab.meta(); got.HQ == nil || got.HQ.AppID != wired.HQ.AppID || got.HQ.Repo != wired.HQ.Repo || got.RemoteURL != wired.RemoteURL {
+		t.Errorf("the pair is recorded at %+v, %q after a start on an old record, want %+v, %q", got.HQ, got.RemoteURL, wired.HQ, wired.RemoteURL)
 	}
 }
 

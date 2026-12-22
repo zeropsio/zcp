@@ -27,7 +27,7 @@ func TestHQPass_HWPoolApp_RecordsTheRepositoryInTheNewApplication(t *testing.T) 
 		name, app, remote, wantReport string
 		unwired, refused, wired       bool
 	}{
-		{name: "Mate in another application", app: "new", remote: newRemote, wired: true, wantReport: "#7 stays"},
+		{name: "Mate in another application", app: "new", remote: newRemote, wired: true, wantReport: "still in the one it left: #7"},
 		{name: "new application refuses repository", app: "old", remote: oldRemote, refused: true, wantReport: "HQ refused a repository named"},
 		{name: "pool has no repository", unwired: true},
 	}
