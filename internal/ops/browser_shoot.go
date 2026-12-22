@@ -82,6 +82,8 @@ func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
 	imagesSeen := false
 	for _, step := range result.Steps {
 		switch {
+		case named != nil && slices.Equal(step.Command, named) && step.ErrorKind == ErrorKindPageNotLoaded && step.Error != nil:
+			return nil, errors.New(joinBrowserNote(*step.Error, step.Note))
 		case named != nil && slices.Equal(step.Command, named) && !step.Success:
 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout)
 		case slices.Equal(step.Command, browserShotImagesWait):

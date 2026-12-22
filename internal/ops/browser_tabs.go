@@ -231,9 +231,10 @@ func (t *browserCallTabs) sync(ctx context.Context, run browserStepExec) (closed
 // hold reads the tabs while the call's own page loads: a tab its page opened
 // is recorded and followed only once the load is checked (sync), and the
 // call's own tab is kept active, so the first-paint wait and the document's
-// status are the page's own.
-func (t *browserCallTabs) hold(ctx context.Context, run browserStepExec) {
-	t.read(ctx, run, true)
+// status are the page's own. So does a wait asked in turns on that page
+// (browserWalk.askOrWait). closed says the call's own tab was gone.
+func (t *browserCallTabs) hold(ctx context.Context, run browserStepExec) (closed bool) {
+	return t.read(ctx, run, true)
 }
 
 func (t *browserCallTabs) read(ctx context.Context, run browserStepExec, loading bool) (closed bool) {

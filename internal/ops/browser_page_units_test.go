@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -430,7 +431,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 				chrome := newFakeChrome().dialedBy(t)
 				chrome.pages["t2"] = "about:blank"
 				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){
-					"wait --text Ready --timeout 2000": func(*tabsBrowser) (bool, string) { return tc.waitPasses, "Timeout 25000ms exceeded." },
+					"wait --text Ready": func(*tabsBrowser) (bool, string) { return tc.waitPasses, "Timeout 25000ms exceeded." },
 				}}
 				run := func(ctx context.Context, args []string) (string, string, error) {
 					if slices.Equal(args, []string{"get", "cdp-url"}) {
@@ -451,7 +452,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 				if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != len(steps) {
 					t.Fatalf("steps = %s (%v)", out, err)
 				}
-				if b.ranIn("wait", "--text", "Ready", "--timeout", "2000") == "" {
+				if b.ranIn("wait", "--text", "Ready") == "" {
 					t.Fatal("the caller's wait did not run")
 				}
 				if tc.waitPasses {
@@ -537,7 +538,9 @@ func TestBrowserPage_BPFailedHold_TheHoldingPagesAnswerIsNoFaultOfTheApps(t *tes
 // blank and a Mate's wait stood out its whole time, 25 to 120 s, on each of 22
 // looks in one day.
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | w.page.session.moduleLost(browserModuleGrace) { → false {
+// witness: internal/ops/browser_warm.go | w.page.session.moduleLost(browserModuleGrace) && → false &&
+// witness: internal/ops/browser_warm.go | w.tabs.active == w.tabs.own && w.page.session.blank(ctx) → true
+// witness: internal/ops/browser_warm.go | 		if w.tabs.hold(ctx, w.run) { → 		if false {
 // witness: internal/ops/browser_cdp.go | 	if world == 0 || world != p.world || p.module != "" { → 	if p.module != "" {
 // witness: internal/ops/browser_cdp.go | 	p.world, p.module, p.lostScript = world, "", "" → 	p.world = world
 func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testing.T) {
@@ -560,39 +563,47 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 	for _, tc := range []struct {
 		name   string
 		events []event
+		paints time.Duration
 		shows  time.Duration
 		passes bool
 		kind   string
 		within time.Duration
 	}{
-		{"the module was lost before the wait", []event{{0, lost}, {0, fault(own)}}, never, false, ErrorKindPageNotLoaded, 4 * time.Second},
-		{"the module is lost while the wait runs", []event{{8 * time.Second, lost}, {9 * time.Second, fault(own)}}, never, false, ErrorKindPageNotLoaded, 13 * time.Second},
-		{"the page reloads itself and loads", []event{{0, fault(own)}, {time.Second, world(own+1, "t2")}}, 20 * time.Second, true, "", 22 * time.Second},
-		{"what it waits for shows all the same", []event{{0, fault(own)}}, time.Second, true, "", 2 * time.Second},
-		{"a frame inside the page lost the module", []event{{0, world(frame, "inner")}, {0, fault(frame)}}, 20 * time.Second, true, "", 22 * time.Second},
-		{"a healthy slow page", nil, 50 * time.Second, true, "", 52 * time.Second},
-		{"a healthy page that never shows it", nil, never, false, "", 60 * time.Second},
+		{"the module was lost before the wait", []event{{0, lost}, {0, fault(own)}}, never, never, false, ErrorKindPageNotLoaded, 4 * time.Second},
+		{"the module is lost while the wait runs", []event{{8 * time.Second, lost}, {9 * time.Second, fault(own)}}, never, never, false, ErrorKindPageNotLoaded, 13 * time.Second},
+		{"the page reloads itself and loads", []event{{0, fault(own)}, {time.Second, world(own+1, "t2")}}, 19 * time.Second, 20 * time.Second, true, "", 22 * time.Second},
+		{"what it waits for shows all the same", []event{{0, fault(own)}}, time.Second, time.Second, true, "", 2 * time.Second},
+		{"a frame inside the page lost the module", []event{{0, world(frame, "inner")}, {0, fault(frame)}}, never, 20 * time.Second, true, "", 22 * time.Second},
+		{"a page that works without the part it lost", []event{{0, fault(own)}}, 0, 9 * time.Second, true, "", 10 * time.Second},
+		{"a page that opens a popup while it is blank", []event{{time.Second, nil}}, 5 * time.Second, 9 * time.Second, true, "", 10 * time.Second},
+		{"a healthy slow page", nil, 49 * time.Second, 50 * time.Second, true, "", 52 * time.Second},
+		{"a healthy page that never shows it", nil, 10 * time.Second, never, false, "", 60 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				chrome := newFakeChrome().dialedBy(t)
 				chrome.pages["t2"] = "about:blank"
 				var begun time.Time
-				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){
-					"wait --text Ready --timeout 2000": func(*tabsBrowser) (bool, string) {
-						if left := tc.shows - time.Since(begun); left <= 2*time.Second {
-							time.Sleep(left)
-							return true, ""
-						}
-						time.Sleep(2 * time.Second)
-						return false, "Wait timed out after 2000ms"
-					},
-				}}
+				chrome.painted = func() bool { return time.Since(begun) >= tc.paints }
+				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){}}
+				popup := false
+				// A wait polls the tab its command began in; agent-browser makes a
+				// tab the page opened active as its next command begins.
+				polls := func(args []string) string {
+					_, ms, _ := browserWaitTimeout(args)
+					left, shows := time.Duration(ms)*time.Millisecond, tc.shows-time.Since(begun)
+					if b.active == "t2" && shows <= left {
+						time.Sleep(shows)
+						return `{"success":true,"data":{},"error":null}`
+					}
+					time.Sleep(left)
+					return fmt.Sprintf(`{"success":false,"data":null,"error":"Wait timed out after %dms"}`, ms)
+				}
 				run := func(ctx context.Context, args []string) (string, string, error) {
 					if slices.Equal(args, []string{"get", "cdp-url"}) {
 						return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
 					}
-					if slices.Equal(args, browserPaintWait) {
+					if slices.Equal(args, browserPaintWait) && begun.IsZero() {
 						begun = time.Now()
 						chrome.send(world(own, "t2"))
 						for _, e := range tc.events {
@@ -600,9 +611,22 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 								chrome.send(e.msg)
 								continue
 							}
-							time.AfterFunc(e.at, func() { chrome.send(e.msg) })
+							time.AfterFunc(e.at, func() {
+								if e.msg == nil {
+									popup = true
+									return
+								}
+								chrome.send(e.msg)
+							})
 						}
 						synctest.Wait()
+					}
+					if popup {
+						popup = false
+						b.tabs, b.active = append(b.tabs, "t3"), "t3"
+					}
+					if len(args) > 2 && args[2] == "Ready" {
+						return polls(args), "", nil
 					}
 					return b.run(ctx, args)
 				}

@@ -100,7 +100,7 @@ func TestBrowserQueue_BQBusy_ACallWhoseTurnDidNotComeSaysItStoodInAQueue(t *test
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want the deadline", err)
 		}
-		for _, want := range []string{"busy", "queue 100 s", "behind 2 calls", "call toolu_second has held the browser for 40 s", "Nothing of this call ran"} {
+		for _, want := range []string{"busy", "queue 100 s", "behind at least 2 calls", "call toolu_second has held the browser for 40 s", "Nothing of this call ran"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("error = %q, want it to say %q", err, want)
 			}

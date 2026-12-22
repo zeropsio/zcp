@@ -31,7 +31,7 @@ func (q *BrowserQueue) saw(id string) {
 func (q BrowserQueue) busyWords(holder browserCallHolder, now time.Time) string {
 	behind, holds := "", "another call holds the browser"
 	if len(q.Behind) > 1 {
-		behind = fmt.Sprintf(", behind %d calls", len(q.Behind))
+		behind = fmt.Sprintf(", behind at least %d calls", len(q.Behind))
 	}
 	if holder.CallID != "" {
 		held := max(0, now.Sub(time.UnixMilli(holder.Since)))

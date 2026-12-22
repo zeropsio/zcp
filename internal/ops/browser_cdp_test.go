@@ -42,6 +42,7 @@ type fakeChrome struct {
 	paused       map[string]pausedNavigation
 	visited      []string
 	nextRequest  int
+	painted      func() bool
 }
 
 type pausedNavigation struct {
@@ -258,6 +259,8 @@ func (f *fakeChrome) evaluate(id json.RawMessage, session string, params json.Ra
 	var asked string
 	var items []browserStorageItem
 	switch {
+	case p.Expression == browserPaintedScript && f.painted != nil:
+		f.reply(id, map[string]any{"result": map[string]any{"type": "boolean", "value": f.painted()}})
 	case call(browserStorageRead, &[]any{&asked}):
 		answer := map[string]any{"elsewhere": origin}
 		if origin == asked {

@@ -466,7 +466,7 @@ func (p *browserPageSession) newDocument(world int64) {
 }
 
 // moduleFailed keeps the module fault a page's own document threw, with why
-// the browser lost the script when it said so. A frame inside the page, whose
+// the browser first lost a script of the page, when it said so. A frame inside the page, whose
 // world is another, throws no fault of the page's.
 func (p *browserPageSession) moduleFailed(world int64, fault string) {
 	p.mu.Lock()
@@ -475,7 +475,7 @@ func (p *browserPageSession) moduleFailed(world int64, fault string) {
 		return
 	}
 	if p.lostScript != "" {
-		fault += " (" + p.lostScript + ")"
+		fault += " (a script request of the page failed: " + p.lostScript + ")"
 	}
 	p.module, p.moduleAt = capUTF8(fault, browserOutputCap), time.Now()
 }
@@ -486,6 +486,23 @@ func (p *browserPageSession) moduleLost(settled time.Duration) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.module != "" && time.Since(p.moduleAt) >= settled
+}
+
+// browserPaintedScript answers whether the page has drawn any content.
+const browserPaintedScript = "performance.getEntriesByName('first-contentful-paint').length>0"
+
+// blank reports whether the page has drawn nothing yet. A page that does not
+// say within browserWaitTurn is not called blank.
+func (p *browserPageSession) blank(ctx context.Context) bool {
+	bctx, cancel := context.WithTimeout(ctx, browserWaitTurn)
+	defer cancel()
+	var answer struct {
+		Result struct {
+			Value *bool `json:"value"`
+		} `json:"result"`
+	}
+	err := p.cdp.call(bctx, p.session, "Runtime.evaluate", map[string]any{"expression": browserPaintedScript, "returnByValue": true}, &answer)
+	return err == nil && answer.Result.Value != nil && !*answer.Result.Value
 }
 
 // failure is the fault a failed step carries: the module fault of the

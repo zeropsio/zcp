@@ -53,7 +53,7 @@ const (
 // browserPaintWait waits for the page's first contentful paint: it returns
 // at once on a page that has painted and gives up after 5 s on one that never
 // does, while the walk goes on. Its timeout is reported in the step's result.
-var browserPaintWait = []string{"wait", "--fn", "performance.getEntriesByName('first-contentful-paint').length>0", "--timeout", "5000"}
+var browserPaintWait = []string{"wait", "--fn", browserPaintedScript, "--timeout", "5000"}
 
 // browserWaitTimedOut is agent-browser's error for a wait whose --timeout ran
 // out (agent-browser 0.39.1).
@@ -608,45 +608,61 @@ func (w *browserWalk) ask(ctx context.Context, at int, step []string) (answer br
 	return answer, false, nil
 }
 
-// browserWaitTurn is how long one turn of a caller's wait runs. The daemon
-// answers one command at a time and does not drop a wait whose client went
-// away, so a wait zcp may end early is asked turn by turn. browserModuleGrace
-// is how long after a module fault the wait still goes on: what already
-// showed passes, and a page that reloads itself starts anew.
+// browserWaitTurn is how long one turn of a caller's wait on a blank page
+// runs. The daemon answers one command at a time and does not drop a wait
+// whose client went away, so a wait zcp may end early is asked turn by turn.
+// browserModuleGrace is how long after a module fault the wait still goes on:
+// what already showed passes, and a page that reloads itself starts anew.
 const (
 	browserWaitTurn    = 2 * time.Second
 	browserModuleGrace = 2 * time.Second
 )
 
-// browserModuleLost is the error of a wait ended on a page whose code did not
-// load; the step's note names the module.
-const browserModuleLost = "wait ended after %d s of its %d s: a module of the page did not load (its fault is in the note), and the page asks for it no more until it is opened again. Open it again in a new call: a dev server that was still starting often serves it then. If it fails again, read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
+// browserModuleLost is the error of a wait ended on a blank page whose code
+// did not load; the step's note names the module.
+const browserModuleLost = "wait ended after %d s of its %d s: the page is blank and a module of it did not load (its fault is in the note), and the page asks for it no more until it is opened again. Open it again in a new call: a dev server that was still starting often serves it then. If it fails again, read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
 
-// askOrWait asks step, and a wait that polls the page turn by turn until it
-// passes, its own time runs out, or the page it polls lost a module of its
-// code (browserPageSession.moduleLost). A wait in a tab the page opened is
-// not ended for the page's fault.
+// askOrWait asks step. While the call's own page is blank, a wait that polls
+// it is asked turn by turn, and ends when the page lost a module of its code
+// (browserPageSession.moduleLost): such a page draws nothing until it is
+// opened again. Once the page painted, or when that cannot be read, the rest
+// of the wait is asked whole, as one the page's popup or a lost part of a
+// working page does not touch. Between turns the call's own tab is kept
+// active: agent-browser makes a tab the page opened active on its next
+// command, and the wait is for the page it began on.
 func (w *browserWalk) askOrWait(ctx context.Context, at int, step []string) (browserAnswer, bool, error) {
 	whole, turnOf := browserPollingWait(step)
-	if w.page.session == nil || whole <= browserWaitTurn || slices.Equal(step, browserPaintWait) {
+	if w.page.session == nil || w.tabs == nil || whole <= browserWaitTurn || slices.Equal(step, browserPaintWait) {
 		return w.ask(ctx, at, step)
 	}
 	begun := time.Now()
 	for spent := time.Duration(0); ; {
-		turn := min(browserWaitTurn, whole-spent)
-		answer, cut, err := w.ask(ctx, at, turnOf(turn))
+		left := whole - spent
+		blank := w.tabs.active == w.tabs.own && w.page.session.blank(ctx)
+		if spent == 0 && !blank {
+			return w.ask(ctx, at, step)
+		}
+		if blank {
+			left = min(browserWaitTurn, left)
+		}
+		answer, cut, err := w.ask(ctx, at, turnOf(left))
 		if err != nil || cut || answer.Success || answer.Error == nil || !strings.Contains(*answer.Error, browserWaitTimedOut) {
 			return answer, cut, err
 		}
-		spent = max(spent+turn, time.Since(begun))
+		spent = max(spent+left, time.Since(begun))
 		if spent >= whole {
 			text := fmt.Sprintf("%s after %dms", browserWaitTimedOut, whole.Milliseconds())
 			answer.Error = &text
 			return answer, false, nil
 		}
-		if (w.tabs == nil || w.tabs.active == w.tabs.own) && w.page.session.moduleLost(browserModuleGrace) {
+		if w.page.session.moduleLost(browserModuleGrace) && w.page.session.blank(ctx) {
 			text := fmt.Sprintf(browserModuleLost, int(spent.Seconds()), int(whole.Seconds()))
 			answer.Error, answer.kind = &text, ErrorKindPageNotLoaded
+			return answer, false, nil
+		}
+		if w.tabs.hold(ctx, w.run) {
+			text := "the page's tab closed during the wait"
+			answer.Error = &text
 			return answer, false, nil
 		}
 	}
