@@ -190,7 +190,68 @@ func configureClaude(env Env) error {
 	}
 
 	// ~/.claude/settings.json is wholly ZCP-managed (template overwrite).
-	return writeTemplateFile("claude-settings.json", filepath.Join(env.Home, ".claude", "settings.json"))
+	settings, err := renderClaudeSettings(env.RT.MateEnabled)
+	if err != nil {
+		return err
+	}
+	return writeFileEnsuringDir(filepath.Join(env.Home, ".claude", "settings.json"), settings)
+}
+
+// mateSkillOverrides is how a Mate's Claude Code lists the skills it brings
+// itself: its bundled ones and the anthropic-skills a Claude account adds.
+// Every conversation starts with that list, so a skill a Mate rarely needs is
+// listed by its name alone ("name-only": it loads whole when the agent or a
+// person calls it), and one that drives a device or a Google Drive connector no
+// Mate container has is off. A skill missing here keeps its description:
+// dataviz, xlsx, pdf, docx and pptx because their triggers matter, init and
+// security-review because theirs are one line, and every skill a person or a
+// repository adds. These are user settings, so a person's own entry in the
+// project's settings wins. Claude Code drops the whole map on one value it does
+// not know.
+var mateSkillOverrides = map[string]string{
+	"claude-api":               "name-only",
+	"claude-approvals":         "name-only",
+	"code-review":              "name-only",
+	"eval-builder":             "name-only",
+	"fewer-permission-prompts": "name-only",
+	"keybindings-help":         "name-only",
+	"loop":                     "name-only",
+	"plugin-authoring":         "name-only",
+	"run":                      "name-only",
+	"schedule":                 "name-only",
+	"simplify":                 "name-only",
+	"update-config":            "name-only",
+	"workflow-authoring":       "name-only",
+
+	"anthropic-skills:deep-research": "name-only",
+	"anthropic-skills:docs":          "name-only",
+	"anthropic-skills:import-memory": "name-only",
+	"anthropic-skills:morning":       "name-only",
+	"anthropic-skills:skill-creator": "name-only",
+
+	"anthropic-skills:android-widget-builder": "off",
+	"anthropic-skills:built-in-browser":       "off",
+	"anthropic-skills:chrome-browser":         "off",
+	"anthropic-skills:computer-use":           "off",
+	"anthropic-skills:google-workspace":       "off",
+	"anthropic-skills:iphone-widget-builder":  "off",
+}
+
+// renderClaudeSettings returns ~/.claude/settings.json: the
+// claude-settings.json template verbatim, plus mateSkillOverrides in a Mate.
+func renderClaudeSettings(mateEnabled bool) (string, error) {
+	tmpl, err := content.GetTemplate("claude-settings.json")
+	if err != nil {
+		return "", fmt.Errorf("claude settings template: %w", err)
+	}
+	if !mateEnabled {
+		return tmpl, nil
+	}
+	overrides, err := json.Marshal(mateSkillOverrides)
+	if err != nil {
+		return "", fmt.Errorf("claude skill overrides: %w", err)
+	}
+	return appendJSONMember(tmpl, `"skillOverrides": `+string(overrides))
 }
 
 // RefreshServer upserts only zcp's MCP server entry in ~/.claude.json, for a
@@ -347,7 +408,7 @@ func renderVSCodeSettings(mateEnabled bool) (string, error) {
 func appendJSONMember(obj, member string) (string, error) {
 	end := strings.LastIndex(obj, "}")
 	if end < 0 {
-		return "", fmt.Errorf("vscode settings template: no closing brace")
+		return "", fmt.Errorf("settings template: no closing brace")
 	}
 	body := strings.TrimRight(obj[:end], " \t\r\n")
 	sep := ","
@@ -356,7 +417,7 @@ func appendJSONMember(obj, member string) (string, error) {
 	}
 	out := body + sep + "\n  " + member + "\n" + obj[end:]
 	if !json.Valid([]byte(out)) {
-		return "", fmt.Errorf("vscode settings template: not a JSON object after adding %s", member)
+		return "", fmt.Errorf("settings template: not a JSON object after adding %s", member)
 	}
 	return out, nil
 }
