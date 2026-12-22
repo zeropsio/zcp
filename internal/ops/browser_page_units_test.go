@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -586,7 +587,7 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 				var begun time.Time
 				chrome.painted = func() bool { return time.Since(begun) >= tc.paints }
 				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){}}
-				popup := false
+				var popup atomic.Bool
 				// A wait polls the tab its command began in; agent-browser makes a
 				// tab the page opened active as its next command begins.
 				polls := func(args []string) string {
@@ -614,7 +615,7 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 							}
 							time.AfterFunc(e.at, func() {
 								if e.msg == nil {
-									popup = true
+									popup.Store(true)
 									return
 								}
 								chrome.send(e.msg)
@@ -622,8 +623,7 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 						}
 						synctest.Wait()
 					}
-					if popup {
-						popup = false
+					if popup.Swap(false) {
 						b.tabs, b.active = append(b.tabs, "t3"), "t3"
 					}
 					if len(args) > 2 && args[2] == "Ready" {
