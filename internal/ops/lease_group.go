@@ -363,7 +363,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	if err == nil && len(group) != 0 {
 		r := group[0]
 		if slices.ContainsFunc(group, func(r leaseRecord) bool { return r.StartRefused }) {
-			return LeaseAcquireOutcome{}, LeaseBaseMoved()
+			return LeaseAcquireOutcome{}, LeaseStartRefused()
 		}
 		var offer *LeaseStartOffer
 		if decision, offer, err = heldGroupStart(d.StartSource, r, choosesStart, branch, app, hqRepo, request); err != nil || offer != nil {

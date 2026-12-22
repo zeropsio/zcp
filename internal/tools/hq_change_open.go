@@ -286,9 +286,8 @@ func releaseRefusedOpen(ctx context.Context, deps ops.LeaseDeps, opening ops.Lea
 	markErr := opening.MarkBaseRefused(deps.StateDir)
 	unlock()
 	released, releaseErr := opening.ReleaseRefusedBase(context.WithoutCancel(ctx), deps)
-	refusal := ops.LeaseBaseMoved()
+	refusal := ops.LeaseStartRefused()
 	refusal.APICode = reason
-	refusal.Suggestion = "Acquire under a new branch name without base to read the current choices and ask again if needed. Keep any pushed work on the original branch."
 	if err := errors.Join(markErr, leaseBranchReleaseError(releaseErr)); err != nil {
 		refusal.Message += " The leases could not all be released: " + err.Error()
 	}

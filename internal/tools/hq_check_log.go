@@ -21,7 +21,7 @@ import (
 
 // CheckLogInput names a change and, optionally, the check and lines to read.
 type CheckLogInput struct {
-	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice: whose accepted head's checks to read, the change's first when omitted."`
+	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice: whose checks to read, the change's first when omitted."`
 	Change int     `json:"change"          jsonschema:"The change's number."`
 	Check  *int64  `json:"check,omitempty" jsonschema:"GitHub check run id; omit to list failing checks."`
 	Setup  string  `json:"setup,omitempty" jsonschema:"Preview build setup; omit to list failing checks."`
@@ -42,7 +42,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_check_log",
-		Description: "Read failing GitHub checks and Preview build parts on your change. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Preview build's platform log or health observation.",
+		Description: "Read failing GitHub checks and Preview build parts on your open or merged change; a merged one's GitHub checks are those of its commit on main. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Preview build's platform log or health observation.",
 		Annotations: &mcp.ToolAnnotations{Title: "Read failing checks and logs", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in CheckLogInput) (*mcp.CallToolResult, any, error) {
 		if in.ExpectedHead != "" && !topology.IsCommitRef(in.ExpectedHead) {
@@ -209,7 +209,7 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 	fmt.Fprintf(&b, "%s (%s), check run %d, commit %s: %d lines read, %d selected, %d shown.",
 		log.Check.Name, checkLogValue(log.Check.Conclusion), log.Check.ID, checkLogValue(log.Head), log.Lines, log.Selected, len(log.Entries))
 	if ran, _ := checks.In(log.Repo); log.Head != nil && ran.Head != nil && *log.Head != *ran.Head {
-		fmt.Fprintf(&b, " This log is for commit %s. The branch is now at %s.", *log.Head, *ran.Head)
+		fmt.Fprintf(&b, " This log is for commit %s. The change's checks are now those of %s.", *log.Head, *ran.Head)
 	}
 	if !log.Whole {
 		b.WriteString(" The log is longer than HQ reads: these are of its first part.")
@@ -419,8 +419,6 @@ func checkLogRefusal(change int, err error) string {
 	switch {
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "change_not_open":
 		switch refusal.State {
-		case hq.ChangeMerged:
-			return fmt.Sprintf("change #%d was merged.", change)
 		case hq.ChangeClosed:
 			return fmt.Sprintf("#%d was closed.", change)
 		default:
@@ -431,10 +429,10 @@ func checkLogRefusal(change int, err error) string {
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "check_has_no_log":
 		return "GitHub keeps no log for this check run: it is not a GitHub Actions job, is still running, or its log expired."
 	case refusal.Status == http.StatusNotFound && refusal.Code == "not_found" && refusal.Reason == "check_not_found":
-		return "No such check run on the branch's current commit. Call the tool without `check` for the ones failing now."
+		return "No such check run on this change's commits. Call the tool without `check` for the ones failing now."
 	case refusal.Status == http.StatusForbidden && refusal.Code == "forbidden" && refusal.Reason == "not_your_change",
 		refusal.Status == http.StatusNotFound && refusal.Code == "change_not_found":
-		return "This Mate reads checks for its own open drafts and changes. See `status` for the list."
+		return "This Mate reads checks for its own open and merged changes. See `status` for the list."
 	case refusal.Status == http.StatusBadRequest && refusal.Code == "invalid":
 		return fmt.Sprintf("HQ says `%s` is not valid.", refusal.Reason)
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "github_unavailable",

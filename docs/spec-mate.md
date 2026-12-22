@@ -6450,8 +6450,9 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   The new branch starts from the Accepted head at its kept ref. Opening it sends `base: {number,
   version}` with the branch to HQ. If the base moved at acquire, or HQ refuses the open with
   `base_moved` or `base_not_held`, the answer tells the agent to ask again and the branch has no
-  registered change against that base. A refused open releases its branch's leases under the
-  unsaved-work guard (DP-4). `combine` takes this Mate's open changes from the same
+  registered change against that base. HQ takes a base that merged at that version. A refused open
+  releases its branch's leases under the unsaved-work guard (DP-4), and that branch opens no more: the
+  answer sends the agent to a new branch name. `combine` takes this Mate's open changes from the same
   repository, starts from main and merges their working heads whole. The open declares no base
   and answers with HQ's `holds`.
 - **What one change holds.** This is the rule's one home: AGENTS.md's git host block words it once

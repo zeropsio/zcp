@@ -138,3 +138,11 @@ func LeaseBaseMoved() *platform.PlatformError {
 	return platform.NewPlatformError(platform.ErrLeaseBaseMoved, "The chosen Accepted version no longer works as the starting base.",
 		"Acquire again without base to read the current choices and ask again if needed.")
 }
+
+// LeaseStartRefused is LeaseBaseMoved for a branch whose open HQ refused: its
+// leases keep the refusal, so the same branch never starts again.
+func LeaseStartRefused() *platform.PlatformError {
+	refusal := LeaseBaseMoved()
+	refusal.Suggestion = "Acquire under a new branch name without base to read the current choices and ask again if needed. Keep any pushed work on the original branch."
+	return refusal
+}

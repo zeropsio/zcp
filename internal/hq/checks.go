@@ -15,16 +15,17 @@ type Check struct {
 	URL        string  `json:"url"`
 }
 
-// ChecksAnswer is the failing checks on each accepted head of a change, in
-// its repositories' merge order, and its latest failed Preview build.
+// ChecksAnswer is the failing checks on each accepted head of a change (of a
+// merged one, on each merge commit), in its repositories' merge order, and its
+// latest failed Preview build.
 type ChecksAnswer struct {
 	Repos        []ChecksRepo  `json:"repos"`
 	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
 }
 
-// ChecksRepo is the failing checks on a change's accepted head in one
-// repository: Head nil before Accept or where the latest Accepted version
-// does not hold the repository.
+// ChecksRepo is the failing checks on a change's accepted head, or on the
+// commit it merged as, in one repository: Head nil before Accept or where the
+// latest Accepted version does not hold the repository.
 type ChecksRepo struct {
 	Repo   string  `json:"repo"`
 	Head   *string `json:"head"`
@@ -56,8 +57,7 @@ type CheckLogEntry struct {
 	Cut  bool   `json:"cut"`
 }
 
-// CheckLogAnswer is HQ's bounded selection from a check's log, run on Repo's
-// accepted head.
+// CheckLogAnswer is HQ's bounded selection from a check's log, run on Head.
 type CheckLogAnswer struct {
 	Check    Check           `json:"check"`
 	Repo     string          `json:"repo"`

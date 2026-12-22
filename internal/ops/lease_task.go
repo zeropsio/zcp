@@ -151,7 +151,7 @@ func ReadLeaseOpening(stateDir, appID, repo, branch, alias string) (LeaseOpening
 		}
 		if r.HolderID == "" {
 			if r.StartRefused {
-				return LeaseOpening{}, LeaseBaseMoved()
+				return LeaseOpening{}, LeaseStartRefused()
 			}
 			opening.group = append(opening.group, r)
 			if r.Start != nil && r.Start.Base != nil {

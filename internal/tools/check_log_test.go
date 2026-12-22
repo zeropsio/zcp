@@ -116,7 +116,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 			if tt.wantError && tt.status == 400 && refusalText(result) != "HQ says `check` is not valid." {
 				t.Errorf("HQ's invalid field: %q", extractText(result))
 			}
-			if tt.name == "superseded log" && !strings.Contains(extractText(result), "This log is for commit old. The branch is now at abc123.") {
+			if tt.name == "superseded log" && !strings.Contains(extractText(result), "This log is for commit old. The change's checks are now those of abc123.") {
 				t.Errorf("superseded answer: %q", extractText(result))
 			}
 			if tt.name == "review setup" && !strings.Contains(extractText(result), "https://stage.example/health") {
@@ -292,7 +292,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 // witness: internal/tools/hq_check_log.go | refusal.Reason == "actions_not_granted" → refusal.Reason == "other"
 func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 	t.Parallel()
-	const own = "This Mate reads checks for its own open drafts and changes. See `status` for the list."
+	const own = "This Mate reads checks for its own open and merged changes. See `status` for the list."
 	const later = "GitHub or HQ did not answer; nothing to fix on your side, ask again later."
 	tests := []struct {
 		name string
@@ -301,9 +301,8 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 	}{
 		{"actions grant", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "actions_not_granted"}, "HQ's GitHub app may not read Actions logs for this repository (it lacks Actions: read). Nothing reads the log until a person grants it on GitHub: tell your owner. The checks' pages are in the list."},
 		{"no log", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "check_has_no_log"}, "GitHub keeps no log for this check run: it is not a GitHub Actions job, is still running, or its log expired."},
-		{"not this head", &hq.RefusedError{Status: 404, Code: "not_found", Reason: "check_not_found"}, "No such check run on the branch's current commit. Call the tool without `check` for the ones failing now."},
+		{"not this head", &hq.RefusedError{Status: 404, Code: "not_found", Reason: "check_not_found"}, "No such check run on this change's commits. Call the tool without `check` for the ones failing now."},
 		{"another Mate", &hq.RefusedError{Status: 403, Code: "forbidden", Reason: "not_your_change"}, own},
-		{"merged", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open", State: "merged"}, "change #7 was merged."},
 		{"closed", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open", State: "closed"}, "#7 was closed."},
 		{"not open", &hq.RefusedError{Status: 409, Code: "conflict", Reason: "change_not_open"}, "#7 is not open."},
 		{"no change", &hq.RefusedError{Status: 404, Code: "change_not_found", Reason: "change_not_found"}, own},
@@ -448,7 +447,6 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 func TestCheckLog_KL6_SaysTheChangeStateInHQsRefusal(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ state, want string }{
-		{"merged", "change #7 was merged."},
 		{"closed", "#7 was closed."},
 		{"", "#7 is not open."},
 	} {
@@ -483,7 +481,7 @@ func TestCheckLog_KL7_LabelsTheLogWithItsOwnHead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got := checkLogText("app", 7, hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "app", Head: &tt.current}}}, &hq.CheckLogAnswer{Repo: "app", Head: &tt.logged, Whole: true})
-			if !strings.Contains(got, "commit "+tt.logged+":") || strings.Contains(got, "This log is for commit old. The branch is now at new.") != tt.wantSuperseded {
+			if !strings.Contains(got, "commit "+tt.logged+":") || strings.Contains(got, "This log is for commit old. The change's checks are now those of new.") != tt.wantSuperseded {
 				t.Errorf("answer = %q", got)
 			}
 		})

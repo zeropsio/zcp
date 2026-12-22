@@ -405,6 +405,7 @@ func openTaskState(t *testing.T, repo, task string, start ...*topology.LeaseStar
 }
 
 // witness: internal/tools/hq_change_open.go | case "base_moved", "base_not_held": → case "base_moved":
+// witness: internal/ops/lease_task.go | return LeaseOpening{}, LeaseStartRefused() → return LeaseOpening{}, LeaseBaseMoved()
 func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
 	const created = `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":true}`
@@ -482,8 +483,8 @@ func TestOpenChange_HCOpenBase_CarriesTheVersionAndReleasesRefusedStarts(t *test
 					return nil, errors.New("unexpected open")
 				})
 				retry, _, err := handleOpenChange(t.Context(), unexpected, deps, rt, serverWork{}, input)
-				if err != nil || !retry.IsError {
-					t.Fatalf("open retry = %v, %v, want a refusal", retry, err)
+				if err != nil || !retry.IsError || !strings.Contains(resultText(t, retry), "Acquire under a new branch name") {
+					t.Fatalf("open retry = %v, %v, want a refusal naming a new branch", retry, err)
 				}
 			}
 		})
