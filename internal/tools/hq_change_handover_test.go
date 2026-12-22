@@ -107,7 +107,7 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 }
 
 // witness: internal/tools/hq_change_description.go | held = strings.TrimSpace(change.Body) → held = ""
-// witness: internal/tools/hq_change_description.go | Replaced:       replaced, → Replaced:       "",
+// witness: internal/tools/hq_change_description.go | Replaced:       replaced, → Replaced:       strings.ToUpper(replaced),
 // witness: internal/tools/hq_change_description.go | return text, linesWithout(held, text), nil → return text, linesWithout(held, text), err
 // witness: internal/tools/hq_change_description.go | && !strings.HasPrefix(line, "<img ") && → &&
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {

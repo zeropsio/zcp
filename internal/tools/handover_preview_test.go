@@ -15,7 +15,7 @@ import (
 // HC-PREVIEWCHECK — a hand-over the Accept's build would refuse, or whose
 // Preview would show the template's page, is refused before HQ hears it.
 // witness: internal/tools/hq_change_description.go | target); refused != "" { → target); refused == "refused" {
-// witness: internal/tools/handover_preview.go | if (c.broughtIn || runsApp) && → if false &&
+// witness: internal/tools/handover_preview.go | if (c.broughtIn || runsApp) && → if runsApp && false &&
 // witness: internal/tools/handover_preview.go | c.status(ctx, server.Port, stage.Path) != 404 → c.status(ctx, server.Port, stage.Path) != 0
 func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testing.T) {
 	t.Parallel()
