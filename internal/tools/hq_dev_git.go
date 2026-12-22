@@ -22,10 +22,9 @@ import (
 // A wired pair's dev service reaches HQ only through the relay (`zcp git
 // <host>`, ops.RelayedSSH), which answers HQ with the Mate's project key over
 // the session: it holds no credential of its own. Its origin is the pair's
-// repository at HQ's address — a copy of the HQ the Mate links to, stale the
-// moment the Mate moves to another HQ. The repository pass moves it, but
-// runs only when an agent bootstraps, adopts or starts develop; the Mate's
-// own service does at its start (KeepMateDevGit).
+// repository at HQ's address. The repository pass keeps it there, but runs
+// only when an agent bootstraps, adopts or starts develop; the Mate's own
+// service does at its start (KeepMateDevGit).
 
 // devGitDeps is what the Mate's dev git and Preview observers reach: the
 // platform, HQ, dev services, the container and its state.
