@@ -291,8 +291,8 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 
 // What a branch changed of a tier survives main's own changes beside it.
 // witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
-// witness: internal/ops/bundle/group_parts.go | listed && !reflect.DeepEqual(kept, now[part]) { → listed && false {
-// witness: internal/ops/bundle/group_parts.go | !drafts && listed && !reflect.DeepEqual(kept, was[part]) { → !drafts && listed && false {
+// witness: internal/ops/bundle/group_parts.go | listed && !reflect.DeepEqual(kept, now[part]) { → listed && kept == nil {
+// witness: internal/ops/bundle/group_parts.go | !drafts && listed && !reflect.DeepEqual(kept, was[part]) { → !drafts && listed && kept == nil {
 func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 	t.Parallel()
 	const cache, cacheInHA = "\n  - hostname: cache\n    type: valkey@7.2\n", "\n  - hostname: cache\n    type: valkey@7.2\n    mode: HA\n"
