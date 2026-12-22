@@ -447,6 +447,8 @@ func executeDevServer(ctx context.Context, ssh SSHDeployer, client platform.Clie
 		// A lease is a pool container, not a service: nothing to look up, and
 		// the container is reached by its alias.
 		p.lease = &lease
+	} else if _, ended := readEndedLease(p.StateDir, p.Hostname); ended {
+		return nil, noLeaseRecord(p.StateDir, p.Hostname)
 	} else if err := verifyDevServerTarget(ctx, client, projectID, p.Hostname); err != nil {
 		return nil, err
 	}

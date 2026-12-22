@@ -12,6 +12,7 @@ import (
 // LP-RELEASEDAGAIN: a release of a lease zcp released already is done and says
 // when and why; another call naming it is refused with the same words.
 // witness: internal/ops/lease.go | 	keepEndedLease(stateDir, rec, state) → 	_ = keepEndedLease
+// witness: internal/ops/dev_server.go | return nil, noLeaseRecord(p.StateDir, p.Hostname) → return nil, verifyDevServerTarget(ctx, client, projectID, p.Hostname)
 // witness: internal/ops/lease_ended.go | 			ended.Why = why → 			_ = why
 func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	t.Parallel()
@@ -53,10 +54,13 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 		t.Errorf("releases = %+v, want only the first call's", fx.swarm.releases)
 	}
 
-	_, err = LeasePark(context.Background(), fx.deps, "devpool-3")
-	var refusal *platform.PlatformError
-	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "is released already") || !strings.Contains(refusal.Suggestion, "action=acquire pool=devpool branch=feature") {
-		t.Errorf("a park of it = %v, want it told released, and how to take a copy again", err)
+	_, parked := LeasePark(context.Background(), fx.deps, "devpool-3")
+	_, served := ExecuteDevServer(context.Background(), fx.deps.SSH, platform.NewMock(), "proj-1", DevServerParams{Action: "status", Hostname: "devpool-3", StateDir: fx.stateDir})
+	for name, err := range map[string]error{"a park": parked, "a dev server call": served} {
+		var refusal *platform.PlatformError
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "is released already") || !strings.Contains(refusal.Suggestion, "action=acquire pool=devpool branch=feature") {
+			t.Errorf("%s of it = %v, want it told released, and how to take a copy again", name, err)
+		}
 	}
 	if _, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-9", false); err == nil {
 		t.Error("a release of an alias zcp never held answered done")
