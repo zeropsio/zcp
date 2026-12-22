@@ -169,6 +169,22 @@ func Quoted(text string) string {
 // personWordsRules close every message a tool words for the person.
 const personWordsRules = "Write it in the person's language, in natural words of that language, with \"Draft\" and \"main\" kept as they are. Add at most one sentence of your own, and only when they need it to try the app. Name no hostname, pool, stage, lease, branch, release or production, and nothing of what an HQ report after this message says (a recipe, its environments, a change it proposes there): that is Mate's own work."
 
+// draftClosing is the closing of a plan whose parts ride on a Draft. The
+// person's code brought in on it is not theirs to see before its handover, and
+// an agent that changed nothing itself takes the Draft for empty: the closing
+// says the settings are the change and names each step to the handover.
+func draftClosing(plan *ServicePlan) string {
+	const notForThem = "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\" handover=true`) says what to tell them."
+	born := plan.birthDraft()
+	if born == nil {
+		return notForThem
+	}
+	if born.MainEmpty {
+		return notForThem + " Main holds no code yet, so write what they asked for on that branch first."
+	}
+	return fmt.Sprintf("%s The settings zcp wrote on the branch are Draft #%d's change, so hand it over in this turn even when you change nothing yourself: take the lease above, start the app's server in it, open its page and see the app, then hand the Draft over. Until its answer gives you the words, write nothing to the person and do not end your turn.", notForThem, born.Number)
+}
+
 // PooledClosing is what a Mate's agent does and says once a pooled plan is
 // closed, from what the birth found: the message for code main runs, no
 // address where none of the person's code runs yet, and nothing for a Draft,
@@ -176,7 +192,7 @@ const personWordsRules = "Write it in the person's language, in natural words of
 // whose address did not read.
 func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) string {
 	if plan.Draft != "" {
-		return "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\"`) says what to tell them."
+		return draftClosing(plan)
 	}
 	var served, waiting []PooledStage
 	placeholder := false

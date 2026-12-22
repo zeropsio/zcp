@@ -132,6 +132,7 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 
 // BG-CLOSING — see bootstrap_guide_SENTENCES.md.
 // witness: internal/workflow/pooled_words.go | placeholder = true → placeholder = false
+// witness: internal/workflow/pooled_words.go | if born.MainEmpty { → if !born.MainEmpty {
 // witness: internal/workflow/pooled_words.go | where = "It is main of your GitHub repository." → where = "It is on main now."
 func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T) {
 	t.Parallel()
@@ -167,7 +168,11 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 			want: []string{"Read the address of webstage first", "[this address](<the address of webstage>)"}, never: []string{"no page"}},
 		{name: "recorded by an older zcp", want: []string{"No stage is known to run the person's code"}, never: []string{"Done, it runs", app}},
 		{name: "riding on a Draft", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1}},
-			want: []string{"its handover"}, never: []string{"Done, it runs", app}},
+			want: []string{"its handover", "are Draft #1's change, so hand it over in this turn even when you change nothing yourself", "do not end your turn"}, never: []string{"Done, it runs", app}},
+		{name: "riding on a Draft of an empty main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1, MainEmpty: true}},
+			want: []string{"its handover", "write what they asked for on that branch first"}, never: []string{"even when you change nothing", app}},
+		{name: "a new part on a Draft of a set up main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{}},
+			want: []string{"its handover"}, never: []string{"even when you change nothing", app}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
