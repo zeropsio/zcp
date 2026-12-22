@@ -365,8 +365,8 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 
 // draftTierMerge is one merge of main into a branch of the recipe repository:
 // its commit ("" where the branch held main already), the titles of the tiers
-// main gained since the two parted, which gain nothing, the entries a person
-// settled, and whether the branch holds nothing beyond main after it.
+// main gained since the two parted, which gain nothing, and the entries a person
+// settled.
 type draftTierMerge struct {
 	commit   string
 	gained   []string
