@@ -81,23 +81,21 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 }
 
 // witness: internal/ops/build_watch.go | 		versions, err := client.ListServiceAppVersions(ctx, serviceID) → 		versions, err := client.SearchAppVersions(ctx, "proj", 30)
-func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListAtPushes(t *testing.T) {
+func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		pushes := make(chan struct{})
 		pushedAt := time.Now()
-		client := platform.NewMock().WithPushes(pushes)
+		client := platform.NewMock().WithPushes(make(chan struct{}))
 		go func() {
 			time.Sleep(time.Minute)
 			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: "ACTIVE", Created: time.Now().Format(time.RFC3339Nano)}})
-			pushes <- struct{}{}
 		}()
 		res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", pushedAt, nil)
 		if err != nil || !res.Observed || res.Event.ID != "ours" {
 			t.Fatalf("watch = %+v, %v; want the build that appeared a minute after the push", res, err)
 		}
-		if n := client.CallCount("ListServiceAppVersions"); n != 2 {
-			t.Errorf("direct list read %d times, want 2: once at the start and once at Zerops' push", n)
+		if late := time.Since(pushedAt) - time.Minute; late > 2*time.Second {
+			t.Errorf("the build that ended at a minute was heard %s after, on a silent socket", late)
 		}
 		if n := client.CallCount("SearchAppVersions"); n != 0 {
 			t.Errorf("the lagging search was read %d times", n)

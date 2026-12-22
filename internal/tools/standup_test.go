@@ -1212,42 +1212,57 @@ func TestStandup_WaitsForTheRuntimesTheBrowserIsImporting(t *testing.T) {
 	}
 }
 
-// TestStandup_TheRuntimesAreReadAgainOnlyOnAPush: the wait for the runtimes
-// the browser imports reads the project again at its push (ZEROPS-079,
-// ZEROPS-078), never on a timer.
-func TestStandup_TheRuntimesAreReadAgainOnlyOnAPush(t *testing.T) {
-	t.Parallel()
-	f := newStandupFixture(t)
-	creating := stillCreating(f.services, "medusadev", "medusastage", "nextstoredev", "nextstorestage")
-	f.importing = &importingClient{Mock: f.mock, stages: [][]platform.ServiceStack{creating, creating, creating, nil}}
-	deps := f.deps(t)
-	looked := make(chan struct{})
-	wakes := make(chan struct{})
-	deps.pushes = func(context.Context) <-chan struct{} { return wakes }
-	deps.batch.client = lookingClient{Client: deps.batch.client, looked: looked}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	registerStandup(srv, deps)
-	ran := make(chan *mcp.CallToolResult)
-	go func() { ran <- callTool(t, srv, "zerops_standup", map[string]any{}) }()
+// upAtClient is the project whose one runtime comes up at upAt after start.
+type upAtClient struct {
+	platform.Client
+	start time.Time
+	upAt  time.Duration
+}
 
-	<-looked
-	for push := range 3 {
-		select {
-		case wakes <- struct{}{}:
-		case <-looked:
-			t.Fatalf("the services were read again with no push after %d pushes", push)
-		}
-		<-looked
+func (c upAtClient) ListServicesDirect(context.Context, string) ([]platform.ServiceStack, error) {
+	status := "CREATING"
+	if time.Since(c.start) >= c.upAt {
+		status = "ACTIVE"
 	}
-	for {
-		select {
-		case <-looked: // the stand-up's reads past the wait
-		case result := <-ran:
-			if result.IsError {
-				t.Fatalf("stand-up after the import: %s", getTextContent(t, result))
-			}
-			return
-		}
+	return []platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus(status)}}, nil
+}
+
+// witness: internal/tools/standup.go | 		case <-time.After(watch.LookPause(time.Since(start))): → 		case <-time.After(watch.LookPause(time.Since(start)) * 1000):
+// witness: internal/tools/standup.go | 		case <-wakes: → 		case <-make(chan int):
+func TestStandup_BWLook_TheRuntimesAreSeenUpByTheWaitsOwnReads(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		upAt, pushAt time.Duration // pushAt zero for a socket that stays silent
+		within       time.Duration
+	}{
+		{"a silent socket holds nothing", 13500 * time.Millisecond, 0, time.Second},
+		{"a push makes the next read sooner", 10 * time.Millisecond, 100 * time.Millisecond, 90 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				wakes := make(chan struct{}, 1)
+				if tt.pushAt > 0 {
+					time.AfterFunc(tt.pushAt, func() { wakes <- struct{}{} })
+				}
+				client := upAtClient{Client: platform.NewMock(), start: time.Now(), upAt: tt.upAt}
+				d := standupDeps{
+					batch:       batchDeployer{client: client, projectID: "p1"},
+					runtimeWait: standupRuntimeWait,
+					session:     newStandupPushes(func(context.Context) <-chan struct{} { return wakes }),
+				}
+				tier := workflow.MateTier{Pairs: []workflow.MateTierPair{{Dev: workflow.MateTierRuntime{Hostname: "appdev"}}}}
+				live, err := d.awaitRuntimes(t.Context(), tier, nil)
+				if err != nil || live["appdev"] == nil || live["appdev"].Status != platform.ReadServiceStatus("ACTIVE") {
+					t.Fatalf("live = %+v, %v; want appdev up", live, err)
+				}
+				if late := time.Since(client.start) - tt.upAt; late > tt.within {
+					t.Errorf("seen up %s late, want within %s", late, tt.within)
+				}
+			})
+		})
 	}
 }
 
@@ -1275,21 +1290,6 @@ func TestStandup_TheRuntimesAreReadAgainWhenTheWaitEnds(t *testing.T) {
 			t.Fatalf("last look = %+v, reads = %d, err = %v; want appdev on the second look", live, client.reads, err)
 		}
 	})
-}
-
-// lookingClient signals each read of the project's services — a look.
-type lookingClient struct {
-	platform.Client
-	looked chan struct{}
-}
-
-func (c lookingClient) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
-	services, err := c.Client.ListServicesDirect(ctx, projectID)
-	select {
-	case c.looked <- struct{}{}:
-	case <-ctx.Done():
-	}
-	return services, err
 }
 
 // buildingClient is the platform while an earlier call's build of a stage is
@@ -1671,44 +1671,45 @@ func (c *trackingClient) GetProjectProcessesDirect(ctx context.Context, _ string
 // TestStandupTrackDeploys_NamesTheStepAndItsProcess: while a half deploys,
 // the status names its step and the process behind it — build, then deploy,
 // then verify once the process has ended and the deploy has not returned. The
-// processes are read once at the start and again only at a process push
-// (ZEROPS-078), never on a timer.
+// processes are read at the start and at each process push (ZEROPS-078).
 func TestStandupTrackDeploys_NamesTheStepAndItsProcess(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "status.json")
-	client := &trackingClient{Mock: platform.NewMock(), looked: make(chan struct{}), resume: make(chan struct{})}
-	frames := make(chan struct{})
-	session := newStandupPushes(func(context.Context) <-chan struct{} { return frames })
-	tracking := newStandupTracking(batchDeployer{client: client, projectID: "p1"}, session, newStandupStatus(path))
-	row := func() string {
-		st, err := mate.ReadStatus(path)
-		if err != nil || len(st.Standup.Services) != 1 {
-			return fmt.Sprintf("no row (%v)", err)
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "status.json")
+		client := &trackingClient{Mock: platform.NewMock(), looked: make(chan struct{}), resume: make(chan struct{})}
+		frames := make(chan struct{})
+		session := newStandupPushes(func(context.Context) <-chan struct{} { return frames })
+		tracking := newStandupTracking(batchDeployer{client: client, projectID: "p1"}, session, newStandupStatus(path))
+		row := func() string {
+			st, err := mate.ReadStatus(path)
+			if err != nil || len(st.Standup.Services) != 1 {
+				return fmt.Sprintf("no row (%v)", err)
+			}
+			e := st.Standup.Services[0]
+			return e.Step + "/" + e.State + "/" + e.ProcessID
 		}
-		e := st.Standup.Services[0]
-		return e.Step + "/" + e.State + "/" + e.ProcessID
-	}
-	stop := tracking.track(t.Context(), []string{"medusadev"}, map[string]*platform.ServiceStack{"medusadev": {ID: "svc-medusadev", Name: "medusadev"}})
-	<-client.looked
-	client.resume <- struct{}{}
-	// Each frame's read starts once the read before it has written, and is
-	// held until its row is seen.
-	seen := make([]string, 0, 3)
-	for frame := range 3 {
-		select {
-		case frames <- struct{}{}:
-		case <-client.looked:
-			t.Fatalf("the processes were read again with no push after %d process frames", frame)
-		}
+		stop := tracking.track(t.Context(), []string{"medusadev"}, map[string]*platform.ServiceStack{"medusadev": {ID: "svc-medusadev", Name: "medusadev"}})
 		<-client.looked
-		seen = append(seen, row())
 		client.resume <- struct{}{}
-	}
-	stop()
-	want := []string{"build/running/proc-build", "deploy/running/proc-build", "verify/running/proc-build"}
-	if !slices.Equal(seen, want) {
-		t.Errorf("steps seen = %v, want %v", seen, want)
-	}
+		// Each frame's read starts once the read before it has written, and is
+		// held until its row is seen.
+		seen := make([]string, 0, 3)
+		for frame := range 3 {
+			select {
+			case frames <- struct{}{}:
+			case <-client.looked:
+				t.Fatalf("the processes were read again with no push after %d process frames", frame)
+			}
+			<-client.looked
+			seen = append(seen, row())
+			client.resume <- struct{}{}
+		}
+		stop()
+		want := []string{"build/running/proc-build", "deploy/running/proc-build", "verify/running/proc-build"}
+		if !slices.Equal(seen, want) {
+			t.Errorf("steps seen = %v, want %v", seen, want)
+		}
+	})
 }
 
 // TestStandupStatus_CarriedByItsProcess: a call goes on with a section left

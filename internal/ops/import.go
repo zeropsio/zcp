@@ -341,7 +341,7 @@ func waitForDeletingServices(
 	for _, h := range hostnames {
 		wantSet[h] = true
 	}
-	deleting := func() (map[string]string, error) {
+	deleting := func(ctx context.Context) (map[string]string, error) {
 		services, err := client.ListServices(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list services for DELETING check: %w", err)
@@ -354,7 +354,7 @@ func waitForDeletingServices(
 		}
 		return out, nil
 	}
-	first, err := deleting()
+	first, err := deleting(ctx)
 	if err != nil || len(first) == 0 {
 		return err
 	}
@@ -379,11 +379,11 @@ func waitForDeletingServices(
 			// Another read error leaves the services' own status to decide.
 		}
 	}
-	read := func() ([]string, bool, error) {
-		now, err := deleting()
+	read := func(ctx context.Context) ([]string, bool, error) {
+		now, err := deleting(ctx)
 		return slices.Sorted(maps.Values(now)), len(now) == 0, err
 	}
-	names, err := awaitPushes(ctx, client.Pushes, waitConfig{timeout: deletingWait}, read, nil)
+	names, err := wait[[]string]{timeout: deletingWait, pushes: client.Pushes, read: read}.await(ctx)
 	if errors.Is(err, errWaitUp) || errors.Is(err, context.DeadlineExceeded) {
 		return stillDeleting(names, fmt.Errorf("they still read DELETING after %s", deletingWait))
 	}

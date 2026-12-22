@@ -44,9 +44,9 @@ type IntegrationBuildResult struct {
 // deploy, so it gets the same synchronous treatment ZCP's own deploys
 // have (the old PUSHED-and-walk-away left watching to agent memory).
 // No answer names the build's id up front, so the service's direct
-// (lag-free) version list is read at each of the project's pushes, as
-// PollBuild reads it, never on a timer: within BuildWatchDiscoverBudget for
-// the build to appear, then BuildWatchFollowBudget for it to end.
+// (lag-free) version list is read, as PollBuild reads it: within
+// BuildWatchDiscoverBudget for the build to appear, then
+// BuildWatchFollowBudget for it to end.
 //
 // Timestamp comparison is parse-compare, never lexicographic (the
 // logfetcher invariant — RFC3339 fractional precision varies).
@@ -60,7 +60,7 @@ func WatchIntegrationBuild(
 	onProgress ProgressCallback,
 ) (IntegrationBuildResult, error) {
 	res := IntegrationBuildResult{}
-	read := func() (*platform.AppVersionEvent, bool, error) {
+	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
 		versions, err := client.ListServiceAppVersions(ctx, serviceID)
 		if err != nil {
 			return res.Event, false, err
@@ -75,17 +75,21 @@ func WatchIntegrationBuild(
 		}
 		return ev, isBuildTerminal(ev), nil
 	}
-	var waiting func(*platform.AppVersionEvent, time.Duration)
+	var waiting func(*platform.AppVersionEvent, time.Duration, *silence)
 	if onProgress != nil {
-		waiting = func(ev *platform.AppVersionEvent, _ time.Duration) {
+		waiting = func(ev *platform.AppVersionEvent, _ time.Duration, silent *silence) {
 			if ev != nil {
-				onProgress("integration build "+ev.Status+" on "+serviceID, 0, 0)
+				onProgress("integration build "+ev.Status+" on "+serviceID+silent.String(), 0, 0)
 				return
 			}
-			onProgress("waiting for the integration build to appear on "+serviceID, 0, 0)
+			onProgress("waiting for the integration build to appear on "+serviceID+silent.String(), 0, 0)
 		}
 	}
-	ev, err := awaitPushes(ctx, client.Pushes, waitConfig{timeout: BuildWatchDiscoverBudget}, read, waiting)
+	follow := wait[*platform.AppVersionEvent]{
+		timeout: BuildWatchDiscoverBudget, pushes: client.Pushes, read: read, waiting: waiting,
+		name: "integration build on service " + serviceID, endedAt: buildEndedAt,
+	}
+	ev, err := follow.await(ctx)
 	if errors.Is(err, errWaitUp) {
 		return res, nil
 	}
@@ -96,7 +100,8 @@ func WatchIntegrationBuild(
 	if isBuildTerminal(ev) {
 		return res, nil
 	}
-	ev, err = awaitPushes(ctx, client.Pushes, waitConfig{timeout: BuildWatchFollowBudget}, read, waiting)
+	follow.timeout = BuildWatchFollowBudget
+	ev, err = follow.await(ctx)
 	if ev != nil {
 		res.Event = ev
 	}

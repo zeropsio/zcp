@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -257,9 +258,21 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 		}
 	}
 	if targetID == "" {
-		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("No service %q in this project", hostname),
-			"Check the hostname with zerops_discover")
+		// Zerops keeps the processes of a deleted service, so a delete call that
+		// was cut off is answered from them.
+		ended, err := newestProcessOf(ctx, client, projectID, func(ref platform.ServiceStackRef) bool { return ref.Name == hostname })
+		if err != nil {
+			return nil, fmt.Errorf("wait service %s: it is not in this project; read its last process: %w", hostname, err)
+		}
+		if ended == nil {
+			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("No service %q in this project", hostname),
+				"Check the hostname with zerops_discover")
+		}
+		if !IsProcessLive(ended.Status) {
+			return settledService(fmt.Sprintf("Service %q is not in this project.", hostname), ended), nil
+		}
+		return waitServiceProcesses(ctx, client, hostname, []string{ended.ID}, onProgress)
 	}
 
 	activity, err := ProjectActivity(ctx, client, projectID, map[string]string{targetID: hostname})
@@ -271,24 +284,25 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 	}
 	live := activity[hostname]
 	if len(live) == 0 {
-		// Nothing live: the service is settled. If its newest process FAILED (e.g.
-		// a <1s clone-preflight fast-fail that terminated before we looked), surface
-		// it so a settled verdict is never misread as "succeeded".
-		var results []ProcessStatusResult
-		if failed := newestFailedProcessForService(ctx, client, projectID, targetID); failed != nil {
-			results = append(results, *failed)
+		// The process of a call that was cut off may have ended before this read,
+		// so the answer names the service's newest process.
+		ended, err := newestProcessOf(ctx, client, projectID, func(ref platform.ServiceStackRef) bool { return ref.ID == targetID })
+		base := fmt.Sprintf("Service %q settled — no live process.", hostname)
+		if err != nil {
+			base += fmt.Sprintf(" Its last process was not read: %v.", err)
 		}
-		return &WaitResult{
-			Processes: results,
-			Settled:   true,
-			Message:   settledMessage(results, fmt.Sprintf("Service %q settled — no live process.", hostname)),
-		}, nil
+		return settledService(base, ended), nil
 	}
 
 	ids := make([]string, 0, len(live))
 	for _, op := range live {
 		ids = append(ids, op.ProcessID)
 	}
+	return waitServiceProcesses(ctx, client, hostname, ids, onProgress)
+}
+
+// waitServiceProcesses waits the service's resolved process set to its end.
+func waitServiceProcesses(ctx context.Context, client ProcessGetter, hostname string, ids []string, onProgress ProgressCallback) (*WaitResult, error) {
 	results, pending, err := waitForProcessSet(ctx, client, ids, onProgress)
 	if err != nil {
 		return nil, fmt.Errorf("wait service %s: %w", hostname, err)
@@ -322,40 +336,31 @@ func waitForProcessSet(ctx context.Context, client ProcessGetter, ids []string, 
 	return results, nil, nil
 }
 
-// newestFailedProcessForService returns the service's newest process when that
-// process ended failed or canceled (ProcessOutcome), else nil. Used by
-// WaitServiceSettled to flag a build that ended before the wait even saw it live (the <1s fast-fail), so "settled" is
-// never read as "succeeded". A newest process that FINISHED (e.g. a successful
-// redeploy after an old failure) returns nil — only the latest verdict matters.
-func newestFailedProcessForService(ctx context.Context, client platform.Client, projectID, serviceID string) *ProcessStatusResult {
+// newestProcessOf returns the project's newest process on a service that `of`
+// matches, or nil when there is none.
+func newestProcessOf(ctx context.Context, client platform.Client, projectID string, of func(platform.ServiceStackRef) bool) (*platform.Process, error) {
 	procs, err := client.GetProjectProcessesDirect(ctx, projectID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var newest *platform.Process
 	for i := range procs {
-		refsService := false
-		for _, ref := range procs[i].ServiceStacks {
-			if ref.ID == serviceID {
-				refsService = true
-				break
-			}
-		}
-		if !refsService {
-			continue
-		}
-		if newest == nil || procs[i].Created > newest.Created {
+		if slices.ContainsFunc(procs[i].ServiceStacks, of) && (newest == nil || procs[i].Created > newest.Created) {
 			newest = &procs[i]
 		}
 	}
-	if newest == nil {
-		return nil
+	return newest, nil
+}
+
+// settledService answers for a service with no live process. It names the last
+// process (nil for none) and warns when that process did not finish.
+func settledService(base string, last *platform.Process) *WaitResult {
+	if last == nil {
+		return &WaitResult{Settled: true, Message: base}
 	}
-	if outcome := ProcessOutcomeOf(newest.Status); outcome != ProcessFailed && outcome != ProcessCanceled {
-		return nil
-	}
-	r := toStatusResult(newest)
-	return &r
+	results := []ProcessStatusResult{toStatusResult(last)}
+	base += fmt.Sprintf(" Its last process: %s%s (processId=%s).", last.ActionName, processEndedAt(last), last.ID)
+	return &WaitResult{Processes: results, Settled: true, Message: settledMessage(results, base)}
 }
 
 // toStatusResult projects a polled Process onto the agent-facing status shape.

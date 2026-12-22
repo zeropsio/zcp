@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -724,67 +725,123 @@ func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/progress.go | case <-wakes: → case <-time.After(time.Millisecond):
-func TestPollProcess_BWPush_ReadsAgainOnlyOnAPush(t *testing.T) {
+// askedProcess is process proc-1 at Zerops as one wait asks it: it ends at
+// endsAt after the wait's start, and each read answers through answer (nil
+// answers every read).
+type askedProcess struct {
+	*platform.Mock
+	start  time.Time
+	endsAt time.Duration
+	answer func(ctx context.Context, read int) error
+	reads  atomic.Int32
+}
+
+func (p *askedProcess) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	read := int(p.reads.Add(1))
+	if p.answer != nil {
+		if err := p.answer(ctx, read); err != nil {
+			return nil, err
+		}
+	}
+	if time.Since(p.start) < p.endsAt {
+		return &platform.Process{ID: id, Status: platform.ProcessStatusRunning}, nil
+	}
+	return &platform.Process{ID: id, Status: platform.ProcessStatusFinished}, nil
+}
+
+// witness: internal/platform/watch/watch.go | 	return min(max(waited/lookShare, lookFirst), lookLast) → 	return max(waited, time.Hour)
+// witness: internal/ops/progress.go | 			if wakes, err = w.pushes(session); err != nil { → 			if _, err = w.pushes(session); err != nil {
+// witness: internal/ops/progress.go | 				watch.Journal(fmt.Sprintf("the project's pushes did not open, the wait goes on by its reads: %v", err)) → 				return last, err
+func TestPollProcess_BWLook_HearsTheEndByItsOwnReads(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		push      bool
-		wantReads int
-		wantErr   bool
+		name    string
+		endsAt  time.Duration
+		pushAt  time.Duration // zero for a socket that stays silent
+		refused bool          // Zerops refuses the push session
+		within  time.Duration
 	}{
-		{"a push after the process ended wakes the read that answers it", true, 2, false},
-		{"no push: one more read when the time is up", false, 2, true},
+		{"a silent socket holds nothing", 13500 * time.Millisecond, 0, false, time.Second},
+		{"a refused push session holds nothing", 13500 * time.Millisecond, 0, true, time.Second},
+		{"a push makes the next look sooner", 10 * time.Millisecond, 100 * time.Millisecond, false, 90 * time.Millisecond},
+		{"a long wait looks after a fiftieth of its time", 5 * time.Minute, 0, false, 6 * time.Second},
+		{"and after ten seconds at most", 9*time.Minute + 30*time.Second, 0, false, 10 * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				pushes := make(chan struct{})
-				mock := &countedReads{Mock: platform.NewMock().WithPushes(pushes).
-					WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusRunning})}
-				type answer struct {
-					proc *platform.Process
-					err  error
+				pushes := make(chan struct{}, 1)
+				mock := platform.NewMock().WithPushes(pushes)
+				if tt.refused {
+					mock.WithError("Pushes", platform.NewPlatformError(platform.ErrAPIError, "status 400", ""))
 				}
-				done := make(chan answer, 1)
-				go func() {
-					proc, err := pollProcess(t.Context(), mock, "proc-1", nil, waitConfig{timeout: 10 * time.Minute})
-					done <- answer{proc, err}
-				}()
-				time.Sleep(5 * time.Minute)
-				synctest.Wait()
-				if got := int(mock.reads.Load()); got != 1 {
-					t.Fatalf("reads in five quiet minutes = %d, want 1", got)
+				if tt.pushAt > 0 {
+					time.AfterFunc(tt.pushAt, func() { pushes <- struct{}{} })
 				}
-				if tt.push {
-					mock.WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished})
-					pushes <- struct{}{}
+				asked := &askedProcess{Mock: mock, start: time.Now(), endsAt: tt.endsAt}
+				proc, err := PollProcess(t.Context(), asked, "proc-1", nil)
+				if err != nil || proc.Status != platform.ProcessStatusFinished {
+					t.Fatalf("process = %+v, %v; want it FINISHED", proc, err)
 				}
-				got := <-done
-				if reads := int(mock.reads.Load()); reads != tt.wantReads {
-					t.Errorf("reads = %d, want %d", reads, tt.wantReads)
-				}
-				if (got.err != nil) != tt.wantErr {
-					t.Fatalf("err = %v, want error %v", got.err, tt.wantErr)
-				}
-				if !tt.wantErr && got.proc.Status != platform.ProcessStatusFinished {
-					t.Errorf("status = %s, want FINISHED", got.proc.Status)
+				if late := time.Since(asked.start) - tt.endsAt; late > tt.within {
+					t.Errorf("heard %s after its end in %d reads, want within %s", late, asked.reads.Load(), tt.within)
 				}
 			})
 		})
 	}
 }
 
-// countedReads counts the process reads a wait makes.
-type countedReads struct {
-	*platform.Mock
-	reads atomic.Int32
-}
-
-func (c *countedReads) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
-	c.reads.Add(1)
-	return c.Mock.GetProcess(ctx, id)
+// witness: internal/ops/progress.go | platform.ClassOf(err) == platform.ClassUnreachable: → platform.ClassOf(err) == "":
+// witness: internal/ops/progress.go | 		look, endLook := context.WithTimeout(ctx, lookBound) → 		look, endLook := context.WithCancel(ctx)
+func TestPollProcess_BWAsk_AnUnansweredReadIsAskedAgainAndARefusalEnds(t *testing.T) {
+	t.Parallel()
+	hangs := func(ctx context.Context) error {
+		<-ctx.Done()
+		return platform.NewPlatformError(platform.ErrAPITimeout, "no answer", "")
+	}
+	tests := []struct {
+		name      string
+		answer    func(ctx context.Context, read int) error
+		wantReads int
+		wantErr   string
+	}{
+		{"three reads without an answer", func(_ context.Context, read int) error {
+			if read <= 3 {
+				return platform.NewPlatformError(platform.ErrNetworkError, "connection reset", "")
+			}
+			return nil
+		}, 4, ""},
+		{"a read that hangs has its own end", func(ctx context.Context, read int) error {
+			if read == 1 {
+				return hangs(ctx)
+			}
+			return nil
+		}, 2, ""},
+		{"no read ever answered", func(ctx context.Context, _ int) error { return hangs(ctx) }, 0, "Zerops has not answered since"},
+		{"a refusal", func(context.Context, int) error {
+			return platform.NewPlatformError(platform.ErrPermissionDenied, "not yours", "")
+		}, 1, "not yours"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				asked := &askedProcess{Mock: platform.NewMock().WithPushes(make(chan struct{})), start: time.Now(), answer: tt.answer}
+				proc, err := PollProcess(t.Context(), asked, "proc-1", nil)
+				if tt.wantErr == "" {
+					if err != nil || proc.Status != platform.ProcessStatusFinished {
+						t.Fatalf("process = %+v, %v; want it FINISHED", proc, err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tt.wantErr)
+				}
+				if reads := int(asked.reads.Load()); tt.wantReads > 0 && reads != tt.wantReads {
+					t.Errorf("reads = %d, want %d", reads, tt.wantReads)
+				}
+			})
+		})
+	}
 }
 
 // pollBuild is pollBuildFollowing with no push to read, on svc-1, the one

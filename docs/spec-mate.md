@@ -184,7 +184,7 @@ stored one, on each of its own transitions of a run, at the Mate's launch beside
 (the server relays each change of the file), and, while the Mate's zcp service runs, on each change Zerops pushes of the project's services or
 processes, whoever made it. A push connection that ends is reconnected after a backoff of 1 s
 doubling up to 30 s, which starts again at 1 s after a connection that delivered a push or a pong past its connect; zcp's
-journal names each end's cause. Each connection reads the org that owns the project at that moment and logs in with the key as it reads then, so the pushes of a pool item its owner claimed come from the owner's org; the keeper's own reads use the same live key and that org. A connection Zerops refuses (a 4xx to its login or a subscribe) is retried from scratch after 10 s, then 1 min, then every 5 min, and the journal carries Zerops' answer. While the streams are not subscribed, a wait reads every 5 s, with one journal line when these reads start and one when they end; the keeper does not, since its value heals at the next connect and a fleet's keepers reading through a Zerops-wide drop would load Zerops while it is down. A serve also writes these lines to `~/.zcp/serve.log`. The reader replaces its set with the array as given, including an empty
+journal names each end's cause. Each connection reads the org that owns the project at that moment and logs in with the key as it reads then, so the pushes of a pool item its owner claimed come from the owner's org; the keeper's own reads use the same live key and that org. A connection Zerops refuses (a 4xx to its login or a subscribe) is retried from scratch after 10 s, then 1 min, then every 5 min, and the journal carries Zerops' answer. A wait reads by its own clock whether the streams are subscribed or not; the keeper reads at pushes alone, since its value heals at the next connect and a fleet's keepers reading every few seconds would load Zerops for as long as the Mates live. A serve also writes these lines to `~/.zcp/serve.log`. The reader replaces its set with the array as given, including an empty
 array, and keeps its set when the key is absent. If several replacements occur before a read, the
 latest file is authoritative.
 
@@ -2755,8 +2755,8 @@ A wait spends no try of the other. Every part a run did not see failed is read a
 ends.
 
 A Zerops process a part waits on (the candidate's build, the service's start, a stop or build already
-live on the service) wakes the wait on the project's pushes from Zerops, not on a timer, except while
-those pushes are not subscribed: then the wait reads every 5 s until they are (§2.8e *The runs value*). One wait
+live on the service) is read by its id: at once, after a second, then after a fiftieth of the time
+waited, 10 s at most; the project's pushes from Zerops only make the next read sooner. One wait
 lasts at most twenty minutes, then the part waits (W2) with the process's id and age named, so HQ
 hears of a long build instead of nothing. A process's limit is Zerops's own: it ends a build
 pipeline an hour after it started, and zcp allows five minutes more, counted from the process's
@@ -6832,9 +6832,10 @@ The order:
      waits, bounded, for the runtimes (5 min: every dev half
      running and answering SSH, every half the import is creating created; a half the project
      does not hold is not waited for, since an import creates every service it makes at its start
-     and one missing while zcp runs comes from no import; it reads the project again at each of the
-     project's pushes, a service's or a process's (ZEROPS-079, ZEROPS-078), never on a timer —
-     `TestStandup_TheRuntimesAreReadAgainOnlyOnAPush`), and for whatever the import still has in
+     and one missing while zcp runs comes from no import; it reads the project again by a
+     wait's clock (after a second, then a fiftieth of the time waited, 10 s at most), sooner at each of
+     the project's pushes, a service's or a process's (ZEROPS-079, ZEROPS-078) —
+     `TestStandup_BWLook_TheRuntimesAreSeenUpByTheWaitsOwnReads`), and for whatever the import still has in
      flight on them and on the managed services;
    - reads the tier from `main` of the recipe repository of the application HQ holds the Mate in
      (the application as HQ answers it, `GET /api/mate/recipe/mate` for the tier);
@@ -6937,7 +6938,8 @@ that builds them moves the section on, its own `done` or `failed` again zcp's wo
 `TestStandupStatus_CarriedByItsProcess`.
 While a batch deploys, each target's step (`build`, `deploy`, then `verify` once its process has
 ended and its deploy has not returned) and the process behind it are read from the project's live
-processes when the batch starts and again at each process push (ZEROPS-078), never on a timer: one
+processes when the batch starts, again by a wait's clock counted from the newest batch's start, and
+sooner at each process push (ZEROPS-078): one
 reader per call for every batch, on the call's one push session — the one the wait for the
 runtimes opened, or opened by the first batch. `TestStandupTrackDeploys_NamesTheStepAndItsProcess`.
 

@@ -10,7 +10,7 @@ import (
 )
 
 // StillRunningError is a follow of Zerops processes that stopped before they
-// ended: on its own bound, a 5xx or the caller's ctx ending (pollMayStillRun).
+// ended: on its own bound or the caller's ctx ending (pollMayStillRun).
 // The processes run on at Zerops whatever zcp does, so it is no failure of
 // theirs: it names each by its id and the cause the follow stopped on, and
 // nothing is sent again.

@@ -92,24 +92,42 @@ func TestWaitServiceSettled_WaitsResolvedLiveSet(t *testing.T) {
 	}
 }
 
-// TestWaitServiceSettled_AlreadyIdle settles immediately (no live process) and
-// reports zero waited ops.
-func TestWaitServiceSettled_AlreadyIdle(t *testing.T) {
-	const svcID = "svc1"
-	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
-		WithProjectProcesses([]platform.Process{{
-			ID: "build-old", ActionName: "stack.build", Status: platform.ProcessStatusFinished,
-			ServiceStacks: []platform.ServiceStackRef{{ID: svcID, Name: "appdev"}},
-			Created:       "2026-06-30T10:00:00Z",
-		}})
-
-	res, err := WaitServiceSettled(context.Background(), mock, "proj-1", "appdev", nil)
-	if err != nil {
-		t.Fatalf("WaitServiceSettled: %v", err)
+// witness: internal/ops/process.go | if slices.ContainsFunc(procs[i].ServiceStacks, of) && → if !slices.ContainsFunc(procs[i].ServiceStacks, of) &&
+// witness: internal/ops/process.go | 		if !IsProcessLive(ended.Status) { → 		if ended.Status == "" {
+// witness: internal/ops/process.go | (newest == nil || procs[i].Created > newest.Created) → newest == nil
+func TestWaitServiceSettled_BWAgain_ACutOffCallIsAnsweredByItsService(t *testing.T) {
+	t.Parallel()
+	ended := "2026-06-30T10:00:12Z"
+	on := func(id, action, created string) platform.Process {
+		return platform.Process{
+			ID: id, ActionName: action, Status: platform.ProcessStatusFinished, Created: created, Finished: &ended,
+			ServiceStacks: []platform.ServiceStackRef{{ID: "svc1", Name: "appdev"}},
+		}
 	}
-	if !res.Settled || len(res.Processes) != 0 {
-		t.Errorf("an idle service settles immediately with no waited ops; got %+v", res)
+	tests := []struct {
+		name     string
+		services []platform.ServiceStack
+		last     platform.Process
+	}{
+		{"its restart ended meanwhile", []platform.ServiceStack{{ID: "svc1", Name: "appdev"}}, on("restart-1", "stack.restart", "2026-06-30T10:00:00Z")},
+		{"its delete ended and the service is gone", nil, on("delete-1", "stack.delete", "2026-06-30T10:00:00Z")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mock := platform.NewMock().WithServicesDirect(tt.services).
+				WithProjectProcesses([]platform.Process{on("older", "stack.build", "2026-06-30T09:00:00Z"), tt.last})
+			res, err := WaitServiceSettled(context.Background(), mock, "proj-1", "appdev", nil)
+			if err != nil {
+				t.Fatalf("WaitServiceSettled: %v", err)
+			}
+			if !res.Settled || len(res.Processes) != 1 || res.Processes[0].ProcessID != tt.last.ID {
+				t.Fatalf("answer = %+v, want its last process %s", res, tt.last.ID)
+			}
+			if !strings.Contains(res.Message, tt.last.ActionName+" FINISHED at "+ended) {
+				t.Errorf("message %q does not say how %s ended and when", res.Message, tt.last.ActionName)
+			}
+		})
 	}
 }
 

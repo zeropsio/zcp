@@ -44,7 +44,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -127,10 +126,6 @@ type Config struct {
 	// try. nil => ClientID.
 	Org     OrgOf
 	Streams []Stream // the subscriptions held
-	// Fallback, when non-zero, is how often Wakes wakes its reader while
-	// the streams are not subscribed (fallbackReads); zero => no reads but
-	// the pushes'.
-	Fallback time.Duration
 
 	// PingInterval / reconnect backoff are overridable for tests; zero => defaults.
 	PingInterval   time.Duration
@@ -265,7 +260,7 @@ func withDefaults(cfg Config) Config {
 		cfg.httpClient = httpc.Within(requestBound)
 	}
 	if cfg.log == nil {
-		cfg.log = journalLine
+		cfg.log = Journal
 	}
 	return cfg
 }
@@ -491,100 +486,55 @@ func FixedOrg(clientID string) OrgOf {
 	return func(context.Context) (string, error) { return clientID, nil }
 }
 
-// WaitFallback is how often a wait reads while its pushes are not
-// subscribed (fallbackReads): a process Zerops ends in seconds is seen ended
-// within one more, and a wait of ten minutes makes at most 120 reads.
-const WaitFallback = 5 * time.Second
+// Zerops' pushes come seconds to minutes after a change, even over a
+// subscribed socket. A wait therefore reads by its own clock (LookPause).
+const (
+	lookFirst = time.Second
+	lookLast  = 10 * time.Second
+	lookShare = 50
+)
+
+// LookPause is the pause before a wait's next read: a fiftieth of the time
+// waited so far, at least 1 s and at most 10 s.
+func LookPause(waited time.Duration) time.Duration {
+	return min(max(waited/lookShare, lookFirst), lookLast)
+}
 
 // ProjectPushes is Pushes over the project's streams (ProjectStreams) in the
-// organization org answers, under the key token answers, both read at each connect;
-// while they are not subscribed it wakes its reader every fallback.
-func ProjectPushes(apiHost string, token func() string, org OrgOf, fallback time.Duration) Pushes {
+// organization org answers, under the key token answers, both read at each connect.
+func ProjectPushes(apiHost string, token func() string, org OrgOf) Pushes {
 	return func(ctx context.Context) <-chan struct{} {
-		return Wakes(ctx, Config{APIHost: apiHost, Token: token, Org: org, Streams: ProjectStreams(), Fallback: fallback})
+		return Wakes(ctx, Config{APIHost: apiHost, Token: token, Org: org, Streams: ProjectStreams()})
 	}
 }
 
 // Wakes watches cfg's streams until ctx ends and answers one wake after each
 // connection — a read then covers whatever changed while there was none —
-// and after each push, coalesced: a reader away for several finds one. With
-// cfg.Fallback set it also wakes the reader every Fallback while the streams
-// are not subscribed (fallbackReads).
+// and after each push, coalesced: a reader away for several finds one.
 func Wakes(ctx context.Context, cfg Config) <-chan struct{} {
-	cfg = withDefaults(cfg)
 	wakes := make(chan struct{}, 1)
-	wake := func() {
-		select {
-		case wakes <- struct{}{}:
-		default:
-		}
-	}
-	var subscribed atomic.Bool
-	if cfg.Fallback > 0 {
-		go fallbackReads(ctx, cfg, &subscribed, wake)
-	}
 	go func() {
 		_ = Watch(ctx, cfg, func(e Event) {
-			switch e.Type {
-			case EventDisconnected:
-				subscribed.Store(false)
+			if e.Type == EventDisconnected {
 				return
-			case EventConnected:
-				subscribed.Store(true)
-			case EventTopologyChanged, EventServiceChanged, EventProcessChanged:
 			}
-			wake()
+			select {
+			case wakes <- struct{}{}:
+			default:
+			}
 		})
 	}()
 	return wakes
 }
 
-// fallbackReads is the reads a wait makes while Zerops cannot push to it: the
-// event source is down. They start when the streams have not been subscribed
-// (SocketSuccess after every subscribe answered) for one Fallback — at the
-// session's start, after a drop, or while Zerops refuses the session — and
-// wake the reader every Fallback until the streams are subscribed again or
-// the wait ends (its own bound: a process's ten minutes, a build's fifteen).
-// Each start and each end is one journal line.
-func fallbackReads(ctx context.Context, cfg Config, subscribed *atomic.Bool, wake func()) {
-	tick := time.NewTicker(cfg.Fallback)
-	defer tick.Stop()
-	var since time.Time
-	for {
-		select {
-		case <-ctx.Done():
-			switch {
-			case since.IsZero():
-			case subscribed.Load():
-				cfg.log(fmt.Sprintf("zerops pushes subscribed: reads every %s ended after %s", cfg.Fallback, time.Since(since).Round(time.Second)))
-			default:
-				cfg.log(fmt.Sprintf("zerops pushes still not subscribed: reads every %s ended with the wait after %s", cfg.Fallback, time.Since(since).Round(time.Second)))
-			}
-			return
-		case <-tick.C:
-		}
-		if subscribed.Load() {
-			if !since.IsZero() {
-				cfg.log(fmt.Sprintf("zerops pushes subscribed: reads every %s ended after %s", cfg.Fallback, time.Since(since).Round(time.Second)))
-				since = time.Time{}
-			}
-			continue
-		}
-		if since.IsZero() {
-			since = time.Now()
-			cfg.log(fmt.Sprintf("zerops pushes not subscribed: reading every %s until they are or the wait ends", cfg.Fallback))
-		}
-		wake()
-	}
-}
-
-// journal is where every watcher's lines go besides stderr (JournalTo).
+// journal is where the lines of the watchers and the waits go besides stderr
+// (JournalTo).
 var journal struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
-// JournalTo also writes each line the watchers journal, timestamped, to w:
+// JournalTo also writes each line the watchers and waits journal, timestamped, to w:
 // the serve's own log, as an MCP client keeps none of a serve's stderr past
 // its start.
 func JournalTo(w io.Writer) {
@@ -593,7 +543,8 @@ func JournalTo(w io.Writer) {
 	journal.mu.Unlock()
 }
 
-func journalLine(line string) {
+// Journal writes one line to stderr and to the serve's own log (JournalTo).
+func Journal(line string) {
 	fmt.Fprintf(os.Stderr, "[zcp] %s\n", line)
 	journal.mu.Lock()
 	defer journal.mu.Unlock()

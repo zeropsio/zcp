@@ -811,9 +811,9 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 	}
 	p.launch = false
 	go func() {
-		// No reads while unsubscribed: the keeper's value heals at the next
-		// connect, and a fleet's keepers reading every few seconds through a
-		// Zerops-wide drop would load Zerops while it is down.
-		p.keep(ctx, watch.ProjectPushes(apiHost, liveKey, client.CurrentOrg, 0))
+		// Reads on pushes alone, without a wait's own clock: the keeper's
+		// value heals at the next connect, and a fleet's keepers reading every
+		// few seconds would load Zerops for as long as the Mates live.
+		p.keep(ctx, watch.ProjectPushes(apiHost, liveKey, client.CurrentOrg))
 	}()
 }

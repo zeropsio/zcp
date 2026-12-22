@@ -141,7 +141,7 @@ func NewStandup(
 		mounter:     mounter,
 		identity:    func() hq.Identity { return hqIdentity(rtInfo) },
 		runtimeWait: standupRuntimeWait,
-		pushes:      watch.ProjectPushes(authInfo.APIHost, authInfo.Key, platform.ProjectOrg(authInfo.APIHost, authInfo.Key, authInfo.ProjectID), watch.WaitFallback),
+		pushes:      watch.ProjectPushes(authInfo.APIHost, authInfo.Key, platform.ProjectOrg(authInfo.APIHost, authInfo.Key, authInfo.ProjectID)),
 		statusPath:  mate.StatusFilePath(),
 		source:      ops.NewHQDeploySource(httpClient, hqIdentity(rtInfo)),
 		warm:        poolWarmer(client, projectID, stateDir, mounter, sshDeployer, rtInfo),
@@ -726,9 +726,9 @@ func pooledServicesToImport(p workflow.MateTierPair, live map[string]*platform.S
 }
 
 // awaitRuntimes reads the project's services until every pair's halves are
-// up, looking again at each of the project's pushes — the call's session,
-// opened at the wait's first look that finds a half not up, whose connect
-// wake covers that look — or once more when the wait is up, and answers the
+// up, looking again by a wait's clock (watch.LookPause), sooner at each of the
+// project's pushes — the call's session, opened at the wait's first look that
+// finds a half not up — and once more when the wait is up, and answers the
 // last look.
 func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, progress *standupProgress) (map[string]*platform.ServiceStack, error) {
 	deadline := d.runtimeContext
@@ -737,6 +737,7 @@ func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, 
 	}
 	waitCtx, stop := deadline(ctx, d.runtimeWait)
 	defer stop()
+	start := time.Now()
 	var wakes <-chan struct{}
 	for {
 		live, err := d.liveServices(ctx)
@@ -758,6 +759,7 @@ func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, 
 			}
 			return d.liveServices(ctx)
 		case <-wakes:
+		case <-time.After(watch.LookPause(time.Since(start))):
 		}
 	}
 }

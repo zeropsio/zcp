@@ -24,18 +24,20 @@ func TestFollowProcess_BWStill_AStoppedFollowNamesTheRunningProcess(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			mock := platform.NewMock().WithError("GetProcess", tt.err)
-			_, err := FollowProcess(t.Context(), mock, "proc-7", nil)
-			if err == nil {
-				t.Fatal("a follow that read nothing answered the process")
-			}
-			var running *StillRunningError
-			if got := errors.As(err, &running); got != tt.wantStill {
-				t.Fatalf("still running = %t, want %t: %v", got, tt.wantStill, err)
-			}
-			if tt.wantStill && (!slices.Equal(running.ProcessIDs, []string{"proc-7"}) || !strings.Contains(err.Error(), "proc-7") || !strings.Contains(err.Error(), "no failure")) {
-				t.Errorf("answer = %v, want proc-7 named as still running, no failure", err)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				mock := platform.NewMock().WithPushes(make(chan struct{})).WithError("GetProcess", tt.err)
+				_, err := FollowProcess(t.Context(), mock, "proc-7", nil)
+				if err == nil {
+					t.Fatal("a follow that read nothing answered the process")
+				}
+				var running *StillRunningError
+				if got := errors.As(err, &running); got != tt.wantStill {
+					t.Fatalf("still running = %t, want %t: %v", got, tt.wantStill, err)
+				}
+				if tt.wantStill && (!slices.Equal(running.ProcessIDs, []string{"proc-7"}) || !strings.Contains(err.Error(), "proc-7") || !strings.Contains(err.Error(), "no failure")) {
+					t.Errorf("answer = %v, want proc-7 named as still running, no failure", err)
+				}
+			})
 		})
 	}
 }

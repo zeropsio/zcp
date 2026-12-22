@@ -12,6 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/platform/watch"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -244,8 +245,8 @@ func standupStepForPhase(failedPhase string) string {
 // container answering SSH, its public access, its supervisor's dev servers).
 // One per call, the session's one reader past the wait for the runtimes, for
 // every batch — concurrent ones among them: it reads the processes when a
-// batch starts and again at each of the project's pushes (ZEROPS-078), never
-// on a timer.
+// batch starts and again by a wait's clock (watch.LookPause) counted from the
+// newest batch's start, sooner at each of the project's pushes (ZEROPS-078).
 type standupTracking struct {
 	batch   batchDeployer
 	session *standupPushes
@@ -298,14 +299,18 @@ func (t *standupTracking) track(ctx context.Context, hosts []string, live map[st
 	}
 }
 
-// follow looks at each batch's start and at each push until the call ends.
+// follow looks at each batch's start, at each push and by its clock until the
+// call ends.
 func (t *standupTracking) follow(ctx context.Context, wakes <-chan struct{}) {
+	start := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.started:
+			start = time.Now()
 		case <-wakes:
+		case <-time.After(watch.LookPause(time.Since(start))):
 		}
 		t.look(ctx)
 	}

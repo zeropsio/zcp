@@ -20,7 +20,7 @@ type ProcessInput struct {
 func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_process",
-		Description: "Check status, wait for, or cancel async work. Mutating tools poll automatically, so use this to: WAIT for in-flight work (action=\"wait\" — service=<hostname> waits that service's in-flight processes, build+deploy+queued ops like subdomain-enable; processId/processIds waits specific ones); CANCEL a pending, uploading, waiting or building process (action=\"cancel\"); or CHECK a historical one (action=\"status\", default).",
+		Description: "Check, wait for, or cancel async work. Mutating tools wait by themselves; use action=\"wait\" with service=<hostname> for work in flight and for a call cut off before its answer: it waits the service's running processes and names its last one once all ended (processId/processIds: specific ones). action=\"cancel\" stops a pending, uploading, waiting or building process; action=\"status\" (default) reads one.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Wait for, check, or cancel async process",
 			IdempotentHint:  true,

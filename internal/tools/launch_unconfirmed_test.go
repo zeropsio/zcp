@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -14,21 +15,23 @@ import (
 // witness: internal/tools/workflow_launch_production.go | proc, err := ops.FollowProcess(ctx, admin, pid, nil) → proc, err := ops.PollProcess(ctx, admin, pid, nil)
 func TestFinalizeImportedRuntimes_PFLaunch_AProcessNotSeenToEndKeepsTheLaunchLaunching(t *testing.T) {
 	t.Parallel()
-	mock := platform.NewMock().WithError("GetProcess", platform.NewPlatformError(platform.ErrAPITimeout, "no answer", ""))
-	state := &launchState{TargetProjectID: "prod-1", ImportedServices: []importedServiceEntry{{ID: "svc1", Name: "app", ProcessIDs: []string{"p1"}}}}
-	outcome, seen := finalizeImportedRuntimes(t.Context(), mock, platform.NewMockProjectAdminClient(), state, pipelineCheckInputs{})
-	if outcome != launchFinalizeUnconfirmed || state.Status != topology.LaunchStatusLaunching {
-		t.Fatalf("outcome %v status %q, want not confirmed and still launching", outcome, state.Status)
-	}
-	text := extractText(launchUnconfirmedResponse(state, seen))
-	for _, want := range []string{"Not confirmed yet", "p1", "zerops_process", "prod-1"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("answer lacks %q:\n%s", want, text)
+	synctest.Test(t, func(t *testing.T) {
+		mock := platform.NewMock().WithPushes(make(chan struct{})).WithError("GetProcess", platform.NewPlatformError(platform.ErrAPITimeout, "no answer", ""))
+		state := &launchState{TargetProjectID: "prod-1", ImportedServices: []importedServiceEntry{{ID: "svc1", Name: "app", ProcessIDs: []string{"p1"}}}}
+		outcome, seen := finalizeImportedRuntimes(t.Context(), mock, platform.NewMockProjectAdminClient(), state, pipelineCheckInputs{})
+		if outcome != launchFinalizeUnconfirmed || state.Status != topology.LaunchStatusLaunching {
+			t.Fatalf("outcome %v status %q, want not confirmed and still launching", outcome, state.Status)
 		}
-	}
-	if strings.Contains(text, `"status":"launched"`) {
-		t.Errorf("answer says launched while p1 was not seen to end:\n%s", text)
-	}
+		text := extractText(launchUnconfirmedResponse(state, seen))
+		for _, want := range []string{"Not confirmed yet", "p1", "zerops_process", "prod-1"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("answer lacks %q:\n%s", want, text)
+			}
+		}
+		if strings.Contains(text, `"status":"launched"`) {
+			t.Errorf("answer says launched while p1 was not seen to end:\n%s", text)
+		}
+	})
 }
 
 // witness: internal/tools/workflow_launch_production.go | if existing.Status == topology.LaunchStatusLaunching && len(launchProcessIDs(existing)) > 0 { → if false {

@@ -72,7 +72,7 @@ func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPa
 		},
 		identity:    func() hq.Identity { return hqIdentity(rt) },
 		runtimeWait: standupRuntimeWait,
-		pushes:      watch.ProjectPushes(apiHost, func() string { return key }, platform.ProjectOrg(apiHost, func() string { return key }, rt.ProjectID), watch.WaitFallback),
+		pushes:      watch.ProjectPushes(apiHost, func() string { return key }, platform.ProjectOrg(apiHost, func() string { return key }, rt.ProjectID)),
 		statusPath:  statusPath,
 		status:      newStandupStatus(statusPath),
 		source:      ops.NewHQDeploySource(httpClient, hqIdentity(rt)),

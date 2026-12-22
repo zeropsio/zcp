@@ -3,18 +3,15 @@ package platform
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/zeropsio/zcp/internal/platform/watch"
 )
 
 // Pushes implements Client: the project's streams (watch.ProjectStreams) of
 // the org the client works in, under the client's key.
+// It reads the org and logs in on its own goroutine, so it returns at once.
 func (z *ZeropsClient) Pushes(ctx context.Context) (<-chan struct{}, error) {
-	if _, err := z.OrgID(ctx); err != nil {
-		return nil, fmt.Errorf("read the organization of the pushes: %w", err)
-	}
-	return watch.ProjectPushes(z.apiHost, z.key, z.CurrentOrg, watch.WaitFallback)(ctx), nil
+	return watch.ProjectPushes(z.apiHost, z.key, z.CurrentOrg)(ctx), nil
 }
 
 // CurrentOrg is the org owning the client's project read now, the client
@@ -67,5 +64,5 @@ func refusedRead(err error) error {
 // Pushes implements ProjectAdminClient: the streams of the org the launch
 // key was resolved to, which hold the production project's.
 func (p *projectAdminClient) Pushes(ctx context.Context) (<-chan struct{}, error) {
-	return watch.ProjectPushes(p.zerops.apiHost, p.zerops.key, watch.FixedOrg(p.clientID), watch.WaitFallback)(ctx), nil
+	return watch.ProjectPushes(p.zerops.apiHost, p.zerops.key, watch.FixedOrg(p.clientID))(ctx), nil
 }

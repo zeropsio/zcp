@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/platform/watch"
 )
 
 // ProgressCallback is called by PollProcess to report progress.
 type ProgressCallback func(message string, progress, total float64)
 
 // ProcessGetter is what a process wait needs of a platform client: the
-// process, and the project's pushes to read it again on. Both platform.Client
+// process, and the project's pushes. Both platform.Client
 // and platform.ProjectAdminClient satisfy it, so the one wait serves the
 // bound project and launch-production's cross-project processes alike.
 type ProcessGetter interface {
@@ -35,53 +36,150 @@ var buildWait = waitConfig{timeout: 15 * time.Minute}
 // errWaitUp is a wait whose time ran out before its read was final.
 var errWaitUp = errors.New("the wait is up")
 
-// awaitPushes reads until read reports its answer final, reading again at
-// each of the project's pushes — the session opened at the first read that is
-// not final, whose connect wake covers that read — and once more when the
-// wait is up (errWaitUp). It never reads on a timer: a read follows a change
-// the platform pushed. waiting hears each answer that is not final, after
-// every return the read allows, so a call's progress never trails its answer
-// (the keep-alive owns the gap between them).
-func awaitPushes[T any](
-	ctx context.Context,
-	open func(context.Context) (<-chan struct{}, error),
-	cfg waitConfig,
-	read func() (T, bool, error),
-	waiting func(last T, elapsed time.Duration),
-) (T, error) {
+// lookBound bounds one read, so an unanswered read cannot hold the whole wait.
+const lookBound = platform.DefaultAPITimeout
+
+// wait reads one thing at Zerops until it has ended: at once, then after each
+// pause of watch.LookPause. A direct read is right within a second of the end,
+// but Zerops' pushes and searches can be minutes late. A push therefore only
+// makes the next read sooner, and a missing push delays nothing.
+//
+// If Zerops does not answer a read (platform.ClassUnreachable), the wait reads
+// again. Any other error ends the wait.
+type wait[T any] struct {
+	timeout time.Duration
+	pushes  func(context.Context) (<-chan struct{}, error)
+	// also makes the next read sooner once, when it closes. It may be nil.
+	also <-chan struct{}
+	// read answers the thing and whether it has ended. Its ctx ends at lookBound.
+	read func(context.Context) (T, bool, error)
+	// waiting gets the last answer after each read that did not end the wait.
+	// Before the first answer it gets T's zero value. It may be nil.
+	waiting func(last T, elapsed time.Duration, silent *silence)
+	// name is what the journal calls the thing; without it nothing is journaled.
+	// endedAt is its status and the end time Zerops recorded.
+	name    string
+	endedAt func(T) string
+}
+
+// silence is a run of reads that Zerops did not answer: the first one's time and error.
+type silence struct {
+	since time.Time
+	cause error
+}
+
+// String is a clause to append to a message. A nil silence gives "".
+func (s *silence) String() string {
+	if s == nil {
+		return ""
+	}
+	return ", Zerops has not answered since " + s.since.UTC().Format(time.RFC3339)
+}
+
+// waitUpError is errWaitUp with the silence the wait ended in.
+type waitUpError struct{ silent *silence }
+
+func (e *waitUpError) Error() string {
+	if e.silent == nil {
+		return errWaitUp.Error()
+	}
+	return fmt.Sprintf("%v%v: %v", errWaitUp, e.silent, e.silent.cause)
+}
+
+func (e *waitUpError) Is(target error) bool { return target == errWaitUp }
+
+// silentClause is the clause (silence.String) for a wait that ran out of time.
+func silentClause(err error) string {
+	var up *waitUpError
+	if !errors.As(err, &up) {
+		return ""
+	}
+	return up.silent.String()
+}
+
+func (w wait[T]) journal(line string) {
+	if w.name != "" {
+		watch.Journal(w.name + ": " + line)
+	}
+}
+
+// await reads until the thing has ended or Zerops refuses a read. When the
+// time is up it reads once more, then returns the last answer with errWaitUp.
+func (w wait[T]) await(ctx context.Context) (T, error) {
 	start := time.Now()
-	up := time.NewTimer(cfg.timeout)
+	up := time.NewTimer(w.timeout)
 	defer up.Stop()
 	session, closeSession := context.WithCancel(ctx)
 	defer closeSession()
-	var wakes <-chan struct{}
+	var (
+		last   T
+		silent *silence
+		wakes  <-chan struct{}
+		opened bool
+		by     = "its first look"
+		timeUp bool
+	)
 	for {
-		last, final, err := read()
-		if err != nil || final {
-			return last, err
+		look, endLook := context.WithTimeout(ctx, lookBound)
+		got, final, err := w.read(look)
+		endLook()
+		switch {
+		case err != nil && ctx.Err() == nil && platform.ClassOf(err) == platform.ClassUnreachable:
+			if silent == nil {
+				silent = &silence{since: time.Now(), cause: err}
+				w.journal(fmt.Sprintf("Zerops did not answer a read, asking again: %v", err))
+			}
+		case err != nil:
+			w.journal(fmt.Sprintf("following stopped after %s: %v", time.Since(start).Round(time.Millisecond), err))
+			if ctx.Err() != nil {
+				got = last
+			}
+			return got, err
+		default:
+			last, silent = got, nil
+			if final {
+				at := ""
+				if w.endedAt != nil {
+					at = w.endedAt(got)
+				}
+				w.journal(fmt.Sprintf("ended%s, seen by %s after %s", at, by, time.Since(start).Round(time.Millisecond)))
+				return got, nil
+			}
 		}
 		if err := ctx.Err(); err != nil {
+			w.journal(fmt.Sprintf("following stopped after %s: %v", time.Since(start).Round(time.Millisecond), err))
 			return last, err
 		}
-		if wakes == nil {
-			if wakes, err = open(session); err != nil {
-				return last, fmt.Errorf("open the project's pushes: %w", err)
+		if timeUp {
+			w.journal(fmt.Sprintf("not ended after %s, no longer followed%v", w.timeout, silent))
+			return last, &waitUpError{silent: silent}
+		}
+		if !opened {
+			opened = true
+			w.journal("followed by its reads")
+			if wakes, err = w.pushes(session); err != nil {
+				watch.Journal(fmt.Sprintf("the project's pushes did not open, the wait goes on by its reads: %v", err))
 			}
 		}
-		if waiting != nil {
-			waiting(last, time.Since(start))
+		if w.waiting != nil {
+			w.waiting(last, time.Since(start), silent)
 		}
+		pause := time.NewTimer(watch.LookPause(time.Since(start)))
 		select {
 		case <-ctx.Done():
+			pause.Stop()
+			w.journal(fmt.Sprintf("following stopped after %s: %v", time.Since(start).Round(time.Millisecond), ctx.Err()))
 			return last, ctx.Err()
 		case <-up.C:
-			last, final, err = read()
-			if err != nil || final {
-				return last, err
-			}
-			return last, errWaitUp
+			timeUp, by = true, "its last look"
+		case <-pause.C:
+			by = "a look"
 		case <-wakes:
+			by = "a push"
+		case <-w.also:
+			w.also, by = nil, "its push's end"
 		}
+		pause.Stop()
 	}
 }
 
@@ -96,23 +194,20 @@ type ServiceReader interface {
 var ErrServiceSettling = errors.New("the service is still settling")
 
 // AwaitServiceSettled reads the service until its status is no longer on
-// Zerops's way to running (ServiceStatus.Settling), reading again at each of
-// the project's pushes: its service-stack update stream carries the status
-// change, the event Zerops's own GUI follows to see a service turn ACTIVE. A
+// Zerops's way to running (ServiceStatus.Settling), by the one wait. A
 // deploy's process can end before the service reads ACTIVE (a first deploy
 // read READY_TO_DEPLOY or CREATING a moment after its build FINISHED), so its
-// end alone does not say the service runs. bound covers a push lost on the
-// way: the service still settling then answers ErrServiceSettling beside the
-// last read.
+// end alone does not say the service runs. The service still settling at
+// bound answers ErrServiceSettling beside the last read.
 func AwaitServiceSettled(ctx context.Context, client ServiceReader, serviceID string, bound time.Duration) (*platform.ServiceStack, error) {
-	read := func() (*platform.ServiceStack, bool, error) {
+	read := func(ctx context.Context) (*platform.ServiceStack, bool, error) {
 		svc, err := client.GetService(ctx, serviceID)
 		if err != nil {
 			return nil, false, fmt.Errorf("read service %s: %w", serviceID, err)
 		}
 		return svc, !svc.Status.Settling(), nil
 	}
-	svc, err := awaitPushes(ctx, client.Pushes, waitConfig{timeout: bound}, read, nil)
+	svc, err := wait[*platform.ServiceStack]{timeout: bound, pushes: client.Pushes, read: read}.await(ctx)
 	if errors.Is(err, errWaitUp) {
 		return svc, ErrServiceSettling
 	}
@@ -172,11 +267,12 @@ func pollBuildFollowing(
 	cfg waitConfig,
 ) (*platform.AppVersionEvent, error) {
 	var word atomic.Pointer[pushWord]
-	open := client.Pushes
+	var pushEnded chan struct{}
 	stopEnd := func(string) {}
 	if pushEnd != nil {
 		endCtx, cancel := context.WithCancel(ctx)
 		ended := make(chan struct{})
+		pushEnded = ended
 		// The push's reader ends before the wait returns: cancelled, its SSH
 		// read returns, so no call of the caller's SSH runs after its deploy
 		// (an ssh client that outlives its kill is left after pushEndJoin).
@@ -206,15 +302,8 @@ func pollBuildFollowing(
 			}
 			fmt.Fprintf(os.Stderr, "[zcp] push end on service %s after %d ms: %s\n", serviceStackID, time.Since(started).Milliseconds(), said)
 		}()
-		open = func(session context.Context) (<-chan struct{}, error) {
-			pushes, err := client.Pushes(session)
-			if err != nil {
-				return nil, err
-			}
-			return wakeAlso(session, pushes, ended), nil
-		}
 	}
-	read := func() (*platform.AppVersionEvent, bool, error) {
+	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
 		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
 		if err != nil {
 			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
@@ -227,21 +316,24 @@ func pollBuildFollowing(
 		}
 		return build, build != nil && isBuildTerminal(build), nil
 	}
-	var waiting func(*platform.AppVersionEvent, time.Duration)
+	var waiting func(*platform.AppVersionEvent, time.Duration, *silence)
 	if onProgress != nil {
-		waiting = func(build *platform.AppVersionEvent, elapsed time.Duration) {
+		waiting = func(build *platform.AppVersionEvent, elapsed time.Duration, silent *silence) {
 			status := "waiting"
 			if build != nil {
 				status = build.Status
 			}
-			onProgress(fmt.Sprintf("Build %s: %s", serviceStackID, status), waitProgress(elapsed, cfg), 100)
+			onProgress(fmt.Sprintf("Build %s: %s%v", serviceStackID, status, silent), waitProgress(elapsed, cfg), 100)
 		}
 	}
-	build, err := awaitPushes(ctx, open, cfg, read, waiting)
+	build, err := wait[*platform.AppVersionEvent]{
+		timeout: cfg.timeout, pushes: client.Pushes, also: pushEnded, read: read, waiting: waiting,
+		name: "build on service " + serviceStackID, endedAt: buildEndedAt,
+	}.await(ctx)
 	if errors.Is(err, errWaitUp) {
 		return build, platform.NewPlatformError(
 			platform.ErrAPITimeout,
-			fmt.Sprintf("Build for service %s timed out after %s", serviceStackID, cfg.timeout),
+			fmt.Sprintf("Build for service %s timed out after %s%s", serviceStackID, cfg.timeout, silentClause(err)),
 			"Check build status manually with zerops_events",
 		)
 	}
@@ -254,30 +346,19 @@ func buildAppeared(build *platform.AppVersionEvent) bool {
 	return build != nil && (build.Build != nil || build.Status != platform.AppVersionStatusUploading)
 }
 
-// wakeAlso is pushes, woken once more when also closes.
-func wakeAlso(ctx context.Context, pushes, also <-chan struct{}) <-chan struct{} {
-	out := make(chan struct{})
-	go func() {
-		defer close(out)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case _, ok := <-pushes:
-				if !ok {
-					return
-				}
-			case <-also:
-				also = nil
-			}
-			select {
-			case out <- struct{}{}:
-			case <-ctx.Done():
-				return
-			}
+// buildEndedAt is a build's status and the end time Zerops recorded. A failed
+// build has both times, so its failure time is read first.
+func buildEndedAt(build *platform.AppVersionEvent) string {
+	at := " " + build.Status
+	if build.Build == nil {
+		return at
+	}
+	for _, t := range []*string{build.Build.PipelineFailed, build.Build.PipelineFinish} {
+		if t != nil {
+			return at + " at " + *t + " by Zerops"
 		}
-	}()
-	return out
+	}
+	return at
 }
 
 // deployBuild is the deploy's build among a service's versions: the newest
@@ -355,36 +436,54 @@ func pollProcess(
 	onProgress ProgressCallback,
 	cfg waitConfig,
 ) (*platform.Process, error) {
-	read := func() (*platform.Process, bool, error) {
+	read := func(ctx context.Context) (*platform.Process, bool, error) {
 		proc, err := client.GetProcess(ctx, processID)
 		if err != nil {
 			return nil, false, fmt.Errorf("poll process %s: %w", processID, err)
 		}
 		return proc, !IsProcessLive(proc.Status), nil
 	}
-	var waiting func(*platform.Process, time.Duration)
+	var waiting func(*platform.Process, time.Duration, *silence)
 	if onProgress != nil {
-		waiting = func(proc *platform.Process, elapsed time.Duration) {
-			message := "Process " + processID + ": " + proc.Status
-			if v := proc.AppVersion; v != nil {
-				message += ", app version " + v.ID + " " + v.Status
+		waiting = func(proc *platform.Process, elapsed time.Duration, silent *silence) {
+			message := "Process " + processID + ": "
+			if proc == nil {
+				message += "not read yet"
+			} else {
+				message += proc.Status
+				if v := proc.AppVersion; v != nil {
+					message += ", app version " + v.ID + " " + v.Status
+				}
+				message += ProcessElapsedSuffix(proc, time.Now())
 			}
-			message += ProcessElapsedSuffix(proc, time.Now())
+			message += silent.String()
 			onProgress(message, waitProgress(elapsed, cfg), 100)
 		}
 	}
-	proc, err := awaitPushes(ctx, client.Pushes, cfg, read, waiting)
+	proc, err := wait[*platform.Process]{
+		timeout: cfg.timeout, pushes: client.Pushes, read: read, waiting: waiting,
+		name: "process " + processID, endedAt: processEndedAt,
+	}.await(ctx)
 	switch {
 	case errors.Is(err, errWaitUp):
 		return nil, platform.NewPlatformError(
 			platform.ErrAPITimeout,
-			fmt.Sprintf("Process %s timed out after %s", processID, cfg.timeout),
+			fmt.Sprintf("Process %s timed out after %s%s", processID, cfg.timeout, silentClause(err)),
 			"Check process status manually with zerops_process",
 		)
 	case err != nil:
 		return nil, err
 	}
 	return proc, nil
+}
+
+// processEndedAt is a process's status and the end time Zerops recorded.
+func processEndedAt(proc *platform.Process) string {
+	at := " " + proc.Status
+	if proc.Finished != nil {
+		at += " at " + *proc.Finished + " by Zerops"
+	}
+	return at
 }
 
 // ProcessElapsedSuffix reports whole seconds since the process started. A
