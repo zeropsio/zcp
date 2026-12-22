@@ -43,7 +43,7 @@ func takeOutTier(appURL string, agent bool) string {
 // client and the tiers main held.
 func takeOutLab(t *testing.T) (lab *newPartLab, hqc hq.Client, draft hq.OpenedChange, head string, bodies map[string]string) {
 	t.Helper()
-	lab = newNewPartLab(t, true, true)
+	lab = newNewPartLab(t, true)
 	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestCarryDroppedParts_NPTakeOut_ADraftThatDropsAPartsSetupRemovesItsTierEnt
 // witness: internal/tools/draft_part_removal.go | return slices.DeleteFunc(declared.SetupNames(), func(setup string) bool { return kept.FindEntry(setup) != nil }), nil → return slices.DeleteFunc(declared.SetupNames(), func(setup string) bool { return kept.FindEntry(setup) == nil }), nil
 func TestCarryDroppedParts_NPKeepsParts_ADraftDroppingNoSetupWritesNothing(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
 	if err != nil {
 		t.Fatal(err)

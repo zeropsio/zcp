@@ -137,32 +137,20 @@ const mateCapabilityPreviews = "previews"
 // (docs/spec-mate.md §2.8e Sleep and wake, Who builds previews).
 const mateCapabilityPreviewsWake = "previews-wake"
 
-// mateCapabilityChangeNumbers says this zcp names a change by its
-// application's number alone on HQ's change routes, in a preview's mark, in
-// the runs value and in the state file's wakes (docs/spec-mate.md §2.8e Who
-// reads a change across repositories): a Mate server that reads only this
-// advertises changes protocol 1 and keeps its one-repository changes.
-const mateCapabilityChangeNumbers = "change-numbers"
-
-// mateCapabilityChangeRepos says this zcp also reads a change as touching
+// mateCapabilityChangeRepos says this zcp reads a change as touching
 // several repositories: a head in each, a build's repositories in its take
 // and finish, the part set's calls, an opening that joins its branch's
 // change (docs/spec-mate.md §2.8e Who reads a change across repositories).
 const mateCapabilityChangeRepos = "change-repos"
 
 // mateCapabilityChangeNext says this zcp also reads HQ's next move on a
-// change (`next`) and plans and words a recipe change by it: a Mate server
-// whose zcp lists it beside change-repos advertises changes protocol 3, and
-// only then does HQ name a recipe change's Mate the one to act on it
+// change (`next`) and plans and words a recipe change by it
 // (docs/spec-mate.md §2.8e Who reads a change across repositories).
 const mateCapabilityChangeNext = "change-next"
 
 // mateCapabilityChangeNewParts says this zcp carries a Draft's new parts
 // into the recipe repository on the Draft's branch (docs/spec-mate.md §2.8b
-// B-10): a Mate server whose zcp lists it beside change-repos and
-// change-next advertises changes protocol 4, and only then does HQ let the
-// recipe repository join a code change (docs/spec-mate.md §2.8e Who reads a
-// change across repositories).
+// B-10, §2.8e Who reads a change across repositories).
 const mateCapabilityChangeNewParts = "change-new-parts"
 
 // mateCapabilityPoolsSleep says this zcp puts a Mate's dev pools to sleep
@@ -171,33 +159,14 @@ const mateCapabilityChangeNewParts = "change-new-parts"
 // (docs/spec-mate.md §2.8f).
 const mateCapabilityPoolsSleep = "pools-sleep"
 
-// mateCapabilityPreviewsCheck says this zcp builds a change's previews only
-// for the builds HQ queues (Accept, Rebuild) and keeps no build check of its
-// own (docs/spec-mate.md §2.8e Who builds previews): HQ acts on nothing by
-// it alone, but a Mate server's ladder counts it on the way to previews
-// protocol 5, so it is listed while a server whose ladder counts it may run
-// beside this zcp — until the Mate floor (mate.MinimumMateVersion) reads 5
-// from previews-handover alone.
-const mateCapabilityPreviewsCheck = "previews-check"
-
 // mateCapabilityPreviewsHandover says this zcp ends a Draft by a handover
 // alone (describe-change handover, a working note leaves it open) and keeps
-// no check of the agent's own: a Mate server whose zcp lists it advertises
-// previews protocol 5 (docs/spec-mate.md §2.8e Handover).
+// no check of the agent's own (docs/spec-mate.md §2.8e Handover).
 const mateCapabilityPreviewsHandover = "previews-handover"
 
-// mateCapabilityPreviewsDraftWake names nothing HQ acts on alone — a wake
-// carries no copy of its own (docs/spec-mate.md §2.8e Sleep and wake) — but
-// a Mate server's ladder counts it on the way to previews protocol 6 and 7,
-// so it is listed while a server whose ladder counts it may run beside this
-// zcp, until the Mate floor reads 7 from stage-hold beside the capabilities
-// of 5.
-const mateCapabilityPreviewsDraftWake = "previews-draft-wake"
-
 // mateCapabilityStageHold says this zcp deploys to each main's preview the
-// commit HQ names for it (stageHead) and leaves a held one as it runs: a Mate
-// server whose zcp lists it advertises previews protocol 7, and only then may a
-// person hold the Mate's stage (docs/spec-mate.md §2.8e Main's preview).
+// commit HQ names for it (stageHead) and leaves a held one as it runs
+// (docs/spec-mate.md §2.8e Main's preview).
 const mateCapabilityStageHold = "stage-hold"
 
 // mateCapabilityServingAsk says this zcp reads ZCP_SERVING_FILE as two lines,
@@ -215,7 +184,7 @@ const mateCapabilityOriginAnswered = "origin-answered"
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return append(append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}, mateCapabilityChangeNewParts), mateCapabilityServingAsk, mateCapabilityOriginAnswered)
+	return append(append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsHandover, mateCapabilityStageHold}, mateCapabilityChangeNewParts), mateCapabilityServingAsk, mateCapabilityOriginAnswered)
 }
 
 // capabilitiesAnswer is zcp capabilities --json.

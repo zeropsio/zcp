@@ -123,8 +123,7 @@ func draftTitle(parts []pooledPlanPart) string {
 // repository. Setups a person wrote that a pool cannot run, in a
 // repository whose state reads, leave the Draft open for the agent's fix on
 // its branch wherever the code is kept (repairOnDraft); a state that does
-// not read refuses before anything is opened. A Mate below changes protocol 4 is refused before
-// anything is written.
+// not read refuses before anything is opened.
 func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, scratch *hq.Scratch, appID, repository, mainHead string, held setupFiles, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
 	// Setups a person wrote that a pool cannot run refuse the plan before
@@ -164,15 +163,17 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 				fmt.Sprintf("The branch %q of this conversation's lease holds this Mate's change of the recipe repository %q, which takes no code repository, so the plan's parts cannot ride on it (refused).", leased, hq.RecipeRepo),
 				"Nothing was written or imported. Acquire a lease of the work the parts belong to, on a branch of its own, then send the same plan again.")
 		}
+		if errors.As(err, &refused) && refused.Reason == reasonMateNeedsUpdate {
+			return mateNeedsUpdate(platform.ErrPrerequisiteMissing, "Nothing was opened, written or imported.", "Send the same plan again after it.")
+		}
 		return pooledHQError("HQ did not open the Draft that carries the parts in "+full, err)
 	}
 	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == ""}
 
 	// Both halves are composed before anything is written: a part another
-	// open Draft carries, what a person wrote that a pool cannot run, a
-	// recipe that does not compose and a Mate HQ does not let the recipe
-	// repository join refuse the plan with nothing on either branch, and the
-	// change this call opened for them closed again. Each step reads what
+	// open Draft carries, what a person wrote that a pool cannot run and a
+	// recipe that does not compose refuse the plan with nothing on either
+	// branch, and the change this call opened for them closed again. Each step reads what
 	// the branches hold, so the same plan sent again after a half write
 	// writes the other half.
 	if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); err != nil {
@@ -606,9 +607,7 @@ func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bu
 }
 
 // joinRecipeRepository has the recipe repository join the Draft, its branch
-// there the same name. HQ lets it only for a Mate at changes protocol 4
-// (change-new-parts): below, it answers branch_in_other_repo, and the plan
-// is refused with nothing written.
+// there the same name, before anything is written on either.
 func (b *pooledBirth) joinRecipeRepository(ctx context.Context, repos partRepositories, draft *planDraft, title string) error {
 	var joined hq.OpenedChange
 	err := b.d.askHQ(ctx, b.progress, "the recipe repository's join", func(ctx context.Context) (err error) {
@@ -629,12 +628,6 @@ func (b *pooledBirth) joinRecipeRepository(ctx context.Context, repos partReposi
 	}
 	if err == nil {
 		return nil
-	}
-	var refused *hq.RefusedError
-	if errors.As(err, &refused) && (refused.Reason == reasonBranchInOtherRepo || refused.Reason == reasonMateNeedsUpdate) {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("HQ does not let the recipe repository %q join change #%d on %q (refused, %s): this Mate's server has not said it reads a change that adds parts, so the parts' tier entries cannot ride on their Draft.", hq.RecipeRepo, draft.number, draft.branch, refused.Reason),
-			"Nothing was written or imported. Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Send the same plan again after it.")
 	}
 	return pooledHQError(fmt.Sprintf("HQ did not let the recipe repository %q join change #%d on %q", hq.RecipeRepo, draft.number, draft.branch), err)
 }

@@ -40,19 +40,17 @@ type newPartLab struct {
 }
 
 // newNewPartLab is the lab with the recipe repository's main holding the
-// tiers when tiers is set, else unborn; newParts says whether the Mate is
-// at changes protocol 4.
-func newNewPartLab(t *testing.T, tiers, newParts bool) *newPartLab {
+// tiers when tiers is set, else unborn.
+func newNewPartLab(t *testing.T, tiers bool) *newPartLab {
 	t.Helper()
-	return newNewPartLabOn(t, tiers, newParts, map[string]string{"index.js": "console.log('app')\n"})
+	return newNewPartLabOn(t, tiers, map[string]string{"index.js": "console.log('app')\n"})
 }
 
 // newNewPartLabOn is the lab with app's main holding files, or HQ's empty
 // first commit for none.
-func newNewPartLabOn(t *testing.T, tiers, newParts bool, files map[string]string) *newPartLab {
+func newNewPartLabOn(t *testing.T, tiers bool, files map[string]string) *newPartLab {
 	t.Helper()
 	f := newFakeHQ(t)
-	f.newParts = newParts
 	lab := newHQLabWithHQ(t, f)
 	if files == nil {
 		f.seed("app")
@@ -138,7 +136,7 @@ func (l *newPartLab) fileAt(repo, ref, path string) string {
 // witness: internal/tools/pooled_draft.go | opened, err = repos.OpenChange(ctx, repository, title, leased) → opened, err = repos.OpenChange(ctx, repository, title, "")
 func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, false, true)
+	lab := newNewPartLab(t, false)
 	lab.leaseBranch("add-site")
 	mainBefore := lab.refHead("app", "refs/heads/main")
 
@@ -172,7 +170,7 @@ func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 // witness: internal/tools/pooled_part.go | branch = draft.branch → branch = "<your branch>"
 func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, false, true)
+	lab := newNewPartLab(t, false)
 
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -200,7 +198,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 // witness: internal/tools/pooled_part.go | case onGitHub: → case false:
 func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnTheDraft(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLabOn(t, false, true, nil)
+	lab := newNewPartLabOn(t, false, nil)
 	lab.hq.mu.Lock()
 	lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
 	lab.hq.mu.Unlock()
@@ -258,7 +256,7 @@ func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnT
 // witness: internal/tools/pooled_part.go | 	if url == "" { → 	if true {
 func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLabOn(t, false, true, nil)
+	lab := newNewPartLabOn(t, false, nil)
 	lab.hq.mu.Lock()
 	lab.hq.lands = true
 	lab.hq.mu.Unlock()
@@ -318,7 +316,7 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 // witness: internal/tools/pooled_part.go | err = b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository) → err = nil
 func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheDraft(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLabOn(t, false, true, nil)
+	lab := newNewPartLabOn(t, false, nil)
 	root := lab.refHead("app", "refs/heads/main")
 	// The earlier release seeded the repository, which HQ's Core refused.
 	lab.hq.refuseWith(http.StatusConflict, "repo_mirrored", "", 1, func(r *http.Request) bool {
@@ -362,16 +360,16 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 	}
 }
 
-// NP-OLD-MATE — A plan adding a part on a Mate below changes protocol 4,
-// whose Draft HQ does not let the recipe repository join, is refused naming
-// the Mate's update, with nothing written on either repository's branch.
-// witness: internal/tools/pooled_draft.go | if err := b.joinRecipeRepository(ctx, repos, draft, title); err != nil { → if err := b.joinRecipeRepository(ctx, repos, draft, title); false && err != nil {
-// witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) { → if true || !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) {
-func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *testing.T) {
+// NP-OLD-MATE — A plan adding a part on a Mate below the version HQ serves is
+// refused naming the Mate's update, with nothing opened or written.
+// witness: internal/tools/pooled_draft.go | if errors.As(err, &refused) && refused.Reason == reasonMateNeedsUpdate { → if false && errors.As(err, &refused) {
+func TestPlanNewPart_NPOldMate_BelowHQsVersionFloorIsRefusedNamingTheUpdate(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, false)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
-	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
+	lab.hq.refuseWith(http.StatusConflict, "conflict", "mate_needs_update", 1, func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
+	})
 
 	err := lab.plan()
 
@@ -381,21 +379,19 @@ func TestPlanNewPart_NPOldMate_BelowChangesProtocol4IsRefusedBeforeAnyWrite(t *t
 	}
 	for _, repo := range []string{"app", hq.RecipeRepo} {
 		if head := lab.refHead(repo, "refs/heads/add-site"); head != "" {
-			t.Errorf("%s's add-site was written (%s) before the refusal", repo, head)
+			t.Errorf("%s's add-site was written (%s)", repo, head)
 		}
 	}
-	if got := lab.refHead(hq.RecipeRepo, "refs/heads/main"); got != groupMain {
-		t.Errorf("the recipe repository's main moved")
-	}
-	if change := lab.hq.answeredOpen("app", "add-site"); change != nil || !strings.Contains(refusal.Message, "closed it again") {
-		t.Errorf("the change the plan opened = %+v, refusal %q: want it closed again, and said", change, refusal.Message)
+	if change := lab.hq.answeredOpen("app", "add-site"); change != nil {
+		t.Errorf("the refused plan left change %+v open", change)
 	}
 }
 
+// witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) { → if true || !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) {
 // witness: internal/tools/pooled_draft.go | if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); err != nil { → if err := b.ridingElsewhere(ctx, repos, scratch, full, held, draft, parts); false && err != nil {
 func TestPlanNewPart_NPElsewhere_APartAnotherDraftCarriesIsRefused(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	if err := lab.plan(); err != nil {
 		t.Fatalf("the first plan: %v", err)
@@ -414,15 +410,15 @@ func TestPlanNewPart_NPElsewhere_APartAnotherDraftCarriesIsRefused(t *testing.T)
 			t.Errorf("%s's other-work was written (%s)", repo, head)
 		}
 	}
-	if change := lab.hq.answeredOpen("app", "other-work"); change != nil {
-		t.Errorf("the change the second plan opened is still open: %+v", change)
+	if change := lab.hq.answeredOpen("app", "other-work"); change != nil || !strings.Contains(refusal.Message, "closed it again") {
+		t.Errorf("the change the second plan opened = %+v, refusal %q: want it closed again, and said", change, refusal.Message)
 	}
 }
 
 // witness: internal/tools/pooled_draft.go | if drafted { → if drafted && false {
 func TestPlanNewPart_NPHealed_APlanSentAgainWritesTheHalfItLacked(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	// The first send's tier push never reached HQ.
 	lab.hq.refuseWith(http.StatusServiceUnavailable, "unavailable", "", 1, func(r *http.Request) bool {
@@ -498,7 +494,7 @@ func TestPlanNewPart_NPPoolOnly_ADraftsNewPartHasItsPoolAndNoStage(t *testing.T)
 // witness: internal/tools/pooled_draft.go | if _, err := pushDraftCommit(ctx, group.scratch, group.base, draft.branch, recipeTierFileBodies(group.tiers), → if _, err := pushDraftCommit(ctx, group.scratch, group.base, draft.branch, nil,
 func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	groupMain := lab.refHead(hq.RecipeRepo, "refs/heads/main")
 
@@ -535,7 +531,7 @@ func TestPlanNewPart_NPTier_TheTierEntriesJoinTheDraftInGroup(t *testing.T) {
 // witness: internal/tools/pooled_draft.go | drafted := draftParts(held, parts) → drafted := parts
 func TestPlanNewPart_NPOnlyNew_APartMainHoldsNeverRidesOnTheDraft(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	app := pooledPartsFromPlan(pooledParts("app"))[0]
 	files, err := ops.SeedFiles([]ops.PoolPart{app.poolPart()}, schema.Embedded())
 	if err != nil {
@@ -568,7 +564,7 @@ func TestPlanNewPart_NPOnlyNew_APartMainHoldsNeverRidesOnTheDraft(t *testing.T) 
 // witness: internal/tools/pooled_draft.go | 			d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo, hq.RecipeBranchRead(d.tiersURL, d.branch)) → 			d.branch, hq.RecipeRepo, strings.Join(d.tiers, "; "), hq.RecipeRepo, "")
 func TestPlanNewPart_NPTierRead_ThePlanSaysHowToReadTheTierEntries(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 
 	if err := lab.plan(); err != nil {
@@ -624,7 +620,7 @@ func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 // witness: internal/tools/pooled_draft.go | draft.tierNote = group.note → draft.tierNote = ""
 func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, false, true)
+	lab := newNewPartLab(t, false)
 	lab.leaseBranch("add-site")
 
 	if err := lab.plan(); err != nil {
@@ -646,7 +642,7 @@ func TestPlanNewPart_NPUntiered_ARecipeWithNoTierLeavesTheSetupsAloneAndSaysSo(t
 // witness: internal/tools/pooled_draft.go | return tier.path == hq.RecipeTierPaths[hq.RecipeTierMate] && tier.refused != "" → return false
 func TestPlanNewPart_NPAgentRefused_AnAgentTierThatRefusesThePartsRefusesThePlan(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
 	// A person wrote the AI Agent tier's services as a flow sequence, which
 	// zcp's edit never rewrites.
@@ -675,7 +671,7 @@ func TestPlanNewPart_NPAgentRefused_AnAgentTierThatRefusesThePartsRefusesThePlan
 // witness: internal/tools/pooled_draft.go | if err == nil && joined.Change.Number != draft.number { → if false && err == nil && joined.Change.Number != draft.number {
 func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	// A person closes the Draft between its open and the recipe
 	// repository's join: HQ answers the join with a recipe change of its own.
@@ -705,7 +701,7 @@ func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testin
 // witness: internal/tools/draft_tier_repair.go | r.Repo == hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) && → r.Repo == hq.RecipeRepo && r.Mergeability != hq.MergeConflict }) &&
 func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -757,7 +753,7 @@ func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.
 // Draft's head in the app and in the recipe repository.
 func clashedDraftLab(t *testing.T, words string) (lab *newPartLab, hqc hq.Client, app, recipe string) {
 	t.Helper()
-	lab = newNewPartLab(t, true, true)
+	lab = newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -874,7 +870,7 @@ func TestDraftTierRepair_NPClashHandBack_AGroupOnlyClashIsRepairedAndHandedOverA
 // witness: internal/tools/draft_tier_repair.go | gained = append(gained, tierTitle(path)) → gained = nil
 func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, false, true)
+	lab := newNewPartLab(t, false)
 	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
 	early := map[string]string{}
 	for tier, path := range hq.RecipeTierPaths {
@@ -920,7 +916,7 @@ func TestDraftTierRepair_NPGained_ATierMainGainedIsNamed(t *testing.T) {
 // witness: internal/tools/pooled_draft.go | commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{base}, Message: message, → commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: nil, Message: message,
 func TestPlanNewPart_NPOnHead_TheSetupsMoveTheDraftsBranchForward(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	work := lab.hq.pushAppBranch("add-site", map[string]string{"site.js": "console.log('site')\n"})
 
@@ -959,7 +955,7 @@ func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T)
 // witness: internal/tools/draft_dropped_pool.go | if c.State != hq.ChangeClosed || c.Branch == "" || len(closed) == len(dropped) { → if c.State != hq.ChangeClosed || c.Branch == "" {
 func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, true)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
@@ -1050,9 +1046,14 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 // witness: internal/tools/pooled_draft.go | if !opened.Created || !errors.As(refusal, &said) || (said.Code != platform.ErrPrerequisiteMissing && said.Code != platform.ErrInvalidParameter) { → if !opened.Created || !errors.As(refusal, &said) {
 func TestPlanNewPart_NPKeepWork_ARefusalNeverClosesAChangeHoldingWork(t *testing.T) {
 	t.Parallel()
-	lab := newNewPartLab(t, true, false)
+	lab := newNewPartLab(t, true)
 	lab.leaseBranch("add-site")
-	work := lab.hq.pushAppBranch("add-site", map[string]string{"site.js": "console.log('site')\n"})
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the first plan: %v", err)
+	}
+	lab.snapshotMate(t.Context())
+	lab.leaseBranch("other-work")
+	work := lab.hq.pushAppBranch("other-work", map[string]string{"site.js": "console.log('site')\n"})
 
 	err := lab.plan()
 
@@ -1060,17 +1061,17 @@ func TestPlanNewPart_NPKeepWork_ARefusalNeverClosesAChangeHoldingWork(t *testing
 	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "holds work of its own") {
 		t.Fatalf("plan = %v, want a refusal that keeps the change holding work open", err)
 	}
-	if change := lab.hq.answeredOpen("app", "add-site"); change == nil {
+	if change := lab.hq.answeredOpen("app", "other-work"); change == nil {
 		t.Error("the change carrying the branch's work was closed")
 	}
-	if head := lab.refHead("app", "refs/heads/add-site"); head != work {
+	if head := lab.refHead("app", "refs/heads/other-work"); head != work {
 		t.Errorf("the branch moved from the work %s to %s", work, head)
 	}
 
 	// HQ refuses the recipe repository's join on a fresh Draft for a reason
 	// of its own: the plan fails, and the change it opened stays for the plan
 	// sent again.
-	fresh := newNewPartLab(t, true, true)
+	fresh := newNewPartLab(t, true)
 	fresh.leaseBranch("add-site")
 	var opens atomic.Int32
 	fresh.hq.refuseWith(http.StatusConflict, "conflict", "busy", 1, func(r *http.Request) bool {
@@ -1163,7 +1164,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 	requireGitForLab(t)
 	t.Run("kept in Mate", func(t *testing.T) {
 		t.Parallel()
-		lab := newNewPartLab(t, false, true)
+		lab := newNewPartLab(t, false)
 		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
 		mainBefore := lab.refHead("app", "refs/heads/main")
 		branch := "mate/" + labMate + "/1"
@@ -1208,7 +1209,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 	})
 	t.Run("kept in Mate, on the lease's Draft", func(t *testing.T) {
 		t.Parallel()
-		lab := newNewPartLab(t, false, true)
+		lab := newNewPartLab(t, false)
 		lab.leaseBranch("add-site")
 		lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
 
@@ -1224,7 +1225,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 	})
 	t.Run("kept on GitHub", func(t *testing.T) {
 		t.Parallel()
-		lab := newNewPartLab(t, false, true)
+		lab := newNewPartLab(t, false)
 		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
 		lab.hq.mu.Lock()
 		lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
@@ -1284,7 +1285,7 @@ func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *t
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lab := newNewPartLab(t, false, true)
+			lab := newNewPartLab(t, false)
 			lab.leaseBranch("add-site")
 			lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": tt.main(lab)})
 			if err := lab.plan(); err == nil {

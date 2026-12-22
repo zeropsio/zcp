@@ -357,7 +357,7 @@ func TestProposeRelease_WhatWaits_ShapeAndNothing(t *testing.T) {
 	}{
 		"nothing waits":           {nil, false, "r", "Nothing waits for release"},
 		"an offer pinned nowhere": {&ReleaseOfferParams{Suggestion: "v1.4.0"}, false, "r", "Nothing waits for release"},
-		"no production yet":       {nil, true, "r", "it merges nothing itself, so the work and the project's setup have to be merged first"},
+		"no production yet":       {nil, true, "r", "it merges nothing itself, so the work and the project's setup have to be on main first"},
 		"no reason":               {offer, false, " ", "reason"},
 	} {
 		_, err := ProposeRelease("pMate", "Tea Shop", fixedID, refused.offer, refused.noProduction, refused.reason)

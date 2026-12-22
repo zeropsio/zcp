@@ -134,11 +134,6 @@ type fakeHQ struct {
 	losing     int
 	loseStatus int
 	loseOn     func(*http.Request) bool
-	// newParts: the lab's Mate is at changes protocol 4 (change-new-parts),
-	// so an opening in the recipe repository naming the branch of its open
-	// code change joins that change; below, HQ refuses it
-	// branch_in_other_repo.
-	newParts bool
 }
 
 // labOpenCap is how many open changes a Mate holds off task in a repository.
@@ -466,10 +461,6 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if code := f.codeChangeOn(in.Repo, in.Branch); code != nil {
-			if !f.newParts {
-				refuse(http.StatusConflict, "conflict", "branch_in_other_repo")
-				return
-			}
 			code.Joined = append(code.Joined, in.Repo)
 			f.writeRefs()
 			writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(*code), Created: false, Joined: true})
@@ -739,8 +730,7 @@ func mateChangeWindow(mine []hq.MateChange) []hq.MateChange {
 
 // labChange is the fake's record of a change: the repository it was opened
 // in, whose head and landing it keeps beside the change, and the
-// repositories that joined it since (only the recipe repository, on a Mate
-// at changes protocol 4).
+// repositories that joined it since (only the recipe repository).
 // labHandover is one handover HQ took: the change, its words and the heads
 // handed over.
 type labHandover struct {

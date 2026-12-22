@@ -404,11 +404,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 		case reasonTooManyOpen:
 			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state, time.Now())
 		case reasonMateNeedsUpdate:
-			// HQ serves change writes only to a Mate whose server and zcp both name a change by
-			// its application's number (docs/spec-mate.md §2.8e Who names changes by number).
-			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrAPIError,
-				"Nothing was opened. HQ takes drafts from this Mate only once its server says it names a change by its number alone, and this Mate's server has not said so yet.",
-				"Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Open the draft again after it.")
+			return hq.OpenedChange{}, "", mateNeedsUpdate(platform.ErrAPIError, "Nothing was opened.", "Open the draft again after it.")
 		}
 	}
 	found, refusal := openUnanswered(target, branch, err, state)
@@ -659,9 +655,21 @@ const reasonTooManyOpen = "too_many_open"
 // recipe repository and a code repository share a change.
 const reasonBranchInOtherRepo = "branch_in_other_repo"
 
-// reasonMateNeedsUpdate is HQ's refusal of a change route this Mate's
-// changes protocol does not reach.
+// reasonMateNeedsUpdate is HQ's refusal of every change route to a Mate whose
+// server has not reported a version at HQ's floor (docs/spec-mate.md §2.8e
+// Which Mate HQ serves).
 const reasonMateNeedsUpdate = "mate_needs_update"
+
+// mateNeedsUpdate is the refusal a call answers when HQ refuses it for
+// reasonMateNeedsUpdate: nothing says what the call left undone, again how it
+// goes on once the Mate is updated.
+func mateNeedsUpdate(code, nothing, again string) *platform.PlatformError {
+	refusal := platform.NewPlatformError(code,
+		nothing+" HQ takes changes only from a Mate at the oldest version it still serves or a newer one, and this Mate has not reported one.",
+		"Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. "+again)
+	refusal.APICode = reasonMateNeedsUpdate
+	return refusal
+}
 
 // reasonBaseOneRepo is HQ's reason for an open that would make a change
 // built on another change's Accepted version span a second repository.

@@ -502,8 +502,7 @@ type OpenedChange struct {
 // open code change on branch that does not touch repo yet joins it (Joined).
 // An open change keeps its title and branch. EditChange can retitle it.
 // HQ refuses a branch another Mate's open change holds (409,
-// reason "branch_taken"), a code repository joining a recipe change, and the
-// recipe repository joining a code change of a Mate below changes protocol 4
+// reason "branch_taken"), a code repository joining a recipe change
 // (409, reason "branch_in_other_repo"), a join of a change built on another
 // change's version (409, reason "base_one_repo"), a branch it keeps for
 // itself — `main`, a full ref, its mate/ namespace (409, reason

@@ -220,11 +220,9 @@ func pairedPools(stateDir string) map[string]string {
 }
 
 // joinRecipeToDraft has the recipe repository join change number on branch,
-// as a plan's new parts do (pooledBirth.joinRecipeRepository): HQ lets it
-// only for a Mate at changes protocol 4.
+// as a plan's new parts do (pooledBirth.joinRecipeRepository).
 func joinRecipeToDraft(ctx context.Context, hqc hq.Client, number int, title, branch string) error {
 	joined, err := hqc.OpenChange(ctx, hq.RecipeRepo, title, branch)
-	var refused *hq.RefusedError
 	switch {
 	case err == nil && joined.Change.Number != number:
 		said := fmt.Sprintf("Nothing was handed over: HQ answered the recipe repository %q's join of change #%d on %q with change #%d of its own, so the Draft is no longer open there.", hq.RecipeRepo, number, branch, joined.Change.Number)
@@ -234,10 +232,6 @@ func joinRecipeToDraft(ctx context.Context, hqc hq.Client, number int, title, br
 			}
 		}
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing, said, "Read status for the change that is open now.")
-	case errors.As(err, &refused) && (refused.Reason == reasonBranchInOtherRepo || refused.Reason == reasonMateNeedsUpdate):
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("Nothing was handed over: the Draft drops setups the recipe's tiers build, and HQ does not let the recipe repository %q join change #%d on %q to remove them with it (refused, %s): this Mate's server has not said it carries a change's parts.", hq.RecipeRepo, number, branch, refused.Reason),
-			"Tell the person the Mate needs an update: a restart of its container installs the current Mate and zcp. Hand over again after it.")
 	case err != nil:
 		return fmt.Errorf("the recipe repository's join of change #%d: %w", number, err)
 	}

@@ -17,10 +17,9 @@ import (
 )
 
 // witness: cmd/zcp/mate.go | []string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, → []string{inventoryVerb, mateCapabilityPreviewsWake,
-// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, → mateCapabilityPreviews, mateCapabilityChangeNumbers,
+// witness: cmd/zcp/mate.go | mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, → mateCapabilityPreviews, mateCapabilityChangeRepos,
 // witness: cmd/zcp/mate.go | mateCapabilityChangeRepos, mateCapabilityChangeNext, → mateCapabilityChangeNext,
 // witness: cmd/zcp/mate.go | mateCapabilityChangeNext, mateCapabilityPoolsSleep, → mateCapabilityChangeNext,
-// witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsCheck, → mateCapabilityPoolsSleep,
 func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -34,7 +33,7 @@ func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 		if err := json.Unmarshal(body, &answer); err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"previews", "previews-wake", "change-repos", "pools-sleep", "previews-check"} {
+		for _, want := range []string{"previews", "previews-wake", "change-repos", "pools-sleep"} {
 			if !slices.Contains(answer.Capabilities, want) {
 				t.Errorf("capabilities = %v, want %s", answer.Capabilities, want)
 			}
@@ -42,13 +41,13 @@ func TestMateStatus_GLPreviews_AdvertisesPreviews(t *testing.T) {
 	})
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsWake, mateCapabilityChangeNumbers, mateCapabilityChangeRepos, → mateCapabilityPreviewsWake, mateCapabilityChangeRepos,
-func TestMateStatus_GLChangeRepos_AdvertisesChangeNumbersAndChangeRepos(t *testing.T) {
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsWake, mateCapabilityChangeRepos, → mateCapabilityPreviewsWake,
+func TestMateStatus_GLChangeRepos_AdvertisesChangeRepos(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		capabilities := readMateStatus("v9.400.0", true).Capabilities
-		if !slices.Contains(capabilities, "change-repos") || !slices.Contains(capabilities, "change-numbers") {
-			t.Errorf("capabilities = %v, want change-numbers and change-repos", capabilities)
+		if !slices.Contains(capabilities, "change-repos") {
+			t.Errorf("capabilities = %v, want change-repos", capabilities)
 		}
 	})
 }
@@ -75,7 +74,7 @@ func TestMateStatus_GLNewParts_ListsChangeNewPartsBesideChangeNext(t *testing.T)
 	})
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsCheck, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold}
+// witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsHandover, mateCapabilityStageHold} → mateCapabilityPoolsSleep, mateCapabilityStageHold}
 func TestMateStatus_GLHandover_AdvertisesTheHandover(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -86,16 +85,13 @@ func TestMateStatus_GLHandover_AdvertisesTheHandover(t *testing.T) {
 }
 
 // The Mate server reads its previews protocol off a ladder of capabilities:
-// previews-check and previews-draft-wake name nothing HQ acts on alone, but
-// the ladder of a server the Mate floor admits counts them, so both stay
-// listed beside the rest of it.
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsCheck, mateCapabilityPreviewsHandover, → mateCapabilityPreviewsHandover,
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsHandover, mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsHandover, mateCapabilityStageHold}
+// the one of a server at the Mate floor counts these.
+// witness: cmd/zcp/mate.go | mateCapabilityPoolsSleep, mateCapabilityPreviewsHandover, → mateCapabilityPreviewsHandover,
 func TestMateStatus_GLLadder_ListsEveryCapabilityTheFloorsLadderCounts(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		capabilities := readMateStatus("v9.400.0", true).Capabilities
-		for _, want := range []string{"previews", "previews-wake", "pools-sleep", "previews-check", "previews-handover", "previews-draft-wake", "stage-hold"} {
+		for _, want := range []string{"previews", "previews-wake", "pools-sleep", "previews-handover", "stage-hold"} {
 			if !slices.Contains(capabilities, want) {
 				t.Errorf("capabilities = %v, want %s", capabilities, want)
 			}
@@ -103,7 +99,7 @@ func TestMateStatus_GLLadder_ListsEveryCapabilityTheFloorsLadderCounts(t *testin
 	})
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityPreviewsDraftWake, mateCapabilityStageHold} → mateCapabilityPreviewsDraftWake}
+// witness: cmd/zcp/mate.go | mateCapabilityPreviewsHandover, mateCapabilityStageHold} → mateCapabilityPreviewsHandover}
 func TestMateStatus_GLStage_AdvertisesTheStageHold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

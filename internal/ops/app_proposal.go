@@ -425,11 +425,11 @@ type ReleaseOfferParams struct {
 }
 
 // FirstRelease is how an application without a production gets one: no
-// release waits there, and HQ refuses the first one while nothing, or not the
-// project's setup, is merged to main. Every answer that names the first
+// release waits there, and HQ refuses the first one while main holds no code,
+// or not the project's setup. Every answer that names the first
 // release says it in these words: what it takes, who makes it, where, what it
 // costs, and no button's name.
-const FirstRelease = "the first release makes it, out of what is already merged to main; it merges nothing itself, so the work and the project's setup have to be merged first. A person makes it on the project's card in Mate, one who works on this project and whose Zerops role allows creating projects: production is a new Zerops project, paid for from then on"
+const FirstRelease = "the first release makes it, out of what main already holds; it merges nothing itself, so the work and the project's setup have to be on main first. A person makes it on the project's card in Mate, one who works on this project and whose Zerops role allows creating projects: production is a new Zerops project, paid for from then on"
 
 // ProposeRelease returns the release that waits (offer, as HQ's Mate state
 // names it; nil when nothing waits) as a release.offer proposal from the

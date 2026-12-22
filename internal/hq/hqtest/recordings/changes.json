@@ -27,8 +27,7 @@
             "heads": {},
             "text": "da0814f687ddbc520b9a60ac99d4a91b8c6f6321aa0dbc8f6805a51de3d508c6",
             "try": [],
-            "state": "working",
-            "head": null
+            "state": "working"
           },
           "versions": [],
           "appId": "app",
@@ -56,16 +55,7 @@
                 "via": "hq"
               }
             }
-          ],
-          "repo": "code",
-          "head": null,
-          "mergedSha": null,
-          "landedHead": null,
-          "mergeability": "unknown",
-          "behind": false,
-          "mergeRoute": {
-            "via": "hq"
-          }
+          ]
         },
         "created": true
       }
@@ -95,8 +85,7 @@
             },
             "text": "0fc98dacd09fa3714340f48ee7e0acfbc08192a2a887169c6cb4277ddff9e271",
             "try": [],
-            "state": "working",
-            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "state": "working"
           },
           "versions": [],
           "appId": "app",
@@ -124,16 +113,7 @@
                 "via": "hq"
               }
             }
-          ],
-          "repo": "code",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "mergedSha": null,
-          "landedHead": null,
-          "mergeability": "unknown",
-          "behind": false,
-          "mergeRoute": {
-            "via": "hq"
-          }
+          ]
         }
       }
     },
@@ -176,8 +156,7 @@
           },
           "text": "a90ec5956eeac39a2dc1bb9acfd9143ea5aadc975c6323388ea4eb82d398733c",
           "try": [],
-          "state": "working",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "state": "working"
         },
         "versions": [],
         "appId": "app",
@@ -208,16 +187,7 @@
               "via": "hq"
             }
           }
-        ],
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
-        }
+        ]
       }
     },
     "edit.combine-none": {
@@ -244,8 +214,7 @@
           },
           "text": "0fc98dacd09fa3714340f48ee7e0acfbc08192a2a887169c6cb4277ddff9e271",
           "try": [],
-          "state": "working",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "state": "working"
         },
         "versions": [],
         "appId": "app",
@@ -273,16 +242,7 @@
               "via": "hq"
             }
           }
-        ],
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
-        }
+        ]
       }
     },
     "edit.scope-invalid": {
@@ -316,8 +276,7 @@
           },
           "text": "43f704a844e4667cc290292fb5165e0c19299e3baf12b20d4f3863705c0a6491",
           "try": [],
-          "state": "working",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "state": "working"
         },
         "versions": [],
         "appId": "app",
@@ -345,16 +304,7 @@
               "via": "hq"
             }
           }
-        ],
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
-        }
+        ]
       }
     },
     "edit.handover-invalid": {
@@ -391,8 +341,7 @@
           },
           "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
           "try": [],
-          "state": "ready",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "state": "ready"
         },
         "versions": [],
         "appId": "app",
@@ -426,15 +375,6 @@
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "at": "2026-11-28T12:00:00Z"
-        },
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
         }
       }
     },
@@ -478,8 +418,7 @@
               "caption": "Kalkulačka"
             }
           ],
-          "state": "ready",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "state": "ready"
         },
         "versions": [],
         "appId": "app",
@@ -513,15 +452,6 @@
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "at": "2026-11-28T12:00:00Z"
-        },
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
         }
       }
     },
@@ -561,8 +491,7 @@
           },
           "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
           "try": [],
-          "state": "ready",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "state": "ready"
         },
         "versions": [],
         "appId": "app",
@@ -596,29 +525,14 @@
             "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           },
           "at": "2026-11-28T12:00:00Z"
-        },
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
         }
       }
     },
     "state.change.unaccepted": {
-      "acceptedHead": null,
       "asks": false,
       "authorUserId": "alice",
-      "behind": false,
       "branch": "feature",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
       "next": {
         "who": [
           "alice"
@@ -628,7 +542,6 @@
       "number": 7,
       "previews": "stop",
       "ready": true,
-      "repo": "code",
       "repos": [
         {
           "acceptedHead": null,
@@ -646,8 +559,7 @@
         },
         "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
         "try": [],
-        "state": "ready",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "state": "ready"
       },
       "standing": {
         "draft": {
@@ -662,16 +574,10 @@
       "updatedAt": "2026-11-28T12:00:00Z"
     },
     "state.change.queued": {
-      "acceptedHead": null,
       "asks": false,
       "authorUserId": "alice",
-      "behind": false,
       "branch": "feature",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
       "next": {
         "who": null,
         "move": "wait-mate"
@@ -688,13 +594,10 @@
         ],
         "origin": "accept",
         "state": "queued",
-        "at": "2026-11-28T12:00:00Z",
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "at": "2026-11-28T12:00:00Z"
       },
       "previews": "stop",
       "ready": true,
-      "repo": "code",
       "repos": [
         {
           "acceptedHead": null,
@@ -712,8 +615,7 @@
         },
         "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
         "try": [],
-        "state": "ready",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "state": "ready"
       },
       "standing": {
         "draft": {
@@ -739,9 +641,7 @@
       ],
       "origin": "accept",
       "state": "queued",
-      "at": "2026-11-28T12:00:00Z",
-      "repo": "code",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "at": "2026-11-28T12:00:00Z"
     },
     "edit.scope-build-open": {
       "route": "PATCH /api/mate/changes/{n}",
@@ -778,16 +678,10 @@
       }
     },
     "state.change.building": {
-      "acceptedHead": null,
       "asks": false,
       "authorUserId": "alice",
-      "behind": false,
       "branch": "feature",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
       "next": {
         "who": "mate",
         "move": "build-preview"
@@ -805,14 +699,10 @@
         ],
         "origin": "accept",
         "state": "building",
-        "at": "2026-11-28T12:00:00Z",
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "at": "2026-11-28T12:00:00Z"
       },
       "previews": "stop",
       "ready": true,
-      "repo": "code",
       "repos": [
         {
           "acceptedHead": null,
@@ -830,8 +720,7 @@
         },
         "text": "8fae9bc4273a181a23325a20ebd607ee65438d523109336db75f2d9d2a99a775",
         "try": [],
-        "state": "ready",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "state": "ready"
       },
       "standing": {
         "draft": {
@@ -866,10 +755,7 @@
           "role": "changed"
         }
       ],
-      "at": "2026-11-28T12:00:00Z",
-      "repo": "code",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      "at": "2026-11-28T12:00:00Z"
     },
     "finish.failed": {
       "route": "POST /api/mate/preview-builds/{buildId}/finish",
@@ -906,17 +792,11 @@
       }
     },
     "state.change.accepted": {
-      "acceptedHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "acceptedVersion": 1,
       "asks": false,
       "authorUserId": "alice",
-      "behind": false,
       "branch": "feature",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
       "newerThanAccepted": false,
       "next": null,
       "number": 7,
@@ -934,14 +814,10 @@
         "version": 1,
         "state": "passed",
         "parts": [],
-        "at": "2026-11-28T12:00:00Z",
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "at": "2026-11-28T12:00:00Z"
       },
       "previews": "run",
       "ready": true,
-      "repo": "code",
       "repos": [
         {
           "acceptedHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -963,19 +839,11 @@
       "updatedAt": "2026-11-28T12:00:00Z"
     },
     "state.change.diverged": {
-      "acceptedHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "acceptedVersion": 1,
       "asks": false,
       "authorUserId": "alice",
-      "behind": false,
       "branch": "feature",
-      "githubBranch": "mate/7-work",
-      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
-      "mirrorDivergedSince": "2026-11-28T12:00:00Z",
       "newerThanAccepted": false,
       "next": {
         "who": null,
@@ -996,19 +864,10 @@
         "version": 1,
         "state": "passed",
         "parts": [],
-        "at": "2026-11-28T12:00:00Z",
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "at": "2026-11-28T12:00:00Z"
       },
       "previews": "run",
-      "pullRequest": {
-        "number": 3,
-        "url": "https://github.com/acme/code/pull/3",
-        "state": "open"
-      },
       "ready": true,
-      "repo": "code",
       "repos": [
         {
           "acceptedHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1074,13 +933,8 @@
               "phase": "build"
             }
           ],
-          "at": "2026-11-28T12:00:00Z",
-          "repo": "code",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "main": "dddddddddddddddddddddddddddddddddddddddd"
-        },
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "checks": []
+          "at": "2026-11-28T12:00:00Z"
+        }
       }
     },
     "checks.log": {
@@ -1154,12 +1008,7 @@
           "snapshot": {
             "services": [],
             "vaultDigest": "snapshot"
-          },
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-          "builtTree": "cccccccccccccccccccccccccccccccccccccccc",
-          "headRef": "refs/changes/7/versions/1/head",
-          "builtRef": "refs/changes/7/versions/1/built"
+          }
         },
         "versions": [
           {
@@ -1169,8 +1018,7 @@
             },
             "title": "Work",
             "acceptedAt": "2026-11-28T12:00:00Z",
-            "acceptedBy": "alice",
-            "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            "acceptedBy": "alice"
           }
         ],
         "previewBuild": {
@@ -1195,10 +1043,7 @@
               "outcome": "ok"
             }
           ],
-          "at": "2026-11-28T12:00:00Z",
-          "repo": "code",
-          "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "main": "dddddddddddddddddddddddddddddddddddddddd"
+          "at": "2026-11-28T12:00:00Z"
         },
         "appId": "app",
         "number": 7,
@@ -1222,13 +1067,7 @@
             "mergeability": "clean",
             "behind": false
           }
-        ],
-        "repo": "code",
-        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "clean",
-        "behind": false
+        ]
       }
     },
     "branch.failed": {
@@ -1654,16 +1493,10 @@
       "updatedAt": "2026-11-28T12:00:00Z"
     },
     "state.change.setup-wait": {
-      "acceptedHead": null,
       "asks": false,
       "authorUserId": "alice",
-      "behind": false,
       "branch": "mate/10",
-      "head": "8888888888888888888888888888888888888888",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
       "next": {
         "who": null,
         "move": "wait-setup"
@@ -1671,7 +1504,6 @@
       "number": 10,
       "previews": "stop",
       "ready": true,
-      "repo": "group",
       "repos": [
         {
           "acceptedHead": null,
@@ -1754,16 +1586,7 @@
                 "via": "hq"
               }
             }
-          ],
-          "repo": "group",
-          "head": "8888888888888888888888888888888888888888",
-          "mergedSha": null,
-          "landedHead": null,
-          "mergeability": "unknown",
-          "behind": false,
-          "mergeRoute": {
-            "via": "hq"
-          }
+          ]
         },
         "created": true
       }
@@ -1823,15 +1646,6 @@
             "group": "8888888888888888888888888888888888888888"
           },
           "at": "2026-11-28T12:00:00Z"
-        },
-        "repo": "group",
-        "head": "8888888888888888888888888888888888888888",
-        "mergedSha": null,
-        "landedHead": null,
-        "mergeability": "unknown",
-        "behind": false,
-        "mergeRoute": {
-          "via": "hq"
         }
       }
     },
@@ -1886,16 +1700,7 @@
                 "via": "hq"
               }
             }
-          ],
-          "repo": "group",
-          "head": "8888888888888888888888888888888888888888",
-          "mergedSha": null,
-          "landedHead": null,
-          "mergeability": "unknown",
-          "behind": false,
-          "mergeRoute": {
-            "via": "hq"
-          }
+          ]
         }
       }
     },
@@ -1952,16 +1757,7 @@
                 "via": "hq"
               }
             }
-          ],
-          "repo": "group",
-          "head": "8888888888888888888888888888888888888888",
-          "mergedSha": null,
-          "landedHead": null,
-          "mergeability": "clean",
-          "behind": false,
-          "mergeRoute": {
-            "via": "hq"
-          }
+          ]
         }
       }
     },
@@ -2061,30 +1857,15 @@
                 "via": "hq"
               }
             }
-          ],
-          "repo": "group",
-          "head": "9999999999999999999999999999999999999999",
-          "mergedSha": null,
-          "landedHead": null,
-          "mergeability": "unknown",
-          "behind": false,
-          "mergeRoute": {
-            "via": "hq"
-          }
+          ]
         }
       }
     },
     "state.change.recipe-invalid": {
-      "acceptedHead": null,
       "asks": false,
       "authorUserId": null,
-      "behind": false,
       "branch": "setup",
-      "head": "9999999999999999999999999999999999999999",
-      "landedHead": null,
       "may": [],
-      "mergeability": "unknown",
-      "mergedSha": null,
       "next": {
         "who": "mate",
         "move": "describe"
@@ -2144,7 +1925,6 @@
           }
         ]
       },
-      "repo": "group",
       "repos": [
         {
           "acceptedHead": null,
