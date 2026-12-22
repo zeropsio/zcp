@@ -295,7 +295,11 @@ func mateStartJob() (childWatch, error) {
 // and project come from the live env store, as the guard's flag does: a unit's
 // own environment carries neither. A restart cut short finds what the keeping
 // and the run left by looking.
+//
+// Each of them runs bare: a panic in any ends the process with its stack on
+// stderr, and systemd starts zcp work again whole (Work).
 func mateLaunchSetup() {
+	ctx := context.Background()
 	// The release starting here moves zcp's pair records before anything reads them (spec-mate §2.8a.4).
 	if err := workflow.MigrateServiceMetas(runtime.ContainerStateDir); err != nil {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
@@ -310,9 +314,9 @@ func mateLaunchSetup() {
 	env := func() func(string) string { return mate.LiveLookup(store) }
 	// The release's move of older leases and pools runs beside the launch:
 	// its writes are the platform's processes, and nothing waits on them.
-	go migrateAtMateStart(env)
+	go tools.MigrateAtMateStart(ctx, env, runtime.ContainerStateDir, logMate)
 	devGitShared, previewReads, passShared, recipeReads, codeMainReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go shareMateState(env, devGitShared, previewReads, passShared, recipeReads, codeMainReads)
+	go tools.ShareMateState(ctx, env, logHQ, devGitShared, previewReads, passShared, recipeReads, codeMainReads)
 	// The dev git observer and the preview pass judge their last read again
 	// each time a main's preview moves and at a merged change's bound: its
 	// copies and previews wait for main to run it (tools.WakeMergedWaits).
@@ -326,179 +330,47 @@ func mateLaunchSetup() {
 		}
 	}
 	devGitReads, passReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go tools.ReadAgainOn(context.Background(), devGitShared, devGitAgain, devGitReads)
-	go tools.ReadAgainOn(context.Background(), passShared, passAgain, passReads)
+	go tools.ReadAgainOn(ctx, devGitShared, devGitAgain, devGitReads)
+	go tools.ReadAgainOn(ctx, passShared, passAgain, passReads)
 	tools.WakeMergedWaits(mainMoved)
-	go keepStandupOnRecipeMerge(env, recipeReads, path)
-	go keepRecipeOnCodeMain(env, codeMainReads)
-	go keepMateDevGit(env, devGitReads)
+	go tools.KeepStandupOnRecipeMerge(ctx, recipeReads, func() {
+		if run := tools.StandupAtBoot(ctx, env, path, logMate); run != nil {
+			run()
+		}
+	})
+	go tools.KeepRecipeOnCodeMain(ctx, env, codeMainReads, logMate)
+	go tools.KeepMateDevGit(ctx, env, devGitReads, logHQ)
 	mains := tools.NewPreviewMains()
-	go keepMatePreviews(env, passReads, mains)
-	go keepMatePools(env)
-	go keepMateCopies(env, path)
+	go tools.KeepMatePreviews(ctx, env, passReads, mains, logHQ)
+	go tools.KeepMatePools(ctx, env, logHQ)
+	go tools.KeepMateCopies(ctx, env, path, logMate)
 	standupDone := make(chan struct{}, 1)
-	go keepMatePreviewBuild(env, previewReads, standupDone, mains)
+	go tools.KeepMatePreviewBuild(ctx, env, previewReads, standupDone, mains, logHQ)
 	runsSet := make(chan struct{})
 	replaceRuns := bootRuns
 	go func() {
 		defer close(runsSet)
 		replaceRuns(env, path)
 	}()
-	run := standupFirstLook(env, path)
+	run := tools.StandupAtBoot(ctx, env, path, logMate)
 	// The server launches beside the runs' replacement, a set of Zerops reads that took 4-12 s
 	// while a whole fleet restarted for one release: it relays the status file on each change.
 	// The stand-up's run still follows the replacement, so its own publishes come after it.
 	go func() {
 		<-runsSet
 		if run != nil {
-			standupRun(run)
+			run()
 			standupDone <- struct{}{}
 		}
 	}()
 }
 
-// migrateAtMateStart isolates the release's move (tools.MigrateAtMateStart)
-// from the supervised server.
-func migrateAtMateStart(env func() func(string) string) {
-	defer func() {
-		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the release's move at start stopped: %v", r))
-		}
-	}()
-	tools.MigrateAtMateStart(context.Background(), env, runtime.ContainerStateDir, logMate)
-}
-
 // bootRuns is mateBootRuns; a var so a test can hold the replacement.
 var bootRuns = mateBootRuns
 
-// mateBootRuns replaces the runs value the previous launch left, isolated
-// from the supervised server.
+// mateBootRuns replaces the runs value the previous launch left.
 func mateBootRuns(env func() func(string) string, statusPath string) {
-	defer func() {
-		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the runs at boot stopped: %v", r))
-		}
-	}()
 	tools.PublishMateRunsAtBoot(context.Background(), env, runtime.ContainerStateDir, statusPath, logMate)
-}
-
-// keepMatePreviews isolates the preview pass from the supervised server.
-func keepMatePreviews(env func() func(string) string, stateRead <-chan hq.MateRead, mains *tools.PreviewMains) {
-	defer func() {
-		if r := recover(); r != nil {
-			logHQ(fmt.Sprintf("the preview pass stopped: %v", r))
-		}
-	}()
-	tools.KeepMatePreviews(context.Background(), env, stateRead, mains, logHQ)
-}
-
-// keepMatePools isolates the dev pools' wake on a turn from the supervised
-// server.
-func keepMatePools(env func() func(string) string) {
-	defer func() {
-		if r := recover(); r != nil {
-			logHQ(fmt.Sprintf("the dev pools' wake on a turn stopped: %v", r))
-		}
-	}()
-	tools.KeepMatePools(context.Background(), env, logHQ)
-}
-
-// keepMateCopies isolates the copy observer from the supervised Mate server.
-func keepMateCopies(env func() func(string) string, statusPath string) {
-	defer func() {
-		if recover() != nil {
-			logMate("copy observer stopped unexpectedly")
-		}
-	}()
-	tools.KeepMateCopies(context.Background(), env, statusPath, logMate)
-}
-
-// shareMateState isolates the one watch of the Mate's state from the
-// supervised server; its readers close when it stops.
-func shareMateState(env func() func(string) string, readers ...chan hq.MateRead) {
-	defer func() {
-		if r := recover(); r != nil {
-			logHQ(fmt.Sprintf("the Mate's state watch stopped: %v", r))
-		}
-	}()
-	tools.ShareMateState(context.Background(), env, logHQ, readers...)
-}
-
-// keepMatePreviewBuild isolates the Preview observer from the supervised server.
-func keepMatePreviewBuild(env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}, mains *tools.PreviewMains) {
-	defer func() {
-		if r := recover(); r != nil {
-			logHQ(fmt.Sprintf("Preview build observer stopped: %v", r))
-		}
-	}()
-	tools.KeepMatePreviewBuild(context.Background(), env, stateRead, standupDone, mains, logHQ)
-}
-
-// keepMateDevGit runs tools.KeepMateDevGit for as long as this process
-// does. A panic in it stops only the keeping, said on stderr: this process
-// supervises the Mate's server, which must outlive it.
-func keepMateDevGit(env func() func(string) string, stateRead <-chan hq.MateRead) {
-	defer func() {
-		if r := recover(); r != nil {
-			logHQ(fmt.Sprintf("keeping the dev services' git stopped: %v", r))
-		}
-	}()
-	tools.KeepMateDevGit(context.Background(), env, stateRead, logHQ)
-}
-
-// keepStandupOnRecipeMerge runs the stand-up each time the recipe
-// repository's main moves (tools.KeepStandupOnRecipeMerge): its first look
-// and its run, as at the start. A panic in it stops only that, said on
-// stderr: this process supervises the Mate's server, which must outlive it.
-func keepStandupOnRecipeMerge(env func() func(string) string, stateRead <-chan hq.MateRead, statusPath string) {
-	defer func() {
-		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the stand-up on the recipe's merges stopped: %v", r))
-		}
-	}()
-	tools.KeepStandupOnRecipeMerge(context.Background(), stateRead, func() {
-		if run := standupFirstLook(env, statusPath); run != nil {
-			standupRun(run)
-		}
-	})
-}
-
-// keepRecipeOnCodeMain proposes the group's first recipe when a code
-// repository's main moves while the recipe repository has none
-// (tools.KeepRecipeOnCodeMain). A panic in it stops only that, said on
-// stderr: this process supervises the Mate's server, which must outlive it.
-func keepRecipeOnCodeMain(env func() func(string) string, stateRead <-chan hq.MateRead) {
-	defer func() {
-		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the recipe on main's moves stopped: %v", r))
-		}
-	}()
-	tools.KeepRecipeOnCodeMain(context.Background(), env, stateRead, logMate)
-}
-
-// standupFirstLook takes tools.StandupAtBoot's bounded first look and hands
-// back the run, nil when there is none. A panic in it ends only the stand-up,
-// said on stderr: this process supervises the Mate's server, which must
-// outlive it.
-func standupFirstLook(env func() func(string) string, statusPath string) (run func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the stand-up at boot stopped: %v", r))
-			run = nil
-		}
-	}()
-	return tools.StandupAtBoot(context.Background(), env, statusPath, logMate)
-}
-
-// standupRun runs the stand-up's run beside the server; a panic in it stops
-// only the stand-up, as in standupFirstLook.
-func standupRun(run func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			logMate(fmt.Sprintf("the stand-up at boot stopped: %v", r))
-		}
-	}()
-	run()
 }
 
 func logMate(line string) { fmt.Fprintf(os.Stderr, "[zcp] service mate: %s\n", line) }

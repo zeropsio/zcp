@@ -117,13 +117,6 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 	beside := make(chan struct{})
 	go func() {
 		defer close(beside)
-		// Isolated as the pass is (service.keepMatePreviews): a panic here stops main's previews
-		// being brought, never the server.
-		defer func() {
-			if r := recover(); r != nil {
-				log(fmt.Sprintf("bringing main's previews to main stopped: %v", r))
-			}
-		}()
 		keepMainsBeside(ctx, deps, mainReads, mains, log)
 	}()
 	defer func() {

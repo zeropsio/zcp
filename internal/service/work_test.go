@@ -1,10 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"slices"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/tools"
 )
 
 type workTrace struct{ events []string }
@@ -45,5 +50,31 @@ func TestWork_WorkLock_HeldLockNoReady(t *testing.T) {
 	d.lock = func() (func(), error) { return func() {}, errors.New("held by another") }
 	if err := work(stopped(), d); err == nil || len(w.events) != 0 {
 		t.Fatalf("a held lock: err %v events %v, want an error, no side work and no READY", err, w.events)
+	}
+}
+
+// A Go panic exits 2, which the unit's RestartPreventExitStatus=2 never starts again; a signal's end it does.
+//
+// witness: internal/service/work.go | 	debug.SetTraceback("crash") → 	debug.SetTraceback("all")
+func TestWork_WorkPanic_KeeperEndsTheProcess(t *testing.T) {
+	const child = "ZCP_TEST_PANICKING_KEEPER"
+	if os.Getenv(child) == "1" {
+		var w workTrace
+		d := w.deps()
+		d.setup = func() {
+			go tools.KeepMatePools(t.Context(), func() func(string) string { panic("the keeper broke") }, logHQ)
+		}
+		_ = work(t.Context(), d)
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$") //nolint:gosec // this test binary, run again as zcp work
+	cmd.Env = append(os.Environ(), child+"=1")
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != -1 {
+		t.Fatalf("zcp work with a panicking keeper: %v, want it ended by a signal, which systemd restarts\n%s", err, out)
+	}
+	if !bytes.Contains(out, []byte("panic: the keeper broke")) || !bytes.Contains(out, []byte("tools.KeepMatePools")) {
+		t.Fatalf("the crash is not said with its stack:\n%s", out)
 	}
 }

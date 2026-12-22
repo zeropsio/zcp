@@ -297,22 +297,16 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 	}
 	o.workers.Go(func() {
 		defer cancel()
-		var err error
-		defer func() {
-			switch {
-			case recover() != nil:
-				err = fmt.Errorf("run Preview build %s: stopped unexpectedly", build.ID)
-			case err != nil && run.Err() == nil:
-				err = fmt.Errorf("run Preview build %s: %w", build.ID, err)
-			default:
-				err = nil
-			}
-			select {
-			case o.done <- previewDone{id: build.ID, job: job, err: err}:
-			case <-ctx.Done():
-			}
-		}()
-		err = o.execute(run, d, &work)
+		err := o.execute(run, d, &work)
+		if err != nil && run.Err() == nil {
+			err = fmt.Errorf("run Preview build %s: %w", build.ID, err)
+		} else {
+			err = nil
+		}
+		select {
+		case o.done <- previewDone{id: build.ID, job: job, err: err}:
+		case <-ctx.Done():
+		}
 	})
 }
 

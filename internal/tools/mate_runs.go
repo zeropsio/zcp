@@ -811,11 +811,6 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 	}
 	p.launch = false
 	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log(fmt.Sprintf("keeping the runs stopped: %v", r))
-			}
-		}()
 		// No reads while unsubscribed: the keeper's value heals at the next
 		// connect, and a fleet's keepers reading every few seconds through a
 		// Zerops-wide drop would load Zerops while it is down.

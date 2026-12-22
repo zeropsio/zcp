@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -21,7 +22,8 @@ type workDeps struct {
 
 // Work is zcp-work.service: the side work the Mate's unit supervisor ran beside the server, without a
 // server (loader design section 6). It takes the Mate's state lock, sets the side work up, tells
-// systemd READY=1 and runs until a signal ends it; the loader restarts it after a zcp commit.
+// systemd READY=1 and runs until a signal ends it; the loader restarts it after a zcp commit. A panic
+// in any of its goroutines ends it whole, its stack on stderr, and systemd starts it again.
 func Work() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -34,6 +36,9 @@ func Work() error {
 }
 
 func work(ctx context.Context, d workDeps) error {
+	// A Go panic exits 2, the one status zcp-work.service does not restart on (RestartPreventExitStatus=2,
+	// a zcp without this verb); at "crash" it ends by SIGABRT instead, which Restart=always answers.
+	debug.SetTraceback("crash")
 	release, err := d.lock()
 	if err != nil {
 		return fmt.Errorf("zcp work: %w", err)
