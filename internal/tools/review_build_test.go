@@ -712,9 +712,9 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | own.http || listens → own.http
+// witness: internal/tools/review_build_run.go | port, public || listens, dynamic) → port, public, dynamic)
 // witness: internal/ops/review_readiness.go | if dynamic { → if false {
-// witness: internal/tools/review_build_run.go | setup, port.Port, own.http || listens → setup, port.Port*0, own.http || listens
+// witness: internal/tools/review_build_run.go | setup, own.pool, port.Port, own.http → setup, own.pool, port.Port*0, own.http
 func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	t.Parallel()
 	const (

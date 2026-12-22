@@ -581,7 +581,7 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 	}
 	c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"api","port":3000,"command":"run api","preview":true}]}`)
 	c.StableNumber = 3
-	c.YAMLFile, c.YAML = "zerops.yaml", "zerops:\n  - setup: apistage\n    run:\n      envVariables:\n        WEB_URL: http://webstage:3000\n"
+	c.YAMLFile, c.YAML = "zerops.yaml", "zerops:\n  - setup: apistage\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      envVariables:\n        WEB_URL: http://webstage:3000\n"
 	// The checkout answers its reads; the copy's container, its supervisor.
 	stub, ok := rig.d.ssh.(*leaseStubSSH)
 	if !ok {

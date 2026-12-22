@@ -88,9 +88,6 @@ type changeDescriptionResult struct {
 	Message  string       `json:"message"`
 	// pressed is what HQ pressed in this call's handover (handoverPressOf).
 	pressed handoverPress
-	// placeholders are the setups of the Draft the code was brought in on
-	// that still build the pool template's page (placeholderSetups).
-	placeholders []string
 }
 
 // handoverPress is what HQ's answer to a handover says the handover started
@@ -463,9 +460,6 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case handedOver && current != nil && step.Told():
 		r.Message = fmt.Sprintf("%s and handed over at %s. %s.", prefix, at, step.Words())
 	case handedOver && current != nil &&
-		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady && born != nil && len(r.placeholders) > 0:
-		r.Message = fmt.Sprintf("%s and handed over at %s, but tell the author nothing yet: main would show Mate's \"Not built yet\" page in place of their app, because the setup %s in zerops.yaml still builds that page. Write its own build, files, port and start there, as the app runs in this Draft, then commit, push and hand over again in this turn: that answer gives you the words.", prefix, at, strings.Join(r.placeholders, ", "))
-	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), r.readyWords(born))
@@ -833,11 +827,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
-	born := workflow.BornOnDraft(stateDir, number)
-	if born != nil {
-		result.placeholders = placeholderSetups(ctx, ssh, workcopy)
-	}
-	result.handover(target.Repo, workcopy.head, step, current, heard, born, func() []topology.DevServerState {
+	result.handover(target.Repo, workcopy.head, step, current, heard, workflow.BornOnDraft(stateDir, number), func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	// callerLines after one space each, none when there are none.
@@ -910,10 +900,11 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 // handoverConfigRefusal refuses handing over the branch the copy holds while
 // its zerops.yaml declares a key as a reference to itself (HC-SELFSHADOW) or
 // fails the checks a deploy of a main's preview of repo runs
-// (HC-ZEROPSCHECK); said is what those checks say without refusing, "" for
+// (HC-ZEROPSCHECK) or those the Accept's build of change number makes
+// (HC-PREVIEWCHECK); said is what those checks say without refusing, "" for
 // nothing. A copy holding another branch, or a file not read, refuses nothing:
 // the Accept build reads the file.
-func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, held descriptionCopy) (said string, refusal error) {
+func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy) (said string, refusal error) {
 	if deps.SSH == nil || held.checkout != "" {
 		return "", nil
 	}
@@ -924,7 +915,7 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 	if refusal := handoverShadowRefusal(file, body); refusal != nil {
 		return "", refusal
 	}
-	return handoverDeployChecks(ctx, deps, appID, repo, file, body)
+	return handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, number, held))
 }
 
 // handoverDeployChecks runs on body, the zerops.yaml kept as file, the checks
@@ -933,8 +924,10 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 // refuses, or the local check fails, refuses the hand-over in their words; the
 // local check's warnings and a Zerops that does not answer are said. A part
 // the change adds has no main's preview yet and an unrecorded setup is no
-// hostname-shaped guess: the Accept build checks both.
-func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string) (string, error) {
+// hostname-shaped guess: the Accept build checks both. What the Accept build
+// itself would refuse of held refuses here too (previewRefusal), for an added
+// part as for any other.
+func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string, held handoverCopy) (string, error) {
 	if deps.Client == nil {
 		return "", nil
 	}
@@ -968,6 +961,11 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 	answering := true // after one unanswered Zerops check, the later setups get zcp's own check only
 	for _, stage := range stages {
 		target, err := ops.FindService(services, stage.Hostname)
+		if refused := held.previewRefusal(ctx, body, stage.SetupName, reviewPoolForStage(metas, appID, repo, stage.Hostname), target); refused != "" {
+			return "", platform.NewPlatformError(platform.ErrInvalidZeropsYml,
+				fmt.Sprintf("Not handed over: the Preview of %s would fail or show no app when the person accepts it: %s", stage.Hostname, refused),
+				"Fix it in this copy, then commit, push and hand over again in this turn.")
+		}
 		if err != nil {
 			continue
 		}
@@ -1023,20 +1021,6 @@ func handoverShadowRefusal(file, body string) error {
 		fmt.Sprintf("Not handed over: %s on this branch declares %s as a reference to itself. Stage and production read the literal text there, while this Draft's dev servers read the value the container inherits, so trying the Draft does not show it.",
 			cmp.Or(doc.File, file), strings.Join(named, ", ")),
 		selfShadowWords(strings.Join(slices.Sorted(maps.Keys(shadows)), ", "))+" Then commit, push and hand over again.")
-}
-
-// placeholderSetups names the setups of the zerops file held keeps that still
-// build the pool template's page; none for a file not read, which the
-// Preview's build meets.
-func placeholderSetups(ctx context.Context, ssh ops.SSHDeployer, held descriptionCopy) []string {
-	if ssh == nil || held.checkout != "" {
-		return nil
-	}
-	_, body, err := ops.ReadRepoConfigFile(ctx, ssh, held.name, held.root)
-	if err != nil {
-		return nil
-	}
-	return ops.PlaceholderSetups(body)
 }
 
 // describeWriteBound bounds describe-change's HQ write and the reads of its
@@ -1604,7 +1588,7 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	if refusal := handoverCopyRefusal(addressed); refusal != nil {
 		return nil, "", refusal
 	}
-	checked, refusal := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, addressed)
+	checked, refusal := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, number, addressed)
 	if refusal != nil {
 		return nil, "", refusal
 	}

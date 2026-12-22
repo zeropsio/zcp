@@ -1622,19 +1622,10 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		return ops.CommitSource{}, fmt.Errorf("open stage source: %w", err)
 	}
 	own, setup := s.binding.own(opened.ZeropsYaml), s.binding.part.Setup
-	listener, listens := devsup.Server{}, false
-	if !own.http && own.dynamic && own.pool != "" {
-		listener, listens = reviewDeclaredListener(opened.DevServersJSON, own.pool)
-	}
 	port, _ := ops.PreferredHTTPPort(own.stage.Ports)
-	stage, err := ops.ReviewStageSetup(opened.ZeropsYaml, setup, port.Port, own.http || listens, own.dynamic)
+	stage, err := reviewStageOf(opened.ZeropsYaml, opened.DevServersJSON, setup, own.pool, port.Port, own.http, own.dynamic)
 	if err != nil {
 		_ = opened.Archive.Close()
-		var missingPort *ops.ReviewStagePortError
-		if listens && errors.As(err, &missingPort) {
-			err = fmt.Errorf("part %s's dev server %s listens on %d; setup %s declares no HTTP port in run.ports: add the port and a real start, or for a worker take the port off the dev server",
-				setup, listener.Name, listener.Port, setup)
-		}
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
 	yaml := stage.Yaml
@@ -1648,6 +1639,24 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 	}
 	opened.ZeropsYaml = yaml
 	return opened, nil
+}
+
+// reviewStageOf prepares setup of the zerops.yaml body as a part's Preview
+// deploys it. The part serves HTTP when public says so, its setup declares an
+// HTTP port, or declaration, the .zcp/dev-servers.json, has a server of pool
+// that listens; a dynamic part that serves HTTP without a port is refused.
+func reviewStageOf(body, declaration, setup, pool string, port int, public, dynamic bool) (ops.ReviewStage, error) {
+	listener, listens := devsup.Server{}, false
+	if !public && dynamic && pool != "" {
+		listener, listens = reviewDeclaredListener(declaration, pool)
+	}
+	stage, err := ops.ReviewStageSetup(body, setup, port, public || listens, dynamic)
+	var missingPort *ops.ReviewStagePortError
+	if listens && errors.As(err, &missingPort) {
+		return stage, fmt.Errorf("part %s's dev server %s listens on %d; setup %s declares no HTTP port in run.ports: add the port and a real start, or for a worker take the port off the dev server",
+			setup, listener.Name, listener.Port, setup)
+	}
+	return stage, err //nolint:wrapcheck // each caller names what it prepared the setup for
 }
 
 // reviewDeclaredListener is the candidate declaration's proof that this

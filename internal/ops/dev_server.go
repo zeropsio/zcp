@@ -1766,6 +1766,21 @@ func runHealthProbeOnce(parent context.Context, ssh SSHDeployer, hostname string
 	}
 }
 
+// LocalHTTPStatus is the HTTP status hostname answers on port at path, asked
+// once from inside it; 0 when nothing answered.
+func LocalHTTPStatus(ctx context.Context, ssh SSHDeployer, hostname string, port int, path string) int {
+	const wait = 5
+	ctx, cancel := context.WithTimeout(ctx, wait*time.Second+probeTimeoutSlack)
+	defer cancel()
+	out, err := ssh.ExecSSH(ctx, hostname, fmt.Sprintf("curl -s -o /dev/null -w '%%{http_code}' --max-time %d %s",
+		wait, shellQuote(fmt.Sprintf("http://localhost:%d%s", port, path))))
+	if err != nil {
+		return 0
+	}
+	status, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return status
+}
+
 // applyProbeSuccess fills in result fields for a successful probe.
 func applyProbeSuccess(result *DevServerResult, probeLine string, elapsedMs int64, name string) {
 	var httpCode int

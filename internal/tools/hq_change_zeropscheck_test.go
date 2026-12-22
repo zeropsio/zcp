@@ -70,7 +70,7 @@ func TestHandover_HCZeropsCheck_WhatZeropsRefusesIsRefusedBeforeHQHearsIt(t *tes
 			if tt.zerops != nil {
 				client.WithError("ValidateZeropsYaml", tt.zerops)
 			}
-			said, err := handoverDeployChecks(context.Background(), ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir}, "app-1", "web", "zerops.yaml", cmp.Or(tt.body, yaml))
+			said, err := handoverDeployChecks(context.Background(), ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir}, "app-1", "web", "zerops.yaml", cmp.Or(tt.body, yaml), handoverCopy{})
 			if asked := len(client.CapturedValidateZeropsYaml); asked != tt.wantAsked {
 				t.Fatalf("Zerops was asked %d times, want %d", asked, tt.wantAsked)
 			}

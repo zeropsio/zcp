@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -199,6 +200,16 @@ func ReadRepoConfigFile(ctx context.Context, ssh SSHDeployer, hostname, dir stri
 		return "", "", nil
 	}
 	return file, body, nil
+}
+
+// ReadDevServerDeclaration reads .zcp/dev-servers.json in hostname's dir, ""
+// when it holds none or did not read.
+func ReadDevServerDeclaration(ctx context.Context, ssh SSHDeployer, hostname, dir string) string {
+	out, err := ssh.ExecSSH(ctx, hostname, "cat "+shellQuote(strings.TrimSuffix(cmp.Or(dir, LeaseWorkDir), "/")+"/"+devsup.DeclarationPath)+" 2>/dev/null")
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // DevSetupAdoption is what AdoptSupervisorInDevSetup did to a dev setup.
