@@ -64,6 +64,9 @@ type PublicAccessObserved struct {
 	Subdomain SubdomainState
 	Domains   []string // custom domains routed to this service
 	Listener  bool     // an HTTP listener exists now (false for a deferred-start dev runtime before the dev server runs)
+	// Portless is true when the version the runtime runs declares no HTTP port.
+	// Zerops itself switches the subdomain off when such a version goes live.
+	Portless bool
 }
 
 // PublicAccessRecord is what ServiceMeta persists per hostname (E9): the
@@ -72,8 +75,8 @@ type PublicAccessObserved struct {
 type PublicAccessRecord struct {
 	Intent PublicAccessIntent `json:"intent"`
 	// SubdomainEnabledByZcpAt is the RFC3339 timestamp of zcp's one-time
-	// auto-enable (PA-1). Once set, zcp never auto-enables again for this
-	// hostname (PA-2).
+	// auto-enable (PA-1). While it is set, zcp never auto-enables again for
+	// this hostname (PA-2).
 	SubdomainEnabledByZcpAt string `json:"subdomainEnabledByZcpAt,omitempty"`
 }
 
@@ -84,15 +87,20 @@ type PublicAccessRecord struct {
 //
 // Rules, in order:
 //  1. Domains ≠ ∅ ⇒ Intent = domain (PA-3) — domains win over everything.
-//  2. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain, domain} ⇒ Intent = none
+//  2. Stamped ∧ observed off ∧ Portless ∧ Intent ∈ {auto, subdomain} ⇒ the
+//     stamp is cleared (PA-2 — Zerops switched it off with the port, nobody did).
+//  3. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain, domain} ⇒ Intent = none
 //     (PA-2 — the user switched it off after zcp's one-time auto-enable).
-//  3. Remaining domain intent ⇒ Intent = auto (PA-3 — the domain was removed).
-//  4. Otherwise unchanged.
+//  4. Remaining domain intent ⇒ Intent = auto (PA-3 — the domain was removed).
+//  5. Otherwise unchanged.
 func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (PublicAccessRecord, bool) {
 	out := rec
 	switch {
 	case len(obs.Domains) > 0:
 		out.Intent = PublicAccessDomain
+	case rec.SubdomainEnabledByZcpAt != "" && obs.Subdomain == SubdomainOff && obs.Portless &&
+		(rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain):
+		out.SubdomainEnabledByZcpAt = ""
 	case rec.SubdomainEnabledByZcpAt != "" && obs.Subdomain == SubdomainOff &&
 		(rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain || rec.Intent == PublicAccessDomain):
 		out.Intent = PublicAccessNone

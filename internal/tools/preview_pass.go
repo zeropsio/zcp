@@ -500,6 +500,9 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, s.svc, true); err != nil {
 		return fmt.Sprintf("could not prepare %s for main: %v", hostname, err), "", false
 	}
+	if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil {
+		return fmt.Sprintf("did not deploy main to %s: %v", hostname, err), "", false
+	}
 	result, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
 		ServiceID: s.svc.ID, Hostname: hostname, Setup: s.setup,
 		Repository: app + "/" + s.repo, Commit: s.main,

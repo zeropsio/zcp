@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -93,13 +94,53 @@ func ensureDevServerPublicAccess(
 // agent's tools never deploy a stage half (DP-8): zcp's own commit deploys of
 // main — the stand-up's birth and the preview pass — are its only deploys, so
 // each one that went active switches the subdomain on as a zerops_deploy
-// would, at most once and only as its public-access intent allows. Without
-// it no stage in a Mate ever had a public address. Answers what it could not
-// do.
+// would, at most once and only as its public-access intent allows. A main with
+// no HTTP port has nothing to switch on. Answers what it could not do.
 func openMainsPreview(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir, hostname string) []string {
+	portless, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, hostname)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if portless {
+		return nil
+	}
 	result := &ops.DeployResult{}
 	ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, hostname, result)
 	return result.Warnings
+}
+
+// recordMainsPublicAccess reconciles the public-access record of a main's
+// preview with the version it runs now (PA-2), and reports whether that version
+// has no HTTP port. It runs before and after each deploy of main: once a
+// version without a port is live, nothing shows whether a person switched the
+// subdomain off before it.
+func recordMainsPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir, hostname string) (portless bool, err error) {
+	meta, err := workflow.FindServiceMeta(stateDir, hostname)
+	if err != nil {
+		return false, fmt.Errorf("read the public-access record of %s: %w", hostname, err)
+	}
+	svc, eligible, err := serviceEligibleForSubdomain(ctx, client, meta, projectID, hostname)
+	if err != nil {
+		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
+	}
+	if !eligible || meta == nil {
+		return false, nil
+	}
+	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
+	if err != nil {
+		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
+	}
+	obs.Observed.Portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
+	rec, changed := topology.ReconcilePublicAccess(meta.PublicAccessFor(hostname), obs.Observed)
+	if changed {
+		if err := workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
+			m.SetPublicAccess(hostname, rec)
+			return nil
+		}); err != nil {
+			return false, fmt.Errorf("record the public access of %s: %w", hostname, err)
+		}
+	}
+	return obs.Observed.Portless, nil
 }
 
 // ensurePublicAccessAt is ensurePublicAccess's body. listener nil derives

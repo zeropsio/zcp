@@ -2933,8 +2933,12 @@ intent allows and a person opens `main` at its address; so does a pass that find
 running `main` with no address, so a stage the stand-up made without one gets it without waiting
 for `main` to move. Once is zcp's own record (the stage's `subdomainEnabledByZcpAt`): the platform
 keeps no history of a subdomain's switches a pass could read whole, so a subdomain someone switched
-off before zcp ever switched it on is switched on once, and one zcp switched on is never switched
-on again. A commit whose deploy failed on the stage is left failed until `main`
+off before zcp ever switched it on is switched on once, and one zcp switched on that is off while
+its version has an HTTP port is never switched on again: a person closed it. Zerops itself switches
+the subdomain off when a version with no HTTP port goes live. zcp then drops the record and keeps the
+intent, so the next `main` with a port gets its address (MR-FIRSTPORT). Before each deploy zcp
+records what it observes, so a person's close made while `main` had a port stays closed through a
+`main` without one. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).

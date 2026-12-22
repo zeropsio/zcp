@@ -69,6 +69,20 @@ func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 			wantChange: true,
 		},
 		{
+			name:       "stamped, off, no port, domain removed => none",
+			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Portless: true},
+			wantIntent: PublicAccessNone,
+			wantChange: true,
+		},
+		{
+			name:       "none+stamp+off, no port => none, unchanged",
+			rec:        PublicAccessRecord{Intent: PublicAccessNone, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Portless: true},
+			wantIntent: PublicAccessNone,
+			wantChange: false,
+		},
+		{
 			name:       "none+off => none, unchanged",
 			rec:        PublicAccessRecord{Intent: PublicAccessNone},
 			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
@@ -101,6 +115,21 @@ func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 				t.Errorf("second reconcile = %+v, changed = %v, want %+v, changed = false", again, changedAgain, out)
 			}
 		})
+	}
+}
+
+// witness: internal/topology/public_access.go | obs.Subdomain == SubdomainOff && obs.Portless && → obs.Subdomain == SubdomainOff && false &&
+func TestReconcilePublicAccess_PAPortless_ClearsTheStampAndKeepsTheIntent(t *testing.T) {
+	t.Parallel()
+	for _, intent := range []PublicAccessIntent{PublicAccessAuto, PublicAccessSubdomain} {
+		rec := PublicAccessRecord{Intent: intent, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"}
+		out, changed := ReconcilePublicAccess(rec, PublicAccessObserved{Subdomain: SubdomainOff, Portless: true})
+		if want := (PublicAccessRecord{Intent: intent}); out != want || !changed {
+			t.Errorf("record = %+v, changed = %v, want %+v, changed = true", out, changed, want)
+		}
+		if !ShouldAutoEnableSubdomain(out, PublicAccessObserved{Subdomain: SubdomainOff, Listener: true}) {
+			t.Errorf("intent %s: the next version with a port gets no subdomain", intent)
+		}
 	}
 }
 
