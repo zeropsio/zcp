@@ -721,7 +721,16 @@ Pinned by `TestProjectActivity`, `TestProjectActivity_MultipleConcurrentOps`,
 
 ### 3.6 A call holds until its end, streaming — the process model
 
-Every zcp tool call that changes the platform holds until the change ends, and streams while it holds. No call answers "running" and asks to be sent again.
+The contract, the same for every call:
+
+1. **Ask Zerops' API first.** A state comes from the direct read of the thing itself: a process by its id, a service by its id, the project's own service list. Making it faster means choosing better when and how to ask, never reading something else instead. A search (`…/search`) trails the truth by seconds to minutes, so it is read only where that harms nobody, and the place says why in the code.
+2. **Follow over the WebSocket wherever Zerops has one.** Its message ends the wait at once: it wakes the read, and the read by id says the end. That read also comes on its own, so a message that is late or lost costs seconds, not the call.
+3. **An asynchronous action has a process id, and somebody follows it to its end.** Either the call hands the id back and another layer follows it, or zcp follows it itself and turns the asynchronous action into a synchronous call that streams its progress.
+4. **An action with several processes reports each one as it ends, and the whole at the end.**
+
+What does not meet it yet: verify, events, the dev server, mount, export and the version names of the envelope still read a search (1); the tools always follow to the end, and no input asks for the id alone (3); an import follows its processes one after another, so the end of a later one is told only after the earlier ones ended (4).
+
+Today every zcp tool call that changes the platform holds until the change ends, and streams while it holds. No call answers "running" and asks to be sent again.
 
 - **Three kinds of Zerops call.** A read (lists, one service, one process) and `CreateAppVersion` answer at once. A change (start, stop, restart, reload, autoscaling, delete, subdomain, env writes, build and deploy, redeploy) answers a *process receipt* at once, and the work goes on in that process. An import (`POST /project/{id}/service-stack/import`) answers only once the platform has written its stacks, and each stack in the answer carries the processes that create its containers.
 - **Each request has a bound.** Every request is cut at `platform.DefaultAPITimeout` (10 s), a service import included, except the archive upload: it has its own client and is cut only after `UploadStall` with no bytes sent. Work that outlasts the bound runs in a process the answer names, and the caller follows that process by its id; a request cut off is uncertain and read back, never sent again.
