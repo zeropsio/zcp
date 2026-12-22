@@ -343,13 +343,13 @@ func resolvePeer(peers hq.PeerList, to, owner string) (hq.Peer, string) {
 	var waits, closed []hq.Unreached
 	if to != "" {
 		for _, p := range peers.Mates {
-			if strings.EqualFold(p.MateName, to) {
+			if goesBy(p.MateName, to) {
 				mates = append(mates, p)
 			}
 		}
 		for _, u := range peers.Unreached {
 			switch {
-			case !strings.EqualFold(u.MateName, to):
+			case !goesBy(u.MateName, to):
 			case u.Reason == hq.PeerWaitsForSend:
 				waits = append(waits, u)
 			default:
@@ -378,6 +378,15 @@ func resolvePeer(peers hq.PeerList, to, owner string) (hq.Peer, string) {
 	return hq.Peer{}, "There is no Mate you can ask by that name, so nothing was sent. " + listMates(peers, "", owner)
 }
 
+// goesBy is whether to names the Mate HQ calls name, in any case: the whole
+// name, or its last part where HQ holds a born Mate's as "<project> - <mate>".
+func goesBy(name, to string) bool {
+	if i := strings.LastIndex(name, " - "); i >= 0 && strings.EqualFold(name[i+len(" - "):], to) {
+		return true
+	}
+	return strings.EqualFold(name, to)
+}
+
 // waitsForSend is whether HQ refused an ask because some of the people who
 // use the asking Mate cannot open the asked Mate's project, with HQ's words.
 // Such an ask waits for a person's Send instead.
@@ -400,7 +409,8 @@ const waitingWordsMax = 8000
 // what an approval carries refuse it.
 func waitingAsk(id string, peer hq.Peer, in MessageMateInput, said string) (*ops.OrgProposalResult, string) {
 	words := strings.TrimSpace(in.Words)
-	if text := strings.TrimSpace(in.AttachmentText); text != "" {
+	// The excerpt keeps its first line's indentation: code reads by it.
+	if text := strings.TrimRight(strings.TrimLeft(in.AttachmentText, "\r\n"), " \t\r\n"); text != "" {
 		title := strings.TrimSpace(in.AttachmentTitle)
 		if title == "" {
 			title = "Attached"
@@ -436,7 +446,7 @@ func sentWords(sent hq.SentMessage) string {
 	case hq.DeliveryOnWake:
 		return to + " It is asleep, so it gets the message once it wakes. Its answer comes back here then." + later
 	case hq.DeliveryOnSignIn:
-		return to + " It is not signed in, so it gets the message once your owner signs it in. Its answer comes back here then." + later
+		return to + " It is not signed in, so it gets the message once its owner signs it in. Its answer comes back here then." + later
 	case hq.DeliveryOnUpdate:
 		return to + " It needs an update, so it gets the message once it updates. Its answer comes back here then." + later
 	}
@@ -470,8 +480,6 @@ func sendRefusal(err error) string {
 		return "Your owner's Mates sent the most messages allowed this hour; try later or ask your owner."
 	case "not_found/mate_not_found":
 		return "There is no Mate you can ask by that name, so nothing was sent."
-	case "forbidden/project_not_reached":
-		return reachedWords(refused.Said)
 	case "forbidden/owner_only":
 		return unaskableWords(hq.Unreached{Reason: hq.PeerOwnerOnly, Words: refused.Said})
 	case "conflict/self":

@@ -36,7 +36,6 @@ var askablePeers = hq.PeerList{
 // witness: internal/tools/mate_messages.go | case len(closed) == 1: → case len(closed) == 9:
 // witness: internal/tools/mate_messages.go | case len(peers.Unreached) > 0: → case len(peers.Unreached) > 9:
 // witness: internal/tools/mate_messages.go | b.WriteString("\nNot askable from here:") → b.WriteString("")
-// witness: internal/tools/mate_messages.go | 		return reachedWords(refused.Said) → 		return notReachedWords
 func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -68,18 +67,26 @@ func TestResolvePeer_MMAskable_OnlyAMateEveryoneCanOpenIsAskedAndTheRestSayWhy(t
 	if got := listMates(hq.PeerList{}, "", ""); got != noPeers {
 		t.Errorf("listMates(none) = %q, want %q", got, noPeers)
 	}
-	if got := sendRefusal(&hq.RefusedError{Status: 403, Code: "forbidden", Reason: "project_not_reached", Said: hqLackingWords}); got != hqLackingWords {
-		t.Errorf("sendRefusal(project_not_reached) = %q, want HQ's words", got)
-	}
 }
 
-// witness: internal/tools/mate_messages.go | strings.EqualFold(p.MateName, to) → p.MateName == to
+// witness: internal/tools/mate_messages.go | return strings.EqualFold(name, to) → return name == to
+// witness: internal/tools/mate_messages.go | strings.EqualFold(name[i+len(" - "):], to) → false
 // witness: internal/tools/mate_messages.go | case len(mates) == 1: → case len(mates) == 9:
 func TestResolvePeer_MateNameInAnyCase_NamesThatMate(t *testing.T) {
 	t.Parallel()
 	peer, refusal := resolvePeer(messagePeers, " rhea ", "")
 	if refusal != "" || peer.ProjectID != "p-shop" {
 		t.Errorf("resolvePeer = %+v, %q; want p-shop and no refusal", peer, refusal)
+	}
+	// HQ holds a born Mate's name as "<project> - <mate>".
+	born := hq.PeerList{Mates: []hq.Peer{{ProjectID: "p-bill", MateName: "Billing - Vera"}}}
+	for _, to := range []string{"vera", "billing - vera"} {
+		if peer, refusal := resolvePeer(born, to, ""); peer.ProjectID != "p-bill" {
+			t.Errorf("resolvePeer(%q) = %+v, %q; want p-bill", to, peer, refusal)
+		}
+	}
+	if peer, _ := resolvePeer(born, "Billing", ""); peer.ProjectID != "" {
+		t.Errorf("resolvePeer(Billing) = %+v; want no Mate, a project is not its Mate", peer)
 	}
 }
 
@@ -192,6 +199,17 @@ func TestResolvePeer_MMWaits_AColleaguesMateIsAskedAtOnceOrItsAskWaitsForASendOr
 		if !strings.Contains(ask.Note, want) {
 			t.Errorf("note %q lacks %q", ask.Note, want)
 		}
+	}
+	// witness: internal/tools/mate_messages.go | strings.TrimLeft(in.AttachmentText, "\r\n") → strings.TrimSpace(in.AttachmentText)
+	in.AttachmentText = "\n    if ok:\n    return\n"
+	if ask, refusal = waitingAsk("prop-3", peer, in, said); refusal != "" {
+		t.Fatalf("waitingAsk refused: %s", refusal)
+	}
+	if err := json.Unmarshal(ask.Proposal.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if want := ":\n    if ok:\n    return"; !strings.HasSuffix(params.Words, want) {
+		t.Errorf("waiting words %q lose the excerpt's indentation, want them to end %q", params.Words, want)
 	}
 	in.AttachmentText = strings.Repeat("x", waitingWordsMax)
 	if _, refusal := waitingAsk("prop-2", peer, in, said); !strings.Contains(refusal, "shorter excerpt") {

@@ -34,7 +34,7 @@ func (s MateState) Chief() (*Chief, error) {
 
 // Owner is the Zerops user id of the Mate's owner, "" for none or from an
 // HQ that does not send it; read with the chief part.
-func (s MateState) Owner() (string, error) { return factOf(s, "chief", s.facts.OwnerUserID) }
+func (s MateState) Owner() (string, error) { return factOf(s, "ownerUserId", s.facts.OwnerUserID) }
 
 func matePartOfFact(fact string) (MatePart, bool) {
 	switch fact {
@@ -50,7 +50,7 @@ func matePartOfFact(fact string) (MatePart, bool) {
 		return MatePartInventoryBranches, true
 	case "problems":
 		return MatePartProblems, true
-	case "chief":
+	case "chief", "ownerUserId":
 		return MatePartChief, true
 	case "startCandidates", "newWorkStart", "newDraft":
 		return MatePartStartCandidates, true

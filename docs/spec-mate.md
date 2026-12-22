@@ -3616,7 +3616,7 @@ asks an Admin themselves, in Mate or in Zerops. Act:
 `start` | `stop`), `zerops_org_propose_env`, `zerops_org_propose_domain`, `zerops_org_propose_access`,
 and `zerops_org_propose_message` where `zerops_message_mate` is not offered, else `zerops_board_propose` for another person's Mate (§6.11). Also `zerops_knowledge`, and in a Mate's
 container `zerops_publish_page` (§5.9) and `zerops_list_mates` / `zerops_message_mate` (§6.10), which
-reach only its person's own Mates. The single-project surface acts on the empty own project and
+reach its person's own Mates and the colleagues' Mates HQ lets it ask. The single-project surface acts on the empty own project and
 is not registered. A project's kind: the Chief registration; a Mate is tagged `mate` and runs a `zcp@*`
 service, its name the part of the project name after the last `" - "`; production and stage are
 named `"<application> - production"` / `"- stage"`. HQ is the configured shared origin (§3.5),
@@ -3840,7 +3840,7 @@ Mate, and to answer short. In a Mate's container the Chief messages its person's
 `zerops_message_mate` (§6.10), no card: one message per Mate, several in the same turn, never waiting
 or polling; each answer wakes it as a new message, and once every asked Mate has answered it gives the
 person one summary of what each did, what is left and what waits for review. A colleague's Mate,
-which no message or card of the Chief reaches (HQ keeps messages within one owner's Mates), gets its work as a Board task the
+listed with its owner's name, may be asked a question the same way, but gets its work as a Board task the
 Chief proposes with `zerops_board_propose` and the person puts for that Mate, whose person takes it (§6.11). A Mate's message to the Chief is
 its own run, and the answer it ends with goes back to that Mate automatically. Outside a Mate's
 container, where no message tools register, project work goes as a `mate.message` proposal. A Mate's own section (`agents_application.md`)
@@ -5408,7 +5408,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
   reason }`: `400 invalid/to|words|attachment|serving` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),
   `403 forbidden/automated` (the caller is an automated Mate, whose peers list is empty too),
-  `404 not_found/mate_not_found` (no Mate there, another person's, automated, ownerless, or in a
+  `404 not_found/mate_not_found` (no Mate there, another person's Chief, automated, ownerless, or in a
   project none of the asking Mate's people can open, alike so nothing leaks),
   `403 forbidden/project_not_reached` (some of them cannot open it: `lacking` names them and
   `words`, which zcp passes to the agent unchanged, say so and the way on: the ask waits for a
@@ -5498,9 +5498,9 @@ names no application has no board.
   again helps; where only the read failed, the agent may still propose, since the person sees the
   board before they put a task there.
 
-**The Chief's task for another person's Mate.** HQ keeps messages within one owner's Mates, so the
+**The Chief's task for another person's Mate.** Only a Mate's person gives it work, so the
 Chief (§2.11) hands work to a Mate its person does not own as a task on that Mate's application's
-board. In a Mate's container where `zerops_message_mate` registers, the Chief's `zerops_board_propose`
+board; a question goes as a message (§6.10). In a Mate's container where `zerops_message_mate` registers, the Chief's `zerops_board_propose`
 takes `{ mate, title, brief }`: `mate` resolved among the projects the person reaches to a Mate,
 never the Chief, `title` and `brief` one task's bounds; no plan. It writes nothing and asks HQ
 nothing beyond the organization read every org proposal makes, and answers

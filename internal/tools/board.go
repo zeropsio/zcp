@@ -130,20 +130,20 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 // ChiefBoardProposeInput is the Chief's zerops_board_propose input: one task
 // for a Mate of another person.
 type ChiefBoardProposeInput struct {
-	Mate  string `json:"mate"  jsonschema:"The Mate that takes the task: its name or its project id, a Mate zerops_list_mates does not list."`
+	Mate  string `json:"mate"  jsonschema:"The Mate that takes the task: its name or its project id, a Mate zerops_list_mates lists with a colleague as its owner or does not list."`
 	Title string `json:"title" jsonschema:"The task in one line, at most 120 characters, as the board lists it."`
 	Brief string `json:"brief" jsonschema:"The whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Everyone who can see the application reads the board: no secret, value or excerpt of this conversation."`
 }
 
 // RegisterChiefBoard registers the Chief's zerops_board_propose over src: one
-// task for another person's Mate, which no message of the Chief reaches. The
+// task for another person's Mate, whose work only that person gives. The
 // proposal writes nothing: Mate draws the board card and the person's Put on
 // board puts the task on that Mate's application's board for it
 // (docs/spec-mate.md §6.11).
 func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_board_propose",
-		Description: "Propose a task on a Mate's application's board, named for that Mate: for another person's Mate, one zerops_list_mates does not list, which no message reaches. Give the Mate, the task's title and its brief. Mate shows a card; its Put on board writes the task for that Mate.",
+		Description: "Propose a task on a Mate's application's board, named for that Mate: for work of another person's Mate, one zerops_list_mates lists with its owner's name or does not list. A question goes with zerops_message_mate instead. Give the Mate, the task's title and its brief. Mate shows a card; its Put on board writes the task for that Mate.",
 		Annotations: &mcp.ToolAnnotations{Title: "Propose a board task for a Mate", ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ChiefBoardProposeInput) (*mcp.CallToolResult, any, error) {
 		proposal, err := ops.ProposeBoardTaskFor(ctx, src, in.Mate, in.Title, in.Brief)

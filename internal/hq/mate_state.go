@@ -298,6 +298,7 @@ func decodeMateFacts(fields map[string]json.RawMessage, state *MateState) {
 	decodeMateFact(state, fields, "previewBuilds", &state.facts.PreviewBuilds, false, true)
 	decodeMateFact(state, fields, "problems", &state.facts.Problems, false, true)
 	decodeMateFact(state, fields, "mergeLimited", &state.facts.MergeLimited, false, false)
+	decodeMateFact(state, fields, "ownerUserId", &state.facts.OwnerUserID, false, true)
 	decodeMateFact(state, fields, "name", &state.facts.Name, false, true)
 	decodeMateFact(state, fields, "face", &state.facts.Face, false, true)
 	decodeMateFact(state, fields, "standupRequestedBy", &state.facts.StandupRequestedBy, false, true)
