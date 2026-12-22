@@ -7,7 +7,7 @@
 # Install specific version:
 #   curl -sSfL https://github.com/zeropsio/zcp/releases/latest/download/install.sh | sh -s v0.1.0
 #
-# Zerops initCommands (HOME=/, needs sudo for /usr/local/bin):
+# Zerops initCommands (HOME=/, needs sudo for /usr/local/bin; copies the host's zcp, see below):
 #   curl -sSfL https://github.com/zeropsio/zcp/releases/latest/download/install.sh | sudo sh
 
 set -e
@@ -77,14 +77,22 @@ bin_path="$bin_dir/zcp"
 tmp_path="$bin_path.$$.download"
 trap 'rm -f "$tmp_path" "$tmp_path.zst"' EXIT
 
+# Zerops keeps the newest release on every host and shows it read-only in each container: with no
+# version named it is copied from there, not downloaded. A copy, not a link: the host's file changes
+# with every release, this one only when install.sh runs.
+host="${root}/opt/zerops/bin/zcp"
+got=0
+if [ $# -eq 0 ] && [ -x "$host" ]; then
+  cp "$host" "$tmp_path" && got=1
+fi
+
 # The release's zstd form is a quarter of the binary (zcp-<target>.zst, zstd --long=27): taken when
 # zstd is here and it decodes (its frame checksum checks the bytes), else the plain binary below.
-packed=0
-if command -v zstd >/dev/null 2>&1; then
+if [ "$got" = 0 ] && command -v zstd >/dev/null 2>&1; then
   if curl --fail --location --silent --connect-timeout 30 \
     --speed-limit 1024 --speed-time 30 --output "$tmp_path.zst" "$zcp_uri.zst" 2>/dev/null &&
     zstd -d -q -f --long=27 "$tmp_path.zst" -o "$tmp_path" && [ -s "$tmp_path" ]; then
-    packed=1
+    got=1
   else
     rm -f "$tmp_path"
   fi
@@ -93,7 +101,7 @@ fi
 
 attempt=1
 max_attempts=6
-while [ "$packed" = 0 ]; do
+while [ "$got" = 0 ]; do
   # --connect-timeout bounds a hung connect; --speed-limit/--speed-time abort
   # a wedged transfer (sustained <1 KB/s for 30s) so the retry can take over.
   # A slow-but-progressing link stays above that floor and is never cut off.

@@ -39,9 +39,9 @@ done
 tail -c +5 "$in" > "$out"
 `
 
-// installFrom runs install.sh with the fake curl over src and the fake zstd; it returns the installed zcp
-// and the names curl was asked for.
-func installFrom(t *testing.T, src string) (string, []string) {
+// installFrom runs install.sh with args under root, with the fake curl over src and the fake zstd; it returns
+// the installed zcp and the names curl was asked for.
+func installFrom(t *testing.T, root, src string, args ...string) (string, []string) {
 	t.Helper()
 	bin, home := t.TempDir(), t.TempDir()
 	asked := filepath.Join(bin, "asked")
@@ -58,8 +58,9 @@ func installFrom(t *testing.T, src string) (string, []string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "../../install.sh")
+	cmd.Args = append(cmd.Args, args...)
 	cmd.WaitDelay = time.Second
-	cmd.Env = append(os.Environ(), "ZCP_INSTALL_ROOT="+t.TempDir(), "PATH="+bin+":/usr/bin:/bin", "HOME="+home,
+	cmd.Env = append(os.Environ(), "ZCP_INSTALL_ROOT="+root, "PATH="+bin+":/usr/bin:/bin", "HOME="+home,
 		"CURL_SRC="+src, "CURL_ASKED="+asked)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("install.sh: %v: %s", err, out)
@@ -85,7 +86,7 @@ func installAsset() string {
 }
 
 // With zstd at hand the release's .zst is downloaded and decoded; the plain binary is not fetched.
-// witness: install.sh | if command -v zstd >/dev/null 2>&1; then → if false; then
+// witness: install.sh | if [ "$got" = 0 ] && command -v zstd >/dev/null 2>&1; then → if false; then
 func TestInstall_InstallPacked_DecodedNotPlain(t *testing.T) {
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, installAsset()), []byte("plain zcp"), 0o644); err != nil {
@@ -94,14 +95,14 @@ func TestInstall_InstallPacked_DecodedNotPlain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, installAsset()+".zst"), []byte("ZST:packed zcp"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, asked := installFrom(t, src)
+	got, asked := installFrom(t, t.TempDir(), src)
 	if got != "packed zcp" || strings.Join(asked, ",") != installAsset()+".zst" {
 		t.Fatalf("installed %q, asked %v", got, asked)
 	}
 }
 
 // A .zst that does not decode leaves the plain binary to download.
-// witness: install.sh | while [ "$packed" = 0 ]; do → while false; do
+// witness: install.sh | while [ "$got" = 0 ]; do → while false; do
 func TestInstall_InstallPackedFallback_FailsToPlain(t *testing.T) {
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, installAsset()), []byte("plain zcp"), 0o644); err != nil {
@@ -110,7 +111,7 @@ func TestInstall_InstallPackedFallback_FailsToPlain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, installAsset()+".zst"), []byte("not zstd"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, asked := installFrom(t, src)
+	got, asked := installFrom(t, t.TempDir(), src)
 	if got != "plain zcp" || strings.Join(asked, ",") != installAsset()+".zst,"+installAsset() {
 		t.Fatalf("installed %q, asked %v", got, asked)
 	}
