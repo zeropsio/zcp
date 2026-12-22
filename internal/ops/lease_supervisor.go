@@ -98,18 +98,9 @@ func NewLeaseSupervisorRelease(version string) LeaseSupervisorRelease {
 		return LeaseSupervisorRelease{}
 	}
 	return LeaseSupervisorRelease{
-		checker: update.NewChecker(version),
+		checker: update.NewAssetChecker(version),
 		dir:     filepath.Join(runtime.HomeDir(), ".zcp", "releases", version),
 	}
-}
-
-// Hold saves the verified asset at container boot. The same operation can
-// recover a missing asset when a lease is taken.
-func (r LeaseSupervisorRelease) Hold(ctx context.Context) error {
-	if r.checker == nil {
-		return nil
-	}
-	return r.checker.HoldAsset(ctx, DevsupAsset, r.path())
 }
 
 // version is the release this zcp delivers, "" for a development build.
@@ -163,11 +154,13 @@ func (r LeaseSupervisorRelease) path() string {
 	return filepath.Join(r.dir, DevsupAsset)
 }
 
-func (r LeaseSupervisorRelease) load(ctx context.Context, fetch bool) ([]byte, error) {
+// load reads the release's asset, fetching and verifying it the first time a
+// lease needs it: a container start fetches nothing.
+func (r LeaseSupervisorRelease) load(ctx context.Context) ([]byte, error) {
 	path := r.path()
 	asset, err := os.ReadFile(path)
-	if fetch && errors.Is(err, os.ErrNotExist) {
-		if err := r.Hold(ctx); err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		if err := r.checker.HoldAsset(ctx, DevsupAsset, r.path()); err != nil {
 			return nil, fmt.Errorf("release asset unavailable: %w", err)
 		}
 		asset, err = os.ReadFile(path)

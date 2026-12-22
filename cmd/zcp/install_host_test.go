@@ -41,7 +41,8 @@ func TestInstall_InstallHost_CopiedNotDownloaded(t *testing.T) {
 func TestInstall_InstallHostNamed_Downloaded(t *testing.T) {
 	root, src := hostRoot(t)
 	got, asked := installFrom(t, root, src, "v0.1.0")
-	if got != "plain zcp" || strings.Join(asked, ",") != installAsset()+".zst,"+installAsset() {
+	named := "https://get.zerops.io/zcp/releases/download/v0.1.0/" + installAsset()
+	if got != "plain zcp" || strings.Join(asked, ",") != named+".zst,"+named {
 		t.Fatalf("installed %q, asked %v", got, asked)
 	}
 }

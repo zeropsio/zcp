@@ -32,6 +32,38 @@ func runInstallScript(t *testing.T, root string) (string, bool) {
 	return string(out), err == nil
 }
 
+// A script cut short anywhere before its last line, as a dropped download leaves it, runs nothing.
+// witness: install.sh | main() { → { true; }; {
+func TestInstall_InstallCut_RunsNothing(t *testing.T) {
+	script, err := os.ReadFile("../../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := strings.TrimSuffix(string(script), "main \"$@\"\n")
+	if whole == string(script) {
+		t.Fatal("install.sh does not end by calling main")
+	}
+	bin, home := t.TempDir(), t.TempDir()
+	ran := filepath.Join(bin, "ran")
+	for _, tool := range []string{"curl", "cp", "mkdir", "uname"} {
+		if err := testexec.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, part := range []int{4, 3, 2} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		cmd := exec.CommandContext(ctx, "sh")
+		cmd.Stdin = strings.NewReader(whole[:len(whole)*part/4])
+		cmd.WaitDelay = time.Second
+		cmd.Env = append(os.Environ(), "ZCP_INSTALL_ROOT="+t.TempDir(), "PATH="+bin+":/usr/bin:/bin", "HOME="+home)
+		out, _ := cmd.CombinedOutput()
+		cancel()
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("the first %d quarters of install.sh ran a command: %s", part, out)
+		}
+	}
+}
+
 // witness: install.sh | if [ -e "${root}/var/lib/mate-loader/state.json" ]; then → if false; then
 func TestInstall_InstallLoaderBorn_KeepsZcp(t *testing.T) {
 	root := t.TempDir()

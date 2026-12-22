@@ -14,7 +14,7 @@ import (
 )
 
 // fakeCurl serves the file of $CURL_SRC named by the URL's last segment (exit 22 when it lacks one) and
-// records each name asked for in $CURL_ASKED.
+// records each address asked for in $CURL_ASKED.
 const fakeCurl = `#!/bin/sh
 out=
 while [ $# -gt 0 ]; do
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 name=${url##*/}
-echo "$name" >> "$CURL_ASKED"
+echo "$url" >> "$CURL_ASKED"
 [ -f "$CURL_SRC/$name" ] || exit 22
 cp "$CURL_SRC/$name" "$out"
 `
@@ -40,7 +40,7 @@ tail -c +5 "$in" > "$out"
 `
 
 // installFrom runs install.sh with args under root, with the fake curl over src and the fake zstd; it returns
-// the installed zcp and the names curl was asked for.
+// the installed zcp and the addresses curl was asked for.
 func installFrom(t *testing.T, root, src string, args ...string) (string, []string) {
 	t.Helper()
 	bin, home := t.TempDir(), t.TempDir()
@@ -69,8 +69,8 @@ func installFrom(t *testing.T, root, src string, args ...string) (string, []stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, _ := os.ReadFile(asked)
-	return string(got), strings.Fields(string(names))
+	urls, _ := os.ReadFile(asked)
+	return string(got), strings.Fields(string(urls))
 }
 
 // installAsset is the binary install.sh downloads on this machine: darwin's by its arch, else linux amd64.
@@ -85,6 +85,11 @@ func installAsset() string {
 	return "zcp-linux-amd64"
 }
 
+// latestURL is the address of the newest release's binary for this machine.
+func latestURL() string {
+	return "https://get.zerops.io/zcp/releases/latest/download/" + installAsset()
+}
+
 // With zstd at hand the release's .zst is downloaded and decoded; the plain binary is not fetched.
 // witness: install.sh | if [ "$got" = 0 ] && command -v zstd >/dev/null 2>&1; then → if false; then
 func TestInstall_InstallPacked_DecodedNotPlain(t *testing.T) {
@@ -96,7 +101,7 @@ func TestInstall_InstallPacked_DecodedNotPlain(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, asked := installFrom(t, t.TempDir(), src)
-	if got != "packed zcp" || strings.Join(asked, ",") != installAsset()+".zst" {
+	if got != "packed zcp" || strings.Join(asked, ",") != latestURL()+".zst" {
 		t.Fatalf("installed %q, asked %v", got, asked)
 	}
 }
@@ -112,7 +117,7 @@ func TestInstall_InstallPackedFallback_FailsToPlain(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, asked := installFrom(t, t.TempDir(), src)
-	if got != "plain zcp" || strings.Join(asked, ",") != installAsset()+".zst,"+installAsset() {
+	if got != "plain zcp" || strings.Join(asked, ",") != latestURL()+".zst,"+latestURL() {
 		t.Fatalf("installed %q, asked %v", got, asked)
 	}
 }

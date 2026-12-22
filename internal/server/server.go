@@ -540,7 +540,7 @@ func (s *Server) registerTools() {
 	// newest published release's asset unless ZCP_DEVSUP_URL names a build.
 	devsup := tools.DevsupSource{
 		Latest: func(ctx context.Context) (string, error) {
-			return update.NewChecker(Version).LatestAssetURL(ctx, ops.DevsupAsset)
+			return update.NewAssetChecker(Version).LatestAssetURL(ctx, ops.DevsupAsset)
 		},
 		Override: os.Getenv("ZCP_DEVSUP_URL"),
 	}

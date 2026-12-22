@@ -154,7 +154,7 @@ func TestPoolTemplate_PTDevsupPin_ImageInstallsANamedRelease(t *testing.T) {
 		version string
 		want    string
 	}{
-		{version: "v9.393.0", want: "https://github.com/zeropsio/zcp/releases/download/v9.393.0/" + DevsupAsset},
+		{version: "v9.393.0", want: "https://get.zerops.io/zcp/releases/download/v9.393.0/" + DevsupAsset},
 		{version: "v9.393.0-2-gabcdef", want: DevsupLatestURL},
 	} {
 		files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22", DevsupURL: DevsupReleaseURL(tc.version)}}, seedCatalog())

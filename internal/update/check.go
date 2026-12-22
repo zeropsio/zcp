@@ -23,9 +23,12 @@ import (
 
 const (
 	defaultReleasesURL = "https://github.com/zeropsio/zcp/releases"
-	checkTimeout       = 5 * time.Second
-	lastReadFileName   = "update.json"
-	osWindows          = "windows"
+	// AssetsURL is the releases page zcp-devsup downloads from, by zcp and by the line it writes into
+	// a zerops.yaml. It answers as GitHub's does and needs no public repository.
+	AssetsURL        = "https://get.zerops.io/zcp/releases"
+	checkTimeout     = 5 * time.Second
+	lastReadFileName = "update.json"
+	osWindows        = "windows"
 )
 
 // Info holds the result of an update check.
@@ -62,6 +65,16 @@ func NewChecker(currentVersion string) *Checker {
 	}
 	if base := os.Getenv("ZCP_UPDATE_URL"); base != "" {
 		c.ReleasesURL = base
+	}
+	return c
+}
+
+// NewAssetChecker is NewChecker reading a release's companion assets from
+// AssetsURL (ZCP_UPDATE_URL replaces it too).
+func NewAssetChecker(currentVersion string) *Checker {
+	c := NewChecker(currentVersion)
+	if c.ReleasesURL == defaultReleasesURL {
+		c.ReleasesURL = AssetsURL
 	}
 	return c
 }

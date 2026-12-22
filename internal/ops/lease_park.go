@@ -313,7 +313,7 @@ func unparkStarted(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec lease
 			return v, nil
 		}
 		if restarted && d.SupervisorRelease.checker != nil {
-			if err := swapLeaseSupervisor(ctx, d, alias, true, func() ([]byte, error) { return d.SupervisorRelease.load(ctx, true) }); err != nil {
+			if err := swapLeaseSupervisor(ctx, d, alias, true, func() ([]byte, error) { return d.SupervisorRelease.load(ctx) }); err != nil {
 				notes = append(notes, scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, rec.PoolHostname)))
 			}
 		}

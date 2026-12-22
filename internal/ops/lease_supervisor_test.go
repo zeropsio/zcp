@@ -429,7 +429,7 @@ func TestLeaseAcquire_LPSupChecksum_HoldsOnlyVerifiedReleaseBytes(t *testing.T) 
 				return nil, fmt.Errorf("unexpected release request %s", req.URL.Path)
 			})
 
-			err := release.Hold(t.Context())
+			_, err := release.load(t.Context())
 			if !tc.valid {
 				if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
 					t.Fatalf("hold corrupt release = %v; want checksum failure", err)
@@ -443,12 +443,12 @@ func TestLeaseAcquire_LPSupChecksum_HoldsOnlyVerifiedReleaseBytes(t *testing.T) 
 				t.Fatalf("hold verified release: %v", err)
 			}
 			release.checker.HTTPClient.Transport = releaseAssetTransport(func(*http.Request) (*http.Response, error) {
-				return nil, errors.New("release source offline after boot")
+				return nil, errors.New("release source offline after the first fetch")
 			})
 			c := &releaseLeaseContainer{installed: imageSupervisorVersion}
 			view := acquireWithReleaseSupervisor(t, release, c)
 			if view.SupervisorVersion != releaseSupervisorVersion || c.received != releaseSupervisorBytes {
-				t.Errorf("acquire after boot reported %q with %q transferred, note %q; want the held release",
+				t.Errorf("acquire after the first fetch reported %q with %q transferred, note %q; want the held release",
 					view.SupervisorVersion, c.received, view.Note)
 			}
 		})

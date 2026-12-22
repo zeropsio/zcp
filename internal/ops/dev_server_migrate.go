@@ -52,7 +52,7 @@ const DevsupAsset = "zcp-devsup-linux-amd64"
 // when zcp cannot name the release itself (the release list unreadable, or a
 // static page like the pools-and-box theme). The install line follows the
 // redirect (curl -L, wget by default).
-const DevsupLatestURL = "https://github.com/zeropsio/zcp/releases/latest/download/" + DevsupAsset
+const DevsupLatestURL = update.AssetsURL + "/latest/download/" + DevsupAsset
 
 // DevsupReleaseURL is the zcp-devsup asset of release version, the download a
 // pool's image installs, so the image's own supervisor — the fallback when
@@ -63,7 +63,7 @@ func DevsupReleaseURL(version string) string {
 	if !update.IsRelease(version) {
 		return DevsupLatestURL
 	}
-	return "https://github.com/zeropsio/zcp/releases/download/" + version + "/" + DevsupAsset
+	return update.AssetsURL + "/download/" + version + "/" + DevsupAsset
 }
 
 // devsupURLRe bounds a download URL to what the prepareCommands line carries

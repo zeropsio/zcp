@@ -250,7 +250,7 @@ func TestPoolMigrateImage_InstallMissing_DevSetupWithoutOne_PrintsTheLine(t *tes
 	}
 	got := checkPoolMigrateImage(imageInput(imagePool(3, nil)), imageRead("zerops.yaml", config, imageDeclaration, "2026-10-24T10:00:00Z"))
 	msg := imageMessage(got.Missing, PoolMigrateImageInstall)
-	if want := DevsupPrepareCommand("https://github.com/zeropsio/zcp/releases/latest/download/" + DevsupAsset); !strings.Contains(msg, want) {
+	if want := DevsupPrepareCommand(DevsupLatestURL); !strings.Contains(msg, want) {
 		t.Errorf("install message = %q, want the whole line to add: %s", msg, want)
 	}
 }
@@ -268,7 +268,7 @@ func TestPoolsAndBoxTheme_DevPoolSetup_CarriesTheInstallLine(t *testing.T) {
 	if strings.Contains(theme, "<install zcp-devsup>") {
 		t.Error("the theme's pool setup still says <install zcp-devsup>")
 	}
-	if want := DevsupPrepareCommand("https://github.com/zeropsio/zcp/releases/latest/download/" + DevsupAsset); !strings.Contains(theme, want) {
+	if want := DevsupPrepareCommand(DevsupLatestURL); !strings.Contains(theme, want) {
 		t.Errorf("the theme's pool setup does not carry the install line %s", want)
 	}
 }

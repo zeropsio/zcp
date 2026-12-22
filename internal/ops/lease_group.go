@@ -1244,7 +1244,7 @@ func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMem
 	if d.SSH == nil || d.SupervisorRelease.checker == nil {
 		return
 	}
-	asset := sync.OnceValues(func() ([]byte, error) { return d.SupervisorRelease.load(ctx, true) })
+	asset := sync.OnceValues(func() ([]byte, error) { return d.SupervisorRelease.load(ctx) })
 	runMembers(fresh, func(m *groupMember) {
 		if !m.checkedOut {
 			if err := swapLeaseSupervisor(ctx, d, m.rec.alias(), false, asset); err != nil {

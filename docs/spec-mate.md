@@ -1635,9 +1635,9 @@ A `zerops_dev_server` start that moved the host onto the supervisor and redeploy
 
 **Binary and delivery.** `zcp-devsup` is built from the zcp repository (`cmd/zcp-devsup`) and
 published on every zcp release as the asset `zcp-devsup-linux-amd64`, same version as zcp. zcp
-holds the asset of its own release, verified against `zcp-devsup-linux-amd64.sha256`. It fetches
-it at container boot with `zcp init` and keeps it with its release files. A missing asset is
-fetched once when needed by an acquire or unpark. A dev build skips this delivery. Fresh leases
+holds the asset of its own release, verified against `zcp-devsup-linux-amd64.sha256`. The first
+acquire, unpark or warm container that needs it fetches it from `get.zerops.io` and zcp keeps it
+with its release files; a container start fetches nothing. A dev build skips this delivery. Fresh leases
 and unparked containers run the acquiring zcp's release (DP-13 in docs/spec-workflows.md), with
 the image binary as the fallback when delivery fails. The pool's pin supplies `run.start` at its
 first boot and marks the image as a dev pool.
@@ -1721,7 +1721,7 @@ checkout of every branch that changes it and ships with every deploy from outsid
 ```yaml
 run:
   prepareCommands:
-    - sudo sh -c 'u=https://github.com/zeropsio/zcp/releases/download/vX.Y.Z/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; if command -v curl >/dev/null; then curl -fsSL "$u" -o "$f"; else wget -qO "$f" "$u"; fi && chmod 0755 "$f"'
+    - sudo sh -c 'u=https://get.zerops.io/zcp/releases/download/vX.Y.Z/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; if command -v curl >/dev/null; then curl -fsSL "$u" -o "$f"; else wget -qO "$f" "$u"; fi && chmod 0755 "$f"'
   start: zcp-devsup run
 ```
 
