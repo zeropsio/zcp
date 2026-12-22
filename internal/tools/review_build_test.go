@@ -3322,7 +3322,11 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				})
 				changed := make(chan hq.MateRead, 1)
 				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
+				// The observer's goroutines write into the temp directory until they end.
+				defer func() {
+					cancel()
+					synctest.Wait()
+				}()
 				o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				changed <- state.read()
@@ -3348,7 +3352,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				if tc.withStage {
 					select {
 					case <-oldestProgress:
-					default:
+					case <-time.After(5 * time.Second): // it may wait for the newest build's lock first
 						t.Fatal("the oldest claimed build did not reach stage progress")
 					}
 				}
