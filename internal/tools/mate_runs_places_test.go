@@ -188,7 +188,8 @@ func TestMateRuns_MRBound_OversizedRunsGiveUpTheLargestPagesFirst(t *testing.T) 
 }
 
 // witness: internal/tools/mate_copies.go | if lease.Alias == host { → if lease.Alias == "" {
-// witness: internal/tools/mate_copies.go | lines = append(lines, run.Pages.Line(part.setup)) → lines = append(lines, run.Pages.Summary(part.setup))
+// witness: internal/tools/mate_copies.go | if line := run.Pages.Line(part.setup); line != "" { → if line := run.Pages.Summary(part.setup); line != "" {
+// witness: internal/tools/mate_copies.go | run.Pages.Line(part.setup); line != "" { → run.Pages.Line(part.setup); line != "-" {
 func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *testing.T) {
 	t.Parallel()
 	shop := `{"service":"app","page":"store","label":"Store","purpose":"app","path":"/"}
@@ -200,6 +201,7 @@ func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *
 		want       string
 	}{
 		{"a classic dev service", "appdev", read, "pages app: store Store /"},
+		{"a checkout whose page file names no page of it", "appdev", &mate.CopyCheckout{Commit: read.Commit, ReadAt: read.ReadAt}, ""},
 		{"a checkout not read", "appdev", nil, ""},
 		{"a host of no part", "otherdev", read, ""},
 	} {

@@ -164,8 +164,12 @@ const pagesLineMax = 160
 const pagesLineShown = 3
 
 // Line is service's pages as one line of a tool's result: its Summary with
-// the first three pages and how many more, at most 160 characters.
+// the first three pages and how many more, at most 160 characters; "" for a
+// service the file does not name, which says nothing the reader can use.
 func (p ServicePages) Line(service string) string {
+	if p.State == StateUndescribed {
+		return ""
+	}
 	more := 0
 	if len(p.Pages) > pagesLineShown {
 		more, p.Pages = len(p.Pages)-pagesLineShown, p.Pages[:pagesLineShown]

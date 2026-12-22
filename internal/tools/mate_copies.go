@@ -817,8 +817,11 @@ func copyPagesLine(stateDir, host string, checkout *mate.CopyCheckout) string {
 		}
 		var run mate.Run
 		devCheckout(&run, checkout, part.setup)
-		if run.Pages != nil {
-			lines = append(lines, run.Pages.Line(part.setup))
+		if run.Pages == nil {
+			continue
+		}
+		if line := run.Pages.Line(part.setup); line != "" {
+			lines = append(lines, line)
 		}
 	}
 	slices.Sort(lines)

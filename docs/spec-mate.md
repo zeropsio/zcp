@@ -3442,8 +3442,8 @@ take it as no choice, never as an error; `zcp links check` (and `merge`) names i
 and `zerops_lease` acquire and sync read the copy's checkout into the Mate's copies (§1.0a) and say,
 as `pages`, one line per part the copy is the dev of, from that checkout's file:
 `pages <service> ["<name>"]: <summary>`, the summary that of `zcp links show` with its first three
-pages and `· +N` for the rest, at most 160 characters (MR-PAGESLINE, LK-LINE). A copy of no part, or a
-checkout not read, says nothing. The atom `develop-mate-pages` tells the agent when to record a page:
+pages and `· +N` for the rest, at most 160 characters (MR-PAGESLINE, LK-LINE). A copy of no part, a
+checkout not read and a service the file does not name say nothing. The atom `develop-mate-pages` tells the agent when to record a page:
 when its browser check shows one; a page a recipe usually has is a candidate to confirm.
 
 **The result's Try.** `describe-change` takes an optional ordered `try`: the pages the change's

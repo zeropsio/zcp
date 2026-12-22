@@ -436,6 +436,7 @@ func TestLinks_LKWire_PagesReadBackAsWritten(t *testing.T) {
 	}
 }
 
+// witness: internal/links/project.go | if p.State == StateUndescribed { → if p.State == StateUnknown {
 // witness: internal/links/project.go | more, p.Pages = len(p.Pages)-pagesLineShown, p.Pages[:pagesLineShown] → more = len(p.Pages) - pagesLineShown
 // witness: internal/links/project.go | line = string(runes[:pagesLineMax-1]) + "…" → line = string(runes)
 func TestLinks_LKLine_APagesLineNamesThreePagesAndHowManyMore(t *testing.T) {
@@ -447,7 +448,7 @@ func TestLinks_LKLine_APagesLineNamesThreePagesAndHowManyMore(t *testing.T) {
 		pages ServicePages
 		want  string
 	}{
-		{"undescribed", ServicePages{State: StateUndescribed}, "pages shop: undescribed"},
+		{"undescribed", ServicePages{State: StateUndescribed}, ""},
 		{"opens nowhere", ServicePages{State: StateDescribed, Usual: &Opens{}, UsualStated: &Stated{On: "12-16"}},
 			"pages shop: opens nowhere (stated 12-16)"},
 		{"five pages", ServicePages{State: StateDescribed, Pages: []Page{page("a"), page("b"), page("c"), page("d"), page("e")}},

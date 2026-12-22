@@ -8,4 +8,4 @@
 - LK-DIFF — A difference names each page added, removed, moved or relabelled and the usual choice changed, marking every one that touches a person's stated choice.
 - LK-GITMERGE — The page files Git merged or left in conflict are split back into their three sides and merged to the recorded result.
 - LK-WIRE — A service's pages read back from JSON exactly as written: no usual choice, a usual choice that opens nowhere and one that opens a page stay apart, as do undescribed and unknown.
-- LK-LINE — A pages line is "pages " and the service's summary with its first three pages and "+N" for the rest, at most 160 characters.
+- LK-LINE — A pages line is "pages " and the service's summary with its first three pages and "+N" for the rest, at most 160 characters; a service the file does not name has none.
