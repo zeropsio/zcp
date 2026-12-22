@@ -343,7 +343,7 @@ var _ ops.Mounter = (*stubMounter)(nil)
 // answer names no recipe call: the recipe pass names it while the tiers still
 // carry the part. A pair's only stage keeps today's answer.
 //
-// witness: internal/tools/delete.go | TimedOut: timedOut, Warning: unmountWarning} → TimedOut: timedOut, Warning: "call group-recipe"}
+// witness: internal/tools/delete.go | waitCut: cut, Warning: unmountWarning} → waitCut: cut, Warning: "call group-recipe"}
 func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

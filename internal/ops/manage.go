@@ -38,6 +38,7 @@ type ScaleResult struct {
 	Hostname    string            `json:"serviceHostname"`
 	ServiceID   string            `json:"serviceId"`
 	TimedOut    bool              `json:"timedOut,omitempty"`
+	Refused     string            `json:"refused,omitempty"`
 	Notice      string            `json:"notice,omitempty"`
 	NextActions string            `json:"nextActions,omitempty"`
 	// Effective is the service's autoscaling read back once the change

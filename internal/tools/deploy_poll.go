@@ -62,12 +62,17 @@ func pollDeployBuild(
 		return
 	}
 	if err != nil {
-		// Timeout or context cancellation — keep original BUILD_TRIGGERED status,
+		// Timeout, cancellation or a refused read — keep the BUILD_TRIGGERED status,
 		// naming the build that runs on so the client follows it.
 		result.TimedOut = true
+		build := "the build of this deploy"
 		if event != nil {
 			result.AppVersionID = event.ID
 			result.BuildStatus = event.Status
+			build += " (app version " + event.ID + ")"
+		}
+		if cut := waitCutBy(ctx, err, build, fmt.Sprintf(`zerops_process action="wait" service=%q`, result.TargetService)); cut.Refused != "" {
+			result.Warnings = append(result.Warnings, cut.Refused)
 		}
 		return
 	}

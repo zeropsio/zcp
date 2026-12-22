@@ -21,12 +21,12 @@ type DeleteInput struct {
 	Consent         string `json:"consent,omitempty" jsonschema:"serviceHostname again, only once the person agreed to delete it by name."`
 }
 
-// deleteResponse wraps the delete process with a poll-timeout signal so a
-// timed-out delete is not read as confirmed.
+// deleteResponse wraps the delete process with why its wait was cut short, so
+// a delete whose end was not seen is not read as confirmed.
 type deleteResponse struct {
-	Process  *platform.Process `json:"process,omitempty"`
-	TimedOut bool              `json:"timedOut,omitempty"`
-	Warning  string            `json:"warning,omitempty"`
+	Process *platform.Process `json:"process,omitempty"`
+	waitCut
+	Warning string `json:"warning,omitempty"`
 	// Production is what production runs of the part a deleted dev copy
 	// belonged to, once main took that part out of the app (TakenOutPart).
 	Production string `json:"production,omitempty"`
@@ -112,7 +112,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 		onProgress := buildProgressCallback(ctx, req)
-		finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
+		finalProc, cut := pollManageProcess(ctx, client, proc, onProgress)
 
 		// Best-effort: clean up service meta after successful delete+poll.
 		if stateDir != "" && ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
@@ -128,11 +128,11 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		// Surface a poll timeout so the agent doesn't read a still-running
 		// delete as confirmed (the ServiceMeta cleanup above is also skipped
 		// on timeout, so the local state intentionally still references it).
-		resp := deleteResponse{Process: finalProc, TimedOut: timedOut, Warning: unmountWarning}
+		resp := deleteResponse{Process: finalProc, waitCut: cut, Warning: unmountWarning}
 		if ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
 			resp.Production = production
 		}
-		if timedOut {
+		if cut.TimedOut {
 			resp.Warning = joinSentences("delete did not confirm within the poll window — verify with zerops_discover; the service may still be deleting.", unmountWarning)
 		}
 		var also []string

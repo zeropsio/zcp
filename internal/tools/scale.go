@@ -146,14 +146,17 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 
 		if result.Process != nil {
 			onProgress := buildProgressCallback(ctx, req)
-			var timedOut bool
-			result.Process, timedOut = pollManageProcess(ctx, client, result.Process, onProgress)
-			result.TimedOut = timedOut
+			var cut waitCut
+			result.Process, cut = pollManageProcess(ctx, client, result.Process, onProgress)
+			result.TimedOut, result.Refused = cut.TimedOut, cut.Refused
 		}
 		resp := scaleResponse{ScaleResult: result}
-		if result.TimedOut {
+		switch {
+		case result.Refused != "":
+			result.NextActions = "Whether the scaling took is not known; verify with zerops_discover."
+		case result.TimedOut:
 			result.NextActions = "Scaling did not confirm within the poll window — verify with zerops_discover; the change may still be applying."
-		} else {
+		default:
 			result.NextActions = nextActionScaleSuccess
 			// Only a change that landed is read back and is the recipe's
 			// business: a failed or canceled process changed nothing.

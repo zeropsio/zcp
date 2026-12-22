@@ -350,7 +350,7 @@ func TestSubdomainTool_Enable_PollFailure_SurfacedAsWarning(t *testing.T) {
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		// Enable returns a Process ID; GetProcess (used by pollManageProcess)
-		// fails — simulates a transient API hiccup during the poll.
+		// is refused.
 		WithError("GetProcess", &platform.PlatformError{
 			Code:    "API_ERROR",
 			Message: "transient failure",
@@ -371,17 +371,17 @@ func TestSubdomainTool_Enable_PollFailure_SurfacedAsWarning(t *testing.T) {
 		t.Fatalf("parse result: %v", err)
 	}
 	if len(sr.Warnings) == 0 {
-		t.Fatal("expected Warnings populated on poll timeout, got empty")
+		t.Fatal("expected Warnings populated on a refused poll, got empty")
 	}
 	found := false
 	for _, w := range sr.Warnings {
-		if strings.Contains(w, "poll timed out") || strings.Contains(w, "stale") {
+		if strings.Contains(w, "Zerops refused to read process ") && strings.Contains(w, "transient failure") {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Errorf("Warnings must mention poll timeout/stale state; got %v", sr.Warnings)
+		t.Errorf("Warnings must say the refusal; got %v", sr.Warnings)
 	}
 }
 

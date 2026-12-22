@@ -241,11 +241,11 @@ func projectEnvGetResponse(result *ops.DiscoverResult, projectScope bool) *EnvGe
 // what that service reads (spec §2). When present, the success text stops
 // claiming the values are "live".
 type envChangeResult struct {
-	Process            *platform.Process   `json:"process,omitempty"`
-	Stored             []ops.StoredEnv     `json:"stored,omitempty"`
-	Scope              ops.EnvRequestScope `json:"scope,omitempty"`
-	ServiceHostname    string              `json:"serviceHostname,omitempty"`
-	TimedOut           bool                `json:"timedOut,omitempty"`
+	Process         *platform.Process   `json:"process,omitempty"`
+	Stored          []ops.StoredEnv     `json:"stored,omitempty"`
+	Scope           ops.EnvRequestScope `json:"scope,omitempty"`
+	ServiceHostname string              `json:"serviceHostname,omitempty"`
+	waitCut
 	Readers            map[string][]string `json:"readers,omitempty"`
 	RestartedServices  []string            `json:"restartedServices,omitempty"`
 	RestartWarnings    []string            `json:"restartWarnings,omitempty"`
@@ -350,9 +350,9 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			var setTimedOut bool
+			var cut waitCut
 			if setResult.Process != nil {
-				setResult.Process, setTimedOut = pollManageProcess(ctx, client, setResult.Process, onProgress)
+				setResult.Process, cut = pollManageProcess(ctx, client, setResult.Process, onProgress)
 			}
 			// `stored[]` names each key written, whether it is masked and
 			// whether it replaced one — never a value (ops.StoredEnv marshals
@@ -360,7 +360,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			// the conversation (a person, 2026-10-28: a session secret set with
 			// sensitive=false beside a plain URL); an unredacted echo once put
 			// the raw PAT there (prod.txt T3).
-			resp := envChangeResult{Process: setResult.Process, Stored: setResult.Stored, Scope: setResult.Scope, ServiceHostname: setResult.ServiceHostname, TimedOut: setTimedOut}
+			resp := envChangeResult{Process: setResult.Process, Stored: setResult.Stored, Scope: setResult.Scope, ServiceHostname: setResult.ServiceHostname, waitCut: cut}
 			resp.ShadowWarnings, resp.ShadowUnverified = detectSetShadows(ctx, client, projectID, input, selfHostname, setResult.Stored)
 			setKeys := make([]string, 0, len(setResult.Stored))
 			for _, st := range setResult.Stored {
@@ -377,11 +377,11 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			var delTimedOut bool
+			var cut waitCut
 			if delResult.Process != nil {
-				delResult.Process, delTimedOut = pollManageProcess(ctx, client, delResult.Process, onProgress)
+				delResult.Process, cut = pollManageProcess(ctx, client, delResult.Process, onProgress)
 			}
-			resp := envChangeResult{Process: delResult.Process, TimedOut: delTimedOut}
+			resp := envChangeResult{Process: delResult.Process, waitCut: cut}
 			applyAutoRestart(ctx, client, projectID, input, selfHostname, input.Variables, true, &resp, onProgress)
 			return processResult(resp, resp.Process, resp.restartLines()...), nil, nil
 		case envActionRequest:

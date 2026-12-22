@@ -484,15 +484,15 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 		}
 		return r.callAgain(fmt.Sprintf("the delete of the code volume %s (id %s) failed: %v", v.Hostname, v.ServiceID, err))
 	}
-	final, timedOut := pollManageProcess(ctx, r.d.client, proc, nil)
-	if !timedOut && ops.VolumeStillMounted(final) {
+	final, cut := pollManageProcess(ctx, r.d.client, proc, nil)
+	if cut == (waitCut{}) && ops.VolumeStillMounted(final) {
 		v.Refused = *final.FailReason
 		if err := savePoolRetireRecord(r.d.stateDir, r.rec); err != nil {
 			return r.saveFailed(err)
 		}
 		return r.volumeHeld(poolRetireRefuseVolumeMounted, r.volumeMountedMessage(ctx))
 	}
-	if !timedOut && final != nil && ops.ProcessOutcomeOf(final.Status) == ops.ProcessFailed {
+	if cut == (waitCut{}) && final != nil && ops.ProcessOutcomeOf(final.Status) == ops.ProcessFailed {
 		reason := "no reason given"
 		if final.FailReason != nil {
 			reason = *final.FailReason

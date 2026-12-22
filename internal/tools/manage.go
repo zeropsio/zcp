@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -12,7 +14,7 @@ import (
 // manageResponse wraps a Process with NextActions for the MCP response.
 type manageResponse struct {
 	*platform.Process
-	TimedOut    bool   `json:"timedOut,omitempty"`
+	waitCut
 	NextActions string `json:"nextActions,omitempty"`
 }
 
@@ -56,31 +58,31 @@ func RegisterManage(srv *mcp.Server, client platform.Client, projectID string, r
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: nextActionManageStart}, finalProc), nil, nil
+			finalProc, cut := pollManageProcess(ctx, client, proc, onProgress)
+			return processResult(manageResponse{Process: finalProc, waitCut: cut, NextActions: nextActionManageStart}, finalProc), nil, nil
 		case "stop":
 			proc, svc, err := ops.Stop(ctx, client, projectID, input.ServiceHostname)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
+			finalProc, cut := pollManageProcess(ctx, client, proc, onProgress)
 			next := withBoxLifecycleNotice(svc, ops.BoxActionStop, nextActionManageStop)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: next}, finalProc), nil, nil
+			return processResult(manageResponse{Process: finalProc, waitCut: cut, NextActions: next}, finalProc), nil, nil
 		case "restart":
 			proc, svc, err := ops.Restart(ctx, client, projectID, input.ServiceHostname)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
+			finalProc, cut := pollManageProcess(ctx, client, proc, onProgress)
 			next := withBoxLifecycleNotice(svc, ops.BoxActionRestart, nextActionManageRestart)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: next}, finalProc), nil, nil
+			return processResult(manageResponse{Process: finalProc, waitCut: cut, NextActions: next}, finalProc), nil, nil
 		case "reload":
 			proc, err := ops.Reload(ctx, client, projectID, input.ServiceHostname)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			finalProc, timedOut := pollManageProcess(ctx, client, proc, onProgress)
-			return processResult(manageResponse{Process: finalProc, TimedOut: timedOut, NextActions: nextActionManageReload}, finalProc), nil, nil
+			finalProc, cut := pollManageProcess(ctx, client, proc, onProgress)
+			return processResult(manageResponse{Process: finalProc, waitCut: cut, NextActions: nextActionManageReload}, finalProc), nil, nil
 		default:
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter, "Invalid action '"+input.Action+"'",
@@ -103,21 +105,46 @@ func withBoxLifecycleNotice(svc *platform.ServiceStack, action, next string) str
 	return notice + " " + next
 }
 
-// pollManageProcess polls a process until completion, returning the final state
-// and whether polling timed out. On timeout/error, returns the original process
-// with timedOut=true so callers can signal stale data to the LLM.
+// waitCut is why a wait answered before its process ended: the wait's own time
+// or the call ran out (TimedOut), or Zerops refused to read the process, in
+// Zerops' words with the process id (Refused). Zero: the process ended.
+type waitCut struct {
+	TimedOut bool   `json:"timedOut,omitempty"`
+	Refused  string `json:"refused,omitempty"`
+}
+
+// waitCutBy reads err, a wait's error on what ("process <id>"); again is the
+// call that asks for its end later.
+func waitCutBy(ctx context.Context, err error, what, again string) waitCut {
+	var pe *platform.PlatformError
+	known := errors.As(err, &pe)
+	switch {
+	case err == nil:
+		return waitCut{}
+	case ctx.Err() != nil, known && pe.Code == platform.ErrAPITimeout:
+		return waitCut{TimedOut: true}
+	}
+	words := err.Error()
+	if known {
+		words = fmt.Sprintf("%s (%s)", pe.Message, pe.Code)
+	}
+	return waitCut{Refused: fmt.Sprintf("Zerops refused to read %s: %s. Its end is not known; ask again with %s.", what, words, again)}
+}
+
+// pollManageProcess waits for a process to end and returns its final state. A
+// wait cut short returns the original process and why it was cut.
 func pollManageProcess(
 	ctx context.Context,
 	client platform.Client,
 	proc *platform.Process,
 	onProgress ops.ProgressCallback,
-) (*platform.Process, bool) {
+) (*platform.Process, waitCut) {
 	if proc == nil || proc.ID == "" {
-		return proc, false
+		return proc, waitCut{}
 	}
 	finalProc, err := ops.PollProcess(ctx, client, proc.ID, onProgress)
 	if err != nil {
-		return proc, true // return original on timeout/error
+		return proc, waitCutBy(ctx, err, "process "+proc.ID, fmt.Sprintf(`zerops_process action="status" processId=%q`, proc.ID))
 	}
-	return finalProc, false
+	return finalProc, waitCut{}
 }

@@ -132,7 +132,7 @@ func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHos
 		keys = append(keys, stored.Key)
 	}
 	if set.Process != nil {
-		resp.Process, resp.TimedOut = pollManageProcess(ctx, client, set.Process, onProgress)
+		resp.Process, resp.waitCut = pollManageProcess(ctx, client, set.Process, onProgress)
 	}
 	shared := EnvInput{Action: input.Action, Project: true, SkipRestart: input.SkipRestart}
 	resp.ShadowWarnings, resp.ShadowUnverified = detectSetShadows(ctx, client, projectID, shared, selfHostname, set.Stored)
