@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -488,5 +489,19 @@ func TestReplay_WRCopy_OnDiskOwnerRewrittenInACopyNeverTheCheckout(t *testing.T)
 		[]replayItem{{file: "calc/calc_test.go", title: "TestLabel", text: "calc/label.txt | zcp → mcp", line: 5, witness: w}})
 	if err != nil || len(problems) != 0 {
 		t.Fatalf("want TestLabel replayed red in the copy, got %v and %q", err, problems)
+	}
+}
+
+// witness: scripts/check-witness.go | fn.Name.Name == top || named[fn.Name.Name] > 1 → fn.Name.Name == top
+func TestReplay_WRCut_OtherCasesReturnAtOnceUnlessNamed(t *testing.T) {
+	dir := t.TempDir()
+	const head = "package p\n\nimport \"testing\"\n\n"
+	write(t, dir, "a_test.go", head+"func TestKept(t *testing.T) { TestCalled(t) }\n\nfunc TestOther(t *testing.T) {\n\tt.Log(1)\n}\n\nfunc helper() {}\n")
+	write(t, dir, "b_test.go", head+"func TestCalled(t *testing.T) { helper() }\n")
+	got, err := otherCasesCut(dir, "TestKept")
+	want := map[string][]byte{filepath.Join(dir, "a_test.go"): []byte(head +
+		"func TestKept(t *testing.T) { TestCalled(t) }\n\nfunc TestOther(t *testing.T) { if true { return };\n\tt.Log(1)\n}\n\nfunc helper() {}\n")}
+	if err != nil || !maps.EqualFunc(got, want, slices.Equal[[]byte]) {
+		t.Fatalf("want only TestOther cut, got %q, %v", got, err)
 	}
 }

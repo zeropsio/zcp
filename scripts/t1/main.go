@@ -126,6 +126,16 @@ func runCases(root string, cases []unit.Case) error {
 	env := append(os.Environ(), "ZCP_LAB_GIT=replay", "ZCP_TRACKED_FILES="+hex.EncodeToString(digest[:]))
 
 	started := time.Now()
+	// Commands running side by side do not share a build in progress: without this one, each compiles
+	// the changed packages the others are compiling too (internal/ops eight times for one change). Its
+	// failure is left to the package's own go test, which names it.
+	shared := exec.CommandContext(context.Background(), "go", append([]string{"list", "-export"}, dirs...)...) //nolint:gosec // argv, no shell
+	shared.Dir, shared.Env = root, env
+	_ = shared.Run()
+	var cpu time.Duration
+	if shared.ProcessState != nil {
+		cpu = shared.ProcessState.UserTime() + shared.ProcessState.SystemTime()
+	}
 	runs := make([]packageRun, len(dirs))
 	slots := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
@@ -143,7 +153,6 @@ func runCases(root string, cases []unit.Case) error {
 	var failed, runErrs []string
 	passed := 0
 	cachedPackages := 0
-	var cpu time.Duration
 	for i, r := range runs {
 		cpu += r.cpu
 		if r.err != nil {

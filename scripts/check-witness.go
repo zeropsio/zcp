@@ -599,12 +599,14 @@ func (t testRun) tail(lines int) string {
 // goTest runs one package's selected tests; with a cache directory, a mutated run's builds go
 // there instead of the shared cache; a timeout of 0 leaves go test's default.
 func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string, timeout time.Duration) (testRun, error) {
-	args := []string{"test", "-short", "-count=1", "-json", "-run", pattern}
+	// CI vets every package on main; a replay reads only its case's verdict.
+	args := []string{"test", "-vet=off", "-short", "-count=1", "-json", "-run", pattern}
 	if timeout > 0 {
 		args = append(args, "-timeout", timeout.String())
 	}
 	if overlay != "" {
-		args = append(args, "-overlay", overlay)
+		// A mutant's build is read once and thrown away: without inlining it costs a third less.
+		args = append(args, "-overlay", overlay, "-gcflags=-l")
 	}
 	cmd := exec.CommandContext(ctx, "go", append(args, pkg)...) //nolint:gosec // argv, no shell
 	cmd.Dir, cmd.Env = r.root, r.env
@@ -648,8 +650,9 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string,
 
 // replay applies each witness to its owner in the working tree's build and
 // requires the witnessed case, passing unmutated, to fail with the package
-// built. A Go owner in the case's own package is mutated through -overlay,
-// so the tree is never touched; any other owner is rewritten in the replay's
+// built. A mutated run compiles the package with its other cases' bodies cut
+// (otherCasesCut). A Go owner in the case's own package is mutated through
+// -overlay, so the tree is never touched; any other owner is rewritten in the replay's
 // copy of the tree and the case runs there, since a case that reads it from
 // disk (a repository scan) never sees an overlay (WR-SCAN, WR-COPY).
 func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes []string, err error) {
@@ -658,6 +661,10 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 		return nil, nil, fmt.Errorf("replay scratch: %w", err)
 	}
 	defer os.RemoveAll(scratch)
+	// -overlay names a file by the path the go command resolves.
+	if scratch, err = filepath.EvalSymlinks(scratch); err != nil {
+		return nil, nil, fmt.Errorf("replay scratch: %w", err)
+	}
 	// One unmutated run per package covers every replayed top-level test in it.
 	tops := map[string][]string{}
 	for _, item := range items {
@@ -724,17 +731,9 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 	}
 	changed := bytes.Replace(original, []byte(item.witness.old), []byte(item.witness.next), 1)
 	if strings.HasSuffix(owner, ".go") && path.Dir(item.witness.owner) == path.Dir(item.file) {
-		mutant := filepath.Join(scratch, "mutant.go")
-		overlay := filepath.Join(scratch, "overlay.json")
-		spec, err := json.Marshal(map[string]map[string]string{"Replace": {owner: mutant}})
+		overlay, err := r.overlay(scratch, item, map[string][]byte{owner: changed})
 		if err != nil {
-			return testRun{}, fmt.Errorf("replay overlay: %w", err)
-		}
-		if err := os.WriteFile(mutant, changed, 0o600); err != nil {
-			return testRun{}, fmt.Errorf("replay mutant: %w", err)
-		}
-		if err := os.WriteFile(overlay, spec, 0o600); err != nil {
-			return testRun{}, fmt.Errorf("replay overlay: %w", err)
+			return testRun{}, err
 		}
 		return r.goTest(ctx, pkg, runPattern(item.title), overlay, cache, bound)
 	}
@@ -750,11 +749,92 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 	if err := os.WriteFile(copied, changed, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay mutate owner: %w", err)
 	}
-	run, runErr := runner{root: tree, env: r.env, cacheProg: r.cacheProg, bound: r.bound}.goTest(ctx, pkg, runPattern(item.title), "", cache, bound)
+	copyRunner := runner{root: tree, env: r.env, cacheProg: r.cacheProg, bound: r.bound}
+	overlay, err := copyRunner.overlay(scratch, item, map[string][]byte{})
+	if err != nil {
+		return testRun{}, err
+	}
+	run, runErr := copyRunner.goTest(ctx, pkg, runPattern(item.title), overlay, cache, bound)
 	if err := os.WriteFile(copied, original, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay restore %s: %w", item.witness.owner, err)
 	}
 	return run, runErr
+}
+
+// overlay writes the -overlay file of one mutated run: the given sources, by absolute path, and
+// the case's package with its other cases cut.
+func (r runner) overlay(scratch string, item replayItem, sources map[string][]byte) (string, error) {
+	top, _, _ := strings.Cut(item.title, "/")
+	cut, err := otherCasesCut(filepath.Join(r.root, filepath.FromSlash(path.Dir(item.file))), top)
+	if err != nil {
+		return "", fmt.Errorf("replay overlay: %w", err)
+	}
+	maps.Copy(sources, cut)
+	replace := map[string]string{}
+	for i, name := range sortedKeys(sources) {
+		replace[name] = filepath.Join(scratch, fmt.Sprintf("overlay-%d.go", i))
+		if err := os.WriteFile(replace[name], sources[name], 0o600); err != nil {
+			return "", fmt.Errorf("replay overlay: %w", err)
+		}
+	}
+	spec, err := json.Marshal(map[string]map[string]string{"Replace": replace})
+	if err != nil {
+		return "", fmt.Errorf("replay overlay: %w", err)
+	}
+	file := filepath.Join(scratch, "overlay.json")
+	if err := os.WriteFile(file, spec, 0o600); err != nil {
+		return "", fmt.Errorf("replay overlay: %w", err)
+	}
+	return file, nil
+}
+
+// otherCasesCut returns dir's test files with every top-level case but top returning at once, each
+// by its absolute path. The compiler drops what follows, and a mutated run of internal/tools, which
+// holds over two thousand cases, compiles in half the time; the case under replay, the helpers and
+// the line numbers stay. A case another function names stays whole: the replayed one may run it.
+func otherCasesCut(dir, top string) (map[string][]byte, error) {
+	names, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	if err != nil {
+		return nil, err
+	}
+	fset := token.NewFileSet()
+	sources, parsed, named := map[string][]byte{}, map[string]*ast.File{}, map[string]int{}
+	for _, name := range names {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		file, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		sources[name], parsed[name] = src, file
+		ast.Inspect(file, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				named[id.Name]++
+			}
+			return true
+		})
+	}
+	for name, file := range parsed {
+		src, from := sources[name], 0
+		var out []byte
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || !isTestFunc(fn) || fn.Name.Name == top || named[fn.Name.Name] > 1 {
+				continue
+			}
+			at := fset.Position(fn.Body.Lbrace).Offset + 1
+			out = append(append(out, src[from:at]...), " if true { return };"...)
+			from = at
+		}
+		if from == 0 {
+			delete(sources, name)
+			continue
+		}
+		sources[name] = append(out, src[from:]...)
+	}
+	return sources, nil
 }
 
 // tree is the replay's copy of the working tree, made at the first owner
