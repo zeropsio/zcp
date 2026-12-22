@@ -815,17 +815,18 @@ func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsKept(t *testing.T) {
 func TestDraftTierRepair_NPBothEdit_AnEntryBothChangedIsAPersonsChoice(t *testing.T) {
 	t.Parallel()
 	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
-	path, head := editDraftTier(t, lab, hqc, draftDB, draftDBInHA)
+	const cache = "  - hostname: cache\n    type: valkey@7.2\n"
+	path, head := editDraftTier(t, lab, hqc, draftDB, draftDBInHA+cache+"    mode: HA\n")
 	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "A bigger database", map[string]string{
-		path: strings.Replace(newPartTier, draftDB, draftDB+"    mode: NON_HA\n", 1)})
+		path: strings.Replace(newPartTier, draftDB, draftDB+"    mode: NON_HA\n", 1) + cache + "    mode: NON_HA\n"})
 
 	lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, app, head, false), "")
 
 	if at := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); at != head {
 		t.Errorf("the branch moved from %s to %s", head, at)
 	}
-	if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": db") || !strings.Contains(lines[0], "tell the person") {
-		t.Errorf("the turn says %q, want db of that tier named for the person", lines)
+	if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": cache, db") || !strings.Contains(lines[0], "tell the person") {
+		t.Errorf("the turn says %q, want the changed db and the cache both added named for the person", lines)
 	}
 }
 

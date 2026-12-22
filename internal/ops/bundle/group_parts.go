@@ -230,18 +230,30 @@ func TierHostnames(body string) []string {
 // drafted changed since before, the version the two parted at: each service
 // both list and the rest of the file, as drafted writes it wherever main left
 // it alone, and the vault values drafted added to a service main changed
-// too. A service drafted added or removed is the caller's. lost names what
-// both changed, or no edit here writes, by hostname or as "its project
-// settings"; mainBody then holds main's version of it.
+// too. A service drafted alone added, or removed as main left it, is the
+// caller's. lost names what both changed or added differently, what drafted
+// removed and main changed, and what no edit here writes: by hostname, as
+// "its project settings", or as "the whole file" where it does not parse;
+// mainBody then holds main's version of it.
 func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string) {
 	was, okWas := tierParts(before)
 	now, okNow := tierParts(drafted)
-	if before == "" || !okWas || !okNow {
-		return mainBody, nil
+	if !okWas || !okNow {
+		if drafted == before || drafted == mainBody {
+			return mainBody, nil
+		}
+		return mainBody, []string{"the whole file"}
 	}
+	onMain, _ := tierParts(mainBody)
 	body, drafted = mainBody, strings.ReplaceAll(drafted, "\r\n", "\n")
 	for _, part := range slices.Sorted(maps.Keys(now)) {
-		if _, stood := was[part]; !stood || reflect.DeepEqual(was[part], now[part]) {
+		if _, stood := was[part]; !stood {
+			if kept, listed := onMain[part]; listed && !reflect.DeepEqual(kept, now[part]) {
+				lost = append(lost, part)
+			}
+			continue
+		}
+		if reflect.DeepEqual(was[part], now[part]) {
 			continue
 		}
 		edited, ok := keepTierPart(body, drafted, part, was[part], now[part])
@@ -250,6 +262,12 @@ func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string
 			continue
 		}
 		body = edited
+	}
+	for _, part := range slices.Sorted(maps.Keys(was)) {
+		_, drafts := now[part]
+		if kept, listed := onMain[part]; !drafts && listed && !reflect.DeepEqual(kept, was[part]) {
+			lost = append(lost, part)
+		}
 	}
 	return body, lost
 }

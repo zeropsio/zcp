@@ -356,8 +356,9 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 // every one it removed since removed, and every other edit of a tier the
 // branch holds — the agent's (group-recipe branch=), or the values zcp gave a
 // part's callers — kept (bundle.KeepTierEdits). A person's edits on main stay
-// as they are; a service both added keeps main's entry; an entry both changed
-// differently fails the merge. A branch that holds main already is left as it
+// as they are; a service both added alike is main's; an entry both changed or
+// added differently, or one the branch removed and main changed, fails the
+// merge, so neither side's work is dropped in silence. A branch that holds main already is left as it
 // is, with no commit, so a run over a stale read of HQ's mergeability merges
 // and hands over nothing twice. It answers the merge's commit and the titles
 // of the tiers main holds and the branch does not, which gain nothing.

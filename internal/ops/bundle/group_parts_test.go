@@ -291,8 +291,12 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 
 // What a branch changed of a tier survives main's own changes beside it.
 // witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
+// witness: internal/ops/bundle/group_parts.go | listed && !reflect.DeepEqual(kept, now[part]) { → listed && false {
+// witness: internal/ops/bundle/group_parts.go | !drafts && listed && !reflect.DeepEqual(kept, was[part]) { → !drafts && listed && false {
 func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 	t.Parallel()
+	const cache, cacheInHA = "\n  - hostname: cache\n    type: valkey@7.2\n", "\n  - hostname: cache\n    type: valkey@7.2\n    mode: HA\n"
+	const api = "\n  - hostname: api\n    type: nodejs@22\n    vault:\n      A: a\n"
 	const before = "project:\n  name: shop\nservices:\n  # the database\n  - hostname: db\n    type: postgresql@18\n\n  - hostname: api\n    type: nodejs@22\n    vault:\n      A: a\n"
 	swap := func(body string, pairs ...string) string { return strings.NewReplacer(pairs...).Replace(body) }
 	ha := []string{"postgresql@18\n", "postgresql@18\n    mode: HA\n"}
@@ -306,6 +310,11 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 		{name: "a value each gave one service", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      C: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n      C: c\n")},
 		{name: "one value set two ways", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      B: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n"), lost: []string{"api"}},
 		{name: "one service changed two ways", main: swap(before, "postgresql@18", "postgresql@17"), drafted: swap(before, ha...), want: swap(before, "postgresql@18", "postgresql@17"), lost: []string{"db"}},
+		{name: "a service both added alike", main: before + cache, drafted: before + cache, want: before + cache},
+		{name: "a service both added differently", main: before + cache, drafted: before + cacheInHA, want: before + cache, lost: []string{"cache"}},
+		{name: "a removed service main left alone", main: before + cache, drafted: swap(before, api, ""), want: before + cache},
+		{name: "a removed service main changed", main: swap(before, "A: a", "A: b"), drafted: swap(before, api, ""), want: swap(before, "A: a", "A: b"), lost: []string{"api"}},
+		{name: "a file that does not parse", main: before + cache, drafted: before + "\t:", want: before + cache, lost: []string{"the whole file"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
