@@ -38,7 +38,10 @@ const macPairAgain = `When the user says they did it, call zerops_workflow actio
 // macStatus is the object `mac status --json` prints. Mate owns the shape
 // and the commands in it; zcp only reads it and repeats the commands.
 type macStatus struct {
-	Stage         string   `json:"stage"`
+	Stage string `json:"stage"`
+	// Busy is said beside stage unreachable: the Mac took the connection and
+	// gave no ssh answer in time. A Mate before it never sends it.
+	Busy          bool     `json:"busy"`
 	PairCommands  []string `json:"pairCommands"`
 	RemoveCommand string   `json:"removeCommand"`
 	Mac           *macHost `json:"mac"`
@@ -59,6 +62,7 @@ type macHost struct {
 // next step in words the agent relays to the user.
 type macPairResult struct {
 	Stage         string   `json:"stage"`
+	Busy          bool     `json:"busy,omitempty"`
 	Mac           *macHost `json:"mac,omitempty"`
 	Missing       []string `json:"missing,omitempty"`
 	PairCommands  []string `json:"pairCommands"`
@@ -103,6 +107,7 @@ func macPair(ctx context.Context, rt runtime.Info, timeout time.Duration) (*mcp.
 	}
 	return jsonResult(macPairResult{
 		Stage:         status.Stage,
+		Busy:          status.Busy,
 		Mac:           status.Mac,
 		Missing:       status.Missing,
 		PairCommands:  status.PairCommands,
@@ -184,6 +189,10 @@ func macPairMessage(s macStatus) string {
 			"`" + pair + "` installs agent-device and starts, as the user and without admin rights, a private ssh server reachable only over the project VPN, plus the agent-device daemon. At the end macOS may ask to allow `node`: tell the user to allow it.\n" +
 			macPairAgain
 	case macStageUnreachable:
+		if s.Busy {
+			return macName(s.Mac) + " is paired with this Mate, awake and connected, but too busy to answer right now. There is nothing for the user to do: do not ask them to wake it, connect its VPN or pair it again. " +
+				`Wait a minute and call zerops_workflow action="mac-pair" again; go on with work that does not need the Mac meanwhile.`
+		}
 		return macName(s.Mac) + " is paired with this Mate but does not answer. Ask the user to make sure the Mac is awake and logged in, and that its VPN is connected — running `" + s.PairCommands[0] + "` in Terminal on the Mac connects it. " +
 			"If it still does not answer, its VPN address may have changed: run the pairing again in Terminal on the Mac:\n" + macCommandList(s.PairCommands) + "\n" +
 			macPairAgain

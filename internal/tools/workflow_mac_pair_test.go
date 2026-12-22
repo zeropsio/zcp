@@ -135,7 +135,15 @@ func TestMacPair_GuidesEachStage_FromMateStatus(t *testing.T) {
 			name:   "unreachable: wake, sign in, connect the VPN, else pair again",
 			stdout: macFixture("unreachable", macFixtureHost, "[]"),
 			rt:     mate, stage: "unreachable",
-			want: []string{"Sam's Mac mini", "awake", "logged in", macFixtureVPN, macFixturePair, again},
+			want:    []string{"Sam's Mac mini", "awake", "logged in", macFixtureVPN, macFixturePair, again},
+			notWant: []string{"too busy"},
+		},
+		{
+			name:   "unreachable and busy: awake and connected, tried again, nothing asked of the user",
+			stdout: strings.Replace(macFixture("unreachable", macFixtureHost, "[]"), "{", `{"busy":true,`, 1),
+			rt:     mate, stage: "unreachable",
+			want:    []string{"Sam's Mac mini", "too busy to answer", "Wait a minute", again},
+			notWant: []string{"make sure", "in Terminal on the Mac"},
 		},
 		{
 			name:   "needs permissions: the missing ones, where to turn them on, the node path",

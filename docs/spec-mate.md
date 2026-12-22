@@ -3566,6 +3566,7 @@ and asks macOS for permissions) and answers with the one next step for the user,
 ```json
 {
   "stage": "not-paired | unreachable | needs-permissions | ready",
+  "busy": true?,
   "pairCommands": ["zcli vpn up <projectId>", "ssh zcp mac host | sh"],
   "removeCommand": "ssh zcp mac host --remove | sh",
   "mac": null | {"name", "user", "address", "port", "macos"?, "agentDevice"?, "node"?},
@@ -3573,7 +3574,9 @@ and asks macOS for permissions) and answers with the one next step for the user,
 }
 ```
 
-`not-paired` carries no `mac`; `unreachable` is a paired Mac that does not answer over ssh;
+`not-paired` carries no `mac`; `unreachable` is a paired Mac that does not answer over ssh,
+and with `busy` one that took the connection and gave no ssh answer in time: it is awake and on the VPN, so
+zcp says to try again in a minute and asks nothing of the user (a Mate before `busy` never sends it);
 `needs-permissions` is a Mac that answers while macOS has not given the agent-device daemon (`node`)
 the permissions in `missing`; `ready` is everything working. zcp repeats `pairCommands` and
 `removeCommand` verbatim and never composes one — the project and the host in them are Mate's.
