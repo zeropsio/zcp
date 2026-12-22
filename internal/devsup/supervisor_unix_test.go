@@ -1171,12 +1171,15 @@ func TestSupervisor_AServerThatCrashedWhenTheServicesTaskLimitWasReachedIsStarte
 	s := r.supervisor()
 	s.Boot()
 
+	// The limit is read from the state that met the wait: a later one may be of
+	// the next start, which names none.
+	var crashed ServerState
 	eventually(t, "api to be crashed on the task limit with a start pending", func() bool {
-		sv := mustServer(t, s.State(), "api")
-		return sv.Status == StatusCrashed && sv.RetryPending && sv.TaskLimit != nil
+		crashed = mustServer(t, s.State(), "api")
+		return crashed.Status == StatusCrashed && crashed.RetryPending && crashed.TaskLimit != nil
 	})
-	if sv := mustServer(t, s.State(), "api"); *sv.TaskLimit != (TaskLimit{Max: 300, Current: 297}) {
-		t.Fatalf("api taskLimit = %+v, want the limit 300 and the 297 tasks running now", *sv.TaskLimit)
+	if *crashed.TaskLimit != (TaskLimit{Max: 300, Current: 297}) {
+		t.Fatalf("api taskLimit = %+v, want the limit 300 and the 297 tasks running now", *crashed.TaskLimit)
 	}
 	eventually(t, "api to run after its starts on the task limit", func() bool {
 		sv := mustServer(t, s.State(), "api")
