@@ -909,7 +909,7 @@ func TestGroupRecipeKeep_NPNoSide_ANeitherSideChoiceIsRefused(t *testing.T) {
 		{"add-site", "mine", "is neither side"},
 		{"", bundle.KeepMain, "the call names none"},
 	} {
-		result, _, err := handleGroupRecipeKeep(t.Context(), http.DefaultClient, rt, t.TempDir(), tc.branch, map[string]string{"3 — Stage: db": tc.side})
+		result, _, err := handleGroupRecipeKeep(t.Context(), nil, rt, t.TempDir(), tc.branch, map[string]string{"3 — Stage: db": tc.side})
 		if err != nil || !result.IsError || !strings.Contains(getTextContent(t, result), tc.want) {
 			t.Errorf("branch %q, side %q answers %+v, %v; want %q", tc.branch, tc.side, result, err, tc.want)
 		}
