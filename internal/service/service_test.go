@@ -714,7 +714,7 @@ func TestStart_Mate_InstalledBelowFloor_RefusesToRun(t *testing.T) {
 // TestStart_MLBeside_ServerStartsBesideTheBootRuns: the server launches while
 // the boot's replacement of the runs value is still reading Zerops; it relays
 // the status file on each change, so nothing on the way to ready waits for it.
-// witness: internal/service/service.go | 	run := standupFirstLook(env, path) → 	run := standupFirstLook(env, path); <-runsSet
+// witness: internal/service/service.go | 	run := tools.StandupAtBoot(ctx, env, path, logMate) → 	run := tools.StandupAtBoot(ctx, env, path, logMate); <-runsSet
 func TestStart_MLBeside_ServerStartsBesideTheBootRuns(t *testing.T) {
 	// Not parallel — mutates runFunc, bootRuns, HOME and ZCP_MATE_ENABLED.
 	t.Setenv("ZCP_MATE_ENABLED", "1")
