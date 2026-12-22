@@ -642,10 +642,10 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 	}
 }
 
-// BP-MODULE — a wait zcp may end early is asked in turns; any other command, and a wait
+// BP-TURNS — a wait zcp may end early is asked in turns; any other command, and a wait
 // for something the daemon hears only while it listens, is asked whole.
 // witness: internal/ops/browser_args.go | err == nil && !target { → err == nil && target {
-func TestBrowserPage_BPModule_OnlyAWaitThatPollsThePageIsAskedInTurns(t *testing.T) {
+func TestBrowserPage_BPTurns_OnlyAWaitThatPollsThePageIsAskedInTurns(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		cmd   []string
