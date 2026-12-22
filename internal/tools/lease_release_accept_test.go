@@ -41,6 +41,12 @@ func acceptTakeRig(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]
 func acceptTakeRigWith(t *testing.T, origin hq.PreviewBuildOrigin, files map[string]string, callers []string) ([]string, []string) {
 	t.Helper()
 	dir, deps := acceptCopies(t, files, callers)
+	return acceptTakeRigIn(t, origin, dir, deps)
+}
+
+// acceptTakeRigIn is acceptTakeRig over the copies acceptCopies made.
+func acceptTakeRigIn(t *testing.T, origin hq.PreviewBuildOrigin, dir string, deps ops.LeaseDeps) ([]string, []string) {
+	t.Helper()
 	state, build := acceptBuildState(t, origin)
 	hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 		return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
@@ -422,5 +428,16 @@ func TestPreviewTake_LRAcceptObserverRead_TheObserversReadNamesTheBranchItReleas
 	lines = releaseAcceptedCopies(t.Context(), dir, "app-1", acceptOwed(t, dir, build, true), hq.PreviewBuildPassed, hqIdentity(rt).ReadMate(previewObserverParts...), settledRelease(deps))
 	if held := leaseRecordsLeft(t, dir); !slices.Equal(held, []string{"apipool-2"}) {
 		t.Errorf("held after the resumed take = %v, lines %q; want only the other branch's apipool-2", held, lines)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
+// witness: internal/tools/hq_lease_completion.go | fmt.Sprintf("the Accept build of #%d passed", number) → fmt.Sprint(number)
+func TestPreviewTake_LREndNamed_AnAcceptedCopyReleasedAgainSaysWhy(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, nil)
+	acceptTakeRigIn(t, hq.PreviewBuildAccept, dir, deps)
+	change, err := ops.LeaseReleaseChange(t.Context(), deps, "webpool-1", false)
+	if err != nil || len(change.Leases) != 1 || !strings.Contains(change.Leases[0].Note, "zcp released it when the Accept build of #") {
+		t.Fatalf("a release after the Accept = %+v, %v, want it done, with the Accept named", change, err)
 	}
 }

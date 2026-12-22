@@ -1,0 +1,163 @@
+package ops
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+)
+
+// endedLeaseKept is how long zcp remembers a lease that ended.
+const endedLeaseKept = 30 * 24 * time.Hour
+
+// endedLease is a lease whose record zcp dropped, kept so that a later call
+// naming it is told what became of it.
+type endedLease struct {
+	Alias  string    `json:"alias"`
+	Pool   string    `json:"pool"`
+	Branch string    `json:"branch"`
+	Repo   string    `json:"repo"`
+	State  string    `json:"state"`
+	At     time.Time `json:"at"`
+	// Why is what ended it when no call of the agent did: "#12's Accept passed".
+	Why string `json:"why,omitempty"`
+}
+
+func endedLeaseDir(stateDir string) string { return filepath.Join(stateDir, "leases-ended") }
+
+func endedLeasePath(stateDir, alias string) string {
+	return filepath.Join(endedLeaseDir(stateDir), alias+".json")
+}
+
+// keepEndedLease remembers rec as ended in state, under the record lock its
+// caller holds. A failure loses only the later answer's explanation.
+func keepEndedLease(stateDir string, rec leaseRecord, state string) {
+	if err := os.MkdirAll(endedLeaseDir(stateDir), 0o700); err != nil {
+		return
+	}
+	writeEndedLease(stateDir, endedLease{
+		Alias: rec.alias(), Pool: rec.PoolHostname, Branch: recordBranch(rec), Repo: topology.RepoIdentity(recordRepo(rec)),
+		State: state, At: time.Now().UTC(),
+	})
+	for _, old := range readEndedLeases(stateDir) {
+		if time.Since(old.At) > endedLeaseKept {
+			_ = os.Remove(endedLeasePath(stateDir, old.Alias))
+		}
+	}
+}
+
+func writeEndedLease(stateDir string, ended endedLease) {
+	if data, err := json.Marshal(ended); err == nil {
+		_ = atomicWriteFile(endedLeasePath(stateDir, ended.Alias), data)
+	}
+}
+
+// readEndedLeases is every ended lease zcp remembers, by alias.
+func readEndedLeases(stateDir string) []endedLease {
+	entries, err := os.ReadDir(endedLeaseDir(stateDir))
+	if err != nil {
+		return nil
+	}
+	var ended []endedLease
+	for _, entry := range entries {
+		alias, isJSON := strings.CutSuffix(entry.Name(), ".json")
+		if e, ok := readEndedLease(stateDir, alias); isJSON && ok {
+			ended = append(ended, e)
+		}
+	}
+	return ended
+}
+
+func readEndedLease(stateDir, alias string) (endedLease, bool) {
+	if !isLeaseAliasShape(alias) {
+		return endedLease{}, false
+	}
+	raw, err := os.ReadFile(endedLeasePath(stateDir, alias))
+	if err != nil {
+		return endedLease{}, false
+	}
+	var ended endedLease
+	return ended, json.Unmarshal(raw, &ended) == nil && ended.Alias == alias
+}
+
+// NameLeaseEnd records why zcp itself ended the leases in views, which it
+// released just now.
+func NameLeaseEnd(stateDir string, views []LeaseView, why string) {
+	for _, v := range views {
+		if v.Error != "" {
+			continue
+		}
+		unlock, err := lockLeaseRecord(stateDir, v.Alias)
+		if err != nil {
+			continue
+		}
+		if ended, ok := readEndedLease(stateDir, v.Alias); ok {
+			ended.Why = why
+			writeEndedLease(stateDir, ended)
+		}
+		unlock()
+	}
+}
+
+// words says that the lease ended, when, and why when zcp ended it itself.
+func (e endedLease) words() string {
+	words := fmt.Sprintf("%s (branch %s) is released already, since %s UTC", e.Alias, e.Branch, e.At.UTC().Format("2006-01-02 15:04"))
+	switch {
+	case e.State == LeaseStateLost:
+		return fmt.Sprintf("%s (branch %s) ended outside zcp already, found at %s UTC", e.Alias, e.Branch, e.At.UTC().Format("2006-01-02 15:04"))
+	case e.Why != "":
+		words += ": zcp released it when " + e.Why
+	}
+	return words
+}
+
+func (e endedLease) view() LeaseView {
+	return LeaseView{Alias: e.Alias, Pool: e.Pool, Branch: e.Branch, Repo: e.Repo, State: e.State, Note: e.words()}
+}
+
+// noLeaseRecord is the answer about an alias that has no record: what became
+// of the lease when zcp remembers it, else that it knows none.
+func noLeaseRecord(stateDir, alias string) error {
+	if ended, ok := readEndedLease(stateDir, alias); ok {
+		return platform.NewPlatformError(platform.ErrInvalidParameter, ended.words(),
+			fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s takes a copy of the branch again", ended.Pool, ended.Branch))
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("No lease record for '%s'", alias),
+		"zerops_lease action=status lists the leases this zcp holds")
+}
+
+// releasedAlready answers a release of a lease that ended already: there is
+// nothing left to do.
+func releasedAlready(stateDir, alias string) (LeaseChange, bool) {
+	if _, held, err := readLeaseRecord(stateDir, alias); held || err != nil {
+		return LeaseChange{}, false
+	}
+	ended, ok := readEndedLease(stateDir, alias)
+	if !ok {
+		return LeaseChange{}, false
+	}
+	return LeaseChange{Leases: []LeaseView{ended.view()}}, true
+}
+
+// branchReleasedAlready answers a release of a branch zcp holds no lease of,
+// refused with err, when its leases ended already.
+func branchReleasedAlready(stateDir, repo, branch string, err error) (LeaseChange, bool) {
+	var refusal *platform.PlatformError
+	if !errors.Is(err, ErrNoLeaseOfBranch) || !errors.As(err, &refusal) || refusal.Code != platform.ErrInvalidParameter {
+		return LeaseChange{}, false
+	}
+	var change LeaseChange
+	for _, ended := range readEndedLeases(stateDir) {
+		if ended.Branch == branch && (repo == "" || topology.SameRepoURL(ended.Repo, repo)) {
+			change.Leases = append(change.Leases, ended.view())
+		}
+	}
+	return change, len(change.Leases) > 0
+}

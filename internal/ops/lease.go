@@ -1265,7 +1265,12 @@ func readLeaseRecords(stateDir string) ([]leaseRecord, error) {
 // started first so the guard can read it, and a release refused after that
 // stops it again, so it stays parked; a forced one is released as it stands,
 // stopped.
+//
+// A lease zcp released before is answered as released, with when and why.
 func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, force bool) (LeaseChange, error) {
+	if change, done := releasedAlready(d.StateDir, alias); done {
+		return change, nil
+	}
 	rec, err := loadLeaseRecord(d.StateDir, alias)
 	if err != nil {
 		return LeaseChange{}, err
@@ -1729,6 +1734,7 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.alias(), err)
 	}
+	keepEndedLease(stateDir, rec, state)
 	publishMateLeases(stateDir, "release")
 	v.Note = note
 	return v, nil
@@ -1784,9 +1790,7 @@ func loadLeaseRecord(stateDir, alias string) (leaseRecord, error) {
 	if err != nil || found {
 		return rec, err
 	}
-	return leaseRecord{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("No lease record for '%s'", alias),
-		"zerops_lease action=status lists the leases this zcp holds")
+	return leaseRecord{}, noLeaseRecord(stateDir, alias)
 }
 
 // readLeaseRecord distinguishes an absent alias from an unreadable record.

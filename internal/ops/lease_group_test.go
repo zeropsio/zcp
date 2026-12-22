@@ -1392,7 +1392,7 @@ func TestLeaseReleaseGroup_OrchestratorFailsOne_PerMemberResult(t *testing.T) {
 
 // TestLeaseReleaseGroup_Again_FinishesTheGroup: the same call again releases
 // what is left of the branch — the leases already released have no record
-// left — and once nothing is left it says zcp holds no lease of the branch.
+// left — and once nothing is left it answers what was released before.
 func TestLeaseReleaseGroup_Again_FinishesTheGroup(t *testing.T) {
 	t.Parallel()
 	gf := newGroupFixture(t)
@@ -1423,10 +1423,9 @@ func TestLeaseReleaseGroup_Again_FinishesTheGroup(t *testing.T) {
 		t.Errorf("records left: %v", left)
 	}
 
-	_, err = LeaseReleaseGroup(context.Background(), gf.deps, "", "feat", false)
-	var pe *platform.PlatformError
-	if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidParameter || !strings.Contains(pe.Message, "feat") {
-		t.Errorf("err = %v, want an INVALID_PARAMETER refusal naming the branch zcp holds no lease of", err)
+	views, err = LeaseReleaseGroup(context.Background(), gf.deps, "", "feat", false)
+	if err != nil || len(views) != 2 {
+		t.Errorf("a third release = %+v, %v, want both leases answered as released already", views, err)
 	}
 }
 

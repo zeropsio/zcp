@@ -1763,7 +1763,11 @@ type releaseMember struct {
 // members leave; one the orchestrator would not release is rewired after
 // those that went (DP-26).
 func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool) (LeaseChange, error) {
-	return leaseReleaseGroupChange(ctx, d, repo, branch, force, nil, "", true)
+	change, err := leaseReleaseGroupChange(ctx, d, repo, branch, force, nil, "", true)
+	if done, ok := branchReleasedAlready(d.StateDir, repo, branch, err); ok {
+		return done, nil
+	}
+	return change, err
 }
 
 // LeaseReleaseGroupConfirmed captures the branch's records before confirm

@@ -209,6 +209,7 @@ func releaseSettledLeases(
 			confirmed = true
 			return true
 		})
+		ops.NameLeaseEnd(stateDir, released.Leases, fmt.Sprintf("HQ said that %s was %s", group.branch, answer.State))
 		if !confirmed {
 			if pool, asleep := ops.PoolAsleep(err); asleep {
 				lines = append(lines, fmt.Sprintf("repository %q: branch %q was %s at %.12s; its copies stay while pool %s sleeps, and the next acquire from it releases them",
@@ -256,6 +257,7 @@ func releaseOrphanCallers(ctx context.Context, stateDir, app string, release lea
 				return !lease.Caller || lease.HQ == nil || lease.HQ.AppID != app
 			})
 		})
+		ops.NameLeaseEnd(stateDir, released.Leases, "the Draft it was called from held no copy any more")
 		if errors.Is(err, ops.ErrNoLeaseOfBranch) || err == nil && len(released.Leases) == 0 {
 			continue
 		}
@@ -383,6 +385,7 @@ func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int
 				return lease.HQ == nil || lease.HQ.AppID != app || lease.HQ.Repo != group.repo || !lease.Caller && lease.AcquiredAfter(takenAt)
 			})
 		})
+		ops.NameLeaseEnd(stateDir, released.Leases, fmt.Sprintf("the Accept build of #%d passed", number))
 		if errors.Is(err, ops.ErrNoLeaseOfBranch) || err == nil && len(released.Leases) == 0 {
 			continue
 		}
