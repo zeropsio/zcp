@@ -20,7 +20,7 @@ import (
 // Brief) or a plan (Tasks), never both.
 type BoardProposeInput struct {
 	Title string               `json:"title,omitempty" jsonschema:"One task: the task in one line, at most 120 characters, as the board lists it."`
-	Brief string               `json:"brief,omitempty" jsonschema:"One task: the whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Every member of the organization reads the board: no secret, value or excerpt of this conversation."`
+	Brief string               `json:"brief,omitempty" jsonschema:"One task: the whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Everyone who can see the application reads the board: no secret, value or excerpt of this conversation."`
 	Tasks []BoardPlanTaskInput `json:"tasks,omitempty" jsonschema:"A plan, instead of title and brief: 2-20 tasks in the order they must land, for work whose steps build on each other's changes."`
 }
 
@@ -132,7 +132,7 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 type ChiefBoardProposeInput struct {
 	Mate  string `json:"mate"  jsonschema:"The Mate that takes the task: its name or its project id, a Mate zerops_list_mates does not list."`
 	Title string `json:"title" jsonschema:"The task in one line, at most 120 characters, as the board lists it."`
-	Brief string `json:"brief" jsonschema:"The whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Every member of the organization reads the board: no secret, value or excerpt of this conversation."`
+	Brief string `json:"brief" jsonschema:"The whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Everyone who can see the application reads the board: no secret, value or excerpt of this conversation."`
 }
 
 // RegisterChiefBoard registers the Chief's zerops_board_propose over src: one

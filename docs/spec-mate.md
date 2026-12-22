@@ -3736,7 +3736,7 @@ wrote to, which must be the one asked for — or declined; the agent hears `save
 finished without it, or `declined`. Nothing is minted at HQ and nothing is
 recorded there. The agent asks this way whenever stage or production needs a secret — before a
 release whose `zerops.yml` reads one that environment lacks, after a crash naming a missing value —
-never by sending the person to a Vault page. A refused or unavailable observation answers in
+never in the chat: the card takes it. A refused or unavailable observation answers in
 `zerops_observe`'s words; nothing is minted at HQ, and the decision is HQ's as for any card.
 A standalone zcp that observes through a configured HQ never registers them: no client draws its
 cards.
@@ -3860,7 +3860,7 @@ Chief proposes with `zerops_board_propose` and the person puts for that Mate, wh
 its own run, and the answer it ends with goes back to that Mate automatically. Outside a Mate's
 container, where no message tools register, project work goes as a `mate.message` proposal. A Mate's own section (`agents_application.md`)
 says stage and production are read with `zerops_observe` and changed only through the
-`zerops_propose_*` tools the person approves, never by sending the person to a Vault page; each
+`zerops_propose_*` tools the person approves, a value typed on the card and never in the chat; each
 tool's description says how it works (a secret asked with `zerops_propose_env secret=true`, shown
 with `zerops_propose_reveal`, never printed or pasted; `zerops_propose_create_service`;
 `zerops_propose_release` with where a release's outcome is read), and the mate-application playbook
@@ -3882,7 +3882,7 @@ neither its project nor `zerops_observe` shows included. The shared section tell
 | OM-9 | A Mate's `zerops_propose_mcp` returns an `mcp.add` proposal of the shape above from its own project, never carrying a secret value, and runs nothing; only a Mate's project mode registers it. Its note says finishing the card wakes the agent. |
 | OM-10 | A Mate's `zerops_propose_reveal` returns an `env.reveal` proposal of the shape above naming a key in its application's stage or production or its own project, never a value, titled by the agent's plain-words label: a key, label or reason holding one is refused before anything is read, and a key its stage or production place does not hold is refused; only a Mate's project mode registers it. |
 | OM-11 | A Mate's `zerops_propose_create_service` returns a `service.create` proposal of the shape above for its application's production: hostnames the production tier on `main` declares and production's observed status lacks, with the recipe head the tier was read at, never an import; anything else is refused by the hostname. It creates nothing; only a Mate's project mode registers it. `TestProposeCreateService_DeclaredAndMissing_Shape`, `TestProposeCreateService_Refuses`, `TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks`, `TestServer_AppProposeToolGating`. |
-| OM-12 | A Mate's `zerops_propose_release` returns a `release.offer` proposal of the shape above carrying the `head` and `suggestion` of HQ's `releaseOffer`, and answers "Nothing waits for release" while HQ names none, or "No production yet", naming Put it live, while HQ's facts name no production. It releases nothing; only a Mate's project mode registers it. `TestClient_ReleaseOffer_DecodesWhatWaitsAndNone`, `TestProposeRelease_WhatWaits_ShapeAndNothing`, `TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes`, `TestServer_AppProposeToolGating`. |
+| OM-12 | A Mate's `zerops_propose_release` returns a `release.offer` proposal of the shape above carrying the `head` and `suggestion` of HQ's `releaseOffer`, and answers "Nothing waits for release" while HQ names none, or "No production yet", saying how the first release goes (it takes what is merged to `main` and merges nothing; who makes it, where and what it costs), while HQ's facts name no production. It releases nothing; only a Mate's project mode registers it. `TestClient_ReleaseOffer_DecodesWhatWaitsAndNone`, `TestProposeRelease_WhatWaits_ShapeAndNothing`, `TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes`, `TestServer_AppProposeToolGating`. |
 
 ## 3. Trust and credentials
 
@@ -5343,7 +5343,7 @@ file, `.zcp/AGENTS.zcp.md`, which zcp alone writes, whole and atomically, with t
 one include per workspace repository. It writes it at each serve's start, after a tool call that changes
 the pairs, and at `zcp work`'s start once the release loader has committed that zcp, so an update reaches
 the rules before the next session loads them. `AGENTS.md` carries one line that imports the file (Claude
-Code follows it through `CLAUDE.md`'s `@AGENTS.md`; Codex is told to read it), and `CLAUDE.md` the include
+Code follows it through `CLAUDE.md`'s `@AGENTS.md`; OpenCode's config lists the file; Codex is told to read it), and `CLAUDE.md` the include
 of `AGENTS.md`. zcp writes those two files only to create a missing one or, once, to put that line in place
 of the old ZCP managed block, keeping every line outside it and leaving a file saved meanwhile as saved
 (`internal/content/mate_rules_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md`). Outside a Mate the
@@ -5568,7 +5568,7 @@ The five-value state is the welcome panel's matrix, `spec-welcome-mode.md §3`, 
 What zcp writes for agents: the `zerops` MCP server in OpenCode's `~/.config/opencode/opencode.json`,
 with `codemode: false`, so OpenCode 2 has the model call each tool as a tool and a Mate reads the
 call by its name, adding `zerops_*` as allowed only where it does not overrule the user's permission
-rules, and the project root's `AGENTS.md` in `instructions` (`TestOpenCode_*`); and the `zerops` MCP
+rules, and in `instructions` the project root's `AGENTS.md` and, in a Mate, zcp's rules file (`.zcp/AGENTS.zcp.md`), whose import in `AGENTS.md` OpenCode does not follow (`TestOpenCode_*`); and the `zerops` MCP
 server in Grok Build's `~/.grok/config.toml`, with no permission rule, since a rule there would also
 hold for a crewmate, whose calls the Mate's crew gate answers. `zcp init` writes them at each container
 start and `zcp work` at its start once the release loader has committed that zcp, only the `zerops` server
@@ -5655,15 +5655,15 @@ lists at most 100 records; resource limits fail explicitly rather than edit reco
 An HQ `413 observation_output_too_large` asks for a lower `limit` or narrower
 `from`/`till` window; a single record over the output budget cannot be returned.
 A refusal only a person fixes says who and where, and that calling again answers the same:
-`no_target_access` — the person the Mate reads as (the Mate's page → *Stage and Production*) asks an
-Admin for read access with *Ask for read access* on the environment's row of the project's *Places*;
-`no_credential` (a `503` that is HQ's refusal, never an outage) — someone with access to that project
-presses *Finish setting up* on Mate's *Projects* page; `zerops_refused`/`unauthorized` — someone with
-access to that project gives HQ a working deploy key again; no observe credential — someone who works on
-the Mate presses *Stage and Production* → *Authorize*; a damaged or unreadable observe credential —
-HQ delivers a fresh copy when the Mate's link next opens on a fingerprint that differs, so the same
-person presses the Mate's menu → *Restart* (or *Authorize* where *Stage and Production* says Not
-authorized). HQ's `401` to a credential the Mate holds may
+in words that name the place and never a button, whose label may change:
+`no_target_access` — an Owner or Admin gives the Mate's owner read access, which the owner asks for in
+Mate; `no_credential` (a `503` that is HQ's refusal, never an outage) and
+`zerops_refused`/`unauthorized` — someone with at least Basic user access to that environment's project,
+or an Owner or Admin, gives HQ a deploy key again; no observe credential — the Mate's owner opens the
+Mate, or someone who works on it allows it on the Mate's page; a damaged or unreadable observe
+credential — HQ delivers a fresh copy when the Mate's link next opens on a fingerprint that differs, so
+someone who works on the Mate restarts it (or allows it on the Mate's page where that says it cannot
+read). HQ's `401` to a credential the Mate holds may
 follow a renewal, so it asks for one more call before the person authorizes again.
 A platform read without a `projectId` reads the application's only stage or production, found by one
 `environments` read first; with several, none, or a list HQ cut short it is refused, naming each listed
@@ -6788,9 +6788,8 @@ The order:
    link to HQ brings the Mate nobody is known to have asked, and nothing is settled on that; HQ's
    record naming nobody settles it as none at once. No client sends it. While it waits,
    `/setup.json` says why where the server knows: `not_linked`, with the link's reason (§3.5, C-7). The Mate's AGENTS.md sends that message to the standup playbook and `zerops_standup` first.
-   Since the person never typed it, the playbook has the agent say first, in plain words, what it
-   is about to set up and roughly how long that takes (each app built for development and for the
-   preview, minutes per build), then give one short line per step, the fallback's included
+   Since the person never typed it and Mate shows the preparation, the agent does not narrate it: it
+   speaks when the setup is ready or when only the person can fix what stops it
    (`TestBuildAgentsMD_Container_StandUpRoutesToTheTool`).
    The tool:
    - takes the project's one stand-up (§2.8b B-2) and reads the recipe under the Mate's key, the

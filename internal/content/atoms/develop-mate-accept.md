@@ -46,12 +46,13 @@ the kept Accept: then the handover waits for a new Accept. A handover of the
 same revision builds nothing: a cause outside the repository is repaired
 there, then handed over as an empty commit.
 
-A clash of an accepted change with `main` is yours once HQ tells this Mate to
-bring `main` in: in its dev copy, or a new one where its
-copies ended, merge `origin/main` in (never rebase), resolve it, verify,
-commit, push and hand over with `handoverScope=repair`; it builds again under
-the kept Accept. Until HQ tells you, change nothing for the clash: tell the
-person it waits for their review in Mate.
+A clash with `main` of a handed-over Draft or an accepted change is yours: HQ
+tells this Mate as soon as it finds it, with nobody pressing anything. In a
+dev copy of its branch, or a new one where its copies ended, merge
+`origin/main` in (never rebase), resolve it, verify, commit, push and hand
+over: a Draft again, an accepted change with `handoverScope=repair`, which
+builds again under the kept Accept. Until HQ tells you, change nothing for
+the clash.
 Where the two sides want different results for one thing (other words for
 one heading, two behaviours of one button), not only edits on the same lines,
 which one stands is the person's: ask them, naming both, before you resolve it.
@@ -61,8 +62,9 @@ request, not in the Draft and not in Accept's build: HQ reads the pull
 request's checks, holds Merge while one fails and calls you with it. Leave
 them to CI: looping them to green in the Draft only spends the person's turn.
 
-When `main` moves, HQ rebuilds every accepted change built on the older `main`
-on the new one, and Merge waits until that rebuild passes; only a rebuild a
+When `main` moves, an accepted change keeps the preview Accept built: it still
+counts and can merge. Where people set accepted changes to follow `main`, HQ
+rebuilds each on the new one and Merge waits until that passes; a rebuild a
 person stopped, or one that could not start, leaves the change behind main
 (`main-moved`) for a person to update. A failed rebuild calls you the way a
 failed Accept does, and your repair builds again the same way.

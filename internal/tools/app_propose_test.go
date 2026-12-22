@@ -187,7 +187,7 @@ func TestAppPropose_NoObserveAuthorization_SaysSoWithoutARequest(t *testing.T) {
 	if !result.IsError || reads.Load() != 0 {
 		t.Fatalf("want a refusal before any request; error=%v requests=%d: %s", result.IsError, reads.Load(), text)
 	}
-	if !strings.Contains(text, "observe_authorization_required") || !strings.Contains(text, "*Stage and Production* → *Authorize*") || strings.Contains(text, "good") {
+	if !strings.Contains(text, "observe_authorization_required") || !strings.Contains(text, "its owner opens this Mate in the Mate app") || strings.Contains(text, "good") {
 		t.Errorf("refusal = %q, want it to say who authorizes observation, and where, without the key", text)
 	}
 }
@@ -297,7 +297,7 @@ func TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks(t *testing
 // and the suggested version of HQ's Mate state, from the Mate's own project
 // under its application's name, without an observation; while HQ names no
 // release offer — nothing waits, or an HQ older than it — it says so, and
-// while HQ's facts name no production it names Put it live instead.
+// while HQ's facts name no production it says how the first release goes instead.
 // witness: internal/tools/app_propose.go | noProduction := err == nil && nothingLive(state) → noProduction := false
 // witness: internal/tools/app_propose.go | offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion} → offer = &ops.ReleaseOfferParams{Head: o.Head}
 func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testing.T) {
@@ -315,7 +315,7 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 			want:  map[string]any{"kind": "release.offer", "summary": "Release v1.4.0 to production", "projectId": "P_MATE", "projectName": "Tea Shop", "reason": "The three changes are merged"},
 		},
 		{name: "nothing waits, or an older HQ", refusal: "Nothing waits for release"},
-		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: "No production yet"},
+		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: ops.FirstRelease},
 		{name: "a production, nothing waits", facts: `,"mates":1,"production":"zerops"`, refusal: "Nothing waits for release"},
 	}
 	for _, tt := range tests {

@@ -119,11 +119,11 @@ func observeRefusalWords(refused *hq.RefusedError) string {
 	case refused.Code == "observation_output_too_large":
 		return "HQ refused the observation: its output is too large; reduce limit or narrow from/till and try zerops_observe again. A single record over the output limit cannot be returned."
 	case refused.Reason == hq.ReasonNoTargetAccess:
-		return "HQ refused this: " + observeReader + " has no access to this environment. Only they fix it: they ask an Admin for read access with *Ask for read access* on its row of the project's *Places* in Mate." + observeAgain
+		return "HQ refused this: this Mate reads Stage and Production with its owner's access, and its owner has none to this environment. An Owner or Admin of the organization gives them read access; the owner asks for it in Mate, on this environment in the project's places." + observeAgain
 	case refused.Reason == hq.ReasonNoCredential:
-		return "HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page." + observeAgain
+		return "HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with at least Basic user access to that environment's Zerops project, or an Owner or Admin of the organization, gives HQ a key in Mate, on this environment in the project." + observeAgain
 	case refused.Reason == hq.ReasonUnauthorized:
-		return "Zerops refused the deploy key HQ holds for this environment, so HQ reads nothing there. Only a person fixes it: someone with access to that environment's project gives HQ a working deploy key for it again in Mate." + observeAgain
+		return "Zerops refused the deploy key HQ holds for this environment, so HQ reads nothing there. Only a person fixes it: someone with at least Basic user access to that environment's Zerops project, or an Owner or Admin of the organization, renews the key in Mate, on this environment in the project." + observeAgain
 	}
 	return refused.Words()
 }
@@ -146,9 +146,10 @@ func observeInputSchema() *jsonschema.Schema {
 	return s
 }
 
-// observeReader is who a read of stage and production reads as, where the
-// person finds them.
-const observeReader = "the person this Mate reads stage and production as (the Mate's page → *Stage and Production*)"
+// observeAllow is how a Mate gets its access to Stage and Production: it
+// reads them as its owner, whose own visit authorizes it; whoever works on
+// the Mate can allow it too (zeropsio/mate-hq:spec/observe.md).
+const observeAllow = "its owner opens this Mate in the Mate app, which gives it their access; if this Mate still cannot read them, someone who works on it allows it on the Mate's page. Nothing restarts."
 
 // observeAgain ends the words of a refusal only a person fixes.
 const observeAgain = " Tell the person; calling again before that answers the same."
@@ -159,21 +160,21 @@ const observeAgain = " Tell the person; calling again before that answers the sa
 // fixes says who and where, never "fix it and call again".
 func readFailure(err error, again string) *mcp.CallToolResult {
 	if errors.Is(err, hq.ErrNoObserveCredential) {
-		failure := causedError(err, platform.ErrAPIError, "This Mate is not authorized to read stage and production yet. Only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, and the Mate then reads as them."+observeAgain, "")
+		failure := causedError(err, platform.ErrAPIError, "This Mate cannot read Stage and Production: it reads them with its owner's access, which it does not hold. Only a person fixes it: "+observeAllow+observeAgain, "")
 		failure.APICode = "observe_authorization_required"
 		return convertError(failure)
 	}
 	if damaged, unreadable := errors.Is(err, hq.ErrInvalidObserveCredential), errors.Is(err, hq.ErrReadObserveCredential); damaged || unreadable {
-		words, code := "This Mate's authorization to read stage and production is damaged, so it reads nothing.", "observe_authorization_invalid"
+		words, code := "This Mate's copy of its access to Stage and Production is damaged, so it reads nothing there.", "observe_authorization_invalid"
 		if unreadable {
-			words, code = "This Mate could not read its own authorization to read stage and production from its files, so it reads nothing.", "observe_authorization_unreadable"
+			words, code = "This Mate could not read its access to Stage and Production from its own files, so it reads nothing there.", "observe_authorization_unreadable"
 		}
-		failure := causedError(err, platform.ErrAPIError, words+" HQ writes a fresh copy when this Mate next connects to it, so only a person fixes it: someone who works on this Mate presses the Mate's menu → *Restart*, which reconnects it and stops the work running in the Mate; where the Mate's page → *Stage and Production* says Not authorized, its *Authorize* fixes it instead."+observeAgain, "")
+		failure := causedError(err, platform.ErrAPIError, words+" HQ writes a fresh copy when this Mate next connects to it, so only a person fixes it: someone who works on this Mate restarts it in Mate, which stops the work running in it; where the Mate's page says it cannot read Stage and Production, they allow it there instead, and nothing restarts."+observeAgain, "")
 		failure.APICode = code
 		return convertError(failure)
 	}
 	if errors.Is(err, hq.ErrObserveCredentialRefused) {
-		failure := causedError(err, platform.ErrAPIError, "HQ did not accept this Mate's authorization to read stage and production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, which Mate offers once the authorization has ended.", "")
+		failure := causedError(err, platform.ErrAPIError, "HQ did not accept this Mate's access to Stage and Production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: "+observeAllow, "")
 		failure.APICode = "observe_authorization_refused"
 		return convertError(failure)
 	}

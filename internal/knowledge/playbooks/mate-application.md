@@ -12,7 +12,7 @@ HQ holds this Mate in an application, whose stage and production are other Zerop
 
 The `zerops_*` tools that set or manage act on this Mate's own project only, and a domain or a port in stage or production is the person's to set in Mate. Look there before you provision anything of your own — what you are about to build may already run. Code reaches stage and production only through the repository: a person merges a change and releases it, never from here, and another Mate's work reaches you through `main`.
 
-Inside this project each part’s paired stage service is its **main’s preview**: it runs only `main`, and zcp keeps it there. While you work, people open a **Draft** at its dev server; once a person accepts it, zcp builds the change’s own previews, which only zcp deploys. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage builds from `main` after Merge.
+Inside this project each part’s paired stage service is its **main’s preview**: it runs only `main`, and zcp keeps it there. While you work, people open a **Draft** at its dev server; once a person accepts it, zcp builds the change’s own previews, which only zcp deploys. Read `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` for how a Draft becomes an accepted version. The application’s separate Stage deploys `main` after each merge, unless a person set it to wait for an update or to deploy another branch. This Mate’s own main’s preview follows `main` the same way unless a person holds it.
 
 Hand a Draft over (`describe-change` with `handover=true`) once its work is committed and pushed: without `handover` it is a working note and moves nothing. A handover never waits on a build.
 
@@ -38,7 +38,7 @@ Your owner's Mates in other projects everyone who can use you can open can be li
 
 ## 6. Addresses
 
-The person puts a project on their own domain, turns a service's zerops.app address off and opens a port straight to the internet in Mate's Addresses. The person can turn a stage service's zerops.app address on there, too. Adding a domain there shows the DNS records to add, with copy buttons, and the domain's state until it is live. Send them there; this container cannot do it for stage and production. The DNS facts still hold: on the free shared IPv4 a domain needs both an A record to that IPv4 and an AAAA record to the project's IPv6; behind Cloudflare, SSL/TLS mode is Full (strict) — Flexible loops redirects.
+The person puts a project on their own domain, turns a service's zerops.app address off and opens a port straight to the internet in Mate, among the addresses of that project: this Mate's own, or its Stage's or Production's. The person can turn a stage service's zerops.app address on there, too. Adding a domain there shows the DNS records to add, with copy buttons, and the domain's state until it is live. Send them there; this container cannot do it for stage and production. The DNS facts still hold: on the free shared IPv4 a domain needs both an A record to that IPv4 and an AAAA record to the project's IPv6; behind Cloudflare, SSL/TLS mode is Full (strict) — Flexible loops redirects.
 
 ## 7. What serves only the person
 

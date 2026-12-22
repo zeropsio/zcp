@@ -24,7 +24,7 @@ menu itself:
 >
 > What would you like to do?
 >
-> - **Build something** — describe an idea in one line, with a technology if you care ("create a weather dashboard in Bun" — or Node.js, Python, PHP, and many more; Zerops covers a wide range of stacks, so just ask); I set up the environment from a ready-made recipe and build it with you to a live URL.
+> - **Build something** — describe an idea in one line, with a technology if you care ("create a weather dashboard in Bun" — or Node.js, Python, PHP, and many more; Zerops covers a wide range of stacks, so just ask); I set up the environment from a ready-made recipe and build it with you to a URL you can open.
 > - **Try a ready-made recipe** — a complete working app (Node, Python, PHP, Laravel, Go, Rust, …) running in minutes — and it becomes yours to develop further.
 > - **What are Zerops & ZCP?** — a short explanation of how it all works.
 >

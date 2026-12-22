@@ -424,18 +424,19 @@ type ReleaseOfferParams struct {
 	Suggestion string `json:"suggestion"`
 }
 
-// PutItLive is how an application without a production gets one: no release
-// waits there, and the person's one press both makes production and
-// releases to it. Every answer that names the first release says it in
-// these words.
-const PutItLive = "Put it live on the project's card merges what waits, makes production and releases to it in one press"
+// FirstRelease is how an application without a production gets one: no
+// release waits there, and HQ refuses the first one while nothing, or not the
+// project's setup, is merged to main. Every answer that names the first
+// release says it in these words: what it takes, who makes it, where, what it
+// costs, and no button's name.
+const FirstRelease = "the first release makes it, out of what is already merged to main; it merges nothing itself, so the work and the project's setup have to be merged first. A person makes it on the project's card in Mate, one who works on this project and whose Zerops role allows creating projects: production is a new Zerops project, paid for from then on"
 
 // ProposeRelease returns the release that waits (offer, as HQ's Mate state
 // names it; nil when nothing waits) as a release.offer proposal from the
 // Mate's own project. It releases nothing: the person reviews what goes out
 // and releases with their own access. While the application has no
-// production (noProduction) no release offer exists, and the refusal names
-// Put it live instead of saying nothing waits.
+// production (noProduction) no release offer exists, and the refusal says how
+// the first release goes instead of saying nothing waits.
 func ProposeRelease(projectID, projectName string, newID func() string, offer *ReleaseOfferParams, noProduction bool, reason string) (*OrgProposalResult, error) {
 	reason, err := proposalReason(reason)
 	if err != nil {
@@ -445,7 +446,7 @@ func ProposeRelease(projectID, projectName string, newID func() string, offer *R
 		if noProduction {
 			return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				"No production yet",
-				"This application has no production, so no release is offered: "+PutItLive+", and the press is the person's. Tell them that; nothing was proposed.")
+				"This application has no production, so no release is offered and nothing was proposed: "+FirstRelease+". Tell the person that.")
 		}
 		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"Nothing waits for release",

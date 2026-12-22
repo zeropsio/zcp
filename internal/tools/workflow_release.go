@@ -289,14 +289,14 @@ func releasePoolPart(ctx context.Context, deps poolPartOriginDeps, meta *workflo
 func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 	pipeline := "HQ Core delivers each approved release to the application's production. Production setup and release readiness are read in Mate."
 	nextStep := "Tell the person: they release in Mate, from this conversation."
-	press := "they press"
+	releases := "they release"
 	if rt.InContainer && rt.MateEnabled {
 		guide := mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp))
 		pipeline = hqReleaseOutcomeWords(guide)
 		nextStep = "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where " + guide.who() + " reviews what goes out and releases with their own access; it says so when nothing waits."
 		if guide.limited || !guide.known {
 			nextStep += guide.note()
-			press = guide.who() + " presses"
+			releases = guide.who() + " releases"
 		} else {
 			nextStep += " They can also release in Mate themselves." + guide.note()
 		}
@@ -305,7 +305,7 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 		"status":   "release-person-required",
 		"message":  "A release is a person's action in Mate. HQ Core creates the application's release; this tool cannot push release tags to HQ.",
 		"pipeline": pipeline,
-		"nextStep": nextStep + " While the application has no production, " + ops.PutItLive + ". With a production, Release in the conversation's header shows what goes out, and " + press + " Release with the version shown. If something blocks it, Mate names what needs doing first. Nothing has been released by this tool. Once it is live, Mate tells you production's address: from then on that is the app, and yours is only their preview.",
+		"nextStep": nextStep + " While the application has no production, " + ops.FirstRelease + ". With a production, Mate shows what goes out and the version before " + releases + " it. If something blocks it, Mate names what needs doing first. Nothing has been released by this tool. Once it is live, Mate tells you production's address: from then on that is the app, and yours is only their preview.",
 	}
 	if open := releaseOpenChangesWords(rt, stateDir); open != "" {
 		answer["openChanges"] = open

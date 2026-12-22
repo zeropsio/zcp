@@ -1,14 +1,14 @@
 ---
-description: Procedural playbook for a new Mate's first turn — "Stand up development of the project." — what to tell the person as it goes, zerops_standup's two calls, dev pools, and the fallback when it reports a failure.
+description: Procedural playbook for a new Mate's first turn — "Stand up development of the project." — what to leave to Mate, when to speak, zerops_standup's two calls, dev pools, and the fallback when it reports a failure.
 ---
 
 # Standing up a new Mate
 
 Applies when the person's message is exactly "Stand up development of the project." — what a new Mate's own client sends once, for the person who added it, after they signed you in.
 
-## 1. Keep the person told
+## 1. Mate shows the preparation
 
-You have already told the person what you are about to set up and roughly how long it takes, as your instructions say. Call `zerops_standup` next, before the empty-mount adopt advice in your instructions. Then give one short line per step as it goes, the fallback's steps included — what just finished and what comes next, not a line per minute of waiting — and once its first answer names the services, say how many builds are left.
+Mate shows the person how the preparation goes, so do not narrate it in chat, the fallback's steps included. Call `zerops_standup` first, before the empty-mount adopt advice in your instructions. Speak when the setup is ready, or when something only the person can fix stops it.
 
 ## 2. The first call
 

@@ -116,7 +116,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_env",
-		Description: "Propose a variable in stage or production, for every app or one service. Plain: once approved, their client sets it and restarts the running services in restart (a service's own: that service). Secret (secret=true, no value): the card asks the person, saves it hidden, restarts likewise; a message says how it ended. Never send the person to the Vault.",
+		Description: "Propose a variable in stage or production, for every app or one service. Plain: once approved, their client sets it and restarts the running services in restart (a service's own: that service). Secret (secret=true, no value): the card asks the person, saves it hidden, restarts likewise; a message says how it ended. Never ask for it in the chat.",
 		Annotations: orgPropose("Propose a variable"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeEnvInput) (*mcp.CallToolResult, any, error) {
 		if in.Secret {

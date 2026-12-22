@@ -86,13 +86,13 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 		{"unavailable", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_unavailable"}`, 503,
 			"HQ could not read Zerops right now; try again later — nothing to fix on your side."},
 		{"a reader without access to the environment is told to ask an Admin for read access", "logs", "P_STAGE", "S1", "/api/mate/observe", `{"code":"observation_refused","reason":"no_target_access"}`, 403,
-			"HQ refused this: the person this Mate reads stage and production as (the Mate's page → *Stage and Production*) has no access to this environment. Only they fix it: they ask an Admin for read access with *Ask for read access* on its row of the project's *Places* in Mate. Tell the person; calling again before that answers the same."},
+			"HQ refused this: this Mate reads Stage and Production with its owner's access, and its owner has none to this environment. An Owner or Admin of the organization gives them read access; the owner asks for it in Mate, on this environment in the project's places. Tell the person; calling again before that answers the same."},
 		{"an environment HQ holds no deploy key for is a person's to set up, not an outage", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_unavailable","reason":"no_credential"}`, 503,
-			"HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with access to that environment's project presses *Finish setting up* for it on Mate's *Projects* page. Tell the person; calling again before that answers the same."},
+			"HQ holds no deploy key for this environment, so it reads nothing there. Only a person fixes it: someone with at least Basic user access to that environment's Zerops project, or an Owner or Admin of the organization, gives HQ a key in Mate, on this environment in the project. Tell the person; calling again before that answers the same."},
 		{"a deploy key Zerops refuses is a person's to key again", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"zerops_refused","reason":"unauthorized"}`, 403,
-			"Zerops refused the deploy key HQ holds for this environment, so HQ reads nothing there. Only a person fixes it: someone with access to that environment's project gives HQ a working deploy key for it again in Mate. Tell the person; calling again before that answers the same."},
+			"Zerops refused the deploy key HQ holds for this environment, so HQ reads nothing there. Only a person fixes it: someone with at least Basic user access to that environment's Zerops project, or an Owner or Admin of the organization, renews the key in Mate, on this environment in the project. Tell the person; calling again before that answers the same."},
 		{"a credential HQ no longer accepts is tried once more, then the person authorizes again", "status", "P_STAGE", "", "/api/mate/observe", `{"code":"observation_refused"}`, 401,
-			"HQ did not accept this Mate's authorization to read stage and production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: someone who works on this Mate presses the Mate's page → *Stage and Production* → *Authorize*, which Mate offers once the authorization has ended."},
+			"HQ did not accept this Mate's access to Stage and Production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: its owner opens this Mate in the Mate app, which gives it their access; if this Mate still cannot read them, someone who works on it allows it on the Mate's page. Nothing restarts."},
 		{"an environment HQ does not know is named as HQ's refusal", "logs", "P_GONE", "S1", "/api/mate/observe", `{"code":"observation_refused","reason":"forbidden"}`, 403,
 			"HQ refused this: forbidden."},
 		{"a standby HQ asks the agent to try again later with nothing to fix", "environments", "", "", "/api/mate/observe", `{"code":"unavailable"}`, 503,
@@ -224,12 +224,12 @@ func TestObserve_MissingCredential_ProjectKeyCannotAuthorize(t *testing.T) {
 		name, code, press string
 		credential        func(t *testing.T, path string)
 	}{
-		{name: "A Mate with no credential asks a person to Authorize", code: "observe_authorization_required", press: "*Stage and Production* → *Authorize*"},
-		{name: "A damaged credential asks a person to restart the Mate, which HQ answers with a fresh copy", code: "observe_authorization_invalid", press: "the Mate's menu → *Restart*", credential: func(t *testing.T, path string) {
+		{name: "A Mate with no credential says whose access it needs and who gives it", code: "observe_authorization_required", press: "its owner opens this Mate in the Mate app"},
+		{name: "A damaged credential asks a person to restart the Mate, which HQ answers with a fresh copy", code: "observe_authorization_invalid", press: "someone who works on this Mate restarts it in Mate", credential: func(t *testing.T, path string) {
 			t.Helper()
 			hqtest.GitCredential(t, path, "corrupt")
 		}},
-		{name: "An unreadable credential asks a person to restart the Mate, which HQ answers with a fresh copy", code: "observe_authorization_unreadable", press: "the Mate's menu → *Restart*", credential: func(t *testing.T, path string) {
+		{name: "An unreadable credential asks a person to restart the Mate, which HQ answers with a fresh copy", code: "observe_authorization_unreadable", press: "someone who works on this Mate restarts it in Mate", credential: func(t *testing.T, path string) {
 			t.Helper()
 			if os.Geteuid() == 0 {
 				t.Skip("root reads a file whatever its mode")

@@ -19,7 +19,8 @@ path once you're ready for production traffic.
 
 A project built from a recipe carries a dev/stage pair. Dev is the workbench —
 where you and the agent make changes and watch the effect immediately. Stage is
-the built app that actually serves traffic; its subdomain URL is the live one. The
+the built app, for trying the work: its subdomain URL opens your preview.
+Production, once you make one, is the app people use. The
 dev service sits idle when nothing is running on it — that's by design, not a
 fault.
 

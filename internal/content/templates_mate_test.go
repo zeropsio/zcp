@@ -11,7 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads Draft, Pull request, main, Production. → @outside-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production. The card reads Draft, Pull request, main, Production.
+// witness: internal/content/templates/agents_shared.md | @in-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`; Stage and your merged app follow it unless held; a release takes `main` to Production. The card reads Draft, Pull request, main, Production. → @outside-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`; Stage and your merged app follow it unless held; a release takes `main` to Production. The card reads Draft, Pull request, main, Production.
 func TestTemplates_TPPreview_ChatGuidanceNamesThePreviewInMate(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -239,7 +239,7 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		"Asked for a link before Merge, give the Draft's \"#N\": it opens its card, not the app; the card links to the Draft, then its Preview, shared only knowing its version and access.",
 		"After Merge it links nowhere: link your merged app in words, at its stage service's address from `zerops_discover`.",
 		"\"stage\" means only Stage.",
-		"**The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`, and to Stage if there is one; Put it live, a release, takes `main` to Production.",
+		"**The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`; Stage and your merged app follow it unless held; a release takes `main` to Production.",
 		"The card reads Draft, Pull request, main, Production.",
 		"Other addresses: Mate’s **Addresses**.",
 	} {

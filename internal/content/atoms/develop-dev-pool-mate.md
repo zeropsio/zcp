@@ -207,8 +207,8 @@ leases are keyed by branch, so they never meet.
   Draft for them. Follow-ups continue that draft.
   Unrelated work starts with its own acquire (step 1).
 - Behind `main` alone asks nothing of you: a person updates an accepted
-  change. A draft that no longer merges cleanly waits for its person to ask
-  you to bring it up to date; then, in a lease of it, run
+  change. When a handed-over draft or an accepted change no longer merges
+  cleanly, HQ tells you at once; then, in a lease of it, run
   `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
   (for a repository outside this Mate's HQ, `zcp run <alias> git …`).
   Verify the draft, push and sync the group's other leases; never rebase or

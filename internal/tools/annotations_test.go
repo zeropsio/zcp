@@ -789,7 +789,7 @@ func TestAnnotations_MateMessageTools(t *testing.T) {
 
 // TestAnnotations_AppProposeTools: a proposal changes nothing on the
 // platform, so it reads as read-only; each call is a new card, so it is not
-// idempotent. A secret is asked for on a card, never sent to the Vault.
+// idempotent. A secret is asked for on a card, never in the chat.
 func TestAnnotations_AppProposeTools(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("HOME", t.TempDir())
@@ -825,8 +825,8 @@ func TestAnnotations_AppProposeTools(t *testing.T) {
 	if d := tools["zerops_propose_release"].Description; !strings.Contains(d, "Only when the person asks to release") || !strings.Contains(d, "Never by yourself after a merge") {
 		t.Errorf("zerops_propose_release does not keep its card to the person's ask:\n%s", d)
 	}
-	// A secret in stage or production is asked for on a card, never by sending the person to the Vault.
-	if d := tools["zerops_propose_env"].Description; !strings.Contains(d, "secret=true, no value") || !strings.Contains(d, "Never send the person to the Vault") {
+	// A secret in stage or production is asked for on a card, never in the chat.
+	if d := tools["zerops_propose_env"].Description; !strings.Contains(d, "secret=true, no value") || !strings.Contains(d, "Never ask for it in the chat") {
 		t.Errorf("zerops_propose_env does not ask for a secret on its card:\n%s", d)
 	}
 	// A server's fields are named and labelled; the person types their values on the card.

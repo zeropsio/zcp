@@ -114,7 +114,7 @@ func appendMatePooledPlanNote(resp *workflow.BootstrapResponse, engine *workflow
 // imports its OWN production project on a user-owned remote
 // (workflow_launch_production.go) — it has no case for an application's
 // production, which can be a Zerops project or a Git repository branch
-// the person adds with Put it live in Mate. mate is
+// the person sets up in Mate. mate is
 // runtime.Info.MateEnabled. nil outside a Mate, so the classic route is
 // untouched.
 func hqLaunchProductionRefusal(httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, mate bool) *mcp.CallToolResult {
@@ -122,8 +122,8 @@ func hqLaunchProductionRefusal(httpClient ops.HTTPDoer, rt runtime.Info, stateDi
 		return nil
 	}
 	return launchFailedResponse(nil, topology.BlockerCategoryOther, "wired_mate_production_is_the_groups",
-		"This Mate keeps its code in HQ, where an application's production can be a Zerops project or a Git repository branch the person adds "+
-			"with Put it live in Mate — launch-production creates its own production project outside the "+
+		"This Mate keeps its code in HQ, where an application's production can be a Zerops project or a Git repository branch the person sets up "+
+			"on the project's card in Mate — launch-production creates its own production project outside the "+
 			"application and has no case for that. "+hqLaunchProductionNextStep(httpClient, rt, stateDir))
 }
 
@@ -141,7 +141,7 @@ func hqLaunchProductionRefusal(httpClient ops.HTTPDoer, rt runtime.Info, stateDi
 //     landed with another whose merge carried it, or landed in this
 //     repository (its mergedSha) by a Merge that stopped on another →
 //     the code is on main;
-//     point to Put it live;
+//     point to the release;
 //   - no change at all, or one closed without merging, its work not on
 //     main → nothing of the Mate's work has reached main; it has to be
 //     pushed and merged first.
@@ -171,7 +171,7 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 		for _, repo := range repos {
 			read := self()
 			unread := func(cause error) string {
-				return fmt.Sprintf("Whether its work reached main is unknown because the Mate's state was not read (%v). Production is added with Put it live on the project's card and released with Release in Mate.", cause)
+				return fmt.Sprintf("Whether its work reached main is unknown because the Mate's state was not read (%v). The first release, on the project's card in Mate, makes production out of what is merged to main.", cause)
 			}
 			state, err := read.State()
 			if err != nil {
@@ -213,14 +213,14 @@ func hqLaunchProductionNextStep(httpClient ops.HTTPDoer, rt runtime.Info, stateD
 			}
 		}
 	}
-	production := "production is added with Put it live on the project's card and released with Release in Mate"
+	production := "the first release"
 	if guide.limited || !guide.known {
-		production += ", by " + guide.who()
+		production += ", by " + guide.who() + ","
 	}
-	production += "." + guide.note()
+	production += " on the project's card in Mate makes production out of what is merged to main, and each later one updates it." + guide.note()
 	if len(open) > 0 {
 		return "Tell the person which work is still open in HQ: " + strings.Join(open, ", and ") +
-			". A release can include that work once it reaches main. In Mate, " + production
+			". No release includes that work until it is merged to main; " + production
 	}
 	if merged {
 		return "Tell the person: " + production
