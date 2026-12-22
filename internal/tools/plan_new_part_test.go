@@ -798,7 +798,7 @@ func editDraftTier(t *testing.T, lab *newPartLab, hqc hq.Client, next string) (p
 
 const draftDB, draftDBInHA = "    type: postgresql@18\n", "    type: postgresql@18\n    mode: HA\n"
 
-// witness: internal/tools/draft_tier_repair.go | bundle.KeepTierEdits(mainBody, baseBody, body, tierChoices(title, keep)) → bundle.KeepTierEdits(mainBody, baseBody, mainBody, tierChoices(title, keep))
+// witness: internal/tools/draft_tier_repair.go | bundle.KeepTierEdits(mainBody, baseBody, body, chosen) → bundle.KeepTierEdits(mainBody, baseBody, mainBody, chosen)
 func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsKept(t *testing.T) {
 	t.Parallel()
 	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
@@ -812,7 +812,7 @@ func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsKept(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/draft_tier_choice.go | 	if len(open) == 0 { → 	if len(open) >= 0 {
+// witness: internal/tools/draft_tier_choice.go | 	if len(said) == 0 { → 	if len(said) >= 0 {
 // witness: internal/tools/draft_tier_choice.go | 	return fmt.Sprintf("zerops_workflow action=\"group-recipe\" branch=%q keep={%s}", branch, → 	return fmt.Sprintf("%q {%s}", branch,
 func TestDraftTierRepair_NPBothEdit_AnEntryBothChangedIsAPersonsChoice(t *testing.T) {
 	t.Parallel()
@@ -828,12 +828,25 @@ func TestDraftTierRepair_NPBothEdit_AnEntryBothChangedIsAPersonsChoice(t *testin
 		t.Errorf("the branch moved from %s to %s", head, at)
 	}
 	key := func(part string) string { return strconv.Quote(tierTitle(path) + ": " + part) }
+	stamp := askedStamp(t, strings.Join(lines, "\n"))
 	for _, want := range []string{key("db") + " (main: mode NON_HA; the branch: mode HA)", key("cache") + " (main: mode NON_HA; the branch: mode HA)", "Tell the person now",
-		`zerops_workflow action="group-recipe" branch="add-site" keep={` + key("cache") + `: "<main or branch>", ` + key("db") + `: "<main or branch>"}`} {
+		`zerops_workflow action="group-recipe" branch="add-site" keep={` + key("cache") + `: "<main or branch> ` + stamp + `", ` + key("db") + `: "<main or branch> ` + stamp + `"}`} {
 		if len(lines) != 1 || !strings.Contains(lines[0], want) {
 			t.Errorf("the turn says %q, want %q", lines, want)
 		}
 	}
+}
+
+// askedStamp is the code of the two versions the call in said puts after
+// each side.
+func askedStamp(t *testing.T, said string) string {
+	t.Helper()
+	_, rest, asked := strings.Cut(said, "<main or branch> ")
+	stamp, _, ended := strings.Cut(rest, "\"")
+	if !asked || !ended || stamp == "" {
+		t.Fatalf("%q asks for no side with its code", said)
+	}
+	return stamp
 }
 
 // dropRecipeFile lands on the recipe repository's main a commit without path.
@@ -857,10 +870,30 @@ func tierClash(t *testing.T, hqc hq.Client, app, head string, keep map[string]st
 	return settleTierChoice(t.Context(), hqc, clashedDraft(told, app, head, false), t.TempDir(), "add-site", keep)
 }
 
+// witness: internal/tools/draft_tier_repair.go | empty: len(files)+len(gone) == 0} → empty: false}
+func TestDraftTierChoice_NPEmptied_AChangeLeftWithNoRecipeWorkSaysItsWayOut(t *testing.T) {
+	t.Parallel()
+	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
+	path, head := editDraftTier(t, lab, hqc, draftDBInHA)
+	// main gains everything else the branch holds, and its own db.
+	bodies := lab.hq.recipeFiles(head)
+	bodies[path] = strings.Replace(bodies[path], draftDBInHA, draftDB+"    mode: NON_HA\n", 1)
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The same site", bodies)
+	asked, _ := tierClash(t, hqc, app, head, nil)
+
+	line, err := tierClash(t, hqc, app, head, map[string]string{tierTitle(path) + ": db": bundle.KeepMain + " " + askedStamp(t, asked)})
+
+	if err != nil || !strings.Contains(line, `action="close-change" branch="add-site"`) || strings.Contains(line, "nothing is yours to do") {
+		t.Errorf("main's db chosen answers %q, %v; want the change's way to land said", line, err)
+	}
+}
+
 // The person's choice is written with the merge and handed over again; a
 // choice that leaves an entry open, or names none, writes nothing.
 // witness: internal/tools/draft_tier_choice.go | 			chosen[part] = side → 			chosen[part] = side[:0] + bundle.KeepMain
-// witness: internal/tools/draft_tier_choice.go | 		if !names[key] { → 		if false {
+// witness: internal/tools/draft_tier_choice.go | 		if stamp, known := asked[key]; !known { → 		if stamp, known := asked[key]; !known && false {
+// witness: internal/tools/draft_tier_choice.go | ours && at == stamp { → ours && at != "" {
+// witness: internal/tools/draft_tier_choice.go | 			values[answered] = keep[answered] → 			values[answered] = "<main or branch> " + d.stamp
 func TestDraftTierChoice_NPChosen_ThePersonsChoiceIsMergedAndHandedOver(t *testing.T) {
 	t.Parallel()
 	const words = "Adds the site."
@@ -871,26 +904,37 @@ func TestDraftTierChoice_NPChosen_ThePersonsChoiceIsMergedAndHandedOver(t *testi
 		path: strings.Replace(newPartTier, draftDB, draftDB+"    mode: NON_HA\n", 1) + cache + "    mode: NON_HA\n"})
 	db, both := tierTitle(path)+": db", tierTitle(path)+": cache"
 
+	asked, _ := tierClash(t, hqc, app, head, nil)
+	stale := askedStamp(t, asked)
+	// main's own db moves on between the question and the answer.
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "An older database", map[string]string{
+		path: strings.Replace(newPartTier, draftDB, "    type: postgresql@17\n", 1) + cache + "    mode: NON_HA\n"})
+	asked, _ = tierClash(t, hqc, app, head, nil)
+	mine, main := bundle.KeepBranch+" "+askedStamp(t, asked), bundle.KeepMain+" "+askedStamp(t, asked)
 	for _, tc := range []struct {
-		keep map[string]string
-		want string
+		keep  map[string]string
+		wants []string
 	}{
-		{map[string]string{db: bundle.KeepBranch}, strconv.Quote(both) + " (main:"},
-		{map[string]string{db: bundle.KeepBranch, both: bundle.KeepMain, "nowhere: db": bundle.KeepMain}, `keep names "nowhere: db"`},
+		{map[string]string{db: mine}, []string{strconv.Quote(both) + " (main:", strconv.Quote(db) + ": " + strconv.Quote(mine)}},
+		{map[string]string{db: mine, both: main, "nowhere: db": main}, []string{`keep names "nowhere: db"`}},
+		{map[string]string{db: bundle.KeepBranch + " " + stale, both: bundle.KeepMain + " " + stale}, []string{"names no version that stands now", "type postgresql@17"}},
 	} {
-		if line, err := tierClash(t, hqc, app, head, tc.keep); err == nil || !strings.Contains(line, tc.want) {
-			t.Errorf("keep %v answers %q, %v; want %q", tc.keep, line, err, tc.want)
+		line, err := tierClash(t, hqc, app, head, tc.keep)
+		for _, want := range tc.wants {
+			if err == nil || !strings.Contains(line, want) {
+				t.Errorf("keep %v answers %q, %v; want %q", tc.keep, line, err, want)
+			}
 		}
 	}
 	if at := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); at != head {
 		t.Fatalf("a choice not carried out moved the branch from %s to %s", head, at)
 	}
 
-	line, err := tierClash(t, hqc, app, head, map[string]string{db: bundle.KeepBranch, both: bundle.KeepMain})
+	line, err := tierClash(t, hqc, app, head, map[string]string{db: mine, both: main})
 
 	merged := lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
 	body := lab.fileAt(hq.RecipeRepo, merged, path)
-	if err != nil || !strings.Contains(line, "with what the person chose") || !strings.Contains(line, strconv.Quote(db)+" as the branch's") ||
+	if err != nil || !strings.Contains(line, "with what the person chose") || !strings.Contains(line, strconv.Quote(db)+" as the branch's (main: no mode, type postgresql@17; the branch: mode HA") ||
 		!strings.Contains(body, draftDBInHA) || !strings.Contains(body, cache+"    mode: NON_HA\n") || strings.Count(body, "hostname: cache") != 1 || !bundle.TierListsService(body, "sitestage") {
 		t.Errorf("the choice answered %q, %v and left the tier\n%s\nwant db in HA, main's cache and the Draft's part", line, err, body)
 	}
@@ -901,7 +945,7 @@ func TestDraftTierChoice_NPChosen_ThePersonsChoiceIsMergedAndHandedOver(t *testi
 }
 
 // A choice of neither side, or on no branch, is refused with nothing written.
-// witness: internal/tools/draft_tier_choice.go | 		if side := keep[key]; side != bundle.KeepMain && side != bundle.KeepBranch { → 		if side := keep[key]; side == "" {
+// witness: internal/tools/draft_tier_choice.go | 		if side, _, _ := strings.Cut(keep[key], " "); side != bundle.KeepMain && side != bundle.KeepBranch { → 		if side, _, _ := strings.Cut(keep[key], " "); side == "" {
 func TestGroupRecipeKeep_NPNoSide_ANeitherSideChoiceIsRefused(t *testing.T) {
 	t.Parallel()
 	rt := runtime.Info{InContainer: true, MateEnabled: true}
@@ -937,7 +981,7 @@ func TestDraftTierRepair_NPTierGone_ATierMainRemovedAndTheBranchEditedIsAPersons
 				t.Fatalf("the turn says %q, want the tier named and the branch where it stood", lines)
 			}
 
-			if line, err := tierClash(t, hqc, app, head, map[string]string{key: side}); err != nil {
+			if line, err := tierClash(t, hqc, app, head, map[string]string{key: side + " " + askedStamp(t, lines[0])}); err != nil {
 				t.Fatalf("the choice was not carried out: %q", line)
 			}
 			body, held := lab.hq.recipeFiles("refs/heads/add-site")[path]

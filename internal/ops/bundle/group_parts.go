@@ -288,24 +288,7 @@ func KeepTierEdits(mainBody, before, drafted string, chosen map[string]string) (
 		stood, kept := was[part], onMain[part]
 		held, drafts := now[part]
 		_, listed := onMain[part]
-		if !drafts {
-			if !listed {
-				continue
-			}
-			remove := func() (string, error) { return RemoveTierService(body, part) }
-			// Vault values main added go with the part: zcp's own links are
-			// among them, and a tier's entry does not say who wrote a value, so
-			// one a person added by hand is not told apart from them.
-			if _, vaultOnly := addedVaultKeys(stood, kept); vaultOnly || reflect.DeepEqual(kept, stood) {
-				if edited, err := remove(); err == nil {
-					body = edited
-					continue
-				}
-			}
-			dispute(part, "changed it: "+differWords(kept, stood), "removed it", remove)
-			continue
-		}
-		if reflect.DeepEqual(stood, held) {
+		if !drafts || reflect.DeepEqual(stood, held) {
 			continue
 		}
 		if edited, ok := keepTierPart(body, from, part, stood, held); ok {
@@ -333,6 +316,26 @@ func KeepTierEdits(mainBody, before, drafted string, chosen map[string]string) (
 		} else if !reflect.DeepEqual(kept, now[part]) {
 			dispute(part, differWords(kept, now[part]), differWords(now[part], kept), take)
 		}
+	}
+	// What the branch removed goes last: an entry is added beside another, so
+	// one that replaces a tier's only service needs it still there.
+	for _, part := range slices.Sorted(maps.Keys(was)) {
+		stood, kept := was[part], onMain[part]
+		_, drafts := now[part]
+		if _, listed := onMain[part]; drafts || !listed {
+			continue
+		}
+		remove := func() (string, error) { return RemoveTierService(body, part) }
+		// Vault values main added go with the part: zcp's own links are
+		// among them, and a tier's entry does not say who wrote a value, so
+		// one a person added by hand is not told apart from them.
+		if _, vaultOnly := addedVaultKeys(stood, kept); vaultOnly || reflect.DeepEqual(kept, stood) {
+			if edited, err := remove(); err == nil {
+				body = edited
+				continue
+			}
+		}
+		dispute(part, "changed it: "+differWords(kept, stood), "removed it", remove)
 	}
 	return settleWholeTier(body, mainBody, drafted, disputes, chosen)
 }

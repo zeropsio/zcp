@@ -191,3 +191,26 @@ func TestDraftTierRepair_NPTakeOutClash_TheRepairKeepsWhatTheDraftTookOut(t *tes
 		}
 	}
 }
+
+// witness: internal/tools/draft_tier_repair.go | slices.Contains(setups, r.SetupName) { → !slices.Contains(setups, r.SetupName) {
+func TestDraftTierRepair_NPDropAsked_KeepingAPartWhoseSetupTheCodeDropsSaysWhatItCosts(t *testing.T) {
+	t.Parallel()
+	lab, hqc, draft, head, bodies := takeOutLab(t)
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head})
+	if err != nil {
+		t.Fatalf("carry: %v", err)
+	}
+	path := hq.RecipeTierPaths[hq.RecipeTierStage]
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "A newer press", map[string]string{path: strings.Replace(bodies[path], "  - hostname: press\n    type: nodejs@22", "  - hostname: press\n    type: nodejs@24", 1)})
+	app := labApp
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{{
+		Number: draft.Change.Number, State: hq.ChangeOpen, Branch: "take-press", Standing: toldWhileWorking(),
+		Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}, {Repo: hq.RecipeRepo, Head: &removal.head, Mergeability: hq.MergeConflict}},
+	}}})
+
+	lines := draftTierRepairTurn(t.Context(), hqc, state, "")
+
+	if len(lines) != 1 || !strings.Contains(lines[0], `the branch: removed it, as this change's code drops the setup "press" it builds: with main's, every release is refused`) {
+		t.Errorf("lines = %q, want what keeping main's press costs said with the question", lines)
+	}
+}

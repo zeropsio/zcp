@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,17 +27,35 @@ import (
 // side holds is a person's choice. The line that names it carries the one
 // call that carries the choice out, `zerops_workflow action="group-recipe"
 // branch=<branch> keep={"<tier>: <entry>": "main"|"branch"}`: the same merge
-// with what the person chose, handed over again as the pass does. The choice
-// is of that call alone and is kept nowhere.
+// with what the person chose, handed over again as the pass does. Each answer
+// carries the stamp of the two versions it was given for, so one given before
+// either side moved settles nothing. The choice is of that call alone and is
+// kept nowhere.
 
-// tierDispute is a bundle.TierDispute in the tier or file titled title.
+// tierDispute is a bundle.TierDispute in the tier or file titled title, whose
+// two versions are stamped stamp.
 type tierDispute struct {
-	title string
+	title, stamp string
 	bundle.TierDispute
 }
 
 // key names the entry in keep.
 func (d tierDispute) key() string { return d.title + ": " + d.Part }
+
+// whole names the entry's whole file in keep.
+func (d tierDispute) whole() string { return d.title + ": " + bundle.TierWhole }
+
+// tierStamp names the two versions of a file a person chooses between, by
+// their blobs.
+func tierStamp(main, branch string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(main+" "+branch)))[:8]
+}
+
+// tierUnsettledError is why a merge waits for the person's choice, or why
+// the choice given is none of what is asked.
+type tierUnsettledError string
+
+func (r tierUnsettledError) Error() string { return string(r) }
 
 // tierChoiceAsk is in every cause a person's choice settles, and in no other.
 const tierChoiceAsk = "which one holds is the person's choice"
@@ -44,26 +63,29 @@ const tierChoiceAsk = "which one holds is the person's choice"
 // tierChoiceAsked is whether cause, a repair's, waits for a person's choice.
 func tierChoiceAsked(cause string) bool { return strings.Contains(cause, tierChoiceAsk) }
 
-// tierChoices is what keep chooses in the tier titled title, by entry.
-func tierChoices(title string, keep map[string]string) map[string]string {
+// tierChoices is what keep chooses, by entry, in the tier titled title whose
+// two versions are stamped stamp.
+func tierChoices(title, stamp string, keep map[string]string) map[string]string {
 	chosen := map[string]string{}
-	for key, side := range keep {
-		if part, ok := strings.CutPrefix(key, title+": "); ok {
+	for key, answer := range keep {
+		part, ours := strings.CutPrefix(key, title+": ")
+		if side, at, _ := strings.Cut(answer, " "); ours && at == stamp {
 			chosen[part] = side
 		}
 	}
 	return chosen
 }
 
-// tierChoiceWords is keep as the answer says it.
-func tierChoiceWords(keep map[string]string) string {
-	said := make([]string, 0, len(keep))
-	for _, key := range slices.Sorted(maps.Keys(keep)) {
+// tierChoiceWords is each entry of disputes keep settled as the answer says
+// it, with what each side held.
+func tierChoiceWords(disputes []tierDispute, keep map[string]string) string {
+	said := make([]string, 0, len(disputes))
+	for _, d := range disputes {
 		side := "main's"
-		if keep[key] == bundle.KeepBranch {
+		if strings.HasPrefix(cmp.Or(keep[d.whole()], keep[d.key()]), bundle.KeepBranch) {
 			side = "the branch's"
 		}
-		said = append(said, fmt.Sprintf("%q as %s", key, side))
+		said = append(said, fmt.Sprintf("%q as %s (main: %s; the branch: %s)", d.key(), side, d.Main, d.Branch))
 	}
 	return strings.Join(said, ", ")
 }
@@ -81,54 +103,69 @@ func fileWords(before, now string) string {
 }
 
 // tierChoiceError is why keep does not settle disputes, with each one still
-// open, what the sides hold, and the call that settles them; nil when it does.
+// open, what the sides hold, and the call that settles them all, the answers
+// already given in it; nil when it does.
 func tierChoiceError(branch string, disputes []tierDispute, keep map[string]string) error {
-	names := map[string]bool{}
-	var open, said []string
+	asked := map[string]string{}
+	var said []string
 	for _, d := range disputes {
-		names[d.key()], names[d.title+": "+bundle.TierWhole] = true, true
+		asked[d.key()], asked[d.whole()] = d.stamp, d.stamp
 		if d.Settled {
 			continue
 		}
-		open = append(open, d.key())
 		line := fmt.Sprintf("%q (main: %s; the branch: %s)", d.key(), d.Main, d.Branch)
 		if d.Unwritten {
-			whole := d.title + ": " + bundle.TierWhole
-			open[len(open)-1] = whole
-			line += fmt.Sprintf(", which zcp cannot write from the branch alone, as that file is laid out its own way: choose %q, which takes one side's file with everything in it", whole)
+			line += fmt.Sprintf(", which zcp cannot write from the branch alone, as that file is laid out its own way: choose %q, which takes one side's file with everything in it and drops the other side's other changes there", d.whole())
 		}
 		said = append(said, line)
 	}
-	var unknown []string
+	var wrong []string
 	for _, key := range slices.Sorted(maps.Keys(keep)) {
-		if !names[key] {
-			unknown = append(unknown, fmt.Sprintf("%q", key))
+		_, at, _ := strings.Cut(keep[key], " ")
+		if stamp, known := asked[key]; !known {
+			wrong = append(wrong, fmt.Sprintf("keep names %q, which main and the branch do not disagree on", key))
+		} else if at != stamp {
+			wrong = append(wrong, fmt.Sprintf("the answer for %q names no version that stands now: the sides moved since it was asked, or the code after the side is missing; ask again unless both sides read as the person last heard them", key))
 		}
 	}
-	wrong := ""
-	if len(unknown) > 0 {
-		wrong = fmt.Sprintf("keep names %s, which main and the branch do not disagree on", strings.Join(unknown, ", "))
-	}
-	if len(open) == 0 {
-		if wrong == "" {
+	if len(said) == 0 {
+		if len(wrong) == 0 {
 			return nil
 		}
-		return errors.New(wrong)
+		return tierUnsettledError(strings.Join(wrong, "; ") + fmt.Sprintf(". Nothing changed; what is left to choose is written by %s", tierChoiceCall(branch, disputes, keep)))
 	}
-	if wrong != "" {
-		wrong += "; "
-	}
-	slices.Sort(open)
-	return fmt.Errorf("%smain and the branch each have their own %s, and %s. Tell the person now what each side holds, in plain words, and ask which one holds; then carry their answer out with %s, which writes it, merges main in and hands over again a change that was handed over. Never choose for them, and never edit %q by hand for it",
-		wrong, strings.Join(said, " | "), tierChoiceAsk, tierChoiceCall(branch, slices.Compact(open)), hq.RecipeRepo)
+	return tierUnsettledError(fmt.Sprintf("%smain and the branch each have their own %s, and %s. Tell the person now what each side holds, in plain words, and ask which one holds; then carry their answer out with %s, which writes it, merges main in and hands over again a change that was handed over. Never choose for them, and never edit %q by hand for it",
+		strings.Join(append(wrong, ""), "; "), strings.Join(said, " | "), tierChoiceAsk, tierChoiceCall(branch, disputes, keep), hq.RecipeRepo))
 }
 
-// tierChoiceCall is the call that settles keys on branch.
-func tierChoiceCall(branch string, keys []string) string {
-	pairs := make([]string, 0, len(keys))
-	for _, key := range keys {
+// tierChoiceCall is the call that settles disputes on branch, with the
+// answers keep settled some by.
+func tierChoiceCall(branch string, disputes []tierDispute, keep map[string]string) string {
+	values := map[string]string{}
+	whole := map[string]bool{}
+	for _, d := range disputes {
+		if d.Unwritten && !d.Settled {
+			whole[d.title] = true
+			values[d.whole()] = "<main or branch> " + d.stamp
+		}
+	}
+	for _, d := range disputes {
+		answered := d.whole()
+		if keep[answered] == "" {
+			answered = d.key()
+		}
+		switch {
+		case whole[d.title]:
+		case d.Settled:
+			values[answered] = keep[answered]
+		default:
+			values[d.key()] = "<main or branch> " + d.stamp
+		}
+	}
+	pairs := make([]string, 0, len(values))
+	for _, key := range slices.Sorted(maps.Keys(values)) {
 		name, _ := json.Marshal(key) //nolint:errchkjson // a string always marshals
-		pairs = append(pairs, string(name)+": \"<main or branch>\"")
+		pairs = append(pairs, fmt.Sprintf("%s: %q", name, values[key]))
 	}
 	return fmt.Sprintf("zerops_workflow action=\"group-recipe\" branch=%q keep={%s}", branch, strings.Join(pairs, ", "))
 }
@@ -148,9 +185,9 @@ func handleGroupRecipeKeep(ctx context.Context, httpClient ops.HTTPDoer, rt runt
 		return refuse(platform.ErrInvalidParameter, "keep= settles entries on a change's branch, and the call names none.", "Pass branch= as the line that named the entries has it."), nil, nil
 	}
 	for _, key := range slices.Sorted(maps.Keys(keep)) {
-		if side := keep[key]; side != bundle.KeepMain && side != bundle.KeepBranch {
+		if side, _, _ := strings.Cut(keep[key], " "); side != bundle.KeepMain && side != bundle.KeepBranch {
 			return refuse(platform.ErrInvalidParameter, fmt.Sprintf("%q is neither side for %q.", side, key),
-				fmt.Sprintf("Choose %q or %q for each entry, as the person answered.", bundle.KeepMain, bundle.KeepBranch)), nil, nil
+				fmt.Sprintf("Choose %q or %q for each entry, as the person answered, with the code the call shows after it.", bundle.KeepMain, bundle.KeepBranch)), nil, nil
 		}
 	}
 	hqc, linked := openHQ(httpClient, rt)
@@ -168,7 +205,11 @@ func handleGroupRecipeKeep(ctx context.Context, httpClient ops.HTTPDoer, rt runt
 	}
 	line, err := settleTierChoice(ctx, hqc, state, stateDir, branch, keep)
 	if err != nil {
-		return refuse(platform.ErrInvalidParameter, cmp.Or(line, err.Error()+"."), ""), nil, nil
+		code := platform.ErrAPIError
+		if errors.As(err, new(tierUnsettledError)) {
+			code = platform.ErrInvalidParameter
+		}
+		return refuse(code, cmp.Or(line, err.Error()+"."), ""), nil, nil
 	}
 	return jsonResult(map[string]any{"branch": branch, "message": line}), nil, nil
 }
@@ -196,5 +237,5 @@ func settleTierChoice(ctx context.Context, hqc hq.Client, state hq.MateState, st
 		}
 		return line, err
 	}
-	return "", fmt.Errorf("no change of this Mate on %q waits for one: HQ reads no accepted change there whose one clash with main is in the recipe repository %q and that it told this Mate to bring main into; nothing changed", branch, hq.RecipeRepo)
+	return "", tierUnsettledError(fmt.Sprintf("no change of this Mate on %q waits for one: HQ reads no accepted change there whose one clash with main is in the recipe repository %q and that it told this Mate to bring main into; nothing changed", branch, hq.RecipeRepo))
 }

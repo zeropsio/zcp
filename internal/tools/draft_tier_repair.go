@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -76,42 +78,55 @@ func repairDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateC
 	name := mateChangeName(c)
 	recipeHead := c.Heads()[hq.RecipeRepo]
 	var words string
+	record := func(cause string) {
+		// A choice that was not carried out leaves the pass's own cause
+		// standing: its call is still the one that settles it.
+		if len(keep) == 0 || cause == "" {
+			recordTierRepair(stateDir, c.Number, recipeHead, cause)
+		}
+	}
 	if handBack {
 		var err error
 		if words, err = handedOverWords(ctx, hqc, c); err != nil {
-			recordTierRepair(stateDir, c.Number, recipeHead, fmt.Sprintf("it could not read the description it would hand over again (%v)", err))
+			record(fmt.Sprintf("it could not read the description it would hand over again (%v)", err))
 			return fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp left the handed-over change as it stands: it could not read the description it would hand over again (%v)",
 				name, c.Branch, hq.RecipeRepo, err), err
 		}
 	}
-	merged, gained, err := mergeDraftTiers(ctx, hqc, app, c.Branch, keep)
-	if err == nil && merged == "" {
+	merge, err := mergeDraftTiers(ctx, hqc, app, c, keep)
+	if err == nil && merge.commit == "" {
 		// main is in the branch already: another run repaired it and
 		// HQ's mergeability has not caught up.
 		return "", nil
 	}
 	if err != nil {
-		recordTierRepair(stateDir, c.Number, recipeHead, err.Error())
+		record(err.Error())
 		next := ". Tell the person why, in plain words; zcp tries again at the next turn"
-		if tierChoiceAsked(err.Error()) {
+		if errors.As(err, new(tierUnsettledError)) {
 			next = ""
+		} else if len(keep) > 0 {
+			next = ". Nothing changed; send the same call again"
 		}
 		return fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp did not merge main in: %v%s",
 			name, c.Branch, hq.RecipeRepo, err, next), err
 	}
-	recordTierRepair(stateDir, c.Number, recipeHead, "")
+	record("")
+	merged := merge.commit
 	line := fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflicted with its main: zcp merged main in, keeping them (%s); never edit %q for them",
 		name, c.Branch, hq.RecipeRepo, shortCommit(merged), hq.RecipeRepo)
 	if len(keep) > 0 {
 		line = fmt.Sprintf("zcp merged main into %q of the recipe repository %q (%s) with what the person chose: %s",
-			c.Branch, hq.RecipeRepo, shortCommit(merged), tierChoiceWords(keep))
+			c.Branch, hq.RecipeRepo, shortCommit(merged), tierChoiceWords(merge.disputes, keep))
 	}
 	if handBack {
 		line += handBackLine(ctx, hqc, c, words, merged)
 	}
-	if len(gained) > 0 {
+	if merge.empty && len(c.Heads()) > 1 {
+		line = strings.TrimSuffix(line, ": nothing is yours to do") + fmt.Sprintf(". Nothing of the change is left in the recipe repository now, and HQ merges no change holding a repository with nothing to merge: tell the person so in plain words, close it with zerops_workflow action=\"close-change\" branch=%q, and open its other repositories' work again on a branch of another name, which they accept anew", c.Branch)
+	}
+	if len(merge.gained) > 0 {
 		line += fmt.Sprintf(". The tiers main gained since the Draft began (%s) carry none of its new parts, which its plan composed for the tiers it saw: the environments made from them get the parts only by a recipe change of their own once the Draft merges (zerops_workflow action=\"group-recipe\"); tell the person so in plain words",
-			strings.Join(gained, ", "))
+			strings.Join(merge.gained, ", "))
 	}
 	return line, nil
 }
@@ -375,6 +390,55 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 	return fmt.Sprintf(", and handed %s over again with its description as it stood: nothing is yours to do", mateChangeName(c))
 }
 
+// draftTierMerge is one merge of main into a branch of the recipe repository:
+// its commit ("" where the branch held main already), the titles of the tiers
+// main gained since the two parted, which gain nothing, the entries a person
+// settled, and whether the branch holds nothing beyond main after it.
+type draftTierMerge struct {
+	commit   string
+	gained   []string
+	disputes []tierDispute
+	empty    bool
+}
+
+// draftDrops are the setups change's code drops, by repository address, read
+// once and only when a tier entry the branch removed is asked about.
+type draftDrops struct {
+	hqc    hq.Client
+	app    string
+	change hq.MateChange
+	setups map[string][]string
+}
+
+// setup is the setup host is built with in body, main's tier, that the
+// change's code drops; "" for none.
+func (d *draftDrops) setup(ctx context.Context, body, host string) (string, error) {
+	if d.setups == nil {
+		setups := map[string][]string{}
+		for repo, head := range d.change.Heads() {
+			if repo == hq.RecipeRepo {
+				continue
+			}
+			url, err := d.hqc.RepoURL(d.app, repo)
+			if err != nil {
+				return "", err
+			}
+			if setups[url], err = droppedSetups(ctx, d.hqc, d.app, repo, d.change.Branch, head); err != nil {
+				return "", fmt.Errorf("which setups the change drops in %s: %w", repo, err)
+			}
+		}
+		d.setups = setups
+	}
+	for _, r := range bundle.HeldRuntimes(body, func(u string) string { return d.hqc.TierRepoURL(d.app, u) }) {
+		for url, setups := range d.setups {
+			if r.Hostname == host && topology.SameRepoURL(r.RepoURL, url) && slices.Contains(setups, r.SetupName) {
+				return r.SetupName, nil
+			}
+		}
+	}
+	return "", nil
+}
+
 // mergeDraftTiers merges main of app's recipe repository into branch and
 // pushes the merge: main's files with every edit the branch holds of them —
 // the services its plan added or took out, the agent's edits (group-recipe
@@ -384,42 +448,43 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 // or stops the merge with nothing pushed (tierChoiceError), so neither side's
 // work is dropped in silence. A branch that holds main already is left as it
 // is, with no commit, so a run over a stale read of HQ's mergeability merges
-// and hands over nothing twice. It answers the merge's commit and the titles
-// of the tiers main gained since the two parted, which gain nothing.
-func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string, keep map[string]string) (commit string, gained []string, err error) {
+// and hands over nothing twice.
+func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateChange, keep map[string]string) (draftTierMerge, error) {
+	branch := c.Branch
 	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	defer scratch.Close()
 	head, found, err := scratch.Fetch(ctx, branch)
 	if err != nil || !found {
-		return "", nil, cmp.Or(err, fmt.Errorf("HQ holds no branch %q", branch))
+		return draftTierMerge{}, cmp.Or(err, fmt.Errorf("HQ holds no branch %q", branch))
 	}
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil || !found {
-		return "", nil, cmp.Or(err, fmt.Errorf("HQ holds no %s", hqBase))
+		return draftTierMerge{}, cmp.Or(err, fmt.Errorf("HQ holds no %s", hqBase))
 	}
 	base, err := scratch.MergeBase(ctx, head, main)
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	if base == main {
-		return "", nil, nil
+		return draftTierMerge{}, nil
 	}
 	was, err := scratch.Blobs(ctx, base)
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	onMain, err := scratch.Blobs(ctx, main)
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	drafted, err := scratch.Blobs(ctx, head)
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	tiers := recipeTierPathList()
+	var gone, gained []string
 	for _, path := range tiers {
 		if onMain[path].ID != "" && was[path].ID == "" && drafted[path].ID == "" {
 			gained = append(gained, tierTitle(path))
@@ -429,8 +494,8 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string, kee
 	paths := maps.Clone(was)
 	maps.Copy(paths, drafted)
 	files := map[string]string{}
-	var gone []string
 	var disputes []tierDispute
+	drops := &draftDrops{hqc: hqc, app: app, change: c}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		before, held, ours := was[path].ID, onMain[path].ID, drafted[path].ID
 		if ours == before || ours == held {
@@ -438,7 +503,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string, kee
 		}
 		body, _, err := scratch.File(ctx, head, path)
 		if err != nil {
-			return "", nil, fmt.Errorf("%s: %w", path, err)
+			return draftTierMerge{}, fmt.Errorf("%s: %w", path, err)
 		}
 		take := func() {
 			if ours == "" {
@@ -455,9 +520,11 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string, kee
 		if slices.Contains(tiers, path) {
 			title = tierTitle(path)
 		}
+		stamp := tierStamp(held, ours)
+		chosen := tierChoices(title, stamp, keep)
 		if title == path || held == "" || ours == "" {
-			whole := tierDispute{title: title, TierDispute: bundle.TierDispute{Part: bundle.TierWhole, Main: fileWords(before, held), Branch: fileWords(before, ours)}}
-			switch keep[whole.key()] {
+			whole := tierDispute{title: title, stamp: stamp, TierDispute: bundle.TierDispute{Part: bundle.TierWhole, Main: fileWords(before, held), Branch: fileWords(before, ours)}}
+			switch chosen[whole.Part] {
 			case bundle.KeepMain:
 				whole.Settled = true
 			case bundle.KeepBranch:
@@ -469,35 +536,44 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string, kee
 		}
 		mainBody, _, err := scratch.File(ctx, main, path)
 		if err != nil {
-			return "", nil, fmt.Errorf("%s: %w", path, err)
+			return draftTierMerge{}, fmt.Errorf("%s: %w", path, err)
 		}
 		baseBody, _, err := scratch.File(ctx, base, path)
 		if err != nil {
-			return "", nil, fmt.Errorf("%s: %w", path, err)
+			return draftTierMerge{}, fmt.Errorf("%s: %w", path, err)
 		}
-		edited, open := bundle.KeepTierEdits(mainBody, baseBody, body, tierChoices(title, keep))
+		edited, open := bundle.KeepTierEdits(mainBody, baseBody, body, chosen)
 		for _, d := range open {
-			disputes = append(disputes, tierDispute{title: title, TierDispute: d})
+			if bundle.TierListsService(mainBody, d.Part) && !bundle.TierListsService(body, d.Part) {
+				setup, err := drops.setup(ctx, mainBody, d.Part)
+				if err != nil {
+					return draftTierMerge{}, err
+				}
+				if setup != "" {
+					d.Branch += fmt.Sprintf(", as this change's code drops the setup %q it builds: with main's, every release is refused until the code declares that setup again", setup)
+				}
+			}
+			disputes = append(disputes, tierDispute{title: title, stamp: stamp, TierDispute: d})
 		}
 		if edited != mainBody {
 			files[path] = edited
 		}
 	}
 	if err := tierChoiceError(branch, disputes, keep); err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	tree, err := scratch.TreeWith(ctx, main, files, gone...)
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
-	commit, err = scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
+	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
 		Message: fmt.Sprintf("Merge %s into %s, keeping the Draft's tier edits\n", hqBase, branch),
 		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
 	if err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
 	if err := scratch.Push(ctx, commit, branch); err != nil {
-		return "", nil, err
+		return draftTierMerge{}, err
 	}
-	return commit, gained, nil
+	return draftTierMerge{commit: commit, gained: gained, disputes: disputes, empty: len(files)+len(gone) == 0}, nil
 }

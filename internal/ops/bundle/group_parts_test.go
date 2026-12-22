@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -304,7 +305,10 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 	for _, tc := range []struct {
 		name, main, drafted, want string
 		lost                      []string
+		parted                    string // before, unless a case parts elsewhere
 	}{
+		{name: "a tier's only service replaced", parted: swap(before, api, ""), main: swap(before, api, "", "shop", "store"), drafted: "project:\n  name: shop\nservices:\n  - hostname: cache\n    type: valkey@7.2\n",
+			want: "project:\n  name: store\nservices:\n  - hostname: cache\n    type: valkey@7.2\n"},
 		{name: "a service main left alone", main: swap(before, "A: a", "A: b"), drafted: swap(before, ha...), want: swap(before, append(ha, "A: a", "A: b")...)},
 		{name: "a line ending of main's own", main: swap(before, "\n", "\r\n"), drafted: swap(before, ha...), want: swap(swap(before, ha...), "\n", "\r\n")},
 		{name: "the project's settings", main: swap(before, ha...), drafted: swap(before, "name: shop", "name: store"), want: swap(before, append(ha, "name: shop", "name: store")...)},
@@ -322,7 +326,7 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, disputes := KeepTierEdits(tc.main, before, tc.drafted, nil)
+			got, disputes := KeepTierEdits(tc.main, cmp.Or(tc.parted, before), tc.drafted, nil)
 			var lost []string //nolint:prealloc // nil when none is, as tc.lost
 			for _, d := range disputes {
 				lost = append(lost, d.Part)
