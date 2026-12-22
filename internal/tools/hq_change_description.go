@@ -1701,7 +1701,7 @@ func statedParts(stateDir, appID string, state hq.MateState, number int, heads m
 		suggestion = fmt.Sprintf("State only parts of the change's repositories, by their main's preview: %s.", strings.Join(may, ", "))
 	}
 	return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("Nothing was handed over: no pair of the change's repositories records the part %s.", strings.Join(unknown, ", ")), suggestion)
+		fmt.Sprintf("Nothing was handed over: the change's repositories have no part named %s.", strings.Join(unknown, ", ")), suggestion)
 }
 
 // handoverCopyRefusal refuses a handover from a copy that does not run the

@@ -19,6 +19,20 @@ Read `CLAUDE.local.md` when present. In a linked worktree, also check the main c
 5. Maintainers run `make release` from `main`. See the [release procedure](README.md#release).
 6. Before changing CI (`.github/workflows/`), the Zerops build (`zerops.yml`), `scripts/gate`, `scripts/land` or the release, read `zeropsio/mate:docs/pipeline-rules.md`. Here CI starts on `main`, pull requests, tags and manual dispatch, and its proofs name only those. The tools a contributor provides are listed in step 1; a release needs permission to push tags; secrets come from GitHub's own token or the repository's Actions secrets.
 
+## Comments and texts
+
+Follow this list for every comment, error, log line, command output, changelog entry and PR text you write or change, and read each one against it again before you finish. Do not copy the style of the lines around it, because much of the older text breaks these rules. Correct the text you touch and leave the rest.
+
+- Write no comment by default. Add one when the code cannot show why (a constraint, a workaround, a surprising invariant) or when what it does is hard to read from the code.
+- Keep a comment on a field, a constant or a line to two sentences. A comment on a function or a type may be longer when the reason needs it.
+- Keep a sentence to about 20 words and say each fact once. Leave out what the name, the signature or the code already says.
+- Use the name the code has: `StateDeleting`, not "a container on its way out".
+- Use a verb that the subject can literally do. A container is removed, stopped or released; it does not land, settle or stand. An address returns a response; it does not name a release.
+- Do not stack clauses, and keep the word "that": "a busy container that a rollout wants to replace", not "a container a rollout wants replaced but found busy".
+- Put a condition first: "If the platform refuses the removal, …", not "A removal the platform refuses …".
+- Describe the code as it is now, in the present tense and active voice. The reason for a change and what was there before belong in the commit message.
+- An error says what failed, on which value, and what the person can do if there is something: "no release tag in the response from <url> (status 503)".
+
 ## Where knowledge lives
 
 - Behaviour → the unit's sentence in `*_SENTENCES.md` and its case. Mechanism → code.

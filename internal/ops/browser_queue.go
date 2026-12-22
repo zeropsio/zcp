@@ -37,7 +37,7 @@ func (q BrowserQueue) busyWords(holder browserCallHolder, now time.Time) string 
 		held := max(0, now.Sub(time.UnixMilli(holder.Since)))
 		holds = fmt.Sprintf("call %s has held the browser for %d s", holder.CallID, int(held.Seconds()))
 	}
-	return fmt.Sprintf("the browser is busy: this container has one and its calls queue for it, one at a time. This call stood in the queue %d s%s and its turn did not come; %s. Nothing of this call ran: call again once that call has answered",
+	return fmt.Sprintf("the browser is busy: this container has one browser, and it runs one call at a time. This call waited in the queue %d s%s, and %s. Nothing of this call ran. Call again after that call ends",
 		int(q.Waited.Seconds()), behind, holds)
 }
 

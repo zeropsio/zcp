@@ -81,7 +81,7 @@ func TestInstall_InstallLoaderBorn_KeepsZcp(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, downloaded := runInstallScript(t, root)
-	if downloaded || !strings.Contains(out, "release loader owns") {
+	if downloaded || !strings.Contains(out, "release loader updates zcp") {
 		t.Fatalf("downloaded %v, output %q: a loader-born container's zcp must be kept", downloaded, out)
 	}
 }

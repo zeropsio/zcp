@@ -100,7 +100,7 @@ func TestDescribe_HCShoot_PicturesTheNamedPagesWhereTheDraftRuns(t *testing.T) {
 	}{
 		{name: "a page that answers is pictured and shown", status: 200, running: true},
 		{name: "a page that answers 404 refuses, naming it", status: 404, running: true, refusal: []string{"/guestbook", "HTTP 404"}},
-		{name: "no copy serves the Draft", status: 200, refusal: []string{"No copy serves the Draft"}},
+		{name: "no copy serves the Draft", status: 200, refusal: []string{"could not take pictures of the Draft"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &draftPageRunner{png: shot.Bytes(), status: tc.status}
@@ -312,7 +312,7 @@ func workersLeaseShoot(t *testing.T, webHead string, pictured, slowWorker bool) 
 	}
 	body := resultText(t, result)
 	if !pictured {
-		if !result.IsError || len(runner.opened) != 0 || !strings.Contains(body, "No copy serves the Draft") {
+		if !result.IsError || len(runner.opened) != 0 || !strings.Contains(body, "could not take pictures of the Draft") {
 			t.Fatalf("describe = %s, opened %v; want no copy serving the Draft", body, runner.opened)
 		}
 		return

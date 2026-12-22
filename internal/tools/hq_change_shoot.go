@@ -147,7 +147,7 @@ func shootDraft(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCop
 	workcopy := copies[0]
 	noCopy := func(why string) error {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("No copy serves the Draft on %q, so its pages cannot be pictured: %s. Nothing was written. %s",
+			fmt.Sprintf("zcp could not take pictures of the Draft on branch %q: %s. Nothing was written. %s",
 				workcopy.branch, why, keptPicturesSentence(deps.StateDir, pictureTarget)),
 			"Describe it with the pictures it already shows, ![what it shows](shot-N), or once a copy serves the Draft, pass shoot again.")
 	}

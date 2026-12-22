@@ -21,11 +21,11 @@ main() {
   # ZCP_INSTALL_ROOT prefixes them only in tests.
   root="${ZCP_INSTALL_ROOT:-}"
   if [ -e "${root}/var/lib/mate-loader/state.json" ]; then
-    echo "zcp: the release loader owns this container's zcp; installing nothing" >&2
+    echo "zcp: nothing was installed, because the release loader updates zcp in this container" >&2
     exit 0
   fi
   if [ -e "${root}/home/zerops/.zcp/zcp/last-good" ]; then
-    echo "zcp: the in-place updater owns this container's zcp; installing nothing" >&2
+    echo "zcp: nothing was installed, because the in-place updater updates zcp in this container" >&2
     exit 0
   fi
 

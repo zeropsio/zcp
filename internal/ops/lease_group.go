@@ -565,11 +565,11 @@ func heldGroupStart(source LeaseStartSource, r leaseRecord, choosesStart bool, b
 
 func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch, app, repo, from string, request LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {
 	if source.Ref == nil {
-		return leaseStartDecision{}, nil, leaseStartUnavailable("HQ Git did not answer for the repository.")
+		return leaseStartDecision{}, nil, leaseStartUnavailable(fmt.Sprintf("zcp could not read the branch %q of the repository %q from HQ.", branch, repo))
 	}
 	head, err := source.Ref(ctx, remote, "refs/heads/"+branch)
 	if err != nil {
-		return leaseStartDecision{}, nil, leaseStartUnavailable("HQ Git did not answer for the repository.")
+		return leaseStartDecision{}, nil, leaseStartUnavailable(fmt.Sprintf("zcp could not read the branch %q of the repository %q from HQ.", branch, repo))
 	}
 	if head != "" {
 		return placeOnPushedBranch(source, branch, app, repo, request)
