@@ -599,7 +599,7 @@ unknown when it is older than the installed zcp), for the Mate server's own read
 must not wait on the network.
 
 The same status says whether a container restart would change anything. **`zcp: {installed, latest,
-behind}`**, always present, is this binary against the zcp release `install.sh` installs (GitHub's
+behind}`**, always present, is this binary against the newest zcp release (GitHub's
 `releases/latest` for `zeropsio/zcp`), read from that redirect on every status: one `HEAD` of
 `https://github.com/zeropsio/zcp/releases/latest`, bounded by 5 s, not the REST API and its
 per-address quota. The self-update (`zcp update`, and `zcp serve` at its start outside a Mate
@@ -623,8 +623,8 @@ step does not even register.
 
 ### 2.1c The release manifest — no pin
 
-zcp does not pin a mate version. It tracks the fork's **stable release** the same way the container
-tracks zcp itself (`install.sh` → `releases/latest`), and refuses only what it cannot drive. Releases
+zcp does not pin a mate version. It tracks the fork's **stable release** by its newest
+release, and refuses only what it cannot drive. Releases
 are never pinned; the dev pin (§2.1a) concerns hand-placed builds only. The manifest, what zcp checks
 in it and the release order are in `docs/mate-contract.md` (The release manifest).
 

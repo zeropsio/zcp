@@ -32,16 +32,22 @@ func runInstallScript(t *testing.T, root string) (string, bool) {
 	return string(out), err == nil
 }
 
-// A script cut short anywhere before its last line, as a dropped download leaves it, runs nothing.
+// A script cut short anywhere, inside its last line too, as a dropped download leaves it, runs nothing.
+// witness: install.sh | { main "$@"; } → main "$@"
 // witness: install.sh | main() { → { true; }; {
 func TestInstall_InstallCut_RunsNothing(t *testing.T) {
 	script, err := os.ReadFile("../../install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	whole := strings.TrimSuffix(string(script), "main \"$@\"\n")
+	const call = "{ main \"$@\"; }\n"
+	whole := strings.TrimSuffix(string(script), call)
 	if whole == string(script) {
 		t.Fatal("install.sh does not end by calling main")
+	}
+	parts := []string{whole[:len(whole)/2], whole[:len(whole)*3/4], whole}
+	for i := 1; i < strings.Index(call, "}"); i++ {
+		parts = append(parts, whole+call[:i])
 	}
 	bin, home := t.TempDir(), t.TempDir()
 	ran := filepath.Join(bin, "ran")
@@ -50,16 +56,16 @@ func TestInstall_InstallCut_RunsNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, part := range []int{4, 3, 2} {
+	for _, part := range parts {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		cmd := exec.CommandContext(ctx, "sh")
-		cmd.Stdin = strings.NewReader(whole[:len(whole)*part/4])
+		cmd.Stdin = strings.NewReader(part)
 		cmd.WaitDelay = time.Second
 		cmd.Env = append(os.Environ(), "ZCP_INSTALL_ROOT="+t.TempDir(), "PATH="+bin+":/usr/bin:/bin", "HOME="+home)
 		out, _ := cmd.CombinedOutput()
 		cancel()
 		if _, err := os.Stat(ran); err == nil {
-			t.Fatalf("the first %d quarters of install.sh ran a command: %s", part, out)
+			t.Fatalf("the first %d bytes of install.sh ran a command: %s", len(part), out)
 		}
 	}
 }

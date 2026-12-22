@@ -5,4 +5,4 @@
 - INSTALL-HOST-NAMED — a version named to install.sh is downloaded from get.zerops.io also where the host keeps a zcp. Breaks: a person asks for one version and gets the host's.
 - INSTALL-PACKED — with zstd at hand install.sh downloads the release's zcp-<target>.zst from get.zerops.io, decodes it (--long=27) and installs that; the plain binary is not downloaded. Breaks: every install downloads four times the bytes.
 - INSTALL-PACKED-FALLBACK — a .zst that is absent (a release before packing) or does not decode leaves install.sh downloading and installing the plain binary from get.zerops.io. Breaks: install.sh fails on older releases or a bad .zst.
-- INSTALL-CUT — an install.sh cut short before its last line runs nothing. Breaks: a dropped download of the script leaves a half-done install.
+- INSTALL-CUT — an install.sh cut short anywhere, inside its last line too, runs nothing. Breaks: a dropped download of the script leaves a half-done install.

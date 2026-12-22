@@ -8,7 +8,7 @@ import (
 )
 
 // Latest is the newest published zcp release: the tag GitHub's
-// releases/latest names, which is the release install.sh installs, read from
+// releases/latest names, read from
 // that source on every call. An error means the release is unknown
 // (offline, refused), and the caller never guesses one.
 func (c *Checker) Latest(ctx context.Context) (string, error) {

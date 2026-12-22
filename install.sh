@@ -168,4 +168,4 @@ main() {
   echo "Stuck? Join our Discord https://discord.com/invite/WDvCZ54"
 }
 
-main "$@"
+{ main "$@"; }

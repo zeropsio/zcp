@@ -7,7 +7,7 @@ import (
 )
 
 // zcpReleaseStatus is `zcp mate status --json`'s "zcp" key, always present:
-// this binary against the release install.sh installs, the tag GitHub's
+// this binary against the newest zcp release, the tag GitHub's
 // releases/latest names. Latest is "" while that release is unknown, and
 // Behind is then false.
 type zcpReleaseStatus struct {

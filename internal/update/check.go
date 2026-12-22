@@ -1,6 +1,6 @@
 // Package update provides self-update functionality for the ZCP binary.
-// It reads the newest GitHub release from the releases/latest redirect, as
-// install.sh does, and can download + replace the running binary before the
+// It reads the newest GitHub release from the releases/latest redirect,
+// and can download + replace the running binary before the
 // MCP server starts.
 package update
 
