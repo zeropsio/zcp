@@ -457,7 +457,7 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if open := f.answeredOpen(in.Repo, in.Branch); open != nil {
-			writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(*open), Created: false})
+			writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: f.joinedHeads(r.Context(), *open), Created: false})
 			return
 		}
 		if code := f.codeChangeOn(in.Repo, in.Branch); code != nil {
@@ -757,6 +757,19 @@ func wireChange(c labChange) hq.Change {
 	wire.Repos = []hq.ChangeRepo{{Repo: c.Repo, Head: c.Head, MergedSha: c.MergedSha, LandedHead: c.LandedHead, Mergeability: c.Mergeability, Behind: c.Behind}}
 	for _, repo := range c.Joined {
 		wire.Repos = append(wire.Repos, hq.ChangeRepo{Repo: repo})
+	}
+	return wire
+}
+
+// joinedHeads is wireChange with the branch's head in each repository that
+// joined the change, null where the branch holds none, as HQ answers a later
+// open on that branch.
+func (f *fakeHQ) joinedHeads(ctx context.Context, c labChange) hq.Change {
+	wire := wireChange(c)
+	for i := range c.Joined {
+		at := c
+		at.Repo = c.Joined[i]
+		wire.Repos[i+1].Head = f.branchHead(ctx, &at)
 	}
 	return wire
 }

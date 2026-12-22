@@ -6,6 +6,7 @@ package tools
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,15 +16,17 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // recipeEditAnswer is group-recipe's answer to the agent's own tier edit.
 type recipeEditAnswer struct {
-	Change    int    `json:"change"`
-	ChangeURL string `json:"changeUrl"`
-	Branch    string `json:"branch"`
-	Created   bool   `json:"created"`
-	Message   string `json:"message"`
+	Change    int      `json:"change"`
+	ChangeURL string   `json:"changeUrl"`
+	Branch    string   `json:"branch"`
+	Created   bool     `json:"created"`
+	Repos     []string `json:"repos"`
+	Message   string   `json:"message"`
 }
 
 // editRecipe is the agent's zerops_workflow action="group-recipe"
@@ -215,6 +218,67 @@ func TestGroupRecipeEdit_TheMatesRecipeChangeOpen_GoesOnIt(t *testing.T) {
 	}
 	if n := lab.hq.openCount(hq.RecipeRepo); n != 1 {
 		t.Errorf("%d recipe changes open, want 1", n)
+	}
+}
+
+// On the branch of the Mate's own open code change HQ joins the recipe
+// repository to that change: the edit is no recipe change, so the answer says
+// it is handed over and merged with its code, and says so again on a call
+// HQ answers without `joined`.
+// witness: internal/tools/hq_recipe_edit.go | case !opened.Created && !hq.RecipeChange(opened.Change.Repos): → case false:
+// witness: internal/tools/hq_recipe_edit.go | append([]string{hq.RecipeRepo}, repos...) → []string{hq.RecipeRepo}
+// witness: internal/tools/hq_recipe_edit.go | if change.Heads()[hq.RecipeRepo] != "" { → if false {
+func TestGroupRecipeEdit_RP_EDITJOIN_ACodeChangesBranchTakesTheEditIntoThatChange(t *testing.T) {
+	t.Parallel()
+	const branch = "feature"
+	lab := newScalingLab(t)
+	hqc, _ := openHQ(lab.hq.client(), lab.rt)
+	code, err := hqc.OpenChange(t.Context(), "appdev", "Add search", branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	number := code.Change.Number
+	for _, call := range []struct{ name, checkout string }{
+		{"the call that joins", "git checkout -b " + branch + " origin/main"},
+		{"the same call again", "git checkout -b " + branch + " origin/main"},
+		{"a call once the branch holds an edit", "git checkout " + branch},
+	} {
+		answer, text, _ := lab.editRecipe(scalingRecipeClient(1, 0.25), branch, "Lean production")
+
+		if answer == nil || answer.Change != number || answer.Created || !slices.Equal(answer.Repos, []string{"appdev", hq.RecipeRepo}) {
+			t.Fatalf("%s = %s, want code change #%d spanning both repositories", call.name, text, number)
+		}
+		for _, want := range []string{"open code change", "Add search", "spans appdev and " + hq.RecipeRepo, "merged together with its code", call.checkout, "handover=true"} {
+			if !strings.Contains(answer.Message, want) {
+				t.Errorf("%s: message %q lacks %q", call.name, answer.Message, want)
+			}
+		}
+		if strings.Contains(answer.Message, "no hand-over") {
+			t.Errorf("%s: message %q says a code change takes no hand-over", call.name, answer.Message)
+		}
+		if call.name == "the same call again" {
+			lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "update-ref", "refs/heads/"+branch, "main")
+		}
+	}
+	kept := hqChanges(lab.stateDir)
+	if i := slices.IndexFunc(kept, func(c workflow.HQChange) bool { return c.Number == number }); i < 0 || !kept[i].Touches("appdev") || !kept[i].Touches(hq.RecipeRepo) {
+		t.Errorf("ledger = %+v, want change #%d touching both repositories", kept, number)
+	}
+}
+
+// witness: internal/tools/hq_recipe_edit.go | refused.Reason == reasonBaseOneRepo: → refused.Reason == "":
+func TestGroupRecipeEdit_RP_EDITBASED_AChangeOnAnothersVersionIsRefusedForAnotherBranch(t *testing.T) {
+	t.Parallel()
+	lab := newScalingLab(t)
+	lab.hq.failing, lab.hq.failStatus, lab.hq.failCode, lab.hq.failReason = 1, http.StatusConflict, "conflict", reasonBaseOneRepo
+	lab.hq.failOn = func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
+	}
+
+	answer, text, refused := lab.editRecipe(scalingRecipeClient(1, 0.25), "feature", "Lean production")
+
+	if answer != nil || !refused || !strings.Contains(text, "built on another change's Accepted version") || !strings.Contains(text, "Name another branch") || strings.Contains(text, "Call again") {
+		t.Errorf("answer = %s, want a refusal naming another branch", text)
 	}
 }
 
