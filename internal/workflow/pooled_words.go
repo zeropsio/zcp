@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // PooledBirth is what a Mate's pooled plan's birth learned of the person's
@@ -50,6 +52,9 @@ type BirthDraft struct {
 	Number    int  `json:"number"`
 	MainEmpty bool `json:"mainEmpty,omitempty"`
 	OnGitHub  bool `json:"onGitHub,omitempty"`
+	// Pageless is a Draft whose every part is internal-only: no address is
+	// promised for it.
+	Pageless bool `json:"pageless,omitempty"`
 }
 
 // birthDraft is the Draft plan's parts were born on; nil for none.
@@ -57,7 +62,10 @@ func (p *ServicePlan) birthDraft() *BirthDraft {
 	if p == nil || p.Birth == nil || p.Birth.Draft == 0 {
 		return nil
 	}
-	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub}
+	pageless := len(p.Targets) > 0 && !slices.ContainsFunc(p.Targets, func(t BootstrapTarget) bool {
+		return t.Runtime.PublicAccess != string(topology.PublicAccessNone)
+	})
+	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, Pageless: pageless}
 }
 
 // BornOnDraft is the birth of a pair of this Mate on Draft number; nil when
@@ -97,11 +105,14 @@ func (d BirthDraft) FirstWords() string {
 	if !d.MainEmpty {
 		first += " The Draft adds the settings it runs with here."
 	}
-	look := "Have a look at it."
+	look, then := "Have a look at it.", ", at a new address that stays and that you can send on."
+	if d.Pageless {
+		look, then = "It has no page to open.", "."
+	}
 	if d.OnGitHub {
 		look += " It goes to GitHub as a pull request."
 	}
-	return first + "\n\n" + look + " Once it is on main, it runs from there, at a new address that stays and that you can send on."
+	return first + "\n\n" + look + " Once it is on main, it runs from there" + then
 }
 
 // servedWords are the message about code main runs as it is, each part at its
@@ -175,15 +186,20 @@ const personWordsRules = "Write it in the person's language, in natural words of
 // says the settings are the change and names each step to the handover.
 func draftClosing(plan *ServicePlan) string {
 	const notForThem = "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\" handover=true`) says what to tell them."
+	const stageBuild = " Main runs each part by its stage setup in `zerops.yaml`: where that still builds Mate's \"Not built yet\" page, write the part's own build, files, port and start there, or main shows that page in place of their app."
 	born := plan.birthDraft()
 	if born == nil {
 		return notForThem
 	}
 	if born.MainEmpty {
-		return notForThem + " Main holds no code yet, so write what they asked for on that branch first."
+		return notForThem + " Main holds no code yet, so write what they asked for on that branch first." + stageBuild
 	}
-	return fmt.Sprintf("%s The settings zcp wrote on the branch are Draft #%d's change, so hand it over in this turn even when you change nothing yourself: take the lease above, start the app's server in it, open its page and see the app, then hand the Draft over. Until its answer gives you the words, write nothing to the person and do not end your turn.", notForThem, born.Number)
+	return fmt.Sprintf("%s The settings zcp wrote on the branch are Draft #%d's change, so hand it over in this turn even when you change nothing yourself: take the lease above, start the app's server in it and see the app on its page (a part without a page: in its log), then hand the Draft over.%s Until its answer gives you the words, write nothing to the person and do not end your turn.", notForThem, born.Number, stageBuild)
 }
+
+// PooledCloseFirst stands in for the closing while the plan's close step is
+// open: words that end the turn there would leave the bootstrap unfinished.
+const PooledCloseFirst = "Complete the close step first (`zerops_workflow action=\"complete\" step=\"close\"`): its answer says what to do and what to tell the person. Tell them nothing before it."
 
 // PooledClosing is what a Mate's agent does and says once a pooled plan is
 // closed, from what the birth found: the message for code main runs, no

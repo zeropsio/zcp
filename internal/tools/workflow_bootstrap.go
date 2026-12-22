@@ -319,14 +319,19 @@ func populateRuntimeURLs(ctx context.Context, client platform.Client, projectID 
 		return
 	}
 	plan := state.Bootstrap.Plan
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	// Lag-free: the birth opened a pooled part's stage moments ago, and a
+	// trailing search would say the part has no page.
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil && plan.Repository == "" {
 		return
 	}
 
 	resp.RuntimeURLs = buildRuntimeURLs(ctx, client, projectID, services, plan, mateEnabled)
 	draftGuidance := standupDraftReady
-	if plan.Repository != "" {
+	switch {
+	case plan.Repository != "" && resp.Current != nil:
+		draftGuidance = workflow.PooledCloseFirst
+	case plan.Repository != "":
 		draftGuidance = workflow.PooledClosing(plan, resp.RuntimeURLs, unresolvedStages(plan, services, err == nil, resp.RuntimeURLs))
 	}
 	guidance := workflow.FormatRuntimeURLsForGuide(resp.RuntimeURLs, mateEnabled, draftGuidance)

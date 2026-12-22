@@ -88,6 +88,9 @@ type changeDescriptionResult struct {
 	Message  string       `json:"message"`
 	// pressed is what HQ pressed in this call's handover (handoverPressOf).
 	pressed handoverPress
+	// placeholders are the setups of the Draft the code was brought in on
+	// that still build the pool template's page (placeholderSetups).
+	placeholders []string
 }
 
 // handoverPress is what HQ's answer to a handover says the handover started
@@ -460,6 +463,9 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case handedOver && current != nil && step.Told():
 		r.Message = fmt.Sprintf("%s and handed over at %s. %s.", prefix, at, step.Words())
 	case handedOver && current != nil &&
+		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady && born != nil && len(r.placeholders) > 0:
+		r.Message = fmt.Sprintf("%s and handed over at %s, but tell the author nothing yet: main would show Mate's \"Not built yet\" page in place of their app, because the setup %s in zerops.yaml still builds that page. Write its own build, files, port and start there, as the app runs in this Draft, then commit, push and hand over again in this turn: that answer gives you the words.", prefix, at, strings.Join(r.placeholders, ", "))
+	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), r.readyWords(born))
@@ -499,7 +505,7 @@ func (r *changeDescriptionResult) readyWords(born *workflow.BirthDraft) string {
 		return fmt.Sprintf("Tell the author about #%d as your instructions' \"Words for the person\" say;", number)
 	}
 	seen := ""
-	if len(r.DraftURLs) == 0 {
+	if len(r.DraftURLs) == 0 && !born.Pageless {
 		seen = "Its server did not read as running just now: say this once you saw the app in the Draft, and bring its server up first when you did not. "
 	}
 	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n%s\n\n%s"+
@@ -827,7 +833,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
-	result.handover(target.Repo, workcopy.head, step, current, heard, workflow.BornOnDraft(stateDir, number), func() []topology.DevServerState {
+	born := workflow.BornOnDraft(stateDir, number)
+	if born != nil {
+		result.placeholders = placeholderSetups(ctx, ssh, workcopy)
+	}
+	result.handover(target.Repo, workcopy.head, step, current, heard, born, func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	// callerLines after one space each, none when there are none.
@@ -1013,6 +1023,20 @@ func handoverShadowRefusal(file, body string) error {
 		fmt.Sprintf("Not handed over: %s on this branch declares %s as a reference to itself. Stage and production read the literal text there, while this Draft's dev servers read the value the container inherits, so trying the Draft does not show it.",
 			cmp.Or(doc.File, file), strings.Join(named, ", ")),
 		selfShadowWords(strings.Join(slices.Sorted(maps.Keys(shadows)), ", "))+" Then commit, push and hand over again.")
+}
+
+// placeholderSetups names the setups of the zerops file held keeps that still
+// build the pool template's page; none for a file not read, which the
+// Preview's build meets.
+func placeholderSetups(ctx context.Context, ssh ops.SSHDeployer, held descriptionCopy) []string {
+	if ssh == nil || held.checkout != "" {
+		return nil
+	}
+	_, body, err := ops.ReadRepoConfigFile(ctx, ssh, held.name, held.root)
+	if err != nil {
+		return nil
+	}
+	return ops.PlaceholderSetups(body)
 }
 
 // describeWriteBound bounds describe-change's HQ write and the reads of its

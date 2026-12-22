@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -248,15 +249,29 @@ func StageSetupBuildsPart(zeropsYaml, setup string) (bool, error) {
 		return false, nil
 	}
 	entry := doc.FindEntry(setup)
-	if entry == nil {
-		return false, nil
+	return entry != nil && !entry.deploysPlaceholder(), nil
+}
+
+// PlaceholderSetups names the setups of zeropsYaml that still build the
+// template's page (stageSetupOf); none for a file that does not parse.
+func PlaceholderSetups(zeropsYaml string) []string {
+	doc, err := ParseZeropsYmlContent([]byte(zeropsYaml), "")
+	if err != nil || doc == nil {
+		return nil
 	}
-	for _, f := range entry.Build.deployFilesList() {
-		if strings.HasPrefix(strings.TrimPrefix(f, "./"), stagePlaceholderDir) {
-			return false, nil
+	var names []string
+	for _, name := range doc.SetupNames() {
+		if entry := doc.FindEntry(name); entry != nil && entry.deploysPlaceholder() {
+			names = append(names, name)
 		}
 	}
-	return true, nil
+	return names
+}
+
+func (e *ZeropsYmlEntry) deploysPlaceholder() bool {
+	return slices.ContainsFunc(e.Build.deployFilesList(), func(f string) bool {
+		return strings.HasPrefix(strings.TrimPrefix(f, "./"), stagePlaceholderDir)
+	})
 }
 
 // staticPreviewServer is a static part's preview server on port: it serves

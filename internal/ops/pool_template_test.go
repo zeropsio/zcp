@@ -453,7 +453,7 @@ func TestPoolTemplate_PTSeedLandedBeneath_NotOpenIsSettled(t *testing.T) {
 // PT-SEED-SERVES — A stage setup is told from the template's own placeholder:
 // the seed's stage setup, however the file writes its folder, builds no part,
 // and a person's setup does; a file without the setup builds none.
-// witness: internal/ops/pool_template.go | if strings.HasPrefix(strings.TrimPrefix(f, "./"), stagePlaceholderDir) { → if strings.HasPrefix(f, "nowhere") {
+// witness: internal/ops/pool_template.go | return strings.HasPrefix(strings.TrimPrefix(f, "./"), stagePlaceholderDir) → return strings.HasPrefix(f, "nowhere")
 func TestPoolTemplate_PTSeedServes_ThePlaceholderIsNoBuildOfThePart(t *testing.T) {
 	t.Parallel()
 	seed, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", DevType: "nodejs@22", StageType: "nodejs@22"}}, schema.Embedded())
@@ -471,6 +471,13 @@ func TestPoolTemplate_PTSeedServes_ThePlaceholderIsNoBuildOfThePart(t *testing.T
 	} {
 		if got, err := StageSetupBuildsPart(tt.yaml, "app"); err != nil || got != tt.want {
 			t.Errorf("%s: builds = %v (%v), want %v", tt.name, got, err, tt.want)
+		}
+		wantNames := []string(nil)
+		if tt.name == "the seed's own setup" {
+			wantNames = []string{"app"}
+		}
+		if got := PlaceholderSetups(tt.yaml); !slices.Equal(got, wantNames) {
+			t.Errorf("%s: placeholder setups = %v, want %v", tt.name, got, wantNames)
 		}
 	}
 }

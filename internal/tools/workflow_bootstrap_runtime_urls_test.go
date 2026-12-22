@@ -115,6 +115,42 @@ func TestWorkflowBootstrap_PopulatesRuntimeURLs(t *testing.T) {
 		}
 	})
 
+	// witness: internal/tools/workflow_bootstrap.go | case plan.Repository != "" && resp.Current != nil: → case false:
+	t.Run("a pooled plan's words for the person wait for its close", func(t *testing.T) {
+		t.Parallel()
+		eng := workflow.NewEngine(t.TempDir(), workflow.EnvContainer, nil)
+		if _, err := eng.BootstrapStart("proj-1", "test"); err != nil {
+			t.Fatal(err)
+		}
+		targets := []workflow.BootstrapTarget{{
+			Runtime:      workflow.RuntimeTarget{DevHostname: "apppool", Type: "nodejs@22", BootstrapMode: "standard", ExplicitStage: "appstage", IsExisting: true},
+			Dependencies: []workflow.Dependency{{Hostname: "db", Type: "postgresql@16", Mode: "NON_HA", Resolution: "CREATE"}},
+		}}
+		birth := &workflow.PooledBirth{Stages: []workflow.PooledStage{{Hostname: "appstage", Part: "app", Shows: workflow.StageShowsMain}}}
+		if _, err := eng.BootstrapCompletePooledPlan(targets, "app", "", birth, nil); err != nil {
+			t.Fatal(err)
+		}
+		mock := platform.NewMock().
+			WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "a006.prg1.zerops.app"}).
+			WithServices([]platform.ServiceStack{{ID: "svc-stage", Name: "appstage", SubdomainAccess: true, Ports: []platform.Port{{Port: 3000}}}})
+		open, err := eng.BootstrapComplete(context.Background(), workflow.StepProvision, "provisioned", nil)
+		if err != nil || open.Current == nil || open.Current.Name != workflow.StepClose {
+			t.Fatalf("provision answered %+v (%v), want the close step open", open, err)
+		}
+		populateRuntimeURLs(context.Background(), mock, "proj-1", eng, open, true)
+		if guide := open.Current.DetailedGuide; !strings.Contains(guide, workflow.PooledCloseFirst) || strings.Contains(guide, "Done, it runs") {
+			t.Errorf("open close step says %q", guide)
+		}
+		closed, err := eng.BootstrapComplete(context.Background(), workflow.StepClose, "bootstrap closed", nil)
+		if err != nil || closed.Current != nil {
+			t.Fatalf("close answered %+v (%v)", closed, err)
+		}
+		populateRuntimeURLs(context.Background(), mock, "proj-1", eng, closed, true)
+		if !strings.Contains(closed.Message, "Done, it runs at [this address](https://appstage-a006-3000.prg1.zerops.app)") {
+			t.Errorf("closed plan says %q", closed.Message)
+		}
+	})
+
 	t.Run("resolver failure omits the entry and does not block close", func(t *testing.T) {
 		t.Parallel()
 		eng := newEngineAtClose(t)

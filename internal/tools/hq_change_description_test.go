@@ -92,6 +92,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		wantMessage  string
 		wantLabels   []string
 		born         *workflow.BirthDraft
+		placeholders []string
 		unrelated    bool // HQ judges the head a history of its own
 	}{
 		// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
@@ -102,6 +103,9 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		{name: "ready, the Draft the code was brought in on", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, wantDraft: []string{draftURL}, wantMessage: "in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n> Done, it runs in Draft #7. Your code is on main as it was.", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | if len(r.DraftURLs) == 0 { → if len(r.DraftURLs) != 0 {
 		{name: "ready, brought in, its server not read", answer: readyDraft, born: &workflow.BirthDraft{Number: 7}, wantMessage: "that you can send on.\n\nIts server did not read as running just now", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | born != nil && len(r.placeholders) > 0: → false:
+		{name: "ready, brought in, its stage setup still Mate's page", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, placeholders: []string{"app"}, wantMessage: "tell the author nothing yet: main would show Mate's \"Not built yet\" page in place of their app, because the setup app in zerops.yaml"},
+		{name: "ready, brought in, a part without a page", answer: readyDraft, born: &workflow.BirthDraft{Number: 7, Pageless: true}, wantMessage: "Once it is on main, it runs from there.\n\nAdd at most one sentence", wantTurnEnd: true},
 		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
@@ -135,7 +139,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 				copies = append(copies, workflow.EditCopy{Name: "pool-2", Ref: ref, Dirty: true})
 			}
 			step := workflow.PlanEdit(copies, edit, true)
-			got := changeDescriptionResult{PullRequest: 7, Described: true}
+			got := changeDescriptionResult{PullRequest: 7, Described: true, placeholders: tc.placeholders}
 			got.handover("code", head, step, change, tc.heard, tc.born, func() []topology.DevServerState { return tc.servers })
 			if got.PreviewBuildState != tc.wantBuild || !strings.Contains(got.Message, tc.wantMessage) {
 				t.Errorf("build state %q and message %q, want state %q and message containing %q", got.PreviewBuildState, got.Message, tc.wantBuild, tc.wantMessage)

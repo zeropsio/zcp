@@ -168,7 +168,7 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 			want: []string{"Read the address of webstage first", "[this address](<the address of webstage>)"}, never: []string{"no page"}},
 		{name: "recorded by an older zcp", want: []string{"No stage is known to run the person's code"}, never: []string{"Done, it runs", app}},
 		{name: "riding on a Draft", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1}},
-			want: []string{"its handover", "are Draft #1's change, so hand it over in this turn even when you change nothing yourself", "do not end your turn"}, never: []string{"Done, it runs", app}},
+			want: []string{"its handover", "are Draft #1's change, so hand it over in this turn even when you change nothing yourself", "write the part's own build, files, port and start there", "do not end your turn"}, never: []string{"Done, it runs", app}},
 		{name: "riding on a Draft of an empty main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1, MainEmpty: true}},
 			want: []string{"its handover", "write what they asked for on that branch first"}, never: []string{"even when you change nothing", app}},
 		{name: "a new part on a Draft of a set up main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{}},
@@ -202,10 +202,26 @@ func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.
 	}{
 		{BirthDraft{Number: 1}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
 		{BirthDraft{Number: 2, OnGitHub: true}, "Done, it runs in Draft #2. Main of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
+		{BirthDraft{Number: 1, Pageless: true}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nIt has no page to open. Once it is on main, it runs from there."},
 		{BirthDraft{Number: 1, OnGitHub: true, MainEmpty: true}, "Done, it runs in Draft #1. The repository was empty, so there is nothing on main yet.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
 	} {
 		if got := tc.birth.FirstWords(); got != tc.want {
 			t.Errorf("first words of %+v = %q, want %q", tc.birth, got, tc.want)
+		}
+	}
+
+	worker := BootstrapTarget{Runtime: RuntimeTarget{DevHostname: "workpool", PublicAccess: "none"}}
+	for _, tc := range []struct {
+		targets []BootstrapTarget
+		want    bool
+	}{
+		{[]BootstrapTarget{worker}, true},
+		{[]BootstrapTarget{worker, {Runtime: RuntimeTarget{DevHostname: "apppool"}}}, false},
+		{nil, false},
+	} {
+		plan := &ServicePlan{Targets: tc.targets, Birth: &PooledBirth{Draft: 3}}
+		if got := plan.birthDraft(); got.Pageless != tc.want {
+			t.Errorf("%d targets: pageless = %v, want %v", len(tc.targets), got.Pageless, tc.want)
 		}
 	}
 
