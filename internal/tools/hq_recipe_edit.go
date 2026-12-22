@@ -48,7 +48,7 @@ import (
 
 // recipeEditSteer is what a recipe call that proposes nothing over the tiers
 // on main says of everything no proposal of zcp's can write.
-const recipeEditSteer = ` To change anything else in a tier on main — production leaner than its floors, a service's settings, an address of its own — open a change of your own with zerops_workflow action="group-recipe" branch="<a branch of yours>" title="<what it does>" and push your edit of the tier to it; zcp leaves that change, and the tier it lands, as yours, and HQ judges it on each push with no hand-over. On the branch of your own open code change the edit joins that change instead, and merges with its code.`
+const recipeEditSteer = ` To change anything else in a tier on main — production leaner than its floors, a service's settings, an address of its own — open a change of your own with zerops_workflow action="group-recipe" branch="<a branch of yours>" title="<what it does>" and push your edit of the tier to it; zcp leaves that change, and the tier it lands, as yours, and HQ judges it on each push with no hand-over. With no recipe change of yours open, an edit on the branch of your own open code change joins that change instead, and merges with its code.`
 
 // recipeOwnTitle is a title zcp gives its own recipe proposals: the
 // additive one's, a part's or a managed service's, a scale's.
@@ -176,7 +176,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	switch {
 	case !opened.Created && !hq.RecipeChange(opened.Change.Repos):
 		result.Repos = repos
-		result.Message = recipeEditOnCode(result, opened.Change, title)
+		result.Message = recipeEditOnCode(result, opened.Change, branch, title)
 		return result, nil
 	case !opened.Created:
 		result.Message = recipeEditOnOpen(result, opened.Change.Title, branch)
@@ -216,8 +216,9 @@ func recipeEditClone(url, branch string) string {
 
 // recipeEditOnCode is the answer when the branch is the Mate's open code
 // change's, which touches the recipe repository from this open or an earlier
-// one: the edit is part of that change, asked for under title.
-func recipeEditOnCode(result recipeEditResult, change hq.Change, title string) string {
+// one: the edit is part of that change, asked for on the branch asked under
+// title.
+func recipeEditOnCode(result recipeEditResult, change hq.Change, asked, title string) string {
 	named := ""
 	if change.Title != "" && change.Title != title {
 		named = fmt.Sprintf(" (%q, which keeps its title: %q was not used)", change.Title, title)
@@ -229,8 +230,12 @@ func recipeEditOnCode(result recipeEditResult, change hq.Change, title string) s
 			clone = fmt.Sprintf("`%s && cd %s && git checkout %s` (the branch already holds work there)", hq.RecipeClone(result.RepoURL), hq.RecipeRepo, result.Branch)
 		}
 	}
-	return fmt.Sprintf("No recipe change was opened: %q is the branch of your own open code change #%d%s (%s), and the recipe repository %q is part of that change now, so it spans %s and the tier edit is checked, accepted and merged together with its code. In your own shell, where git asks `zcp hq git-credential`: %s, edit the tier's import.yaml, commit, and `git push origin %s` — never force-push, never main. HQ does not land it on the push: hand the change over again with %s, where expectedHead is the commit of the code repository's copy, never the recipe repository's, and the description says what the change does in every repository. For a tier edit that lands without this code, call again with a branch that holds no open change.",
-		result.Branch, result.Change, named, result.ChangeURL, hq.RecipeRepo, reposList(result.Repos), clone, result.Branch, workflow.HandoverCall("", result.Branch, ""))
+	apart := "For a tier edit that lands without this code, call again with a branch that holds no open change; while you work on a task, HQ keeps the edit on the task's change whatever the branch."
+	if result.Branch != asked {
+		apart = fmt.Sprintf("HQ keeps the edit on this change, not on %q, so another branch opens nothing apart from it while this change is open.", asked)
+	}
+	return fmt.Sprintf("No recipe change was opened: %q is the branch of your own open code change #%d%s (%s), and the recipe repository %q is part of that change now, so it spans %s and the tier edit is checked, accepted and merged together with its code. In your own shell, where git asks `zcp hq git-credential`: %s, edit the tier's import.yaml, commit, and `git push origin %s` — never force-push, never main. HQ does not land it on the push: hand the change over again with %s, where expectedHead is the commit of the code repository's copy, never the recipe repository's, and the description says what the change does in every repository; on a change set to merge add handoverScope=\"added\". %s",
+		result.Branch, result.Change, named, result.ChangeURL, hq.RecipeRepo, reposList(result.Repos), clone, result.Branch, workflow.HandoverCall("<the service or lease holding its code>", result.Branch, ""), apart)
 }
 
 // recipeEditOnOpen is the answer when the Mate's recipe change result names

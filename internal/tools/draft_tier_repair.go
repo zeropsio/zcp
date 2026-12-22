@@ -77,6 +77,11 @@ func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState,
 		}
 		if err != nil {
 			recordTierRepair(stateDir, c.Number, recipeHead, err.Error())
+			if strings.HasPrefix(err.Error(), ownTierEdits) {
+				lines = append(lines, fmt.Sprintf("%s on %q conflicts with main of the recipe repository %q, and zcp left it as it stands: %v. %s",
+					name, c.Branch, hq.RecipeRepo, err, ownTierEditsStep(c)))
+				continue
+			}
 			lines = append(lines, fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp could not merge main in (%v): tell the person the Draft merges once a person brings that branch in step with main",
 				name, c.Branch, hq.RecipeRepo, err))
 			continue
@@ -116,6 +121,18 @@ func lockedTierRepairTurn(ctx context.Context, hqc hq.Client, stateDir string, w
 		return nil
 	}
 	return draftTierRepairTurn(ctx, hqc, read, stateDir)
+}
+
+// ownTierEdits starts the cause of a merge zcp leaves to the agent: the
+// branch holds the agent's own edit of a tier, which it pushed as plain git
+// and merges the same way (ownTierEditsStep).
+const ownTierEdits = "the branch holds your own edits of the tiers"
+
+// ownTierEditsStep is what the agent does about c's clash ownTierEdits
+// causes.
+func ownTierEditsStep(c hq.MateChange) string {
+	return fmt.Sprintf("This merge is yours: in your clone of the recipe repository %q, check out %q, merge origin/main into it keeping both main's changes and yours, push it without forcing, and hand the change over again with zerops_workflow action=%q handover=true handoverScope=\"repair\" and its words unchanged. Where both changed the same setting, ask the person which one holds",
+		hq.RecipeRepo, c.Branch, actionDescribeChange)
 }
 
 // tierRepairFailedFile, beside zcp's state, holds per change the cause the
@@ -204,6 +221,11 @@ func tierRepairFailures(state *hq.MateState, stateDir string) []string {
 		}
 		cause := tierRepairFailed(stateDir, c.Number, c.Heads()[hq.RecipeRepo])
 		if cause == "" {
+			continue
+		}
+		if strings.HasPrefix(cause, ownTierEdits) {
+			lines = append(lines, fmt.Sprintf("%s: HQ told this Mate to bring main in, and zcp left %q of the recipe repository %q as it stands: %s. %s",
+				mateChangeName(c), c.Branch, hq.RecipeRepo, cause, ownTierEditsStep(c)))
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: HQ told this Mate to bring main in, and zcp's last merge of main into %q of the recipe repository %q failed: %s. Tell the person now, in plain words, that the change does not hold main's latest yet and why; zcp tries again at this turn and the next. Nothing in it is yours to change; never edit %q",
@@ -357,7 +379,10 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 // are; a service main lists already keeps main's entry. A branch that holds
 // main already is left as it is, with no commit, so a run over a stale read
 // of HQ's mergeability merges and hands over nothing twice. It answers the merge's commit and the titles of the
-// tiers main holds and the branch does not, which gain nothing.
+// tiers main holds and the branch does not, which gain nothing. A tier the
+// agent edited itself on the branch (group-recipe branch=) in anything but
+// the services it lists fails the merge (ownTierEdits), since main's body
+// would drop that edit from the change a person accepted.
 func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (commit string, gained []string, err error) {
 	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
 	if err != nil {
@@ -380,6 +405,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 		return "", nil, nil
 	}
 	files := map[string]string{}
+	var own []string
 	for _, path := range recipeTierPathList() {
 		body, onMain, err := scratch.File(ctx, main, path)
 		if err != nil {
@@ -423,6 +449,12 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app, branch string) (co
 		if edited != body {
 			files[path] = edited
 		}
+		if lost := bundle.TierEditsLost(before, drafted, edited); before != "" && len(lost) > 0 {
+			own = append(own, fmt.Sprintf("%s: %s", tierTitle(path), strings.Join(lost, ", ")))
+		}
+	}
+	if len(own) > 0 {
+		return "", nil, fmt.Errorf("%s (%s), which main's version would drop", ownTierEdits, strings.Join(own, "; "))
 	}
 	tree, err := scratch.TreeWith(ctx, main, files)
 	if err != nil {

@@ -896,7 +896,7 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 		return ""
 	}
 	url, _ := hqc.RepoURL(appID, hq.RecipeRepo)
-	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there: zcp wrote and keeps on it the tier entries of the parts the change adds or takes out, so it needs no copy or lease. To read it: %s.",
+	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there, so it needs no copy or lease: zcp writes and keeps the tier entries of the parts the change adds or takes out, and any other tier edit there is the one you pushed. To read it: %s.",
 		hq.RecipeRepo, shortCommit(head), branch, hq.RecipeBranchRead(url, branch))
 }
 
@@ -1577,7 +1577,8 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // the Mate holds no copy of is refused by name, never filled from HQ's read:
 // the handover states what the Mate's copies hold. The recipe repository is
 // the one exception: a Draft's tier entries there are zcp's own write
-// (pooledBirth), which no copy holds, so its branch is pinned as HQ holds it.
+// (pooledBirth) or the agent's push from its own shell (group-recipe
+// branch=), which no copy holds, so its branch is pinned as HQ holds it.
 func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (heads map[string]string, checked string, err error) {
 	if refusal := handoverCopyRefusal(addressed); refusal != nil {
 		return nil, "", refusal

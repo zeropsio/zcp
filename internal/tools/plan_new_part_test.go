@@ -773,6 +773,48 @@ func clashedDraftLab(t *testing.T, words string) (lab *newPartLab, hqc hq.Client
 	return lab, hqc, lab.refHead("app", "refs/heads/add-site"), lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
 }
 
+// The agent's own edit of a tier on the Draft's branch is no part's entry, so
+// main's tier would drop it: zcp pushes nothing and hands the merge to the
+// agent, in the turn and in the where of a later one.
+// witness: internal/tools/draft_tier_repair.go | if len(own) > 0 { → if false {
+// witness: internal/tools/draft_tier_repair.go | 		if strings.HasPrefix(cause, ownTierEdits) { → 		if false {
+// witness: internal/tools/draft_tier_repair.go | 			if strings.HasPrefix(err.Error(), ownTierEdits) { → 			if false {
+// witness: internal/ops/bundle/group_parts.go | && !reflect.DeepEqual(now[part], kept[part]) { → && false {
+func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsNeverDropped(t *testing.T) {
+	t.Parallel()
+	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
+	path := hq.RecipeTierPaths[hq.RecipeTierMate]
+	scratch, err := hqc.OpenScratch(t.Context(), labApp, hq.RecipeRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	head, _, err := scratch.Fetch(t.Context(), "add-site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
+	edited, err := pushDraftCommit(t.Context(), scratch, head, "add-site",
+		map[string]string{path: strings.Replace(body, "    type: postgresql@18\n", "    type: postgresql@18\n    mode: HA\n", 1)}, "Database in HA\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	told := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}
+	state := clashedDraft(told, app, edited, false)
+
+	turn := draftTierRepairTurn(t.Context(), hqc, state, dir)
+
+	if at := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); at != edited {
+		t.Errorf("the branch moved from the agent's %s to %s", edited, at)
+	}
+	for name, lines := range map[string][]string{"the turn": turn, "a later where": tierRepairFailures(&state, dir)} {
+		if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": db") || !strings.Contains(lines[0], "merge origin/main into it") || strings.Contains(lines[0], "never edit") {
+			t.Errorf("%s says %q, want the agent's own edit of db named and its merge handed to the agent", name, lines)
+		}
+	}
+}
+
 // clashedDraft is the Draft of clashedDraftLab as the Mate's state reads it,
 // standing as standing and clashing with main in the recipe repository and,
 // with appClash, in the app.

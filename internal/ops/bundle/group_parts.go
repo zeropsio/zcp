@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
@@ -223,6 +224,44 @@ func TierHostnames(body string) []string {
 		}
 	}
 	return hosts
+}
+
+// TierEditsLost names what drafted changed in a tier since before that body
+// does not hold as drafted writes it: each service both list, by hostname,
+// and "its project settings" for the rest of the file. A service drafted
+// added or removed is not named. An unparsed file names nothing.
+func TierEditsLost(before, drafted, body string) []string {
+	was, okWas := tierParts(before)
+	now, okNow := tierParts(drafted)
+	kept, okKept := tierParts(body)
+	if !okWas || !okNow || !okKept {
+		return nil
+	}
+	var lost []string
+	for _, part := range slices.Sorted(maps.Keys(now)) {
+		if _, stood := was[part]; stood && !reflect.DeepEqual(was[part], now[part]) && !reflect.DeepEqual(now[part], kept[part]) {
+			lost = append(lost, cmp.Or(part, "its project settings"))
+		}
+	}
+	return lost
+}
+
+// tierParts is a tier file's services by hostname, and under "" everything
+// beside them; ok is false when it does not parse.
+func tierParts(body string) (map[string]any, bool) {
+	rest := map[string]any{}
+	services, ok := tierServices(body)
+	if !ok || yaml.Unmarshal([]byte(body), &rest) != nil {
+		return nil, false
+	}
+	delete(rest, "services")
+	parts := map[string]any{"": rest}
+	for _, svc := range services {
+		if host, named := svc["hostname"].(string); named {
+			parts[host] = svc
+		}
+	}
+	return parts, true
 }
 
 // LastTierRuntime is the last service of a tier file, in its order, that is

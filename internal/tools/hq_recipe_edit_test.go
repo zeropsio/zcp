@@ -228,6 +228,7 @@ func TestGroupRecipeEdit_TheMatesRecipeChangeOpen_GoesOnIt(t *testing.T) {
 // witness: internal/tools/hq_recipe_edit.go | case !opened.Created && !hq.RecipeChange(opened.Change.Repos): → case false:
 // witness: internal/tools/hq_recipe_edit.go | append([]string{hq.RecipeRepo}, repos...) → []string{hq.RecipeRepo}
 // witness: internal/tools/hq_recipe_edit.go | if change.Heads()[hq.RecipeRepo] != "" { → if false {
+// witness: internal/tools/hq_recipe_edit.go | if result.Branch != asked { → if false {
 func TestGroupRecipeEdit_RPEditJoin_ACodeChangesBranchTakesTheEditIntoThatChange(t *testing.T) {
 	t.Parallel()
 	const branch = "feature"
@@ -259,6 +260,11 @@ func TestGroupRecipeEdit_RPEditJoin_ACodeChangesBranchTakesTheEditIntoThatChange
 		if call.name == "the same call again" {
 			lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "update-ref", "refs/heads/"+branch, "main")
 		}
+	}
+	// A Mate on a task: HQ answers the task's change whatever branch is asked.
+	held := hq.Change{Number: number, Branch: branch, Title: "Add search", Repos: []hq.ChangeRepo{{Repo: "appdev"}, {Repo: hq.RecipeRepo}}}
+	if said := recipeEditOnCode(recipeEditResult{Change: number, Branch: branch, Repos: held.RepoNames()}, held, "lean", "Lean production"); !strings.Contains(said, `not on "lean"`) || strings.Contains(said, "call again with a branch") {
+		t.Errorf("message %q offers another branch HQ would answer with the same change", said)
 	}
 	kept := hqChanges(lab.stateDir)
 	if i := slices.IndexFunc(kept, func(c workflow.HQChange) bool { return c.Number == number }); i < 0 || !kept[i].Touches("appdev") || !kept[i].Touches(hq.RecipeRepo) {
