@@ -798,7 +798,7 @@ func editDraftTier(t *testing.T, lab *newPartLab, hqc hq.Client, next string) (p
 
 const draftDB, draftDBInHA = "    type: postgresql@18\n", "    type: postgresql@18\n    mode: HA\n"
 
-// witness: internal/tools/draft_tier_repair.go | bundle.KeepTierEdits(mainBody, baseBody, body, tierChoices(title, keep)) → bundle.KeepTierEdits(mainBody, "", body, tierChoices(title, keep))
+// witness: internal/tools/draft_tier_repair.go | bundle.KeepTierEdits(mainBody, baseBody, body, tierChoices(title, keep)) → bundle.KeepTierEdits(mainBody, baseBody, mainBody, tierChoices(title, keep))
 func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsKept(t *testing.T) {
 	t.Parallel()
 	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
@@ -859,7 +859,7 @@ func tierClash(t *testing.T, hqc hq.Client, app, head string, keep map[string]st
 
 // The person's choice is written with the merge and handed over again; a
 // choice that leaves an entry open, or names none, writes nothing.
-// witness: internal/tools/draft_tier_choice.go | 			chosen[part] = side → 			chosen[part] = bundle.KeepMain
+// witness: internal/tools/draft_tier_choice.go | 			chosen[part] = side → 			chosen[part] = side[:0] + bundle.KeepMain
 // witness: internal/tools/draft_tier_choice.go | 		if !names[key] { → 		if false {
 func TestDraftTierChoice_NPChosen_ThePersonsChoiceIsMergedAndHandedOver(t *testing.T) {
 	t.Parallel()
@@ -922,6 +922,7 @@ func TestGroupRecipeKeep_NPChosen_ANeitherSideChoiceIsRefused(t *testing.T) {
 // witness: internal/tools/draft_tier_repair.go | 			case bundle.KeepBranch: → 			case "":
 func TestDraftTierRepair_NPTierGone_ATierMainRemovedAndTheBranchEditedIsAPersonsChoice(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for _, side := range []string{bundle.KeepMain, bundle.KeepBranch} {
 		t.Run(side, func(t *testing.T) {
 			t.Parallel()

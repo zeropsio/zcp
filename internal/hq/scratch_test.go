@@ -280,6 +280,9 @@ func TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte(t *testing.T) 
 			t.Errorf("File(%q) = %q, %v, %v; want %q", path, got, found, err, body)
 		}
 	}
+	if _, found, err := scratch.File(ctx, tree, "2 — Dev/import.yaml"); err != nil || found {
+		t.Errorf("the file taken out: found %v, %v; want it gone", found, err)
+	}
 }
 
 // TestScratch_History: who wrote what a file holds is read off the history
