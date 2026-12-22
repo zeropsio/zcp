@@ -233,8 +233,10 @@ func TestMateService_ARefusedMateIsNotAskedForByAClock(t *testing.T) {
 	}
 	stateRead := make(chan hq.MateRead, 1)
 	answered := read()
-	lab.hq.answerWith(http.StatusForbidden, "not_a_mate", 1, func(r *http.Request) bool { return r.URL.Path == "/api/mate/state" })
-	stateRead <- read()
+	if err := answered.Err(); err != nil {
+		t.Fatal(err)
+	}
+	stateRead <- hq.MateRead{Kind: hq.MateUnreadable, Cause: &hq.RefusedError{Status: http.StatusForbidden, Code: "not_a_mate"}}
 	ticks := make(chan time.Time)
 	var armed []bool
 	clock := devGitRetryClock{ticks, func(on bool) { armed = append(armed, on) }}
