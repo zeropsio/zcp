@@ -1065,6 +1065,10 @@ func handleGroupRecipeAction(
 	schemas *schema.Cache,
 ) (*mcp.CallToolResult, any, error) {
 	switch {
+	case len(input.Keep) > 0:
+		// The person's choice of the entries main and a change's branch each
+		// have their own way (draft_tier_choice.go).
+		return handleGroupRecipeKeep(ctx, httpClient, rt, stateDir, input.Branch, input.Keep)
 	case input.Branch != "":
 		// The agent's own edit of a tier main carries, on its branch
 		// (hq_recipe_edit.go).

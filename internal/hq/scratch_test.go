@@ -244,7 +244,8 @@ func TestProcessGit_SCHung_EndsWithinItsBoundAfterAStop(t *testing.T) {
 
 // TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte: files
 // written over a base land each at its own path, byte for byte, beside what
-// the base held, however many are written at once.
+// the base held, however many are written at once; a file named gone is not.
+// witness: internal/hq/scratch.go | 	if len(gone) > 0 { → 	if false {
 // witness: internal/hq/scratch.go | entries.WriteString("100644 " + blobs[i] + "\t" + path + "\x00") → entries.WriteString("100644 " + blobs[len(blobs)-1-i] + "\t" + path + "\x00")
 func TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte(t *testing.T) {
 	t.Parallel()
@@ -258,7 +259,7 @@ func TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(scratch.Close)
-	base, err := scratch.TreeWith(ctx, unborn, map[string]string{"README.md": "kept\n"})
+	base, err := scratch.TreeWith(ctx, unborn, map[string]string{"README.md": "kept\n", "2 — Dev/import.yaml": "dropped\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +268,7 @@ func TestScratchTreeWith_SCWriteMany_EachFileAtItsPathByteForByte(t *testing.T) 
 		"4 — Small Production/import.yaml": "services: []\n",
 		"zerops.yaml":                      "",
 	}
-	tree, err := scratch.TreeWith(ctx, base, written)
+	tree, err := scratch.TreeWith(ctx, base, written, "2 — Dev/import.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

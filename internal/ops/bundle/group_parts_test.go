@@ -291,9 +291,9 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 
 // What a branch changed of a tier survives main's own changes beside it.
 // witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
-// witness: internal/ops/bundle/group_parts.go | listed && !reflect.DeepEqual(kept, now[part]) { → listed && kept == nil {
-// witness: internal/ops/bundle/group_parts.go | addedVaultKeys(was[part], kept); !vaultOnly { → addedVaultKeys(was[part], kept); !vaultOnly && false {
-// witness: internal/ops/bundle/group_parts.go | addedVaultKeys(was[part], kept); !vaultOnly { → addedVaultKeys(was[part], kept); !vaultOnly || true {
+// witness: internal/ops/bundle/group_parts.go | } else if !reflect.DeepEqual(kept, now[part]) { → } else if kept == nil {
+// witness: internal/ops/bundle/group_parts.go | addedVaultKeys(stood, kept); vaultOnly || → addedVaultKeys(stood, kept); true || vaultOnly ||
+// witness: internal/ops/bundle/group_parts.go | addedVaultKeys(stood, kept); vaultOnly || → addedVaultKeys(stood, kept); vaultOnly && false ||
 func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 	t.Parallel()
 	const cache, cacheInHA = "\n  - hostname: cache\n    type: valkey@7.2\n", "\n  - hostname: cache\n    type: valkey@7.2\n    mode: HA\n"
@@ -313,16 +313,68 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 		{name: "one service changed two ways", main: swap(before, "postgresql@18", "postgresql@17"), drafted: swap(before, ha...), want: swap(before, "postgresql@18", "postgresql@17"), lost: []string{"db"}},
 		{name: "a service both added alike", main: before + cache, drafted: before + cache, want: before + cache},
 		{name: "a service both added differently", main: before + cache, drafted: before + cacheInHA, want: before + cache, lost: []string{"cache"}},
-		{name: "a removed service main left alone", main: before + cache, drafted: swap(before, api, ""), want: before + cache},
-		{name: "a removed service main changed", main: swap(before, "A: a", "A: b"), drafted: swap(before, api, ""), want: swap(before, "A: a", "A: b"), lost: []string{"api, which the branch removes and main changed"}},
-		{name: "a removed service main linked", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, api, ""), want: swap(before, "A: a\n", "A: a\n      B: b\n")},
-		{name: "a file that does not parse", main: before + cache, drafted: before + "\t:", want: before + cache, lost: []string{"the whole file, which does not parse"}},
+		{name: "a removed service main left alone", main: before + cache, drafted: swap(before, api, ""), want: swap(before, api, "") + cache},
+		{name: "a removed service main changed", main: swap(before, "A: a", "A: b"), drafted: swap(before, api, ""), want: swap(before, "A: a", "A: b"), lost: []string{"api"}},
+		{name: "a removed service main linked", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, api, ""), want: swap(before, api, "")},
+		{name: "a changed service main removed", main: swap(before, api, ""), drafted: swap(before, "nodejs@22", "nodejs@24"), want: swap(before, api, ""), lost: []string{"api"}},
+		{name: "a service the branch added", main: swap(before, ha...), drafted: before + cache, want: swap(before, ha...) + cache},
+		{name: "a file that does not parse", main: before + cache, drafted: before + "\t:", want: before + cache, lost: []string{TierWhole}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got, lost := KeepTierEdits(tc.main, before, tc.drafted); got != tc.want || !slices.Equal(lost, tc.lost) {
+			got, disputes := KeepTierEdits(tc.main, before, tc.drafted, nil)
+			var lost []string //nolint:prealloc // nil when none is, as tc.lost
+			for _, d := range disputes {
+				lost = append(lost, d.Part)
+			}
+			if got != tc.want || !slices.Equal(lost, tc.lost) {
 				t.Errorf("KeepTierEdits = %q, lost %q; want %q, lost %q", got, lost, tc.want, tc.lost)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/bundle/group_parts.go | 				body, d.Settled = edited, true → 				d.Settled = edited != ""
+// witness: internal/ops/bundle/group_parts.go | 		body = drafted → 		body = mainBody
+// witness: internal/ops/bundle/group_parts.go | 		case secret: → 		case secret && false:
+func TestKeepTierEdits_GSChosen_TheChosenSideIsWritten(t *testing.T) {
+	t.Parallel()
+	const before = "project:\n  name: shop\nservices:\n  - hostname: db\n    type: postgresql@18\n\n  - hostname: api\n    type: nodejs@22\n    vault:\n      A: a\n"
+	swap := func(body string, pairs ...string) string { return strings.NewReplacer(pairs...).Replace(body) }
+	const api = "\n  - hostname: api\n    type: nodejs@22\n    vault:\n      A: a\n"
+	const cache, cacheInHA = "\n  - hostname: cache\n    type: valkey@7.2\n", "\n  - hostname: cache\n    type: valkey@7.2\n    mode: HA\n"
+	const flow = "services: [{hostname: db, type: postgresql@17}]\n"
+	for _, tc := range []struct {
+		name, part, main, drafted, branch string
+		dispute                           TierDispute
+	}{
+		{name: "a service both added", part: "cache", main: before + cache, drafted: before + cacheInHA, branch: before + cacheInHA,
+			dispute: TierDispute{Main: "no mode", Branch: "mode HA"}},
+		{name: "a service both changed", part: "db", main: swap(before, "postgresql@18", "postgresql@17") + cache, drafted: swap(before, "postgresql@18", "postgresql@16"), branch: swap(before, "postgresql@18", "postgresql@16") + cache,
+			dispute: TierDispute{Main: "type postgresql@17", Branch: "type postgresql@16"}},
+		{name: "a value set two ways", part: "api", main: swap(before, "A: a", "A: b"), drafted: swap(before, "A: a", "A: c"), branch: swap(before, "A: a", "A: c"),
+			dispute: TierDispute{Main: "its own vault.A", Branch: "its own vault.A"}},
+		{name: "a service the branch removed", part: "api", main: swap(before, "nodejs@22", "nodejs@24"), drafted: swap(before, api, ""), branch: swap(before, api, ""),
+			dispute: TierDispute{Main: "changed it: type nodejs@24", Branch: "removed it"}},
+		{name: "a service main removed", part: "api", main: swap(before, api, ""), drafted: swap(before, "nodejs@22", "nodejs@24"), branch: swap(before, "nodejs@22", "nodejs@24"),
+			dispute: TierDispute{Main: "removed it", Branch: "changed it: type nodejs@24"}},
+		{name: "the project's settings", part: TierSettings, main: swap(before, "shop", "store"), drafted: swap(before, "shop", "stand"), branch: swap(before, "shop", "stand"),
+			dispute: TierDispute{Main: "project.name store", Branch: "project.name stand"}},
+		{name: "a file whole", part: TierWhole, main: before + cache, drafted: before + "\t:", branch: before + "\t:",
+			dispute: TierDispute{Main: "a file of its own", Branch: "a file that does not parse"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.dispute.Part, tc.dispute.Settled = tc.part, true
+			for side, want := range map[string]string{KeepMain: tc.main, KeepBranch: tc.branch} {
+				if got, disputes := KeepTierEdits(tc.main, before, tc.drafted, map[string]string{tc.part: side}); got != want || !slices.Equal(disputes, []TierDispute{tc.dispute}) {
+					t.Errorf("%s chosen: %q, %+v; want %q, %+v", side, got, disputes, want, tc.dispute)
+				}
+			}
+		})
+	}
+	unwritten, disputes := KeepTierEdits(flow, before, swap(before, "postgresql@18", "postgresql@16"), map[string]string{"db": KeepBranch})
+	if unwritten != flow || len(disputes) == 0 || disputes[len(disputes)-1].Settled || !disputes[len(disputes)-1].Unwritten {
+		t.Errorf("a file laid out its own way: %q, %+v; want main's, the choice unwritten", unwritten, disputes)
 	}
 }

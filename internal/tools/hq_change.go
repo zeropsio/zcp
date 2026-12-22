@@ -557,7 +557,7 @@ func standingWords(name, branch string, now, told workflow.HQChangeTold, route r
 	case labelTold:
 		switch recipe {
 		case recipeClashRepaired:
-			return fmt.Sprintf("%s on %q clashes with main in the recipe repository %q, and HQ told this Mate to bring main in: zcp merges main into that branch itself and hands the change over again; tell the person so in plain words, and never edit %q for it",
+			return fmt.Sprintf("%s on %q clashes with main in the recipe repository %q, and HQ told this Mate to bring main in: zcp merges main into that branch itself and hands the change over again; tell the person so in plain words, and never edit %q by hand for it. An entry both sides have their own way stops it: a line of its own then names it with the call that carries out the person's choice",
 				name, branch, hq.RecipeRepo, hq.RecipeRepo)
 		case recipeClashHeld:
 			return fmt.Sprintf("%s on %q clashes with main in the recipe repository %q, and HQ told this Mate to bring main in, but a newer Draft of it waits for the person: zcp merges main in once they send that Draft back, or accept it. Tell them so in plain words; never edit %q for it",

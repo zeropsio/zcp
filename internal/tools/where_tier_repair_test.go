@@ -9,6 +9,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -100,8 +101,9 @@ func TestTierRepair_NPRepairLock_ARepairUnderWayIsLeftToItsHolder(t *testing.T) 
 // A failed told repair reaches the agent: the where of a later turn reads
 // its cause while the recipe branch stands where it failed, and the repair
 // that then succeeds forgets it.
+// witness: internal/tools/draft_tier_repair.go | 		if tierChoiceAsked(cause) { → 		if false {
 // witness: internal/tools/draft_tier_repair.go | recipeHead, fmt.Sprintf("it could not read → recipeHead+"x", fmt.Sprintf("it could not read
-// witness: internal/tools/draft_tier_repair.go | 		recordTierRepair(stateDir, c.Number, recipeHead, "") → 		_ = recipeHead
+// witness: internal/tools/draft_tier_repair.go | 	recordTierRepair(stateDir, c.Number, recipeHead, "") → 	_ = recipeHead
 // witness: internal/tools/draft_tier_repair.go | 		cause := tierRepairFailed(stateDir, c.Number, c.Heads()[hq.RecipeRepo]) → 		cause := ""
 func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T) {
 	t.Parallel()
@@ -119,6 +121,11 @@ func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T
 	lines := tierRepairFailures(&gone, dir)
 	if len(lines) != 1 || !strings.Contains(lines[0], "gone") || !strings.Contains(lines[0], "Tell the person now") {
 		t.Fatalf("the where reads %q, want the failed merge's cause for the person", lines)
+	}
+	ask := tierChoiceError("gone", []tierDispute{{title: "3 — Stage", TierDispute: bundle.TierDispute{Part: "db", Main: "mode HA", Branch: "no mode"}}}, nil).Error()
+	recordTierRepair(dir, 1, recipe, ask)
+	if lines := tierRepairFailures(&gone, dir); len(lines) != 1 || !strings.HasSuffix(lines[0], ask) || strings.Contains(lines[0], "yours to change") {
+		t.Errorf("the where reads %q, want the person's choice with its call and nothing against it", lines)
 	}
 	if moved := tierRepairFailed(dir, 1, "0000000"); moved != "" {
 		t.Errorf("a branch since moved still reads failed: %q", moved)

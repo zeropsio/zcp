@@ -435,8 +435,9 @@ func (s *Scratch) Tree(ctx context.Context, rev string) (string, error) {
 	return tree, nil
 }
 
-// TreeWith is base's tree with files, path to body, written over it.
-func (s *Scratch) TreeWith(ctx context.Context, base string, files map[string]string) (string, error) {
+// TreeWith is base's tree with files, path to body, written over it and
+// without the files gone names.
+func (s *Scratch) TreeWith(ctx context.Context, base string, files map[string]string, gone ...string) (string, error) {
 	base, err := s.treeish(ctx, base)
 	if err != nil {
 		return "", err
@@ -462,6 +463,15 @@ func (s *Scratch) TreeWith(ctx context.Context, base string, files map[string]st
 		var entries strings.Builder
 		for i, path := range paths {
 			entries.WriteString("100644 " + blobs[i] + "\t" + path + "\x00")
+		}
+		if _, err := s.gitEnv(ctx, withIndex, strings.NewReader(entries.String()), "update-index", "-z", "--index-info"); err != nil {
+			return "", err
+		}
+	}
+	if len(gone) > 0 {
+		var entries strings.Builder
+		for _, path := range gone {
+			entries.WriteString("0 " + strings.Repeat("0", 40) + "\t" + path + "\x00")
 		}
 		if _, err := s.gitEnv(ctx, withIndex, strings.NewReader(entries.String()), "update-index", "-z", "--index-info"); err != nil {
 			return "", err

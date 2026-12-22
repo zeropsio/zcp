@@ -226,55 +226,183 @@ func TierHostnames(body string) []string {
 	return hosts
 }
 
+// TierSettings and TierWhole name, in a TierDispute and a choice, what of a
+// tier is no service: everything beside its services, and the file itself.
+const (
+	TierSettings = "its project settings"
+	TierWhole    = "the whole file"
+)
+
+// KeepMain and KeepBranch are the two answers to a TierDispute.
+const (
+	KeepMain   = "main"
+	KeepBranch = "branch"
+)
+
+// TierDispute is one entry main and a branch each have their own way, which a
+// person settles: Part by hostname, TierSettings or TierWhole, and what each
+// side holds or did. Unwritten is a choice of the branch's no edit here
+// writes alone: only a choice of TierWhole settles that file.
+type TierDispute struct {
+	Part, Main, Branch string
+	Settled, Unwritten bool
+}
+
 // KeepTierEdits returns mainBody, main's tier, with what a branch's tier
 // drafted changed since before, the version the two parted at: each service
-// both list and the rest of the file, as drafted writes it wherever main left
-// it alone, and the vault values drafted added to a service main changed
-// too. A service drafted alone added, or removed as main left it, is the
-// caller's. lost names what both changed or added differently, what drafted
-// removed and main changed by more than added vault values, and what no edit
-// here writes: by hostname, as "its project settings", or as the whole file
-// where it does not parse; body then holds main's version of it.
-func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string) {
+// it added or changed and the rest of the file as drafted writes them where
+// main left them alone, the vault values it added to a service main changed
+// too, and without a service it removed. What both changed or added
+// differently, what one removed and the other changed by more than added
+// vault values, and what no edit here writes is a dispute: chosen, by Part,
+// settles it for a side, or TierWhole settles the file; one it does not
+// settle leaves main's version of it in body.
+func KeepTierEdits(mainBody, before, drafted string, chosen map[string]string) (body string, disputes []TierDispute) {
 	was, okWas := tierParts(before)
 	now, okNow := tierParts(drafted)
-	if !okWas || !okNow {
-		if drafted == before || drafted == mainBody {
-			return mainBody, nil
-		}
-		return mainBody, []string{"the whole file, which does not parse"}
+	onMain, okMain := tierParts(mainBody)
+	switch {
+	case drafted == before || drafted == mainBody:
+		return mainBody, nil
+	case !okWas || !okNow || !okMain:
+		disputes = []TierDispute{{Part: TierWhole, Main: parseWords(okMain), Branch: parseWords(okNow)}}
+		return settleWholeTier(mainBody, mainBody, drafted, disputes, chosen)
 	}
-	onMain, _ := tierParts(mainBody)
-	body, drafted = mainBody, strings.ReplaceAll(drafted, "\r\n", "\n")
-	for _, part := range slices.Sorted(maps.Keys(now)) {
-		if _, stood := was[part]; !stood {
-			if kept, listed := onMain[part]; listed && !reflect.DeepEqual(kept, now[part]) {
-				lost = append(lost, part)
+	body = mainBody
+	from := strings.ReplaceAll(drafted, "\r\n", "\n")
+	dispute := func(part, main, branch string, take func() (string, error)) {
+		d := TierDispute{Part: cmp.Or(part, TierSettings), Main: main, Branch: branch}
+		switch chosen[d.Part] {
+		case KeepMain:
+			d.Settled = true
+		case KeepBranch:
+			if edited, err := take(); err != nil {
+				d.Unwritten = true
+			} else {
+				body, d.Settled = edited, true
 			}
-			continue
 		}
-		if reflect.DeepEqual(was[part], now[part]) {
-			continue
-		}
-		edited, ok := keepTierPart(body, drafted, part, was[part], now[part])
-		if !ok {
-			lost = append(lost, cmp.Or(part, "its project settings"))
-			continue
-		}
-		body = edited
+		disputes = append(disputes, d)
 	}
 	for _, part := range slices.Sorted(maps.Keys(was)) {
-		_, drafts := now[part]
-		kept, listed := onMain[part]
-		if drafts || !listed || reflect.DeepEqual(kept, was[part]) {
+		stood, kept := was[part], onMain[part]
+		held, drafts := now[part]
+		_, listed := onMain[part]
+		if !drafts {
+			if !listed {
+				continue
+			}
+			remove := func() (string, error) { return RemoveTierService(body, part) }
+			// Vault values main added go with the part: zcp's own links are
+			// among them, and a tier's entry does not say who wrote a value, so
+			// one a person added by hand is not told apart from them.
+			if _, vaultOnly := addedVaultKeys(stood, kept); vaultOnly || reflect.DeepEqual(kept, stood) {
+				if edited, err := remove(); err == nil {
+					body = edited
+					continue
+				}
+			}
+			dispute(part, "changed it: "+differWords(kept, stood), "removed it", remove)
 			continue
 		}
-		// Values main gave it, zcp's own links among them, go with it.
-		if _, vaultOnly := addedVaultKeys(was[part], kept); !vaultOnly {
-			lost = append(lost, part+", which the branch removes and main changed")
+		if reflect.DeepEqual(stood, held) {
+			continue
+		}
+		if edited, ok := keepTierPart(body, from, part, stood, held); ok {
+			body = edited
+			continue
+		}
+		mainSide, branchSide := differWords(kept, held), differWords(held, kept)
+		if !listed {
+			mainSide, branchSide = "removed it", "changed it: "+differWords(held, stood)
+		}
+		dispute(part, mainSide, branchSide, func() (string, error) { return takeTierPart(body, from, part, held) })
+	}
+	for _, part := range TierHostnames(from) {
+		if _, stood := was[part]; stood {
+			continue
+		}
+		take := func() (string, error) { return takeTierPart(body, from, part, now[part]) }
+		kept, listed := onMain[part]
+		if !listed {
+			if edited, err := take(); err == nil {
+				body = edited
+				continue
+			}
+			dispute(part, "holds none", "added it", take)
+		} else if !reflect.DeepEqual(kept, now[part]) {
+			dispute(part, differWords(kept, now[part]), differWords(now[part], kept), take)
 		}
 	}
-	return body, lost
+	return settleWholeTier(body, mainBody, drafted, disputes, chosen)
+}
+
+// settleWholeTier is body with its disputes, or, where a disputed tier's
+// file is chosen whole, that side's file with every dispute settled.
+func settleWholeTier(body, mainBody, drafted string, disputes []TierDispute, chosen map[string]string) (string, []TierDispute) {
+	if len(disputes) == 0 {
+		return body, nil
+	}
+	switch chosen[TierWhole] {
+	case KeepMain:
+		body = mainBody
+	case KeepBranch:
+		body = drafted
+	default:
+		return body, disputes
+	}
+	for i := range disputes {
+		disputes[i].Settled = true
+	}
+	return body, disputes
+}
+
+// parseWords is what a side of a file that is not merged entry by entry holds.
+func parseWords(parses bool) string {
+	if parses {
+		return "a file of its own"
+	}
+	return "a file that does not parse"
+}
+
+// differWords is what mine holds otherwise than other, field by field, for a
+// person to choose by. A value of the environment is named, never shown.
+func differWords(mine, other map[string]any) string {
+	return cmp.Or(strings.Join(differingFields(mine, other, "", false), ", "), "the same, in another layout")
+}
+
+func differingFields(mine, other map[string]any, at string, hidden bool) []string {
+	names := maps.Clone(other)
+	if names == nil {
+		names = map[string]any{}
+	}
+	maps.Copy(names, mine)
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(names)) {
+		value, has := mine[key]
+		theirs, had := other[key]
+		if has && had && reflect.DeepEqual(value, theirs) {
+			continue
+		}
+		name, secret := at+key, hidden || slices.Contains([]string{"vault", "envSecrets", "dotEnvSecrets", "envVariables"}, key)
+		inner, isMap := value.(map[string]any)
+		outer, wasMap := theirs.(map[string]any)
+		switch {
+		case isMap && (wasMap || !had), !has && wasMap:
+			out = append(out, differingFields(inner, outer, name+".", secret)...)
+		case !has:
+			out = append(out, "no "+name)
+		case secret:
+			out = append(out, "its own "+name)
+		default:
+			text := strings.Join(strings.Fields(fmt.Sprint(value)), " ")
+			if runes := []rune(text); len(runes) > 80 {
+				text = string(runes[:80]) + "…"
+			}
+			out = append(out, name+" "+text)
+		}
+	}
+	return out
 }
 
 // keepTierPart is body with one part of drafted that the branch changed from
@@ -288,7 +416,9 @@ func keepTierPart(body, drafted, part string, was, now map[string]any) (edited s
 	case !parsed:
 		return body, false
 	case !listed:
-		return body, part != "" && vaultOnly // nothing is left to give the values to
+		// Nothing is left to give the values to; which of them a person
+		// wrote, the entry does not say.
+		return body, part != "" && vaultOnly
 	case reflect.DeepEqual(kept, now):
 		return body, true
 	case part != "" && vaultOnly:
@@ -309,6 +439,18 @@ func keepTierPart(body, drafted, part string, was, now map[string]any) (edited s
 	case !reflect.DeepEqual(kept, was):
 		return body, false
 	}
+	edited, err := takeTierPart(body, drafted, part, now)
+	return edited, err == nil
+}
+
+// takeTierPart is body with part as drafted writes it, now, in place of its
+// own version or added where body has none; refused where it would not read
+// back as body with that part alone changed.
+func takeTierPart(body, drafted, part string, now map[string]any) (string, error) {
+	held, parsed := tierParts(body)
+	if _, listed := held[part]; parsed && !listed {
+		return AddTierServiceInRank(body, drafted, part)
+	}
 	edited, err := inLineEnding(body, func(text string) (string, error) {
 		lines, from := strings.Split(text, "\n"), strings.Split(drafted, "\n")
 		start, end := tierPartRange(lines, part)
@@ -319,11 +461,13 @@ func keepTierPart(body, drafted, part string, was, now map[string]any) (edited s
 		return strings.Join(slices.Concat(lines[:start], from[fStart:fEnd], lines[end:]), "\n"), nil
 	})
 	if err != nil {
-		return body, false
+		return body, err
 	}
 	held[part] = now
-	after, parsed := tierParts(edited)
-	return edited, parsed && reflect.DeepEqual(after, held)
+	if after, ok := tierParts(edited); !ok || !reflect.DeepEqual(after, held) {
+		return body, fmt.Errorf("the edit would change more of the tier than %q", part)
+	}
+	return edited, nil
 }
 
 // addedVaultKeys are the vault values now has beyond was; only is whether
