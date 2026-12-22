@@ -590,6 +590,7 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 				// A wait polls the tab its command began in; agent-browser makes a
 				// tab the page opened active as its next command begins.
 				polls := func(args []string) string {
+					b.ran = append(b.ran, tabsBrowserStep{command: args, in: b.active})
 					_, ms, _ := browserWaitTimeout(args)
 					left, shows := time.Duration(ms)*time.Millisecond, tc.shows-time.Since(begun)
 					if b.active == "t2" && shows <= left {
@@ -644,6 +645,9 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 				waited := got[slices.IndexFunc(got, func(s BrowserStepResult) bool { return slices.Equal(s.Command, wait) })]
 				if waited.Success != tc.passes || waited.ErrorKind != tc.kind || took > tc.within {
 					t.Fatalf("wait = %+v after %v; want success %t, kind %q within %v", waited, took, tc.passes, tc.kind, tc.within)
+				}
+				if whole := b.ranIn(wait...) != ""; whole != (tc.paints == 0) {
+					t.Errorf("the wait was asked whole = %t on a page that painted after %v", whole, tc.paints)
 				}
 				if ran := b.ranIn("click", "#next") != ""; ran != tc.passes {
 					t.Errorf("the next step ran = %t, want %t", ran, tc.passes)
