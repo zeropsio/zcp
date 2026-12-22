@@ -4,210 +4,175 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// testSupport are the packages any layer's test files may import, each
-// importing no internal package (testrace imports nothing).
-var testSupport = map[string]bool{
-	"github.com/zeropsio/zcp/internal/testexec": true,
-	"github.com/zeropsio/zcp/internal/testhttp": true,
-	"github.com/zeropsio/zcp/internal/testrace": true,
+const internalPath = "github.com/zeropsio/zcp/internal/"
+
+// testSupport are the packages any package's test files may import; each imports no internal package.
+var testSupport = []string{"testexec", "testgit", "testhttp", "testrace"}
+
+// internalImports is what one package may import from internal/, each name relative to it.
+type internalImports struct {
+	imports string // its product files
+	tests   string // its test files besides, testSupport apart
 }
 
-// TestArchitectureLayering pins the 4-layer dependency rules documented in
-// CLAUDE.md (Architecture section) and docs/spec-architecture.md. Each rule
-// has the same effect as the matching .golangci.yaml::depguard rule — the
-// duplication is deliberate so a layering regression is caught even if
-// depguard ever gets disabled or misconfigured.
-//
-//	Layer 2 (topology/) — stdlib + 3rd-party only.
-//	Layer 1 (platform/) — stdlib + 3rd-party only.
-//	Layer 3 peers (ops/, workflow/) — must not import each other or upper layers.
-//	internal/telemetry/wire — stdlib-only (imported by both the client and
-//	cmd/zcp-ingest, spec-telemetry.md §4.3 single-owner rule).
-//	internal/devsup — stdlib-only (the supervisor binary every dev
-//	container runs as run.start, spec-mate.md §2.8a.2).
-//	ops/, workflow/ — must not import internal/telemetry; instrumentation
-//	stays at the L4 choke point (server middleware), spec-telemetry.md §5.3.
-//	(topology/ and platform/ already deny ALL internal/ imports above, so
-//	telemetry is covered there without a separate entry.)
-func TestArchitectureLayering(t *testing.T) {
+// allowedImports is the one list of which package may import which (docs/spec-architecture.md says
+// why). It holds exactly the edges the code has, so a new edge is a line a reviewer reads here, and
+// one nobody uses any more cannot come back unseen.
+var allowedImports = map[string]internalImports{
+	// No internal import but httpc: the platform API, the shared vocabulary, and the packages every layer may use.
+	"platform":         {imports: "httpc platform/watch", tests: "platform/apitest"},
+	"platform/watch":   {imports: "httpc"},
+	"platform/apitest": {imports: "platform"},
+	"topology":         {},
+	"httpc":            {},
+	"runtime":          {},
+	"release":          {},
+	"loader":           {},
+	"links":            {},
+	"preprocess":       {},
+	"recipe":           {},
+	"telemetry/wire":   {},
+	"devsup":           {},
+	"testexec":         {},
+	"testgit":          {},
+	"testhttp":         {},
+	"testrace":         {},
+	// Services over those: a schema, HQ, the Mate install, sign-in, the update.
+	"schema":     {imports: "httpc topology"},
+	"catalog":    {imports: "schema"},
+	"knowledge":  {imports: "schema topology"},
+	"sync":       {imports: "httpc knowledge schema"},
+	"content":    {imports: "knowledge platform runtime", tests: "eval schema"},
+	"capture":    {imports: "content"},
+	"telemetry":  {imports: "httpc telemetry/wire"},
+	"ingest":     {imports: "telemetry/wire"},
+	"skillpacks": {imports: "topology"},
+	"update":     {imports: "httpc release"},
+	"crossing":   {imports: "loader release"},
+	"hq":         {imports: "httpc platform runtime topology"},
+	"hq/hqtest":  {imports: "hq"},
+	"mate":       {imports: "hq httpc links loader platform release runtime schema topology update"},
+	"auth":       {imports: "hq mate platform runtime", tests: "ops"},
+	// Layer 3: workflow decides, ops acts; neither imports the other, tools or authoring.
+	"workflow":          {imports: "capture content hq httpc knowledge platform runtime schema topology"},
+	"ops":               {imports: "auth devsup hq httpc mate ops/bundle ops/git ops/inventory ops/wiring platform preprocess runtime schema topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
+	"ops/bundle":        {imports: "devsup ops/wiring platform recipe schema topology", tests: "preprocess"},
+	"ops/git":           {imports: "platform"},
+	"ops/inventory":     {imports: "platform"},
+	"ops/wiring":        {imports: "topology"},
+	"ops/devservertest": {imports: "devsup platform"},
+	"ops/origintest":    {},
+	"envclass":          {imports: "ops/inventory platform topology"},
+	// Layer 4: the MCP handlers, the server, init, and zcp work, which runs the side work.
+	"tools":         {imports: "auth content devsup envclass hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema topology workflow", tests: "hq/hqtest ops/devservertest ops/origintest server"},
+	"server":        {imports: "auth authoring/port authoring/recipe capture content httpc knowledge ops platform runtime schema telemetry telemetry/wire tools update workflow", tests: "hq hq/hqtest ops/devservertest topology"},
+	"init":          {imports: "content hq init/adapters loader mate ops platform runtime update workflow", tests: "topology"},
+	"init/adapters": {imports: "content dataconsole/extension runtime"},
+	"service":       {imports: "hq mate runtime tools update workflow"},
+	// Subsystems composed at few places; who may import them is their own test's (docs/spec-architecture.md).
+	"authoring/analyze":                        {imports: "authoring/recipe"},
+	"authoring/port":                           {imports: "authoring/publish authoring/recipe platform schema sync topology"},
+	"authoring/publish":                        {imports: "authoring/recipe platform sync"},
+	"authoring/recipe":                         {imports: "knowledge schema topology"},
+	"captureinspector":                         {imports: "captureinspector/internal/web"},
+	"captureinspector/internal/projection":     {imports: "capture"},
+	"captureinspector/internal/web":            {imports: "capture captureinspector/internal/projection"},
+	"dataconsole":                              {},
+	"dataconsole/console":                      {imports: "dataconsole/console/provider dataconsole/console/safety"},
+	"dataconsole/console/provider":             {},
+	"dataconsole/console/provider/conformance": {imports: "dataconsole/console/provider", tests: "dataconsole/console/provider/document dataconsole/console/provider/factory dataconsole/console/provider/object dataconsole/console/seed"},
+	"dataconsole/console/provider/document":    {imports: "dataconsole/console/provider"},
+	"dataconsole/console/provider/factory":     {imports: "dataconsole/console/provider dataconsole/console/provider/document dataconsole/console/provider/kv dataconsole/console/provider/object dataconsole/console/provider/stream dataconsole/console/provider/tabular"},
+	"dataconsole/console/provider/kv":          {imports: "dataconsole/console/provider"},
+	"dataconsole/console/provider/object":      {imports: "dataconsole/console/provider"},
+	"dataconsole/console/provider/stream":      {imports: "dataconsole/console/provider"},
+	"dataconsole/console/provider/tabular":     {imports: "dataconsole/console/provider"},
+	"dataconsole/console/safety":               {imports: "dataconsole/console/provider"},
+	"dataconsole/console/seed":                 {imports: "dataconsole/console/provider"},
+	"dataconsole/console/server":               {imports: "dataconsole/console dataconsole/console/provider", tests: "dataconsole/console/safety dataconsole/console/webui"},
+	"dataconsole/console/webui":                {},
+	"dataconsole/extension":                    {imports: "dataconsole/console/webui"},
+	"dataconsole/zcpadapter":                   {imports: "auth dataconsole/console dataconsole/console/provider ops platform topology"},
+	"eval":                                     {imports: "capture content httpc init knowledge ops platform runtime schema topology workflow", tests: "auth server"},
+	"eval/farm":                                {imports: "capture eval httpc ops platform", tests: "schema"},
+	"eval/farm/console":                        {imports: "eval eval/farm eval/farm/observer"},
+	"eval/farm/observer":                       {imports: "eval eval/farm"},
+}
+
+// witness: internal/ops/discover.go | "github.com/zeropsio/zcp/internal/topology" → "github.com/zeropsio/zcp/internal/workflow"
+func TestArchitecture_ARImports_EachPackageImportsExactlyItsList(t *testing.T) {
 	t.Parallel()
-
-	rules := []layerRule{
-		{
-			name:    "topology-stdlib-only",
-			rootDir: "topology",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "topology/ is layer-2 vocabulary; imports stdlib + 3rd-party only",
-		},
-		{
-			name:    "platform-stdlib-only",
-			rootDir: "platform",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "platform/ is layer 1; no internal/ imports allowed",
-		},
-		{
-			name:    "testexec-stdlib-only",
-			rootDir: "testexec",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "testexec is the one writer of a test's executables, imported by test files of every layer; imports stdlib only",
-		},
-		{
-			name:    "httpc-stdlib-only",
-			rootDir: "httpc",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "httpc builds every HTTP client of production code in every layer (HC-OWNER); imports stdlib only",
-		},
-		{
-			name:    "testhttp-stdlib-only",
-			rootDir: "testhttp",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "testhttp is the one owner of a test's HTTP client, imported by test files of every layer; imports stdlib only",
-		},
-		{
-			name:    "wire-stdlib-only",
-			rootDir: "telemetry/wire",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "wire is the single schema/validation owner imported by both the telemetry client and cmd/zcp-ingest; imports stdlib + 3rd-party only (spec-telemetry.md §4.3)",
-		},
-		{
-			name:    "devsup-stdlib-only",
-			rootDir: "devsup",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/",
-			},
-			reason: "devsup is the supervisor binary every dev container runs as run.start; imports stdlib + golang.org/x/sys only (spec-mate.md §2.8a.2)",
-		},
-		{
-			name:    "ops-not-workflow",
-			rootDir: "ops",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/workflow",
-				"github.com/zeropsio/zcp/internal/tools",
-				"github.com/zeropsio/zcp/internal/authoring",
-				"github.com/zeropsio/zcp/internal/telemetry",
-			},
-			reason: "ops/ and workflow/ are peer layer-3 packages; share types via topology/; telemetry instrumentation stays at the L4 choke point (spec-telemetry.md §5.3)",
-		},
-		{
-			name:    "workflow-not-ops",
-			rootDir: "workflow",
-			deny: []string{
-				"github.com/zeropsio/zcp/internal/ops",
-				"github.com/zeropsio/zcp/internal/tools",
-				"github.com/zeropsio/zcp/internal/authoring",
-				"github.com/zeropsio/zcp/internal/telemetry",
-			},
-			reason: "workflow/ is layer 3; must not depend on ops/, tools/, authoring/, or telemetry/ (instrumentation stays at the L4 choke point, spec-telemetry.md §5.3)",
-		},
-	}
-
-	for _, rule := range rules {
-		t.Run(rule.name, func(t *testing.T) {
-			t.Parallel()
-			rule.check(t)
-		})
-	}
-}
-
-type layerRule struct {
-	name          string
-	rootDir       string   // e.g. "topology" → ../topology relative to this file
-	excludeSubdir []string // sub-directories under rootDir to skip
-	deny          []string // import path prefixes that must not appear
-	reason        string
-}
-
-func (r layerRule) check(t *testing.T) {
-	t.Helper()
-	root := filepath.Join("..", r.rootDir)
-	excludes := make(map[string]bool, len(r.excludeSubdir))
-	for _, d := range r.excludeSubdir {
-		excludes[d] = true
-	}
+	product, tests := map[string][]string{}, map[string][]string{}
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			if rel != "." {
-				// Match the FIRST path segment against excludes — that's
-				// the immediate child of rootDir.
-				first := rel
-				if i := strings.IndexByte(first, filepath.Separator); i >= 0 {
-					first = first[:i]
-				}
-				if excludes[first] {
-					return filepath.SkipDir
-				}
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+	err := filepath.WalkDir("..", func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		// Self-imports (a `_test.go` file with `package x_test` importing
-		// its own production package or a sub-package of it) are always
-		// allowed — they're standard Go test mechanics, not a layering
-		// concern.
-		ownRoot := "github.com/zeropsio/zcp/internal/" + r.rootDir
-		for _, imp := range f.Imports {
-			ipath := strings.Trim(imp.Path.Value, `"`)
-			if ipath == ownRoot || strings.HasPrefix(ipath, ownRoot+"/") {
-				continue
+		if d.IsDir() {
+			if d.Name() == "testdata" || d.Name() == "node_modules" {
+				return filepath.SkipDir
 			}
-			// A test file writes its executables through testexec
-			// (TX-ONEWRITER) and talks HTTP through testhttp (TH-OWNER),
-			// each of which imports stdlib only.
-			if testSupport[ipath] && strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			// Every layer's HTTP client is httpc's (HC-OWNER), which
-			// imports stdlib only.
-			if ipath == "github.com/zeropsio/zcp/internal/httpc" {
-				continue
-			}
-			for _, denied := range r.deny {
-				// Match if denied ends with "/" (prefix match) or matches exactly.
-				if strings.HasSuffix(denied, "/") {
-					if strings.HasPrefix(ipath, denied) {
-						t.Errorf("%s: %s imports %q (forbidden by rule %q: %s)",
-							r.name, path, ipath, r.name, r.reason)
-					}
-				} else if ipath == denied || strings.HasPrefix(ipath, denied+"/") {
-					t.Errorf("%s: %s imports %q (forbidden by rule %q: %s)",
-						r.name, path, ipath, r.name, r.reason)
-				}
+			return nil
+		}
+		if !strings.HasSuffix(file, ".go") {
+			return nil
+		}
+		parsed, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		pkg := path.Dir(strings.TrimPrefix(filepath.ToSlash(file), "../"))
+		found := product
+		if strings.HasSuffix(file, "_test.go") {
+			found = tests
+		}
+		found[pkg] = append(found[pkg], "") // a package without an internal import needs its line too
+		for _, imp := range parsed.Imports {
+			name, internal := strings.CutPrefix(strings.Trim(imp.Path.Value, `"`), internalPath)
+			if internal && name != pkg && !slices.Contains(found[pkg], name) {
+				found[pkg] = append(found[pkg], name)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("walk %s: %v", root, err)
+		t.Fatalf("read internal/: %v", err)
+	}
+	for _, found := range []map[string][]string{product, tests} {
+		for pkg := range found {
+			if _, listed := allowedImports[pkg]; !listed {
+				t.Errorf("internal/%s has no line in allowedImports", pkg)
+			}
+		}
+	}
+	for pkg, allowed := range allowedImports {
+		imports, testImports := strings.Fields(allowed.imports), strings.Fields(allowed.tests)
+		for _, name := range product[pkg] {
+			if name != "" && !slices.Contains(imports, name) {
+				t.Errorf("internal/%s imports %s, which allowedImports does not list for it", pkg, name)
+			}
+		}
+		for _, name := range tests[pkg] {
+			if name != "" && !slices.Contains(slices.Concat(imports, testImports, testSupport), name) {
+				t.Errorf("internal/%s's tests import %s, which allowedImports does not list for them", pkg, name)
+			}
+		}
+		for _, name := range imports {
+			if !slices.Contains(product[pkg], name) {
+				t.Errorf("allowedImports lets internal/%s import %s, which it does not: delete the entry", pkg, name)
+			}
+		}
+		for _, name := range testImports {
+			if !slices.Contains(tests[pkg], name) {
+				t.Errorf("allowedImports lets internal/%s's tests import %s, which they do not: delete the entry", pkg, name)
+			}
+		}
 	}
 }

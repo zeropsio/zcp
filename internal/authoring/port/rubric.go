@@ -3,7 +3,7 @@ package port
 // PortTierLevel is the port-flow's OWN ordered honor ladder — a port-local
 // projection of the six Zerops deployment tiers (AI-agent → remote → local →
 // stage → small-prod → ha-prod). It is DELIBERATELY NOT recipe.Tiers()/TierAt():
-// depguard forbids workflow→recipe (architecture_test.go::workflow-not-ops), and
+// workflow may not import recipe (AR-IMPORTS), and
 // the rubric roll-up is a pure projection over THESE levels, not the recipe
 // engine's tier structs. recipe.Tiers() is needed only at Stage B emit (Phase 4,
 // tools layer) where the honored levels map back onto the recipe folders.

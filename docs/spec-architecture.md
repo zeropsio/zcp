@@ -4,10 +4,14 @@ ZCP is a single Go binary (MCP server + CLI). Internally it is organized
 into four layers plus cross-cutting packages. This spec is the reference
 for code reviewers and contributors deciding where new code belongs.
 
-The dependency rule is pinned by:
-- `internal/topology/architecture_test.go` — fails `go test ./...` on any
-  forbidden import.
-- `.golangci.yaml::depguard` — surfaces violations during `make lint-local`.
+Which package may import which is one list, `allowedImports` in
+`internal/topology/architecture_test.go` (AR-IMPORTS, run by the gate): a
+package's exact internal imports, so an edge the list lacks fails, and so does
+a listed edge the code no longer has. This spec says why the layers are drawn
+as they are. A new edge between two packages is a line in that list, added
+where the layers below allow it. `.golangci.yaml::depguard` holds what the list
+cannot see: third-party imports, and who under `cmd/` and `e2e/` may import a
+subsystem.
 
 AGENTS.md `## Architecture` routes contributors here for the layer diagram
 and dependency rules.
@@ -25,10 +29,6 @@ The Zerops REST API client and the data shapes the API returns
 ZCP-specific concepts live here; the package would compile against any
 caller that speaks Zerops.
 
-**Allowed imports**: stdlib, third-party (`go-mod-vendor`-tracked).
-
-**Forbidden imports**: any other `internal/` package.
-
 **Examples**:
 - `platform.Client` — HTTP client + auth.
 - `platform.ServiceStack` — REST shape, NOT enriched with ZCP semantics.
@@ -45,10 +45,6 @@ strings; ZCP organizes them into `Mode` (dev/standard/stage/simple),
 `RuntimeClass` (dynamic/static/implicit-web/managed/unknown), etc. This
 classification is a ZCP organizing principle for the LLM and the user,
 not a Zerops API concept.
-
-**Allowed imports**: stdlib only.
-
-**Forbidden imports**: any other `internal/` package.
 
 **Symbols**:
 - Types: `Mode`, `RuntimeClass`, `CloseDeployMode`, `GitPushState`,
@@ -74,9 +70,9 @@ belongs here.
 
 **Packages**: `internal/workflow/`, `internal/ops/`
 
-Two **peer** packages. They must NOT import each other; shared types go
-through `topology/` (layer 2). Both depend on `platform/` (layer 1) and
-`topology/` (layer 2).
+Two **peer** packages. They must NOT import each other, nor `tools/`,
+`authoring/` or `telemetry/` (instrumentation stays at the layer-4 choke point,
+the server's middleware); shared types go through `topology/` (layer 2).
 
 #### `internal/workflow/` — orchestration
 
@@ -85,13 +81,7 @@ bootstrap, develop work session), atom selection, briefing rendering,
 route logic.
 
 Holds **engine state**, not platform calls. When the engine needs a
-platform operation, it calls `ops/`.
-
-**Allowed imports**: stdlib, third-party, `platform/`, `topology/`,
-cross-cutting packages where applicable (`knowledge/`, `content/`,
-`runtime/`).
-
-**Forbidden imports**: `ops/`, `tools/`, `authoring/`.
+platform operation, it names the action and its caller runs it through `ops/`.
 
 **Symbols that stay here** (engine concerns):
 - `Phase` + lifecycle constants (`PhaseIdle`, `PhaseBootstrapActive`, …).
@@ -108,9 +98,8 @@ log fetchers, etc. Each operation is a plain function or small struct
 that takes `platform.Client` + inputs and returns typed results or
 errors.
 
-**Allowed imports**: stdlib, third-party, `platform/`, `topology/`.
-
-**Forbidden imports**: `workflow/`, `tools/`, `authoring/`.
+An operation may also ask HQ (`hq/`) and read this container's Mate install
+(`mate/`): both are services beside the platform, below `ops/`.
 
 When `ops/` needs a topology predicate (e.g. `IsManagedService`), it
 imports `topology/` — never `workflow/`. Reverse-importing `workflow/`
@@ -126,30 +115,45 @@ converted to `topology.Mode`, `topology.CloseDeployMode`, etc., before
 being passed down. Inside layers 1–3, types are concrete; only the
 boundary deals with strings.
 
-**Allowed imports**: every layer below.
+#### Side work — `internal/service/`
+
+`zcp work` (`internal/service/work.go`) runs what a Mate does beside its
+server and outside any tool call: previews, the pool's wake, dev git, recipe
+follow, the stand-up. Each is a keeper: one long-running function that
+`internal/service` starts and that ends with its context. A keeper stands
+beside the MCP handlers, not under them: it reaches `ops/`, `hq/` and `mate/`
+as a handler does, and no handler waits for it. The keepers are functions of
+`internal/tools`, the handlers' package; one that leaves it gets a package of
+its own that does not import `tools/`, because a job that runs without a tool
+call must not depend on the tools.
+
+A keeper does not recover its own panic. The panic ends `zcp work` and systemd
+starts it again, so a crashed job comes back and its stack is in the journal.
 
 ---
 
 ## Cross-cutting packages
 
-These do not slot strictly into layers 1–4. They are peer-of-equal-level
-within their domain and may be imported by layer 4 or by other
-cross-cutting peers, but they observe the foundational rules
-(`topology/` and `platform/` are below them).
+These do not slot strictly into layers 1–4. `topology/` and `platform/` are
+below them; what each imports is its line in `allowedImports`.
 
 | Package | Role |
 |---|---|
 | `internal/auth/` | Pre-engine startup auth flow. Talks directly to `platform/`. Documented exception: this runs before any Engine exists, so it cannot route through `ops/`. |
+| `internal/httpc/` | Builds every HTTP client of product code, in every layer. Stdlib only. |
+| `internal/hq/` | HQ's API as this container's Mate calls it, with its key and git identity. Below `ops/`. |
+| `internal/mate/` | The Mate installed on this container: its files, versions, state and status. Below `ops/`. |
+| `internal/loader/`, `internal/crossing/` | The seam to mate-loader (docs/mate-contract.md): asking it, and moving a container's Mate under it. |
 | `internal/runtime/` | Container/local detection (`runtime.Info`). Pure utility; no platform calls. |
 | `internal/knowledge/` | Atom corpus loader + briefing renderer. Peer to workflow; called from workflow during briefing. |
 | `internal/content/` | Atom storage backend (file system). Peer to knowledge. |
 | `internal/authoring/` | Maintainer-only authoring domain (recipe v3 engine + publish + analyze). Own boundary spec: docs/spec-authoring-boundary.md. |
-| `internal/eval/` | Test/dev tooling that drives ZCP from the outside. Peer to tools. May import `ops/`, `topology/`, and the capture side channel. |
+| `internal/eval/` | Test/dev tooling that drives ZCP from the outside. Peer to tools. |
 | `internal/capture/` | Developer-only raw provider/MCP/lifecycle recorder, daemon manager, eval bundler, and canonical readers. This remains the shared recording side channel used by server/workflow/eval. Own boundary spec: `docs/spec-capture-inspector.md`. |
-| `internal/captureinspector/` | Cold CLI-only inspector facade. Its `internal/projection/` and `internal/web/` implementation is compiler-private to this subtree, may import only `capture/`, and is composed only by `cmd/zcp/capture_ui.go`. It has no dependency edge into MCP server/core and no runtime activation before explicit `Start`. |
-| `internal/envclass/` | SDK-driven env-var classifier (Layer 3 — orchestration-level). Imports `ops/inventory` and `topology/`; sits above `ops/`, never imported by `ops/` or `workflow/`. |
-| `internal/preprocess/`, `internal/schema/`, `internal/catalog/`, `internal/sync/`, `internal/init/`, `internal/update/` | Utility / cross-cutting. Each obeys "import only what you actually need from below." |
-| `internal/service/` | Container exec wrappers (nginx/vscode). Name-collision-distinct from `topology/` — that is why the new package is `topology/`, not `service/`. |
+| `internal/captureinspector/` | Cold CLI-only inspector facade. Its `internal/projection/` and `internal/web/` implementation is compiler-private to this subtree, and is composed only by `cmd/zcp/capture_ui.go`. It has no dependency edge into MCP server/core and no runtime activation before explicit `Start`. |
+| `internal/envclass/` | SDK-driven env-var classifier (Layer 3 — orchestration-level). Sits above `ops/`, never imported by `ops/` or `workflow/`. |
+| `internal/preprocess/`, `internal/schema/`, `internal/catalog/`, `internal/sync/`, `internal/init/`, `internal/update/` | Utility / cross-cutting. |
+| `internal/service/` | Container exec wrappers (nginx/vscode) and `zcp work`, the side work of layer 4. Name-collision-distinct from `topology/` — that is why the new package is `topology/`, not `service/`. |
 | `internal/links/` | A repository's page file, `.zcp/links.jsonl` (docs/spec-mate.md §2.8g): parse, validate, canonical form, three-way merge, difference and one service's answer. Pure, stdlib only. |
 | `internal/devsup/` | The dev-server supervisor `cmd/zcp-devsup` runs as a dev setup's `run.start` in every dev container (docs/spec-mate.md §2.8a.2). Standalone: stdlib and `golang.org/x/sys` only, no `internal/` import, so the binary stays small and static. |
 
@@ -183,7 +187,7 @@ import "github.com/zeropsio/zcp/internal/workflow"  // FORBIDDEN
 func reportRecipe(plan *workflow.RecipePlan) error { ... }
 ```
 
-`architecture_test.go` fails. `make lint-local` fails on depguard.
+`architecture_test.go` fails.
 Anything genuinely shared between ops and workflow belongs in
 `topology/` (ZCP vocabulary) or `platform/` (wire shapes).
 
@@ -272,6 +276,6 @@ a single shared-vocabulary package gives an LLM a stable mental map:
 - Adding a predicate over Zerops type strings? → `topology/predicates.go`,
   not yet another helper file.
 
-The pinning (depguard + architecture_test) means these decisions get
+The pinning (`architecture_test.go`) means these decisions get
 flagged automatically when an LLM (or human) drifts. Without the pin,
 the layering decays back to the god-package state we extracted out of.

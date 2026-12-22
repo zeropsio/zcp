@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // handlerStateViolation describes one package-level var declaration in
@@ -137,7 +139,7 @@ func scanForHandlerState(roots []string) ([]handlerStateViolation, error) {
 //
 // witness: internal/tools/env.go | var platformReadKeys = map[string]bool{"sshIsolation": true} → var platformReadKeys map[string]bool
 func TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage(t *testing.T) {
-	if raceEnabled {
+	if testrace.Enabled {
 		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
 	}
 	t.Parallel()

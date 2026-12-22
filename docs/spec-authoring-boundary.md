@@ -57,8 +57,8 @@ the `internal/workflow` recipe cluster — were deleted 2026-06-12.)
 | L2 | Authoring imports core only through the allowlist: `topology`, `schema`, `knowledge`, `platform`, `sync` (+ stdlib, mcp go-sdk, jsonschema-go, yaml.v3). Notably NOT `workflow` — the last edges (v2 session close-gate, `CanonicalEnvFolders`) retired with the v2 remnants 2026-06-12. jsonschema-go is the mcp go-sdk's own schema vocabulary (`mcp.Tool.InputSchema` IS `*jsonschema.Schema`), admitted 2026-06-12 for the port tool's FlexBool schema patch. | `authoring-allowlist` (strict) | `TestAuthoringBoundary_AuthoringImportsAllowlistedOnly` |
 | L3 | No in-process coupling outside §3 contracts. | (consequence of L1+L2) | contract pins per §3 |
 
-Dual enforcement (depguard + AST test) is deliberate — same rationale as
-`TestArchitectureLayering`. Scanner self-tests (`*_FiresOnFixture`) prove
+Both enforcements (depguard + AST test) are deliberate: depguard also covers
+third-party imports, the test runs without the linter. Scanner self-tests (`*_FiresOnFixture`) prove
 the matchers fire. **Extending any allowlist is a deliberate contract
 change: update the depguard rule, the test allowlist, and this spec in the
 same commit.**

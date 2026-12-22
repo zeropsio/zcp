@@ -331,7 +331,7 @@ Extends the existing single receiving middleware in `internal/server`
 decoded from the `ErrorWire` JSON in `Content[0].Text` (`code` absent →
 `UNKNOWN`; `subcode` absent or shape-invalid → `""`, not a sentinel — it's
 optional). Values failing shape checks → `unknown`.
-`ops`/`workflow`/`platform`/`topology` MUST NOT import telemetry (depguard) —
+`ops`/`workflow`/`platform`/`topology` MUST NOT import telemetry (AR-IMPORTS) —
 instrumentation stays at the L4 choke point.
 
 **Workflow-context stamping (S4, R4)**: the middleware keeps a per-`Server`

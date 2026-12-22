@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // stdoutWriteViolation describes one expression that writes to stdout
@@ -155,7 +157,7 @@ func isOSStdout(e ast.Expr) bool {
 // witness: internal/init/init_sshfs.go | fmt.Fprintln(os.Stderr, "  (no service mounts — ZCP_SSHFS_HOSTNAMES not set)") → fmt.Fprintln(os.Stdout, "  (no service mounts — ZCP_SSHFS_HOSTNAMES not set)")
 func TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath(t *testing.T) {
 	t.Parallel()
-	if raceEnabled {
+	if testrace.Enabled {
 		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
 	}
 

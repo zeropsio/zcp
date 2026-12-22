@@ -14,10 +14,8 @@ import (
 // internal/authoring/ is the maintainer-only authoring domain (recipe
 // engine, recipe-repo publish lifecycle, run-analysis harness), env-gated
 // behind ZCP_AUTHORING and structurally severable from the end-user
-// product. Three laws, each with the same effect as a .golangci.yaml
-// depguard rule — the duplication is deliberate (same rationale as
-// TestArchitectureLayering): a boundary regression is caught even if
-// depguard is disabled or misconfigured.
+// product. Two laws, each with the same effect as a .golangci.yaml
+// depguard rule, so a boundary regression is caught without the linter.
 //
 //	L1 — core never imports authoring (composition root: internal/server).
 //	L2 — authoring imports core only through the enumerated allowlist.
@@ -151,5 +149,80 @@ import (
 	}
 	if len(violations) != 1 || violations[0].Import != "github.com/zeropsio/zcp/internal/ops" {
 		t.Fatalf("scanner must flag exactly the ops import, got %+v", violations)
+	}
+}
+
+type layerRule struct {
+	name          string
+	rootDir       string   // e.g. "topology" → ../topology relative to this file
+	excludeSubdir []string // sub-directories under rootDir to skip
+	deny          []string // import path prefixes that must not appear
+	reason        string
+}
+
+func (r layerRule) check(t *testing.T) {
+	t.Helper()
+	root := filepath.Join("..", r.rootDir)
+	excludes := make(map[string]bool, len(r.excludeSubdir))
+	for _, d := range r.excludeSubdir {
+		excludes[d] = true
+	}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if rel != "." {
+				// Match the FIRST path segment against excludes — that's
+				// the immediate child of rootDir.
+				first := rel
+				if i := strings.IndexByte(first, filepath.Separator); i >= 0 {
+					first = first[:i]
+				}
+				if excludes[first] {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		// Self-imports (a `_test.go` file with `package x_test` importing
+		// its own production package or a sub-package of it) are always
+		// allowed — they're standard Go test mechanics, not a layering
+		// concern.
+		ownRoot := "github.com/zeropsio/zcp/internal/" + r.rootDir
+		for _, imp := range f.Imports {
+			ipath := strings.Trim(imp.Path.Value, `"`)
+			if ipath == ownRoot || strings.HasPrefix(ipath, ownRoot+"/") {
+				continue
+			}
+			for _, denied := range r.deny {
+				// Match if denied ends with "/" (prefix match) or matches exactly.
+				if strings.HasSuffix(denied, "/") {
+					if strings.HasPrefix(ipath, denied) {
+						t.Errorf("%s: %s imports %q (forbidden by rule %q: %s)",
+							r.name, path, ipath, r.name, r.reason)
+					}
+				} else if ipath == denied || strings.HasPrefix(ipath, denied+"/") {
+					t.Errorf("%s: %s imports %q (forbidden by rule %q: %s)",
+						r.name, path, ipath, r.name, r.reason)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
 	}
 }

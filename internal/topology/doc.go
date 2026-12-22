@@ -5,8 +5,8 @@
 // IsUtilityType, plus storage classifiers) that workflow/ and ops/
 // both consume.
 //
-// Layering: foundational. Imports stdlib only. Pinned by depguard
-// rules and internal/architecture_test.go. Spec: docs/spec-architecture.md.
+// Layering: foundational. Imports stdlib only, pinned by
+// architecture_test.go. Spec: docs/spec-architecture.md.
 //
 // Deploy vocabulary: three orthogonal dimensions describe a service's
 // deploy posture — CloseDeployMode (what fires at workflow close),

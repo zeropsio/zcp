@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // directClientCallViolation describes one call expression that bypasses
@@ -307,7 +309,7 @@ func use(ctx context.Context) {
 // witness: internal/ops/deploy_appversion.go | yaml, err := client.GetAppVersionZeropsYaml(ctx, av.ID) → _, _ = client.GetAppVersionUserData(ctx, av.ID); yaml, err := client.GetAppVersionZeropsYaml(ctx, av.ID)
 func TestArchitecture_ARUserData_RawAppVersionUserDataHasOneCaller(t *testing.T) {
 	t.Parallel()
-	if raceEnabled {
+	if testrace.Enabled {
 		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
 	}
 

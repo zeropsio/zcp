@@ -301,7 +301,7 @@ func appendTransitionMessage(resp *workflow.BootstrapResponse, engine *workflow.
 //
 // Resolution happens here at L4 via ops.ResolveSubdomainURL because
 // internal/workflow must not import internal/ops (hard layering rule,
-// depguard-enforced) — workflow only defines the RuntimeURL shape and
+// AR-IMPORTS) — workflow only defines the RuntimeURL shape and
 // renders guidance from it (workflow.FormatRuntimeURLsForGuide), never
 // resolves URLs itself. Best-effort: a service whose URL can't be resolved
 // (ListProjectServices error, or ops.ResolveSubdomainURL returning "") is
