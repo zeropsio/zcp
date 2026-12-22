@@ -125,7 +125,9 @@ func PreviewVault(host string, rows []platform.ServiceEnvVar, setupKeys map[stri
 // build of it deploys: a key it lacks is created, one whose value differs —
 // or that the platform withholds — is written again, and one want no longer
 // names goes; its mark stays. A shared secret's row, which reads masked, is
-// kept. Every build applies them, so a vault edit
+// kept, and so is a row Zerops refuses to delete: a failed first build leaves
+// its zerops.yaml's run.envVariables on a service with no active version to
+// tell them by, and the next build brings its own. Every build applies them, so a vault edit
 // reaches the change's previews at their next build. Zerops runs a service's
 // processes one after another, so the deploy asked next runs with them.
 func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID string, want []PreviewVaultValue) error {
@@ -150,7 +152,11 @@ func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID st
 			written[row.Key] = true
 			continue
 		}
-		if _, err := client.DeleteUserData(ctx, row.ID); err != nil {
+		_, err := client.DeleteUserData(ctx, row.ID)
+		if !keep && hasAPICode(err, apiCodeUserDataDeleteForbidden) {
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("remove the preview's %s: %w", row.Key, err)
 		}
 	}
