@@ -326,14 +326,10 @@ func TestNewChecker_ZCPUpdateURL(t *testing.T) {
 	if c.ReleasesURL != "http://mock.local" {
 		t.Errorf("ReleasesURL = %q, want mock URL", c.ReleasesURL)
 	}
-}
 
-// A release's companion files come from Zerops' own address, never GitHub.
-// witness: internal/update/check.go | c.ReleasesURL = AssetsURL → c.ReleasesURL = defaultReleasesURL
-func TestNewAssetChecker_ReadsAssetsURL(t *testing.T) {
 	t.Setenv("ZCP_UPDATE_URL", "")
 	if got := NewAssetChecker("0.1.0").ReleasesURL; got != "https://get.zerops.io/zcp/releases" {
-		t.Errorf("ReleasesURL = %q", got)
+		t.Errorf("a release's companion files are read from %q, not Zerops' own address", got)
 	}
 }
 
