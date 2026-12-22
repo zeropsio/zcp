@@ -31,7 +31,7 @@ Follow this list for every comment, error, log line, command output, changelog e
 - Do not stack clauses, and keep the word "that": "a busy container that a rollout wants to replace", not "a container a rollout wants replaced but found busy".
 - Put a condition first: "If the platform refuses the removal, …", not "A removal the platform refuses …".
 - Describe the code as it is now, in the present tense and active voice. The reason for a change and what was there before belong in the commit message.
-- An error says what failed, on which value, and what the person can do if there is something: "no release tag in the response from <url> (status 503)".
+- An error says what failed, on which value, and what the person can do if there is something: `no release tag in the response from <url> (status 503)`.
 
 ## Where knowledge lives
 
