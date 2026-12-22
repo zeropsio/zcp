@@ -213,12 +213,12 @@ func TestMateService_SettledGitStopsItsClockUntilAStateChangeNeedsARetry(t *test
 	}
 }
 
-// TestMateService_ARefusedMateIsNotAskedForByAClock: HQ refuses a project it
+// TestMateService_HWRefused_NoClockAsksForARefusedMate: HQ refuses a project it
 // holds no Mate of (403 not_a_mate). The start waits for the next read of the
 // Mate's state, which its link's opening hands over, and settles by it; no
 // clock asks HQ meanwhile.
 // witness: internal/tools/hq_dev_git.go | refused = hqRefused(read.Err()) → refused = false
-func TestMateService_ARefusedMateIsNotAskedForByAClock(t *testing.T) {
+func TestMateService_HWRefused_NoClockAsksForARefusedMate(t *testing.T) {
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
