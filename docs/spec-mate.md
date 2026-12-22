@@ -354,8 +354,8 @@ Mate-wide statement of what each stage runs; the envelope's key is the per-conve
 
 mate rides inside the `zcp` container rather than the platform's `zcp@1` recipe: installed and
 supervised by `zcp init` (a `run.init` command), reached through the container's existing nginx on
-port 8080. A plain restart re-runs the recipe's `install.sh`, picks up the latest zcp release, and
-turns mate on for a project whose container predates it — no platform-side change. Everything zcp
+port 8080. The recipe puts zcp in place at the container's first start; from then on the release
+loader decides which zcp runs and a restart keeps it (§2.9 step 7). Everything zcp
 knows about mate lives in `internal/mate`: stdlib, the Go-maintained
 `golang.org/x/mod/semver` comparator, and the existing `runtime`, `schema` and `hq` seams.
 
@@ -603,7 +603,7 @@ behind}`**, always present, is this binary against the zcp release `install.sh` 
 `releases/latest` for `zeropsio/zcp`), read from that redirect on every status: one `HEAD` of
 `https://github.com/zeropsio/zcp/releases/latest`, bounded by 5 s, not the REST API and its
 per-address quota. The self-update (`zcp update`, and `zcp serve` at its start outside a Mate
-container) reads it the same way; in a Mate container the container restart is zcp's only update
+container) reads it the same way; in a Mate container the release loader is zcp's only update
 (MU-4).
 `latest` is `""` while that release is unknown, never guessed; a build no release names (a dev or
 git-describe build) reads it the same way. `behind: true` is `update.Due` for a known `latest`: a
@@ -681,9 +681,9 @@ another keep run asks, it does nothing. Then the first that applies:
    has not restarted for from the installed zcp build → the same question. Yes → it records the
    release and the installed build, its version and build time (`zcpRestartedFor`,
    `zcpRestartedFrom`, `zcpRestartedFromBuilt` in `~/.zcp/mate/fuse.json`) and `zcp self
-   restart` asks the platform for the container restart that is a boot: install.sh installs the
-   newest zcp, the start job the newest Mate (§2.9 step 7). Every run reads zcp's latest release from
-   its source (bounded as a status read). A restart refused for any other reason, or unconfirmed,
+   restart` asks the platform for the container restart that is a boot: the start job starts the
+   newest Mate. In a container the release loader owns no restart brings a newer zcp (§2.9 step 7).
+   Every run reads zcp's latest release from its source (bounded as a status read). A restart refused for any other reason, or unconfirmed,
    forgets the record, and the next run asks again; an accepted one that does not end the process
    within 5 minutes (the Mate server's own grace) cancels the question and keeps the record: one
    attempt per installed build and release. A restart refused because Zerops marked the service
@@ -887,9 +887,8 @@ the shipped protocol. See the [readiness probe](#45-the-readiness-probe).
 | live nginx edits | erased (template re-rendered) | erased | erased |
 | container id | unchanged | changes | unchanged |
 
-A restart is also an upgrade — `install.sh` re-runs and replaces `/usr/local/bin/zcp` (measured,
-see the ledger), and every start of the Mate's unit starts the version to run (§2.1a): a
-release that does not come up is replaced by `last-good`, and a newer one is picked by the next start.
+A restart is no upgrade: it keeps the zcp and the Mate the release loader committed, and only the
+loader brings newer ones (§2.9 step 7).
 Thread history is one redeploy away from gone; a client surfaces that first. A **redeploy** losing
 the bundle is not a regression under the versioned layout — it loses the whole container — and a
 **disable** keeping it is what makes re-enabling free.

@@ -559,7 +559,7 @@ func runServer(mcpStdout io.Writer, tel telemetry.Emitter) (*server.Server, erro
 	// Silent background update — completely invisible to LLM.
 	// Checks GitHub, downloads if newer. Binary is replaced on disk
 	// but the running server is NOT restarted — new version activates on next start.
-	// In a Mate container the container restart is zcp's only update
+	// In a Mate container the release loader is zcp's only update
 	// (docs/spec-mate.md MU-4), so serve makes no check of its own there.
 	if !rtInfo.MateEnabled && os.Getenv("ZCP_AUTO_UPDATE") != "0" {
 		go update.Once(ctx, server.Version, os.Stderr)
