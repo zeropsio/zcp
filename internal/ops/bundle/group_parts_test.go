@@ -291,7 +291,7 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 
 // What a branch changed of a tier survives main's own changes beside it.
 // witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
-func TestTierService_KeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
+func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 	t.Parallel()
 	const before = "project:\n  name: shop\nservices:\n  # the database\n  - hostname: db\n    type: postgresql@18\n\n  - hostname: api\n    type: nodejs@22\n    vault:\n      A: a\n"
 	swap := func(body string, pairs ...string) string { return strings.NewReplacer(pairs...).Replace(body) }
