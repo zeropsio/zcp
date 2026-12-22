@@ -1,10 +1,10 @@
 diff --git a/internal/workflow/bootstrap_outputs.go b/internal/workflow/bootstrap_outputs.go
 --- a/internal/workflow/bootstrap_outputs.go
 +++ b/internal/workflow/bootstrap_outputs.go
-@@ -67,6 +67,7 @@
- 		}
+@@ -68,6 +68,7 @@
  
  		meta := targetMeta(target, metaHostname, mode, stages, state.SessionID, now)
+ 		meta.BornOnDraft = plan.birthDraft()
 +		meta.Stages = []topology.StageRef{{Hostname: metaHostname}}
  
  		// Gate R — recipe-bootstrap setup names come from the recipe shape's
