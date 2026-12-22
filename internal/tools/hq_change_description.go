@@ -896,7 +896,7 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 		return ""
 	}
 	url, _ := hqc.RepoURL(appID, hq.RecipeRepo)
-	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there, so it needs no copy or lease: zcp writes and keeps the tier entries of the parts the change adds or takes out, and any other tier edit there is the one you pushed. To read it: %s.",
+	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there, so it needs no copy or lease: zcp writes and keeps the tier entries of the parts the change adds or takes out and the values their callers reach them by, and any other tier edit there is the one you pushed. To read it: %s.",
 		hq.RecipeRepo, shortCommit(head), branch, hq.RecipeBranchRead(url, branch))
 }
 

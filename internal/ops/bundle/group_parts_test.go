@@ -3,6 +3,7 @@ package bundle
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -283,6 +284,33 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 			}
 			if !tt.wantErr && !TierListsService(got, tt.host) {
 				t.Errorf("the tier does not list %s as YAML:\n%s", tt.host, got)
+			}
+		})
+	}
+}
+
+// What a branch changed of a tier survives main's own changes beside it.
+// witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
+func TestTierService_KeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
+	t.Parallel()
+	const before = "project:\n  name: shop\nservices:\n  # the database\n  - hostname: db\n    type: postgresql@18\n\n  - hostname: api\n    type: nodejs@22\n    vault:\n      A: a\n"
+	swap := func(body string, pairs ...string) string { return strings.NewReplacer(pairs...).Replace(body) }
+	ha := []string{"postgresql@18\n", "postgresql@18\n    mode: HA\n"}
+	for _, tc := range []struct {
+		name, main, drafted, want string
+		lost                      []string
+	}{
+		{name: "a service main left alone", main: swap(before, "A: a", "A: b"), drafted: swap(before, ha...), want: swap(before, append(ha, "A: a", "A: b")...)},
+		{name: "a line ending of main's own", main: swap(before, "\n", "\r\n"), drafted: swap(before, ha...), want: swap(swap(before, ha...), "\n", "\r\n")},
+		{name: "the project's settings", main: swap(before, ha...), drafted: swap(before, "name: shop", "name: store"), want: swap(before, append(ha, "name: shop", "name: store")...)},
+		{name: "a value each gave one service", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      C: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n      C: c\n")},
+		{name: "one value set two ways", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      B: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n"), lost: []string{"api"}},
+		{name: "one service changed two ways", main: swap(before, "postgresql@18", "postgresql@17"), drafted: swap(before, ha...), want: swap(before, "postgresql@18", "postgresql@17"), lost: []string{"db"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got, lost := KeepTierEdits(tc.main, before, tc.drafted); got != tc.want || !slices.Equal(lost, tc.lost) {
+				t.Errorf("KeepTierEdits = %q, lost %q; want %q, lost %q", got, lost, tc.want, tc.lost)
 			}
 		})
 	}

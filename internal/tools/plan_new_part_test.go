@@ -773,45 +773,59 @@ func clashedDraftLab(t *testing.T, words string) (lab *newPartLab, hqc hq.Client
 	return lab, hqc, lab.refHead("app", "refs/heads/add-site"), lab.refHead(hq.RecipeRepo, "refs/heads/add-site")
 }
 
-// The agent's own edit of a tier on the Draft's branch is no part's entry, so
-// main's tier would drop it: zcp pushes nothing and hands the merge to the
-// agent, in the turn and in the where of a later one.
-// witness: internal/tools/draft_tier_repair.go | if len(own) > 0 { → if false {
-// witness: internal/tools/draft_tier_repair.go | 		if strings.HasPrefix(cause, ownTierEdits) { → 		if false {
-// witness: internal/tools/draft_tier_repair.go | 			if strings.HasPrefix(err.Error(), ownTierEdits) { → 			if false {
-// witness: internal/ops/bundle/group_parts.go | && !reflect.DeepEqual(now[part], kept[part]) { → && false {
-func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsNeverDropped(t *testing.T) {
-	t.Parallel()
-	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
-	path := hq.RecipeTierPaths[hq.RecipeTierMate]
+// editDraftTier pushes an edit of the Agent tier onto the Draft's branch, as
+// the agent does from its clone of the recipe repository.
+func editDraftTier(t *testing.T, lab *newPartLab, hqc hq.Client, old, next string) (path, head string) {
+	t.Helper()
+	path = hq.RecipeTierPaths[hq.RecipeTierMate]
 	scratch, err := hqc.OpenScratch(t.Context(), labApp, hq.RecipeRepo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer scratch.Close()
-	head, _, err := scratch.Fetch(t.Context(), "add-site")
+	at, _, err := scratch.Fetch(t.Context(), "add-site")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
-	edited, err := pushDraftCommit(t.Context(), scratch, head, "add-site",
-		map[string]string{path: strings.Replace(body, "    type: postgresql@18\n", "    type: postgresql@18\n    mode: HA\n", 1)}, "Database in HA\n")
+	head, err = pushDraftCommit(t.Context(), scratch, at, "add-site", map[string]string{path: strings.Replace(body, old, next, 1)}, "Edit the tier\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	told := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}
-	state := clashedDraft(told, app, edited, false)
+	return path, head
+}
 
-	turn := draftTierRepairTurn(t.Context(), hqc, state, dir)
+const draftDB, draftDBInHA = "    type: postgresql@18\n", "    type: postgresql@18\n    mode: HA\n"
 
-	if at := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); at != edited {
-		t.Errorf("the branch moved from the agent's %s to %s", edited, at)
+// witness: internal/tools/draft_tier_repair.go | bundle.KeepTierEdits(body, before, drafted) → body, []string(nil)
+func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsKept(t *testing.T) {
+	t.Parallel()
+	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
+	path, head := editDraftTier(t, lab, hqc, draftDB, draftDBInHA)
+
+	lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, app, head, false), "")
+
+	body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
+	if len(lines) != 1 || !strings.Contains(body, draftDBInHA) || !bundle.TierListsService(body, "cache") || !bundle.TierListsService(body, "sitestage") {
+		t.Errorf("the repair said %q and left the tier\n%s\nwant db in HA beside main's cache and the Draft's part", lines, body)
 	}
-	for name, lines := range map[string][]string{"the turn": turn, "a later where": tierRepairFailures(&state, dir)} {
-		if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": db") || !strings.Contains(lines[0], "merge origin/main into it") || strings.Contains(lines[0], "never edit") {
-			t.Errorf("%s says %q, want the agent's own edit of db named and its merge handed to the agent", name, lines)
-		}
+}
+
+// witness: internal/tools/draft_tier_repair.go | if len(both) > 0 { → if false {
+func TestDraftTierRepair_NPBothEdit_AnEntryBothChangedIsAPersonsChoice(t *testing.T) {
+	t.Parallel()
+	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
+	path, head := editDraftTier(t, lab, hqc, draftDB, draftDBInHA)
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "A bigger database", map[string]string{
+		path: strings.Replace(newPartTier, draftDB, draftDB+"    mode: NON_HA\n", 1)})
+
+	lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, app, head, false), "")
+
+	if at := lab.refHead(hq.RecipeRepo, "refs/heads/add-site"); at != head {
+		t.Errorf("the branch moved from %s to %s", head, at)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], tierTitle(path)+": db") || !strings.Contains(lines[0], "tell the person") {
+		t.Errorf("the turn says %q, want db of that tier named for the person", lines)
 	}
 }
 

@@ -226,36 +226,129 @@ func TierHostnames(body string) []string {
 	return hosts
 }
 
-// TierEditsLost names what drafted changed in a tier since before that body
-// does not hold as drafted writes it: each service both list, by hostname,
-// and "its project settings" for the rest of the file. A service drafted
-// added or removed is not named. An unparsed file names nothing.
-func TierEditsLost(before, drafted, body string) []string {
+// KeepTierEdits returns mainBody, main's tier, with what a branch's tier
+// drafted changed since before, the version the two parted at: each service
+// both list and the rest of the file, as drafted writes it wherever main left
+// it alone, and the vault values drafted added to a service main changed
+// too. A service drafted added or removed is the caller's. lost names what
+// both changed, or no edit here writes, by hostname or as "its project
+// settings"; mainBody then holds main's version of it.
+func KeepTierEdits(mainBody, before, drafted string) (body string, lost []string) {
 	was, okWas := tierParts(before)
 	now, okNow := tierParts(drafted)
-	kept, okKept := tierParts(body)
-	if !okWas || !okNow || !okKept {
-		return nil
+	if before == "" || !okWas || !okNow {
+		return mainBody, nil
 	}
-	var lost []string
+	body, drafted = mainBody, strings.ReplaceAll(drafted, "\r\n", "\n")
 	for _, part := range slices.Sorted(maps.Keys(now)) {
-		if _, stood := was[part]; stood && !reflect.DeepEqual(was[part], now[part]) && !reflect.DeepEqual(now[part], kept[part]) {
+		if _, stood := was[part]; !stood || reflect.DeepEqual(was[part], now[part]) {
+			continue
+		}
+		edited, ok := keepTierPart(body, drafted, part, was[part], now[part])
+		if !ok {
 			lost = append(lost, cmp.Or(part, "its project settings"))
+			continue
+		}
+		body = edited
+	}
+	return body, lost
+}
+
+// keepTierPart is body with one part of drafted that the branch changed from
+// was to now; ok is false when body's own version of it changed otherwise,
+// or the edit would not read back as body with that part alone changed.
+func keepTierPart(body, drafted, part string, was, now map[string]any) (edited string, ok bool) {
+	held, parsed := tierParts(body)
+	kept, listed := held[part]
+	keys, vaultOnly := addedVaultKeys(was, now)
+	switch {
+	case !parsed:
+		return body, false
+	case !listed:
+		return body, part != "" && vaultOnly // nothing is left to give the values to
+	case reflect.DeepEqual(kept, now):
+		return body, true
+	case part != "" && vaultOnly:
+		mainVault, _ := kept["vault"].(map[string]any)
+		vault, _ := now["vault"].(map[string]any)
+		var missing []string
+		for _, key := range keys {
+			value, set := mainVault[key]
+			if set && !reflect.DeepEqual(value, vault[key]) {
+				return body, false
+			}
+			if !set {
+				missing = append(missing, key)
+			}
+		}
+		edited, err := AddTierServiceVault(body, drafted, part, missing)
+		return edited, err == nil
+	case !reflect.DeepEqual(kept, was):
+		return body, false
+	}
+	edited, err := inLineEnding(body, func(text string) (string, error) {
+		lines, from := strings.Split(text, "\n"), strings.Split(drafted, "\n")
+		start, end := tierPartRange(lines, part)
+		fStart, fEnd := tierPartRange(from, part)
+		if start < 0 || fStart < 0 {
+			return text, fmt.Errorf("the tier writes %q as no lines the edit reads", part)
+		}
+		return strings.Join(slices.Concat(lines[:start], from[fStart:fEnd], lines[end:]), "\n"), nil
+	})
+	if err != nil {
+		return body, false
+	}
+	held[part] = now
+	after, parsed := tierParts(edited)
+	return edited, parsed && reflect.DeepEqual(after, held)
+}
+
+// addedVaultKeys are the vault values now has beyond was; only is whether
+// that is all the two differ in.
+func addedVaultKeys(was, now map[string]any) (keys []string, only bool) {
+	wasVault, _ := was["vault"].(map[string]any)
+	nowVault, _ := now["vault"].(map[string]any)
+	rest := maps.Clone(nowVault)
+	for key := range nowVault {
+		if _, had := wasVault[key]; !had {
+			keys = append(keys, key)
+			delete(rest, key)
 		}
 	}
-	return lost
+	a, b := maps.Clone(was), maps.Clone(now)
+	delete(a, "vault")
+	delete(b, "vault")
+	slices.Sort(keys)
+	return keys, len(keys) > 0 && reflect.DeepEqual(a, b) && maps.EqualFunc(wasVault, rest, reflect.DeepEqual)
+}
+
+// tierPartRange is the [from, to) lines of a tier's part: a service's entry
+// with the comments above it, or for "" everything above `services:`; -1 when
+// it is not written so.
+func tierPartRange(lines []string, part string) (int, int) {
+	if part == "" {
+		if at := slices.Index(lines, "services:"); at >= 0 {
+			return 0, at
+		}
+		return -1, -1
+	}
+	start, end := hostEntryRange(lines, part)
+	if start < 0 {
+		return -1, -1
+	}
+	return leadingComments(lines, start), end
 }
 
 // tierParts is a tier file's services by hostname, and under "" everything
 // beside them; ok is false when it does not parse.
-func tierParts(body string) (map[string]any, bool) {
+func tierParts(body string) (map[string]map[string]any, bool) {
 	rest := map[string]any{}
 	services, ok := tierServices(body)
 	if !ok || yaml.Unmarshal([]byte(body), &rest) != nil {
 		return nil, false
 	}
 	delete(rest, "services")
-	parts := map[string]any{"": rest}
+	parts := map[string]map[string]any{"": rest}
 	for _, svc := range services {
 		if host, named := svc["hostname"].(string); named {
 			parts[host] = svc
