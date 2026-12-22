@@ -11,16 +11,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The supervisor's two lines go into the user's zerops.yaml as a splice into
+// The supervisor's lines go into the user's zerops.yaml as a splice into
 // the bytes the user wrote (orchestrator decision A, 2026-10-15): re-encoding
 // the parsed document would drop blank lines, re-indent lists and rewrite
 // comments and flow maps. The splice is checked by decoding both files — the
 // result must equal the original with exactly the supervisor's values set —
 // so a shape the splicer misreads is refused, never written.
 
-// supervisorLines are the run.prepareCommands item and the run.start a
-// supervised dev setup carries.
-type supervisorLines struct{ prepare, start string }
+// supervisorLines are what a rewrite sets in a dev setup's run: the
+// zcp-devsup download item of prepareCommands and start, each left as written
+// when "". dropPrepare removes the download item.
+type supervisorLines struct {
+	prepare, start string
+	dropPrepare    bool
+}
 
 // splice replaces bytes [from, to) of line (0-based) with text, and drops the
 // lines after it through dropThrough when that is past line.
@@ -193,9 +197,9 @@ func scalarText(s string, flow bool) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// supervisorSplices are the splices that put setup's run under the supervisor
-// with the install line line; entry is the setup's mapping, run its run
-// mapping (nil when absent). None when both lines are there.
+// supervisorSplices are the splices that set want in setup's run; entry is the
+// setup's mapping, run its run mapping (nil when absent). None when run
+// carries want already.
 func supervisorSplices(src *yamlSource, entry, run *yaml.Node, setup string, want supervisorLines) ([]splice, error) {
 	if run == nil {
 		if entry.Style&yaml.FlowStyle != 0 || len(entry.Content) == 0 {
@@ -203,19 +207,19 @@ func supervisorSplices(src *yamlSource, entry, run *yaml.Node, setup string, wan
 		}
 		indent := strings.Repeat(" ", entry.Content[0].Column-1)
 		end := src.lastLine(entry)
-		text := strings.Join([]string{
-			indent + "run:",
-			indent + "  prepareCommands:",
-			indent + "    - " + scalarText(want.prepare, false),
-			indent + "  start: " + scalarText(want.start, false),
-		}, src.eol)
-		return []splice{{line: end - 1, from: len(src.lines[end-1]), to: len(src.lines[end-1]), text: src.eol + text}}, nil
+		lines := []string{indent + "run:"}
+		if want.prepare != "" {
+			lines = append(lines, indent+"  prepareCommands:", indent+"    - "+scalarText(want.prepare, false))
+		}
+		lines = append(lines, indent+"  start: "+scalarText(want.start, false))
+		return []splice{{line: end - 1, from: len(src.lines[end-1]), to: len(src.lines[end-1]), text: src.eol + strings.Join(lines, src.eol)}}, nil
 	}
 	flow := run.Style&yaml.FlowStyle != 0
 	var added []string
 	var out []splice
 	prepare := mappingValue(run, "prepareCommands")
 	switch {
+	case want.prepare == "":
 	case prepare == nil:
 		if flow {
 			added = append(added, "prepareCommands: ["+scalarText(want.prepare, true)+"]")
@@ -272,7 +276,7 @@ func prepareSplice(src *yamlSource, prepare *yaml.Node, setup, line string) ([]s
 	found := false
 	var out []splice
 	for _, item := range prepare.Content {
-		if item.Kind != yaml.ScalarNode || !strings.Contains(item.Value, "/"+DevsupAsset) {
+		if !isDevsupInstall(item) {
 			continue
 		}
 		found = true
@@ -305,6 +309,38 @@ func prepareSplice(src *yamlSource, prepare *yaml.Node, setup, line string) ([]s
 	return []splice{{line: end - 1, from: len(src.lines[end-1]), to: len(src.lines[end-1]), text: src.eol + text}}, nil
 }
 
+// dropPrepareSplices take the zcp-devsup items out of run.prepareCommands, and
+// the key with them when it holds nothing else. Only a run and a list in block
+// style are handled, plus a flow list that holds nothing else.
+func dropPrepareSplices(src *yamlSource, run *yaml.Node) ([]splice, error) {
+	inline := errors.New("its run.prepareCommands is written inline")
+	if run.Style&yaml.FlowStyle != 0 {
+		return nil, inline
+	}
+	drop := func(first, last int) splice {
+		above := first - 2
+		return splice{line: above, from: len(src.lines[above]), to: len(src.lines[above]), dropThrough: last - 1}
+	}
+	prepare := mappingValue(run, "prepareCommands")
+	var out []splice
+	for _, item := range prepare.Content {
+		if isDevsupInstall(item) {
+			out = append(out, drop(item.Line, src.lastLine(item)))
+		}
+	}
+	if len(out) == len(prepare.Content) {
+		for i := 0; i+1 < len(run.Content); i += 2 {
+			if run.Content[i+1] == prepare {
+				return []splice{drop(run.Content[i].Line, src.lastLine(prepare))}, nil
+			}
+		}
+	}
+	if prepare.Style&yaml.FlowStyle != 0 {
+		return nil, inline
+	}
+	return out, nil
+}
+
 // startSplice replaces run.start's value with the supervisor's line.
 func startSplice(src *yamlSource, run, start *yaml.Node, flow bool, setup, line string) (splice, error) {
 	if end := src.scalarEnd(start, flow); end >= 0 {
@@ -324,8 +360,7 @@ func startSplice(src *yamlSource, run, start *yaml.Node, flow bool, setup, line 
 }
 
 // spliceVerified reports whether out decodes to data with exactly setup's
-// supervisor values set — the splice changed nothing else; an empty
-// want.start leaves run.start as written.
+// supervisor values set — the splice changed nothing else.
 func spliceVerified(data, out []byte, setup string, want supervisorLines) error {
 	var before, after any
 	if err := yaml.Unmarshal(data, &before); err != nil {
@@ -347,16 +382,25 @@ func spliceVerified(data, out []byte, setup string, want supervisorLines) error 
 			entry["run"] = run
 		}
 		prepare, _ := run["prepareCommands"].([]any)
-		placed := false
-		for i, item := range prepare {
-			if s, ok := item.(string); ok && strings.Contains(s, "/"+DevsupAsset) {
-				prepare[i], placed = want.prepare, true
+		isInstall := func(item any) bool {
+			s, ok := item.(string)
+			return ok && strings.Contains(s, "/"+DevsupAsset)
+		}
+		switch {
+		case want.dropPrepare:
+			rest := slices.DeleteFunc(prepare, isInstall)
+			run["prepareCommands"] = rest
+			if len(rest) == 0 {
+				delete(run, "prepareCommands")
 			}
+		case want.prepare != "":
+			if i := slices.IndexFunc(prepare, isInstall); i >= 0 {
+				prepare[i] = want.prepare
+			} else {
+				prepare = append(prepare, want.prepare)
+			}
+			run["prepareCommands"] = prepare
 		}
-		if !placed {
-			prepare = append(prepare, want.prepare)
-		}
-		run["prepareCommands"] = prepare
 		if want.start != "" {
 			run["start"] = want.start
 		}

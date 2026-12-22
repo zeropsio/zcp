@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ type PooledBirth struct {
 	Draft int `json:"draft,omitempty"`
 	// MainEmpty is whether that Draft was cut from a main holding no code.
 	MainEmpty bool `json:"mainEmpty,omitempty"`
+	// Trunk is the repository's own name for its main branch, "" for "main".
+	Trunk string `json:"trunk,omitempty"`
 }
 
 // PooledStage is one stage of a pooled plan's part once the birth ended.
@@ -55,6 +58,8 @@ type BirthDraft struct {
 	// Pageless is a Draft whose every part is internal-only: no address is
 	// promised for it.
 	Pageless bool `json:"pageless,omitempty"`
+	// Trunk is PooledBirth.Trunk.
+	Trunk string `json:"trunk,omitempty"`
 }
 
 // birthDraft is the Draft plan's parts were born on; nil for none.
@@ -65,7 +70,7 @@ func (p *ServicePlan) birthDraft() *BirthDraft {
 	pageless := len(p.Targets) > 0 && !slices.ContainsFunc(p.Targets, func(t BootstrapTarget) bool {
 		return t.Runtime.PublicAccess != string(topology.PublicAccessNone)
 	})
-	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, Pageless: pageless}
+	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, Pageless: pageless, Trunk: p.Birth.Trunk}
 }
 
 // BornOnDraft is the birth of a pair of this Mate on Draft number; nil when
@@ -85,21 +90,26 @@ func BornOnDraft(stateDir string, number int) *BirthDraft {
 }
 
 const (
+	defaultTrunk     = "main"
 	nothingToApprove = "The code is as it was, so there is nothing to approve."
 	emptyPlaceWords  = "The place for your app is ready, and there is nothing in it yet. Send me the code's address, or tell me what to build in it."
 	nextIsADraft     = "When you want something in the code changed, I prepare it as a Draft and you look at it first."
 )
 
+// TrunkName is the repository's own name for its main branch.
+func (d BirthDraft) TrunkName() string { return cmp.Or(d.Trunk, defaultTrunk) }
+
 // FirstWords are the first message about a Draft the person's code was
 // brought in on: where it runs, what main holds, what the Draft adds and
 // where it runs once it is on main.
 func (d BirthDraft) FirstWords() string {
-	main := "Your code is on main as it was."
+	trunk := d.TrunkName()
+	main := "Your code is on " + trunk + " as it was."
 	switch {
 	case d.MainEmpty:
-		main = "The repository was empty, so there is nothing on main yet."
+		main = "The repository was empty, so there is nothing on " + trunk + " yet."
 	case d.OnGitHub:
-		main = "Main of your GitHub repository is as it was."
+		main = "The " + trunk + " branch of your GitHub repository is as it was."
 	}
 	first := fmt.Sprintf("Done, it runs in Draft #%d. %s", d.Number, main)
 	if !d.MainEmpty {
@@ -112,15 +122,15 @@ func (d BirthDraft) FirstWords() string {
 	if d.OnGitHub {
 		look += " It goes to GitHub as a pull request."
 	}
-	return first + "\n\n" + look + " Once it is on main, it runs from there" + then
+	return first + "\n\n" + look + " Once it is on " + trunk + ", it runs from there" + then
 }
 
 // servedWords are the message about code main runs as it is, each part at its
 // address; addresses maps a stage to it, and a stage without one has no page.
-func servedWords(served []PooledStage, addresses map[string]string, onGitHub bool) string {
-	where := "It is on main now."
+func servedWords(served []PooledStage, addresses map[string]string, onGitHub bool, trunk string) string {
+	where := "It is on " + trunk + " now."
 	if onGitHub {
-		where = "It is main of your GitHub repository."
+		where = "It is on " + trunk + " in your GitHub repository."
 	}
 	var paged, pageless []string
 	for _, s := range served {
@@ -152,7 +162,7 @@ func servedWords(served []PooledStage, addresses map[string]string, onGitHub boo
 		second = append(second, "The addresses stay, and anyone you send them to can open them.")
 	}
 	if onGitHub {
-		second = append(second, "What you add to main on GitHub builds here by itself.")
+		second = append(second, "What you add to "+trunk+" on GitHub builds here by itself.")
 	}
 	second = append(second, nextIsADraft)
 	return runs + " " + where + " " + nothingToApprove + "\n\n" + strings.Join(second, " ")
@@ -177,8 +187,11 @@ func Quoted(text string) string {
 	return "> " + strings.ReplaceAll(strings.ReplaceAll(text, "\n", "\n> "), "\n> \n", "\n>\n")
 }
 
-// personWordsRules close every message a tool words for the person.
-const personWordsRules = "Write it in the person's language, in natural words of that language, with \"Draft\" and \"main\" kept as they are. Add at most one sentence of your own, and only when they need it to try the app. Name no hostname, pool, stage, lease, branch, release or production, and nothing of what an HQ report after this message says (a recipe, its environments, a change it proposes there): that is Mate's own work."
+// personWordsRules close every message a tool words for the person, with
+// trunk as its code's main branch.
+func personWordsRules(trunk string) string {
+	return "Write it in the person's language, in natural words of that language, with \"Draft\" and \"" + trunk + "\" kept as they are. Add at most one sentence of your own, and only when they need it to try the app. Name no hostname, pool, stage, lease, branch, release or production, and nothing of what an HQ report after this message says (a recipe, its environments, a change it proposes there): that is Mate's own work."
+}
 
 // draftClosing is the closing of a plan whose parts ride on a Draft. The
 // person's code brought in on it is not theirs to see before its handover, and
@@ -212,9 +225,9 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 	}
 	var served, waiting []PooledStage
 	placeholder := false
-	onGitHub := false
+	onGitHub, trunk := false, defaultTrunk
 	if plan.Birth != nil {
-		onGitHub = plan.Birth.OnGitHub
+		onGitHub, trunk = plan.Birth.OnGitHub, cmp.Or(plan.Birth.Trunk, defaultTrunk)
 		for _, s := range plan.Birth.Stages {
 			switch s.Shows {
 			case StageShowsMain:
@@ -250,12 +263,12 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 
 	switch {
 	case len(served) == 0 && len(waiting) > 0:
-		return "The person's code is on main and does not run yet: " + andList(not) + ". Give them no address and never say it runs. Read the cause, tell them in one short message what it lacks, and that you are adding it in a Draft and will tell them when it runs, for example:\n\n" +
-			Quoted("The code is on main, but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs.") +
-			"\n\n" + personWordsRules + " Then go on in this turn: the fix goes on a lease's branch, and its Draft's handover says what to tell them."
+		return "The person's code is on " + trunk + " and does not run yet: " + andList(not) + ". Give them no address and never say it runs. Read the cause, tell them in one short message what it lacks, and that you are adding it in a Draft and will tell them when it runs, for example:\n\n" +
+			Quoted("The code is on "+trunk+", but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs.") +
+			"\n\n" + personWordsRules(trunk) + " Then go on in this turn: the fix goes on a lease's branch, and its Draft's handover says what to tell them."
 	case len(served) == 0 && placeholder:
 		return "Main holds only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. When they asked for an app, go on in this turn: write it on a lease's branch, and its Draft's handover says what to tell them. When they asked only for a place for one, this is your whole message, with what they said comes next in its second sentence:\n\n" +
-			Quoted(emptyPlaceWords) + "\n\n" + personWordsRules + " Then end your turn."
+			Quoted(emptyPlaceWords) + "\n\n" + personWordsRules(trunk) + " Then end your turn."
 	case len(served) == 0:
 		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state."
 	}
@@ -269,7 +282,7 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 	} else {
 		sb.WriteString("This is")
 	}
-	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, onGitHub)) + "\n\n" + personWordsRules)
+	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, onGitHub, trunk)) + "\n\n" + personWordsRules(trunk))
 	if len(waiting) > 0 {
 		fmt.Fprintf(&sb, " Between its two paragraphs say in one sentence what does not run yet and why, and that you are fixing it in a Draft: %s. Then fix it in this turn on a lease's branch.", andList(not))
 	}

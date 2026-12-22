@@ -16,18 +16,17 @@ const testDevsupURL = "https://github.com/zeropsio/zcp/releases/download/v9.300.
 func TestDevsupURL(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name, latest, override, want, wantErr string
+		name, override, want, wantErr string
 	}{
-		{name: "the newest release's asset", latest: testDevsupURL, want: testDevsupURL},
-		{name: "no release ships it yet", wantErr: "no published zcp release ships"},
-		{name: "the override wins", latest: testDevsupURL, override: "https://lab.example/b/zcp-devsup-linux-amd64", want: "https://lab.example/b/zcp-devsup-linux-amd64"},
+		{name: "none: every container has the file Zerops puts there"},
+		{name: "a build of its own", override: "https://lab.example/b/zcp-devsup-linux-amd64", want: "https://lab.example/b/zcp-devsup-linux-amd64"},
 		{name: "an override that would break the quoted line", override: "https://x/a'b/zcp-devsup-linux-amd64", wantErr: "not an http(s) URL"},
 		{name: "an override for another asset", override: "https://x/zcp-linux-amd64", wantErr: "not an http(s) URL"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := DevsupURL(tt.latest, tt.override)
+			got, err := DevsupURL(tt.override)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("err = %v, want %q", err, tt.wantErr)
@@ -65,16 +64,17 @@ func devSetupRun(t *testing.T, data []byte, setup string) (prepare []string, sta
 	return nil, ""
 }
 
-// TestAdoptSupervisorYAML: the dev setup gains the install line and
-// run.start `zcp-devsup run` — `zcp-devsup run --root <mountPath>` for a
+// TestAdoptSupervisorYAML: the dev setup gains run.start `zcp-devsup run` — `zcp-devsup run --root <mountPath>` for a
 // variant-B dev service, whose repository is on the code volume;
-// everything else in the file stays.
+// everything else in the file stays. Only a ZCP_DEVSUP_URL adds a download line.
 func TestAdoptSupervisorYAML(t *testing.T) {
 	t.Parallel()
 	line := DevsupPrepareCommand(testDevsupURL)
 	const olderLine = "sudo sh -c 'curl -fsSL https://github.com/zeropsio/zcp/releases/download/v9.299.0/zcp-devsup-linux-amd64 -o /usr/local/bin/zcp-devsup && chmod 0755 /usr/local/bin/zcp-devsup'"
 	tests := []struct {
 		name, yaml, setup, hostname string
+		// url is ZCP_DEVSUP_URL.
+		url string
 		// root is the repository root the supervisor runs on, "" for /var/www.
 		root        string
 		wantSetup   string
@@ -99,6 +99,12 @@ func TestAdoptSupervisorYAML(t *testing.T) {
           httpSupport: true
       start: zsc noop --silent
 `,
+			wantSetup: "dev", wantChanged: true,
+		},
+		{
+			name: "another build adds its download line", url: testDevsupURL,
+			yaml:      "zerops:\n  - setup: dev\n    run:\n      start: zsc noop --silent\n",
+			hostname:  "appdev",
 			wantSetup: "dev", wantPrepare: []string{line}, wantChanged: true,
 		},
 		{
@@ -114,7 +120,7 @@ func TestAdoptSupervisorYAML(t *testing.T) {
       start: node dist/main.js
 `,
 			hostname:  "appdev",
-			wantSetup: "appdev", wantPrepare: []string{"sudo apk add jq", line}, wantChanged: true,
+			wantSetup: "appdev", wantPrepare: []string{"sudo apk add jq"}, wantChanged: true,
 		},
 		{
 			name: "the setup the service meta names",
@@ -125,11 +131,10 @@ func TestAdoptSupervisorYAML(t *testing.T) {
     run: {start: zsc noop}
 `,
 			setup: "dev-api", hostname: "apidev",
-			wantSetup: "dev-api", wantPrepare: []string{line}, wantChanged: true,
+			wantSetup: "dev-api", wantChanged: true,
 		},
 		{
-			// The release a dev setup already installs stays whichever it is:
-			// a newer one out since is no reason to change the person's file.
+			// The file Zerops provides is no reason to change the person's file.
 			name: "a zcp-devsup line the dev setup carries stays as written, whichever release it names",
 			yaml: `zerops:
   - setup: dev
@@ -171,7 +176,7 @@ func TestAdoptSupervisorYAML(t *testing.T) {
       start: zsc noop --silent
 `,
 			setup: "dev-api", hostname: "apidev", root: "/var/www/ws",
-			wantSetup: "dev-api", wantPrepare: []string{line}, wantStart: "zcp-devsup run --root /var/www/ws", wantChanged: true,
+			wantSetup: "dev-api", wantStart: "zcp-devsup run --root /var/www/ws", wantChanged: true,
 		},
 		{
 			name:      "a supervisor on /var/www moves onto the code volume",
@@ -204,7 +209,7 @@ func TestAdoptSupervisorYAML(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			out, used, changed, err := AdoptSupervisorYAML([]byte(tt.yaml), tt.setup, tt.hostname, testDevsupURL, tt.root)
+			out, used, changed, err := AdoptSupervisorYAML([]byte(tt.yaml), tt.setup, tt.hostname, tt.url, tt.root)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("err = %v, want %q", err, tt.wantErr)
@@ -399,6 +404,19 @@ func lineDiff(a, b []string) (removed, added []string) {
 	return removed, added
 }
 
+// TestAdoptSupervisorYAML_DSHostStart_SetsTheStartAlone: a dev setup
+// moved onto the supervisor names no download (docs/spec-mate.md §2.8a.2).
+// witness: internal/ops/dev_server_migrate.go | if url != "" && devsupInstallLine(run) == "" { → if devsupInstallLine(run) == "" {
+func TestAdoptSupervisorYAML_DSHostStart_SetsTheStartAlone(t *testing.T) {
+	t.Parallel()
+	const in = "zerops:\n  - setup: dev\n    build:\n      base: go@1\n"
+	const want = in + "    run:\n      start: zcp-devsup run\n"
+	out, _, changed, err := AdoptSupervisorYAML([]byte(in), "dev", "appdev", "", "")
+	if err != nil || !changed || string(out) != want {
+		t.Errorf("AdoptSupervisorYAML = %v, %v:\n%s\nwant:\n%s", changed, err, out, want)
+	}
+}
+
 // TestDevsupPrepareCommand_FallsBackToWgetWhenCurlIsAbsent (docs/spec-mate.md
 // §2.8a.2): an Alpine image without curl still installs the supervisor.
 func TestDevsupPrepareCommand_FallsBackToWgetWhenCurlIsAbsent(t *testing.T) {
@@ -465,7 +483,7 @@ func TestReadRepoConfigFile_NamesTheFileItRead(t *testing.T) {
 func TestAdoptSupervisorYAML_WritesNoEnvVariableNeverAZeropsPrefixedOne(t *testing.T) {
 	t.Parallel()
 	in := "zerops:\n  - setup: dev\n    run:\n      base: nodejs@24\n      envVariables:\n        NODE_ENV: development\n      start: npm run dev\n"
-	out, _, changed, err := AdoptSupervisorYAML([]byte(in), "dev", "appdev", testDevsupURL, "")
+	out, _, changed, err := AdoptSupervisorYAML([]byte(in), "dev", "appdev", "", "")
 	if err != nil || !changed {
 		t.Fatalf("AdoptSupervisorYAML: changed=%v err=%v", changed, err)
 	}
@@ -480,46 +498,46 @@ func TestAdoptSupervisorYAML_WritesNoEnvVariableNeverAZeropsPrefixedOne(t *testi
 	}
 }
 
-// TestRepinSupervisorYAML_ReplacesOnlyTheInstallLineTheDevSetupCarries
-// (docs/spec-mate.md §2.8a.2): re-pinning swaps the zcp-devsup line of the dev
-// setup for the newest one and names the download it replaced; the rest of
-// the file, other setups and run.start stay as written, and a setup without
-// the line or already on the newest pin is not touched.
-func TestRepinSupervisorYAML_ReplacesOnlyTheInstallLineTheDevSetupCarries(t *testing.T) {
+// TestReplaceDevsupDownloadYAML_DSDownloadGone_TakesTheDownloadOut (docs/spec-mate.md
+// §2.8a.2): the dev setup's download line goes, or names ZCP_DEVSUP_URL's
+// build when one is set. The rest of the file, other setups and run.start stay
+// as written.
+// witness: internal/ops/dev_server_migrate.go | dropPrepare: url == "" → dropPrepare: url != ""
+func TestReplaceDevsupDownloadYAML_DSDownloadGone_TakesTheDownloadOut(t *testing.T) {
 	t.Parallel()
 	const older = "https://github.com/zeropsio/zcp/releases/download/v9.200.0/zcp-devsup-linux-amd64"
-	setups := func(devURL, prodURL string) string {
-		return `zerops:
-  - setup: dev
-    run:
-      base: bun@1.3
-      prepareCommands:
-        - echo before   # kept
-        - ` + yamlQuote(DevsupPrepareCommand(devURL)) + `
-      start: zcp-devsup run --root /var/www/ws
-  - setup: prod
-    run:
-      prepareCommands: [` + yamlQuote(DevsupPrepareCommand(prodURL)) + `]
-      start: bun index.ts
-`
+	line := "        - " + yamlQuote(DevsupPrepareCommand(older)) + "\n"
+	setups := func(prepare string) string {
+		return "zerops:\n  - setup: dev\n    run:\n      base: bun@1.3\n" + prepare + "      start: zcp-devsup run --root /var/www/ws\n" +
+			"  - setup: prod\n    run:\n      prepareCommands: [" + yamlQuote(DevsupPrepareCommand(older)) + "]\n      start: bun index.ts\n"
 	}
+	const key, kept = "      prepareCommands:\n", "        - echo before   # kept\n"
+	none := setups("")
 	tests := []struct {
-		name, yaml, want, wantFrom string
+		name, url, yaml, want, wantFrom string
 	}{
-		{name: "an older pin", yaml: setups(older, older), want: setups(testDevsupURL, older), wantFrom: older},
-		{name: "the newest pin", yaml: setups(testDevsupURL, older), want: setups(testDevsupURL, older)},
-		{name: "no supervisor line", yaml: "zerops:\n  - setup: dev\n    run:\n      start: bun index.ts\n", want: "zerops:\n  - setup: dev\n    run:\n      start: bun index.ts\n"},
+		{name: "the only command", yaml: setups(key + line), want: none, wantFrom: older},
+		{name: "after another command", yaml: setups(key + kept + line), want: setups(key + kept), wantFrom: older},
+		{name: "before another command", yaml: setups(key + line + kept), want: setups(key + kept), wantFrom: older},
+		{name: "an inline list of its own", yaml: setups("      prepareCommands: [" + yamlQuote(DevsupPrepareCommand(older)) + "]\n"), want: none, wantFrom: older},
+		{name: "no download line", yaml: none, want: none},
+		{name: "another build", url: testDevsupURL, yaml: setups(key + kept + line), want: setups(key + kept + "        - " + yamlQuote(DevsupPrepareCommand(testDevsupURL)) + "\n"), wantFrom: older},
+		{name: "another build, already named", url: older, yaml: setups(key + line), want: setups(key + line)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			out, used, from, err := RepinSupervisorYAML([]byte(tt.yaml), "dev", "appdev", testDevsupURL)
+			out, used, from, err := ReplaceDevsupDownloadYAML([]byte(tt.yaml), "dev", "appdev", tt.url)
 			if err != nil {
-				t.Fatalf("RepinSupervisorYAML: %v", err)
+				t.Fatalf("ReplaceDevsupDownloadYAML: %v", err)
 			}
 			if string(out) != tt.want || from != tt.wantFrom || used != "dev" {
-				t.Errorf("RepinSupervisorYAML = from %q, setup %q:\n%s\nwant from %q:\n%s", from, used, out, tt.wantFrom, tt.want)
+				t.Errorf("ReplaceDevsupDownloadYAML = from %q, setup %q:\n%s\nwant from %q:\n%s", from, used, out, tt.wantFrom, tt.want)
 			}
 		})
+	}
+	const inline = "zerops:\n  - setup: dev\n    run:\n      prepareCommands: [echo x, \"" + "curl " + older + "\"]\n"
+	if _, _, _, err := ReplaceDevsupDownloadYAML([]byte(inline), "dev", "appdev", ""); err == nil || !strings.Contains(err.Error(), "by hand") {
+		t.Errorf("an inline list with other commands: err = %v, want the edit to make by hand", err)
 	}
 }

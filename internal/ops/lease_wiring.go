@@ -150,7 +150,7 @@ func (r LeaseReach) sentence(alias string) string {
 
 // olderSupervisorRecovery is how a held lease gets zcp's current supervisor.
 func olderSupervisorRecovery(lease LeaseTargetInfo) string {
-	return fmt.Sprintf("When the lease can be released safely, release it (zerops_lease action=release lease=%q) and acquire the branch again with a zcp release whose zcp-devsup supports env.", lease.Alias)
+	return fmt.Sprintf("When the lease can be released safely, release it (zerops_lease action=release lease=%q) and acquire the branch again, which runs the newest zcp-devsup its container has.", lease.Alias)
 }
 
 // olderSupervisorText names a supervisor without the env capability and the
@@ -343,8 +343,8 @@ func awaitOverlayRestarts(ctx context.Context, ssh SSHDeployer, hostname string,
 // sends after the checkout: env, the `ctl env` argv (nil: none), and a note
 // when the lease's values cannot be read or the supervisor cannot take a
 // non-empty overlay. values are the lease's own values, read before the
-// group's lock (nil with valuesErr when they could not be). A pool whose
-// image carries no zcp-devsup gets nothing (the supervisor step names it);
+// group's lock (nil with valuesErr when they could not be). A container
+// without zcp-devsup gets nothing (the supervisor step names it);
 // nothing here fails the acquire.
 func (o overlayReads) checkoutOverlay(ctx context.Context, alias string, read leaseCheckoutRead, values map[string]string, valuesErr error) (LeaseReach, []string, string) {
 	rec, err := loadLeaseRecord(o.stateDir, alias)
@@ -459,7 +459,7 @@ type LeaseRewire struct {
 // is a note, while it stays in the others' overlay (it may still be this
 // lease's). The members are one group, so the Draft's table is read once for
 // all of them, with the declarations their own reads found. A lease whose
-// image carries no zcp-devsup runs no dev server and is left out. Nothing
+// container has no zcp-devsup runs no dev server and is left out. Nothing
 // here fails the caller.
 func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leaving map[string]bool, why string) []LeaseRewire {
 	type outcome struct {

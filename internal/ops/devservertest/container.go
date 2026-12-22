@@ -391,13 +391,13 @@ func (c *Container) Redeploy() {
 	c.redeploy()
 }
 
-// redeploy is a new container: $HOME is empty, the image installs zcp-devsup
-// when the dev setup's prepareCommands download it, and run.start starts the
-// supervisor (which starts every declared server) when it says so.
+// redeploy is a new container: $HOME is empty, Zerops puts zcp-devsup on its
+// PATH, and run.start starts the supervisor (which starts every declared
+// server) when it says so.
 func (c *Container) redeploy() {
-	c.Installed = strings.Contains(c.YAML, "/zcp-devsup-linux-amd64")
-	c.Running = c.Installed && regexp.MustCompile(`(?m)^\s*start: zcp-devsup run(\s+--root\s+\S+)?\s*$`).MatchString(c.YAML)
-	if c.Installed && c.SupervisorVersion == "" {
+	c.Installed = true
+	c.Running = regexp.MustCompile(`(?m)^\s*start: zcp-devsup run(\s+--root\s+\S+)?\s*$`).MatchString(c.YAML)
+	if c.SupervisorVersion == "" {
 		c.SupervisorVersion, c.Formats, c.Capabilities = "v9.300.0", []int{1}, slices.Clone(devsup.Capabilities)
 	}
 	c.Servers, c.Env, c.envRestarts = nil, nil, nil

@@ -31,8 +31,6 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-const testDevsupURL = "https://github.com/zeropsio/zcp/releases/download/v9.300.0/zcp-devsup-linux-amd64"
-
 // TestDevServerStart_Success_EnablesSubdomainOnce pins the S7 dev-server
 // start-success hook: a passing health probe on a deferred-start dev-mode
 // dynamic runtime (which never auto-enabled at deploy time — no listener
@@ -205,7 +203,6 @@ func migrationToolServer(t *testing.T, c ops.SSHDeployer, buildStatus string) (*
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
 		AuthInfo: &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		Devsup:   DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }},
 	})
 	return srv, dir
 }
@@ -237,7 +234,7 @@ func callDevServer(t *testing.T, srv *mcp.Server, args map[string]any) devServer
 // TestDevServer_FirstStartWithoutSupervisor_MigratesIt (orchestrator decision
 // 2026-10-14 23:05, replacing TEST-PLAN E1 #13): a dev service without the
 // supervisor is moved onto it by its first dev-server start — the dev setup
-// gains the two lines, the server is declared, the dev service is redeployed
+// gains its run.start, the server is declared, the dev service is redeployed
 // once from inside and the server runs under the supervisor; one sentence
 // says what changed. Nothing runs on the old SSH path, and the next start
 // redeploys nothing.
@@ -250,7 +247,7 @@ func TestDevServer_FirstStartWithoutSupervisor_MigratesIt(t *testing.T) {
 	if !a.Running || a.URL != "http://appdev:3000/" {
 		t.Fatalf("after the move the server is not up: %+v", a)
 	}
-	if !strings.HasPrefix(a.Message, `zcp moved appdev onto the dev-server supervisor: setup "dev" in zerops.yml now installs and runs zcp-devsup`) ||
+	if !strings.HasPrefix(a.Message, `zcp moved appdev onto the dev-server supervisor: setup "dev" in zerops.yml now runs zcp-devsup (run.start)`) ||
 		strings.Count(a.Message, "zcp moved") != 1 {
 		t.Errorf("message = %q, want one sentence saying what changed, then the start's own answer", a.Message)
 	}
@@ -260,7 +257,7 @@ func TestDevServer_FirstStartWithoutSupervisor_MigratesIt(t *testing.T) {
 	if c.Deploys != 1 {
 		t.Errorf("redeploys = %d, want exactly one", c.Deploys)
 	}
-	if !strings.Contains(c.YAML, "start: zcp-devsup run") || !strings.Contains(c.YAML, testDevsupURL) || !strings.Contains(c.YAML, "httpSupport: true") {
+	if !strings.Contains(c.YAML, "start: zcp-devsup run") || strings.Contains(c.YAML, ops.DevsupAsset) || !strings.Contains(c.YAML, "httpSupport: true") {
 		t.Errorf("zerops.yml after the move:\n%s", c.YAML)
 	}
 	d, err := devsup.ParseDeclaration([]byte(c.Declaration))
@@ -490,7 +487,6 @@ func TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVol
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
 		AuthInfo: &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		Devsup:   DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }},
 	})
 
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "apidev", "command": "go run ./apps/api", "port": 8080})
@@ -500,7 +496,7 @@ func TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVol
 	if !strings.HasPrefix(a.Message, `zcp moved apidev onto the dev-server supervisor: setup "dev-api"`) {
 		t.Errorf("message = %q", a.Message)
 	}
-	if !strings.Contains(c.YAML, "start: zcp-devsup run --root /var/www/ws\n") || !strings.Contains(c.YAML, testDevsupURL) {
+	if !strings.Contains(c.YAML, "start: zcp-devsup run --root /var/www/ws\n") || strings.Contains(c.YAML, ops.DevsupAsset) {
 		t.Errorf("zerops.yml after the move:\n%s", c.YAML)
 	}
 	var read, wrote, pushed bool
@@ -538,7 +534,6 @@ func TestDevServer_VariantBDevService_WarnsThatPoolMigrateMovesItsPair(t *testin
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
 		AuthInfo: &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		Devsup:   DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }},
 	})
 
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "apidev", "command": "go run ./apps/api", "port": 8080})
@@ -570,7 +565,6 @@ func TestDevServer_DeclarationOfAVariantBDevService_LivesOnTheCodeVolume(t *test
 	RegisterDevServer(srv, DevServerDeps{
 		Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
 		AuthInfo: &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		Devsup:   DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }},
 	})
 
 	callDevServer(t, srv, map[string]any{"action": "start", "hostname": "apidev", "command": "go run ./apps/api", "port": 8080, "workDir": "/var/www/ws/apps/api"})
@@ -737,7 +731,7 @@ func TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor(t *testing.T) {
 			c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
-			src := DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }}
+			src := DevsupSource{}
 			args := map[string]any{"targetService": "appdev", "setup": "dev"}
 			if tc.tool == "zerops_deploy" {
 				RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, authInfo, nil, runtime.Info{}, dir, testDeployEngine(t), nil, src)
@@ -754,8 +748,8 @@ func TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor(t *testing.T) {
 			if err != nil || len(d.Servers) != 1 || d.Servers[0].Name != "appdev" || d.Servers[0].Command != "bun --watch index.ts" || d.Servers[0].Port != 3000 || d.Servers[0].Cwd != "." {
 				t.Fatalf("declaration = %s (%v), want the kept server", c.Declaration, err)
 			}
-			if !strings.Contains(c.YAML, "start: zcp-devsup run") || !strings.Contains(c.YAML, testDevsupURL) {
-				t.Errorf("the deploy did not carry the supervisor lines:\n%s", c.YAML)
+			if !strings.Contains(c.YAML, "start: zcp-devsup run") || strings.Contains(c.YAML, ops.DevsupAsset) {
+				t.Errorf("the deploy did not put the dev setup under the supervisor:\n%s", c.YAML)
 			}
 			after, _ := os.ReadFile(recordPath)
 			if build == platform.BuildStatusBuildFailed {
@@ -844,8 +838,8 @@ func TestDevServer_DSTEnvelope_ResultCarriesThePartsEnvelope(t *testing.T) {
 
 // TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume
 // (docs/spec-mate.md §2.8a.2): the first deploy of a variant-B dev service
-// runs from the code volume, so the supervisor's lines go into the dev setup
-// there, and run.start is `zcp-devsup run --root <mountPath>`.
+// runs from the code volume, so the dev setup
+// there gets the supervisor, and its run.start is `zcp-devsup run --root <mountPath>`.
 func TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -863,13 +857,13 @@ func TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume(t *testing.
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: variantBDevSetup}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }})
+		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
 
 	result := callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "apidev", "setup": "dev-api"})
 	if result.IsError {
 		t.Fatalf("zerops_deploy: %s", getTextContent(t, result))
 	}
-	if !strings.Contains(c.YAML, "start: zcp-devsup run --root /var/www/ws\n") || !strings.Contains(c.YAML, testDevsupURL) {
+	if !strings.Contains(c.YAML, "start: zcp-devsup run --root /var/www/ws\n") || strings.Contains(c.YAML, ops.DevsupAsset) {
 		t.Errorf("zerops.yml after the first deploy:\n%s", c.YAML)
 	}
 	var read, wrote bool
@@ -882,29 +876,27 @@ func TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume(t *testing.
 	}
 }
 
-// TestDeploy_NewDevSetup_GetsTheSupervisorLines (docs/spec-mate.md §2.8a.2,
+// TestDeploy_DSHostDeploy_ANewDevSetupRunsUnderTheSupervisor (docs/spec-mate.md §2.8a.2,
 // orchestrator decision for mono-z-devtool-2): the first deploy of a dev
-// service writes the supervisor's two lines into its dev setup when a
-// published release ships zcp-devsup or ZCP_DEVSUP_URL names one, so its
-// first dev-server start redeploys nothing. Without either, or for a stage or
-// an already deployed dev service, the dev setup keeps today's shape and the
-// first start migrates it.
-func TestDeploy_NewDevSetup_GetsTheSupervisorLines(t *testing.T) {
+// service makes `zcp-devsup run` its dev setup's run.start, so its first
+// dev-server start redeploys nothing. Only a ZCP_DEVSUP_URL adds a line that
+// downloads that build. A stage or an already deployed dev service keeps its
+// dev setup, and the first start migrates it.
+// witness: internal/tools/dev_server_migrate.go | if meta.IsDeployed() { → if !meta.IsDeployed() {
+func TestDeploy_DSHostDeploy_ANewDevSetupRunsUnderTheSupervisor(t *testing.T) {
 	t.Parallel()
 	const override = "https://storage.example.com/devsup/zcp-devsup-linux-amd64"
 	tests := []struct {
-		name     string
-		latest   string
-		override string
-		deployed bool
-		target   string
-		wantURL  string
+		name       string
+		override   string
+		deployed   bool
+		target     string
+		supervised bool
 	}{
-		{name: "a published release ships it", latest: testDevsupURL, target: "appdev", wantURL: testDevsupURL},
-		{name: "ZCP_DEVSUP_URL names a build", override: override, target: "appdev", wantURL: override},
-		{name: "no release ships it yet", target: "appdev"},
-		{name: "the dev service was deployed before", latest: testDevsupURL, deployed: true, target: "appdev"},
-		{name: "the stage of the pair", latest: testDevsupURL, target: "appstage"},
+		{name: "the zcp-devsup Zerops provides", target: "appdev", supervised: true},
+		{name: "ZCP_DEVSUP_URL names a build", override: override, target: "appdev", supervised: true},
+		{name: "the dev service was deployed before", deployed: true, target: "appdev"},
+		{name: "the stage of the pair", target: "appstage"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -934,10 +926,7 @@ func TestDeploy_NewDevSetup_GetsTheSupervisorLines(t *testing.T) {
 			c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-				nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{
-					Latest:   func(context.Context) (string, error) { return tt.latest, nil },
-					Override: tt.override,
-				})
+				nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{Override: tt.override})
 
 			result := callTool(t, srv, "zerops_deploy", map[string]any{"targetService": tt.target, "setup": "dev"})
 			text := getTextContent(t, result)
@@ -947,17 +936,16 @@ func TestDeploy_NewDevSetup_GetsTheSupervisorLines(t *testing.T) {
 			if c.Deploys != 1 {
 				t.Errorf("deploys = %d, want 1", c.Deploys)
 			}
-			supervised := strings.Contains(c.YAML, "start: zcp-devsup run")
-			if tt.wantURL == "" {
+			if !tt.supervised {
 				if c.YAML != todaysDevSetup {
 					t.Errorf("the dev setup changed:\n%s", c.YAML)
 				}
 				return
 			}
-			if !supervised || !strings.Contains(c.YAML, tt.wantURL) || !strings.Contains(c.YAML, "httpSupport: true") {
+			if !strings.Contains(c.YAML, "start: zcp-devsup run") || strings.Contains(c.YAML, ops.DevsupAsset) != (tt.override != "") || !strings.Contains(c.YAML, tt.override) || !strings.Contains(c.YAML, "httpSupport: true") {
 				t.Errorf("zerops.yml after the first deploy:\n%s", c.YAML)
 			}
-			if !strings.Contains(text, `setup \"dev\" in zerops.yml now installs and runs zcp-devsup`) {
+			if !strings.Contains(text, `setup \"dev\" in zerops.yml now runs zcp-devsup (run.start)`) {
 				t.Errorf("the deploy does not say what changed: %s", text)
 			}
 			RegisterDevServer(srv, DevServerDeps{Client: mock, ProjectID: "proj-1", SSH: c, StateDir: dir,
@@ -984,10 +972,11 @@ func (c pushFails) ExecSSHStdin(ctx context.Context, hostname, command string, _
 	return c.ExecSSH(ctx, hostname, command)
 }
 
-// The re-pin rewrites the dev setup before the deploy runs, so a deploy that
+// zcp takes the download line out before the deploy runs, so a deploy that
 // then fails still says zcp changed the file: the agent never meets an
 // unexplained zerops.yaml diff.
-func TestDeploy_ADeployThatFailsAfterTheSupervisorRePinStillSaysTheDevSetupChanged(t *testing.T) {
+// witness: internal/tools/dev_server_migrate.go | if meta.IsDeployed() { → if false {
+func TestDeploy_DSDownloadTold_AFailedDeployStillSaysTheDevSetupChanged(t *testing.T) {
 	t.Parallel()
 	const older = "https://github.com/zeropsio/zcp/releases/download/v9.200.0/zcp-devsup-linux-amd64"
 	dir := t.TempDir()
@@ -1006,11 +995,11 @@ func TestDeploy_ADeployThatFailsAfterTheSupervisorRePinStillSaysTheDevSetupChang
 		t.Fatalf("AdoptSupervisorYAML: %v", err)
 	}
 	// The supervisor on appdev lists no declaration format zcp writes, the
-	// one reason zcp moves a pin.
+	// one reason zcp takes the line out.
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: string(pinnedSetup), Installed: true, Running: true, SupervisorVersion: "v9.200.0"}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", pushFails{c}, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }})
+		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
 
 	result := callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appdev", "setup": "dev"})
 	text := getTextContent(t, result)
@@ -1018,16 +1007,17 @@ func TestDeploy_ADeployThatFailsAfterTheSupervisorRePinStillSaysTheDevSetupChang
 		t.Fatalf("zerops_deploy with a failing push = %s, want an error", text)
 	}
 	if c.YAML == string(pinnedSetup) {
-		t.Fatalf("the re-pin did not rewrite zerops.yml before the deploy: %s", c.YAML)
+		t.Fatalf("zcp did not edit zerops.yml before the deploy: %s", c.YAML)
 	}
-	if !strings.Contains(text, `zcp re-pinned zcp-devsup in setup \"dev\" of zerops.yml from v9.200.0 to v9.300.0`) {
+	if !strings.Contains(text, `zcp removed the zcp-devsup download line (v9.200.0) from setup \"dev\" of zerops.yml`) {
 		t.Errorf("the failed deploy does not say zcp changed zerops.yml: %s", text)
 	}
 }
 
-// A build that fails after the re-pin installed nothing: the deploy says the
-// next successful deploy installs the re-pinned supervisor, never this one.
-func TestDeploy_ABuildThatFailsAfterTheSupervisorRePinSaysTheNextSuccessfulDeployInstallsIt(t *testing.T) {
+// A build that fails after the download line went changed no container: the
+// deploy says the next successful one runs Zerops' zcp-devsup, never this one.
+// witness: internal/tools/dev_server_migrate.go | this deploy failed, so %s %s only after its next successful deploy → after this deploy %s %s
+func TestDeploy_DSDownloadBuild_AFailedBuildSaysTheNextSuccessfulDeployRunsZeropsOwn(t *testing.T) {
 	t.Parallel()
 	const older = "https://github.com/zeropsio/zcp/releases/download/v9.200.0/zcp-devsup-linux-amd64"
 	dir := t.TempDir()
@@ -1049,7 +1039,7 @@ func TestDeploy_ABuildThatFailsAfterTheSupervisorRePinSaysTheNextSuccessfulDeplo
 		Git: &devservertest.Repo{Branch: "feat-x"}}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }})
+		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
 
 	text := getTextContent(t, callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appdev", "setup": "dev"}))
 	var parsed ops.DeployResult
@@ -1059,7 +1049,7 @@ func TestDeploy_ABuildThatFailsAfterTheSupervisorRePinSaysTheNextSuccessfulDeplo
 	if parsed.Status != platform.BuildStatusBuildFailed {
 		t.Fatalf("status = %s, want BUILD_FAILED: %s", parsed.Status, text)
 	}
-	if want := `Before this deploy zcp re-pinned zcp-devsup in setup "dev" of zerops.yml from v9.200.0 to v9.300.0, because the supervisor on appdev (zcp-devsup v9.200.0) cannot run declaration format 1, the one zcp writes; this deploy failed, so the next successful deploy of appdev installs it. zcp committed zerops.yml on branch feat-x as a commit of its own`; !strings.HasPrefix(parsed.Message, want) {
+	if want := `Before this deploy zcp removed the zcp-devsup download line (v9.200.0) from setup "dev" of zerops.yml, because the supervisor on appdev (zcp-devsup v9.200.0) cannot run declaration format 1, the one zcp writes; this deploy failed, so appdev runs the zcp-devsup Zerops provides only after its next successful deploy. zcp committed zerops.yml on branch feat-x as a commit of its own`; !strings.HasPrefix(parsed.Message, want) {
 		t.Errorf("message = %q, want it to start %q", parsed.Message, want)
 	}
 }

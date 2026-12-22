@@ -76,8 +76,8 @@ type RunDescriptor struct {
 	ExistingProjectID string
 	ExistingProdToken string
 	// DevsupURL, when non-empty, is the farm host's ZCP_DEVSUP_URL — a dev
-	// build of zcp-devsup the candidate's dev setups install while no
-	// published zcp release ships one (docs/spec-mate.md §2.8a.2).
+	// build of zcp-devsup the candidate's dev setups install in place of the
+	// one Zerops provides (docs/spec-mate.md §2.8a.2).
 	DevsupURL string
 	// RunToken is the project-scoped ZCP_API_KEY the controller mints
 	// (platform.MintProjectScopedToken) after the project shell exists —

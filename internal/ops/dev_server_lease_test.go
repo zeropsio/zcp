@@ -134,14 +134,14 @@ func TestDevServer_LeaseAlias_WithoutSupervisorIsNotMovedOntoOne(t *testing.T) {
 		DevServerParams{Action: "start", Hostname: "devpool-3", StateDir: stateDir, Command: "pnpm dev", Port: 3000})
 
 	// The move onto the supervisor redeploys a dev service; a lease is a pool
-	// container, whose supervisor belongs to the pool's own zerops.yaml.
+	// container, which only a rollout of its pool replaces.
 	var noSup *NoSupervisorError
 	var pe *platform.PlatformError
 	if errors.As(err, &noSup) || !errors.As(err, &pe) {
 		t.Fatalf("err = %v, want a refusal that is not NoSupervisorError", err)
 	}
-	if !strings.Contains(pe.Message, "devpool") || !strings.Contains(pe.Suggestion, "run.start") {
-		t.Errorf("the refusal must name the pool and its run.start: %q / %q", pe.Message, pe.Suggestion)
+	if !strings.Contains(pe.Message, "devpool") || !strings.Contains(pe.Suggestion, "action=rollout pool=\"devpool\"") {
+		t.Errorf("the refusal must name the pool and its rollout: %q / %q", pe.Message, pe.Suggestion)
 	}
 }
 

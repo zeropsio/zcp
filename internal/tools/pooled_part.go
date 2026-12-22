@@ -52,6 +52,7 @@ type partRepositories interface {
 	SeedChange(ctx context.Context, number int) (hq.Change, error)
 	CloseChange(ctx context.Context, number int) (hq.Change, error)
 	ReadMate(parts ...hq.MatePart) hq.MateRead
+	AppRepos(ctx context.Context, appID string) ([]hq.AppRepo, error)
 }
 
 // pooledBirth is one call's way to create a Mate's plan's parts: the server's
@@ -97,6 +98,8 @@ type birthMain struct {
 	// parts is where the person's code runs for the first time.
 	firstSetup bool
 	onGitHub   bool
+	// trunk is the repository's own name for its main branch, "" for "main".
+	trunk string
 }
 
 // pooledPlanTimings is how long each phase of a plan's birth took, in
@@ -237,7 +240,7 @@ type pooledPlanRow struct {
 // what each stage shows: main's code where its own build of main's head is
 // done with a setup that builds the part.
 func (b *pooledBirth) birthOf(rows []pooledPlanRow, parts []pooledPlanPart) *workflow.PooledBirth {
-	birth := &workflow.PooledBirth{OnGitHub: b.main.onGitHub}
+	birth := &workflow.PooledBirth{OnGitHub: b.main.onGitHub, Trunk: b.main.trunk}
 	if b.draft != nil {
 		if b.main.firstSetup {
 			birth.Draft, birth.MainEmpty = b.draft.number, b.main.empty
@@ -580,6 +583,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	if err := b.seedOrCheckMain(ctx, hqc, appID, repository, parts, schemas); err != nil {
 		return standupResponse{}, err
 	}
+	b.main.trunk = trunkOf(ctx, hqc, appID, repository)
 	b.timings.SeedMs = time.Since(phase).Milliseconds()
 	if err := b.importParts(ctx, parts, deps); err != nil {
 		return standupResponse{}, err
@@ -722,7 +726,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		}
 	}
 
-	poolParts := b.poolParts(parts)
+	poolParts := poolPartsOf(parts)
 	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
 		schemas = schema.Embedded()
 	}
@@ -796,6 +800,20 @@ func codeOnGitHub(repos partRepositories, repository string) bool {
 	})
 }
 
+// trunkOf is the repository's own name for its main branch, as HQ lists it;
+// "" where it is "main" or the list does not read.
+func trunkOf(ctx context.Context, repos partRepositories, appID, repository string) string {
+	listed, err := repos.AppRepos(ctx, appID)
+	if err != nil {
+		return ""
+	}
+	i := slices.IndexFunc(listed, func(r hq.AppRepo) bool { return r.Name == repository })
+	if i < 0 || listed[i].Main.Branch == hqBase {
+		return ""
+	}
+	return listed[i].Main.Branch
+}
+
 // checkWrittenMain is the birth onto a main holding code: seeds an earlier
 // run left open are closed, and the Draft carries each part's setups main
 // lacks (carryOnDraft).
@@ -808,7 +826,7 @@ func (b *pooledBirth) checkWrittenMain(ctx context.Context, repos partRepositori
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
-	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, b.poolParts(parts)); len(lacks) > 0 {
+	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)); len(lacks) > 0 {
 		b.main = birthMain{firstSetup: held.declaration == "", onGitHub: codeOnGitHub(repos, repository)}
 		return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, held, parts, schemas)
 	}
@@ -1197,17 +1215,6 @@ func originOf(repos []hq.MateRepo, repo string) string {
 }
 
 // poolPartsOf is the plan's parts as the pool template reads them.
-// poolParts is the plan's parts as the pool template reads them, each image
-// installing the supervisor of this zcp's own release (ops.DevsupReleaseURL),
-// so the fallback a failed delivery leaves is a version zcp names.
-func (b *pooledBirth) poolParts(parts []pooledPlanPart) []ops.PoolPart {
-	out := poolPartsOf(parts)
-	for i := range out {
-		out[i].DevsupURL = ops.DevsupReleaseURL(b.d.batch.rtInfo.ZCPVersion)
-	}
-	return out
-}
-
 func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 	out := make([]ops.PoolPart, 0, len(parts))
 	for _, p := range parts {

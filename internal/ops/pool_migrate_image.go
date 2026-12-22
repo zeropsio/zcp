@@ -33,7 +33,6 @@ const (
 	PoolMigrateImageConfig       = "config-file"
 	PoolMigrateImageSetup        = "pool-setup"
 	PoolMigrateImageStart        = "start"
-	PoolMigrateImageInstall      = "install"
 	PoolMigrateImagePreviewBase  = "preview-port-base"
 	PoolMigrateImagePreviewPorts = "preview-ports"
 	PoolMigrateImageService      = "service"
@@ -117,10 +116,6 @@ type PoolMigrateImageInput struct {
 	// names the setup, its scale the preview ports, its active app version
 	// what it runs.
 	Pool platform.ServiceStack
-	// DevSetup is the dev service's own setup, whose zcp-devsup install line
-	// the pool setup takes; "" falls back to the setup named after Dev,
-	// then "dev".
-	DevSetup string
 	// FallbackMaxContainers stands in for a pool that reads no maxContainers.
 	FallbackMaxContainers int
 	// PartPools are the pools of every part, Pool's among them, when the
@@ -134,10 +129,6 @@ type PoolMigrateImageInput struct {
 	// naming its pool, so a server naming one of them is that part's, never
 	// a finding of this part's declaration.
 	SiblingPools []string
-	// InstallURL is the zcp-devsup download this zcp installs (DevsupURL),
-	// asked only when neither the pool setup nor the dev setup carries the
-	// install line; nil or "" names DevsupLatestURL.
-	InstallURL func() string
 }
 
 // poolMigrateCommitRead is what the read found at the commit.
@@ -390,9 +381,6 @@ func checkPoolMigrateImage(in PoolMigrateImageInput, read poolMigrateCommitRead)
 		if msg := poolSetupStartMessage(entry, img.Setup); msg != "" {
 			miss(PoolMigrateImageStart, msg)
 		}
-		if poolMigrateDevsupLine(yamlStrings(entry.Run.PrepareCommands)) == "" {
-			miss(PoolMigrateImageInstall, poolMigrateInstallMessage(img.Setup, doc, in))
-		}
 	}
 	base, baseOK := poolMigratePreviewBase(read, short, img.MaxContainers, miss)
 	img.PreviewPortBase = base
@@ -479,52 +467,6 @@ func poolSetupStartMessage(entry *ZeropsYmlEntry, setup string) string {
 		ran = "run.start `" + start + "`"
 	}
 	return fmt.Sprintf("Setup %q has %s, not `%s`: a pool container runs its dev servers under the supervisor, so its run.start is `%s`.", setup, ran, DevsupStart, DevsupStart)
-}
-
-// poolMigrateDevsupLine is the item of prepareCommands that installs
-// zcp-devsup — the download line AdoptSupervisorYAML recognizes — "" for none.
-func poolMigrateDevsupLine(prepareCommands []string) string {
-	for _, c := range prepareCommands {
-		if strings.Contains(c, "/"+DevsupAsset) {
-			return c
-		}
-	}
-	return ""
-}
-
-// poolMigrateInstallMessage says how the pool setup installs zcp-devsup, the
-// whole line to add: the one the dev setup installs it with, when it carries
-// one, else the line with the zcp-devsup this zcp installs.
-func poolMigrateInstallMessage(setup string, doc *ZeropsYmlDoc, in PoolMigrateImageInput) string {
-	for _, name := range []string{in.DevSetup, in.Dev, devSetupName} {
-		e := doc.FindEntry(name)
-		if name == "" || e == nil {
-			continue
-		}
-		if line := poolMigrateDevsupLine(yamlStrings(e.Run.PrepareCommands)); line != "" {
-			return poolSetupNoInstall(setup) + fmt.Sprintf("add the line the dev setup %q installs it with as the first item of run.prepareCommands — %s", name, line)
-		}
-	}
-	url := ""
-	if in.InstallURL != nil {
-		url = in.InstallURL()
-	}
-	return poolSetupInstallMessage(setup, url)
-}
-
-// poolSetupNoInstall opens the message for a pool setup installing no
-// zcp-devsup.
-func poolSetupNoInstall(setup string) string {
-	return fmt.Sprintf("Setup %q's run.prepareCommands install no zcp-devsup, and a pool's image carries the supervisor: ", setup)
-}
-
-// poolSetupInstallMessage names the install line of url (DevsupLatestURL for
-// "") for a pool setup installing no zcp-devsup.
-func poolSetupInstallMessage(setup, url string) string {
-	if url == "" {
-		url = DevsupLatestURL
-	}
-	return poolSetupNoInstall(setup) + "add this line as the first item of run.prepareCommands — " + DevsupPrepareCommand(url)
 }
 
 // poolMigratePreviewBase reads previewPortBase from the commit's declaration,

@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/update"
 )
 
@@ -46,8 +43,8 @@ const (
 	leaseSupervisorRunning leaseSupervisorOutcome = "running"
 	// leaseSupervisorStarted: none answered; zcp started one and it answers.
 	leaseSupervisorStarted leaseSupervisorOutcome = "started"
-	// leaseSupervisorAbsent: the pool's image carries no zcp-devsup; nothing
-	// was started (the pool is not a dev pool).
+	// leaseSupervisorAbsent: the container has no zcp-devsup, so nothing was
+	// started.
 	leaseSupervisorAbsent leaseSupervisorOutcome = "absent"
 	// leaseSupervisorUnresponsive: a supervisor holds the control socket but
 	// did not answer in time; a second is never started beside it.
@@ -86,50 +83,23 @@ func (p serverProcess) live() bool { return p.Pid > 0 }
 // agent addresses it; the reset at release takes it away.
 const leaseSupervisorLog = "~/.zcp/devsup/supervisor.log"
 
-// LeaseSupervisorRelease holds the companion asset of the zcp that takes a
-// lease. A development build has no companion release asset.
-type LeaseSupervisorRelease struct {
-	checker *update.Checker
-	dir     string
-}
-
-func NewLeaseSupervisorRelease(version string) LeaseSupervisorRelease {
-	if !update.IsRelease(version) {
-		return LeaseSupervisorRelease{}
-	}
-	return LeaseSupervisorRelease{
-		checker: update.NewAssetChecker(version),
-		dir:     filepath.Join(runtime.HomeDir(), ".zcp", "releases", version),
-	}
-}
-
-// version is the release this zcp delivers, "" for a development build.
-func (r LeaseSupervisorRelease) version() string {
-	if r.checker == nil {
-		return ""
-	}
-	return r.checker.CurrentVersion
-}
-
-// supervisorCurrencyNote says the supervisor running on alias is older than
-// the zcp driving it, naming both versions, so an older supervisor is never
-// silent (docs/spec-mate.md §2.8a.2, Supervisor currency); "" when it is
-// not, or when either version is not a release (a development build
-// delivers none).
+// supervisorCurrencyNote says that the supervisor running on alias is older
+// than the zcp driving it and names both versions (docs/spec-mate.md §2.8a.2,
+// Supervisor currency). It is "" when the supervisor is not older, or when
+// either version is not a release.
 func (d LeaseDeps) supervisorCurrencyNote(alias, running string) string {
-	want := d.SupervisorRelease.version()
-	if want == "" || running == "" || !update.Newer(want, running) {
+	if d.ZCPRelease == "" || running == "" || !update.Newer(d.ZCPRelease, running) {
 		return ""
 	}
-	return fmt.Sprintf("%s runs zcp-devsup %s, older than this zcp's %s: it keeps serving as it is; a release of the lease and a new acquire of its branch run %s", alias, running, want, want)
+	return fmt.Sprintf("%s runs zcp-devsup %s, older than this zcp's %s: it keeps serving as it is; release the lease and acquire its branch again to run the newest zcp-devsup its container has", alias, running, d.ZCPRelease)
 }
 
 // heldSupervisorNote reads the supervisor a held lease runs, which an
-// acquire of its branch never swaps (LP-SUP-HELD), and says when it is older
+// acquire of its branch never ends (LP-SUP-HELD), and says when it is older
 // than this zcp (LP-SUP-CURRENT). It answers the running version, "" with no
 // note when the read does not answer: the acquire never waits on it.
 func heldSupervisorNote(ctx context.Context, d LeaseDeps, alias string) (string, string) {
-	if d.SSH == nil || d.SupervisorRelease.checker == nil {
+	if d.SSH == nil || d.ZCPRelease == "" {
 		return "", ""
 	}
 	readCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
@@ -150,148 +120,155 @@ func heldSupervisorNote(ctx context.Context, d LeaseDeps, alias string) (string,
 	return state.Supervisor.Version, d.supervisorCurrencyNote(alias, state.Supervisor.Version)
 }
 
-func (r LeaseSupervisorRelease) path() string {
-	return filepath.Join(r.dir, DevsupAsset)
-}
-
-// load reads the release's asset, fetching and verifying it the first time a
-// lease needs it: a container start fetches nothing.
-func (r LeaseSupervisorRelease) load(ctx context.Context) ([]byte, error) {
-	path := r.path()
-	asset, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := r.checker.HoldAsset(ctx, DevsupAsset, r.path()); err != nil {
-			return nil, fmt.Errorf("release asset unavailable: %w", err)
-		}
-		asset, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read held release asset: %w", err)
-	}
-	return asset, nil
-}
-
 const (
 	leaseSupervisorVersionRead = `if command -v zcp-devsup >/dev/null 2>&1; then zcp-devsup ctl version --json 2>/dev/null; c=$?; echo; echo "@@zcp-devsup version $c"; else echo '@@zcp-devsup version 127'; fi`
 	leaseSupervisorStatus      = `zcp-devsup ctl status --json 2>/dev/null`
 	leaseSupervisorStatusRead  = leaseSupervisorStatus + `; c=$?; echo; echo "@@zcp-devsup status $c"`
+
+	// imageDevsup is where a prepareCommands download puts zcp-devsup, ahead
+	// of hostDevsup on the PATH.
+	imageDevsup = "/usr/local/bin/zcp-devsup"
+	// hostDevsup is the file Zerops mounts from its host into every container
+	// and replaces with each release.
+	hostDevsup = "/opt/zerops/bin/zcp-devsup"
+
+	// leaseSupervisorRenewalRead answers what the container has installed,
+	// what its host provides and what runs.
+	leaseSupervisorRenewalRead = leaseSupervisorVersionRead + `; ` +
+		`if [ -x ` + hostDevsup + ` ]; then ` + hostDevsup + ` ctl version --json 2>/dev/null; c=$?; echo; echo "@@zcp-devsup host $c"; else echo '@@zcp-devsup host 127'; fi; ` +
+		leaseSupervisorStatusRead
 )
 
-// swapLeaseSupervisor puts the acquiring zcp's supervisor in the lease
-// container alias. woken says this call just started the container (an
-// unpark, a pool's wake): the supervisor that answers then is the image's,
-// booted by run.start with the container, and its servers are that boot's
-// starts, not a person's work, so it is ended even with servers running — the
-// supervisor that replaces it starts them again (LP-SUP-WOKEN).
-func swapLeaseSupervisor(ctx context.Context, d LeaseDeps, alias string, woken bool, load func() ([]byte, error)) error {
-	if d.SupervisorRelease.checker == nil {
+// renewLeaseSupervisor brings the lease container alias to the newest
+// zcp-devsup it has (renewSupervisor). woken says that this call just started
+// the container: run.start then booted the supervisor that answers, and its
+// servers are that boot's starts, not a person's work, so it ends even with
+// servers running. The supervisor that replaces it starts them again
+// (LP-SUP-WOKEN).
+func renewLeaseSupervisor(ctx context.Context, d LeaseDeps, alias string, woken bool) error {
+	if d.ZCPRelease == "" {
 		return nil
 	}
 	readCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
 	defer cancel()
-	out, err := d.SSH.ExecSSH(readCtx, alias, leaseSupervisorVersionRead)
+	out, err := d.SSH.ExecSSH(readCtx, alias, leaseSupervisorRenewalRead)
 	if err != nil {
-		return fmt.Errorf("read image supervisor: %w", err)
+		return fmt.Errorf("read the container's supervisor: %w", err)
 	}
-	return d.SupervisorRelease.swap(ctx, d.SSH, alias, out, false, woken, load)
+	return renewSupervisor(ctx, d.SSH, alias, out, false, woken)
 }
 
-// swap changes the installed executable only when the answering supervisor,
-// if any, is idle, or woken: the container was just started by this call
-// (swapLeaseSupervisor). Before signaling it the copy rechecks the state from
-// the same control socket under the lock DP-13 uses to start an instance.
-func (r LeaseSupervisorRelease) swap(ctx context.Context, ssh SSHDeployer, host string, versionOut []byte, warm, woken bool, load func() ([]byte, error)) error {
-	sections, err := splitDevsupSections(string(versionOut))
-	if err != nil {
-		return fmt.Errorf("read image supervisor version: %w", err)
-	}
-	reply := sections["version"]
-	if reply.code == devsupCodeAbsent {
-		return nil
-	}
-	var installed SupervisorVersion
-	if reply.code != devsupCodeOK || json.Unmarshal([]byte(reply.body), &installed) != nil || installed.Version == "" {
-		return errors.New("image supervisor did not report its version")
-	}
-	want := r.checker.CurrentVersion
-	if installed.Version == want {
-		return nil
+// supervisorRenewal is what a container needs to run the newest zcp-devsup it
+// has.
+type supervisorRenewal struct {
+	// installed is the version the container's PATH answers, and version the
+	// one it answers after the renewal.
+	installed, version string
+	// dropImage removes the image's older download, so that the PATH answers
+	// the host's file.
+	dropImage bool
+	// pid is the older supervisor to end, 0 for none. status is the answer
+	// it gave.
+	pid    int
+	status string
+	// woken says the supervisor booted with a container this call started:
+	// its servers may run, and its status changes meanwhile.
+	woken bool
+}
+
+// renewSupervisor makes host run the newest zcp-devsup it has. read is
+// leaseSupervisorRenewalRead's answer. warm says that a checkout may take the
+// container meanwhile.
+func renewSupervisor(ctx context.Context, ssh SSHDeployer, host string, read []byte, warm, woken bool) error {
+	plan, err := planSupervisorRenewal(read, woken)
+	if err != nil || plan == nil {
+		return err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, leaseSupervisorTimeout)
 	defer cancel()
-	status, err := idleLeaseSupervisor(callCtx, ssh, host, woken)
+	out, err := ssh.ExecSSH(callCtx, host, leaseSupervisorRenewCommand(*plan, warm))
 	if err != nil {
-		return fmt.Errorf("inspect the image supervisor: %w", err)
+		return fmt.Errorf("replace the older supervisor over ssh: %w", err)
 	}
-	asset, err := load()
-	if err != nil {
-		return fmt.Errorf("load the acquiring zcp supervisor: %w", err)
-	}
-	out, err := ssh.ExecSSHStdin(callCtx, host, leaseSupervisorSwapCommand(installed.Version, want, status, warm), asset)
-	if err != nil {
-		return fmt.Errorf("copy release supervisor over ssh: %w", err)
-	}
-	if strings.TrimSpace(string(out)) != want {
-		return errors.New("the container did not confirm the installed supervisor version")
+	if strings.TrimSpace(string(out)) != plan.version {
+		return errors.New("the container did not confirm the newer supervisor version")
 	}
 	return nil
 }
 
-// idleSupervisor is the supervisor a swap ends: its pid (0: none answers),
-// the status it answered and whether it was woken with its container, whose
-// servers may run and change their status meanwhile.
-type idleSupervisor struct {
-	pid    int
-	status string
-	woken  bool
-}
-
-func idleLeaseSupervisor(ctx context.Context, ssh SSHDeployer, host string, woken bool) (idleSupervisor, error) {
-	out, err := ssh.ExecSSH(ctx, host, leaseSupervisorStatusRead)
+// planSupervisorRenewal is nil when the container runs the newest zcp-devsup
+// it has. Versions that are not releases are never replaced: they are a build
+// the pool's image installs on purpose (ZCP_DEVSUP_URL).
+func planSupervisorRenewal(read []byte, woken bool) (*supervisorRenewal, error) {
+	sections, err := splitDevsupSections(string(read))
 	if err != nil {
-		return idleSupervisor{}, fmt.Errorf("read supervisor before swapping: %w", err)
+		return nil, fmt.Errorf("read the container's supervisor: %w", err)
 	}
-	sections, err := splitDevsupSections(string(out))
-	if err != nil {
-		return idleSupervisor{}, fmt.Errorf("read supervisor before swapping: %w", err)
+	reply := sections["version"]
+	if reply.code == devsupCodeAbsent {
+		return nil, nil //nolint:nilnil // nothing installed, so nothing to renew
 	}
-	status, ok := sections["status"]
-	if ok && status.code == devsupCodeNoSupervisor {
-		return idleSupervisor{}, nil
+	installed := answeredVersion(reply)
+	if installed == "" {
+		return nil, errors.New("the container's supervisor did not report its version")
+	}
+	plan := &supervisorRenewal{installed: installed, version: installed, woken: woken}
+	if provided := answeredVersion(sections["host"]); update.IsRelease(installed) && update.Newer(provided, installed) {
+		plan.version, plan.dropImage = provided, true
+	}
+	status := sections["status"]
+	if status.code == devsupCodeNoSupervisor {
+		if !plan.dropImage {
+			return nil, nil //nolint:nilnil // the newest is installed and none runs
+		}
+		return plan, nil
 	}
 	var state devsup.State
-	if !ok || status.code != devsupCodeOK || json.Unmarshal([]byte(status.body), &state) != nil ||
+	if status.code != devsupCodeOK || json.Unmarshal([]byte(status.body), &state) != nil ||
 		state.Supervisor.Pid <= 1 || state.Servers == nil {
-		return idleSupervisor{}, errors.New("the supervisor did not confirm it was idle")
+		return nil, errors.New("the running supervisor did not confirm that it is idle")
+	}
+	if running := state.Supervisor.Version; !update.Newer(plan.version, running) {
+		if !plan.dropImage {
+			return nil, nil //nolint:nilnil // the newest runs
+		}
+		return plan, nil
 	}
 	for _, server := range state.Servers {
 		if !woken && (server.Status != devsup.StatusStopped || server.Desired != devsup.DesiredStopped || server.Pid != 0 || server.Pgid != 0) {
-			return idleSupervisor{}, errors.New("the existing supervisor has active dev servers")
+			return nil, errors.New("the existing supervisor has active dev servers")
 		}
 	}
-	return idleSupervisor{pid: state.Supervisor.Pid, status: status.body, woken: woken}, nil
+	plan.pid, plan.status = state.Supervisor.Pid, status.body
+	return plan, nil
+}
+
+// answeredVersion is the file's own version in a `ctl version` answer, ""
+// when it did not answer.
+func answeredVersion(reply devsupAnswer) string {
+	var file struct {
+		Version string `json:"version"`
+	}
+	if reply.code != devsupCodeOK || json.Unmarshal([]byte(reply.body), &file) != nil {
+		return ""
+	}
+	return file.Version
 }
 
 func leaseSupervisorLock(seconds int) string {
 	return `exec 9>>"$d/ensure.lock" || exit 1; ` + leaseFlockWait("9", seconds)
 }
 
-// leaseSupervisorSwapCommand stages stdin beside the image executable, so a
-// failed transfer leaves the image file available and publishing is atomic.
-// The remote warm checkout lock excludes a completed or concurrent checkout.
-// Publish before TERM because zenv can rerun run.start as soon as the old
-// process exits. Keep its executable open so the signal and exit check still
-// identify it after the rename. The process is not the SSH shell's child
-// and ctl exposes no shutdown receipt, so this call checks its exit for up to
-// five seconds, or, for a woken supervisor that stops its servers first,
-// leaseSupervisorWokenExit.
-func leaseSupervisorSwapCommand(installed, want string, idle idleSupervisor, warm bool) string {
+// leaseSupervisorRenewCommand carries plan out and prints the version the PATH
+// answers then. Everything runs under the lock DP-13 starts a supervisor
+// with, and warm adds the checkout's lock. The image's download goes before
+// the TERM, because zenv can run run.start again as soon as the old process
+// exits. The process is not the SSH shell's child and ctl exposes no shutdown
+// receipt, so the command holds the process's executable open and waits until
+// the pid no longer runs it.
+func leaseSupervisorRenewCommand(plan supervisorRenewal, warm bool) string {
 	q := shellQuote
-	steps := []string{
-		`refuse() { printf '%s\n' "$1" >&2; exit 1; }`,
-		`bin=/usr/local/bin/zcp-devsup`,
-		`[ "$(command -v zcp-devsup)" = "$bin" ] || refuse 'the dev pool binary is outside its image path'`,
-	}
+	steps := []string{`refuse() { printf '%s\n' "$1" >&2; exit 1; }`}
 	if warm {
 		wd := q(LeaseWorkDir)
 		steps = append(steps,
@@ -303,55 +280,63 @@ func leaseSupervisorSwapCommand(installed, want string, idle idleSupervisor, war
 	steps = append(steps,
 		`d="$HOME/.zcp/devsup"; mkdir -p "$d" || exit 1`,
 		leaseSupervisorLock(5)+` || refuse 'the supervisor lock is busy'`,
-		`current=$(zcp-devsup ctl version) || exit 1`,
-		`if [ "$current" = `+q(want)+` ]; then cat >/dev/null; printf '%s\n' "$current"; exit 0; fi`,
-		`[ "$current" = `+q(installed)+` ] || refuse 'the installed supervisor changed during delivery'`,
-		`tmp=$(sudo -n mktemp "$bin.swap.XXXXXX") || refuse 'cannot stage the supervisor beside the image binary'`,
-		`trap 'sudo -n rm -f -- "$tmp"' EXIT`,
-		`sudo -n tee "$tmp" >/dev/null && sudo -n chmod 0755 "$tmp" || refuse 'cannot copy the release binary'`,
-		`[ "$("$tmp" ctl version)" = `+q(want)+` ] || refuse 'the copied binary did not report the acquiring zcp version'`,
-		`state=$(`+leaseSupervisorStatus+`); code=$?`,
+		`[ "$(zcp-devsup ctl version)" = `+q(plan.installed)+` ] || refuse 'the installed supervisor changed meanwhile'`,
 	)
-	var stop []string
-	if idle.pid == 0 {
-		steps = append(steps, `[ "$code" -eq 2 ] || refuse 'a supervisor appeared during delivery'`)
-	} else {
-		same := `[ "$code" -eq 0 ] && [ "$state" = ` + q(idle.status) + ` ] || refuse 'the supervisor changed or started servers during delivery'`
-		exit := 5
-		if idle.woken {
-			same = `[ "$code" -eq 0 ] || refuse 'the supervisor stopped answering during delivery'`
-			exit = int(leaseSupervisorWokenExit / time.Second)
+	if plan.dropImage {
+		steps = append(steps,
+			`[ "$(command -v zcp-devsup)" = `+imageDevsup+` ] || refuse 'the older zcp-devsup is outside its image path'`,
+			`[ "$(`+hostDevsup+` ctl version)" = `+q(plan.version)+` ] || refuse 'the zcp-devsup Zerops provides changed meanwhile'`,
+		)
+	}
+	if plan.pid != 0 {
+		same := `[ "$code" -eq 0 ] && [ "$state" = ` + q(plan.status) + ` ] || refuse 'the supervisor changed or started servers meanwhile'`
+		if plan.woken {
+			same = `[ "$code" -eq 0 ] || refuse 'the supervisor stopped answering meanwhile'`
 		}
 		steps = append(steps,
+			`state=$(`+leaseSupervisorStatus+`); code=$?`,
 			same,
-			"pid="+strconv.Itoa(idle.pid),
-			`exec 8<"$bin" || refuse 'cannot open the image supervisor executable'`,
-			`imageExe=/proc/$$/fd/8`,
-			`[ "/proc/$pid/exe" -ef "$imageExe" ] || refuse 'the reported supervisor is no longer the image process'`,
+			"pid="+strconv.Itoa(plan.pid),
+			`case "$(readlink "/proc/$pid/exe")" in */zcp-devsup|*'/zcp-devsup (deleted)') ;; *) refuse 'the reported pid is not a zcp-devsup process' ;; esac`,
+			`exec 8<"/proc/$pid/exe" || refuse 'cannot open the running supervisor executable'`,
+			`old=/proc/$$/fd/8`,
 		)
-		stop = []string{
-			`if [ "/proc/$pid/exe" -ef "$imageExe" ]; then`,
-			`  kill -TERM "$pid" || refuse 'cannot end the idle image supervisor'`,
-			`  end=$(( $(date +%s) + ` + strconv.Itoa(exit) + ` ))`,
-			`  while [ "/proc/$pid/exe" -ef "$imageExe" ]; do [ "$(date +%s)" -lt "$end" ] || refuse 'the idle image supervisor did not exit'; sleep 0.1; done`,
-			`fi`,
-		}
 	}
-	publish := `sudo -n mv -f "$tmp" "$bin" || refuse 'cannot activate the release supervisor'`
-	steps = append(append(steps, publish), stop...)
-	steps = append(steps, `printf '%s\n' `+q(want))
-	return strings.Join(steps, "\n")
+	if plan.dropImage {
+		steps = append(steps,
+			`sudo -n rm -f -- `+imageDevsup+` || refuse 'cannot remove the older zcp-devsup'`,
+			`hash -r`,
+		)
+	}
+	if plan.pid != 0 {
+		exit := leaseSupervisorIdleExit
+		if plan.woken {
+			exit = leaseSupervisorWokenExit
+		}
+		steps = append(steps,
+			`if [ "/proc/$pid/exe" -ef "$old" ]; then`,
+			`  kill -TERM "$pid" || refuse 'cannot end the older supervisor'`,
+			`  end=$(( $(date +%s) + `+strconv.Itoa(int(exit/time.Second))+` ))`,
+			`  while [ "/proc/$pid/exe" -ef "$old" ]; do [ "$(date +%s)" -lt "$end" ] || refuse 'the older supervisor did not exit'; sleep 0.1; done`,
+			`fi`,
+		)
+	}
+	return strings.Join(append(steps, `zcp-devsup ctl version`), "\n")
 }
+
+// leaseSupervisorIdleExit bounds the wait for the exit of a supervisor that
+// runs no server.
+const leaseSupervisorIdleExit = 5 * time.Second
 
 // leaseSupervisorWokenExit bounds the wait for a woken supervisor's exit: it
 // stops its servers first, each within the supervisor's grace.
 const leaseSupervisorWokenExit = 60 * time.Second
 
-func leaseSupervisorSwapNote(err error) string {
+func leaseSupervisorRenewNote(err error) string {
 	if err == nil {
 		return ""
 	}
-	return "zcp could not swap to its release supervisor (" + boundedText(sshFailureText(err)) + ")"
+	return "zcp could not replace the container's older zcp-devsup (" + boundedText(sshFailureText(err)) + ")"
 }
 
 // leaseSupervisorCommand starts `zcp-devsup run` in workDir unless a
@@ -492,8 +477,12 @@ func leaseSupervisorNote(alias string, r leaseSupervisorResult, err error) strin
 	return ""
 }
 
-// leaseNoDevsupSentence names a pool whose image carries no zcp-devsup.
-const leaseNoDevsupSentence = "the pool's image carries no zcp-devsup, so this lease serves no dev servers and no preview — the pool is not a dev pool (zerops_dev_server refuses its leases)"
+// leaseNoDevsupSentence says what a container without zcp-devsup means for
+// its lease. Zerops mounts the file when it creates a container.
+const leaseNoDevsupSentence = "this container was created before Zerops provided zcp-devsup in it, so the lease serves no dev servers and no preview"
+
+// leaseNoDevsupRemedy takes the pool's name.
+const leaseNoDevsupRemedy = "Deploy the pool, release this lease, roll the pool out (zerops_lease action=rollout pool=%q), then acquire the branch again: a new container has zcp-devsup."
 
 // leaseNoSupervisorDetail is a read of a lease whose supervisor does not
 // answer, for a caller that starts nothing (verify): a lease's supervisor is

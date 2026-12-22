@@ -24,8 +24,6 @@ const poolMigrateImageReadMarker = "'zcp-image 1'"
 // zerops.yaml: 08:00 UTC.
 const poolMigrateSetupCommittedAt = "2026-10-24T10:00:00+02:00"
 
-const poolMigrateDevsupLine = `sudo sh -c 'u=https://github.com/zeropsio/zcp/releases/download/v1.2.3/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; curl -fsSL "$u" -o "$f" && chmod 0755 "$f"'`
-
 // poolMigrateReadyYAML is a zerops.yaml whose pool setup passes every image
 // check for a pool of devsup.PoolContainerCeiling containers, the maximum a
 // pool is written with, and a previewPortBase of 4000.
@@ -37,8 +35,6 @@ func poolMigrateReadyYAML() string {
       deployFiles: ./
     run:
       base: nodejs@22
-      prepareCommands:
-        - ` + poolMigrateDevsupLine + `
       start: zcp-devsup run
   - setup: apppool
     build:
@@ -50,7 +46,6 @@ func poolMigrateReadyYAML() string {
       base: nodejs@22
       ports:
 ` + poolMigrateReadyPorts() + `      prepareCommands:
-        - ` + poolMigrateDevsupLine + `
         - cp package.json package-lock.json /var/www/ && cd /var/www && npm ci
       start: zcp-devsup run
 `
@@ -124,35 +119,6 @@ func poolImageDeployedAt(f poolMigrateFixture) string {
 		}
 	}
 	return ""
-}
-
-// TestPoolMigrate_Image_InstallMissing_NamesTheLineZcpInstalls: with no
-// install line in the pool setup or the dev setup, the image step names the
-// line with the zcp-devsup this zcp installs — ZCP_DEVSUP_URL or the newest
-// release's — as a dev setup moved onto the supervisor gets it.
-func TestPoolMigrate_Image_InstallMissing_NamesTheLineZcpInstalls(t *testing.T) {
-	t.Parallel()
-	config := strings.ReplaceAll(poolMigrateReadyYAML(), "        - "+poolMigrateDevsupLine+"\n", "")
-	if strings.Contains(config, ops.DevsupAsset) {
-		t.Fatalf("the fixture still installs zcp-devsup:\n%s", config)
-	}
-	const url = "https://example.test/releases/download/v9.9.9/" + ops.DevsupAsset
-	f := poolImageFixture(t, func(f *poolMigrateFixture) {
-		f.ssh.image = poolMigrateImageReadFor(config, poolMigrateReadyDeclaration)
-		f.devsup = DevsupSource{Override: url}
-	})
-	out, _ := f.run(t)
-	image := poolImageBlock(t, out)
-	missing, _ := image["missing"].([]any)
-	var msg string
-	for _, m := range missing {
-		if c, _ := m.(map[string]any); c["check"] == ops.PoolMigrateImageInstall {
-			msg, _ = c["message"].(string)
-		}
-	}
-	if want := ops.DevsupPrepareCommand(url); !strings.Contains(msg, want) {
-		t.Errorf("install message = %q, want the line zcp installs: %s", msg, want)
-	}
 }
 
 func poolImageBlock(t *testing.T, out map[string]any) map[string]any {

@@ -109,7 +109,7 @@ func TestCtl_DrivesARunningSupervisor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, devsup.DeclarationPath), []byte(decl), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sup, err := devsup.New(devsup.Config{Root: root, StateDir: state, Env: os.Environ(), Grace: time.Second})
+	sup, err := devsup.New(devsup.Config{Root: root, StateDir: state, Env: os.Environ(), Grace: time.Second, Version: "v0.0.1-running"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,17 @@ func TestCtl_DrivesARunningSupervisor(t *testing.T) {
 
 	if code, st := state1("status"); code != 0 || st.Servers["web"].Source != devsup.SourceDeclared {
 		t.Fatalf("status: %d %+v", code, st)
+	}
+	// The installed file can be replaced under the supervisor, so the version
+	// answer names the supervisor that runs beside the file's own.
+	_, versionOut := ctl(t, state, "version", "--json")
+	var names struct {
+		Version string        `json:"version"`
+		Running *releaseFacts `json:"running"`
+	}
+	if err := json.Unmarshal([]byte(versionOut), &names); err != nil || names.Version != version || names.Running == nil ||
+		names.Running.Version != "v0.0.1-running" || !reflect.DeepEqual(names.Running.Formats, devsup.Formats) || !reflect.DeepEqual(names.Running.Capabilities, devsup.Capabilities) {
+		t.Fatalf("version with a supervisor running = %s (%v)", versionOut, err)
 	}
 	// web's output may trail its start; the stop below must not cut it off.
 	var code int

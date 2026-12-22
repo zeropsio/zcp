@@ -23,12 +23,9 @@ import (
 
 const (
 	defaultReleasesURL = "https://github.com/zeropsio/zcp/releases"
-	// AssetsURL is the releases page zcp-devsup downloads from, by zcp and by the line it writes into
-	// a zerops.yaml. It answers as GitHub's does and needs no public repository.
-	AssetsURL        = "https://get.zerops.io/zcp/releases"
-	checkTimeout     = 5 * time.Second
-	lastReadFileName = "update.json"
-	osWindows        = "windows"
+	checkTimeout       = 5 * time.Second
+	lastReadFileName   = "update.json"
+	osWindows          = "windows"
 )
 
 // Info holds the result of an update check.
@@ -69,16 +66,6 @@ func NewChecker(currentVersion string) *Checker {
 	return c
 }
 
-// NewAssetChecker is NewChecker reading a release's companion assets from
-// AssetsURL (ZCP_UPDATE_URL replaces it too).
-func NewAssetChecker(currentVersion string) *Checker {
-	c := NewChecker(currentVersion)
-	if c.ReleasesURL == defaultReleasesURL {
-		c.ReleasesURL = AssetsURL
-	}
-	return c
-}
-
 // Check looks for a newer ZCP version, reading the release source on every
 // call. An error means the latest release is unknown, never that the current
 // version is the latest: each caller decides what an unknown verdict means
@@ -105,27 +92,6 @@ func (c *Checker) downloadURL(tag string) string {
 // assetURL is where asset of release tag downloads from.
 func (c *Checker) assetURL(tag, asset string) string {
 	return fmt.Sprintf("%s/download/%s/%s", c.ReleasesURL, tag, asset)
-}
-
-// LatestAssetURL is the download URL of asset in the newest published
-// release, "" when that release does not ship it.
-func (c *Checker) LatestAssetURL(ctx context.Context, asset string) (string, error) {
-	tag, err := c.fetchLatestTag(ctx)
-	if err != nil {
-		return "", err
-	}
-	u := c.assetURL(tag, asset)
-	status, _, err := c.head(ctx, u)
-	if err != nil {
-		return "", fmt.Errorf("probe release asset: %w", err)
-	}
-	switch {
-	case status == http.StatusNotFound:
-		return "", nil
-	case status < http.StatusBadRequest:
-		return u, nil
-	}
-	return "", fmt.Errorf("release asset %s answered %d", u, status)
 }
 
 // lastRead is the record of the latest release last read.

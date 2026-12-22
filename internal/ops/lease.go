@@ -70,8 +70,9 @@ type LeaseDeps struct {
 	// SSH runs git inside a leased container by its alias; nil means no
 	// checkout and no release guard (zcp outside a container).
 	SSH SSHDeployer
-	// SupervisorRelease supplies this zcp's own supervisor to new leases.
-	SupervisorRelease LeaseSupervisorRelease
+	// ZCPRelease is the release of the zcp that takes the leases, "" for a
+	// development build, which leaves each container's supervisor as it is.
+	ZCPRelease string
 	// Env reads one key of the container's current env; nil means the live
 	// env (LiveContainerEnv).
 	Env func(key string) (string, bool)

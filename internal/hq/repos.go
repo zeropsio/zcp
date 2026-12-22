@@ -14,6 +14,14 @@ import (
 type AppRepo struct {
 	Name   string      `json:"name"`
 	Remote *RepoRemote `json:"remote"`
+	// Main names the branch HQ's `main` stands for: GitHub's default branch in
+	// a repository that follows one, "main" in every other.
+	Main RepoMain `json:"main"`
+}
+
+// RepoMain is a repository's main as HQ lists it.
+type RepoMain struct {
+	Branch string `json:"branch"`
 }
 
 // RepoRemote is a repository's connected remote, as HQ lists it: its https

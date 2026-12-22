@@ -283,13 +283,11 @@ its own.
   until what fills it ends.
 - A container answers SSH from the zcp service only when the pool's
   `sshIsolation` admits it.
-- A dev server needs the supervisor, `zcp-devsup`, in the pool's image:
-  install it in `run.prepareCommands` and set `run.start: zcp-devsup run`. A
+- A dev server runs under the supervisor, `zcp-devsup`, which Zerops provides
+  in every container: set `run.start: zcp-devsup run` and install nothing. A
   reused container starts clean — only the image survives its reset — and `run.start` never runs in it again, so
   `zerops_lease` and `zerops_dev_server` start the supervisor in a lease
-  themselves. A pool whose image lacks it is no dev pool: acquire says so and
-  `zerops_dev_server` refuses its leases; fix the pool's `zerops.yaml`,
-  deploy the pool, release the lease, roll the pool out, then acquire again.
+  themselves.
 - A per-port subdomain routes only to containers listening on that port. A
   container's `ZEROPS_StableNumber` starts at 1, so the preview ports
   `previewPortBase + 1` through `previewPortBase + maxContainers` must be

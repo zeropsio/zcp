@@ -161,14 +161,11 @@ func SetupFiles(parts []PoolPart, catalog *schema.Schemas, zeropsName, zeropsYam
 }
 
 // presentPoolSetupLacks is what a pool setup a person wrote lacks: the
-// supervisor's start, its install line, the preview ports above base.
+// supervisor's start, the preview ports above base.
 func presentPoolSetupLacks(pool *ZeropsYmlEntry, p PoolPart, base int) []string {
 	var lacks []string
 	if msg := poolSetupStartMessage(pool, p.Pool); msg != "" {
 		lacks = append(lacks, msg)
-	}
-	if poolMigrateDevsupLine(yamlStrings(pool.Run.PrepareCommands)) == "" {
-		lacks = append(lacks, poolSetupInstallMessage(p.Pool, ""))
 	}
 	if msg := poolMigratePreviewPortsMessage(pool, p.Pool, base, p.maxContainers()); msg != "" {
 		lacks = append(lacks, msg)

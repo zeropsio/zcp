@@ -508,8 +508,8 @@ func (r *changeDescriptionResult) readyWords(born *workflow.BirthDraft) string {
 	if len(r.DraftURLs) == 0 && !born.Pageless {
 		seen = "Its server did not read as running just now: say this once you saw the app in the Draft, and bring its server up first when you did not. "
 	}
-	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n%s\n\n%s"+
-		"Add at most one sentence of your own: what you changed in their code to make it run, or what they need to try it. A later message about #%d says what changed since, as your instructions' \"Words for the person\" say;", number, workflow.Quoted(born.FirstWords()), seen, number)
+	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and %q kept as they are, and with no list, heading, setting or build in it:\n\n%s\n\n%s"+
+		"Add at most one sentence of your own: what you changed in their code to make it run, or what they need to try it. A later message about #%d says what changed since, as your instructions' \"Words for the person\" say;", number, born.TrunkName(), workflow.Quoted(born.FirstWords()), seen, number)
 }
 
 // unrelatedIn reports whether HQ judges change's head in repo a history

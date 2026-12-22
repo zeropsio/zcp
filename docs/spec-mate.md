@@ -1644,71 +1644,56 @@ error in its state.
 A `zerops_dev_server` start that moved the host onto the supervisor and redeployed it carries `migratedToSupervisor: true` in its result (omitted otherwise); the Mate acts on that field, never on the message sentence.
 
 **Binary and delivery.** `zcp-devsup` is built from the zcp repository (`cmd/zcp-devsup`) and
-published on every zcp release as the asset `zcp-devsup-linux-amd64`, same version as zcp. zcp
-holds the asset of its own release, verified against `zcp-devsup-linux-amd64.sha256`. The first
-acquire, unpark or warm container that needs it fetches it from `get.zerops.io` and zcp keeps it
-with its release files; a container start fetches nothing. A dev build skips this delivery. Fresh leases
-and unparked containers run the acquiring zcp's release (DP-13 in docs/spec-workflows.md), with
-the image binary as the fallback when delivery fails. The pool's pin supplies `run.start` at its
-first boot and marks the image as a dev pool.
+published on every zcp release as the asset `zcp-devsup-linux-amd64`, same version as zcp. Zerops
+puts the newest release's file on its hosts and mounts it read-only into every container it creates,
+as `/opt/zerops/bin/zcp-devsup`, on every base; that directory is the last entry of the container's
+`PATH`. So `zcp-devsup` names Zerops' file wherever the image carries none of its own, a dev setup
+installs nothing, and a container starts its supervisor without a request outside. zcp downloads no
+supervisor.
 
-**Supervisor currency.** Every container that runs work runs a supervisor at least as new as the zcp
-driving it, or zcp's answer about that container says it does not, naming both versions. An older
-supervisor is never silent. The rule binds every place one runs:
-- A fresh acquire, an unpark and a warm container's creation deliver zcp's release when the
-  running supervisor is idle (LP-SUP-ACQUIRE, LP-SUP-UNPARK, LP-SUP-WARM). An unpark or a pool's
-  wake that started the container delivers it even when servers run: the supervisor that answers
-  then is the image's, which the container's `run.start` booted and which started the declared
-  servers before zcp could read it, so zcp ends it, its servers with it (each within its grace,
-  up to 60 s), and the release supervisor that follows starts them again (LP-SUP-WOKEN). Each fetches a missing
-  asset itself, so a zcp updated in place delivers like a booted one.
-- A failed delivery, or one refused because servers run, leaves the older supervisor serving, and
-  the answer names its version beside zcp's (LP-SUP-FALLBACK, LP-SUP-ACTIVE, LP-SUP-CURRENT). For a
-  warm container that answer is the pool's warm status, kept until the next delivery
+**What vouches for the file.** The container checks no signature or checksum of it: it trusts the
+Zerops host, as it does for the platform's own agent beside it. A download line in a dev setup
+checks none either; it trusts the TLS of the address it names.
+
+**The file moves under a running container.** Zerops replaces the file on a release by a rename. A
+supervisor already running keeps the build it started from until its container restarts, while the
+same path starts the newer one. So `zcp-devsup ctl version` describes the file and, under `running`, the supervisor that
+answers; zcp decides by the running one.
+
+**Supervisor currency.** Every container that runs work runs the newest zcp-devsup it has, or zcp's
+answer about that container names the version it runs. The rule binds every place one runs:
+- A fresh acquire, an unpark and a warm container's creation renew an idle supervisor: an older
+  download in the image (`/usr/local/bin/zcp-devsup`) is removed, so `PATH` answers Zerops' file,
+  and the older supervisor is ended (LP-SUP-ACQUIRE, LP-SUP-UNPARK, LP-SUP-WARM). An unpark or a
+  pool's wake that started the container renews it even when servers run: the supervisor that
+  answers then was booted by the container's `run.start` and started the declared servers before zcp
+  could read it, so zcp ends it, its servers with it (each within its grace, up to 60 s), and the
+  one that follows starts them again (LP-SUP-WOKEN). A build that is no release is a developer's own
+  and stays, and a development build of zcp renews nothing (LP-SUP-SAME, LP-SUP-DEV).
+- A failed renewal, or one refused because servers run, leaves the older supervisor serving, and
+  the answer names its version (LP-SUP-FALLBACK, LP-SUP-ACTIVE, LP-SUP-CURRENT). For a warm
+  container that answer is the pool's warm status, kept until the next renewal
   (LP-SUP-WARM-RECORD).
 - A held lease keeps its supervisor, because a swap would stop the person's running servers: its
   acquire, and an unpark that finds its container running, reads the version and says so when it
   is older (LP-SUP-HELD).
-- A pool's image installs the supervisor of the release that wrote the pool, a named release like a
-  classic dev setup's pin, so the fallback has a version zcp reads (PT-DEVSUP-PIN). A development
-  build names none and installs `releases/latest`. The line lives in the repository's zerops file,
-  so a line already there stays as written, as a classic pin stays: the running version, which the
-  answers above name, is read from the supervisor itself, never from the file.
 
-For a classic dev service, zcp writes the dev setup's two lines, pinned to the **newest published zcp
-release whose supervisor `formats` include the declaration's `version`** — never to the release of
-the zcp that writes them (a dev build has no asset). A release never drops a format, so this is the
-newest release zcp's update check sees (`internal/update`, `releases/latest`); when no published
-release reads the declaration's `version` yet, zcp writes no pin and says so.
-
-**A pin is needed, and a pin stays.** Zerops reuses the runtime image `run.prepareCommands` built
-while their text, `run.base` and `build.addToRunPrepare` stay the same (zerops-docs, pipeline
-"Custom runtime image caching"), so a line naming whichever release is newest
-(`releases/latest/download/…`) would install the release of the service's first build and keep it
-until something else edits the line — a version no one can read off the file, different per
-service. So zcp names a release, and a named release stays: a dev setup that already installs
-zcp-devsup keeps the release it names, whichever it is, on the dev service's first deploy and on
-every later one — a newer release out since is no reason to change a person's file in the middle
-of their change (`TestAdoptSupervisorYAML`,
-`TestDeploy_ADevSetupThatAlreadyRunsTheSupervisor_KeepsTheReleaseItPins`). Only a supervisor that
+**A download line already in a dev setup stays.** Its release address stays served, and it is no
+reason to change a person's file in the middle of their change
+(`TestDeploy_ADevSetupThatAlreadyRunsTheSupervisor_KeepsTheReleaseItPins`). Only a supervisor that
 cannot run the declaration format zcp writes, or the one the repository's declaration carries
-(missing from its `ctl version` formats), moves the pin: before a self-deploy of a dev service
-deployed before, zcp points the zcp-devsup line its dev setup carries at the newest release,
-changing nothing else, and the deploy reply names both releases and why — that deploy installs it,
-nothing redeploys on its own, and a dev setup without the line stays as written
-(`TestDeploy_ADevSetupWhoseSupervisorCannotRunWhatZcpWrites_IsRePinnedAndSaysWhy`). A deploy that
-fails after the re-pin names it too
-(`TestDeploy_ADeployThatFailsAfterTheSupervisorRePinStillSaysTheDevSetupChanged`) and says the
-next successful deploy installs it
-(`TestDeploy_ABuildThatFailsAfterTheSupervisorRePinSaysTheNextSuccessfulDeployInstallsIt`).
+(missing from its `ctl version` formats), moves it: before a self-deploy of a dev service deployed
+before, zcp takes the download line out, changing nothing else, and the deploy reply says so and
+why. That deploy then runs Zerops' file. A deploy that fails after the edit names it too and says
+that the next successful deploy applies it.
 
 **zcp's own edit lands as a commit of its own.** What zcp edits in the repository unasked — the dev
-setup's lines on a first deploy or a re-pin, and with a first start's move onto the supervisor (or
+setup's `run.start` on a first deploy, a download line it takes out, and with a first start's move onto the supervisor (or
 a kept server's carry) also `.zcp/dev-servers.json` — the reply names once, file by file, with why,
 and zcp commits it before the push or redeploy, so that deploy ships it from git: a commit of its
 own on the checked-out branch holding only those files, whatever else is staged, signed `Zerops
 Agent <agent@zerops.io>`. The repository's commit checks run: a person's hooks are their policy, and
-zcp never bypasses one (no `--no-verify`); since a pin no longer moves on its own, the commit is
+zcp never bypasses one (no `--no-verify`); the commit is
 rare — a first deploy, a supervisor that cannot run what zcp writes — so their cost is acceptable.
 The container bounds the commit at the build-poll horizon (`ops.OwnEditCommitBudget`, 15 minutes),
 and a client that asked for progress hears that zcp is committing and that the checks run, then
@@ -1730,24 +1715,20 @@ checkout of every branch that changes it and ships with every deploy from outsid
 
 ```yaml
 run:
-  prepareCommands:
-    - sudo sh -c 'u=https://get.zerops.io/zcp/releases/download/vX.Y.Z/zcp-devsup-linux-amd64; f=/usr/local/bin/zcp-devsup; if command -v curl >/dev/null; then curl -fsSL "$u" -o "$f"; else wget -qO "$f" "$u"; fi && chmod 0755 "$f"'
   start: zcp-devsup run
 ```
 
-The binary lands in the image, never in `$HOME` or `~/bin` (both are lost on redeploy).
 `run --root <dir>` overrides the repo root (variant B); in variant B the supervisor runs only the
 entries whose `service` is its own `hostname` (`--service` overrides it). For a variant-B dev
 service zcp writes `start: zcp-devsup run --root <mountPath>` — the code volume's mount
 (`ServiceMeta.WorkingDirFor`), where the shared declaration lives — and edits that dev setup in the
 folder its deploy runs from; variant A keeps `zcp-devsup run`
 (`TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVolume`,
-`TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume`). The download line falls
-back to `wget` because Alpine bases lack `curl`; it runs on both kinds of base (bun on Alpine,
-go on Ubuntu).
+`TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume`).
 
-**Dev override.** `ZCP_DEVSUP_URL`, an env var on the zcp service, replaces the release download
-URL in the line zcp writes, so a dev build of the supervisor can be tried before any release. Dev
+**Dev override.** With `ZCP_DEVSUP_URL`, an env var on the zcp service, zcp also writes a
+`run.prepareCommands` line that downloads that address to `/usr/local/bin/zcp-devsup`, which `PATH`
+finds before Zerops' file, so a dev build of the supervisor can be tried before any release. Dev
 loop only; production never sets it.
 
 **Variant B stand-up.** zcp sets up no new code volume; a stand-up called again on a recorded
@@ -1925,7 +1906,7 @@ verb is idempotent, so the caller asks `status` again.
 | `logs <name> [--lines N] [--since <cursor>]` | the tail of `logs/<name>.log`. With `--since` (capability `logs-since`): `{name, lines, cursor, dropped}`, the complete lines the log gained after an earlier `--since` answer's `cursor`, the newest `N` of them, `dropped` counting the others among its last 256 KiB; the next read starts at `cursor`, past the last complete line, so a line still being written comes whole later. A cursor of another file — empty, a log rotated away, a new `$HOME` behind the same alias — reads the log from its start (`TestLogSince_LGSince_OnlyCompleteLinesAfterTheCursor`, `TestLogSince_LGOtherFile_ReadFromItsStart`) |
 | `run --name <n> --cwd <d> [--port <p>] [--health-path <path>] -- <command>` / `rm <name>` | add / remove a `runtime` entry. Its command, cwd, port and health path live in `$HOME/.zcp/devsup/state.json`, survive a container restart and disappear with that container. A caller sends `run` or `--health-path` only when capability `run` is listed |
 | `env (--set NAME=VALUE)…` / `env --clear` | replaces the env overlay with exactly the `--set` pairs (`--clear` alone: none) — it never merges, so a full set also drops whatever a previous holder left; neither flag is refused (`status` shows the overlay). A name that does not match `^[A-Za-z_][A-Za-z0-9_]*$`, or is `ZEROPS_*`, `hostname`, `serviceId`, `projectId`, `PATH` or `HOME`, is refused and changes nothing. The answer — the state, `env` included — comes as soon as the overlay is stored in `state.json`; every server started from then on (boot, `start`, `restart`, `reload`, `run`, a watched change, a retry) gets the service's environment plus the overlay. The live servers whose group started under another overlay are then restarted by the supervisor itself, one at a time a stagger apart, each with `lastRestartReason: "env changed"` — a stop's grace of up to 10 s per server could outlast `ctl`'s 60 s wait. A stopped or crashed server is not started by it, and an identical overlay restarts nothing (`TestCtl_Env_AnswersBeforeTheRestarts`, `TestCtl_Env_ReplacesTheOverlay`, `TestCtl_Env_RejectsReservedAndMalformedKeys`, `TestSupervisor_EnvOverlay_AppliedAtEveryStart`, `TestSupervisor_EnvOverlay_ChangeRestartsRunningServersOnce`, `TestSupervisor_EnvOverlay_SameOverlay_NoRestart`) |
-| `version` | `{"version":"vX.Y.Z","formats":[1],"capabilities":["env","activity","hold","logs-since","start-phase","wait","copy-state","copy-servers","run","copy-processes"]}`; `capabilities` names the verbs, flags and answer fields an older supervisor lacks, and the behaviours a client reads off it: `env` the verb, `activity` the preview server's `previewLastConnAt`/`previewOpenConns` in `status`, `hold` the preview port of *Preview port* above, `logs-since` the `logs --since` flag, `start-phase` a starting server's `startPhase` in `status`, `wait` the bounded start wait, `copy-state` the copy state snapshot and transition wait, `copy-servers` the `copy-state --after-servers` flag, `run` the runtime entry plus its health-path flag, and `copy-processes` the copy state of a copy whose declared servers have no port read from its declared processes. An older `ctl` fails on a verb or flag it does not know, so a caller sends one only when `version` lists it, and reads such a field only then (`TestCtl_VersionNamesCapabilities`, `TestCapabilities_IncludeActivity`) |
+| `version` | `{"version":"vX.Y.Z","formats":[1],"capabilities":["env","activity","hold","logs-since","start-phase","wait","copy-state","copy-servers","run","copy-processes"],"running":{…}}`; `running` holds the same three of the supervisor that answers, absent when none does or it is too old to say; `capabilities` names the verbs, flags and answer fields an older supervisor lacks, and the behaviours a client reads off it: `env` the verb, `activity` the preview server's `previewLastConnAt`/`previewOpenConns` in `status`, `hold` the preview port of *Preview port* above, `logs-since` the `logs --since` flag, `start-phase` a starting server's `startPhase` in `status`, `wait` the bounded start wait, `copy-state` the copy state snapshot and transition wait, `copy-servers` the `copy-state --after-servers` flag, `run` the runtime entry plus its health-path flag, and `copy-processes` the copy state of a copy whose declared servers have no port read from its declared processes. An older `ctl` fails on a verb or flag it does not know, so a caller sends one only when `version` lists it, and reads such a field only then (`TestCtl_VersionNamesCapabilities`, `TestCapabilities_IncludeActivity`) |
 
 Exit codes: `0` done, `2` no supervisor (socket absent or refused), `3` unknown name, `4` invalid
 declaration, `5` supervisor not answering (the dial timed out or found the backlog full, or no answer
@@ -1946,17 +1927,17 @@ every server running (`TestDevServer_StatusAndLogsWithoutADeclarationFileLeaveTh
 On a lease whose pool already declares a Preview server, `zerops_dev_server` starts another
 undeclared server with `ctl run`, leaving the repository unchanged; later calls reuse its runtime
 command, cwd, port and health path. A supervisor that does not list capability `run` is refused with
-the pool-image upgrade and reacquire recovery. Without a declared Preview server, the first start
+the release and reacquire that renews it. Without a declared Preview server, the first start
 adds the server to the file under its pool (then `reload`, then `start`), as an undeclared start on a
 classic dev service does. On a
-dev service where `zcp-devsup` is absent or exits `2`, stop/status/logs change nothing and say so,
-and the first `start` moves the dev setup onto the supervisor without asking: it writes the two
-lines above into the dev setup (the meta's setup, else the only one, else the one named after the
+dev service where `zcp-devsup` is absent (a container created before Zerops provided the file) or exits `2`, stop/status/logs change nothing and say so,
+and the first `start` moves the dev setup onto the supervisor without asking: it writes the
+`run.start` above into the dev setup (the meta's setup, else the only one, else the one named after the
 hostname, else `dev`), declares the server being started, redeploys the dev service once from
 inside (uncommitted work stays), starts the server under the supervisor and prefixes its answer
 with one sentence saying what changed. A failed redeploy answers `supervisor_redeploy_failed`; the
 files stay written, so the next deploy finishes the move. Nothing stays on the old SSH start.
-The two lines are spliced into the bytes the user wrote — blank lines, comments, list indentation
+The edit is spliced into the bytes the user wrote — blank lines, comments, list indentation
 and flow maps stay as written, and a file zcp cannot splice without changing anything else is
 refused with the lines to add by hand. While any crew copy
 (`.crew/<name>`, outside every deploy) has uncommitted or untracked changes, the move redeploys
@@ -1968,15 +1949,13 @@ runs as a `runtime` entry beside it (decision D).
 `TestDevServer_MigrationWaitsForDirtyCrewCopies`,
 `TestDevServer_WorkDirOfACrewCopy_NeverRewritesTheDeclaredCwd`.
 
-**A new dev setup** gets the two lines before it ever runs: the first deploy of a dev-mode
+**A new dev setup** gets the `run.start` before it ever runs: the first deploy of a dev-mode
 dynamic dev service (a self-deploy, the pair never deployed) — through `zerops_deploy`,
-`zerops_deploy_batch` or `zerops_standup`'s dev-half deploy, one path for all three — writes them
-into the dev setup it deploys when the pin rule above finds a release or `ZCP_DEVSUP_URL` is set,
-and the deploy's `message` says so and asks for the edit to be committed (the stand-up report
+`zerops_deploy_batch` or `zerops_standup`'s dev-half deploy, one path for all three — writes it
+into the dev setup it deploys, and the deploy's `message` says so and asks for the edit to be committed (the stand-up report
 carries each deploy's `message` and `warnings`); an edit that fails is one of its `warnings`. The
-first `start` then finds the supervisor and redeploys nothing. Otherwise the dev setup keeps
-today's shape and the first `start` moves it as above.
-`TestDeploy_NewDevSetup_GetsTheSupervisorLines`, `TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor`,
+first `start` then finds the supervisor and redeploys nothing.
+`TestDeploy_DSHostDeploy_ANewDevSetupRunsUnderTheSupervisor`, `TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor`,
 `TestStandup_ReportSaysWhatTheSupervisorStepDid`.
 
 **A move's waits** are never silent: a client that asked for progress hears from zcp at least
@@ -2262,7 +2241,7 @@ Stages []StageRef `json:"stages,omitempty"`
   serve`, removes the old keeper's `zerops@devservers-*` units (`TestRetireDevServerKeeper`,
   `TestRetireDevServerKeeperAtBoot_RemovesKeeperUnits_NeverFailsInit`). Its `dev-servers.json` record stays
   until each host moves: a `zerops_deploy` (or batch) self-deploy of a dev service with a record
-  and no supervisor carries the move — the two lines, the kept server declared from the record —
+  and no supervisor carries the move — the `run.start`, the kept server declared from the record —
   so the supervisor brings the server back with no extra redeploy; the host's entry goes once the
   supervisor answers after that deploy, or after a `start` moved the host (decision B,
   `TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor`).
@@ -2451,7 +2430,7 @@ How zcp does it:
   proposed or kept for that head, and the pass says it retries on the next. And the one setup check
   (`ops.CheckPoolSetups`, the check the stand-up runs) names nothing `main` lacks for any part: the
   pool setup named after its pool, the stage setup the stage records, the pool setup's
-  `zcp-devsup run`, its install line and preview ports with `httpSupport`, and `previewPortBase`.
+  `zcp-devsup run` and preview ports with `httpSupport`, and `previewPortBase`.
   Each part's pool then takes from the dev service what pool-migrate gives a pool made from it: its
   vertical scale (never its container counts, so the pool's maximum is the template's default, `devsup.PoolContainerCeiling`, 10),
   its subdomain, its service variables and `sshIsolation` admitting the composing zcp service; its

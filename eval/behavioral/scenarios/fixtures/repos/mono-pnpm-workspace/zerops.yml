@@ -1,7 +1,7 @@
 # F3 (MODEL S3): pnpm + turbo workspace, parts web (static) and api (node);
 # packages/shared is a library. `extends` replaces lists and merges maps
 # (SHAPES C11). The dev setup is today's shape; zcp's supervisor migration adds
-# the two `zcp-devsup` lines (spec-mate §2.8a.2).
+# the `zcp-devsup` start (spec-mate §2.8a.2).
 zerops:
   - setup: base
     build:

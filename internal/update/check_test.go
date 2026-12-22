@@ -326,35 +326,4 @@ func TestNewChecker_ZCPUpdateURL(t *testing.T) {
 	if c.ReleasesURL != "http://mock.local" {
 		t.Errorf("ReleasesURL = %q, want mock URL", c.ReleasesURL)
 	}
-
-	t.Setenv("ZCP_UPDATE_URL", "")
-	if got := NewAssetChecker("0.1.0").ReleasesURL; got != "https://get.zerops.io/zcp/releases" {
-		t.Errorf("a release's companion files are read from %q, not Zerops' own address", got)
-	}
-}
-
-// A dev setup's install line names the zcp-devsup of the newest release when
-// that release ships it, and no line when it does not.
-// witness: internal/update/check.go | case status == http.StatusNotFound: → case status == http.StatusGone:
-func TestLatestAssetURL(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, asset, base, want string
-	}{
-		{name: "the newest release ships it", asset: "zcp-devsup-linux-amd64", base: defaultReleasesURL,
-			want: "https://github.com/zeropsio/zcp/releases/download/v9.251.1/zcp-devsup-linux-amd64"},
-		{name: "the newest release does not", asset: "zcp-devsup-nope", base: defaultReleasesURL},
-		{name: "a private deployment's download base", asset: "zcp-devsup-linux-amd64", base: "https://mirror.example",
-			want: "https://mirror.example/download/v9.251.1/zcp-devsup-linux-amd64"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c := &Checker{ReleasesURL: tt.base, HTTPClient: &http.Client{Transport: recordedReleasesPage(t, tt.base)}}
-			got, err := c.LatestAssetURL(t.Context(), tt.asset)
-			if err != nil || got != tt.want {
-				t.Errorf("= %q, %v; want %q", got, err, tt.want)
-			}
-		})
-	}
 }

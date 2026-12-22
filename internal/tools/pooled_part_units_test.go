@@ -585,6 +585,44 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 	}
 }
 
+// listedRepos is partRepositories answering only the application's repository
+// list.
+type listedRepos struct {
+	partRepositories
+	rows []hq.AppRepo
+	err  error
+}
+
+func (r listedRepos) AppRepos(context.Context, string) ([]hq.AppRepo, error) { return r.rows, r.err }
+
+// PP-TRUNK — The birth takes the repository's own name for its main branch
+// from HQ's list of the application's repositories, and says "main" only when
+// that is its name or the list does not say.
+// witness: internal/tools/pooled_part.go | return listed[i].Main.Branch → return ""
+// witness: internal/tools/pooled_part.go | return r.Name == repository }) → return r.Name != repository })
+func TestTrunkOf_PPTrunk_TheRepositorysOwnNameForItsMain(t *testing.T) {
+	t.Parallel()
+	row := func(name, branch string) hq.AppRepo { return hq.AppRepo{Name: name, Main: hq.RepoMain{Branch: branch}} }
+	tests := []struct {
+		name  string
+		repos listedRepos
+		want  string
+	}{
+		{name: "another name", repos: listedRepos{rows: []hq.AppRepo{row("group", "main"), row("app", "trunk")}}, want: "trunk"},
+		{name: "main", repos: listedRepos{rows: []hq.AppRepo{row("app", "main"), row("docs", "trunk")}}},
+		{name: "a repository the list lacks", repos: listedRepos{rows: []hq.AppRepo{row("docs", "trunk")}}},
+		{name: "no list", repos: listedRepos{err: errors.New("HQ does not answer")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := trunkOf(t.Context(), tt.repos, "app-1", "app"); got != tt.want {
+				t.Errorf("trunkOf = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // PP-FOLLOWED-EMPTY — A repository whose code is kept in Mate, following its
 // origin, while its main is still HQ's empty first commit gets no seed: the
 // birth is refused naming the origin and that HQ brings the code in as main,

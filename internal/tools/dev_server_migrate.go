@@ -44,7 +44,7 @@ type migrationTimes struct {
 // sentence tells the agent once what changed in which files, and where the
 // edit went.
 func (m *devServerMigration) sentence() string {
-	return fmt.Sprintf("zcp moved %s onto the dev-server supervisor: setup %q in %s now installs and runs zcp-devsup (run.prepareCommands, run.start), %s declares %q, and %s was redeployed once with uncommitted work kept. %s",
+	return fmt.Sprintf("zcp moved %s onto the dev-server supervisor: setup %q in %s now runs zcp-devsup (run.start), %s declares %q, and %s was redeployed once with uncommitted work kept. %s",
 		m.hostname, m.setup, m.yamlFile, devsup.DeclarationPath, m.name, m.hostname, m.landed)
 }
 
@@ -58,8 +58,8 @@ const reasonMigrationDeployFailed = "supervisor_redeploy_failed"
 const reasonCrewWorkUnsaved = "crew_work_unsaved"
 
 // migrateToSupervisor moves hostname's dev setup onto the supervisor and then
-// starts the server under it: declares the server, adds the two lines to the
-// dev setup, redeploys the dev service once from inside (the supervisor then
+// starts the server under it: declares the server, makes zcp-devsup the dev
+// setup's run.start, redeploys the dev service once from inside (the supervisor then
 // starts every declared server) and answers as the start would.
 func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevServerDeps, p ops.DevServerParams) (*devServerMigration, *ops.DevServerResult, error) {
 	host := p.Hostname
@@ -68,7 +68,7 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 			host+"'s dev setup does not run the dev-server supervisor, and this zcp cannot redeploy it",
 			"Run zcp where it can deploy (the zcp service of the project) and start the dev server again.")
 	}
-	url, err := d.Devsup.URL(ctx)
+	url, err := d.Devsup.URL()
 	if err != nil {
 		return nil, nil, platform.NewPlatformError(platform.ErrInvalidParameter,
 			host+"'s dev setup does not run the dev-server supervisor yet: "+err.Error(), "")
@@ -108,7 +108,7 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 	onProgress := buildProgressCallback(ctx, req)
 	// Landed before the redeploy, so the redeploy ships it from git.
 	m := &devServerMigration{hostname: host, setup: setup, yamlFile: file, name: name,
-		landed: landOwnEdit(ctx, d.SSH, onProgress, base, supervisorEdit(host, root, setup, adopted.Download, []string{file, devsup.DeclarationPath},
+		landed: landOwnEdit(ctx, d.SSH, onProgress, base, supervisorEdit(host, root, setup, []string{file, devsup.DeclarationPath},
 			fmt.Sprintf("It declares %s's dev server %q in %s, so the supervisor starts it.", host, name, devsup.DeclarationPath)))}
 	began := time.Now()
 	// The server numbers the call's notifications and holds the answer after
@@ -140,30 +140,17 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 	return m, result, err
 }
 
-// DevsupSource finds the zcp-devsup a dev setup installs (ops.DevsupURL):
-// Latest is the newest published release's asset, "" when it ships none (nil
-// finds none); Override (ZCP_DEVSUP_URL) replaces it.
+// DevsupSource says where a dev setup's zcp-devsup comes from.
 type DevsupSource struct {
-	Latest   func(ctx context.Context) (string, error)
+	// Override (ZCP_DEVSUP_URL) is a build to download in place of the
+	// zcp-devsup Zerops puts in every container.
 	Override string
 }
 
-// URL is the zcp-devsup download a dev setup installs: the override, else
-// the newest release's asset.
-func (s DevsupSource) URL(ctx context.Context) (string, error) {
-	latest := ""
-	if s.Override == "" && s.Latest != nil {
-		found, err := s.Latest(ctx)
-		if err != nil {
-			return "", fmt.Errorf("find the newest zcp release: %w", err)
-		}
-		latest = found
-	}
-	url, err := ops.DevsupURL(latest, s.Override)
-	if err != nil {
-		return "", fmt.Errorf("devsup download: %w", err)
-	}
-	return url, nil
+// URL is the download a dev setup installs zcp-devsup from, "" for the file
+// Zerops provides.
+func (s DevsupSource) URL() (string, error) {
+	return ops.DevsupURL(s.Override)
 }
 
 // devSetupMove is what a deploy carried onto the dev-server supervisor.
@@ -221,7 +208,7 @@ func superviseDevSetup(ctx context.Context, say ops.ProgressCallback, client pla
 
 // carryKeptServer makes a deploy of target bring back the dev server the
 // deleted keeper kept there (orchestrator decision B): without the
-// supervisor, the dev setup gains its two lines and the kept server is
+// supervisor, the dev setup starts it from run.start and the kept server is
 // declared from the record, so the supervisor this deploy starts runs it. On
 // the supervisor already, the record has nothing left to bring back.
 func carryKeptServer(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHDeployer, stateDir string, src DevsupSource, target, setup, workingDir string, kept keeperRecord) (devSetupMove, error) {
@@ -240,7 +227,7 @@ func carryKeptServer(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHD
 	lost := func(err error) error {
 		return fmt.Errorf("the dev server zcp kept on %s does not come back after this deploy (start it with zerops_dev_server action=start hostname=%q): %w", target, target, err)
 	}
-	url, err := src.URL(ctx)
+	url, err := src.URL()
 	if err != nil {
 		return devSetupMove{}, lost(err)
 	}
@@ -265,25 +252,21 @@ func carryKeptServer(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHD
 	if repoDir(root) == repoDir(workingDir) {
 		files = append(files, devsup.DeclarationPath)
 	}
-	landed := landOwnEdit(ctx, ssh, say, base, supervisorEdit(target, workingDir, adopted.Setup, adopted.Download, files,
+	landed := landOwnEdit(ctx, ssh, say, base, supervisorEdit(target, workingDir, adopted.Setup, files,
 		fmt.Sprintf("It declares %q, the dev server an older zcp kept on %s, in %s, so the supervisor starts it.", name, target, devsup.DeclarationPath)))
 	return devSetupMove{
-		sentence: fmt.Sprintf("Before this deploy zcp put %s under the dev-server supervisor and declared %q, the dev server zcp kept there: setup %q in %s now installs and runs zcp-devsup (run.prepareCommands, run.start) and %s declares it, so the supervisor starts it after this deploy. %s",
+		sentence: fmt.Sprintf("Before this deploy zcp put %s under the dev-server supervisor and declared %q, the dev server zcp kept there: setup %q in %s now runs zcp-devsup (run.start) and %s declares it, so the supervisor starts it after this deploy. %s",
 			target, name, adopted.Setup, adopted.File, devsup.DeclarationPath, landed),
 		keptServer: true,
 	}, nil
 }
 
-// superviseNewDevSetup writes the supervisor's two lines into the dev setup a
-// dev service deploys for the first time (docs/spec-mate.md §2.8a.2), so its
-// first dev-server start finds the supervisor and redeploys nothing; a
-// zcp-devsup line the dev setup already carries stays as written, whichever
-// release it names. On a dev service deployed before it moves that line only
-// when the supervisor running there cannot run what zcp writes
-// (repinDevSetup); a dev setup without the line stays as written (its first
-// start migrates it). It changes nothing when the target is not a dev-mode
-// dynamic runtime's self-deploy or no zcp-devsup is published or named yet —
-// the dev setup keeps today's shape.
+// superviseNewDevSetup makes zcp-devsup the run.start of the dev setup a dev
+// service deploys for the first time (docs/spec-mate.md §2.8a.2), so its first
+// dev-server start finds the supervisor and redeploys nothing. A dev setup
+// deployed before stays as written, except its zcp-devsup download line
+// (replaceDevsupDownload). It changes nothing when the target is not a
+// dev-mode dynamic runtime's self-deploy.
 // It edits the dev setup in workingDir, the folder the deploy runs from, and a
 // variant-B dev service's supervisor runs on its code volume; what it edits it
 // lands as a commit of its own before the push (landOwnEdit). It returns the
@@ -300,12 +283,12 @@ func superviseNewDevSetup(ctx context.Context, say ops.ProgressCallback, client 
 	if err != nil || !isDeferredStartTarget(meta, svc, target) {
 		return devSetupMove{}, nil //nolint:nilerr // not a dev-mode dynamic runtime here, or no service read: the first start migrates it
 	}
-	url, err := src.URL(ctx)
+	url, err := src.URL()
 	if err != nil {
-		return devSetupMove{}, nil //nolint:nilerr // no zcp-devsup published or named yet: today's shape, the first start migrates it
+		return devSetupMove{}, fmt.Errorf("dev-server supervisor: %w", err)
 	}
 	if meta.IsDeployed() {
-		return repinDevSetup(ctx, say, ssh, target, setup, url, workingDir, meta.WorkingDirFor(target))
+		return replaceDevsupDownload(ctx, say, ssh, target, setup, url, workingDir, meta.WorkingDirFor(target))
 	}
 	base := readOwnEditBase(ctx, ssh, target, workingDir)
 	adopted, err := ops.AdoptSupervisorInDevSetup(ctx, ssh, target, setup, url, workingDir, meta.WorkingDirFor(target))
@@ -315,19 +298,19 @@ func superviseNewDevSetup(ctx context.Context, say ops.ProgressCallback, client 
 	if !adopted.Changed {
 		return devSetupMove{}, nil
 	}
-	landed := landOwnEdit(ctx, ssh, say, base, supervisorEdit(target, workingDir, adopted.Setup, adopted.Download, []string{adopted.File}, ""))
-	return devSetupMove{sentence: fmt.Sprintf("Before this first deploy zcp put %s under the dev-server supervisor: setup %q in %s now installs and runs zcp-devsup (run.prepareCommands, run.start), which runs your dev servers — zerops_dev_server action=start hostname=%q starts one. %s",
+	landed := landOwnEdit(ctx, ssh, say, base, supervisorEdit(target, workingDir, adopted.Setup, []string{adopted.File}, ""))
+	return devSetupMove{sentence: fmt.Sprintf("Before this first deploy zcp put %s under the dev-server supervisor: setup %q in %s now runs zcp-devsup (run.start), which runs your dev servers — zerops_dev_server action=start hostname=%q starts one. %s",
 		target, adopted.Setup, adopted.File, target, landed)}, nil
 }
 
-// repinDevSetup points the zcp-devsup line of a deployed dev service's dev
-// setup at url only when the supervisor running there cannot run what zcp
-// writes (ops.DevServers.CannotRunWhatZcpWrites; docs/spec-mate.md §2.8a.2):
-// a newer release out since is no reason to change the person's file in the
-// middle of their change, and the deploy the agent asked for installs it, so
-// nothing redeploys on its own. root is the repository root the supervisor
-// runs on.
-func repinDevSetup(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHDeployer, target, setup, url, workingDir, root string) (devSetupMove, error) {
+// replaceDevsupDownload takes the zcp-devsup download line out of the dev setup
+// of a deployed dev service, or points it at url when that is set. It does so
+// only when the supervisor running there cannot run what zcp writes
+// (ops.DevServers.CannotRunWhatZcpWrites; docs/spec-mate.md §2.8a.2), because
+// any other time it would change the person's file in the middle of their
+// change. The deploy the agent asked for puts it in effect. root is the
+// repository root the supervisor runs on.
+func replaceDevsupDownload(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHDeployer, target, setup, url, workingDir, root string) (devSetupMove, error) {
 	// A read that fails names no supervisor zcp knows to be too old, and
 	// nothing moves.
 	ds, _ := ops.ReadDevServers(ctx, ssh, target, root)
@@ -336,21 +319,28 @@ func repinDevSetup(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHDep
 		return devSetupMove{}, nil
 	}
 	base := readOwnEditBase(ctx, ssh, target, workingDir)
-	file, used, from, err := ops.RepinSupervisorInDevSetup(ctx, ssh, target, setup, url, workingDir)
+	file, used, from, err := ops.ReplaceDevsupDownloadInDevSetup(ctx, ssh, target, setup, url, workingDir)
 	if err != nil {
 		return devSetupMove{}, fmt.Errorf("dev-server supervisor: %w", err)
 	}
 	if from == "" {
 		return devSetupMove{}, nil
 	}
-	release := devsupRelease(url)
+	subject := "zcp: run the zcp-devsup Zerops provides in setup " + used
+	did := fmt.Sprintf("zcp removed the zcp-devsup download line (%s) from setup %q of %s", devsupRelease(from), used, file)
+	effect := "runs the zcp-devsup Zerops provides"
+	if url != "" {
+		subject = fmt.Sprintf("zcp: install zcp-devsup %s in setup %s", devsupRelease(url), used)
+		did = fmt.Sprintf("zcp changed the zcp-devsup download in setup %q of %s from %s to %s", used, file, devsupRelease(from), devsupRelease(url))
+		effect = "installs that download"
+	}
 	landed := landOwnEdit(ctx, ssh, say, base, ownEdit{host: target, dir: workingDir, files: []string{file},
-		subject: fmt.Sprintf("zcp: install zcp-devsup %s in setup %s", release, used),
-		body:    fmt.Sprintf("zcp moved the release setup %s installs from %s to %s, because %s. This commit holds only the line zcp rewrote.", used, devsupRelease(from), release, why)})
-	repinned := fmt.Sprintf("Before this deploy zcp re-pinned zcp-devsup in setup %q of %s from %s to %s, because %s", used, file, devsupRelease(from), release, why)
+		subject: subject,
+		body:    fmt.Sprintf("%s, because %s. This commit holds only that edit.", did, why)})
+	edited := fmt.Sprintf("Before this deploy %s, because %s", did, why)
 	return devSetupMove{
-		sentence:       fmt.Sprintf("%s; this deploy installs it. %s", repinned, landed),
-		failedSentence: fmt.Sprintf("%s; this deploy failed, so the next successful deploy of %s installs it. %s", repinned, target, landed),
+		sentence:       fmt.Sprintf("%s; after this deploy %s %s. %s", edited, target, effect, landed),
+		failedSentence: fmt.Sprintf("%s; this deploy failed, so %s %s only after its next successful deploy. %s", edited, target, effect, landed),
 	}, nil
 }
 

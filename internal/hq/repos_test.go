@@ -20,7 +20,7 @@ func TestClient_AppRepos_ReadsEachRepositorysRemote(t *testing.T) {
 		`"remote":{"url":"https://github.com/acme/api","repositoryId":null,"keptAt":"2026-10-28T09:00:00.000Z","keptBy":"u-1","expiresAt":null,"invalidSince":null,"via":"token"}},` +
 		`{"name":"appdev","url":"https://hq.example/git/org-1/a1/appdev.git","mainHead":"abc","updatedAt":"2026-10-28T09:00:00.000Z",` +
 		`"remote":{"url":"https://github.com/acme/app","repositoryId":"42","keptAt":"2026-10-28T09:00:00.000Z","keptBy":"u-1","expiresAt":null,"invalidSince":null,` +
-		`"via":"app","divergedSince":"2026-10-28T10:00:00.000Z","governance":"governed"}},` +
+		`"via":"app","divergedSince":"2026-10-28T10:00:00.000Z","governance":"governed"},"main":{"branch":"trunk","head":"abc","movedAt":null,"movedBy":null}},` +
 		`{"name":"web","url":"https://hq.example/git/org-1/a1/web.git","mainHead":null,"updatedAt":"2026-10-28T09:00:00.000Z","remote":null}]}`
 	client, calls := answering(t, repos)
 
@@ -30,7 +30,7 @@ func TestClient_AppRepos_ReadsEachRepositorysRemote(t *testing.T) {
 	}
 	want := []AppRepo{
 		{Name: "api", Remote: &RepoRemote{URL: "https://github.com/acme/api", Via: RemoteViaToken}},
-		{Name: "appdev", Remote: &RepoRemote{URL: "https://github.com/acme/app", Via: RemoteViaApp, DivergedSince: "2026-10-28T10:00:00.000Z"}},
+		{Name: "appdev", Remote: &RepoRemote{URL: "https://github.com/acme/app", Via: RemoteViaApp, DivergedSince: "2026-10-28T10:00:00.000Z"}, Main: RepoMain{Branch: "trunk"}},
 		{Name: "web"},
 	}
 	if !reflect.DeepEqual(got, want) {

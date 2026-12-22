@@ -265,6 +265,10 @@ type SupervisorInfo struct {
 	Version   string    `json:"version"`
 	Pid       int       `json:"pid"`
 	StartedAt time.Time `json:"startedAt"`
+	// Formats and Capabilities are the running process's own: the installed
+	// file can be replaced by another release under it.
+	Formats      []int    `json:"formats,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // DeclarationInfo is the declaration as the supervisor last read it; Error is

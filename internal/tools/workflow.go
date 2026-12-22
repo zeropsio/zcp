@@ -547,7 +547,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		if handler := poolMigrateHandler(input); handler != nil {
 			return handler(ctx, poolMigrateDeps{
 				projectID: projectID, client: client, ssh: sshDeployer, stateDir: stateDir, rt: rt,
-				hqAddress: func() string { return hqAddress(rt) }, devsup: cfg.devsup, guidance: cfg.poolGuidance,
+				hqAddress: func() string { return hqAddress(rt) }, guidance: cfg.poolGuidance,
 			}, input)
 		}
 		// New multi-action handler.
@@ -590,8 +590,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 type WorkflowOption func(*workflowToolConfig)
 
 type workflowToolConfig struct {
-	swarm  ops.SwarmFactory
-	devsup DevsupSource
+	swarm ops.SwarmFactory
 	// standup is the server's one stand-up, nil outside a Mate: a Mate's
 	// plan creates its parts pooled through it (pooled_part.go).
 	standup *Standup
@@ -607,12 +606,6 @@ type workflowToolConfig struct {
 // stopped closes at Stop.
 func WithServerWorkForWorkflow(stopped <-chan struct{}, spawn func(func())) WorkflowOption {
 	return func(c *workflowToolConfig) { c.work = serverWork{stopped: stopped, spawn: spawn} }
-}
-
-// WithDevsupForWorkflow names the zcp-devsup this zcp installs, for the line
-// pool-migrate's image step names when a pool setup installs none.
-func WithDevsupForWorkflow(devsup DevsupSource) WorkflowOption {
-	return func(c *workflowToolConfig) { c.devsup = devsup }
 }
 
 // WithStandupForWorkflow gives a Mate's plan the server's one stand-up, which

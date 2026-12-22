@@ -1,12 +1,11 @@
 // Tests for: dev_server_migrate.go — what zcp edits in a person's repository
-// unasked to run the dev servers under zcp-devsup: as little as it can, never
-// a moving release, and landed as a commit of its own (docs/spec-mate.md
+// unasked to run the dev servers under zcp-devsup: as little as it can,
+// landed as a commit of its own (docs/spec-mate.md
 // §2.8a.2 "Binary and delivery").
 
 package tools
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// olderDevsupURL is a release older than testDevsupURL, the newest.
+// olderDevsupURL is the download a dev setup of an earlier zcp names.
 const olderDevsupURL = "https://github.com/zeropsio/zcp/releases/download/v9.220.0/zcp-devsup-linux-amd64"
 
 // ownEditDeployServer registers zerops_deploy for appdev, a dev-mode dev
@@ -46,12 +45,12 @@ func ownEditDeployServer(t *testing.T, c ops.SSHDeployer, deployed bool) *mcp.Se
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }})
+		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
 	return srv
 }
 
-// pinnedDevSetup is todaysDevSetup run under the supervisor zcp-devsup url
-// installs.
+// pinnedDevSetup is todaysDevSetup run under the supervisor, with a line that
+// downloads url unless it is "".
 func pinnedDevSetup(t *testing.T, url string) string {
 	t.Helper()
 	out, _, _, err := ops.AdoptSupervisorYAML([]byte(todaysDevSetup), "dev", "appdev", url, "")
@@ -65,8 +64,8 @@ func pinnedDevSetup(t *testing.T, url string) string {
 // dev setup that already installs zcp-devsup — main's, put under the
 // supervisor by another Mate of the group — keeps the release it names, on the
 // dev service's first deploy and on every later one whose supervisor runs what
-// zcp writes. zcp edits nothing, commits nothing and says nothing of it: a
-// newer release out since is no reason to change the person's file in the
+// zcp writes. zcp edits nothing, commits nothing and says nothing of it: the
+// file Zerops provides is no reason to change the person's file in the
 // middle of their change (live, 2026-10-27 and 2026-10-28).
 func TestDeploy_ADevSetupThatAlreadyRunsTheSupervisor_KeepsTheReleaseItPins(t *testing.T) {
 	t.Parallel()
@@ -102,19 +101,20 @@ func TestDeploy_ADevSetupThatAlreadyRunsTheSupervisor_KeepsTheReleaseItPins(t *t
 			if len(c.Git.Commits) != 0 {
 				t.Errorf("zcp committed %q, want nothing", c.Git.Commits)
 			}
-			if strings.Contains(text, "re-pinned") || strings.Contains(text, "under the dev-server supervisor") {
+			if strings.Contains(text, "download line") || strings.Contains(text, "under the dev-server supervisor") {
 				t.Errorf("the deploy speaks of an edit it did not make: %s", text)
 			}
 		})
 	}
 }
 
-// TestDeploy_ADevSetupWhoseSupervisorCannotRunWhatZcpWrites_IsRePinnedAndSaysWhy:
-// only a supervisor that cannot run the declaration format zcp writes moves
-// the dev setup's pin — to the newest release, inside the deploy the agent
+// TestDeploy_DSDownloadOld_ASupervisorTooOldLosesItsDownloadAndSaysWhy:
+// only a supervisor that cannot run the declaration format zcp writes makes
+// zcp take the download line out of the dev setup, inside the deploy the agent
 // asked for — and the deploy says why, then lands the edit as a commit of its
 // own before the push, so the deploy ships it from git.
-func TestDeploy_ADevSetupWhoseSupervisorCannotRunWhatZcpWrites_IsRePinnedAndSaysWhy(t *testing.T) {
+// witness: internal/tools/dev_server_migrate.go | if from == "" { → if from != "" {
+func TestDeploy_DSDownloadOld_ASupervisorTooOldLosesItsDownloadAndSaysWhy(t *testing.T) {
 	t.Parallel()
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: pinnedDevSetup(t, olderDevsupURL), Git: &devservertest.Repo{Branch: "feat-x"},
 		Installed: true, Running: true, SupervisorVersion: "v9.220.0"}
@@ -125,11 +125,11 @@ func TestDeploy_ADevSetupWhoseSupervisorCannotRunWhatZcpWrites_IsRePinnedAndSays
 	if result.IsError {
 		t.Fatalf("zerops_deploy: %s", text)
 	}
-	if want := pinnedDevSetup(t, testDevsupURL); c.YAML != want {
-		t.Errorf("zerops.yml after the deploy:\n%s\nwant the newest pin and nothing else changed:\n%s", c.YAML, want)
+	if want := pinnedDevSetup(t, ""); c.YAML != want {
+		t.Errorf("zerops.yml after the deploy:\n%s\nwant the download line gone and nothing else changed:\n%s", c.YAML, want)
 	}
 	for _, want := range []string{
-		`zcp re-pinned zcp-devsup in setup \"dev\" of zerops.yml from v9.220.0 to v9.300.0`,
+		`zcp removed the zcp-devsup download line (v9.220.0) from setup \"dev\" of zerops.yml`,
 		`cannot run declaration format 1`,
 		`zcp committed zerops.yml on branch feat-x as a commit of its own`,
 	} {
@@ -137,7 +137,7 @@ func TestDeploy_ADevSetupWhoseSupervisorCannotRunWhatZcpWrites_IsRePinnedAndSays
 			t.Errorf("the deploy does not say %q: %s", want, text)
 		}
 	}
-	if len(c.Git.Commits) != 1 || !strings.Contains(c.Git.Commits[0], "zcp: install zcp-devsup v9.300.0 in setup dev") {
+	if len(c.Git.Commits) != 1 || !strings.Contains(c.Git.Commits[0], "zcp: run the zcp-devsup Zerops provides in setup dev") {
 		t.Errorf("commits = %q, want one of zcp's own", c.Git.Commits)
 	}
 	committedBeforePush(t, c)
@@ -166,7 +166,7 @@ func committedBeforePush(t *testing.T, c *devservertest.Container) {
 // to commit and why.
 func TestDeploy_ZcpsOwnEditToADevSetup_LandsAsACommitOfItsOwn(t *testing.T) {
 	t.Parallel()
-	const subject = "zcp: run setup dev under the dev-server supervisor (zcp-devsup v9.300.0)"
+	const subject = "zcp: run setup dev under the dev-server supervisor"
 	tests := []struct {
 		name        string
 		repo        *devservertest.Repo
@@ -222,7 +222,7 @@ func TestDeploy_ZcpsOwnEditToADevSetup_LandsAsACommitOfItsOwn(t *testing.T) {
 			if !strings.Contains(c.YAML, "start: zcp-devsup run") {
 				t.Fatalf("the dev setup was not put under the supervisor:\n%s", c.YAML)
 			}
-			if !strings.Contains(text, `setup \"dev\" in zerops.yml now installs and runs zcp-devsup`) {
+			if !strings.Contains(text, `setup \"dev\" in zerops.yml now runs zcp-devsup (run.start)`) {
 				t.Errorf("the deploy does not say what changed: %s", text)
 			}
 			for _, want := range tt.wantSays {

@@ -439,9 +439,6 @@ type standupFixture struct {
 	// status is its writer, one for the fixture as one MCP server holds one.
 	statusPath string
 	status     *standupStatus
-	// devsup is the zcp-devsup a dev setup installs; none is published by
-	// default.
-	devsup DevsupSource
 }
 
 // importingClient is the platform while the browser's runtime import is still
@@ -582,7 +579,6 @@ func (f *standupFixture) deps(t *testing.T) standupDeps {
 			authInfo:    &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
 			rtInfo:      runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1", ServiceName: "zcp"},
 			stateDir:    f.stateDir,
-			devsup:      f.devsup,
 		},
 		mounter:        f.mounter,
 		identity:       func() hq.Identity { return f.identity },
@@ -829,13 +825,12 @@ func TestStandup_ASecondCallContinuesAndSkipsWhatIsDone(t *testing.T) {
 
 // TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor
 // (docs/spec-mate.md §2.8a.2): the stand-up's first deploy of a dev half
-// writes the supervisor's two lines into its dev setup as zerops_deploy's
+// puts its dev setup under the supervisor as zerops_deploy's
 // does, so the model's first dev-server start runs under it with no second
 // build, and the next stand-up call reads the server the supervisor runs.
 func TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor(t *testing.T) {
 	t.Parallel()
 	f := newStandupFixture(t)
-	f.devsup = DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }}
 	containers := map[string]*devservertest.Container{}
 	for _, pair := range []string{"medusa", "nextstore"} {
 		containers[pair+"dev"] = &devservertest.Container{YAMLFile: "zerops.yaml", YAML: standupZeropsYAML(pair)}
@@ -846,7 +841,7 @@ func TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor(t *testing.T) {
 	if result, body := f.run(t); result.IsError || body.StandUp != standupDevelopment {
 		t.Fatalf("first call: %s", getTextContent(t, result))
 	}
-	if medusa.Deploys != 1 || !strings.Contains(medusa.YAML, "start: zcp-devsup run\n") || !strings.Contains(medusa.YAML, testDevsupURL) {
+	if medusa.Deploys != 1 || !strings.Contains(medusa.YAML, "start: zcp-devsup run\n") || strings.Contains(medusa.YAML, "prepareCommands") {
 		t.Fatalf("medusadev after the stand-up's first deploy: deploys = %d, zerops.yaml:\n%s", medusa.Deploys, medusa.YAML)
 	}
 	if !medusa.Running {
@@ -854,7 +849,7 @@ func TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor(t *testing.T) {
 	}
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDevServer(srv, DevServerDeps{Client: f.mock, ProjectID: "p1", SSH: f.ssh, StateDir: f.stateDir, Devsup: f.devsup,
+	RegisterDevServer(srv, DevServerDeps{Client: f.mock, ProjectID: "p1", SSH: f.ssh, StateDir: f.stateDir,
 		AuthInfo: &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}})
 	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "medusadev", "command": "npm run dev", "port": 9000})
 	if !a.Running || a.MigratedToSupervisor != nil || medusa.Deploys != 1 {
@@ -882,7 +877,6 @@ func TestStandup_FirstDeployPutsTheDevSetupUnderTheSupervisor(t *testing.T) {
 func TestStandup_ReportSaysWhatTheSupervisorStepDid(t *testing.T) {
 	t.Parallel()
 	f := newStandupFixture(t)
-	f.devsup = DevsupSource{Latest: func(context.Context) (string, error) { return testDevsupURL, nil }}
 	medusa := &devservertest.Container{YAMLFile: "zerops.yaml", YAML: standupZeropsYAML("medusa")}
 	// nextstore's dev setup goes by another name in its zerops.yaml, so
 	// there is no setup "nextstoredev" to edit.

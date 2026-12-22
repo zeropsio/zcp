@@ -776,10 +776,9 @@ func noSupervisorResult(action, hostname string) *DevServerResult {
 }
 
 // leaseNoSupervisorErr refuses a start on a lease whose container runs no
-// supervisor. The move onto the supervisor redeploys a dev service; a lease is
-// a pool container, and what a pool's image carries is its own zerops.yaml's.
-// installed: zcp-devsup is in the image and zcp's start of it (why) did not
-// bring it up.
+// supervisor. The move onto the supervisor redeploys a dev service, and a lease
+// is a pool container. installed: the container has zcp-devsup and zcp's start
+// of it (why) did not bring it up.
 func leaseNoSupervisorErr(l LeaseTargetInfo, installed bool, why string) error {
 	if installed {
 		return platform.NewPlatformError(platform.ErrPreflightFailed,
@@ -788,13 +787,12 @@ func leaseNoSupervisorErr(l LeaseTargetInfo, installed bool, why string) error {
 	}
 	return platform.NewPlatformError(platform.ErrPreflightFailed,
 		fmt.Sprintf("Lease %s (a container of pool %s): %s", l.Alias, l.Pool, leaseNoDevsupSentence),
-		fmt.Sprintf("A dev pool's image carries the supervisor: install zcp-devsup in run.prepareCommands and set run.start to `zcp-devsup run` in the zerops.yaml of pool %s (docs: zerops_knowledge), deploy the pool, release this lease, roll the pool out, then acquire again.", l.Pool))
+		fmt.Sprintf(leaseNoDevsupRemedy, l.Pool))
 }
 
 // leaseNoSupervisorResult answers stop, status and logs on such a lease.
 func leaseNoSupervisorResult(action string, l LeaseTargetInfo, installed bool, why string) *DevServerResult {
-	msg := fmt.Sprintf("Lease %s (a container of pool %s): %s. Install zcp-devsup in run.prepareCommands and set run.start to `zcp-devsup run` in the pool's zerops.yaml; deploy the pool, release this lease, roll the pool out, then acquire again.",
-		l.Alias, l.Pool, leaseNoDevsupSentence)
+	msg := fmt.Sprintf("Lease %s (a container of pool %s): %s. "+leaseNoDevsupRemedy, l.Alias, l.Pool, leaseNoDevsupSentence, l.Pool)
 	if installed {
 		msg = fmt.Sprintf("Lease %s (a container of pool %s) runs no dev-server supervisor, so no dev server runs under zcp there: %s. Its own output is in %s on the lease.",
 			l.Alias, l.Pool, why, leaseSupervisorLog)
@@ -923,7 +921,7 @@ func declarationProblem(ds *DevServers) error {
 	// equally old zcp); name the old supervisor, not a broken file.
 	if msg := ds.OlderThanDeclaration(); msg != "" {
 		return platform.NewPlatformError(platform.ErrInvalidParameter, msg,
-			"Redeploy the dev service (zerops_deploy) so its run.prepareCommands install the zcp-devsup this zcp writes, then start the server again.")
+			"Redeploy the dev service (zerops_deploy), then start the server again.")
 	}
 	if ds.DeclarationErr != nil {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -1130,12 +1128,12 @@ func runtimeRunArgs(server devsup.Server) []string {
 }
 
 // leaseRuntimeUnsupported refuses the newer run contract before any lease
-// state changes and names the pool-image lifecycle that installs it.
+// state changes.
 func leaseRuntimeUnsupported(lease LeaseTargetInfo, v SupervisorVersion) error {
 	return platform.NewPlatformError(platform.ErrPreflightFailed,
 		fmt.Sprintf("Not starting an undeclared dev server on lease %s: pool %s runs zcp-devsup %s, whose `ctl version` does not list run.",
 			lease.Alias, lease.Pool, cmp.Or(v.Version, "of unknown version")),
-		fmt.Sprintf("Point pool %s's zcp-devsup install line at a release that lists run, deploy the pool, release lease %q, roll the pool out, acquire the branch again, then start the server.", lease.Pool, lease.Alias))
+		fmt.Sprintf("Release lease %q and acquire the branch again, which runs the newest zcp-devsup its container has, then start the server.", lease.Alias))
 }
 
 // leaseDraftPort is the forward the supervisor reports for its preview

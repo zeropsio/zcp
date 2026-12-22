@@ -9,15 +9,14 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/devsup"
-	"github.com/zeropsio/zcp/internal/update"
 	"gopkg.in/yaml.v3"
 )
 
 // A dev service whose dev setup predates the supervisor moves onto it on its
-// first zerops_dev_server start: the dev setup gains the two lines that install
-// and run zcp-devsup (docs/spec-mate.md §2.8a.2), the repo gains the
-// declaration of the server being started, and the dev service is redeployed
-// once from inside — uncommitted work stays. Nothing is left on the old path.
+// first zerops_dev_server start: its run.start becomes zcp-devsup
+// (docs/spec-mate.md §2.8a.2), the repo gains the declaration of the server
+// being started, and the dev service is redeployed once from inside, which
+// keeps uncommitted work. Nothing is left on the old path.
 
 // DevsupStart is the dev setup's run.start under the supervisor.
 const DevsupStart = "zcp-devsup run"
@@ -47,46 +46,18 @@ func shellWord(s string) string {
 // DevsupAsset is the release asset zcp-devsup ships as.
 const DevsupAsset = "zcp-devsup-linux-amd64"
 
-// DevsupLatestURL is the zcp-devsup asset of whichever zcp release is the
-// newest when it is fetched: the download a pool setup's install line names
-// when zcp cannot name the release itself (the release list unreadable, or a
-// static page like the pools-and-box theme). The install line follows the
-// redirect (curl -L, wget by default).
-const DevsupLatestURL = update.AssetsURL + "/latest/download/" + DevsupAsset
-
-// DevsupReleaseURL is the zcp-devsup asset of release version, the download a
-// pool's image installs, so the image's own supervisor — the fallback when
-// delivery fails — is a release zcp can name (docs/spec-mate.md §2.8a.2: a pin
-// is needed, and a pin stays). A development build names no release, so its
-// image installs DevsupLatestURL.
-func DevsupReleaseURL(version string) string {
-	if !update.IsRelease(version) {
-		return DevsupLatestURL
-	}
-	return update.AssetsURL + "/download/" + version + "/" + DevsupAsset
-}
-
 // devsupURLRe bounds a download URL to what the prepareCommands line carries
 // inside single quotes.
 var devsupURLRe = regexp.MustCompile(`^https?://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]+/` + DevsupAsset + `$`)
 
-// DevsupURL is where a dev setup's prepareCommands fetch zcp-devsup
-// (docs/spec-mate.md §2.8a.2): override (ZCP_DEVSUP_URL, a dev build's own
-// upload) when set, else latest — the asset of the newest published zcp
-// release, "" when that release does not ship one. Every zcp-devsup release
-// reads format 1, the only one zcp writes, and a release never drops a format.
-func DevsupURL(latest, override string) (string, error) {
-	url := latest
-	if override != "" {
-		url = override
+// DevsupURL checks override (ZCP_DEVSUP_URL, a dev build's own upload), the
+// download a dev setup installs zcp-devsup from in place of the file Zerops
+// puts in every container; "" when there is none.
+func DevsupURL(override string) (string, error) {
+	if override != "" && !devsupURLRe.MatchString(override) {
+		return "", fmt.Errorf("ZCP_DEVSUP_URL %q is not an http(s) URL ending in /%s", override, DevsupAsset)
 	}
-	switch {
-	case url == "":
-		return "", errors.New("no published zcp release ships " + DevsupAsset + " yet, so zcp writes no download line; set ZCP_DEVSUP_URL on the zcp service to a build of it")
-	case !devsupURLRe.MatchString(url):
-		return "", fmt.Errorf("%q is not an http(s) URL ending in /%s", url, DevsupAsset)
-	}
-	return url, nil
+	return override, nil
 }
 
 // DevsupPrepareCommand is the run.prepareCommands line that installs
@@ -97,15 +68,15 @@ func DevsupPrepareCommand(url string) string {
 		`if command -v curl >/dev/null; then curl -fsSL "$u" -o "$f"; else wget -qO "$f" "$u"; fi && chmod 0755 "$f"'`
 }
 
-// AdoptSupervisorYAML puts the dev setup's run under the supervisor: the
-// install line of url in run.prepareCommands — a zcp-devsup line the setup
-// already carries stays as written, whichever release it names, since a newer
-// one out since is no reason to change the person's file — and run.start
-// DevsupStartFor(root) — root is the repository root the supervisor runs on,
-// "" for /var/www — spliced into data so nothing else the user wrote changes.
-// setup names the dev setup; empty picks the only setup, else the one named
-// after hostname, else the one named "dev". It returns the setup it changed;
-// changed is false when both lines are there.
+// AdoptSupervisorYAML puts the dev setup's run under the supervisor: run.start
+// becomes DevsupStartFor(root), where root is the repository root the
+// supervisor runs on ("" for /var/www). Every container has zcp-devsup on its
+// PATH, so nothing installs it, unless url (ZCP_DEVSUP_URL) names another
+// build. A download line the setup already carries stays as written. The lines
+// are spliced into data so nothing else the user wrote changes. setup names
+// the dev setup; empty picks the only setup, else the one named after
+// hostname, else the one named "dev". It returns the setup it changed;
+// changed is false when the setup already runs the supervisor.
 func AdoptSupervisorYAML(data []byte, setup, hostname, url, root string) (out []byte, used string, changed bool, err error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -119,9 +90,9 @@ func AdoptSupervisorYAML(data []byte, setup, hostname, url, root string) (out []
 	if run != nil && run.Kind != yaml.MappingNode {
 		return nil, "", false, fmt.Errorf("zerops.yaml setup %q: run is not a mapping", setup)
 	}
-	want := supervisorLines{prepare: DevsupPrepareCommand(url), start: DevsupStartFor(root)}
-	if line := devsupInstallLine(run); line != "" {
-		want.prepare = line
+	want := supervisorLines{start: DevsupStartFor(root)}
+	if url != "" && devsupInstallLine(run) == "" {
+		want.prepare = DevsupPrepareCommand(url)
 	}
 	src := newYAMLSource(data, &doc)
 	splices, err := supervisorSplices(src, entry, run, setup, want)
@@ -130,7 +101,7 @@ func AdoptSupervisorYAML(data []byte, setup, hostname, url, root string) (out []
 	}
 	out = src.apply(splices)
 	if err := spliceVerified(data, out, setup, want); err != nil {
-		return nil, "", false, fmt.Errorf("zerops.yaml setup %q: %w; add to its run by hand: prepareCommands item %q and start: %s", setup, err, want.prepare, want.start)
+		return nil, "", false, fmt.Errorf("zerops.yaml setup %q: %w; set its run.start to %s by hand", setup, err, want.start)
 	}
 	return out, setup, true, nil
 }
@@ -143,11 +114,16 @@ func devsupInstallLine(run *yaml.Node) string {
 		return ""
 	}
 	for _, item := range prepare.Content {
-		if item.Kind == yaml.ScalarNode && strings.Contains(item.Value, "/"+DevsupAsset) {
+		if isDevsupInstall(item) {
 			return item.Value
 		}
 	}
 	return ""
+}
+
+// isDevsupInstall reports whether a prepareCommands item downloads zcp-devsup.
+func isDevsupInstall(item *yaml.Node) bool {
+	return item.Kind == yaml.ScalarNode && strings.Contains(item.Value, "/"+DevsupAsset)
 }
 
 // devSetupName is the setup a dev service deploys when none is named after it.
@@ -230,10 +206,7 @@ type DevSetupAdoption struct {
 	// File is the config file's name (zerops.yaml or zerops.yml), Setup the
 	// dev setup's.
 	File, Setup string
-	// Download is what its zcp-devsup line installs: the url asked for, or
-	// the one a line the setup already carried names.
-	Download string
-	// Changed is false when both supervisor lines were there.
+	// Changed is false when the setup already runs the supervisor.
 	Changed bool
 }
 
@@ -241,41 +214,20 @@ type DevSetupAdoption struct {
 // folder its deploy runs from, "" for /var/www — so its dev setup runs the
 // supervisor on the repository root given as root (AdoptSupervisorYAML).
 func AdoptSupervisorInDevSetup(ctx context.Context, ssh SSHDeployer, hostname, setup, url, dir, root string) (DevSetupAdoption, error) {
-	a := DevSetupAdoption{Download: url}
+	var a DevSetupAdoption
 	var err error
 	a.File, a.Setup, a.Changed, err = rewriteDevSetup(ctx, ssh, hostname, dir, func(data []byte) ([]byte, string, bool, error) {
-		out, used, changed, err := AdoptSupervisorYAML(data, setup, hostname, url, root)
-		if err == nil {
-			a.Download = devsupDownloadIn(out, used, hostname, url)
-		}
-		return out, used, changed, err
+		return AdoptSupervisorYAML(data, setup, hostname, url, root)
 	})
 	return a, err
 }
 
-// devsupDownloadIn is the download the zcp-devsup line of setup in data
-// installs, fallback when it is unreadable.
-func devsupDownloadIn(data []byte, setup, hostname, fallback string) string {
-	var doc yaml.Node
-	if yaml.Unmarshal(data, &doc) != nil {
-		return fallback
-	}
-	entry, _, err := devSetupEntry(&doc, setup, hostname)
-	if err != nil {
-		return fallback
-	}
-	if line := devsupInstallLine(mappingValue(entry, "run")); line != "" {
-		return pinnedDownload(line)
-	}
-	return fallback
-}
-
-// RepinSupervisorYAML points the zcp-devsup install line the dev setup already
-// carries at url, changing nothing else; from is the download the line named
-// before, "" when the setup carries no such line or it names url already. A
-// dev setup without the line stays as written: the first dev-server start
-// moves it onto the supervisor. setup is picked as in AdoptSupervisorYAML.
-func RepinSupervisorYAML(data []byte, setup, hostname, url string) (out []byte, used, from string, err error) {
+// ReplaceDevsupDownloadYAML takes the zcp-devsup download line out of the dev
+// setup, so its container runs the file Zerops puts there, or points it at url
+// (ZCP_DEVSUP_URL) when that is set. It changes nothing else. from is the
+// download the line named, "" when the setup carries no such line or it names
+// url already. setup is picked as in AdoptSupervisorYAML.
+func ReplaceDevsupDownloadYAML(data []byte, setup, hostname, url string) (out []byte, used, from string, err error) {
 	if !bytes.Contains(data, []byte("/"+DevsupAsset)) {
 		return data, setup, "", nil
 	}
@@ -287,30 +239,32 @@ func RepinSupervisorYAML(data []byte, setup, hostname, url string) (out []byte, 
 	if err != nil {
 		return nil, "", "", err
 	}
-	prepare := mappingValue(mappingValue(entry, "run"), "prepareCommands")
-	if prepare == nil || prepare.Kind != yaml.SequenceNode {
-		return data, setup, "", nil
+	run := mappingValue(entry, "run")
+	line := devsupInstallLine(run)
+	want := supervisorLines{dropPrepare: url == ""}
+	if url != "" {
+		want.prepare = DevsupPrepareCommand(url)
 	}
-	line := DevsupPrepareCommand(url)
-	for _, item := range prepare.Content {
-		if item.Kind == yaml.ScalarNode && strings.Contains(item.Value, "/"+DevsupAsset) && item.Value != line {
-			from = pinnedDownload(item.Value)
-			break
-		}
-	}
-	if from == "" {
+	if line == "" || line == want.prepare {
 		return data, setup, "", nil
 	}
 	src := newYAMLSource(data, &doc)
-	splices, err := prepareSplice(src, prepare, setup, line)
+	var splices []splice
+	byHand := "remove its zcp-devsup line from run.prepareCommands by hand"
+	if want.dropPrepare {
+		splices, err = dropPrepareSplices(src, run)
+	} else {
+		byHand = "replace its zcp-devsup line in run.prepareCommands by hand with: " + want.prepare
+		splices, err = prepareSplice(src, mappingValue(run, "prepareCommands"), setup, want.prepare)
+	}
+	if err == nil {
+		out = src.apply(splices)
+		err = spliceVerified(data, out, setup, want)
+	}
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", fmt.Errorf("zerops.yaml setup %q: %w; %s", setup, err, byHand)
 	}
-	out = src.apply(splices)
-	if err := spliceVerified(data, out, setup, supervisorLines{prepare: line}); err != nil {
-		return nil, "", "", fmt.Errorf("zerops.yaml setup %q: %w; replace its zcp-devsup line in run.prepareCommands by hand with: %s", setup, err, line)
-	}
-	return out, setup, from, nil
+	return out, setup, pinnedDownload(line), nil
 }
 
 // pinnedDownload is the URL a zcp-devsup install line downloads, the whole
@@ -324,14 +278,14 @@ func pinnedDownload(line string) string {
 	return url
 }
 
-// RepinSupervisorInDevSetup rewrites the zerops.yaml in hostname's dir (as
-// AdoptSupervisorInDevSetup) so its dev setup's zcp-devsup line installs url
-// (RepinSupervisorYAML); from is "" when nothing changed.
-func RepinSupervisorInDevSetup(ctx context.Context, ssh SSHDeployer, hostname, setup, url, dir string) (file, used, from string, err error) {
+// ReplaceDevsupDownloadInDevSetup is ReplaceDevsupDownloadYAML on the
+// zerops.yaml in hostname's dir (as AdoptSupervisorInDevSetup); from is ""
+// when nothing changed.
+func ReplaceDevsupDownloadInDevSetup(ctx context.Context, ssh SSHDeployer, hostname, setup, url, dir string) (file, used, from string, err error) {
 	file, used, _, err = rewriteDevSetup(ctx, ssh, hostname, dir, func(data []byte) ([]byte, string, bool, error) {
-		out, used, pinned, err := RepinSupervisorYAML(data, setup, hostname, url)
-		from = pinned
-		return out, used, pinned != "", err
+		out, used, replaced, err := ReplaceDevsupDownloadYAML(data, setup, hostname, url)
+		from = replaced
+		return out, used, replaced != "", err
 	})
 	if err != nil {
 		return file, used, "", err

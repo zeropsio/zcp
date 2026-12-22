@@ -212,9 +212,6 @@ type poolMigrateDeps struct {
 	// hqAddress is the address of this Mate's HQ, "" without one: where the
 	// dev service's origin is in a Mate.
 	hqAddress func() string
-	// devsup finds the zcp-devsup this zcp installs: the line the image step
-	// names for a pool setup that installs none.
-	devsup DevsupSource
 	// guidance remembers the guidance each flow was sent, so an answer
 	// carries each atom once; nil sends every answer's in full.
 	guidance *poolMigrateGuidanceSent
@@ -698,17 +695,9 @@ func poolMigrateImageAnswer(ctx context.Context, d poolMigrateDeps, call *poolMi
 		Root:                  poolMigrateCodeRoot(call.meta),
 		Head:                  head,
 		Pool:                  call.pool,
-		DevSetup:              call.meta.PrimarySetupName,
 		FallbackMaxContainers: devsup.PoolContainerCeiling,
 		PartPools:             call.partPools,
 		SiblingPools:          siblings,
-		InstallURL: func() string {
-			url, err := d.devsup.URL(ctx)
-			if err != nil {
-				return ""
-			}
-			return url
-		},
 	})
 	if err != nil {
 		// The census just read the dev, so this is no refusal: the step

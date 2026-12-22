@@ -133,7 +133,7 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 // BG-CLOSING — see bootstrap_guide_SENTENCES.md.
 // witness: internal/workflow/pooled_words.go | placeholder = true → placeholder = false
 // witness: internal/workflow/pooled_words.go | if born.MainEmpty { → if !born.MainEmpty {
-// witness: internal/workflow/pooled_words.go | where = "It is main of your GitHub repository." → where = "It is on main now."
+// witness: internal/workflow/pooled_words.go | cmp.Or(plan.Birth.Trunk, defaultTrunk) → defaultTrunk
 func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T) {
 	t.Parallel()
 	const app, api = "https://app.example", "https://api.example"
@@ -155,7 +155,11 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 				"Open https://app.example. Once it shows the app", "end your turn",
 			}, never: []string{"GitHub", "does not run yet"}},
 		{name: "kept on GitHub", plan: ServicePlan{Birth: &PooledBirth{OnGitHub: true, Stages: []PooledStage{runs}}},
-			want: []string{"It is main of your GitHub repository.", "What you add to main on GitHub builds here by itself."}, never: []string{"It is on main now"}},
+			want: []string{"It is on main in your GitHub repository.", "What you add to main on GitHub builds here by itself."}, never: []string{"It is on main now"}},
+		{name: "kept on GitHub on another trunk", plan: ServicePlan{Birth: &PooledBirth{OnGitHub: true, Trunk: "trunk", Stages: []PooledStage{runs}}},
+			want: []string{"It is on trunk in your GitHub repository.", "What you add to trunk on GitHub", "\"Draft\" and \"trunk\" kept"}, never: []string{" main"}},
+		{name: "none runs on another trunk", plan: ServicePlan{Birth: &PooledBirth{Trunk: "trunk", Stages: []PooledStage{stage("app", "", "it lacks a database.")}}},
+			want: []string{"code is on trunk and does not run yet", "The code is on trunk, but"}, never: []string{" main"}},
 		{name: "several parts, one with no page", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("web", StageShowsMain, ""), stage("api", StageShowsMain, ""), stage("worker", StageShowsMain, "")}}},
 			want: []string{"Done, it runs: `api` at [this address](https://api.example), `web`, which has no page, and `worker`, which has no page. It is on main now.", "The address stays"}},
 		{name: "one of two does not run", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{runs, stage("api", "", "it lacks a database.")}}},
@@ -192,7 +196,7 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 }
 
 // BG-FIRSTDRAFT — see bootstrap_guide_SENTENCES.md.
-// witness: internal/workflow/pooled_words.go | main = "The repository was empty, so there is nothing on main yet." → main = "Your code is on main."
+// witness: internal/workflow/pooled_words.go | trunk := d.TrunkName() → trunk := defaultTrunk
 // witness: internal/workflow/bootstrap_outputs.go | meta.BornOnDraft = existing.BornOnDraft → meta.BornOnDraft = nil
 func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.T) {
 	t.Parallel()
@@ -201,7 +205,8 @@ func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.
 		want  string
 	}{
 		{BirthDraft{Number: 1}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
-		{BirthDraft{Number: 2, OnGitHub: true}, "Done, it runs in Draft #2. Main of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
+		{BirthDraft{Number: 2, OnGitHub: true}, "Done, it runs in Draft #2. The main branch of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
+		{BirthDraft{Number: 2, OnGitHub: true, Trunk: "trunk"}, "Done, it runs in Draft #2. The trunk branch of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on trunk, it runs from there, at a new address that stays and that you can send on."},
 		{BirthDraft{Number: 1, Pageless: true}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nIt has no page to open. Once it is on main, it runs from there."},
 		{BirthDraft{Number: 1, OnGitHub: true, MainEmpty: true}, "Done, it runs in Draft #1. The repository was empty, so there is nothing on main yet.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
 	} {
@@ -227,14 +232,14 @@ func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.
 
 	dir := t.TempDir()
 	target := BootstrapTarget{Runtime: RuntimeTarget{DevHostname: "apppool", ExplicitStage: "appstage", IsExisting: true}}
-	plan := &ServicePlan{Draft: "mate/p1/3", Birth: &PooledBirth{Draft: 3}}
+	plan := &ServicePlan{Draft: "mate/p1/3", Birth: &PooledBirth{Draft: 3, Trunk: "trunk"}}
 	born := &ServiceMeta{Hostname: "apppool", BootstrappedAt: "2026-12-22", BornOnDraft: plan.birthDraft()}
 	for _, meta := range []*ServiceMeta{born, {Hostname: "apppool", BootstrappedAt: "2026-12-22"}} {
 		if err := writeTargetMeta(dir, target, meta); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := BornOnDraft(dir, 3); got == nil || got.Number != 3 {
+	if got := BornOnDraft(dir, 3); got == nil || got.Number != 3 || got.Trunk != "trunk" {
 		t.Errorf("born on #3 = %+v, want it kept by a later write of the pair", got)
 	}
 	if got := BornOnDraft(dir, 4); got != nil {

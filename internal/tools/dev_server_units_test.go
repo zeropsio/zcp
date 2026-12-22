@@ -167,7 +167,7 @@ func TestDevServer_DSTLeaseRuntime_StartDoesNotEditRepository(t *testing.T) {
 		"command": "python3 -m http.server 3000", "port": 3000,
 	})
 	refusal := getTextContent(t, refused)
-	if !refused.IsError || !strings.Contains(refusal, "does not list run") || !strings.Contains(refusal, "roll the pool out") {
+	if !refused.IsError || !strings.Contains(refusal, "does not list run") || !strings.Contains(refusal, "acquire the branch again") {
 		t.Fatalf("older supervisor refusal = %s", refusal)
 	}
 	if older.Declaration != declaration || older.Servers["dos"] != nil {

@@ -3,7 +3,7 @@
 # Bun, Alpine) runs web + worker, apidev (setup dev-api, Go, Ubuntu) runs api.
 # Volume shape as verified live in mono-v4 LIVE-PROBE-4 H3; /var/www itself is
 # rejected as a mountPath. The dev setups are today's shape; zcp's supervisor
-# migration adds the two `zcp-devsup` lines (spec-mate §2.8a.2, `run --root /var/www/ws`).
+# migration adds the `zcp-devsup` start (spec-mate §2.8a.2, `run --root /var/www/ws`).
 zerops:
   - setup: dev
     build:

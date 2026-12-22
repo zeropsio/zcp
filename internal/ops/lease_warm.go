@@ -191,9 +191,9 @@ type LeasePoolWarm struct {
 	// Clone is what zcp last did to clone the pool's repository into a warm
 	// container (DP-32); nil when it never did.
 	Clone *LeaseWarmClone `json:"clone,omitempty"`
-	// Supervisor is what zcp last did to deliver its supervisor into a warm
-	// container: "older" with the failure in its note, so a warm container on
-	// the image's supervisor is never silent; nil when it never did.
+	// Supervisor is how zcp's last renewal of a warm container's supervisor
+	// ended: "older" with the failure in its note, so that a warm container
+	// left on an older one is never silent. It is nil when there was none.
 	Supervisor *LeaseWarmOutcome `json:"supervisor,omitempty"`
 	Note       string            `json:"note,omitempty"`
 }
@@ -685,45 +685,43 @@ func (w *LeaseWarm) topUpRead(ctx context.Context, d LeaseDeps, rp *resolvedPool
 	return note
 }
 
-// prepareWarmSupervisor uses the warm container by ID, just as the clone
-// does. The SSH update also takes the checkout's lock, because a reservation
+// renewWarmSupervisor uses the warm container by ID, just as the clone
+// does. The renewal also takes the checkout's lock, because a reservation
 // can take the container between this read and the SSH call.
-func (w *LeaseWarm) prepareWarmSupervisor(ctx context.Context, d LeaseDeps, rp *resolvedPool, id string) {
+func (w *LeaseWarm) renewWarmSupervisor(ctx context.Context, d LeaseDeps, rp *resolvedPool, id string) {
 	c, err := d.containerByID(ctx, rp, id)
 	if err != nil || !isWarm(c) || platform.ValidateContainerHostname(c.Hostname) != nil {
 		return
 	}
-	out, err := w.runLaunch(ctx, d.SSH, c.Hostname, leaseSupervisorVersionRead, false)
+	out, err := w.runLaunch(ctx, d.SSH, c.Hostname, leaseSupervisorRenewalRead, false)
 	if err == nil {
-		err = d.SupervisorRelease.swap(ctx, d.SSH, c.Hostname, out, true, false, func() ([]byte, error) {
-			return d.SupervisorRelease.load(ctx)
-		})
+		err = renewSupervisor(ctx, d.SSH, c.Hostname, out, true, false)
 	}
 	if err != nil {
-		note := scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, rp.svc.Name))
+		note := scrubSecrets(leaseSupervisorRenewNote(err), leaseSecrets(d, rp.svc.Name))
 		fmt.Fprintf(os.Stderr, "[zcp] warm container %s: %s\n", c.Hostname, note)
 		// The failure is kept where status and the next acquire's answer read
-		// it, never on stderr alone (LP-SUP-WARM-RECORD); that acquire swaps
+		// it, never on stderr alone (LP-SUP-WARM-RECORD); that acquire tries
 		// again and notes its own failure.
 		w.recordSupervisor(d, rp.svc.Name, LeaseWarmOutcome{Outcome: LeaseWarmSupervisorOlder,
-			Note: fmt.Sprintf("warm container %s keeps the image's supervisor, not this zcp's %s: %s", c.Hostname, d.SupervisorRelease.version(), note)})
+			Note: fmt.Sprintf("warm container %s keeps the supervisor it had: %s", c.Hostname, note)})
 		return
 	}
 	w.recordSupervisor(d, rp.svc.Name, LeaseWarmOutcome{Outcome: LeaseWarmSupervisorCurrent})
 }
 
-// Outcomes of a warm container's supervisor delivery.
+// Outcomes of a warm container's supervisor renewal.
 const (
-	LeaseWarmSupervisorCurrent = "current" // the warm container runs this zcp's supervisor
-	LeaseWarmSupervisorOlder   = "older"   // delivery failed: it keeps the image's
+	LeaseWarmSupervisorCurrent = "current" // the warm container runs the newest zcp-devsup it has
+	LeaseWarmSupervisorOlder   = "older"   // the renewal failed: it keeps the one it had
 )
 
 func warmSupervisorPath(stateDir, pool string) string {
 	return filepath.Join(stateDir, leaseWarmDir, pool+".supervisor.json")
 }
 
-// recordSupervisor keeps what zcp last did to deliver its supervisor into the
-// pool's warm container; a record that cannot be written only leaves status
+// recordSupervisor keeps how zcp's last renewal of the supervisor in the
+// pool's warm container ended; a record that cannot be written only leaves status
 // without it.
 func (w *LeaseWarm) recordSupervisor(d LeaseDeps, pool string, o LeaseWarmOutcome) {
 	if d.StateDir == "" || !leasePoolNameRe.MatchString(pool) {
@@ -733,7 +731,7 @@ func (w *LeaseWarm) recordSupervisor(d LeaseDeps, pool string, o LeaseWarmOutcom
 	_ = writeWarmFile(d.StateDir, warmSupervisorPath(d.StateDir, pool), o)
 }
 
-// readWarmSupervisor is the pool's last supervisor delivery into a warm
+// readWarmSupervisor is the pool's last supervisor renewal in a warm
 // container; nil when there is none.
 func readWarmSupervisor(stateDir, pool string) *LeaseWarmOutcome {
 	if stateDir == "" || !leasePoolNameRe.MatchString(pool) {

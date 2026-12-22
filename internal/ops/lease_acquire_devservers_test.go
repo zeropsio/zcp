@@ -119,7 +119,7 @@ func TestLeaseAcquire_ResultCarriesEachDevServerAsTheAcquireLeftIt(t *testing.T)
 		name string
 		// first is an acquire made before the one whose result is read.
 		first, pools []string
-		// noDevsup: hqpool's image carries no zcp-devsup.
+		// noDevsup: hqpool's container has no zcp-devsup.
 		noDevsup bool
 		want     map[string]struct {
 			server, status, url string
@@ -199,8 +199,8 @@ func TestLeaseAcquire_ResultCarriesEachDevServerAsTheAcquireLeftIt(t *testing.T)
 				}
 			}
 			if tt.noDevsup {
-				if v := views["hqpool-3"]; v.DevServers != nil || v.Reaches != nil || !strings.Contains(v.Note, "not a dev pool") {
-					t.Errorf("hqpool-3 = %+v, want no dev servers and the note that the pool is not a dev pool", v)
+				if v := views["hqpool-3"]; v.DevServers != nil || v.Reaches != nil || !strings.Contains(v.Note, "created before") {
+					t.Errorf("hqpool-3 = %+v, want no dev servers and the note that its container is older", v)
 				}
 			}
 			if n := len(rf.ssh.sent("webpool-7", "@@zcp-devsup listen")) - reads; n != 1 {

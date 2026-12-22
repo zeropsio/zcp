@@ -235,7 +235,7 @@ func runCtl(args []string, stdout, stderr io.Writer) int {
 	}
 	switch a.verb {
 	case "version":
-		return emit(a, stdout, map[string]any{"version": version, "formats": devsup.Formats, "capabilities": devsup.Capabilities}, version)
+		return emit(a, stdout, versionAnswer(a, dir), version)
 	case "logs":
 		return ctlLogs(a, dir, stdout, stderr)
 	}
@@ -286,6 +286,35 @@ func runCtl(args []string, stdout, stderr io.Writer) int {
 		return emit(a, stdout, resp.Copy, string(resp.Copy.Status))
 	}
 	return emit(a, stdout, resp.State, statusText(resp.State))
+}
+
+// runningTimeout bounds the read of the running supervisor for `ctl version`.
+const runningTimeout = 2 * time.Second
+
+// releaseFacts is one zcp-devsup's version and what it can do.
+type releaseFacts struct {
+	Version      string   `json:"version"`
+	Formats      []int    `json:"formats"`
+	Capabilities []string `json:"capabilities"`
+}
+
+// versionAnswer describes this file and, under "running", the supervisor that
+// answers on dir. The two differ once the file is replaced under a running
+// supervisor. "running" is absent when none answers or it does not report
+// its formats.
+func versionAnswer(a ctlArgs, dir string) any {
+	answer := struct {
+		releaseFacts
+		Running *releaseFacts `json:"running,omitempty"`
+	}{releaseFacts: releaseFacts{version, devsup.Formats, devsup.Capabilities}}
+	if !a.json {
+		return answer
+	}
+	resp, err := devsup.Control(dir, devsup.Request{Verb: devsup.VerbStatus}, runningTimeout)
+	if sup := resp.State.Supervisor; err == nil && len(sup.Formats) > 0 {
+		answer.Running = &releaseFacts{sup.Version, sup.Formats, sup.Capabilities}
+	}
+	return answer
 }
 
 func ctlLogs(a ctlArgs, dir string, stdout, stderr io.Writer) int {

@@ -124,8 +124,8 @@ type DevServers struct {
 	// DeclaredVersion is the file's format version as written, even when zcp
 	// cannot parse the rest.
 	DeclaredVersion int
-	// Supervisor is the version and formats `ctl version` reported; empty when
-	// the binary is absent.
+	// Supervisor is what `ctl version` reported; empty when the binary is
+	// absent.
 	Supervisor SupervisorVersion
 	// State is the supervisor's answer to `ctl status`.
 	State devsup.State
@@ -139,13 +139,33 @@ type DevServers struct {
 	Reachable map[int]bool
 }
 
-// SupervisorVersion is `zcp-devsup ctl version`.
+// SupervisorVersion is what `zcp-devsup ctl version` answers about the
+// supervisor zcp talks to: the running one, else the installed file.
 type SupervisorVersion struct {
 	Version string `json:"version"`
 	Formats []int  `json:"formats"`
 	// Capabilities names the ctl verbs and flags this supervisor has that an
 	// older one lacks (devsup.Capabilities); absent from an older answer.
 	Capabilities []string `json:"capabilities,omitempty"`
+}
+
+// UnmarshalJSON prefers the answer's "running" supervisor: the installed file
+// can be a newer release than the process that takes the call. An answer
+// without it, from an older ctl or with none running, describes the file.
+func (v *SupervisorVersion) UnmarshalJSON(data []byte) error {
+	type facts SupervisorVersion
+	var answer struct {
+		facts
+		Running *facts `json:"running"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return fmt.Errorf("zcp-devsup ctl version: %w", err)
+	}
+	*v = SupervisorVersion(answer.facts)
+	if answer.Running != nil {
+		*v = SupervisorVersion(*answer.Running)
+	}
+	return nil
 }
 
 // Supports reports whether the supervisor lists capability: an older ctl
@@ -383,7 +403,7 @@ func (ds *DevServers) OlderThanDeclaration() string {
 	if ds.DeclaredVersion == 0 || len(ds.Supervisor.Formats) == 0 || slices.Contains(ds.Supervisor.Formats, ds.DeclaredVersion) {
 		return ""
 	}
-	return fmt.Sprintf("the supervisor on %s (zcp-devsup %s, declaration formats %v) is older than %s (format %d) — redeploy %s so its prepareCommands install a newer zcp-devsup",
+	return fmt.Sprintf("the supervisor on %s (zcp-devsup %s, declaration formats %v) is older than %s (format %d) — redeploy %s to run a newer one",
 		ds.Hostname, ds.Supervisor.Version, ds.Supervisor.Formats, devsup.DeclarationPath, ds.DeclaredVersion, ds.Hostname)
 }
 
@@ -391,7 +411,7 @@ func (ds *DevServers) OlderThanDeclaration() string {
 // declaration zcp writes — the format zcp writes, or the one the repository's
 // declaration carries, missing from the formats it reports — "" when it can,
 // or when no supervisor answered (docs/spec-mate.md §2.8a.2): the one reason
-// zcp moves the release a dev setup pins.
+// zcp rewrites a dev setup's zcp-devsup download line.
 func (ds *DevServers) CannotRunWhatZcpWrites() string {
 	if ds == nil || ds.Supervisor.Version == "" {
 		return ""

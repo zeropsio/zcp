@@ -122,9 +122,9 @@ func TestPoolTemplate_PTSeedWeb_EveryWebServerTypeZeropsOffers(t *testing.T) {
 }
 
 // PT-SEED-POOL — A seed gives each part a pool setup named after its pool
-// that builds and runs on the part's toolchain, installs zcp-devsup
-// and starts `zcp-devsup run`.
-// witness: internal/ops/pool_template.go | Base:            bases.poolRun, → Base:            bundle.PoolType,
+// that builds and runs on the part's toolchain and starts `zcp-devsup run`,
+// with no download.
+// witness: internal/ops/pool_template.go | Base:  bases.poolRun, → Base:  "swarm@1",
 func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T) {
 	t.Parallel()
 	files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22"}}, seedCatalog())
@@ -141,29 +141,8 @@ func TestPoolTemplate_PTSeedPool_PoolSetupOnPartTypeUnderSupervisor(t *testing.T
 	if pool.Run.Start != "zcp-devsup run" {
 		t.Errorf("pool setup run.start = %q, want %q", pool.Run.Start, "zcp-devsup run")
 	}
-	if !slices.Contains(pool.Run.PrepareCommands, DevsupPrepareCommand(DevsupLatestURL)) {
-		t.Errorf("pool setup prepareCommands = %q, want the zcp-devsup install line", pool.Run.PrepareCommands)
-	}
-}
-
-// PT-DEVSUP-PIN — A pool's image installs the supervisor of a named release.
-// witness: internal/ops/pool_template.go | cmp.Or(p.DevsupURL, DevsupLatestURL) → cmp.Or(DevsupLatestURL, p.DevsupURL)
-func TestPoolTemplate_PTDevsupPin_ImageInstallsANamedRelease(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		version string
-		want    string
-	}{
-		{version: "v9.393.0", want: "https://get.zerops.io/zcp/releases/download/v9.393.0/" + DevsupAsset},
-		{version: "v9.393.0-2-gabcdef", want: DevsupLatestURL},
-	} {
-		files, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@22", StageType: "nodejs@22", DevsupURL: DevsupReleaseURL(tc.version)}}, seedCatalog())
-		if err != nil {
-			t.Fatalf("SeedFiles: %v", err)
-		}
-		if pool := seedSetupsOf(t, files)["apppool"]; !slices.Contains(pool.Run.PrepareCommands, DevsupPrepareCommand(tc.want)) {
-			t.Errorf("zcp %s: prepareCommands = %q, want the install line of %s", tc.version, pool.Run.PrepareCommands, tc.want)
-		}
+	if len(pool.Run.PrepareCommands) != 0 {
+		t.Errorf("pool setup prepareCommands = %q, want none", pool.Run.PrepareCommands)
 	}
 }
 

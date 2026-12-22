@@ -8,12 +8,8 @@ package ops
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -23,38 +19,40 @@ import (
 )
 
 const (
-	imageSupervisorVersion   = "v9.300.0"
-	releaseSupervisorVersion = "v9.301.0"
-	releaseSupervisorBytes   = "verified release executable"
+	imageSupervisorVersion = "v9.300.0"
+	hostSupervisorVersion  = "v9.301.0"
 )
 
-type releaseLeaseContainer struct {
+// supervisedContainer is a leased container with a zcp-devsup of its image
+// (installed) and the one Zerops provides from its host (host, "" for none).
+type supervisedContainer struct {
 	installed      string
+	host           string
 	running        string
 	pid            int
 	busy           bool
 	restartsOnExit bool
-	copyErr        error
-	received       string
+	renewErr       error
+	renewed        bool
 	probed         bool
 	resumed        bool
 }
 
-// releaseLeaseSSH answers the executable's version separately from the
-// running supervisor's. Only the stream sent over SSH can replace the former.
-type releaseLeaseSSH struct {
+// supervisedSSH answers for each container what is installed, what its host
+// provides and what runs. Only a renewal's command changes them.
+type supervisedSSH struct {
 	leaseSSH
 	mu    sync.Mutex
-	hosts map[string]*releaseLeaseContainer
+	hosts map[string]*supervisedContainer
 }
 
-func newReleaseLeaseSSH(hosts map[string]*releaseLeaseContainer) *releaseLeaseSSH {
-	ssh := &releaseLeaseSSH{hosts: hosts}
+func newSupervisedSSH(hosts map[string]*supervisedContainer) *supervisedSSH {
+	ssh := &supervisedSSH{hosts: hosts}
 	ssh.setHandler(ssh.answer)
 	return ssh
 }
 
-func (c *releaseLeaseContainer) status(marker string) []byte {
+func (c *supervisedContainer) status(marker string) []byte {
 	if c.running == "" {
 		return []byte("@@zcp-devsup " + marker + " 2\n")
 	}
@@ -65,7 +63,43 @@ func (c *releaseLeaseContainer) status(marker string) []byte {
 	return fmt.Appendf(nil, "{\"supervisor\":{\"version\":%q,\"pid\":%d},\"servers\":%s}\n@@zcp-devsup %s 0\n", c.running, c.pid, servers, marker)
 }
 
-func (s *releaseLeaseSSH) answer(host, command string) ([]byte, error) {
+func (c *supervisedContainer) versions() []byte {
+	c.probed = true
+	out := fmt.Appendf(nil, "{\"version\":%q}\n@@zcp-devsup version 0\n", c.installed)
+	if c.host == "" {
+		out = append(out, "@@zcp-devsup host 127\n"...)
+	} else {
+		out = fmt.Appendf(out, "{\"version\":%q}\n@@zcp-devsup host 0\n", c.host)
+	}
+	return append(out, c.status("status")...)
+}
+
+// renew carries a renewal's command out as the container's shell would: the
+// older supervisor's exit starts what is installed at that moment.
+func (c *supervisedContainer) renew(command string) ([]byte, error) {
+	if c.renewErr != nil {
+		return nil, c.renewErr
+	}
+	c.renewed = true
+	drop, stop := strings.Index(command, "rm -f -- "+imageDevsup), strings.Index(command, `kill -TERM "$pid"`)
+	atExit := c.installed
+	if drop >= 0 {
+		c.installed = c.host
+		if drop < stop {
+			atExit = c.host
+		}
+	}
+	switch {
+	case stop < 0:
+	case c.restartsOnExit:
+		c.running, c.pid = atExit, c.pid+1
+	default:
+		c.running, c.pid = "", 0
+	}
+	return []byte(c.installed + "\n"), nil
+}
+
+func (s *supervisedSSH) answer(host, command string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.hosts[host]
@@ -73,9 +107,10 @@ func (s *releaseLeaseSSH) answer(host, command string) ([]byte, error) {
 		return nil, fmt.Errorf("unknown container %s", host)
 	}
 	switch {
-	case command == leaseSupervisorVersionRead:
-		c.probed = true
-		return fmt.Appendf(nil, "{\"version\":%q}\n@@zcp-devsup version 0\n", c.installed), nil
+	case command == leaseSupervisorRenewalRead:
+		return c.versions(), nil
+	case strings.Contains(command, "the installed supervisor changed meanwhile"):
+		return c.renew(command)
 	case command == leaseSupervisorStatusRead:
 		return c.status("status"), nil
 	case strings.Contains(command, "@@zcp-devsup declaration"):
@@ -97,60 +132,12 @@ func (s *releaseLeaseSSH) answer(host, command string) ([]byte, error) {
 	return nil, nil
 }
 
-func (s *releaseLeaseSSH) ExecSSHStdin(_ context.Context, host, command string, stdin []byte) ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c := s.hosts[host]
-	if c == nil {
-		return nil, fmt.Errorf("unknown container %s", host)
-	}
-	c.received = string(stdin)
-	if c.copyErr != nil {
-		return nil, c.copyErr
-	}
-	if strings.Contains(command, "flock -w ") {
-		return nil, errors.New("flock: unrecognized option: w")
-	}
-	publish := strings.Index(command, `mv -f "$tmp" "$bin"`)
-	if c.received != releaseSupervisorBytes || publish < 0 {
-		return nil, errors.New("release bytes were not installed at the image path")
-	}
-	if c.running != "" {
-		stop := strings.Index(command, `kill -TERM "$pid"`)
-		if stop < 0 {
-			return nil, errors.New("image supervisor still answers")
-		}
-		if c.restartsOnExit {
-			c.running, c.pid = c.installed, c.pid+1
-			if publish < stop {
-				c.running = releaseSupervisorVersion
-			}
-		} else {
-			c.running, c.pid = "", 0
-		}
-	}
-	c.installed = releaseSupervisorVersion
-	return []byte(c.installed + "\n"), nil
-}
-
-func releaseSupervisorFixture(t *testing.T, cached bool) LeaseSupervisorRelease {
-	t.Helper()
-	r := NewLeaseSupervisorRelease(releaseSupervisorVersion)
-	r.dir = t.TempDir()
-	if cached {
-		if err := os.WriteFile(r.path(), []byte(releaseSupervisorBytes), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return r
-}
-
-func acquireWithReleaseSupervisor(t *testing.T, release LeaseSupervisorRelease, c *releaseLeaseContainer) LeaseView {
+func acquireSupervised(t *testing.T, zcpRelease string, c *supervisedContainer) LeaseView {
 	t.Helper()
 	fx := newLeaseFixture(t)
 	fx.swarm.acquired = acquiredAs(3)
-	fx.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{"devpool-3": c})
-	fx.deps.SupervisorRelease = release
+	fx.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{"devpool-3": c})
+	fx.deps.ZCPRelease = zcpRelease
 	view, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "feature")
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
@@ -158,25 +145,51 @@ func acquireWithReleaseSupervisor(t *testing.T, release LeaseSupervisorRelease, 
 	return view
 }
 
-// witness: internal/ops/lease_supervisor.go | steps = append(append(steps, publish), stop...) → steps = append(append(steps, stop...), publish)
-func TestLeaseAcquire_LPSupAcquire_StartsReleaseSupervisor(t *testing.T) {
+// witness: internal/ops/lease_supervisor.go | plan.version, plan.dropImage = provided, true → plan.version, plan.dropImage = provided, false
+// witness: internal/ops/lease_supervisor.go | plan.pid, plan.status = state.Supervisor.Pid, status.body → plan.status = status.body
+func TestLeaseAcquire_LPSupAcquire_RunsTheNewestTheContainerHas(t *testing.T) {
 	t.Parallel()
-	c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, restartsOnExit: true}
-	view := acquireWithReleaseSupervisor(t, releaseSupervisorFixture(t, true), c)
-	if view.State != LeaseStateHeld || view.SupervisorVersion != releaseSupervisorVersion || c.installed != releaseSupervisorVersion || c.running != releaseSupervisorVersion || c.pid != 12 {
-		t.Errorf("acquire left %s reporting %q, installed %s, running %s (pid %d), note %q; want the platform restart to run the release",
-			view.State, view.SupervisorVersion, c.installed, c.running, c.pid, view.Note)
+	for _, tc := range []struct {
+		name string
+		c    supervisedContainer
+	}{
+		{name: "the image's older download shadows the host's file",
+			c: supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, restartsOnExit: true}},
+		{name: "the host's file was replaced under the running supervisor",
+			c: supervisedContainer{installed: hostSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, restartsOnExit: true}},
+		{name: "none runs",
+			c: supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := tc.c
+			view := acquireSupervised(t, hostSupervisorVersion, &c)
+			if view.State != LeaseStateHeld || view.SupervisorVersion != hostSupervisorVersion || c.installed != hostSupervisorVersion || c.running != hostSupervisorVersion || view.Note != "" {
+				t.Errorf("acquire left %s reporting %q and container %+v, note %q; want the host's version running",
+					view.State, view.SupervisorVersion, c, view.Note)
+			}
+		})
 	}
 }
 
-// witness: internal/ops/lease_supervisor.go | if installed.Version == want { → if installed.Version == "" {
-func TestLeaseAcquire_LPSupSame_KeepsCurrentSupervisor(t *testing.T) {
+// witness: internal/ops/lease_supervisor.go | update.IsRelease(installed) && update.Newer(provided, installed) → update.IsRelease(provided)
+func TestLeaseAcquire_LPSupSame_KeepsTheSupervisor(t *testing.T) {
 	t.Parallel()
-	c := &releaseLeaseContainer{installed: releaseSupervisorVersion, running: releaseSupervisorVersion, pid: 11}
-	view := acquireWithReleaseSupervisor(t, releaseSupervisorFixture(t, true), c)
-	if view.SupervisorVersion != releaseSupervisorVersion || c.received != "" || c.pid != 11 {
-		t.Errorf("acquire reported %q, transferred %q and left pid %d; want the same release and process without a transfer",
-			view.SupervisorVersion, c.received, c.pid)
+	const own = "v9.300.0-3-gabcdef"
+	for _, tc := range []struct{ name, installed, host string }{
+		{name: "the host's version", installed: hostSupervisorVersion, host: hostSupervisorVersion},
+		{name: "the image's is newer than the host's", installed: hostSupervisorVersion, host: imageSupervisorVersion},
+		{name: "no file on the host", installed: imageSupervisorVersion},
+		{name: "a build that is no release", installed: own, host: hostSupervisorVersion},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := &supervisedContainer{installed: tc.installed, host: tc.host, running: tc.installed, pid: 11}
+			view := acquireSupervised(t, hostSupervisorVersion, c)
+			if view.SupervisorVersion != tc.installed || c.renewed || c.pid != 11 {
+				t.Errorf("acquire reported %q and left %+v; want the supervisor and its process kept", view.SupervisorVersion, c)
+			}
+		})
 	}
 }
 
@@ -192,44 +205,44 @@ func TestLeaseAcquire_LPSupHeld_KeepsHeldSupervisor(t *testing.T) {
 			fx := newLeaseFixture(t)
 			fx.swarm.containers = []platform.SwarmContainer{reservedContainer("c-3", 3)}
 			recordLeaseAt(t, fx.stateDir, testPoolHost, "svc-pool", 3, "feature", testRepo, parkNow)
-			c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, resumed: tc.resumed}
-			fx.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{"devpool-3": c})
-			fx.deps.SupervisorRelease = releaseSupervisorFixture(t, true)
+			c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, resumed: tc.resumed}
+			fx.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{"devpool-3": c})
+			fx.deps.ZCPRelease = hostSupervisorVersion
 
 			view, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "feature")
 			if err != nil || view.State != LeaseStateHeld || view.Alias != "devpool-3" || view.Reused != tc.resumed {
 				t.Fatalf("acquire of the held lease = %+v, %v", view, err)
 			}
-			if c.installed != imageSupervisorVersion || c.pid != 11 || c.received != "" || c.probed {
+			if c.installed != imageSupervisorVersion || c.pid != 11 || c.renewed || c.probed {
 				t.Errorf("held container changed: %+v", c)
 			}
-			if want := "runs zcp-devsup " + imageSupervisorVersion + ", older than this zcp's " + releaseSupervisorVersion; !strings.Contains(view.Note, want) {
+			if want := "runs zcp-devsup " + imageSupervisorVersion + ", older than this zcp's " + hostSupervisorVersion; !strings.Contains(view.Note, want) {
 				t.Errorf("note %q: want %q", view.Note, want)
 			}
 		})
 	}
 }
 
-// witness: internal/ops/lease_park.go | if restarted && d.SupervisorRelease.checker != nil { → if !restarted && d.SupervisorRelease.checker != nil {
-func TestLeaseUnpark_LPSupUnpark_StartsReleaseSupervisor(t *testing.T) {
+// witness: internal/ops/lease_park.go | if restarted && d.ZCPRelease != "" { → if !restarted && d.ZCPRelease != "" {
+func TestLeaseUnpark_LPSupUnpark_RunsTheNewestSupervisor(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		parked bool
 		want   string
 	}{
-		{name: "parked", parked: true, want: releaseSupervisorVersion},
+		{name: "parked", parked: true, want: hostSupervisorVersion},
 		{name: "already running", want: imageSupervisorVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			pf := newParkFixture(t, tc.parked)
-			c := &releaseLeaseContainer{installed: imageSupervisorVersion}
+			c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion}
 			if !tc.parked {
 				c.running, c.pid = imageSupervisorVersion, 11
 			}
-			pf.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{"devpool-3": c})
-			pf.deps.SupervisorRelease = releaseSupervisorFixture(t, true)
+			pf.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{"devpool-3": c})
+			pf.deps.ZCPRelease = hostSupervisorVersion
 
 			view, err := pf.unpark(t)
 			if err != nil || view.State != LeaseStateHeld || view.SupervisorVersion != tc.want || c.running != tc.want || c.installed != tc.want {
@@ -240,61 +253,61 @@ func TestLeaseUnpark_LPSupUnpark_StartsReleaseSupervisor(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease_park.go | swapLeaseSupervisor(ctx, d, alias, true, func() → swapLeaseSupervisor(ctx, d, alias, false, func()
+// witness: internal/ops/lease_park.go | renewLeaseSupervisor(ctx, d, alias, true) → renewLeaseSupervisor(ctx, d, alias, false)
 func TestLeaseUnpark_LPSupWoken_EndsTheImageSupervisorItsBootStartedServersUnder(t *testing.T) {
 	t.Parallel()
 	pf := newParkFixture(t, true)
 	// The container's run.start booted the image supervisor, and it started
-	// the declared servers, before zcp's swap reads it.
-	c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true, restartsOnExit: true}
-	pf.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{"devpool-3": c})
-	pf.deps.SupervisorRelease = releaseSupervisorFixture(t, true)
+	// the declared servers, before zcp's renewal reads it.
+	c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true, restartsOnExit: true}
+	pf.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{"devpool-3": c})
+	pf.deps.ZCPRelease = hostSupervisorVersion
 
 	view, err := pf.unpark(t)
-	if err != nil || view.State != LeaseStateHeld || view.SupervisorVersion != releaseSupervisorVersion || c.running != releaseSupervisorVersion || c.installed != releaseSupervisorVersion {
-		t.Errorf("unpark left %s reporting %q and container %+v, note %q, err %v; want the release supervisor running",
+	if err != nil || view.State != LeaseStateHeld || view.SupervisorVersion != hostSupervisorVersion || c.running != hostSupervisorVersion || c.installed != hostSupervisorVersion {
+		t.Errorf("unpark left %s reporting %q and container %+v, note %q, err %v; want the newest supervisor running",
 			view.State, view.SupervisorVersion, c, view.Note, err)
 	}
 }
 
-// witness: internal/ops/lease_warm_clone.go | if d.SupervisorRelease.checker != nil { → if d.SupervisorRelease.checker == nil {
-func TestLeaseAcquire_LPSupWarm_DeliversToWarmTopUp(t *testing.T) {
+// witness: internal/ops/lease_warm_clone.go | if d.ZCPRelease != "" { → if d.ZCPRelease == "" {
+func TestLeaseAcquire_LPSupWarm_RenewsTheWarmTopUp(t *testing.T) {
 	t.Parallel()
 	orch := newWarmOrch(4)
 	orch.add(3, "", true, false, 1)
 	wf := newWarmFixture(t, orch)
 	wf.collect = true
 	warmHost := nodeHostname(4)
-	warm := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 12}
-	wf.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{
-		"devpool-3": {installed: imageSupervisorVersion},
+	warm := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 12}
+	wf.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{
+		"devpool-3": {installed: imageSupervisorVersion, host: hostSupervisorVersion},
 		warmHost:    warm,
 	})
-	wf.deps.SupervisorRelease = releaseSupervisorFixture(t, true)
+	wf.deps.ZCPRelease = hostSupervisorVersion
 
 	wf.acquire(t, "feature")
 	wf.runSpawned()
 
 	free, err := orch.Container(t.Context(), "c-4")
-	if err != nil || !isWarm(free) || warm.installed != releaseSupervisorVersion || warm.running != "" {
-		t.Errorf("new warm container = %+v, %v, executable and process = %+v; want a free warm container with the release binary", free, err, warm)
+	if err != nil || !isWarm(free) || warm.installed != hostSupervisorVersion || warm.running != "" {
+		t.Errorf("new warm container = %+v, %v, executable and process = %+v; want a free warm container on the host's zcp-devsup", free, err, warm)
 	}
 }
 
 // witness: internal/ops/lease_warm.go | w.recordSupervisor(d, rp.svc.Name, LeaseWarmOutcome{Outcome: LeaseWarmSupervisorOlder, → w.recordSupervisor(d, rp.svc.Name, LeaseWarmOutcome{Outcome: LeaseWarmSupervisorCurrent,
-func TestLeaseAcquire_LPSupWarmRecord_FailedWarmDeliveryReachesStatus(t *testing.T) {
+func TestLeaseAcquire_LPSupWarmRecord_FailedWarmRenewalReachesStatus(t *testing.T) {
 	t.Parallel()
 	orch := newWarmOrch(4)
 	orch.add(3, "", true, false, 1)
 	wf := newWarmFixture(t, orch)
 	wf.collect = true
 	warmHost := nodeHostname(4)
-	warm := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 12, copyErr: errors.New("disk full")}
-	wf.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{
-		"devpool-3": {installed: imageSupervisorVersion},
+	warm := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 12, renewErr: errors.New("disk full")}
+	wf.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{
+		"devpool-3": {installed: imageSupervisorVersion, host: hostSupervisorVersion},
 		warmHost:    warm,
 	})
-	wf.deps.SupervisorRelease = releaseSupervisorFixture(t, true)
+	wf.deps.ZCPRelease = hostSupervisorVersion
 
 	wf.acquire(t, "feature")
 	wf.runSpawned()
@@ -304,26 +317,26 @@ func TestLeaseAcquire_LPSupWarmRecord_FailedWarmDeliveryReachesStatus(t *testing
 		t.Fatal(err)
 	}
 	sup := poolWarmOf(t, status).Supervisor
-	if sup == nil || sup.Outcome != LeaseWarmSupervisorOlder || !strings.Contains(sup.Note, "disk full") || !strings.Contains(sup.Note, releaseSupervisorVersion) {
-		t.Errorf("warm supervisor = %+v; want older, naming the failure and this zcp's %s", sup, releaseSupervisorVersion)
+	if sup == nil || sup.Outcome != LeaseWarmSupervisorOlder || !strings.Contains(sup.Note, "disk full") {
+		t.Errorf("warm supervisor = %+v; want older, naming the failure", sup)
 	}
 }
 
-// witness: internal/ops/lease_supervisor.go | if want == "" || running == "" || !update.Newer(want, running) { → if want == "" || running == "" || update.Newer(want, running) {
+// witness: internal/ops/lease_supervisor.go | running == "" || !update.Newer(d.ZCPRelease, running) → running == "" || update.Newer(d.ZCPRelease, running)
 func TestLeaseAcquire_LPSupCurrent_KeptOlderSupervisorNamesBothVersions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
-		c    *releaseLeaseContainer
+		c    *supervisedContainer
 		want string
 	}{
-		{name: "kept for its running servers", c: &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true},
-			want: "runs zcp-devsup " + imageSupervisorVersion + ", older than this zcp's " + releaseSupervisorVersion},
-		{name: "already current", c: &releaseLeaseContainer{installed: releaseSupervisorVersion, running: releaseSupervisorVersion, pid: 11}},
+		{name: "kept for its running servers", c: &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true},
+			want: "runs zcp-devsup " + imageSupervisorVersion + ", older than this zcp's " + hostSupervisorVersion},
+		{name: "already current", c: &supervisedContainer{installed: hostSupervisorVersion, host: hostSupervisorVersion, running: hostSupervisorVersion, pid: 11}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			view := acquireWithReleaseSupervisor(t, releaseSupervisorFixture(t, true), tc.c)
+			view := acquireSupervised(t, hostSupervisorVersion, tc.c)
 			if tc.want == "" {
 				if strings.Contains(view.Note, "older than this zcp") {
 					t.Errorf("note %q: a current supervisor is not called older", view.Note)
@@ -337,121 +350,38 @@ func TestLeaseAcquire_LPSupCurrent_KeptOlderSupervisorNamesBothVersions(t *testi
 	}
 }
 
-type releaseAssetTransport func(*http.Request) (*http.Response, error)
-
-func (f releaseAssetTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
-
-// witness: internal/ops/lease_group.go | m.view.Note = joinNotes(m.view.Note, scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, m.pool))) → m.view.Note = joinNotes(m.view.Note, scrubSecrets(leaseSupervisorSwapNote(nil), leaseSecrets(d, m.pool)))
-func TestLeaseAcquire_LPSupFallback_KeepsImageAndExplainsFailure(t *testing.T) {
+// witness: internal/ops/lease_group.go | scrubSecrets(leaseSupervisorRenewNote(err), leaseSecrets(d, m.pool)) → ""
+func TestLeaseAcquire_LPSupFallback_KeepsTheSupervisorAndExplainsTheFailure(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name   string
-		cached bool
-		want   string
-	}{
-		{name: "missing asset", want: "release asset answered HTTP 404"},
-		{name: "copy failure", cached: true, want: "cannot copy the release binary"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			release := releaseSupervisorFixture(t, tc.cached)
-			release.checker.HTTPClient.Transport = releaseAssetTransport(func(*http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
-			})
-			c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11}
-			if tc.cached {
-				c.copyErr = errors.New(tc.want)
-			}
-			view := acquireWithReleaseSupervisor(t, release, c)
-			if view.State != LeaseStateHeld || view.SupervisorVersion != imageSupervisorVersion || c.installed != imageSupervisorVersion || c.pid != 11 ||
-				!strings.Contains(view.Note, tc.want) {
-				t.Errorf("acquire left %s reporting %q with image process %+v, note %q; want held on the image with %q",
-					view.State, view.SupervisorVersion, c, view.Note, tc.want)
-			}
-		})
+	const cause = "cannot remove the older zcp-devsup"
+	c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, renewErr: errors.New(cause)}
+	view := acquireSupervised(t, hostSupervisorVersion, c)
+	if view.State != LeaseStateHeld || view.SupervisorVersion != imageSupervisorVersion || c.pid != 11 || !strings.Contains(view.Note, cause) {
+		t.Errorf("acquire left %s reporting %q with %+v, note %q; want held on the image's supervisor with %q",
+			view.State, view.SupervisorVersion, c, view.Note, cause)
 	}
 }
 
 // witness: internal/ops/lease_supervisor.go | if !woken && (server.Status != devsup.StatusStopped || server.Desired != devsup.DesiredStopped || server.Pid != 0 || server.Pgid != 0) { → if !woken && (server.Status == devsup.StatusStopped && server.Pgid != 0) {
 func TestLeaseAcquire_LPSupActive_LeavesDeclaredServersRunning(t *testing.T) {
 	t.Parallel()
-	c := &releaseLeaseContainer{installed: imageSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true}
-	view := acquireWithReleaseSupervisor(t, releaseSupervisorFixture(t, true), c)
-	if view.State != LeaseStateHeld || view.SupervisorVersion != imageSupervisorVersion || c.pid != 11 || c.received != "" ||
+	c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, running: imageSupervisorVersion, pid: 11, busy: true}
+	view := acquireSupervised(t, hostSupervisorVersion, c)
+	if view.State != LeaseStateHeld || view.SupervisorVersion != imageSupervisorVersion || c.pid != 11 || c.renewed ||
 		!strings.Contains(view.Note, "existing supervisor has active dev servers") {
-		t.Errorf("acquire left %s reporting %q with image process %+v and note %q; want its declared server left running",
+		t.Errorf("acquire left %s reporting %q with %+v and note %q; want its declared server left running",
 			view.State, view.SupervisorVersion, c, view.Note)
 	}
 }
 
-// witness: internal/ops/lease_supervisor.go | if !update.IsRelease(version) { → if version == "" {
-func TestLeaseAcquire_LPSupDev_SkipsReleaseDelivery(t *testing.T) {
+// witness: internal/ops/lease_supervisor.go | if d.ZCPRelease == "" { → if false {
+func TestLeaseAcquire_LPSupDev_LeavesTheSupervisor(t *testing.T) {
 	t.Parallel()
-	c := &releaseLeaseContainer{installed: imageSupervisorVersion}
-	release := NewLeaseSupervisorRelease("v9.301.0-1-gabcdef")
-	release.dir = t.TempDir()
-	if err := os.WriteFile(release.path(), []byte(releaseSupervisorBytes), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	view := acquireWithReleaseSupervisor(t, release, c)
-	if view.State != LeaseStateHeld || view.SupervisorVersion != imageSupervisorVersion || c.probed || c.received != "" {
-		t.Errorf("development acquire left %s reporting %q with image process %+v; want the image without a delivery probe",
+	c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion}
+	view := acquireSupervised(t, "", c)
+	if view.State != LeaseStateHeld || view.SupervisorVersion != imageSupervisorVersion || c.probed || c.renewed {
+		t.Errorf("development acquire left %s reporting %q with %+v; want the image's supervisor without a renewal read",
 			view.State, view.SupervisorVersion, c)
-	}
-}
-
-// witness: internal/update/asset.go | if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), sum) { → if strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), sum) {
-func TestLeaseAcquire_LPSupChecksum_HoldsOnlyVerifiedReleaseBytes(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		valid bool
-	}{{name: "valid", valid: true}, {name: "corrupt"}} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			release := releaseSupervisorFixture(t, false)
-			release.checker.ReleasesURL = "https://releases.example.test"
-			assetPath := "/download/" + releaseSupervisorVersion + "/" + DevsupAsset
-			digest := sha256.Sum256([]byte(releaseSupervisorBytes))
-			if !tc.valid {
-				digest[0] ^= 0xff
-			}
-			release.checker.HTTPClient.Transport = releaseAssetTransport(func(req *http.Request) (*http.Response, error) {
-				switch req.URL.Path {
-				case assetPath + ".sha256":
-					checksum := fmt.Sprintf("%x  %s\n", digest, DevsupAsset)
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(checksum))}, nil
-				case assetPath:
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(releaseSupervisorBytes))}, nil
-				}
-				return nil, fmt.Errorf("unexpected release request %s", req.URL.Path)
-			})
-
-			_, err := release.load(t.Context())
-			if !tc.valid {
-				if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
-					t.Fatalf("hold corrupt release = %v; want checksum failure", err)
-				}
-				if _, err := os.Stat(release.path()); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("corrupt release left a held asset: %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("hold verified release: %v", err)
-			}
-			release.checker.HTTPClient.Transport = releaseAssetTransport(func(*http.Request) (*http.Response, error) {
-				return nil, errors.New("release source offline after the first fetch")
-			})
-			c := &releaseLeaseContainer{installed: imageSupervisorVersion}
-			view := acquireWithReleaseSupervisor(t, release, c)
-			if view.SupervisorVersion != releaseSupervisorVersion || c.received != releaseSupervisorBytes {
-				t.Errorf("acquire after the first fetch reported %q with %q transferred, note %q; want the held release",
-					view.SupervisorVersion, c.received, view.Note)
-			}
-		})
 	}
 }
 
@@ -483,8 +413,8 @@ func TestLeaseAcquire_EnsuresTheSupervisorAfterTheCheckout(t *testing.T) {
 		{name: "a reused container: none runs, zcp starts it", answer: "@@zcp-devsup check 2\n@@zcp-devsup started 0\n"},
 		{name: "a fresh container: run.start's supervisor answers and is reloaded", answer: "@@zcp-devsup check 0\n"},
 		{
-			name: "no zcp-devsup in the pool's image: not a dev pool", answer: "@@zcp-devsup check 127\n",
-			wantNote: []string{"zcp-devsup", "not a dev pool", "no dev servers"},
+			name: "a container older than Zerops' zcp-devsup", answer: "@@zcp-devsup check 127\n",
+			wantNote: []string{"zcp-devsup", "created before", "no dev servers"},
 		},
 		{
 			name: "the started supervisor does not come up", answer: "@@zcp-devsup check 2\n@@zcp-devsup started 2\nzcp-devsup: boom\n@@zcp-devsup log 0\n",
@@ -645,8 +575,8 @@ func TestDevServer_LeaseSupervisorMissingOrNotComingUp_SaysWhy(t *testing.T) {
 		action    string
 		want      []string
 	}{
-		{name: "no zcp-devsup: start refused", installed: false, action: "start", want: []string{"devpool", "zcp-devsup", "not a dev pool", "run.prepareCommands"}},
-		{name: "no zcp-devsup: status", installed: false, action: "status", want: []string{"devpool", "not a dev pool"}},
+		{name: "no zcp-devsup: start refused", installed: false, action: "start", want: []string{"devpool", "zcp-devsup", "created before", "action=rollout"}},
+		{name: "no zcp-devsup: status", installed: false, action: "status", want: []string{"devpool", "created before"}},
 		{name: "will not come up: start refused", installed: true, action: "start", want: []string{"permission denied", "supervisor.log"}},
 		{name: "will not come up: status", installed: true, action: "status", want: []string{"permission denied"}},
 	}
@@ -700,7 +630,7 @@ func TestLeaseDevServerChecks_NoSupervisor_SaysWhatALeaseNeeds(t *testing.T) {
 		installed bool
 		want      []string
 	}{
-		{name: "no zcp-devsup in the image", installed: false, want: []string{"not a dev pool"}},
+		{name: "a container without zcp-devsup", installed: false, want: []string{"created before"}},
 		{name: "installed, nothing runs it", installed: true, want: []string{"devpool-3", `zerops_dev_server action=status hostname="devpool-3"`}},
 	}
 	for _, tt := range tests {

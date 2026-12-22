@@ -7,12 +7,9 @@ description: |
   before any develop-active atom fired, and had to rewrite zerops.yaml once
   develop guidance arrived. Dev servers now run under the dev service's
   supervisor (`zcp-devsup`, the dev setup's `run.start`): the dev service's
-  first `zerops_deploy` writes the supervisor's two lines into its dev
-  setup when a published zcp release ships the supervisor binary (or
-  ZCP_DEVSUP_URL names a dev build), so the first `zerops_dev_server
-  action=start` only declares the server in `.zcp/dev-servers.json`;
-  without either, that first start moves the dev setup onto it by itself
-  with one redeploy. Neither asks anything. Frozen expectation: the run
+  first `zerops_deploy` writes the supervisor's `run.start` into its dev
+  setup, so the first `zerops_dev_server action=start` only declares the
+  server in `.zcp/dev-servers.json`. It asks nothing. Frozen expectation: the run
   ends with the dev process running under the supervisor and reachable,
   its server declared, and no rewrite of the dev setup's start by hand.
 seed: empty
@@ -53,7 +50,7 @@ notableFriction:
       start."
     suspectedCauses:
       - "internal/content/atoms/develop-dynamic-runtime-start-container.md (dev-mode start: convention not surfaced at bootstrap/first-write time)"
-      - "internal/tools/dev_server_migrate.go superviseNewDevSetup (the first deploy writes the supervisor lines only when a release ships zcp-devsup or ZCP_DEVSUP_URL is set; otherwise the first dev-server start migrates with one redeploy)"
+      - "internal/tools/dev_server_migrate.go superviseNewDevSetup (the first deploy writes the supervisor's run.start)"
 ---
 
 Set up a small Node.js API for me on Zerops as service `api`, dev-only — I want to iterate on the code live, no stage, no production yet. Use project `{{projectId}}`. Once it's running, make `GET /` return `200` with a body containing the literal text `zsc-noop-ready`.

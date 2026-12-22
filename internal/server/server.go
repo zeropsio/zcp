@@ -31,7 +31,6 @@ import (
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/telemetry"
 	"github.com/zeropsio/zcp/internal/tools"
-	"github.com/zeropsio/zcp/internal/update"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -536,14 +535,7 @@ func (s *Server) registerTools() {
 	// (deploy-decomp Phase 7).
 	httpClient := httpc.Within(15 * time.Second)
 
-	// The zcp-devsup a dev setup installs (docs/spec-mate.md §2.8a.2): the
-	// newest published release's asset unless ZCP_DEVSUP_URL names a build.
-	devsup := tools.DevsupSource{
-		Latest: func(ctx context.Context) (string, error) {
-			return update.NewAssetChecker(Version).LatestAssetURL(ctx, ops.DevsupAsset)
-		},
-		Override: os.Getenv("ZCP_DEVSUP_URL"),
-	}
+	devsup := tools.DevsupSource{Override: os.Getenv("ZCP_DEVSUP_URL")}
 
 	// A Mate stands up from its group's recipe in one call (docs/spec-mate.md
 	// D32), and its plan creates its parts pooled through the same stand-up
@@ -558,7 +550,6 @@ func (s *Server) registerTools() {
 	// Read-only tools
 	tools.RegisterWorkflow(s.server, s.client, httpClient, projectID, schemaCache, wfEngine, s.logFetcher, stateDir, s.rtInfo.ServiceName, s.mounter, s.sshDeployer, s.rtInfo, s.authInfo.APIHost,
 		tools.WithPoolOrchestratorsForWorkflow(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))),
-		tools.WithDevsupForWorkflow(devsup),
 		tools.WithStandupForWorkflow(standup),
 		tools.WithServerWorkForWorkflow(s.stopped, s.background.Go))
 	tools.RegisterDiscover(s.server, s.client, projectID, stateDir, wfEngine)

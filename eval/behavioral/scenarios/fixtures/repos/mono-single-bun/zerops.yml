@@ -1,5 +1,5 @@
 # F1 (MODEL S1): one part. The dev setup is today's shape; zcp's supervisor
-# migration adds the two `zcp-devsup` lines (spec-mate §2.8a.2).
+# migration adds the `zcp-devsup` start (spec-mate §2.8a.2).
 zerops:
   - setup: dev
     build:

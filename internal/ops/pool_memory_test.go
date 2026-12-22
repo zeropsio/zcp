@@ -61,7 +61,7 @@ func TestLeaseAcquire_LPPoolMemory_RaisedBeforeAContainerIsAskedFor(t *testing.T
 				WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}}),
 				orch: orch, refused: tt.refused}
 			wf.deps.Client = client
-			wf.deps.SSH = newReleaseLeaseSSH(map[string]*releaseLeaseContainer{
+			wf.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{
 				"devpool-3": {installed: imageSupervisorVersion},
 			})
 

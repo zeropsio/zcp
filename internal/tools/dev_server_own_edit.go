@@ -50,14 +50,14 @@ func readOwnEditBase(ctx context.Context, ssh ops.SSHDeployer, hostname, dir str
 }
 
 // supervisorEdit is the edit that puts setup on hostname under the
-// supervisor download installs; more says what else it holds.
-func supervisorEdit(hostname, dir, setup, download string, files []string, more string) ownEdit {
-	body := "zcp-devsup is the dev-server supervisor zcp drives: run.prepareCommands installs it into the runtime image and run.start runs it. "
+// supervisor; more says what else it holds.
+func supervisorEdit(hostname, dir, setup string, files []string, more string) ownEdit {
+	body := "zcp-devsup is the dev-server supervisor zcp drives, and run.start runs it. "
 	if more != "" {
 		body += more + " "
 	}
 	return ownEdit{host: hostname, dir: dir, files: files,
-		subject: fmt.Sprintf("zcp: run setup %s under the dev-server supervisor (zcp-devsup %s)", setup, devsupRelease(download)),
+		subject: fmt.Sprintf("zcp: run setup %s under the dev-server supervisor", setup),
 		body:    body + "This commit holds only what zcp wrote."}
 }
 

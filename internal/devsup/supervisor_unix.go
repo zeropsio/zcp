@@ -1266,7 +1266,7 @@ func (s *Supervisor) State() State {
 	}
 	st := State{
 		Format:      StateFormat,
-		Supervisor:  SupervisorInfo{Version: s.cfg.Version, Pid: os.Getpid(), StartedAt: s.startedAt},
+		Supervisor:  SupervisorInfo{Version: s.cfg.Version, Pid: os.Getpid(), StartedAt: s.startedAt, Formats: Formats, Capabilities: Capabilities},
 		Declaration: s.decl,
 		Env:         overlayCopy(s.env),
 		Servers:     make(map[string]ServerState, len(rows)),

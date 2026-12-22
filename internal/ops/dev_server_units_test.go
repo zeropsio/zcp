@@ -5,6 +5,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -460,6 +461,30 @@ func TestDevServer_DSDeclaredCwd_MountCwdIsTheRepo(t *testing.T) {
 		isDir := func(dir string) bool { return slices.Contains(tt.dirs, dir) }
 		if got := declaredCwd("", "shoppool-1", tt.cwd, isDir); got != tt.want {
 			t.Errorf("%s: declared cwd %q read as %q, want %q", tt.name, tt.cwd, got, tt.want)
+		}
+	}
+}
+
+// DS-RUNNING-VERSION — What a supervisor can do is read from the one that
+// runs, not from the installed file, and from the file only when no running
+// one answers for itself.
+// witness: internal/ops/dev_server_supervisor.go | *v = SupervisorVersion(*answer.Running) → _ = *answer.Running
+func TestDevServer_DSRunningVersion_TheRunningSupervisorDecides(t *testing.T) {
+	t.Parallel()
+	const file = `"version":"v9.301.0","formats":[1,2],"capabilities":["env","wait"]`
+	for _, tt := range []struct {
+		name, answer, version string
+		wait                  bool
+	}{
+		{name: "an older supervisor runs", answer: `{` + file + `,"running":{"version":"v9.300.0","formats":[1],"capabilities":["env"]}}`, version: "v9.300.0"},
+		{name: "none reported", answer: `{` + file + `}`, version: "v9.301.0", wait: true},
+	} {
+		var got SupervisorVersion
+		if err := json.Unmarshal([]byte(tt.answer), &got); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if got.Version != tt.version || got.Supports("wait") != tt.wait {
+			t.Errorf("%s: %+v, want %s with wait %v", tt.name, got, tt.version, tt.wait)
 		}
 	}
 }

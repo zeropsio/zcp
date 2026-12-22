@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,10 +45,6 @@ type PoolPart struct {
 	DevType       string
 	StageType     string
 	MaxContainers int
-	// DevsupURL is the zcp-devsup download the pool's image installs: a named
-	// release (DevsupReleaseURL), so the image's fallback supervisor has a
-	// version zcp can read; "" names DevsupLatestURL.
-	DevsupURL string
 }
 
 // maxContainers is the pool's maxContainers the preview ports follow.
@@ -201,10 +196,9 @@ func poolSetupOf(p PoolPart, bases seedPartBases, previewPortBase int) seedSetup
 		Setup: p.Pool,
 		Build: seedBuild{Base: bases.build},
 		Run: seedRun{
-			Base:            bases.poolRun,
-			Ports:           ports,
-			PrepareCommands: []string{DevsupPrepareCommand(cmp.Or(p.DevsupURL, DevsupLatestURL))},
-			Start:           DevsupStart,
+			Base:  bases.poolRun,
+			Ports: ports,
+			Start: DevsupStart,
 		},
 	}
 }
@@ -406,8 +400,8 @@ func SeedCloseDone(err error) bool {
 // whose dev-server declaration content is declaration ("" for a file it does
 // not hold) lacks for parts, one line per gap naming the setup or the key:
 // each part's pool setup and stage setup, the pool setup's `zcp-devsup run`,
-// its zcp-devsup install line and its preview ports with httpSupport, and the
-// declaration's previewPortBase. Empty: main holds them all.
+// its preview ports with httpSupport, and the declaration's previewPortBase.
+// Empty: main holds them all.
 func CheckPoolSetups(zeropsYaml, declaration string, parts []PoolPart) []string {
 	var lacks []string
 	var doc *ZeropsYmlDoc
@@ -452,9 +446,6 @@ func CheckPoolSetups(zeropsYaml, declaration string, parts []PoolPart) []string 
 		} else {
 			if msg := poolSetupStartMessage(pool, p.Pool); msg != "" {
 				lacks = append(lacks, msg)
-			}
-			if poolMigrateDevsupLine(yamlStrings(pool.Run.PrepareCommands)) == "" {
-				lacks = append(lacks, poolSetupInstallMessage(p.Pool, ""))
 			}
 			if baseOK {
 				if msg := poolMigratePreviewPortsMessage(pool, p.Pool, base, p.maxContainers()); msg != "" {

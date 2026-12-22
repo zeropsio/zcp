@@ -10,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/update"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -32,8 +33,8 @@ func LeaseDepsFor(client platform.Client, projectID, stateDir string, swarm ops.
 // container run relayed (DP-12, DP-16).
 func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 	deps.MateEnabled = rt.MateEnabled
-	if rt.InContainer {
-		deps.SupervisorRelease = ops.NewLeaseSupervisorRelease(rt.ZCPVersion)
+	if rt.InContainer && update.IsRelease(rt.ZCPVersion) {
+		deps.ZCPRelease = rt.ZCPVersion
 	}
 	// The HQ a repository is recognised on is the one the container rt
 	// presents itself to, read at each acquire, as the wiring reads it for a

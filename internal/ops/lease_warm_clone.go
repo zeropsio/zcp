@@ -406,7 +406,7 @@ func (w *LeaseWarm) cloneLater(ctx context.Context, d LeaseDeps, rp *resolvedPoo
 	w.spawn(func() { w.cloneInto(context.WithoutCancel(ctx), d, rp, ids) })
 }
 
-// cloneInto prepares each container of ids still free. It delivers the
+// cloneInto prepares each container of ids still free. It renews the
 // supervisor, then starts the clone of the pool's recorded repository, each
 // within warmCloneBound, and records the clone outcome. A repository on the
 // Mate's HQ it hands, container by container, to a zcp process of its own
@@ -416,9 +416,9 @@ func (w *LeaseWarm) cloneInto(ctx context.Context, d LeaseDeps, rp *resolvedPool
 	if d.SSH == nil || len(ids) == 0 {
 		return
 	}
-	if d.SupervisorRelease.checker != nil {
+	if d.ZCPRelease != "" {
 		for _, id := range ids {
-			w.prepareWarmSupervisor(ctx, d, rp, id)
+			w.renewWarmSupervisor(ctx, d, rp, id)
 		}
 	}
 	pool := rp.svc.Name

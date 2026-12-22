@@ -1302,9 +1302,9 @@ func draftStanding(kind string) hq.ChangeStanding {
 
 // sitePoolYAML is a zerops.yaml a person wrote with the part site's pool
 // setup as a pool runs it, or, short, without its ports from 4004 on.
-func sitePoolYAML(t *testing.T, birth *pooledBirth, parts []pooledPlanPart, short bool) string {
+func sitePoolYAML(t *testing.T, parts []pooledPlanPart, short bool) string {
 	t.Helper()
-	files, err := ops.SetupFiles(birth.poolParts(parts), schema.Embedded(), "", "", "")
+	files, err := ops.SetupFiles(poolPartsOf(parts), schema.Embedded(), "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1367,7 +1367,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 	t.Run("kept in Mate", func(t *testing.T) {
 		t.Parallel()
 		lab := newNewPartLab(t, false)
-		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, true)})
 		mainBefore := lab.refHead("app", "refs/heads/main")
 		branch := "mate/" + labMate + "/1"
 
@@ -1392,7 +1392,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 			t.Errorf("zcp wrote %s on %s", head, branch)
 		}
 
-		lab.pushAsMate(branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+		lab.pushAsMate(branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, false)})
 		if err := lab.plan(); err != nil {
 			t.Fatalf("the plan after the fix: %v", err)
 		}
@@ -1413,7 +1413,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 		t.Parallel()
 		lab := newNewPartLab(t, false)
 		lab.leaseBranch("add-site")
-		lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+		lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, true)})
 
 		err := lab.plan()
 
@@ -1428,7 +1428,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 	t.Run("kept on GitHub", func(t *testing.T) {
 		t.Parallel()
 		lab := newNewPartLab(t, false)
-		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, true)})
+		lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, true)})
 		lab.hq.mu.Lock()
 		lab.hq.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
 		lab.hq.mu.Unlock()
@@ -1454,7 +1454,7 @@ func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *t
 			t.Fatalf("no change of the Mate is open on %s: the fix has no Draft to go on", branch)
 		}
 
-		lab.pushAsMate(branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+		lab.pushAsMate(branch, map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, false)})
 		if err := lab.plan(); err != nil {
 			t.Fatalf("the plan after the fix: %v", err)
 		}
@@ -1483,7 +1483,7 @@ func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *t
 		{name: "unparsed", main: func(*newPartLab) string {
 			return "zerops:\n  - setup: sitepool\n    build:\n      buildCommands: [true]\n     deployFiles: ./\n"
 		}},
-		{name: "pool without its ports", main: func(lab *newPartLab) string { return sitePoolYAML(t, lab.birth, lab.parts, true) }},
+		{name: "pool without its ports", main: func(lab *newPartLab) string { return sitePoolYAML(t, lab.parts, true) }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1493,7 +1493,7 @@ func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *t
 			if err := lab.plan(); err == nil {
 				t.Fatal("plan over main's broken pair passed, want it refused for the agent's fix")
 			}
-			lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.birth, lab.parts, false)})
+			lab.pushAsMate("add-site", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, false)})
 			if err := lab.plan(); err != nil {
 				t.Fatalf("the plan after the fix: %v", err)
 			}

@@ -312,9 +312,9 @@ func unparkStarted(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec lease
 			v.Note = joinNotes(notes...)
 			return v, nil
 		}
-		if restarted && d.SupervisorRelease.checker != nil {
-			if err := swapLeaseSupervisor(ctx, d, alias, true, func() ([]byte, error) { return d.SupervisorRelease.load(ctx) }); err != nil {
-				notes = append(notes, scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, rec.PoolHostname)))
+		if restarted && d.ZCPRelease != "" {
+			if err := renewLeaseSupervisor(ctx, d, alias, true); err != nil {
+				notes = append(notes, scrubSecrets(leaseSupervisorRenewNote(err), leaseSecrets(d, rec.PoolHostname)))
 			}
 		}
 	}

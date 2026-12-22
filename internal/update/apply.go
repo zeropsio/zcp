@@ -2,10 +2,7 @@ package update
 
 import (
 	"os"
-	"time"
 )
-
-const downloadTimeout = 30 * time.Second
 
 // CanWrite checks if the process can create files in dir.
 func CanWrite(dir string) bool {

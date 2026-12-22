@@ -414,7 +414,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	if failed() {
 		return LeaseAcquireOutcome{}, groupRefusal(ctx, d, members)
 	}
-	deliverGroupSupervisors(ctx, d, fresh)
+	renewGroupSupervisors(ctx, d, fresh)
 	// Every member holds the branch: a concurrent acquire of these keys now
 	// finds them, while the prepare and the supervisor run.
 	unlock()
@@ -1238,17 +1238,16 @@ func runMembers[M any](members []M, fn func(M)) {
 	wg.Wait()
 }
 
-// deliverGroupSupervisors runs while the key locks still exclude another
+// renewGroupSupervisors runs while the key locks still exclude another
 // acquire of these leases. A resumed checkout already held its lease.
-func deliverGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMember) {
-	if d.SSH == nil || d.SupervisorRelease.checker == nil {
+func renewGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMember) {
+	if d.SSH == nil {
 		return
 	}
-	asset := sync.OnceValues(func() ([]byte, error) { return d.SupervisorRelease.load(ctx) })
 	runMembers(fresh, func(m *groupMember) {
 		if !m.checkedOut {
-			if err := swapLeaseSupervisor(ctx, d, m.rec.alias(), false, asset); err != nil {
-				m.view.Note = joinNotes(m.view.Note, scrubSecrets(leaseSupervisorSwapNote(err), leaseSecrets(d, m.pool)))
+			if err := renewLeaseSupervisor(ctx, d, m.rec.alias(), false); err != nil {
+				m.view.Note = joinNotes(m.view.Note, scrubSecrets(leaseSupervisorRenewNote(err), leaseSecrets(d, m.pool)))
 			}
 		}
 	})
