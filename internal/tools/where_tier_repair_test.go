@@ -102,8 +102,8 @@ func TestTierRepair_NPRepairLock_ARepairUnderWayIsLeftToItsHolder(t *testing.T) 
 // its cause while the recipe branch stands where it failed, and the repair
 // that then succeeds forgets it.
 // witness: internal/tools/draft_tier_repair.go | 		if tierChoiceAsked(cause) { → 		if false {
-// witness: internal/tools/draft_tier_repair.go | recipeHead, fmt.Sprintf("it could not read → recipeHead+"x", fmt.Sprintf("it could not read
-// witness: internal/tools/draft_tier_repair.go | 	recordTierRepair(stateDir, c.Number, recipeHead, "") → 	_ = recipeHead
+// witness: internal/tools/draft_tier_repair.go | 			recordTierRepair(stateDir, c.Number, recipeHead, cause) → 			recordTierRepair(stateDir, c.Number, recipeHead+"x", cause)
+// witness: internal/tools/draft_tier_repair.go | 	record("") → 	_ = recipeHead
 // witness: internal/tools/draft_tier_repair.go | 		cause := tierRepairFailed(stateDir, c.Number, c.Heads()[hq.RecipeRepo]) → 		cause := ""
 func TestTierRepair_NPRepairFailed_AFailedRepairReachesTheNextWhere(t *testing.T) {
 	t.Parallel()
