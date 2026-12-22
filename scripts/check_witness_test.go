@@ -492,12 +492,12 @@ func TestReplay_WRCopy_OnDiskOwnerRewrittenInACopyNeverTheCheckout(t *testing.T)
 	}
 }
 
-// witness: scripts/check-witness.go | fn.Name.Name == top || named[fn.Name.Name] > 1 → fn.Name.Name == top
+// witness: scripts/check-witness.go | named[name]++ → _ = name
 func TestReplay_WRCut_OtherCasesReturnAtOnceUnlessNamed(t *testing.T) {
 	dir := t.TempDir()
 	const head = "package p\n\nimport \"testing\"\n\n"
 	write(t, dir, "a_test.go", head+"func TestKept(t *testing.T) { TestCalled(t) }\n\nfunc TestOther(t *testing.T) {\n\tt.Log(1)\n}\n\nfunc helper() {}\n")
-	write(t, dir, "b_test.go", head+"func TestCalled(t *testing.T) { helper() }\n")
+	write(t, dir, "b_test.go", head+"func TestCalled(t *testing.T) { helper() }\n\nconst run = \"-test.run=^TestChild$\"\n\nfunc TestChild(t *testing.T) { helper() }\n")
 	got, err := otherCasesCut(dir, "TestKept")
 	want := map[string][]byte{filepath.Join(dir, "a_test.go"): []byte(head +
 		"func TestKept(t *testing.T) { TestCalled(t) }\n\nfunc TestOther(t *testing.T) { if true { return };\n\tt.Log(1)\n}\n\nfunc helper() {}\n")}

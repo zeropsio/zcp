@@ -788,10 +788,13 @@ func (r runner) overlay(scratch string, item replayItem, sources map[string][]by
 	return file, nil
 }
 
+var testName = regexp.MustCompile(`\bTest\w+`)
+
 // otherCasesCut returns dir's test files with every top-level case but top returning at once, each
 // by its absolute path. The compiler drops what follows, and a mutated run of internal/tools, which
 // holds over two thousand cases, compiles in half the time; the case under replay, the helpers and
-// the line numbers stay. A case another function names stays whole: the replayed one may run it.
+// the line numbers stay. A case another function names, in code or in a string, stays whole: the
+// replayed one may run it.
 func otherCasesCut(dir, top string) (map[string][]byte, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
 	if err != nil {
@@ -810,8 +813,14 @@ func otherCasesCut(dir, top string) (map[string][]byte, error) {
 		}
 		sources[name], parsed[name] = src, file
 		ast.Inspect(file, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok {
-				named[id.Name]++
+			switch n := n.(type) {
+			case *ast.Ident:
+				named[n.Name]++
+			case *ast.BasicLit:
+				// A case runs another in a process of its own by "-test.run=^TestX$".
+				for _, name := range testName.FindAllString(n.Value, -1) {
+					named[name]++
+				}
 			}
 			return true
 		})

@@ -10,7 +10,7 @@
 // compared case-insensitively (SV-READY names TestStandupVerdict_SVReady_…). Every id is mapped
 // before anything runs; one go test command per package selects its cases and reuses cached package
 // results.
-// It prints go test's CPU (user + sys, its test binaries included) and the wall time; neither is a
+// It prints the go commands' CPU (user + sys, the test binaries included) and the wall time; neither is a
 // verdict, since on a shared machine both measure the machine. Everything goes to stderr; the last
 // line is "T1: N cases, CPU (user + sys) C.Cs, wall W.Ws".
 package main
