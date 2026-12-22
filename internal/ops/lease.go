@@ -144,7 +144,7 @@ type LeaseDeps struct {
 	// subdomain serves now, and a note on what it could not do. nil runs none.
 	PublicAccess func(ctx context.Context, alias string) (on bool, note string)
 	// GitRelay reads a branch's ref on a checkout's origin (ReadBranchRef);
-	// nil reads it through this zcp's own `zcp git`.
+	// nil reads it through this zcp's own `zcp git` (ZcpGitRelay).
 	GitRelay GitRelay
 }
 
@@ -271,6 +271,12 @@ type LeaseDraft struct {
 	To   int    `json:"reservedTo"`
 }
 
+// LeasePoolAsleep and LeasePoolStarting are LeaseView.PoolDown's words.
+const (
+	LeasePoolAsleep   = "asleep"
+	LeasePoolStarting = "starting"
+)
+
 // LeaseView is a lease as the agent sees it.
 type LeaseView struct {
 	HolderID          string `json:"-"` // Only the DP-39 CLI answer carries this id.
@@ -292,6 +298,9 @@ type LeaseView struct {
 	// Unverified marks a state read from zcp's own record because the pool's
 	// orchestrator could not be asked (LeaseStatus of every pool).
 	Unverified bool `json:"unverified,omitempty"`
+	// PoolDown is why an unverified lease's pool answers nothing, when its
+	// service says so: LeasePoolAsleep or LeasePoolStarting.
+	PoolDown string `json:"-"`
 	// Reused marks an acquire that returned the lease zcp already held for
 	// the repository, branch and pool instead of taking another container
 	// (DP-17): a client binds nothing to it.
@@ -698,7 +707,13 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 		got, err := listPoolLeases(ctx, d, resolverFrom(d, services), name, byPool[name], false)
 		if err != nil {
 			note := errorNote(err)
-			status.Leases = append(status.Leases, unreadPoolViews(services, name, byPool[name], note)...)
+			views := unreadPoolViews(services, name, byPool[name], note)
+			for i := range views {
+				if views[i].Unverified {
+					views[i].PoolDown = poolDown(err)
+				}
+			}
+			status.Leases = append(status.Leases, views...)
 			status.Unread = append(status.Unread, LeasePoolUnread{Pool: name, Note: note})
 			continue
 		}
@@ -756,6 +771,18 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 			return nil, nil
 		default:
 			return nil, err
+		}
+	}
+	// The orchestrator of a pool that is not running answers nothing, and a
+	// call to it can hang for as long as its caller waits: a listing that
+	// reads the pool so is confirmed by id, and the orchestrator not asked.
+	if d.Client != nil && poolAnswersNothing(rp.svc.Status) {
+		if status, _ := poolRunStatus(ctx, d, rp); poolAnswersNothing(status) {
+			down := poolNotRunningError(pool, "list containers", status, nil)
+			if views, known := unlistedLosses(ctx, d, rp, records, down); known {
+				return views, nil
+			}
+			return nil, down
 		}
 	}
 	containers, err := d.containers(ctx, rp)

@@ -84,6 +84,9 @@ type LeaseSnapshot struct {
 	// Unverified marks a state read from zcp's own record because the pool's
 	// orchestrator did not answer: last known, not confirmed.
 	Unverified bool `json:"unverified"`
+	// PoolDown is why an unverified lease's pool did not answer, when its
+	// service says so: "asleep" or "starting" (ops.LeaseView.PoolDown).
+	PoolDown string `json:"-"`
 	// AcquiredAt is when zcp acquired the lease (RFC 3339, UTC), "" when it
 	// holds no record of it (an unknown holder): the key a client rebinds by
 	// when the bound lease of a branch ends and another stays held.

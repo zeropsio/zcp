@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -282,6 +283,87 @@ func (c *countedHQ) Do(req *http.Request) (*http.Response, error) {
 		c.reads.Add(1)
 	}
 	return c.hq.Do(req)
+}
+
+// WG-POOLDOWN — A copy whose pool sleeps or starts is said so, with what reads it again, and its open change is still read from HQ by the lease's branch.
+// witness: internal/tools/where.go | g.startChangeRead(ctx, lease.Alias, lease.HQ.Repo, lease.Branch) → _ = lease
+// witness: internal/tools/where.go | input.Unread = workcopy.PoolDownWords() → input.Unread = "lease was not verified"
+// witness: internal/workflow/where.go | work = worktree.PoolDown → _ = work
+func TestWhere_WGPoolDown_SaysTheCopySleepsAndItsChange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status string
+		want   []string
+	}{
+		{"STOPPED", []string{"its pool devpool sleeps and wakes with the next call to the copy", ", asleep;"}},
+		{"STARTING", []string{"its pool devpool is starting, and a call to the copy waits for it", ", starting;"}},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Parallel()
+			dir, rt := openTaskState(t, openTaskRepo, "")
+			srv := httptest.NewServer(hqtest.StateRoute(`{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":[],"chief":null,"appName":"shop"}`,
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					if r.URL.Path != "/api/mate/changes" || r.URL.Query().Get("branch") != openTaskBranch {
+						_, _ = io.WriteString(w, `{"change":null}`)
+						return
+					}
+					_, _ = io.WriteString(w, `{"change":{"number":7,"repos":[{"repo":"`+openTaskRepo+`"}],"branch":"`+openTaskBranch+`","state":"open"}}`)
+				})))
+			t.Cleanup(srv.Close)
+			rt.HQ.Origin = srv.URL
+			client := platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "proj"}).
+				WithServices([]platform.ServiceStack{swarmPoolService("svc-pool", "devpool", tc.status)}).
+				WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test", Sensitive: true}})
+			deps := ops.LeaseDeps{Client: client, ProjectID: "project", StateDir: dir,
+				Swarm: func(string, string) ops.SwarmAPI { return retireSwarm{} }}
+			answer, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range append(tc.want, "change #7") {
+				if !strings.Contains(answer, want) {
+					t.Errorf("where answer lacks %q:\n%s", want, answer)
+				}
+			}
+			if strings.Contains(answer, "unverified") {
+				t.Errorf("where calls a stopped pool's lease unverified:\n%s", answer)
+			}
+		})
+	}
+}
+
+// WG-ORIGINREF — In a Mate, the pushed head of a copy whose repository HQ holds is asked of HQ itself, under the organisation the project's key names when the container does not say it, never through the copy; any other git on a copy goes through the copy.
+// witness: internal/tools/lease_release.go | id.OrgID = orgID → _ = orgID
+// witness: internal/tools/lease_release.go | deps.GitRelay = originRelay(rt, deps.Client, deps.StateDir) → deps.GitRelay = ops.ZcpGitRelay
+func TestWhere_WGOriginRef_AsksHQForThePushedHead(t *testing.T) {
+	t.Parallel()
+	const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	dir, rt := openTaskState(t, openTaskRepo, "")
+	hqGit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/git/org/app/"+openTaskRepo+".git/info/refs" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		_, _ = io.WriteString(w, "001e# service=git-upload-pack\n0000"+
+			poolPartPktLine(head+" refs/heads/"+openTaskBranch+"\x00agent=git/test\n")+"0000")
+	}))
+	t.Cleanup(hqGit.Close)
+	rt.HQ.Origin = hqGit.URL
+	rt.OrgID = ""
+	client := platform.NewMock()
+	client.BindOrg("org")
+	deps := leaseDepsIn(ops.LeaseDeps{Client: client, StateDir: dir}, rt)
+	for branch, want := range map[string]string{openTaskBranch: head, "never-pushed": ""} {
+		got, err := ops.ReadPushedHead(t.Context(), deps.GitRelay, "devpool-3", branch)
+		if err != nil {
+			t.Fatalf("%s: %v", branch, err)
+		}
+		if got != want {
+			t.Errorf("%s = %q, want %q", branch, got, want)
+		}
+	}
 }
 
 // WG-ONEREAD — One where answer reads the Mate's state in HQ once, for its lease starts and its changes alike.

@@ -330,6 +330,9 @@ func (g *whereGatherer) startLeases(ctx context.Context) {
 			if g.rt.MateEnabled && lease.HQ != nil {
 				g.startHead(ctx, lease.Alias, ops.LeaseWorkDir, lease.HQ.Repo, true)
 			}
+		} else if ctx.Err() == nil && lease.PoolDown != "" && g.rt.MateEnabled && lease.HQ != nil {
+			// The checkout answers nothing, but HQ still knows its change.
+			g.startChangeRead(ctx, lease.Alias, lease.HQ.Repo, lease.Branch)
 		}
 	}
 }
@@ -457,19 +460,25 @@ func (g *whereGatherer) startEditReads(ctx context.Context, workcopy whereEvent)
 	if ctx.Err() != nil {
 		return
 	}
-	g.pending += 2
+	g.pending++
 	go func() {
 		ref, err := ops.ReadBranchRef(ctx, g.deps.SSH, g.deps.GitRelay, workcopy.host, workcopy.root, workcopy.value, workcopy.head)
 		g.send(ctx, whereEvent{kind: "ref", host: workcopy.host, ref: &ref, err: err})
 	}()
+	g.startChangeRead(ctx, workcopy.host, workcopy.repo, workcopy.value)
+}
+
+// startChangeRead reads HQ's open change on host's branch of repo.
+func (g *whereGatherer) startChangeRead(ctx context.Context, host, repo, branch string) {
+	g.pending++
 	go func() {
 		client, ok := openHQ(httpc.ByContext(), g.rt)
 		if !ok {
-			g.send(ctx, whereEvent{kind: "hq", host: workcopy.host, err: errors.New("HQ was not read")})
+			g.send(ctx, whereEvent{kind: "hq", host: host, err: errors.New("HQ was not read")})
 			return
 		}
-		change, err := client.OpenChangeOnBranch(ctx, workcopy.repo, workcopy.value)
-		g.send(ctx, whereEvent{kind: "hq", host: workcopy.host, change: change, err: err})
+		change, err := client.OpenChangeOnBranch(ctx, repo, branch)
+		g.send(ctx, whereEvent{kind: "hq", host: host, change: change, err: err})
 	}()
 }
 
@@ -621,7 +630,7 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 		workingCopy := workflow.WhereCopy{
 			Name: lease.Alias, Pool: lease.Pool, Path: editCheckoutPath(lease.Alias, ops.LeaseWorkDir),
 			Part: lease.Part, Branch: lease.Branch, Task: lease.Task, Lease: true,
-			State: lease.State, Unverified: lease.Unverified, HasHQ: repo != "",
+			State: lease.State, Unverified: lease.Unverified, PoolDown: lease.PoolDown, HasHQ: repo != "",
 		}
 		repos[lease.Alias] = repo
 		if lease.State == ops.LeaseStateHeld && !lease.Unverified {
@@ -635,6 +644,9 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 			workingCopy.ServersUnread = "lease " + lease.State
 			if lease.Unverified {
 				workingCopy.WorkUnread, workingCopy.ServersUnread = "lease unverified", "lease unverified"
+			}
+			if lease.PoolDown != "" {
+				workingCopy.ServersUnread = "its pool is " + lease.PoolDown
 			}
 		}
 		facts.Copies = append(facts.Copies, workingCopy)
@@ -727,6 +739,8 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 			continue
 		}
 		switch {
+		case workcopy.PoolDown != "":
+			input.Unread = workcopy.PoolDownWords()
 		case workcopy.Unverified:
 			input.Unread = "lease was not verified"
 		case workcopy.Lease && workcopy.State != ops.LeaseStateHeld:

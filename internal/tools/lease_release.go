@@ -10,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // LeaseDepsFor is what zerops_lease runs its operations on in the container
@@ -57,11 +58,62 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 		if rt.InContainer && deps.SettleEnded == nil {
 			deps.SettleEnded = acquireSettlement(deps, rt)
 		}
+		if deps.GitRelay == nil {
+			deps.GitRelay = originRelay(rt, deps.Client, deps.StateDir)
+		}
 		if deps.PoolMain.Head == nil {
 			deps.PoolMain = poolMainOf(rt)
 		}
 	}
 	return deps
+}
+
+// originRelay reads a branch's ref on the origin of a copy in a Mate. HQ is
+// the origin of a copy recorded there, so HQ itself is asked, with one git and
+// the Mate's key: through the copy (ops.ZcpGitRelay) each read is a zcp
+// process, the pool's lease check, a wake and an ssh session, which a turn's
+// where waited for and lost. Any other read or copy goes through the copy.
+func originRelay(rt runtime.Info, client platform.Client, stateDir string) ops.GitRelay {
+	return func(ctx context.Context, alias string, args ...string) ([]byte, error) {
+		if len(args) != 3 || args[0] != "ls-remote" || args[1] != "origin" {
+			return ops.ZcpGitRelay(ctx, alias, args...)
+		}
+		placed := copyRepository(stateDir, alias)
+		if placed == nil {
+			return ops.ZcpGitRelay(ctx, alias, args...)
+		}
+		id := hqIdentity(rt)
+		if id.OrgID == "" && client != nil {
+			// A command's container does not say its organisation; its key does.
+			orgID, err := client.OrgID(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("read the project's organization: %w", err)
+			}
+			id.OrgID = orgID
+		}
+		remote, err := hq.RepoURLAt(id.Origin, id.OrgID, placed.AppID, placed.Repo)
+		if err != nil {
+			return nil, err
+		}
+		head, err := ops.ReadLeaseStartRef(ctx, id, remote, args[2])
+		if err != nil || head == "" {
+			return nil, err
+		}
+		return []byte(head + "\t" + args[2] + "\n"), nil
+	}
+}
+
+// copyRepository is the repository in HQ that zcp's record of the copy host,
+// a lease or a pair's dev service, names; nil for none.
+func copyRepository(stateDir, host string) *hq.RepoRef {
+	if lease, ok := leaseOf(stateDir, host); ok {
+		return lease.HQ
+	}
+	meta, err := workflow.FindServiceMeta(stateDir, host)
+	if err != nil || meta == nil || meta.HQ == nil {
+		return nil
+	}
+	return &hq.RepoRef{AppID: meta.HQ.AppID, Repo: meta.HQ.Repo}
 }
 
 // poolMainOf is main as the Mate's HQ in rt holds it, which an acquire

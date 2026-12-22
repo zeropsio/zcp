@@ -8,6 +8,8 @@
 - WG-TASK — Where names the task bound to each of the conversation's leases. Breaks: a conversation with two Drafts loses the task for one or acts on the wrong task.
 
 - WG-BOUND — A read still unanswered when the bound passes leaves its fact not read and the answer still comes with every fact that was read.
+- WG-POOLDOWN — A copy whose pool sleeps or starts is said so, with what reads it again, and its open change is still read from HQ by the lease's branch. Breaks: the first turn after a quiet hour is told the lease was not verified, and an agent reads its own copy as lost.
+- WG-ORIGINREF — In a Mate, the pushed head of a copy whose repository HQ holds is asked of HQ itself, under the organisation the project's key names when the container does not say it, never through the copy; any other git on a copy goes through the copy. Breaks: the last read of every where starts a zcp process, a lease check and an ssh session, misses the 3 s, and the turn is told no copy's next step.
 - WG-BASEREAD — A classic checkout's unpushed count against main can arrive while its remote branch ref is pending. A lease does not need that count.
 - WG-WIRE — The early envelope snapshot exposes stages before lease reconciliation without changing the envelope tools return.
 - WG-OWNSTAGE — A Mate whose project is its application's Stage is told so on every turn's where, from the same read of its state: the Stage's name, the branch HQ deploys onto it (main of a repository without it) and its After merge rule, and nothing of production; a Mate in a project of its own is told nothing of the kind.

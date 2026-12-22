@@ -1464,8 +1464,8 @@ func parseEditHead(lines []string) (string, string, bool, error) {
 // §6.8), and returns git's standard output.
 type GitRelay func(ctx context.Context, alias string, args ...string) ([]byte, error)
 
-// zcpGitRelay is GitRelay through this zcp's own `zcp git`.
-func zcpGitRelay(ctx context.Context, alias string, args ...string) ([]byte, error) {
+// ZcpGitRelay is GitRelay through this zcp's own `zcp git`.
+func ZcpGitRelay(ctx context.Context, alias string, args ...string) ([]byte, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("find zcp: %w", err)
@@ -1478,11 +1478,11 @@ func zcpGitRelay(ctx context.Context, alias string, args ...string) ([]byte, err
 }
 
 // ReadPushedHead is the commit branch points at on the origin of alias's
-// checkout, read through relay (nil: zcpGitRelay) as ReadBranchRef reads it;
+// checkout, read through relay (nil: ZcpGitRelay) as ReadBranchRef reads it;
 // "" for a branch never pushed there.
 func ReadPushedHead(ctx context.Context, relay GitRelay, alias, branch string) (string, error) {
 	if relay == nil {
-		relay = zcpGitRelay
+		relay = ZcpGitRelay
 	}
 	name := "refs/heads/" + branch
 	out, err := relay(ctx, alias, "ls-remote", "origin", name)
@@ -1493,7 +1493,7 @@ func ReadPushedHead(ctx context.Context, relay GitRelay, alias, branch string) (
 }
 
 // ReadBranchRef compares this checkout to the branch's current origin ref,
-// read through relay (nil: zcpGitRelay), the same credential relay as a
+// read through relay (nil: ZcpGitRelay), the same credential relay as a
 // person's git command; the read does not fetch or change the checkout's
 // remote-tracking refs.
 func ReadBranchRef(ctx context.Context, ssh SSHDeployer, relay GitRelay, alias, root, branch, head string) (topology.BranchRef, error) {

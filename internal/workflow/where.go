@@ -128,6 +128,7 @@ type WhereCopy struct {
 	Lease              bool
 	State              string
 	Unverified         bool
+	PoolDown           string
 	Unsaved            *topology.LeaseUnsaved
 	Dirty              bool
 	WorkUnread         string
@@ -615,6 +616,18 @@ func whereCopyName(worktree WhereCopy, named bool) string {
 	return name
 }
 
+// PoolDownWords says why a copy whose pool does not run was not read, and
+// what reads it again; "" for a pool that runs.
+func (c WhereCopy) PoolDownWords() string {
+	switch c.PoolDown {
+	case "":
+		return ""
+	case "asleep":
+		return "its pool " + c.Pool + " sleeps and wakes with the next call to the copy"
+	}
+	return "its pool " + c.Pool + " is starting, and a call to the copy waits for it"
+}
+
 // whereCopyLine is one copy's line. named is whether the conversation holds it,
 // others whether another one does, which its step then only stands for.
 func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
@@ -624,6 +637,8 @@ func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 	}
 	work := "clean"
 	switch {
+	case worktree.PoolDown != "":
+		work = worktree.PoolDown
 	case worktree.Lease && worktree.State != "held":
 		work = worktree.State
 	case worktree.WorkUnread != "":
@@ -666,7 +681,7 @@ func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 			}
 		}
 	}
-	if worktree.Unverified {
+	if worktree.Unverified && worktree.PoolDown == "" {
 		work += " (unverified)"
 	}
 	base := fmt.Sprintf("%s: ", name)

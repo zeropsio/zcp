@@ -1239,7 +1239,7 @@ func leaseReaderWith(client platform.Client, projectID, stateDir string, swarm o
 		for _, v := range views {
 			out = append(out, workflow.LeaseSnapshot{
 				Alias: v.Alias, Pool: v.Pool, Branch: v.Branch,
-				ContainerHostname: v.ContainerHostname, State: v.State, Unverified: v.Unverified,
+				ContainerHostname: v.ContainerHostname, State: v.State, Unverified: v.Unverified, PoolDown: v.PoolDown,
 				AcquiredAt: v.AcquiredAt, Repo: v.Repo, Task: v.Task,
 			})
 		}

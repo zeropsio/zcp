@@ -47,6 +47,12 @@ func poolStopped(status platform.ServiceStatus) bool {
 	return status.Is(platform.ServiceStatusStopped, platform.ServiceStatusStopping)
 }
 
+// poolAnswersNothing is whether a pool in status runs no orchestrator: it is
+// stopped, or a start brings it up.
+func poolAnswersNothing(status platform.ServiceStatus) bool {
+	return poolStopped(status) || status.Is(platform.ServiceStatusStarting, platform.ServiceStatusServiceStarting)
+}
+
 // poolAsleepError is the cause a refusal carries when its pool's service is
 // stopped (poolStopped), so a caller tells a pool that sleeps from one that
 // failed (PoolAsleep).
@@ -63,6 +69,32 @@ func (e *poolAsleepError) Error() string {
 }
 
 func (e *poolAsleepError) Unwrap() error { return e.err }
+
+// poolStartingError is the cause a refusal carries when its pool's service is
+// not running yet, so where tells a pool that comes up from one unread.
+type poolStartingError struct{ err error }
+
+func (e *poolStartingError) Error() string {
+	if e.err == nil {
+		return "the pool is starting"
+	}
+	return "the pool is starting: " + e.err.Error()
+}
+
+func (e *poolStartingError) Unwrap() error { return e.err }
+
+// poolDown is why err's pool answers nothing about its leases: LeasePoolAsleep,
+// LeasePoolStarting, or "" for any other failure.
+func poolDown(err error) string {
+	if _, asleep := PoolAsleep(err); asleep {
+		return LeasePoolAsleep
+	}
+	var starting *poolStartingError
+	if errors.As(err, &starting) {
+		return LeasePoolStarting
+	}
+	return ""
+}
 
 // PoolAsleep is the pool err says is stopped, and whether it says so: a lease
 // check that found its pool's service stopped, or a release that waits for
@@ -85,6 +117,7 @@ func poolNotRunningError(pool, op string, status platform.ServiceStatus, cause e
 		suggestion = fmt.Sprintf("Start it: zerops_manage action=start serviceHostname=%q. %s", pool, poolStopKeeps)
 		cause = &poolAsleepError{pool: pool, err: cause}
 	case status.Settling():
+		cause = &poolStartingError{err: cause}
 		msg = fmt.Sprintf("Cannot %s on pool '%s': the pool is not running yet (status %s), so its orchestrator does not answer", op, pool, status)
 		suggestion = "Its orchestrator answers once the pool is ACTIVE (zerops_discover shows its status); retry then. " + poolStopKeeps
 	default:

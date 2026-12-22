@@ -423,6 +423,57 @@ func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) 
 	}
 }
 
+// listAskedSwarm says whether the orchestrator was asked for its containers.
+type listAskedSwarm struct {
+	SwarmAPI
+
+	asked *bool
+}
+
+func (s listAskedSwarm) Containers(ctx context.Context) ([]platform.SwarmContainer, error) {
+	*s.asked = true
+	return s.SwarmAPI.Containers(ctx)
+}
+
+// LP-DOWNREAD — A status read of a pool whose service reads stopped, or being started, asks its orchestrator nothing: its leases stay held and unverified and say which; a listing that lags a running pool is confirmed by id first.
+// witness: internal/ops/lease.go | if d.Client != nil && poolAnswersNothing(rp.svc.Status) { → if false {
+// witness: internal/ops/lease.go | if status, _ := poolRunStatus(ctx, d, rp); poolAnswersNothing(status) { → if status := rp.svc.Status; true {
+func TestLeaseStatus_LPDownRead_AsksNoOrchestratorOfAPoolThatDoesNotRun(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, listed, byID, down string
+		asked                    bool
+	}{
+		{name: "asleep", listed: "STOPPED", byID: "STOPPED", down: LeasePoolAsleep},
+		{name: "starting", listed: "STARTING", byID: "STARTING", down: LeasePoolStarting},
+		{name: "listed late", listed: "STOPPED", byID: "ACTIVE", asked: true},
+		{name: "running", listed: "ACTIVE", byID: "ACTIVE", asked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := poolStatusFixture(t, tc.listed, tc.byID)
+			recordLease(t, fx.stateDir, testPoolHost, "svc-pool", 3, "feat-x")
+			swarm, asked := fx.deps.Swarm, false
+			fx.deps.Swarm = func(url, token string) SwarmAPI {
+				return listAskedSwarm{SwarmAPI: swarm(url, token), asked: &asked}
+			}
+			status, err := LeaseStatus(t.Context(), fx.deps, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if asked != tc.asked {
+				t.Errorf("asked the orchestrator = %t, want %t", asked, tc.asked)
+			}
+			if len(status.Leases) != 1 || status.Leases[0].PoolDown != tc.down {
+				t.Fatalf("leases = %+v, want one whose pool is %q", status.Leases, tc.down)
+			}
+			if lease := status.Leases[0]; tc.down != "" && (lease.State != LeaseStateHeld || !lease.Unverified) {
+				t.Errorf("lease = %s, unverified %t; want held and unverified: a stop keeps the lease", lease.State, lease.Unverified)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/lease_group.go | group, err := groupToRelease(ctx, d, repo, branch, pressed) → group, err := groupToRelease(ctx, d, repo, branch, true)
 // witness: internal/ops/lease_group.go | if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && poolStopped(svc.Status) { → if svc, err := d.Client.GetService(ctx, r.PoolServiceID); err == nil && svc != nil && false {
 func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(t *testing.T) {
