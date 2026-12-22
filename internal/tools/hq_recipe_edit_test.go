@@ -228,7 +228,7 @@ func TestGroupRecipeEdit_TheMatesRecipeChangeOpen_GoesOnIt(t *testing.T) {
 // witness: internal/tools/hq_recipe_edit.go | case !opened.Created && !hq.RecipeChange(opened.Change.Repos): → case false:
 // witness: internal/tools/hq_recipe_edit.go | append([]string{hq.RecipeRepo}, repos...) → []string{hq.RecipeRepo}
 // witness: internal/tools/hq_recipe_edit.go | if change.Heads()[hq.RecipeRepo] != "" { → if false {
-func TestGroupRecipeEdit_RP_EDITJOIN_ACodeChangesBranchTakesTheEditIntoThatChange(t *testing.T) {
+func TestGroupRecipeEdit_RPEditJoin_ACodeChangesBranchTakesTheEditIntoThatChange(t *testing.T) {
 	t.Parallel()
 	const branch = "feature"
 	lab := newScalingLab(t)
@@ -267,7 +267,7 @@ func TestGroupRecipeEdit_RP_EDITJOIN_ACodeChangesBranchTakesTheEditIntoThatChang
 }
 
 // witness: internal/tools/hq_recipe_edit.go | refused.Reason == reasonBaseOneRepo: → refused.Reason == "":
-func TestGroupRecipeEdit_RP_EDITBASED_AChangeOnAnothersVersionIsRefusedForAnotherBranch(t *testing.T) {
+func TestGroupRecipeEdit_RPEditBased_AChangeOnAnothersVersionIsRefusedForAnotherBranch(t *testing.T) {
 	t.Parallel()
 	lab := newScalingLab(t)
 	lab.hq.failing, lab.hq.failStatus, lab.hq.failCode, lab.hq.failReason = 1, http.StatusConflict, "conflict", reasonBaseOneRepo

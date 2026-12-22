@@ -5950,7 +5950,7 @@ container.
   repository to that change instead (zeropsio/mate-hq:spec/changes.md, *Opening*), so the edit is no
   recipe change: the answer names the code change and the repositories it spans, says that the edit is
   handed over, accepted and merged with its code, and names another branch for an edit that lands
-  alone (`TestGroupRecipeEdit_RP_EDITJOIN_ACodeChangesBranchTakesTheEditIntoThatChange`). zcp writes
+  alone (`TestGroupRecipeEdit_RPEditJoin_ACodeChangesBranchTakesTheEditIntoThatChange`). zcp writes
   nothing on a recipe change the agent opened: a recipe pass and a targeted
   proposal find it as the Mate's other recipe change and leave it as it is, and a tier it lands is
   the group's — its squash carries the agent's title, and an edit of a marked tier breaks the mark —
