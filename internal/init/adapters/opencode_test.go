@@ -319,12 +319,12 @@ func TestOpenCode_ContainerInit_ContainerAgentsMDLoadsInEveryDirectory(t *testin
 	}
 }
 
-// TestOpenCode_AARefresh_MateRulesAreListed: in a Mate zcp's rules are a
+// TestOpenCode_AARulesFile_MateRulesAreListed: in a Mate zcp's rules are a
 // file of their own, which AGENTS.md names with an import only Claude Code
 // follows, so OpenCode's instructions name it beside AGENTS.md, once, behind a
 // user's own; outside a Mate there is no such file and it is not listed.
 // witness: internal/init/adapters/opencode.go | if content.UsesMateRules(env.RT) { → if false {
-func TestOpenCode_AARefresh_MateRulesAreListed(t *testing.T) {
+func TestOpenCode_AARulesFile_MateRulesAreListed(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name    string
