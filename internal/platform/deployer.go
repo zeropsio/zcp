@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
-	"sync/atomic"
 	"time"
 )
 
@@ -41,19 +41,21 @@ func NewSystemSSHDeployer() *SystemSSHDeployer {
 	return &SystemSSHDeployer{}
 }
 
-// ownSSHMasters is set once OwnSSHMasters has run in this process.
-var ownSSHMasters atomic.Bool
+// ownSSHMastersEnv marks a process whose ssh keeps its own masters. It is an
+// environment variable so the zcp commands that process starts (a warm clone's
+// `zcp lease`) keep theirs apart too: they live in the same unit.
+const ownSSHMastersEnv = "ZCP_OWN_SSH_MASTERS"
 
-// OwnSSHMasters gives every ssh this process opens from now on a master
-// connection apart from the container's shared one (the ControlPath of zcp's
+// OwnSSHMasters gives every ssh this process and its children open from now on
+// a master connection apart from the container's shared one (the ControlPath of zcp's
 // ssh config). A master runs in the unit of whoever connected first and ends
 // with it, cutting each session on it: zcp work, which connects first, would
 // end the agents' and the persons' running ssh commands with itself. %C keeps
 // the path under a socket's length for any hostname.
-func OwnSSHMasters() { ownSSHMasters.Store(true) }
+func OwnSSHMasters() error { return os.Setenv(ownSSHMastersEnv, "1") }
 
 func sshMasterArgs() []string {
-	if !ownSSHMasters.Load() {
+	if os.Getenv(ownSSHMastersEnv) != "1" {
 		return nil
 	}
 	return []string{"-o", "ControlPath=/tmp/ssh-mux-work-%C"}

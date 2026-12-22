@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -57,25 +56,37 @@ func TestWork_WorkLock_HeldLockNoReady(t *testing.T) {
 	}
 }
 
+// The ssh is one a process started by zcp work opens, as a warm clone's zcp lease does.
+//
 // non-parallel: t.Setenv puts a fake ssh, which prints its arguments, first on PATH.
 //
-// witness: internal/service/work.go | 	platform.OwnSSHMasters() → 	_ = platform.OwnSSHMasters
+// witness: internal/service/work.go | 	if err := platform.OwnSSHMasters(); err != nil { → 	if err := error(nil); err != nil {
 func TestWork_WorkSSH_MasterOfItsOwn(t *testing.T) {
+	const child = "ZCP_TEST_SSH_OF_WORKS_CHILD"
+	if os.Getenv(child) == "1" {
+		args, err := platform.NewSystemSSHDeployer().ExecSSH(t.Context(), "docsdev", "true")
+		t.Logf("ssh %s%v", args, err)
+		return
+	}
 	bin := t.TempDir()
 	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(child, "1")
+	t.Setenv("ZCP_OWN_SSH_MASTERS", "")
 	var w workTrace
 	d := w.deps()
-	var args []byte
-	var sshErr error
-	d.setup = func() { args, sshErr = platform.NewSystemSSHDeployer().ExecSSH(t.Context(), "docsdev", "true") }
-	if err := work(stopped(), d); err != nil || sshErr != nil {
-		t.Fatal(err, sshErr)
+	var out []byte
+	var runErr error
+	d.setup = func() {
+		out, runErr = exec.CommandContext(t.Context(), os.Args[0], "-test.v", "-test.run=^"+t.Name()+"$").CombinedOutput() //nolint:gosec // this test binary, run again
 	}
-	if !strings.HasPrefix(string(args), "-o ControlPath=/tmp/ssh-mux-work-%C ") {
-		t.Fatalf("ssh of zcp work ran with %q, want a ControlPath of its own", args)
+	if err := work(stopped(), d); err != nil || runErr != nil {
+		t.Fatalf("%v %v\n%s", err, runErr, out)
+	}
+	if !bytes.Contains(out, []byte("ssh -o ControlPath=/tmp/ssh-mux-work-%C ")) {
+		t.Fatalf("a child of zcp work ran ssh without a ControlPath of its own:\n%s", out)
 	}
 }
 

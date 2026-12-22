@@ -46,7 +46,9 @@ func work(ctx context.Context, d workDeps) error {
 		return fmt.Errorf("zcp work: %w", err)
 	}
 	defer release()
-	platform.OwnSSHMasters()
+	if err := platform.OwnSSHMasters(); err != nil {
+		return fmt.Errorf("zcp work: %w", err)
+	}
 	d.setup()
 	if err := d.notify("READY=1"); err != nil {
 		d.log(fmt.Sprintf("tell systemd ready: %v", err))
