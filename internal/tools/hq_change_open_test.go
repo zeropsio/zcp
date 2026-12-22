@@ -758,7 +758,7 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 		},
 		{
 			name:    "kept in HQ",
-			message: "Draft #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push — and once the requested work is committed and pushed, hand it over with zerops_workflow action=\"describe-change\" handover=true description=\"…\" (markdown).",
+			message: "Draft #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push — and once the requested work is committed and pushed, hand it over with zerops_workflow action=\"describe-change\" handover=true branch=\"fix-login\" expectedHead=<the commit you pushed> try=[{setup, path, caption} of each page to open] description=\"…\" (markdown).",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

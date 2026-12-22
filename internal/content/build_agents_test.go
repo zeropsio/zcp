@@ -787,10 +787,6 @@ func TestBuildAgentsMD_Container_GitHostOneChangePerBranch(t *testing.T) {
 		"one change per branch",
 		"In a dev pool, acquire that branch with `zerops_lease action=\"acquire\"`",
 		"In a classic dev service, cut it from up-to-date `main`",
-		"pass `base`",
-		"a `likely` choice and reason",
-		"one sentence",
-		"end your turn",
 		"never rebase",
 	} {
 		if !strings.Contains(out, want) {

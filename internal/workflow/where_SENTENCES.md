@@ -23,7 +23,7 @@
 - WH-PUSH — A branch missing on origin or with commits ahead of its own ref is pushed even if another branch has those commits.
 - WH-OPEN — A published, clean branch with no open change opens one with a description.
 - WH-HEAD — A change at another or unread head cannot establish handover of this copy.
-- WH-DESCRIBE — At the published head a working Draft asks for its verification and its handover. Breaks: the Mate hands over work HQ holds no description of.
+- WH-DESCRIBE — At the published head a working Draft asks for its verification and its handover, whose call names the pages to open as `try`. Breaks: the Mate hands over work HQ holds no description of.
 - WH-HANDED — A draft ready at the clean, published head or an accepted version at that head is handed over.
 - WH-ACCEPTING — A draft whose Accept HQ is building at the clean, published head says so, with nothing to do until it settles, and its checkout may move as a handed-over one's. Breaks: where and describe call the handover unknown while the author's Accept builds, and the agent acts on a draft being built.
 - WH-REPAIR — HQ's failed Draft at the published head, unless HQ gives its next move to its people, directs the copy to read that revision's Preview failure, repair the original readiness check and follow the person's deployment instructions, then push and describe the repair.

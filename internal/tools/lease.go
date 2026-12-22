@@ -290,11 +290,11 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 				first += fmt.Sprintf("#%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again. ", p.Change, p.Change)
 			}
 		case p.Place == placeOn && p.Version == 0:
-			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (zerops_workflow action=\"describe-change\" handover=true on its branch), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, p.Change, p.Change)
+			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall("", p.Branch, ""), p.Change, p.Change)
 		}
 	}
 	if into != "" {
-		into += " Hand work added to a Draft over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\"."
+		into += " Hand work added to a Draft over with " + workflow.HandoverAddedCall("", "", "") + "."
 	}
 	if first == "" {
 		return "Say one sentence that you asked where to start in the card, then end your turn. " + answers + into
@@ -337,8 +337,8 @@ func leaseIntoAnswerSaid(into ops.LeaseStartInto, served string) *mcp.CallToolRe
 	}
 	return jsonResult(map[string]any{
 		"placed": map[string]any{"into": into.Number, "branch": into.Branch},
-		"nextActions": fmt.Sprintf("%s%s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with zerops_workflow action=\"describe-change\" handover=true handoverScope=\"added\".",
-			say, ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number),
+		"nextActions": fmt.Sprintf("%s%s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with %s.",
+			say, ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number, workflow.HandoverAddedCall("", into.Branch, "")),
 	})
 }
 
@@ -566,7 +566,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(mateTookWords(took), leaseAcquireNext(change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(mateTookWords(took), leaseAcquireNext(change.Leases, rt.MateEnabled), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
@@ -738,9 +738,10 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 }
 
 // leaseAcquireNext is what an acquire's result tells the agent to do next:
-// release each lease when done, and that a reused one is the lease already
-// held for the branch, not a second container.
-func leaseAcquireNext(views []ops.LeaseView) string {
+// who releases each lease, and that a reused one is the lease already held for
+// the branch, not a second container. In a Mate zcp releases a Draft's leases
+// (releaseAcceptedCopies, releaseSettledLeases); elsewhere the agent does.
+func leaseAcquireNext(views []ops.LeaseView, inMate bool) string {
 	aliases := make([]string, 0, len(views))
 	var reused []string
 	for _, v := range views {
@@ -750,9 +751,14 @@ func leaseAcquireNext(views []ops.LeaseView) string {
 		}
 	}
 	var next string
-	if len(views) == 1 {
+	switch {
+	case inMate && len(views) == 1:
+		next = fmt.Sprintf("%s is yours: zcp releases it when its Draft's accepting build passes, or when the Draft is merged or dropped. Release it yourself only for work you give up: zerops_lease action=release lease=%s.", views[0].Alias, views[0].Alias)
+	case inMate:
+		next = fmt.Sprintf("%s are yours: zcp releases them when their Draft's accepting build passes, or when the Draft is merged or dropped. Release one yourself only for work you give up: zerops_lease action=release lease=<alias>.", strings.Join(aliases, ", "))
+	case len(views) == 1:
 		next = fmt.Sprintf("The container is yours until you release it: zerops_lease action=release lease=%s.", views[0].Alias)
-	} else {
+	default:
 		next = fmt.Sprintf("The containers are yours until you release them, each by its alias: zerops_lease action=release lease=<alias> for %s.", strings.Join(aliases, ", "))
 	}
 	if len(reused) > 0 {

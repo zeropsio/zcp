@@ -6,7 +6,11 @@ description: "A Mate's edit of a part whose dev is a pool: lease, work, push, op
 === develop-edit ===
 ### Edit the code
 
-Work in the selected dev copy, the Draft's running copy, and look at each edit at its Draft address. Commit and push as you go: a push moves nothing. Once the requested work is done, commit, push, open its change and hand the Draft over in one go (`describe-change` with `handover=true`); a describe-change without `handover` is a working note and moves nothing. When a check or build of record fails, read `zerops_check_log`, fix it in the same Draft, then commit, push and hand over again with `handoverScope=repair`: a failed build runs again only on the next handover.
+Work in your dev copy, the Draft's running copy: edit its checkout, run its commands with `zcp run <copy> <command>` and its git with `zcp git <copy> <command>`, and look at each page you change at its Draft address. Commit and push as you go: a push moves nothing.
+
+Once the requested work is done, commit, push, open its change and hand the Draft over in one go: `zerops_workflow action="describe-change" handover=true service="<copy>" parts="<parts>" expectedHead=<the commit you pushed> try=[{setup, path, caption} of each page to open] description="…"`. The description is whole each time, with what the Draft already did. Without `handover` it is a working note and moves nothing.
+
+When a check or build of record fails, read `zerops_check_log`, fix it in the same Draft, then commit, push and hand over again with `handoverScope=repair`: a failed build runs again only on the next handover.
 
 ---
 
@@ -82,7 +86,7 @@ its containers away from the app.
 4. Once the requested work is done, committed and pushed, open its draft in
    HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease — and hand it over
-   with `zerops_workflow action="describe-change" service="<alias>" handover=true description="…"`,
+   with `zerops_workflow action="describe-change" service="<alias>" handover=true try=[{setup, path, caption} of each page to open] description="…"`,
    stating the parts its commits change as `parts="<part>,…"` (each by its
    main's preview hostname), as your instructions' "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the
@@ -235,7 +239,7 @@ at their next start, before any deploy or merge. Its stage
 setup, which production builds too, carries the same value only where the
 database has the same hostname in every environment that setup builds. A
 migration one branch runs is
-seen by every other branch at once. Keep migrations additive (new tables and
+seen by every other branch and by the merged app at once. Keep migrations additive (new tables and
 columns; nothing renamed or dropped), and agree a destructive one with
 whoever works on the other branches before running it — branches whose
 migrations conflict break each other. No lease gets a database or schema of

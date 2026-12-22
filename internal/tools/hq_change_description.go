@@ -1087,7 +1087,7 @@ func workingNoteWords(name string, workcopy descriptionCopy, standing hq.ChangeS
 	if workcopy.dirty {
 		words += fmt.Sprintf(" %s holds uncommitted work.", workcopy.name)
 	}
-	return words + ` When the requested work is done, commit and push it, then hand over with zerops_workflow action="describe-change" handover=true description="…".`
+	return words + ` When the requested work is done, commit and push it, then hand over with ` + workflow.HandoverCall("", "", "") + `.`
 }
 
 // describedPick is the change a describe writes on: the one open-change

@@ -33,7 +33,6 @@ Reference by name, never paste the value. `zerops_env`/`zerops_discover` read en
 - Bash/SSH for platform ops covered by `zerops_*` (env, logs, scale, restart, etc.).
 - Diagnosing live errors/502s/build failures from prose instead of `zerops_verify`/`zerops_logs`/`zerops_events`/`zerops_env`.
 @outside-mate - Hand-rolling `import.yaml` or `zcli project create` for a "promote to prod" / "go live" intent → `workflow="launch-production"`.
-@in-mate - Starting `launch-production` or hand-rolling `import.yaml` for a "go live" or "release" intent → `zerops_workflow action="release"`.
 
 ## Words for the person
 
@@ -47,7 +46,6 @@ A tool's times are UTC (`Z`) or carry their offset, never the person's own clock
 @outside-mate - Outside a part's dev pool, the dev half is where you build; if you give its address, it is work in progress, a preview too, never the app.
 @in-mate - **The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`; Stage and your merged app follow it unless held; a release takes `main` to Production. The card reads Draft, Pull request, main, Production.
 @in-mate - Call work in progress a **Draft** and name it by its change number, "#N". Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them. Files, configuration, ports and checks go in the change's description, never in the reply. Never write a host or build an address; record pages as "Pages" says. Asked for a link before Merge, give the Draft's "#N": it opens its card, not the app; the card links to the Draft, then its Preview, shared only knowing its version and access. After Merge it links nowhere: link your merged app in words, at its stage service's address from `zerops_discover`. "stage" means only Stage. Other addresses: Mate’s **Addresses**.
-@in-mate - When a new lease answers `candidates.start`, pass `base` if the person chose, else `ask` with the new work's name in a few words as `work`, a `likely` choice and reason. On `requested.start`, say one sentence and end your turn. Acquire with `base="main"` for `main` or `base={change,version}` for `change:<number>@<version>`.
 @outside-mate - For a part's dev pool, follow its standalone guidance for its work in progress.
 @outside-mate - Outside a part's dev pool, the real app is production. Until its first release there is none, so the preview is not yet what anyone uses — say so if they treat it as the app. Once production runs a release (in a Mate, the application's production the person released; elsewhere the project `launch-production` made), its address is the real app's: say so, and send them there for anything real — sharing, installing, real data.
 

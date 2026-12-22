@@ -15,12 +15,39 @@ func TestLeaseAcquireNext_LADraftPort_NamesDraftAndPortsOnlyWithoutPreviewServer
 	next := leaseAcquireNext([]ops.LeaseView{
 		{Alias: "kanbanpool-1", Pool: "kanbanpool", DevServers: []topology.DevServerState{}, Draft: draft},
 		{Alias: "apipool-2", Pool: "apipool", DevServers: []topology.DevServerState{{Name: "api", Port: 3000, Status: "running", URL: "https://apipool-a002-4002.prg1.zerops.app"}}, Draft: &ops.LeaseDraft{URL: "https://apipool-a002-4002.prg1.zerops.app", From: 4001, To: 4010}},
-	})
+	}, true)
 	want := "kanbanpool-1 runs no preview server yet: start its dev server with zerops_dev_server action=start hostname=\"kanbanpool-1\" on the app's own port (3000, 5173, 8000, ...), never 4001 through 4010 — those are the pool's Draft forwards, and zcp-devsup forwards its Draft address https://kanbanpool-a002-4001.prg1.zerops.app to the server you start."
 	if !strings.Contains(next, want) {
 		t.Errorf("nextActions lack the Draft port line for the lease without a preview server:\n%s", next)
 	}
 	if strings.Contains(next, "apipool-2 runs no preview server") {
 		t.Errorf("a lease whose preview server answers got the start line:\n%s", next)
+	}
+}
+
+// witness: internal/tools/lease.go | case inMate && len(views) == 1: → case !inMate && len(views) == 1:
+// witness: internal/tools/lease.go | case inMate: → case !inMate:
+func TestLeaseAcquireNext_LAReleases_AMateIsToldZcpReleases(t *testing.T) {
+	t.Parallel()
+	one := []ops.LeaseView{{Alias: "webpool-1", Pool: "webpool"}}
+	two := []ops.LeaseView{{Alias: "webpool-1", Pool: "webpool"}, {Alias: "apipool-1", Pool: "apipool"}}
+	const byZcp = "accepting build passes, or when the Draft is merged or dropped"
+	for _, tc := range []struct {
+		name   string
+		views  []ops.LeaseView
+		inMate bool
+		want   bool
+	}{
+		{"one lease in a Mate", one, true, true},
+		{"two leases in a Mate", two, true, true},
+		{"one lease elsewhere", one, false, false},
+		{"two leases elsewhere", two, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if next := leaseAcquireNext(tc.views, tc.inMate); strings.Contains(next, byZcp) != tc.want {
+				t.Errorf("says zcp releases it = %t, want %t:\n%s", !tc.want, tc.want, next)
+			}
+		})
 	}
 }

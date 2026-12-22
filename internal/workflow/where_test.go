@@ -515,6 +515,7 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 }
 
 // witness: internal/workflow/where.go | call := `zerops_workflow action="describe-change" handover=true` → call := `zerops_workflow action="describe-change"`
+// witness: internal/workflow/where.go | expectedHead=<the commit you pushed> ` + handoverTry + ` → expectedHead=<the commit you pushed> `
 // witness: internal/workflow/change_step.go | case c.Next.Mates(hq.NextMergeMain) && !c.Elsewhere.Clash: → case !c.Elsewhere.Clash:
 // witness: internal/workflow/change_step.go | ". It builds again under the person's kept acceptance" → ""
 // witness: internal/workflow/change_step.go | case c.RecipeClashOnly && side.ClashTold(): → case false:
@@ -542,7 +543,7 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 		move                 bool
 	}{
 		{"accepted conflict", accepted, accepted, clash("", "taken"), merge, false, editRepairConflict,
-			[]string{"Change #7 at aa0db2f no longer merges cleanly with main", "HQ told this Mate to bring main in", "in appdev, merge origin/main in (`zcp git appdev fetch origin && zcp git appdev merge origin/main`)", "push", `action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead=<the commit you pushed>`, "builds again under the person's kept acceptance"}, true},
+			[]string{"Change #7 at aa0db2f no longer merges cleanly with main", "HQ told this Mate to bring main in", "in appdev, merge origin/main in (`zcp git appdev fetch origin && zcp git appdev merge origin/main`)", "push", `action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead=<the commit you pushed> try=[{setup, path, caption} of each page to open]`, "builds again under the person's kept acceptance"}, true},
 		{"a ready Draft's conflict", repaired, repaired, clash(hq.DraftReady, "taken"), merge, false, editRepairConflict,
 			[]string{"merge origin/main in"}, true},
 		{"told, the recipe repository alone clashing", accepted, accepted, clash("", "taken"), merge, true, editRecipeRepairedByZcp,
@@ -552,7 +553,7 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 		{"accepted conflict HQ did not tell", accepted, accepted, clash("", ""), nil, false, editConflictWaits,
 			[]string{"HQ has not told this Mate to repair it", "change nothing on it for the clash"}, true},
 		{"pushed repair draft", repaired, repaired, clash(hq.DraftWorking, "taken"), nil, false, editDescribe,
-			[]string{`action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead="` + repaired + `"`}, false},
+			[]string{`action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead="` + repaired + `" try=[{setup, path, caption} of each page to open]`}, false},
 		{"checkout moved", accepted, repaired, clash("", "taken"), merge, false, EditUnknown,
 			[]string{"HQ's change head differs from the checkout"}, false},
 	} {

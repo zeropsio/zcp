@@ -83,7 +83,7 @@ its containers away from the app.
 4. Once the requested work is done, committed and pushed, open its draft in
    HQ with `zerops_workflow action="open-change" service="<alias>" title="<what it does>"`
    — the repository and the branch come from the lease — and hand it over
-   with `zerops_workflow action="describe-change" service="<alias>" handover=true description="…"`,
+   with `zerops_workflow action="describe-change" service="<alias>" handover=true try=[{setup, path, caption} of each page to open] description="…"`,
    stating the parts its commits change as `parts="<part>,…"` (each by its
    main's preview hostname), as your instructions' "A Draft ends with a
    commit and your handover" says. Nothing waits on a build: zcp builds the

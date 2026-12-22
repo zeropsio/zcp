@@ -349,7 +349,8 @@ func handoverStep(classic *WhereCopy, occupied EditStep) (EditStep, bool) {
 // HandoverCall is the describe-change call that hands branch over at head
 // (the commit pushed, when head is empty), in the copy service when it is
 // named: only a handover offers a revision; a call without it is a working
-// note that starts nothing.
+// note that starts nothing. It names the fields of try, because an agent
+// fills in what the call it is given names.
 func HandoverCall(service, branch, head string) string {
 	call := `zerops_workflow action="describe-change" handover=true`
 	if service != "" {
@@ -359,9 +360,18 @@ func HandoverCall(service, branch, head string) string {
 		call += fmt.Sprintf(" branch=%q", branch)
 	}
 	if head != "" {
-		return call + fmt.Sprintf(" expectedHead=%q description=\"…\"", head)
+		return call + fmt.Sprintf(" expectedHead=%q "+handoverTry+" description=\"…\"", head)
 	}
-	return call + ` expectedHead=<the commit you pushed> description="…"`
+	return call + ` expectedHead=<the commit you pushed> ` + handoverTry + ` description="…"`
+}
+
+// handoverTry is how a handover call names the pages the person opens.
+const handoverTry = `try=[{setup, path, caption} of each page to open]`
+
+// HandoverAddedCall is HandoverCall for work the person never accepted, added
+// to a Draft that is already open.
+func HandoverAddedCall(service, branch, head string) string {
+	return HandoverCall(service, branch, head) + ` handoverScope="added"`
 }
 
 // HandoverRepairCall is HandoverCall for a repair of the change's own work

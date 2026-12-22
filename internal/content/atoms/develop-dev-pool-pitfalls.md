@@ -18,7 +18,7 @@ at their next start, before any deploy or merge. Its stage
 setup, which production builds too, carries the same value only where the
 database has the same hostname in every environment that setup builds. A
 migration one branch runs is
-seen by every other branch at once. Keep migrations additive (new tables and
+seen by every other branch and by the merged app at once. Keep migrations additive (new tables and
 columns; nothing renamed or dropped), and agree a destructive one with
 whoever works on the other branches before running it — branches whose
 migrations conflict break each other. No lease gets a database or schema of

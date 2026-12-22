@@ -316,12 +316,13 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 // witness: internal/content/templates/agents_git_host.md | Acceptance ends the Draft's dev copies → Acceptance keeps the Draft's dev copies
 // witness: internal/content/templates/agents_git_host.md | one to three of your screenshots → a line about it
 // witness: internal/content/templates/agents_git_host.md | screenshot the page you reached → record the page you reached
+// witness: internal/content/templates/agents_git_host.md | handover=true try=[{setup, path, caption} of each page to open] → handover=true
 func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 	t.Parallel()
 	flat := mateAgentsFlat(t)
 	for _, want := range []string{
 		"A Draft ends with a commit and your handover",
-		`handover=true`,
+		"handover=true try=[{setup, path, caption} of each page to open]",
 		"Add `parts=\"<part>,…\"`",
 		"A passing Acceptance ends the Draft's dev copies: work after it acquires the branch again",
 		"What a merge of `main` brought is main's",
@@ -399,5 +400,13 @@ func TestTemplates_TPRepoRules_ReposRulesAreFollowedByMatesMeans(t *testing.T) {
 				t.Errorf("%s: contains %q = %v, want %v", tc.name, w, !tc.wantWays, tc.wantWays)
 			}
 		}
+	}
+}
+
+// witness: internal/content/templates/agents_git_host.md | gone from the merged app at once → gone from that copy
+func TestTemplates_TPOneDatabase_AgentsSaysACopysMigrationReachesTheMergedApp(t *testing.T) {
+	t.Parallel()
+	if want := "gone from the merged app at once, before anyone accepts"; !strings.Contains(mateAgentsFlat(t), want) {
+		t.Errorf("Mate AGENTS.md lacks %q", want)
 	}
 }
