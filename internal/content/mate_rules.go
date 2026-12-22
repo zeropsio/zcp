@@ -19,7 +19,8 @@ const MateRulesRel = ".zcp/AGENTS.zcp.md"
 
 // MateRulesPointer is the one line AGENTS.md carries for zcp's rules. Claude
 // Code imports the file through it (CLAUDE.md imports AGENTS.md, which imports
-// this); Codex reads AGENTS.md and is told to read the file.
+// this); OpenCode's config lists the file (internal/init/adapters); Codex
+// reads AGENTS.md and is told to read the file.
 const MateRulesPointer = "zcp's rules for this Mate, kept current by zcp with each release (read them first): @" + MateRulesRel + "\n"
 
 // claudeWrapperLine is CLAUDE.md's include of AGENTS.md.

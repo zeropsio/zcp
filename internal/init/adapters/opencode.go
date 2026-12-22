@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/content"
 )
 
 // openCodeMCPServerKey is the MCP server name ZCP registers — the same
@@ -94,6 +96,8 @@ func (OpenCode) Validate(env Env) ([]string, error) {
 // for AGENTS.md only up to a session's git root, so a session in a repository
 // below the project root (a crew lane, a dev mount) would otherwise run without
 // it, where Claude Code reads the CLAUDE.md wrapper from any directory below.
+// In a Mate zcp's rules are a file of their own that AGENTS.md names with an
+// @import only Claude Code follows, so that file is listed too.
 //
 // The rule never overrules the user (see withZeropsAllow); a blanket string
 // permission such as "ask" is the user's whole policy and is left untouched.
@@ -120,7 +124,7 @@ func (OpenCode) ContainerInit(env Env) error {
 		if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("read %s: %w", configPath, err)
 		}
-		out, err := mergeOpenCodeConfig(raw, configPath, env.BaseDir)
+		out, err := mergeOpenCodeConfig(raw, configPath, containerInstructions(env))
 		if err != nil {
 			return err
 		}
@@ -142,8 +146,8 @@ func (OpenCode) ContainerInit(env Env) error {
 func (o OpenCode) RefreshServer(env Env) error { return o.ContainerInit(env) }
 
 // mergeOpenCodeConfig is raw with zcp's server, its permission rule and the
-// project's AGENTS.md merged in, indented as OpenCode's file is.
-func mergeOpenCodeConfig(raw []byte, configPath, baseDir string) ([]byte, error) {
+// project's instruction files merged in, indented as OpenCode's file is.
+func mergeOpenCodeConfig(raw []byte, configPath string, instructions []string) ([]byte, error) {
 	var err error
 	var doc []jsonMember
 	if len(bytes.TrimSpace(raw)) > 0 {
@@ -191,8 +195,14 @@ func mergeOpenCodeConfig(raw []byte, configPath, baseDir string) ([]byte, error)
 				return nil, fmt.Errorf("parse %s: instructions: %w", configPath, err)
 			}
 		}
-		if agents := containerAgentsMD(baseDir); !slices.Contains(paths, agents) {
-			value, err := json.Marshal(append(paths, agents))
+		listed := len(paths)
+		for _, path := range instructions {
+			if !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
+		}
+		if len(paths) > listed {
+			value, err := json.Marshal(paths)
 			if err != nil {
 				return nil, fmt.Errorf("encode %s: instructions: %w", configPath, err)
 			}
@@ -234,14 +244,20 @@ func withZeropsAllow(rules []jsonMember) []jsonMember {
 	return append(rules, allow)
 }
 
-// containerAgentsMD is the AGENTS.md `zcp init` writes into the project root,
-// by its real path: OpenCode keys the instruction files it loads by real path,
-// so the file its own lookup finds from the project root loads once.
-func containerAgentsMD(baseDir string) string {
-	if resolved, err := filepath.EvalSymlinks(baseDir); err == nil {
-		baseDir = resolved
+// containerInstructions are the instruction files zcp keeps in the project
+// root: AGENTS.md and, in a Mate, zcp's own rules file. Each by its real path:
+// OpenCode keys the instruction files it loads by real path, so the file its
+// own lookup finds from the project root loads once.
+func containerInstructions(env Env) []string {
+	root := env.BaseDir
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
 	}
-	return filepath.Join(baseDir, "AGENTS.md")
+	paths := []string{filepath.Join(root, "AGENTS.md")}
+	if content.UsesMateRules(env.RT) {
+		paths = append(paths, content.MateRulesPath(root))
+	}
+	return paths
 }
 
 // openCodeServerEntry is OpenCode's local (stdio) MCP server shape: the

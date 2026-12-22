@@ -319,6 +319,66 @@ func TestOpenCode_ContainerInit_ContainerAgentsMDLoadsInEveryDirectory(t *testin
 	}
 }
 
+// TestOpenCode_ContainerInit_MateRulesAreListed: in a Mate zcp's rules are a
+// file of their own, which AGENTS.md names with an import only Claude Code
+// follows, so OpenCode's instructions name it beside AGENTS.md, once, behind a
+// user's own; outside a Mate there is no such file and it is not listed.
+// witness: internal/init/adapters/opencode.go | if content.UsesMateRules(env.RT) { → if false {
+func TestOpenCode_ContainerInit_MateRulesAreListed(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		mate    bool
+		initial []string
+		want    []string
+	}{
+		{name: "a Mate", mate: true, want: []string{"$AGENTS", "$RULES"}},
+		{name: "a Mate set up before", mate: true, initial: []string{"docs/STYLE.md", "$AGENTS"}, want: []string{"docs/STYLE.md", "$AGENTS", "$RULES"}},
+		{name: "already listed", mate: true, initial: []string{"$RULES", "$AGENTS"}, want: []string{"$RULES", "$AGENTS"}},
+		{name: "no Mate", want: []string{"$AGENTS"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			env := newOpenCodeEnv(t, home)
+			env.RT.MateEnabled = tt.mate
+			agents := openCodeAgentsMD(t, env)
+			paths := strings.NewReplacer("$AGENTS", agents, "$RULES", filepath.Join(filepath.Dir(agents), ".zcp", "AGENTS.zcp.md"))
+			path := openCodeConfigPath(home)
+			if tt.initial != nil {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				raw, err := json.Marshal(map[string][]string{"instructions": tt.initial})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(paths.Replace(string(raw))), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if err := adapters.NewOpenCode().ContainerInit(env); err != nil {
+					t.Fatalf("ContainerInit: %v", err)
+				}
+			}
+			var doc struct {
+				Instructions []string `json:"instructions"`
+			}
+			if err := json.Unmarshal([]byte(readFile(t, path)), &doc); err != nil {
+				t.Fatal(err)
+			}
+			want := make([]string, 0, len(tt.want))
+			for _, w := range tt.want {
+				want = append(want, paths.Replace(w))
+			}
+			if !slices.Equal(doc.Instructions, want) {
+				t.Errorf("instructions = %q, want %q", doc.Instructions, want)
+			}
+		})
+	}
+}
+
 // TestOpenCode_ContainerInit_Rerun pins idempotency: a second run over its own
 // output — and over a file with user content — is byte-identical.
 func TestOpenCode_ContainerInit_Rerun(t *testing.T) {
