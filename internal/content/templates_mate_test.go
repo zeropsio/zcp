@@ -312,18 +312,18 @@ func TestTemplates_TPDraftCopy_AgentsKeepsTheDraftAsTheRunningCopy(t *testing.T)
 }
 
 // witness: internal/content/templates/agents_git_host.md | only after your next handover → on a retry
-// witness: internal/content/templates/agents_git_host.md | Add `parts="<part>,…"` → Add nothing
+// witness: internal/content/templates/agents_git_host.md | handover=true parts="<part>,…" → handover=true
 // witness: internal/content/templates/agents_git_host.md | Acceptance ends the Draft's dev copies → Acceptance keeps the Draft's dev copies
 // witness: internal/content/templates/agents_git_host.md | one to three of your screenshots → a line about it
 // witness: internal/content/templates/agents_git_host.md | screenshot the page you reached → record the page you reached
-// witness: internal/content/templates/agents_git_host.md | handover=true try=[{setup, path, caption} of each page to open] → handover=true
+// witness: internal/content/templates/agents_git_host.md | try=[{setup, path, caption} of each page to open] → try=<the pages>
 func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 	t.Parallel()
 	flat := mateAgentsFlat(t)
 	for _, want := range []string{
 		"A Draft ends with a commit and your handover",
-		"handover=true try=[{setup, path, caption} of each page to open]",
-		"Add `parts=\"<part>,…\"`",
+		"handover=true parts=\"<part>,…\" try=[{setup, path, caption} of each page to open]",
+		"`parts` are the parts your commits change",
 		"A passing Acceptance ends the Draft's dev copies: work after it acquires the branch again",
 		"What a merge of `main` brought is main's",
 		"read `zerops_check_log` for that revision",
