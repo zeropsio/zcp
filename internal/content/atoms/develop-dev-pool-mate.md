@@ -147,7 +147,7 @@ version of that part, so a change to it is tried without its callers. A
 reference to any other key of the called part (a secret, a port) keeps
 reading its main's preview's value. A pool's containers hold its setup's
 values from the pool's last deploy: once the change declaring one is on
-`main`, deploy the pool from `main` and roll it out (Pitfalls).
+`main`, the next acquire rebuilds the pool from `main` itself.
 
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname

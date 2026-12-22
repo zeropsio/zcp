@@ -89,6 +89,7 @@ Events/jobs are not second sources of truth: default to an ID plus the minimum c
 
 Before building slice 1's *feature*, provision **all PRD infra upfront** via bootstrap (`zerops_workflow`) — never service-by-service. It stands up every service in the topology chapter so each later slice has a ready platform to build on.
 
+- **In a Mate**, provision with `route=classic` and the anchored recipe's runtime types and managed services: `route=recipe` is refused there. The two points below hold elsewhere.
 - **Provision from the recipe Align anchored** (`route=recipe`): its import IS the runway — the dev/stage pair + managed deps — and its `buildFromGit` seeds the runtimes with a runnable skeleton. Submit a plan only to rename a colliding hostname or mark an already-present managed dep `EXISTS`; the recipe owns service types, modes, and pairing. A floor- or capability-required service the recipe lacks is a follow-on **"Add more services"** step on the provisioned project, never a from-scratch plan.
 - **Only when Align found no framework-matching recipe**, provision from scratch (`route=classic`): the dev/stage pair (standard mode) plus every managed service in the topology chapter, all at once.
 - Run the bootstrap/provision/close pipeline; don't invent a guided-specific provisioning path.

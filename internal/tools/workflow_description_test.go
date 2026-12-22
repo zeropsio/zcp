@@ -149,6 +149,9 @@ func TestSessionAnnotation_WDNoSession_StageRuleOnlyInMate(t *testing.T) {
 			if strings.Contains(got.Note, "Keep any instruction to leave deployment to the person during a repair") != tc.mate {
 				t.Errorf("untracked deploy annotation = %q, want repair rule %v", got.Note, tc.mate)
 			}
+			if strings.Contains(got.Note, "Start one via") == tc.mate {
+				t.Errorf("untracked deploy annotation = %q, want the start-one advice only outside a Mate", got.Note)
+			}
 		})
 	}
 }
@@ -188,6 +191,9 @@ func TestPushRefusal_WDLeasePush_StageRuleOnlyInMate(t *testing.T) {
 			got := leaseGitPushRefusal(ops.LeaseTargetInfo{Alias: "pool-1"}, runtime.Info{MateEnabled: tc.mate}).Suggestion
 			if strings.Contains(got, "zcp alone deploys a part's stage") != tc.mate || (!tc.mate && !strings.Contains(got, "stage check")) {
 				t.Fatalf("lease suggestion = %q, want Mate stage rule %v", got, tc.mate)
+			}
+			if strings.Contains(got, "zcp git pool-1 push") != tc.mate || strings.Contains(got, "over ssh") == tc.mate {
+				t.Errorf("lease suggestion = %q, want zcp git in a Mate and ssh elsewhere", got)
 			}
 		})
 	}

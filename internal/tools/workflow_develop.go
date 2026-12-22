@@ -160,7 +160,7 @@ func handleDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 	// Before any other answer about the runtimes: a scope naming the pool a
 	// pair is keyed by stands for that pair's stage, said in one line above
 	// the briefing; a pool that keys no stage is refused by name.
-	poolScope, refusal := devPoolScope(input.Scope, runtimes.devPools)
+	poolScope, refusal := devPoolScope(input.Scope, runtimes.devPools, rt.MateEnabled)
 	if refusal != nil {
 		return convertError(refusal, WithRecoveryStatus()), nil, nil
 	}
@@ -403,7 +403,7 @@ type devPoolScopeResult struct {
 // part, so the scope is taken as meant and the briefing's first line says
 // how the pool is worked on. A pool that keys no stage leaves nothing
 // develop deploys, and is refused by name.
-func devPoolScope(scope []string, devPools map[string]*workflow.ServiceMeta) (devPoolScopeResult, *platform.PlatformError) {
+func devPoolScope(scope []string, devPools map[string]*workflow.ServiceMeta, mate bool) (devPoolScopeResult, *platform.PlatformError) {
 	out := devPoolScopeResult{scope: make([]string, 0, len(scope))}
 	var lines []string
 	for _, h := range scope {
@@ -419,8 +419,14 @@ func devPoolScope(scope []string, devPools map[string]*workflow.ServiceMeta) (de
 				fmt.Sprintf("Work in a lease of it (%s): its work is the lease's.", poolPairLeaseAcquire(m, "<branch>")))
 		}
 		out.scope = appendMissing(out.scope, stages...)
-		lines = append(lines, fmt.Sprintf("%s is the dev pool of %s, so this session works on %s. Do the work in a lease of %s — %s — and deploy %s from it: zerops_deploy sourceService=\"<alias>\" targetService=%q.",
-			h, workflow.ListArg(stages), workflow.ListArg(stages), h, poolPairLeaseAcquire(m, "<branch>"), stages[0], stages[0]))
+		line := fmt.Sprintf("%s is the dev pool of %s, so this session works on %s. Do the work in a lease of %s — %s — and ",
+			h, workflow.ListArg(stages), workflow.ListArg(stages), h, poolPairLeaseAcquire(m, "<branch>"))
+		if mate {
+			line += "try it at the lease's Draft address, then hand the Draft over: zcp alone deploys " + stages[0] + "."
+		} else {
+			line += fmt.Sprintf("deploy %s from it: zerops_deploy sourceService=\"<alias>\" targetService=%q.", stages[0], stages[0])
+		}
+		lines = append(lines, line)
 	}
 	out.note = strings.Join(lines, "\n")
 	return out, nil

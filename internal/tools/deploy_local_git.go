@@ -139,7 +139,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
 	// Parity with handleGitPush — local + container reject identical shapes.
-	if blocked := gitPushMetaPreflight(stateDir, hostname, record); blocked != nil {
+	if blocked := gitPushMetaPreflight(stateDir, hostname, record, false); blocked != nil {
 		return blocked, nil, nil
 	}
 

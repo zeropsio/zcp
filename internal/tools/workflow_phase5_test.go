@@ -254,7 +254,7 @@ func TestHandleGitPush_RejectsUnconfiguredState(t *testing.T) {
 	recordAttempt := func(err string, _ topology.FailureClass) {
 		captured = append(captured, err)
 	}
-	result := gitPushMetaPreflight(stateDir, "appdev", recordAttempt)
+	result := gitPushMetaPreflight(stateDir, "appdev", recordAttempt, false)
 	if result == nil {
 		t.Fatal("expected pre-flight rejection on unconfigured GitPushState")
 	}
@@ -295,7 +295,7 @@ func TestGitPushMetaPreflight_PassesAfterSetup(t *testing.T) {
 	record := func(err string, _ topology.FailureClass) {
 		captured = append(captured, err)
 	}
-	if blocked := gitPushMetaPreflight(stateDir, "appdev", record); blocked != nil {
+	if blocked := gitPushMetaPreflight(stateDir, "appdev", record, false); blocked != nil {
 		body := getTextContent(t, blocked)
 		t.Fatalf("preflight blocked a configured/ready service: %s", body)
 	}

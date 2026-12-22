@@ -24,7 +24,7 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	NameLeaseEnd(fx.stateDir, first.Leases, "the Accept build of #12 passed")
+	NameLeaseEnd(fx.stateDir, first.Leases, "the person accepted #12 and its build passed")
 
 	calls := []struct {
 		name string
@@ -45,7 +45,7 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 		if err != nil || len(change.Leases) != 1 {
 			t.Fatalf("%s: %+v, %v, want the one lease answered", c.name, change, err)
 		}
-		if v := change.Leases[0]; v.State != LeaseStateReleased || !strings.Contains(v.Note, "is released already") || !strings.Contains(v.Note, "the Accept build of #12 passed") {
+		if v := change.Leases[0]; v.State != LeaseStateReleased || !strings.Contains(v.Note, "is released already") || !strings.Contains(v.Note, "the person accepted #12 and its build passed") {
 			t.Errorf("%s: view = %+v, want it released, with why", c.name, v)
 		}
 	}

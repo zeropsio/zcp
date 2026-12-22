@@ -81,7 +81,7 @@ func TestDeployTool_LeaseGitPushRefusal_HQRepo_NamesHQsBranchRule(t *testing.T) 
 	if !result.IsError {
 		t.Fatalf("a git-push from a lease ran: %s", text)
 	}
-	for _, want := range []string{"branch of your own", "git push -u origin", `never push \"main\"`, "never force-push", rig.alias, "preview URL"} {
+	for _, want := range []string{"branch of your own", "push -u origin", `never push \"main\"`, "never force-push", rig.alias, "preview URL"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("refusal %s lacks %q", text, want)
 		}

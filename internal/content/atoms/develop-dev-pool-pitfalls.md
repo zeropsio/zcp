@@ -86,7 +86,9 @@ its own.
   `/var/www` and `$HOME` (an Ubuntu base empties `/tmp` at every start);
   nothing reaches it, and it still counts
   toward the pool's ten, until `action=unpark` starts it again.
-- Nothing releases a lease by itself, however long it sits idle. Status
+- In a Mate zcp releases a change's leases itself, once the person has
+  accepted it and it built, or it is merged or dropped. No other lease is released by itself,
+  however long it sits idle. Status
   and a full pool's refusal list every lease this zcp service holds, other
   conversations' too: ask the person before releasing one this
   conversation did not take.

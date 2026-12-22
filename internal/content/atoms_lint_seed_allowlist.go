@@ -38,11 +38,9 @@ var axisKAllowlist = map[string]string{
 	"develop-close-mode-auto-dev.md::Dev mode has no stage pair: deploy the single runtime container, start the dev server, verify. Run for each in-scope dev runtime:": "spec §11.5 axis-K signal-#1: dev-mode operational contract",
 
 	// Local-mode SSHFS negation — signal #2 cross-env contrast tied to
-	// a positive operational claim (committed-tree builds vs SSHFS).
-	"bootstrap-provision-local.md::**No SSHFS** — `zerops_mount` is unavailable in local mode; files live":                                            "spec §11.5 axis-K signal-#1+#2: local-mode tool-availability guardrail",
-	"develop-close-mode-auto-local.md::Local mode builds from your committed tree — no SSHFS, no dev container. Every code change → `zerops_deploy`:": "spec §11.5 axis-K signal-#2: cross-env contrast prevents SSHFS-mode reflex",
+	// a positive operational claim.
+	"bootstrap-provision-local.md::**No SSHFS** — `zerops_mount` is unavailable in local mode; files live": "spec §11.5 axis-K signal-#1+#2: local-mode tool-availability guardrail",
 	"develop-close-mode-auto-deploy-local.md::`zerops_deploy` deploys from your working directory into the linked Zerops runtime. `zerops.yaml` lives at the repo root (build/run blocks share the same file). No sourceService: local env deploys whatever is in CWD (or the path passed as `workingDir`) — there's no dev container to cross-deploy from.": "spec §11.5 axis-K signal-#1: local-env deploy-source guardrail; `no dev container` IS the local-env contract",
-	"develop-local-workflow.md::ready via `zerops_deploy`. There is no SSHFS mount in local mode — the": "spec §11.5 axis-K signal-#2: local-mode flow framing",
 
 	// Tool-selection guardrails — signal #3 (`Do NOT use X`,
 	// `container-only`, `local-only`).

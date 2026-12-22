@@ -1893,9 +1893,8 @@ func launchSourceControlRequiredResponse(
 	// already carries its own launch-context Message + structured Recovery, so
 	// the active blockers[] ARE the actionable content. The 6-row blocker-type
 	// reference (every blocker ZCP can ever emit) is the validation set, not the
-	// presentation set — demoted to a fetch-on-demand ref so a wall of inactive
-	// rows no longer buries the two that fired.
-	guidance := "Source-side prerequisites for production promotion are not all in place. Each ACTIVE blocker below carries its own Message + Recovery — resolve them top-down: run the blocker's Recovery call, then re-call launch-production between each. Reference for every possible blocker type (only if you need it): zerops_knowledge uri=\"zerops://atoms/launch-source-control-required\"."
+	// presentation set, so it stays out.
+	guidance := "Source-side prerequisites for production promotion are not all in place. Each ACTIVE blocker below carries its own Message + Recovery — resolve them top-down: run the blocker's Recovery call, then re-call launch-production between each."
 	resp := launchProductionResponse{
 		Workflow:      workflowLaunchProduction,
 		Status:        topology.LaunchStatusSourceControlRequired,

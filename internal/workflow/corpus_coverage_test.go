@@ -396,7 +396,7 @@ func developCoverageFixtures() []coverageFixture {
 				}},
 			},
 			MustContain: []string{
-				"Local mode builds from your committed tree",
+				"uploads your working directory as it stands",
 				`zerops_deploy targetService="appdev"`,
 			},
 		},
@@ -414,7 +414,7 @@ func developCoverageFixtures() []coverageFixture {
 				}},
 			},
 			MustContain: []string{
-				"Local mode builds from your committed tree",
+				"uploads your working directory as it stands",
 				`zerops_deploy targetService="appstage"`,
 			},
 		},

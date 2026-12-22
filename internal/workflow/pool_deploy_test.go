@@ -127,6 +127,7 @@ func TestPoolDeploy_PDCHOICE_RequiresAnUnambiguousLease(t *testing.T) {
 }
 
 // witness: internal/workflow/render.go | if env.Mate { → if !env.Mate {
+// witness: internal/workflow/build_plan.go | if env.Mate && intent.SourcePool != "" → if false && intent.SourcePool != ""
 func TestPoolDeploy_PDMATE_LeavesStageCheckToReviewBuild(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -152,8 +153,8 @@ func TestPoolDeploy_PDMATE_LeavesStageCheckToReviewBuild(t *testing.T) {
 				t.Errorf("Mate pool-stage hint = %q, want none", got)
 			}
 			plan := BuildPlan(tc.env)
-			if plan.Primary.Tool != "zerops_deploy" || plan.Primary.Args["sourceService"] != "apppool-4" || plan.Primary.Args["targetService"] != "appstage" {
-				t.Errorf("requested deploy plan = %+v", plan.Primary)
+			if plan.Primary.Tool != "zerops_dev_server" || plan.Primary.Args["hostname"] != "apppool-4" {
+				t.Errorf("plan = %+v, want the lease's dev server, never a deploy of the stage", plan.Primary)
 			}
 			out := RenderStatus(Response{Envelope: tc.env, Plan: &plan})
 			var blocker string
@@ -165,8 +166,8 @@ func TestPoolDeploy_PDMATE_LeavesStageCheckToReviewBuild(t *testing.T) {
 			if !strings.Contains(blocker, "pending appstage.") || strings.Contains(blocker, "zerops_deploy") || strings.Contains(blocker, "stage check") {
 				t.Errorf("Mate blocker = %q, want the pending stage without a deploy suggestion", blocker)
 			}
-			if !strings.Contains(out, `sourceService="apppool-4"`) || !strings.Contains(out, `targetService="appstage"`) {
-				t.Errorf("rendered plan does not name the requested deploy's source and target: %s", out)
+			if strings.Contains(out, "zerops_deploy") || !strings.Contains(out, "zcp alone deploys appstage") {
+				t.Errorf("status offers a deploy zcp refuses in a Mate: %s", out)
 			}
 		})
 	}

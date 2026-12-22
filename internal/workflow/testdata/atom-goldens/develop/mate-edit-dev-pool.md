@@ -146,7 +146,7 @@ version of that part, so a change to it is tried without its callers. A
 reference to any other key of the called part (a secret, a port) keeps
 reading its main's preview's value. A pool's containers hold its setup's
 values from the pool's last deploy: once the change declaring one is on
-`main`, deploy the pool from `main` and roll it out (Pitfalls).
+`main`, the next acquire rebuilds the pool from `main` itself.
 
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname
@@ -301,7 +301,9 @@ its own.
   `/var/www` and `$HOME` (an Ubuntu base empties `/tmp` at every start);
   nothing reaches it, and it still counts
   toward the pool's ten, until `action=unpark` starts it again.
-- Nothing releases a lease by itself, however long it sits idle. Status
+- In a Mate zcp releases a change's leases itself, once the person has
+  accepted it and it built, or it is merged or dropped. No other lease is released by itself,
+  however long it sits idle. Status
   and a full pool's refusal list every lease this zcp service holds, other
   conversations' too: ask the person before releasing one this
   conversation did not take.

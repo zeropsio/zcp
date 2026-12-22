@@ -108,6 +108,7 @@ type gitPushPrerequisites struct {
 func gitPushMetaPreflight(
 	stateDir, targetService string,
 	recordAttempt func(string, topology.FailureClass),
+	mate bool,
 ) *mcp.CallToolResult {
 	meta, _ := workflow.FindServiceMeta(stateDir, targetService)
 	if meta == nil {
@@ -118,9 +119,14 @@ func gitPushMetaPreflight(
 	// pushes its own branch itself (docs/spec-workflows.md §13 PM-10, §8 DP-6).
 	// PushSourceCheckFor reads the pair's mode and would pass the pool.
 	if meta.DevIsPool() {
-		refusal := poolPairRefusal("git-push from "+targetService, targetService, meta, fmt.Sprintf(
+		next := fmt.Sprintf(
 			"A lease pushes its own branch itself: %s checks the branch out, then commit and `git push -u origin <branch>` over ssh to the lease's alias yourself. The stage deploys from the lease: zerops_deploy sourceService=\"<alias>\" targetService=%q.",
-			poolPairLeaseAcquire(meta, "<branch>"), meta.FirstStage().Hostname))
+			poolPairLeaseAcquire(meta, "<branch>"), meta.FirstStage().Hostname)
+		if mate {
+			next = fmt.Sprintf("A lease pushes its own branch: %s checks the branch out, then commit and push it with `zcp git <alias> push -u origin <branch>`. %s",
+				poolPairLeaseAcquire(meta, "<branch>"), mateStageRule)
+		}
+		refusal := poolPairRefusal("git-push from "+targetService, targetService, meta, next)
 		recordAttempt(refusal.Message, topology.FailureClassConfig)
 		return convertError(refusal, WithRecoveryStatus())
 	}
@@ -333,8 +339,11 @@ func hqGitPushRefusal(hostname string, mate bool) *platform.PlatformError {
 func leaseGitPushRefusal(lease ops.LeaseTargetInfo, rt runtime.Info) *platform.PlatformError {
 	alias := lease.Alias
 	push := fmt.Sprintf("Commit and `git push -u origin <branch>` over ssh to %s yourself", alias)
+	if rt.MateEnabled {
+		push = fmt.Sprintf("Commit and push the branch with `zcp git %s push -u origin <branch>`", alias)
+	}
 	if hqRemoteOfThisMate(lease.Repo, rt) {
-		push = fmt.Sprintf("Commit on a branch of your own and `git push -u origin <branch>` over ssh to %s yourself — never push %q and never force-push: HQ refuses both, and a branch another Mate's open change holds; %q moves only when a person merges", alias, hqBase, hqBase)
+		push = fmt.Sprintf("Commit on a branch of your own and push it with `zcp git %s push -u origin <branch>` — never push %q and never force-push: HQ refuses both, and a branch another Mate's open change holds; %q moves only when a person merges", alias, hqBase, hqBase)
 	}
 	next := fmt.Sprintf("%s, and try the branch on the lease's preview URL (zerops_dev_server action=status hostname=%q names it as previewUrl). For the branch's stage check, deploy it with zerops_deploy sourceService=%q targetService=<stage> and verify it with zerops_verify serviceHostname=<stage>", push, alias, alias)
 	if rt.MateEnabled {
@@ -506,7 +515,7 @@ func handleGitPush(
 	}
 
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
-	if blocked := gitPushMetaPreflight(stateDir, input.TargetService, recordAttempt); blocked != nil {
+	if blocked := gitPushMetaPreflight(stateDir, input.TargetService, recordAttempt, rt.MateEnabled); blocked != nil {
 		return blocked
 	}
 

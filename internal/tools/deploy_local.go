@@ -358,7 +358,8 @@ func sessionAnnotations(stateDir string) *WorkSessionState {
 func sessionAnnotationsForRuntime(stateDir string, rt runtime.Info) *WorkSessionState {
 	state := readSessionAnnotations(stateDir, rt)
 	if rt.MateEnabled && state.Status == sessionStatusNone {
-		state.Note += " " + mateStageRule
+		// A Mate's work needs no develop session: its copies and the handover carry it.
+		state.Note = mateStageRule
 	}
 	return state
 }

@@ -253,19 +253,21 @@ func TestDevPoolScope_ItsStages(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
+		mate   bool
 		stages []topology.StageRef
 		scope  []string
 		list   string
 	}{
 		{name: "one stage", stages: []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}, scope: []string{"appstage"}, list: `["appstage"]`},
 		{name: "two stages", stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}, {Hostname: "webstage", SetupName: "web"}}, scope: []string{"apistage", "webstage"}, list: `["apistage","webstage"]`},
+		{name: "a Mate", mate: true, stages: []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}, scope: []string{"appstage"}, list: `["appstage"]`},
 		{name: "no stage"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := &workflow.ServiceMeta{Hostname: testPool, Stages: tt.stages}
-			got, perr := devPoolScope([]string{testPool}, map[string]*workflow.ServiceMeta{testPool: m})
+			got, perr := devPoolScope([]string{testPool}, map[string]*workflow.ServiceMeta{testPool: m}, tt.mate)
 			if tt.scope == nil {
 				if perr == nil {
 					t.Fatalf("a pool keying no stage was not refused: %+v", got)
@@ -280,6 +282,9 @@ func TestDevPoolScope_ItsStages(t *testing.T) {
 			}
 			if !strings.Contains(got.note, tt.list) {
 				t.Errorf("the note does not name %s: %s", tt.list, got.note)
+			}
+			if strings.Contains(got.note, "zerops_deploy") == tt.mate {
+				t.Errorf("the note offers a deploy = %v, want %v: %s", tt.mate, !tt.mate, got.note)
 			}
 			if strings.Contains(got.note, `\"`) {
 				t.Errorf("the note carries an escaped quote: %s", got.note)

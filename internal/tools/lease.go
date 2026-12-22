@@ -633,7 +633,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				views = []ops.LeaseView{}
 			}
 			return jsonResult(leaseToolResult{
-				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(leaseStatusNext(views), leaseGroupChanges(stateDir, views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
+				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(leaseStatusNext(views, rt.MateEnabled), leaseGroupChanges(stateDir, views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
 			}), nil, nil
 		case leaseActionRelease:
 			// The change on each released branch, as lease status names it
@@ -859,10 +859,10 @@ func leaseParkNext(action string, v ops.LeaseView) string {
 
 // leaseStatusNext is what a status tells the agent of its idle leases (DP-25):
 // which they are, that each one's idle says what frees it or what a release
-// would lose, that nothing frees a lease by itself, and to ask the person
+// would lose, what frees a lease by itself, and to ask the person
 // before releasing one this conversation did not take — and of its parked
 // ones, with the call that starts one (DP-28); "" when none is either.
-func leaseStatusNext(views []ops.LeaseView) string {
+func leaseStatusNext(views []ops.LeaseView, mate bool) string {
 	var idle []string
 	for _, v := range views {
 		if v.Idle != nil {
@@ -874,8 +874,12 @@ func leaseStatusNext(views []ops.LeaseView) string {
 	if len(idle) == 0 {
 		return joinNext(silent, parked)
 	}
+	freed := "Nothing releases a lease by itself"
+	if mate {
+		freed = "zcp releases a change's leases once the person has accepted it and it built, or it is merged or dropped, and no other by itself"
+	}
 	return joinNext(silent, fmt.Sprintf("Idle — nothing has happened in it for a day or more: %s. Each one's idle.next names the release that frees it, or what a release would lose and how to keep it. "+
-		"Nothing releases a lease by itself: ask the person before releasing one this conversation did not take.", strings.Join(idle, ", ")), parked)
+		"%s: ask the person before releasing one this conversation did not take.", strings.Join(idle, ", "), freed), parked)
 }
 
 // leaseNotAnsweringNext names the leases whose container did not answer the

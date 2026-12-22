@@ -319,6 +319,9 @@ func idlePools(env StateEnvelope) []string {
 func deployActionFor(host string, last AttemptInfo, env StateEnvelope) NextAction {
 	target := snapshotByHostname(env.Services, host)
 	intent := ResolveWithLeases(target, env.Services, env.LeaseList())
+	if env.Mate && intent.SourcePool != "" && intent.Delivery != DeployDeliveryManual {
+		return matePoolStageAction(host, intent)
+	}
 	if intent.SourcePool != "" && intent.PushSource == "" && intent.Delivery != DeployDeliveryManual {
 		if len(intent.SourceChoices) > 0 {
 			return NextAction{
@@ -337,6 +340,34 @@ func deployActionFor(host string, last AttemptInfo, env StateEnvelope) NextActio
 		Tool:      intent.DeployTool,
 		Args:      intent.DeployArgs,
 		Rationale: rationale,
+	}
+}
+
+// matePoolStageAction is the step for host, a Mate's stage paired with a dev
+// pool. In a Mate zcp alone deploys a stage (tools' keptStageRefusal), so the
+// step is the copy the work is tried in, never a deploy.
+func matePoolStageAction(host string, intent DeployIntent) NextAction {
+	rule := "zcp alone deploys " + host + ": "
+	switch {
+	case intent.PushSource != "":
+		return NextAction{
+			Label:     rule + "try the work at the Draft address of " + intent.PushSource + ", then hand the Draft over",
+			Tool:      "zerops_dev_server",
+			Args:      map[string]string{"action": "status", "hostname": intent.PushSource},
+			Rationale: "The status names the lease's Draft address.",
+		}
+	case len(intent.SourceChoices) > 0:
+		return NextAction{
+			Label:     "Choose the lease of " + intent.SourcePool + " that holds this work",
+			Rationale: rule + "try the work at its own lease's Draft address, then hand the Draft over.",
+		}
+	default:
+		return NextAction{
+			Label:     "Lease a container of " + intent.SourcePool,
+			Tool:      "zerops_lease",
+			Args:      map[string]string{"action": "acquire", "pool": intent.SourcePool},
+			Rationale: rule + "the work is done in a lease of " + intent.SourcePool + ". Acquire one on the work's branch.",
+		}
 	}
 }
 

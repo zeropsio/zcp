@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
-	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -200,7 +199,7 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 	view.CheckMillis = time.Since(start).Milliseconds()
 	pushStart := time.Now()
 	onHQ := IsHQRemote(rec.Repo, d.hqAddress())
-	view.Push, view.Commit, err = pushLeaseBranch(ctx, d.gitSSH(onHQ), alias, branch, onHQ)
+	view.Push, view.Commit, err = d.pushLeaseBranch(ctx, alias, branch, onHQ)
 	if err != nil {
 		return LeaseSyncView{}, err
 	}
@@ -259,7 +258,7 @@ func checkSyncSource(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
 		}
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s could not be checked for uncommitted files, so nothing was pushed", alias),
-			"Look at the container's git state (git -C /var/www status) over ssh, then sync again")
+			"Look at the container's git state ("+d.gitCall(alias, "status")+"), then sync again")
 		pe.Cause = err
 		return pe
 	}
@@ -268,7 +267,17 @@ func checkSyncSource(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s holds %s, so nothing was pushed", alias, unsavedWork{files: w.files}.describe()),
-		fmt.Sprintf("Commit them in %s over ssh, or discard them (zcp does not commit for you), then sync again: %s", alias, LeaseSyncCall(alias)))
+		fmt.Sprintf("Commit them there (%s), or discard them (zcp does not commit for you), then sync again: %s", d.gitCall(alias, "commit"), LeaseSyncCall(alias)))
+}
+
+// gitCall is the git command args in lease alias as the agent types it: `zcp
+// git` in a Mate, whose credential reaches the copy no other way, and plain
+// ssh elsewhere, where zcp need not be on the PATH.
+func (d LeaseDeps) gitCall(alias, args string) string {
+	if d.MateEnabled {
+		return fmt.Sprintf("`zcp git %s %s`", alias, args)
+	}
+	return fmt.Sprintf("`ssh %s git -C %s %s`", alias, LeaseWorkDir, args)
 }
 
 // leaseSyncPushCommand is the source's push: when the checkout's HEAD is on
@@ -333,8 +342,8 @@ func (a leaseSyncAnswer) pushedRef(branch string) (flag byte, summary string, ok
 // pushLeaseBranch runs the source's push (leaseSyncPushCommand) and reads its
 // outcome, refusing a checkout on another branch and a push origin refused or
 // that never reached it. onHQ: the lease's repository is on the Mate's HQ.
-func pushLeaseBranch(ctx context.Context, ssh git.SSHExecutor, alias, branch string, onHQ bool) (LeaseSyncPush, string, error) {
-	out, err := ssh.ExecSSH(ctx, alias, leaseSyncPushCommand(branch))
+func (d LeaseDeps) pushLeaseBranch(ctx context.Context, alias, branch string, onHQ bool) (LeaseSyncPush, string, error) {
+	out, err := d.gitSSH(onHQ).ExecSSH(ctx, alias, leaseSyncPushCommand(branch))
 	a := parseLeaseSyncAnswer(string(out))
 	if head, ok := a.marks["head"]; ok && err == nil {
 		on := "a detached HEAD"
@@ -343,11 +352,11 @@ func pushLeaseBranch(ctx context.Context, ssh git.SSHExecutor, alias, branch str
 		}
 		return LeaseSyncPush{}, "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s's %s is on %s, not on its branch %s, so nothing was pushed", alias, LeaseWorkDir, on, branch),
-			fmt.Sprintf("A sync pushes the lease's own branch: check %s out in %s (git -C %s checkout %s) with the commits on it, then sync again: %s", branch, alias, LeaseWorkDir, branch, LeaseSyncCall(alias)))
+			fmt.Sprintf("A sync pushes the lease's own branch: check %s out in %s (%s) with the commits on it, then sync again: %s", branch, alias, d.gitCall(alias, "checkout "+branch), LeaseSyncCall(alias)))
 	}
 	flag, summary, reported := a.pushedRef(branch)
 	if err != nil {
-		return LeaseSyncPush{}, "", syncPushRefusal(err, alias, branch, onHQ, summary)
+		return LeaseSyncPush{}, "", d.syncPushRefusal(err, alias, branch, onHQ, summary)
 	}
 	commit := a.marks["commit"]
 	if !reported || !topology.IsCommitID(commit) {
@@ -370,7 +379,7 @@ func pushLeaseBranch(ctx context.Context, ssh git.SSHExecutor, alias, branch str
 // repository on HQ), origin moved on (non-fast-forward: the agent integrates
 // it, never a forced push), or what the checkout's failures say (no
 // credential, a refused one, ssh that cannot reach the source).
-func syncPushRefusal(err error, alias, branch string, onHQ bool, summary string) error {
+func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, summary string) error {
 	var output string
 	var sshErr *platform.SSHExecError
 	if errors.As(err, &sshErr) {
@@ -395,7 +404,7 @@ func syncPushRefusal(err error, alias, branch string, onHQ bool, summary string)
 	case IsNonFastForwardRejection(output):
 		pe = platform.NewPlatformError(platform.ErrGitPushNonFastForward,
 			fmt.Sprintf("Origin's %s has commits lease %s lacks (%s), so nothing was pushed and no other lease was touched", branch, alias, cmp.Or(summary, "rejected")),
-			fmt.Sprintf("Integrate origin/%s in %s over ssh (git -C %s pull --ff-only origin %s, or rebase or merge when both moved), then sync again: %s", branch, alias, LeaseWorkDir, branch, LeaseSyncCall(alias)))
+			fmt.Sprintf("Integrate origin/%s in %s (%s, or rebase or merge when both moved), then sync again: %s", branch, alias, d.gitCall(alias, "pull --ff-only origin "+branch), LeaseSyncCall(alias)))
 	default:
 		code, suggestion := classifyCheckoutFailure(err, onHQ)
 		pe = platform.NewPlatformError(code, fmt.Sprintf("Lease %s could not push branch %s to origin, so no other lease was touched", alias, branch), suggestion)
@@ -459,8 +468,8 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, bra
 			on = "branch " + head
 		}
 		m.Outcome = LeaseSyncOnAnotherBranch
-		m.Note = fmt.Sprintf("%s's %s is on %s, not %s, so zcp left it as it was; check %s out there (git -C %s checkout %s), then sync again: %s",
-			m.Alias, LeaseWorkDir, on, branch, branch, LeaseWorkDir, branch, again)
+		m.Note = fmt.Sprintf("%s's %s is on %s, not %s, so zcp left it as it was; check %s out there (%s), then sync again: %s",
+			m.Alias, LeaseWorkDir, on, branch, branch, d.gitCall(m.Alias, "checkout "+branch), again)
 		return
 	}
 	m.From = a.marks["from"]
@@ -471,8 +480,8 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, bra
 	case hasMark(a, "own"):
 		m.Outcome = LeaseSyncHasOwnCommits
 		m.OwnCommits, _ = strconv.Atoi(a.marks["own"])
-		m.Note = fmt.Sprintf("%s has %d commit(s) origin/%s lacks, so zcp left it as it was (it never rebases or merges them): integrate origin/%s there over ssh (rebase or merge), then sync from it: %s",
-			m.Alias, m.OwnCommits, branch, branch, LeaseSyncCall(m.Alias))
+		m.Note = fmt.Sprintf("%s has %d commit(s) origin/%s lacks, so zcp left it as it was (it never rebases or merges them): integrate origin/%s there (%s, or merge), then sync from it: %s",
+			m.Alias, m.OwnCommits, branch, branch, d.gitCall(m.Alias, "pull --rebase origin "+branch), LeaseSyncCall(m.Alias))
 	case hasMark(a, "blocked"):
 		blockedMember(ctx, d.SSH, m, a, again)
 	case hasMark(a, "to"):

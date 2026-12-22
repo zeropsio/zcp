@@ -304,10 +304,8 @@ func TestLaunchSourceControlRequired_NoCredentialBlockWithoutGitPushChain(t *tes
 
 // TestLaunchSourceControlRequired_GuidanceIsActiveSubset pins the C-fix: the
 // response presents the ACTIVE blocker subset, not the full 6-row catalog. The
-// guidance must NOT inline the inactive blocker types (validation set), must
-// point at the catalog via a fetch-on-demand zerops_knowledge ref in tool-call
-// form, and the active blocker must still carry its full Recovery (so demoting
-// the catalog loses no actionable guidance).
+// guidance must NOT inline the inactive blocker types (validation set), and the
+// active blocker must still carry its full Recovery.
 func TestLaunchSourceControlRequired_GuidanceIsActiveSubset(t *testing.T) {
 	t.Parallel()
 	blockers := []topology.Blocker{{
@@ -319,10 +317,6 @@ func TestLaunchSourceControlRequired_GuidanceIsActiveSubset(t *testing.T) {
 	}}
 	body := getTextContent(t, launchSourceControlRequiredResponse(WorkflowInput{}, nil, blockers))
 
-	// Catalog demoted to an on-demand ref, in tool-call form (not a bare URI).
-	if !strings.Contains(body, `zerops_knowledge uri=\"zerops://atoms/launch-source-control-required\"`) {
-		t.Errorf("guidance must reference the catalog via zerops_knowledge tool-call form:\n%s", body)
-	}
 	// Inactive blocker types must NOT be enumerated (they were the wall).
 	for _, inactive := range []string{"remote-mismatch", "head-not-pushed", "dev-tree-dirty", "source-read-failed"} {
 		if strings.Contains(body, inactive) {

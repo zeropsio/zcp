@@ -85,7 +85,8 @@ If they hold off or choose **Continue this project**, nothing starts.
 
 Once the project is FRESH, or the person said yes, run the standard flow and follow its guidance — `zerops_workflow
 action="start" workflow="bootstrap" route="recipe"
-recipeSlug="<slug-from-the-mapping>"`. Every step's response tells you what to do
+recipeSlug="<slug-from-the-mapping>"` (in a Mate `route="classic"` with the recipe's
+runtime types: a Mate has no recipe route). Every step's response tells you what to do
 next; it owns the plan confirm, the import, the URLs, and recovery. Onboarding adds
 exactly two conversational rules on top:
 

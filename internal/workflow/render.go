@@ -353,8 +353,7 @@ func blockerNextAction(host string, needsDeploy, needsVerify bool, env StateEnve
 		if next := poolStageDeployNext(host, env); next != "" {
 			return next
 		}
-		// A Mate's explicit deploy plan still names the lease. Do not replace
-		// the pool-stage hint with a deploy that has no source.
+		// In a Mate zcp alone deploys the stage, and the plan names the lease.
 		if env.Mate && ResolveWithLeases(snapshotByHostname(env.Services, host), env.Services, env.LeaseList()).SourcePool != "" {
 			return ""
 		}

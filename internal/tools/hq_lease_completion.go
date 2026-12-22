@@ -385,7 +385,7 @@ func releaseAcceptedGroups(ctx context.Context, stateDir, app string, number int
 				return lease.HQ == nil || lease.HQ.AppID != app || lease.HQ.Repo != group.repo || !lease.Caller && lease.AcquiredAfter(takenAt)
 			})
 		})
-		ops.NameLeaseEnd(stateDir, released.Leases, fmt.Sprintf("the Accept build of #%d passed", number))
+		ops.NameLeaseEnd(stateDir, released.Leases, fmt.Sprintf("the person accepted #%d and its build passed", number))
 		if errors.Is(err, ops.ErrNoLeaseOfBranch) || err == nil && len(released.Leases) == 0 {
 			continue
 		}

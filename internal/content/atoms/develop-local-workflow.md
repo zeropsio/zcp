@@ -17,5 +17,5 @@ zcli vpn up
 ```
 
 Test locally against the VPN-exposed managed services, then deploy when
-ready via `zerops_deploy`. There is no SSHFS mount in local mode — the
-build runs from your committed tree.
+ready via `zerops_deploy`: it uploads your working directory as it
+stands, uncommitted changes included.
