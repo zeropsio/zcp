@@ -728,7 +728,7 @@ The contract, the same for every call:
 3. **An asynchronous action has a process id, and somebody follows it to its end.** Either the call hands the id back and another layer follows it, or zcp follows it itself and turns the asynchronous action into a synchronous call that streams its progress.
 4. **An action with several processes reports each one as it ends, and the whole at the end.**
 
-What does not meet it yet: verify, events, the dev server, mount, export and the version names of the envelope still read a search (1); the tools always follow to the end, and no input asks for the id alone (3); an import follows its processes one after another, so the end of a later one is told only after the earlier ones ended (4).
+What does not meet it yet: a deploy's check of its targets (`deploy_preflight.go`, `prepareMateDeploys`), verify, events, the dev server, mount, export and the version names of the envelope still read a search (1); the tools always follow to the end, and no input asks for the id alone (3); an import follows its processes one after another, so the end of a later one is told only after the earlier ones ended (4).
 
 Today every zcp tool call that changes the platform holds until the change ends, and streams while it holds. No call answers "running" and asks to be sent again.
 

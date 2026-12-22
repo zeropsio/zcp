@@ -729,7 +729,8 @@ func pooledServicesToImport(p workflow.MateTierPair, live map[string]*platform.S
 // up, looking again by a wait's clock (watch.LookPause), sooner at each of the
 // project's pushes — the call's session, opened at the wait's first look that
 // finds a half not up — and once more when the wait is up, and answers the
-// last look.
+// last look. A look Zerops did not answer is made again, as in every wait
+// (BW-ASK); only the last one's error is the wait's.
 func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, progress *standupProgress) (map[string]*platform.ServiceStack, error) {
 	deadline := d.runtimeContext
 	if deadline == nil {
@@ -738,17 +739,25 @@ func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, 
 	waitCtx, stop := deadline(ctx, d.runtimeWait)
 	defer stop()
 	start := time.Now()
-	var wakes <-chan struct{}
+	var (
+		wakes <-chan struct{}
+		live  map[string]*platform.ServiceStack
+	)
 	for {
-		live, err := d.liveServices(ctx)
-		if err != nil {
+		look, err := d.liveServices(ctx)
+		switch {
+		case err != nil && (ctx.Err() != nil || platform.ClassOf(err) != platform.ClassUnreachable):
 			return nil, err
+		case err != nil:
+			progress.say("waiting for the project's services: Zerops did not answer, asking again")
+		default:
+			live = look
+			pending := runtimesNotUp(tier, live)
+			if len(pending) == 0 {
+				return live, nil
+			}
+			progress.say("waiting for the import to finish creating " + strings.Join(pending, ", "))
 		}
-		pending := runtimesNotUp(tier, live)
-		if len(pending) == 0 {
-			return live, nil
-		}
-		progress.say("waiting for the import to finish creating " + strings.Join(pending, ", "))
 		if wakes == nil {
 			wakes = d.session.wake(ctx)
 		}

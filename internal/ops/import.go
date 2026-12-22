@@ -322,8 +322,8 @@ const deletingWait = 5 * time.Minute
 
 // waitForDeletingServices waits until no service of hostnames is DELETING.
 // It follows each deletion's Zerops process by its id (the project's direct
-// process list, lag-free), then reads the services again at the project's
-// pushes until none conflicts, all within deletingWait. A wait that stops
+// process list, lag-free), then reads the services again by a wait's clock
+// until none conflicts, all within deletingWait. A wait that stops
 // first is ErrAPITimeout naming the services and the processes still
 // deleting them.
 func waitForDeletingServices(

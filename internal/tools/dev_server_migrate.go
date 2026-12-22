@@ -183,7 +183,7 @@ type devSetupMove struct {
 // build) says about the dev setup: a deploy that neither succeeded nor is
 // still building installed nothing.
 func (m devSetupMove) told(result *ops.DeployResult) string {
-	if m.failedSentence != "" && (result == nil || (result.Status != platform.BuildStatusDeployed && !result.TimedOut)) {
+	if m.failedSentence != "" && (result == nil || (result.Status != platform.BuildStatusDeployed && !result.EndUnknown())) {
 		return m.failedSentence
 	}
 	return m.sentence
@@ -388,7 +388,7 @@ func redeployForSupervisor(ctx context.Context, onProgress ops.ProgressCallback,
 	switch {
 	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result.TimedOut:
+	case result.EndUnknown():
 		attempt.Error = deployBuildInFlightMsg
 	default:
 		attempt.Error = "deploy status " + result.Status

@@ -113,7 +113,7 @@ func classifySSHError(err error, sourceService, targetService string) *platform.
 }
 
 // pollMayStillRun reports a process poll that stopped on a cause waiting can
-// change — its own bound, a 5xx, the caller's ctx ending — so the process may
+// change — its own bound, the caller's ctx ending — so the process may
 // still run. Any other poll error is the operation's failure.
 func pollMayStillRun(err error) bool {
 	return errors.Is(err, context.Canceled) || platform.ClassOf(err).WaitedOn()

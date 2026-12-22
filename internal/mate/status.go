@@ -452,9 +452,19 @@ func sameRuns(a, b []Run) bool {
 	return errA == nil && errB == nil && string(ra) == string(rb)
 }
 
-// UpdateStandup changes the stand-up's section.
+// UpdateStandup changes the stand-up's section. A change that leaves the
+// section of a written file as it was leaves the file alone: the stand-up looks
+// at its builds by a clock, and the file's replacement is the event to the Mate.
 func UpdateStandup(path string, change func(*StandupStatus)) error {
-	return UpdateStatus(path, func(s *Status) { change(&s.Standup) })
+	return UpdateStatusChecked(path, func(s *Status) error {
+		before, errBefore := json.Marshal(s.Standup)
+		change(&s.Standup)
+		after, errAfter := json.Marshal(s.Standup)
+		if s.UpdatedAt != "" && errBefore == nil && errAfter == nil && string(before) == string(after) {
+			return errStatusUnchanged
+		}
+		return nil
+	})
 }
 
 // standupRestartCause is a verdict row a restart stopped while it built.

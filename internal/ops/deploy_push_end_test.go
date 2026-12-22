@@ -25,6 +25,7 @@ func pushEndVersion(status string) []platform.AppVersionEvent {
 // zcli's exit is read beside the build until the build appears; a non-zero
 // one while the deploy's version is still uploading ends the wait at once as
 // the deploy's failure in zcli's words, not a 15 min wait on "waiting".
+// witness: internal/ops/deploy_push_end.go | { return platform.ClassFailed } → { return platform.ClassUnreachable }
 // witness: internal/ops/progress.go | 		} else if w := word.Load(); w != nil && w.seen && w.rc != 0 { → 		} else if w := word.Load(); w != nil && w.seen && w.rc < 0 {
 func TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFailure(t *testing.T) {
 	t.Parallel()
@@ -34,7 +35,7 @@ func TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFail
 		start := time.Now()
 		pushEnd := func(context.Context) pushWord {
 			time.Sleep(3 * time.Second)
-			return parsePushEnd("ZCP_PUSH_RC=1\nDeploying service\nError: the app version build could not be started\n")
+			return parsePushEnd("ZCP_PUSH_RC=1\nDeploying service\nError: the app version build could not be started: context deadline exceeded\n")
 		}
 		_, err := pollBuildFollowing(t.Context(), mock, "svc-1", 3, pushEnd, nil, waitConfig{timeout: buildWait.timeout})
 		var ended *PushEndedError

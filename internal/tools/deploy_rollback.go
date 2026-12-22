@@ -70,7 +70,7 @@ func runAppVersionRollback(
 	switch {
 	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result.TimedOut:
+	case result.EndUnknown():
 		attempt.Error = deployBuildInFlightMsg
 	default:
 		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)

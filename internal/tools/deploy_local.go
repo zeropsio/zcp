@@ -277,7 +277,7 @@ func settleLocalDeploy(
 	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, target, result)
-	case result.TimedOut:
+	case result.EndUnknown():
 		// In-flight (B23): build still running at poll timeout, not failed.
 		attempt.Error = deployBuildInFlightMsg
 	default:

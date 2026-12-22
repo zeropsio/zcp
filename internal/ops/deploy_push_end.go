@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // After zcli says it is deploying it still asks Zerops for the build
@@ -65,6 +67,10 @@ type PushEndedError struct {
 	ExitCode  int
 	Words     string
 }
+
+// Class is a failure whatever zcli's words are: a timeout they tell is zcli's,
+// not a read of Zerops the wait could make again.
+func (e *PushEndedError) Class() platform.ErrorClass { return platform.ClassFailed }
 
 func (e *PushEndedError) Error() string {
 	words := e.Words

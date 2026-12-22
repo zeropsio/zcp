@@ -1213,13 +1213,17 @@ func TestStandup_WaitsForTheRuntimesTheBrowserIsImporting(t *testing.T) {
 }
 
 // upAtClient is the project whose one runtime comes up at upAt after start.
+// Zerops answers no read before answersAt.
 type upAtClient struct {
 	platform.Client
-	start time.Time
-	upAt  time.Duration
+	start           time.Time
+	upAt, answersAt time.Duration
 }
 
 func (c upAtClient) ListServicesDirect(context.Context, string) ([]platform.ServiceStack, error) {
+	if time.Since(c.start) < c.answersAt {
+		return nil, platform.NewPlatformError(platform.ErrAPITimeout, "no answer", "")
+	}
 	status := "CREATING"
 	if time.Since(c.start) >= c.upAt {
 		status = "ACTIVE"
@@ -1227,8 +1231,9 @@ func (c upAtClient) ListServicesDirect(context.Context, string) ([]platform.Serv
 	return []platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus(status)}}, nil
 }
 
-// SB-LOOK — The stand-up sees the runtimes up by its own reads on a wait's clock (BW-LOOK), sooner at a push.
+// SB-LOOK — The stand-up sees the runtimes up by its own reads on a wait's clock (BW-LOOK), sooner at a push, and makes a read Zerops did not answer again.
 // witness: internal/tools/standup.go | 		case <-time.After(watch.LookPause(time.Since(start))): → 		case <-time.After(watch.LookPause(time.Since(start)) * 1000):
+// witness: internal/tools/standup.go | platform.ClassOf(err) != platform.ClassUnreachable): → true):
 // witness: internal/tools/standup.go | 		case <-wakes: → 		case <-make(chan int):
 func TestStandup_SBLook_TheRuntimesAreSeenUpByTheWaitsOwnReads(t *testing.T) {
 	t.Parallel()
@@ -1236,9 +1241,11 @@ func TestStandup_SBLook_TheRuntimesAreSeenUpByTheWaitsOwnReads(t *testing.T) {
 		name         string
 		upAt, pushAt time.Duration // pushAt zero for a socket that stays silent
 		within       time.Duration
+		answersAt    time.Duration
 	}{
-		{"a silent socket holds nothing", 13500 * time.Millisecond, 0, time.Second},
-		{"a push makes the next read sooner", 10 * time.Millisecond, 100 * time.Millisecond, 90 * time.Millisecond},
+		{"a silent socket holds nothing", 13500 * time.Millisecond, 0, time.Second, 0},
+		{"a read without an answer is made again", 4500 * time.Millisecond, 0, time.Second, 3 * time.Second},
+		{"a push makes the next read sooner", 10 * time.Millisecond, 100 * time.Millisecond, 90 * time.Millisecond, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1248,7 +1255,7 @@ func TestStandup_SBLook_TheRuntimesAreSeenUpByTheWaitsOwnReads(t *testing.T) {
 				if tt.pushAt > 0 {
 					time.AfterFunc(tt.pushAt, func() { wakes <- struct{}{} })
 				}
-				client := upAtClient{Client: platform.NewMock(), start: time.Now(), upAt: tt.upAt}
+				client := upAtClient{Client: platform.NewMock(), start: time.Now(), upAt: tt.upAt, answersAt: tt.answersAt}
 				d := standupDeps{
 					batch:       batchDeployer{client: client, projectID: "p1"},
 					runtimeWait: standupRuntimeWait,

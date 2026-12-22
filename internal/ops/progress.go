@@ -198,7 +198,8 @@ var ErrServiceSettling = errors.New("the service is still settling")
 // deploy's process can end before the service reads ACTIVE (a first deploy
 // read READY_TO_DEPLOY or CREATING a moment after its build FINISHED), so its
 // end alone does not say the service runs. The service still settling at
-// bound answers ErrServiceSettling beside the last read.
+// bound answers ErrServiceSettling beside the last read; when Zerops answered
+// no read at all, the error is the wait's and names its silence.
 func AwaitServiceSettled(ctx context.Context, client ServiceReader, serviceID string, bound time.Duration) (*platform.ServiceStack, error) {
 	read := func(ctx context.Context) (*platform.ServiceStack, bool, error) {
 		svc, err := client.GetService(ctx, serviceID)
@@ -208,7 +209,7 @@ func AwaitServiceSettled(ctx context.Context, client ServiceReader, serviceID st
 		return svc, !svc.Status.Settling(), nil
 	}
 	svc, err := wait[*platform.ServiceStack]{timeout: bound, pushes: client.Pushes, read: read}.await(ctx)
-	if errors.Is(err, errWaitUp) {
+	if svc != nil && errors.Is(err, errWaitUp) {
 		return svc, ErrServiceSettling
 	}
 	return svc, err

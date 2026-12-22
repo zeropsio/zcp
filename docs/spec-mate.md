@@ -352,8 +352,8 @@ not.
 
 On a Mate's envelope (`"mate": true`) the services[] entry of each pair's stage carries `"version": {"id": …, "commit": …, "at": …}`, the stage's ACTIVE Zerops app version only, never a building, waiting or failed one: `id` the app version id, `at` its created time as Zerops gives it (RFC 3339), `commit` only ever a real git commit, the whole commit a zcp commit deploy built it from (§2.8b B-1): absent on every version zcp did not commit-deploy; the key is omitted when the stage has no ACTIVE version holding code, when Zerops does not answer or refuses the read, and on every envelope that is not a Mate's; it is additive and needs no version gate.
 
-Each envelope reads the stage's ACTIVE version afresh. Its name comes from the Zerops search, the only
-read that carries one, within a second and once per version, since a name never changes: a build's end
+Each envelope reads the stage's ACTIVE version afresh. Its name comes from a Zerops search, asked
+within a second and once per version, since a name never changes: a build's end
 is when the search answers latest, and the agent waits for that end. A version the search has not
 answered for reads as unanswered, so its key appears on a later envelope. The status file's `runs` (§1.0a) is the
 Mate-wide statement of what each stage runs; the envelope's key is the per-conversation one.
@@ -6837,7 +6837,7 @@ The order:
      and one missing while zcp runs comes from no import; it reads the project again by a
      wait's clock (after a second, then a fiftieth of the time waited, 10 s at most), sooner at each of
      the project's pushes, a service's or a process's (ZEROPS-079, ZEROPS-078) —
-     `TestStandup_BWLook_TheRuntimesAreSeenUpByTheWaitsOwnReads`), and for whatever the import still has in
+     `TestStandup_SBLook_TheRuntimesAreSeenUpByTheWaitsOwnReads`), and for whatever the import still has in
      flight on them and on the managed services;
    - reads the tier from `main` of the recipe repository of the application HQ holds the Mate in
      (the application as HQ answers it, `GET /api/mate/recipe/mate` for the tier);

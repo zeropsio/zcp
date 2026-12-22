@@ -142,7 +142,7 @@ func runAppVersionRedeploy(
 	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, targetService, result)
-	case result.TimedOut:
+	case result.EndUnknown():
 		attempt.Error = deployBuildInFlightMsg
 	default:
 		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
@@ -624,7 +624,7 @@ func runDeploySSHZCLIPush(
 		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, input.TargetService, result, listening...)
 		move.settle(stateDir, input.TargetService, listening, result)
 		fillCodeVolumeAfterDeploy(ctx, sshDeployer, stateDir, input.TargetService, result)
-	case result != nil && result.TimedOut:
+	case result != nil && result.EndUnknown():
 		// In-flight (B23): the build is still running at poll timeout, not
 		// failed. Record without a FailureClass so the envelope doesn't
 		// say "last attempt failed" and direct a redeploy on top of it.

@@ -327,7 +327,7 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 			listening := deployListener(ctx, d.sshDeployer, d.stateDir, entry.Result.TargetService, entry.Result)
 			ensurePublicAccess(ctx, d.client, d.httpClient, d.projectID, d.stateDir, entry.Result.TargetService, entry.Result, listening...)
 			moves[entry.Target.TargetService].settle(d.stateDir, entry.Target.TargetService, listening, entry.Result)
-		case entry.Result != nil && entry.Result.TimedOut:
+		case entry.Result != nil && entry.Result.EndUnknown():
 			// In-flight (B23): the build is still running — record the
 			// attempt without a FailureClass so the gate doesn't read it
 			// as failed and direct a redeploy on top of an in-flight build.

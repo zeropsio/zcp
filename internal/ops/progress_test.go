@@ -844,6 +844,31 @@ func TestPollProcess_BWAsk_AnUnansweredReadIsAskedAgainAndARefusalEnds(t *testin
 	}
 }
 
+// BW-SETTLE — A wait for a service to settle that got no answer from Zerops at all ends as the wait's own error, which says since when; still settling is said only beside a service that was read.
+// witness: internal/ops/progress.go | if svc != nil && errors.Is(err, errWaitUp) { → if errors.Is(err, errWaitUp) {
+func TestAwaitServiceSettled_BWSettle_NoAnswerIsNotAServiceStillSettling(t *testing.T) {
+	t.Parallel()
+	settling := &platform.ServiceStack{ID: "svc-1", Name: "api", Status: platform.ReadServiceStatus("CREATING")}
+	for name, unanswered := range map[string]bool{"no read answered": true, "still settling": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				client := platform.NewMock().WithPushes(make(chan struct{})).WithService(settling)
+				if unanswered {
+					client.WithError("GetService", platform.NewPlatformError(platform.ErrAPITimeout, "no answer", ""))
+				}
+				svc, err := AwaitServiceSettled(t.Context(), client, "svc-1", time.Minute)
+				if unanswered && (svc != nil || errors.Is(err, ErrServiceSettling) || err == nil || !strings.Contains(err.Error(), "Zerops has not answered since")) {
+					t.Errorf("service %+v, err %v; want no service and the wait's silence", svc, err)
+				}
+				if !unanswered && (svc == nil || !errors.Is(err, ErrServiceSettling)) {
+					t.Errorf("service %+v, err %v; want it still settling", svc, err)
+				}
+			})
+		})
+	}
+}
+
 // pollBuild is pollBuildFollowing with no push to read, on svc-1, the one
 // service these tests name.
 func pollBuild(ctx context.Context, client platform.Client, _ string, buildFrom int, onProgress ProgressCallback, cfg waitConfig) (*platform.AppVersionEvent, error) {

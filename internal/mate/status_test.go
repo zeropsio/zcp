@@ -298,6 +298,9 @@ func TestStatus_MSRunValue_UnrelatedWritesPreserveTheRuns(t *testing.T) {
 			if err := mate.UpdateRuns(path, func(*mate.CopyStatus, []mate.Run) []mate.Run { return tc.equal }); err != nil {
 				t.Fatal(err)
 			}
+			if err := mate.UpdateStandup(path, func(*mate.StandupStatus) {}); err != nil {
+				t.Fatal(err)
+			}
 			kept, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -604,9 +605,9 @@ func standupDeployFrom(entry ops.DeployBatchEntryResult) *standupDeploy {
 		}
 		return &standupDeploy{Status: standupDeployed, AppVersionID: r.AppVersionID, BuildDuration: r.BuildDuration, URL: url,
 			Message: r.Message, Warnings: r.Warnings, next: r.NextActions}
-	case r.TimedOut:
+	case r.EndUnknown():
 		return &standupDeploy{Status: standupInFlight,
-			Reason:  "the build is still running past the poll's budget; the platform finishes it — a second zerops_standup waits for it and carries on",
+			Reason:  cmp.Or(r.Refused, "the build is still running past the poll's budget; the platform finishes it — a second zerops_standup waits for it and carries on"),
 			Message: r.Message, Warnings: r.Warnings}
 	}
 	deploy := &standupDeploy{

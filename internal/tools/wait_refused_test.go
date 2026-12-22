@@ -13,7 +13,7 @@ import (
 
 // BW-REFUSED — A wait whose read Zerops refuses answers the refusal in Zerops' words with the process id, never a timeout.
 // witness: internal/tools/manage.go | case ctx.Err() != nil, known && pe.Code == platform.ErrAPITimeout: → case err != nil:
-// witness: internal/tools/deploy_poll.go | result.Warnings = append(result.Warnings, cut.Refused) → _ = cut.Refused
+// witness: internal/tools/deploy_poll.go | result.TimedOut, result.Refused = cut.TimedOut, cut.Refused → result.TimedOut = true
 func TestWait_BWRefused_SaysTheRefusalWithItsProcess(t *testing.T) {
 	t.Parallel()
 	refusal := platform.NewPlatformError(platform.ErrPermissionDenied, "Insufficient permissions", "")
@@ -74,8 +74,8 @@ func TestWait_BWRefused_SaysTheRefusalWithItsProcess(t *testing.T) {
 		client := platform.NewMock().WithError("ListServiceAppVersions", refusal)
 		result := &ops.DeployResult{Status: "BUILD_TRIGGERED", TargetService: "api", TargetServiceID: "svc-1"}
 		pollDeployBuild(t.Context(), client, "proj-1", result, nil, nil, nil, "", "")
-		if got := strings.Join(result.Warnings, "\n"); !strings.Contains(got, "Zerops refused to read the build of this deploy: Insufficient permissions (PERMISSION_DENIED)") {
-			t.Errorf("warnings %q do not say the refusal", got)
+		if !strings.Contains(result.Refused, "Zerops refused to read the build of this deploy: Insufficient permissions (PERMISSION_DENIED)") || result.TimedOut || !result.EndUnknown() {
+			t.Errorf("refused %q, timed out %v: want the refusal, and no timeout", result.Refused, result.TimedOut)
 		}
 	})
 }

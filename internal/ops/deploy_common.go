@@ -24,6 +24,7 @@ type DeployResult struct {
 	Suggestion        string   `json:"suggestion,omitempty"`
 	SSHReady          bool     `json:"sshReady,omitempty"`
 	TimedOut          bool     `json:"timedOut,omitempty"`
+	Refused           string   `json:"refused,omitempty"` // Zerops refused to read the build, in its words
 	NextActions       string   `json:"nextActions,omitempty"`
 	Warnings          []string `json:"warnings,omitempty"`
 	BuildLogs         []string `json:"buildLogs,omitempty"`       // last N lines of build container output (BUILD_FAILED, PREPARING_RUNTIME_FAILED)
@@ -127,6 +128,11 @@ type DeployResult struct {
 	// (BW-PUSH-END); nil for a push that is not detached.
 	pushEnd func(context.Context) pushWord
 }
+
+// EndUnknown reports a deploy whose build zcp did not see end: its wait ran
+// out (TimedOut) or Zerops refused to read the build (Refused). The build may
+// still run, so it is never recorded as failed.
+func (r *DeployResult) EndUnknown() bool { return r.TimedOut || r.Refused != "" }
 
 // GitPushResult contains the outcome of a git-push deploy operation.
 //
