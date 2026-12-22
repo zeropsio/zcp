@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"sync/atomic"
 	"time"
 )
 
@@ -40,6 +41,24 @@ func NewSystemSSHDeployer() *SystemSSHDeployer {
 	return &SystemSSHDeployer{}
 }
 
+// ownSSHMasters is set once OwnSSHMasters has run in this process.
+var ownSSHMasters atomic.Bool
+
+// OwnSSHMasters gives every ssh this process opens from now on a master
+// connection apart from the container's shared one (the ControlPath of zcp's
+// ssh config). A master runs in the unit of whoever connected first and ends
+// with it, cutting each session on it: zcp work, which connects first, would
+// end the agents' and the persons' running ssh commands with itself. %C keeps
+// the path under a socket's length for any hostname.
+func OwnSSHMasters() { ownSSHMasters.Store(true) }
+
+func sshMasterArgs() []string {
+	if !ownSSHMasters.Load() {
+		return nil
+	}
+	return []string{"-o", "ControlPath=/tmp/ssh-mux-work-%C"}
+}
+
 // sshArgs builds the argument list for an SSH command to a Zerops container.
 // Disables host key checking because containers get new keys on each redeploy.
 // LogLevel=ERROR suppresses the client's stderr chatter — with the known-hosts
@@ -52,7 +71,7 @@ func NewSystemSSHDeployer() *SystemSSHDeployer {
 // ends ssh with its own 255 and words ("No route to host") instead of the
 // caller's deadline killing the client with nothing said.
 func sshArgs(hostname, command string) []string {
-	return []string{
+	return append(sshMasterArgs(),
 		"-o", "StrictHostKeyChecking=no",
 		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "LogLevel=ERROR",
@@ -60,7 +79,7 @@ func sshArgs(hostname, command string) []string {
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
 		hostname, command,
-	}
+	)
 }
 
 // sshArgsBg is the argument list for a fire-and-forget background spawn.
@@ -88,7 +107,7 @@ func sshArgs(hostname, command string) []string {
 // a process group with the outer remote bash. See spawn comment in
 // ops/dev_server.go for the shape fix.
 func sshArgsBg(hostname, command string) []string {
-	return []string{
+	return append(sshMasterArgs(),
 		"-T", "-n",
 		"-o", "StrictHostKeyChecking=no",
 		"-o", "UserKnownHostsFile=/dev/null",
@@ -98,7 +117,7 @@ func sshArgsBg(hostname, command string) []string {
 		"-o", "ServerAliveInterval=5",
 		"-o", "ServerAliveCountMax=2",
 		hostname, command,
-	}
+	)
 }
 
 // ExecSSH runs a command on a remote Zerops container via SSH.

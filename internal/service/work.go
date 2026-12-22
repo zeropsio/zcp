@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // workDeps are zcp work's seams to systemd and the side work.
@@ -23,7 +24,8 @@ type workDeps struct {
 // Work is zcp-work.service: the side work the Mate's unit supervisor ran beside the server, without a
 // server (loader design section 6). It takes the Mate's state lock, sets the side work up, tells
 // systemd READY=1 and runs until a signal ends it; the loader restarts it after a zcp commit. A panic
-// in any of its goroutines ends it whole, its stack on stderr, and systemd starts it again.
+// in any of its goroutines ends it whole, its stack on stderr, and systemd starts it again; what an
+// agent or a person runs meanwhile goes on, their ssh commands on a master connection of their own.
 func Work() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -44,6 +46,7 @@ func work(ctx context.Context, d workDeps) error {
 		return fmt.Errorf("zcp work: %w", err)
 	}
 	defer release()
+	platform.OwnSSHMasters()
 	d.setup()
 	if err := d.notify("READY=1"); err != nil {
 		d.log(fmt.Sprintf("tell systemd ready: %v", err))

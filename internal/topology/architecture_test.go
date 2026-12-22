@@ -75,7 +75,7 @@ var allowedImports = map[string]internalImports{
 	"server":        {imports: "auth authoring/port authoring/recipe capture content httpc knowledge ops platform runtime schema telemetry telemetry/wire tools update workflow", tests: "hq hq/hqtest ops/devservertest topology"},
 	"init":          {imports: "content hq init/adapters loader mate ops platform runtime update workflow", tests: "topology"},
 	"init/adapters": {imports: "content dataconsole/extension runtime"},
-	"service":       {imports: "hq mate runtime tools update workflow"},
+	"service":       {imports: "hq mate platform runtime tools update workflow"},
 	// Subsystems composed at few places; who may import them is their own test's (docs/spec-architecture.md).
 	"authoring/analyze":                        {imports: "authoring/recipe"},
 	"authoring/port":                           {imports: "authoring/publish authoring/recipe platform schema sync topology"},

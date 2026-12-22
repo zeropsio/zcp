@@ -6,9 +6,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 	"github.com/zeropsio/zcp/internal/tools"
 )
 
@@ -50,6 +54,28 @@ func TestWork_WorkLock_HeldLockNoReady(t *testing.T) {
 	d.lock = func() (func(), error) { return func() {}, errors.New("held by another") }
 	if err := work(stopped(), d); err == nil || len(w.events) != 0 {
 		t.Fatalf("a held lock: err %v events %v, want an error, no side work and no READY", err, w.events)
+	}
+}
+
+// non-parallel: t.Setenv puts a fake ssh, which prints its arguments, first on PATH.
+//
+// witness: internal/service/work.go | 	platform.OwnSSHMasters() → 	_ = platform.OwnSSHMasters
+func TestWork_WorkSSH_MasterOfItsOwn(t *testing.T) {
+	bin := t.TempDir()
+	if err := testexec.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var w workTrace
+	d := w.deps()
+	var args []byte
+	var sshErr error
+	d.setup = func() { args, sshErr = platform.NewSystemSSHDeployer().ExecSSH(t.Context(), "docsdev", "true") }
+	if err := work(stopped(), d); err != nil || sshErr != nil {
+		t.Fatal(err, sshErr)
+	}
+	if !strings.HasPrefix(string(args), "-o ControlPath=/tmp/ssh-mux-work-%C ") {
+		t.Fatalf("ssh of zcp work ran with %q, want a ControlPath of its own", args)
 	}
 }
 

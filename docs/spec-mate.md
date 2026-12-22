@@ -4899,8 +4899,10 @@ time mate would look — bootstrap runs the HEAD guarantee (GLC-1), adopt preser
 ### 6.2 The SSH master connection
 
 zcp's managed `~/.ssh/config` block sets the connection options for `Host *` and the `ControlPath`
-template. The Mate server pins the same options and the same `ControlPath`, so its git reuses the
-master connection zcp holds, and a change to zcp's template changes that.
+template. The Mate server pins the same options and the same `ControlPath`, so its git and the agents'
+ssh share one master connection per host, and a change to zcp's template changes that. `zcp work`
+holds masters of its own (`/tmp/ssh-mux-work-%C`): a master ends with the unit that opened it, so on a
+shared one the end of `zcp-work.service` cut the command an agent was running.
 
 ### 6.3 The isolation unit and leases
 
