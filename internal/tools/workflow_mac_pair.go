@@ -190,8 +190,9 @@ func macPairMessage(s macStatus) string {
 			macPairAgain
 	case macStageUnreachable:
 		if s.Busy {
-			return macName(s.Mac) + " is paired with this Mate, awake and connected, but too busy to answer right now. There is nothing for the user to do: do not ask them to wake it, connect its VPN or pair it again. " +
-				`Wait a minute and call zerops_workflow action="mac-pair" again; go on with work that does not need the Mac meanwhile.`
+			return macName(s.Mac) + " is paired with this Mate, awake and connected, but too busy to answer right now. The user need not do anything yet: do not ask them to wake it, connect its VPN or pair it again. " +
+				`Wait a minute and call zerops_workflow action="mac-pair" again; go on with work that does not need the Mac meanwhile. ` +
+				"If it still says busy after several tries, tell the user the Mac takes connections but does not finish its check, and ask them to look at what it is doing or restart it."
 		}
 		return macName(s.Mac) + " is paired with this Mate but does not answer. Ask the user to make sure the Mac is awake and logged in, and that its VPN is connected — running `" + s.PairCommands[0] + "` in Terminal on the Mac connects it. " +
 			"If it still does not answer, its VPN address may have changed: run the pairing again in Terminal on the Mac:\n" + macCommandList(s.PairCommands) + "\n" +
