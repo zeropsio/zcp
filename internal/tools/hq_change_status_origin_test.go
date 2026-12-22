@@ -54,7 +54,7 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	if asLastRead {
 		t.Error("a changes read answered as last read")
 	}
-	if words := strings.Join(askedWords(wired, read, open, nil, ""), "\n"); !strings.Contains(words, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
+	if words := strings.Join(askedWords(wired, read, open, workflow.WhereFacts{}, ""), "\n"); !strings.Contains(words, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
 		t.Errorf("a changes read says %q, want the fetch from GitHub by address", words)
 	}
 }

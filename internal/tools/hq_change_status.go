@@ -143,9 +143,10 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func()
 // for (workflow.EditStep.Asks), on every read while it stands, not only once
 // as the pass says it (hqChangeStanding): the pass runs at develop's start,
 // and the person asks for that work turns later, in a turn that starts with a
-// lease, not develop. copies are the working copies the answer read, and
-// answer its words so far: a step a copy's line says already is not repeated.
-func askedWords(stateDir string, state *hq.MateState, changes []workflow.HQRepoChanges, copies []workflow.WhereCopy, answer string) []string {
+// lease, not develop. facts are the working copies the answer read, and
+// answer its words so far: a step a copy's line says already is not repeated,
+// and one of a copy another conversation holds is that conversation's.
+func askedWords(stateDir string, state *hq.MateState, changes []workflow.HQRepoChanges, facts workflow.WhereFacts, answer string) []string {
 	if state == nil {
 		return nil
 	}
@@ -165,8 +166,12 @@ func askedWords(stateDir string, state *hq.MateState, changes []workflow.HQRepoC
 				continue
 			}
 			said[line.Number] = true
-			step := openChangeStep(stateDir, *appID, *state, *s, repo.Repo, line.Branch, copies, nil)
-			if w := step.Words(); step.Asks() && !strings.Contains(answer, w) {
+			step := openChangeStep(*state, *s, repo.Repo, line.Branch)
+			if !step.Asks() || facts.HeldByOthers(line.Number) {
+				continue
+			}
+			step = placedOpenStep(stateDir, *appID, step, facts.Copies, func(in string) repoRoute { return repoDevHost(stateDir, *appID, in) })
+			if w := step.Words(); !strings.Contains(answer, w) {
 				words = append(words, w)
 			}
 		}

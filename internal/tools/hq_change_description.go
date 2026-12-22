@@ -689,7 +689,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// The ledger is only as fresh as the last read of the Mate's state, and
 	// words are never put on a change that merged or closed in between:
 	// they were written for it, and the next change is another.
-	read := hqc.ReadMate(hq.MatePartChanges)
+	read := hqc.ReadMate(hq.MatePartChanges, hq.MatePartRepos)
 	state, stateErr := target.readState(read)
 	if stateErr != nil {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(describedWhere(target), stateErr)}), nil, nil
@@ -1730,8 +1730,8 @@ func handoverAskOf(stateDir, appID string, state hq.MateState, number int, heads
 }
 
 // unsaidScopeRefusal refuses a handover that says no scope on a Draft set to
-// merge, before HQ is asked: HQ reads an unsaid scope as a repair and merges
-// it under the kept wish, so added work would land unjudged.
+// merge, before HQ is asked: HQ reads an unsaid scope as added work and ends the
+// wish, so a repair would silently cost the person their press.
 func unsaidScopeRefusal(scope string, state hq.MateState, number int) *platform.PlatformError {
 	before, _ := state.Change(number)
 	if scope != "" || before == nil || !ops.DraftSetToMerge(*before) {

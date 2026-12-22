@@ -906,7 +906,7 @@ func askedWordsOnEveryRead(t *testing.T) {
 			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{tt.change},
 				Repos: []hq.MateRepo{{Name: "code", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/code", Mode: hq.OriginOnGitHub}}}})
 			for read := range 2 {
-				words := strings.Join(askedWords(stateDir, &state, hqChangesStatus(nil, nil, nil, recordedNow, &state), nil, ""), "\n")
+				words := strings.Join(askedWords(stateDir, &state, hqChangesStatus(nil, nil, nil, recordedNow, &state), workflow.WhereFacts{}, ""), "\n")
 				if len(tt.want) == 0 && words != "" {
 					t.Errorf("read %d said %q, want nothing", read, words)
 				}

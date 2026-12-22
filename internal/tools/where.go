@@ -214,7 +214,7 @@ func (g *whereGatherer) render() string {
 	if notices := slices.Concat(g.repairFailed, g.notices()); len(notices) > 0 {
 		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
 	}
-	if standing := withAsks(g.standing, askedWords(g.deps.StateDir, g.mate(), g.changes, facts.Copies, answer)); standing != "" {
+	if standing := withAsks(g.standing, askedWords(g.deps.StateDir, g.mate(), g.changes, facts, answer)); standing != "" {
 		answer = strings.TrimRight(answer, "\n") + "\n\n" + standing + "\n"
 	}
 	return answer

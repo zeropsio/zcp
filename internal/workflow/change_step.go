@@ -38,6 +38,8 @@ type EditChange struct {
 	// GitHub is where the change's branch is on GitHub, zero while the Mate's
 	// state names none.
 	GitHub GitHubBranch
+	// GitHubUnread is whether the Mate's state, which names GitHub, was not read.
+	GitHubUnread bool
 	// Elsewhere is what holds the change in its other repositories only, so
 	// a copy of Repo has nothing to do for it.
 	Elsewhere ChangeElsewhere
@@ -79,16 +81,21 @@ func ChangeStep(c EditChange) EditStep {
 	if draft != nil {
 		kind = draft.Kind
 	}
-	open := draft == nil || kind == hq.DraftWorking
+	// Commits on GitHub hold the change until a revision with them is accepted:
+	// a newer Draft waits on them as the accepted version does.
+	diverged := side != nil && side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged && !c.Elsewhere.Diverged &&
+		(draft == nil || kind == hq.DraftWorking || kind == hq.DraftReady)
 	switch {
 	case c.Head == "":
 		return EditStep{Action: EditUnknown, Reason: "HQ names no head for the change"}
 	case c.PushedByPerson:
 		return step(editTakePush)
-	case open && side != nil && side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged && !c.Elsewhere.Diverged:
+	case diverged && c.GitHubUnread:
+		return EditStep{Action: EditUnknown, Reason: "HQ did not answer where the change's branch is on GitHub, which holds commits Mate did not put there"}
+	case diverged:
 		s := step(editTakeGitHub)
-		s.GitHub = c.GitHub
-		s.ReadyToSwitch = draft == nil
+		s.GitHub, s.Reason = c.GitHub, kind
+		s.ReadyToSwitch = kind != hq.DraftWorking
 		return s
 	case kind == hq.DraftWorking:
 		return step(editDescribe)
@@ -127,11 +134,11 @@ func ChangeStep(c EditChange) EditStep {
 }
 
 // failedPreview is whether c's Preview failed and its repair is the Mate's: a
-// failed Draft always, a stopped Draft or an accepted change's failed rebuild
-// once HQ says the Mate moves next.
+// failed Draft unless HQ gives the next move to its people, a stopped Draft or
+// an accepted change's failed rebuild once HQ says the Mate moves next.
 func failedPreview(c EditChange) bool {
 	draft, side := c.Standing.Draft, c.Standing.Change
-	if draft != nil && draft.Kind == hq.DraftFailed {
+	if draft != nil && draft.Kind == hq.DraftFailed && c.Next == nil {
 		return true
 	}
 	return c.Next.Mates(hq.NextDescribe) &&
@@ -195,7 +202,8 @@ func (step EditStep) words() (state, do string) {
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head)), ""
 	case editDescribe:
 		return step.Subject + " is not handed over",
-			"verify its push, then " + HandoverCall(step.Copy, step.Branch, step.Head)
+			"verify its push, then " + HandoverCall(step.Copy, step.Branch, step.Head) +
+				`, with handoverScope="repair" if it only fixes a failed check or a clash`
 	case editTakePush:
 		return at + " holds a push a person made to it through HQ's git, which your checkout lacks and Mate has not described",
 			fmt.Sprintf("%s, fetch it and merge it in (%s), a fast-forward where your branch has nothing of its own. %s",
@@ -206,9 +214,13 @@ func (step EditStep) words() (state, do string) {
 				"HQ names no GitHub branch to fetch them from. Tell the person it merges once that branch holds only what Mate published, or that they can drop it"
 		}
 		ref := "refs/remotes/github/" + step.GitHub.Branch
+		held := ""
+		if step.Reason == hq.DraftReady {
+			held = ". If the Draft holds them already, nothing is left until the person accepts it"
+		}
 		return fmt.Sprintf("%s cannot merge, as its branch on GitHub (%q) holds commits Mate did not put there", at, step.GitHub.Branch),
-			fmt.Sprintf("%s, fetch and merge them in (%s). %s. Never push to GitHub: HQ moves its branch once the person accepts the new revision",
-				step.in(), step.git("fetch "+step.GitHub.URL+" +refs/heads/"+step.GitHub.Branch+":"+ref, "merge "+ref), step.finish(HandoverCall(step.Copy, step.Branch, "")))
+			fmt.Sprintf("%s, fetch and merge them in (%s). %s. Never push to GitHub: HQ moves its branch once the person accepts the new revision%s",
+				step.in(), step.git("fetch "+step.GitHub.URL+" +refs/heads/"+step.GitHub.Branch+":"+ref, "merge "+ref), step.finish(HandoverCall(step.Copy, step.Branch, "")), held)
 	case editRepairConflict:
 		handover, kept := HandoverCall(step.Copy, step.Branch, ""), ""
 		if step.KeptAccept {

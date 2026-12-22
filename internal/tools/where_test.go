@@ -480,6 +480,8 @@ func TestWhere_WGFailedRepo_RepairsOnlyWhereThePreviewFailed(t *testing.T) {
 	if err := json.Unmarshal([]byte(hqtest.Change(t, "branch.failed")), &read); err != nil || read.Change == nil {
 		t.Fatalf("recorded branch read: %v", err)
 	}
+	// While HQ gives the failure to the Mate: once its notice ended it is its people's.
+	read.Change.Next = &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}
 	heads := read.Change.Heads()
 	facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "apidev", Branch: "both", HasHQ: true}, {Name: "webdev", Branch: "both", HasHQ: true}}}
 	branches := map[string]whereEvent{"apidev": {value: "both", head: heads["code"]}, "webdev": {value: "both", head: heads["web"]}}

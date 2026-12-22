@@ -25,8 +25,10 @@ func recordedStandings(t *testing.T) []string {
 	return names
 }
 
-// witness: internal/tools/hq_change_step.go | change := mateEditChange(state, s, repo) → change := mateEditChange(state, hq.MateChange{Number: s.Number, Repos: s.Repos}, repo)
+// witness: internal/tools/hq_change_step.go | change := mateEditChange(state, s, in) → change := mateEditChange(state, hq.MateChange{Number: s.Number, Repos: s.Repos}, in)
 // witness: internal/tools/hq_change_step.go | step.Copy, step.Lease = leases[0], true → step.Copy = leases[0]
+// witness: internal/workflow/change_step.go | draft.Kind == hq.DraftFailed && c.Next == nil { → draft.Kind == hq.DraftFailed {
+// witness: internal/workflow/change_step.go | (draft == nil || kind == hq.DraftWorking || kind == hq.DraftReady) → (draft == nil || kind == hq.DraftWorking)
 func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 	t.Parallel()
 	const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -68,6 +70,8 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 		row{name: "a clash of an accepted change", standing: told, next: mateNext(hq.NextMergeMain), accepted: head, action: "repair conflict"},
 		row{name: "a clash of a Draft", standing: toldDraft, next: mateNext(hq.NextMergeMain), action: "repair conflict"},
 		row{name: "a failed check", standing: recordedStanding(t, "draft.failed"), next: mateNext(hq.NextDescribe), action: "repair failed Preview"},
+		row{name: "a failed check its people decide on", standing: recordedStanding(t, "draft.failed"), next: &hq.ChangeNext{Move: "accept", Who: hq.NextWho{People: []string{"alice"}}}, action: workflow.EditHandedOver},
+		row{name: "a newer Draft whose GitHub branch diverged", standing: hq.ChangeStanding{Draft: recordedStanding(t, "draft.ready").Draft, Change: recordedStanding(t, "change.sending.diverged").Change}, accepted: older, action: "take GitHub's commits"},
 		row{name: "a failed rebuild", standing: recordedStanding(t, "change.rebuild-failed"), next: mateNext(hq.NextDescribe), accepted: head, action: "repair failed Preview"},
 		row{name: "a merging Draft", standing: recordedStanding(t, "draft.accepting.then-merges"), action: workflow.EditAccepting},
 		row{name: "new work on an accepted change", standing: recordedStanding(t, "change.mergeable"), next: mateNext(hq.NextDescribe), accepted: older, action: "describe change"},
@@ -117,7 +121,7 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 			describe, _, _ := readHandoverStep(t.Context(), deps, hqc, changeTarget{AppID: labApp, Repo: "code", Branch: "feature"},
 				descriptionCopy{name: "pool-1", root: ops.LeaseWorkDir, branch: "feature", head: head, lease: true}, mate)
 
-			pass := openChangeStep(stateDir, labApp, state, listed, "code", "feature", nil, nil)
+			pass := placedOpenStep(stateDir, labApp, openChangeStep(state, listed, "code", "feature"), nil, func(string) repoRoute { return repoDevHost(stateDir, labApp, "code") })
 
 			if tt.action != "" && where.Action != tt.action {
 				t.Errorf("step %q, want %q", where.Action, tt.action)
@@ -134,10 +138,53 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 			if pass.Told() && told != pass.Words() {
 				t.Errorf("the pass tells %q, want %q", told, pass.Words())
 			}
-			status := askedWords(stateDir, &state, hqChangesStatus(nil, nil, nil, recordedNow, &state), nil, "")
+			status := askedWords(stateDir, &state, hqChangesStatus(nil, nil, nil, recordedNow, &state), workflow.WhereFacts{}, "")
 			if pass.Asks() && (len(status) != 1 || status[0] != pass.Words()) {
 				t.Errorf("status asks %q, want %q", status, pass.Words())
 			}
 		})
+	}
+}
+
+// A Draft that spans the recipe repository is worked on in its code: the
+// recipe's own part is zcp's, though a pass may reach the Draft there first.
+// witness: internal/tools/hq_change_step.go | if in == hq.RecipeRepo { → if in == "" {
+func TestChangeStep_HCOneStep_ARecipePartIsNeverThePlace(t *testing.T) {
+	t.Parallel()
+	recipe, code := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.working"),
+		Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo, Head: &recipe}, {Repo: "code", Head: &code}}}
+	step := openChangeStep(hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{s}}), s, hq.RecipeRepo, "feature")
+	if step.Action != "describe change" || step.Repo != "code" || step.Head != code {
+		t.Errorf("step %+v, want the Draft's handover at its code's head", step)
+	}
+}
+
+// Where names no step of a branch on GitHub it could not read.
+// witness: internal/tools/hq_change_step.go | change.GitHubUnread = true → change.GitHubUnread = false
+func TestChangeStep_HCOneStep_AnUnreadStateSaysSo(t *testing.T) {
+	t.Parallel()
+	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	current := &hq.Change{Number: 7, Branch: "feature", Standing: recordedStanding(t, "change.sending.diverged"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
+	step := workflow.ChangeStep(*editChange(current, "code", func() *hq.MateState { return nil }))
+	if step.Action != workflow.EditUnknown || !strings.Contains(step.Reason, "HQ did not answer") {
+		t.Errorf("step %+v, want unknown while the Mate's state is unread", step)
+	}
+}
+
+// A step of a change whose only copies another conversation holds is that
+// conversation's, so the answer to this one asks nothing of it.
+// witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(line.Number) { → if !step.Asks() {
+func TestAskedWords_HCOneStep_AnotherConversationsCopyAsksNothing(t *testing.T) {
+	t.Parallel()
+	head, app := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", labApp
+	s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.failed"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{s}})
+	copies := []workflow.WhereCopy{{Name: "pool-1", Branch: "feature", Lease: true, Change: &workflow.HQChangeLine{Number: 7}}}
+	for alias, want := range map[string]int{"pool-1": 1, "pool-2": 0} {
+		words := askedWords(t.TempDir(), &state, hqChangesStatus(nil, nil, nil, recordedNow, &state), workflow.WhereFacts{LeaseAliases: []string{alias}, Copies: copies}, "")
+		if len(words) != want {
+			t.Errorf("a conversation holding %s is asked %q, want %d", alias, words, want)
+		}
 	}
 }

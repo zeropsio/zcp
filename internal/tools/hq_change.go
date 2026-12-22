@@ -577,7 +577,15 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	if outcome != changeStillOpen {
 		return ""
 	}
-	step := openChangeStep(stateDir, c.AppID, state, *s, repo, c.Branch, nil, read)
+	step := openChangeStep(state, *s, repo, c.Branch)
+	if step.Told() && (c.Told == nil || c.Told.Step != step.Action) {
+		step = placedOpenStep(stateDir, c.AppID, step, nil, func(in string) repoRoute {
+			if in == repo {
+				return route
+			}
+			return repoDevHost(stateDir, c.AppID, in).readingCopy(read, in)
+		})
+	}
 	words, now := hqChangeStanding(c, *s, step, route, leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch))
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *workflow.HQChange, existed bool) error {

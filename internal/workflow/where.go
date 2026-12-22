@@ -483,7 +483,7 @@ func RenderWhere(facts WhereFacts) string {
 		if owned {
 			named++
 		}
-		lines = append(lines, whereCopyLine(worktree, owned, worktree.Lease && !owned && len(facts.LeaseAliases) > 0, 0))
+		lines = append(lines, whereCopyLine(worktree, owned, facts.othersCopy(worktree), 0))
 	}
 	for _, stage := range stages {
 		version := "runs " + stage.Version
@@ -565,6 +565,28 @@ func fitWhereLines(lines []string, named []WhereCopy) string {
 		lines = append(lines, whereMoreLines(dropped))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// othersCopy is whether another conversation holds worktree, known only to a
+// conversation that holds leases itself.
+func (facts WhereFacts) othersCopy(worktree WhereCopy) bool {
+	return worktree.Lease && len(facts.LeaseAliases) > 0 && !whereIsNamed(worktree, facts.LeaseAliases)
+}
+
+// HeldByOthers is whether other conversations alone hold copies of change
+// number.
+func (facts WhereFacts) HeldByOthers(number int) bool {
+	held := false
+	for _, c := range facts.Copies {
+		if c.Change == nil || c.Change.Number != number {
+			continue
+		}
+		if !facts.othersCopy(c) {
+			return false
+		}
+		held = true
+	}
+	return held
 }
 
 func whereIsNamed(worktree WhereCopy, aliases []string) bool {

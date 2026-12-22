@@ -48,6 +48,7 @@ func editChange(current *hq.Change, repo string, mate mateStateOf) *workflow.Edi
 	}
 	state := mate()
 	if state == nil {
+		change.GitHubUnread = true
 		return change
 	}
 	if s, err := state.Change(current.Number); err == nil && s != nil {
@@ -120,38 +121,46 @@ func gitHubBranchOf(state hq.MateState, in hq.ChangeRepo) workflow.GitHubBranch 
 }
 
 // openChangeStep is the step of open change s for a caller that reads no copy
-// (a pass, a status): in the repository whose work it is, repo when that is
-// one, at the place the Mate works on branch there. copies are the copies the
-// caller did read; read reads a dev service's checkout, nil for none.
-func openChangeStep(stateDir, appID string, state hq.MateState, s hq.MateChange, repo, branch string, copies []workflow.WhereCopy, read copyReader) workflow.EditStep {
+// (a pass, a status): in the first of its repositories the Mate has work in,
+// repo first, and in none its step in repo. The recipe repository's own work is
+// zcp's, so it is never the place of the Mate's.
+func openChangeStep(state hq.MateState, s hq.MateChange, repo, branch string) workflow.EditStep {
 	if s.Recipe() {
 		// Core lands it by itself: the recipe turn words it (recipeChangeTurn).
 		return workflow.EditStep{Action: workflow.EditUnknown}
 	}
-	change := mateEditChange(state, s, repo)
-	for _, other := range s.RepoNames() {
-		if !change.Elsewhere.Any() {
-			break
-		}
-		if other == repo || other == hq.RecipeRepo {
+	var first *workflow.EditStep
+	for _, in := range append([]string{repo}, s.RepoNames()...) {
+		if in == hq.RecipeRepo {
 			continue
 		}
-		if in := mateEditChange(state, s, other); !in.Elsewhere.Any() {
-			change = in
+		change := mateEditChange(state, s, in)
+		change.Branch = cmp.Or(branch, change.Branch, "its branch")
+		step := workflow.ChangeStep(*change)
+		if step.Told() {
+			return step
+		}
+		if first == nil {
+			first = &step
 		}
 	}
-	change.Branch = cmp.Or(branch, change.Branch, "its branch")
-	step := workflow.ChangeStep(*change)
-	if !step.Told() {
-		return step
+	if first == nil {
+		return workflow.EditStep{Action: workflow.EditUnknown}
 	}
-	route := repoDevHost(stateDir, appID, change.Repo)
-	return placedStep(step, route, leasesOnBranch(stateDir, appID, []string{change.Repo}, change.Branch), func() bool {
-		if read != nil && route.host != "" {
-			return read(route.host, change.Repo).Branch == change.Branch
+	return *first
+}
+
+// placedOpenStep is step at the place the Mate works on its branch. routeOf is
+// where a repository's git runs, with its dev service's checkout when the
+// caller reads one; copies are the copies the caller did read.
+func placedOpenStep(stateDir, appID string, step workflow.EditStep, copies []workflow.WhereCopy, routeOf func(repo string) repoRoute) workflow.EditStep {
+	route := routeOf(step.Repo)
+	return placedStep(step, route, leasesOnBranch(stateDir, appID, []string{step.Repo}, step.Branch), func() bool {
+		if route.copy != nil {
+			return route.copy.plan().Branch == step.Branch
 		}
 		return slices.ContainsFunc(copies, func(c workflow.WhereCopy) bool {
-			return !c.Lease && c.Name == route.host && c.Branch == change.Branch
+			return !c.Lease && c.Name == route.host && c.Branch == step.Branch
 		})
 	})
 }
