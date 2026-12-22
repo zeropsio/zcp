@@ -169,7 +169,7 @@ func TestDescribeChange_HCHandoverAtMain_PinsOnlyTheReposWithAHead(t *testing.T)
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | case r.Handover != nil: → case false:
+// witness: internal/tools/hq_change_description.go | case r.Handover != nil, handedOver && current != nil: → case false:
 // witness: internal/hq/changes.go | if edit.Handover && change.Handover == nil { → if false {
 func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *testing.T) {
 	t.Parallel()

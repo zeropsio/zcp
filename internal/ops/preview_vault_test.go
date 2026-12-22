@@ -8,13 +8,13 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// TestApplyPreviewVault_KeepsTheRowsOfAFailedFirstBuild pins the preview whose
+// TestApplyPreviewVault_PWFailedRow_KeepsWhatZeropsRefusesToDelete pins the preview whose
 // first build failed (env-1, 2026-12-22): its zerops.yaml's PORT reads as a
 // USER row, no version is active to tell it by, and Zerops refuses its delete.
 // The repaired revision builds; a refusal of a value the vault wants, or any
 // other failure, is still an error.
 // witness: internal/ops/preview_service.go | if !keep && hasAPICode(err, apiCodeUserDataDeleteForbidden) { → if false {
-func TestApplyPreviewVault_KeepsTheRowsOfAFailedFirstBuild(t *testing.T) {
+func TestApplyPreviewVault_PWFailedRow_KeepsWhatZeropsRefusesToDelete(t *testing.T) {
 	t.Parallel()
 	refused := platform.NewPlatformError(platform.ErrAPIError, "Deleting a system environment variable is forbidden.", "")
 	refused.APICode = apiCodeUserDataDeleteForbidden

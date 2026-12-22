@@ -149,7 +149,7 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 // A Draft that spans the recipe repository is worked on in its code: the
 // recipe's own part is zcp's, though a pass may reach the Draft there first.
 // witness: internal/tools/hq_change_step.go | if in == hq.RecipeRepo { → if in == "" {
-func TestChangeStep_HCOneStep_ARecipePartIsNeverThePlace(t *testing.T) {
+func TestChangeStep_HCStepPlace_ARecipePartIsNeverThePlace(t *testing.T) {
 	t.Parallel()
 	recipe, code := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.working"),
@@ -162,7 +162,7 @@ func TestChangeStep_HCOneStep_ARecipePartIsNeverThePlace(t *testing.T) {
 
 // Where names no step of a branch on GitHub it could not read.
 // witness: internal/tools/hq_change_step.go | change.GitHubUnread = true → change.GitHubUnread = false
-func TestChangeStep_HCOneStep_AnUnreadStateSaysSo(t *testing.T) {
+func TestChangeStep_HCStepUnread_AnUnreadStateSaysSo(t *testing.T) {
 	t.Parallel()
 	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	current := &hq.Change{Number: 7, Branch: "feature", Standing: recordedStanding(t, "change.sending.diverged"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
@@ -175,7 +175,7 @@ func TestChangeStep_HCOneStep_AnUnreadStateSaysSo(t *testing.T) {
 // A step of a change whose only copies another conversation holds is that
 // conversation's, so the answer to this one asks nothing of it.
 // witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(line.Number) { → if !step.Asks() {
-func TestAskedWords_HCOneStep_AnotherConversationsCopyAsksNothing(t *testing.T) {
+func TestAskedWords_HCStepOthers_AnotherConversationsCopyAsksNothing(t *testing.T) {
 	t.Parallel()
 	head, app := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", labApp
 	s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.failed"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}

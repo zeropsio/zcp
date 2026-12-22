@@ -3031,7 +3031,7 @@ the one wiring function before its deploy, so a vault edit reaches the change's 
 next build (`TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired`,
 `TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain`). A variable Zerops refuses to delete there is a failed
 first build's `run.envVariables`: it stays and the next build brings its own
-(`TestApplyPreviewVault_KeepsTheRowsOfAFailedFirstBuild`). Shared
+(`TestApplyPreviewVault_PWFailedRow_KeepsWhatZeropsRefusesToDelete`). Shared
 storage is mounted by the part's own `run.initCommands` (`zsc shared-storage mount`): an import's
 `mount:` is refused. The import's `enableSubdomainAccess` only creates the subdomain's variable;
 zcp enables the subdomain after the service's first deploy, before which Zerops refuses it

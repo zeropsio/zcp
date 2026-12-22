@@ -218,7 +218,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 			t.Errorf("a described change reads as a person's push: %+v", change)
 		}
 	})
-	t.Run("a branch on GitHub as HQ's answer names it", func(t *testing.T) {
+	t.Run("its GitHub branch as HQ's answer names it", func(t *testing.T) {
 		t.Parallel()
 		var s hq.MateChange
 		if err := json.Unmarshal([]byte(hqtest.Change(t, "state.change.diverged")), &s); err != nil {
