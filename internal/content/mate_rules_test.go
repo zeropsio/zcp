@@ -59,10 +59,10 @@ func TestRefreshMateInstructions_MrRules_OwnFileWithImports(t *testing.T) {
 	}
 }
 
-// MR-RULES: the rules file is read-only, so an agent that writes through the
+// MR-READONLY: the rules file is read-only, so an agent that writes through the
 // link ~/.codex/AGENTS.md is refused; a refresh still replaces the text.
 // witness: internal/content/mate_rules.go | const ownedFileMode = 0o444 → const ownedFileMode = 0o644
-func TestRefreshMateInstructions_MrRules_ReadOnlyAndStillRefreshed(t *testing.T) {
+func TestRefreshMateInstructions_MrReadonly_StillRefreshed(t *testing.T) {
 	t.Parallel()
 	root := mateRoot(t, "", "")
 	path := MateRulesPath(root)
