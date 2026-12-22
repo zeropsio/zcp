@@ -575,7 +575,7 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 				if !errors.As(err, &refusal) {
 					t.Fatalf("refusal %T, want a platform error", err)
 				}
-				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "an Owner or Admin of the application records it — never that the code is kept in Mate"} {
+				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "where HQ refused the person", "an Owner or Admin of the application answers the same question — never that the code is kept in Mate"} {
 					if !strings.Contains(refusal.Message+" "+refusal.Suggestion, want) {
 						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
 					}

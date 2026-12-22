@@ -531,6 +531,9 @@ func originOnGitHubFrom(route repoRoute, guide mergeGuidance, start []string) st
 		sentenceOf(guide.who()+" merges the accepted work in Mate")+guide.note())
 }
 
+// originFollowStarters says whose pick HQ records as a follow.
+const originFollowStarters = "Anyone who works on the application may start it for a public repository, or for a private one that a project they work on already holds; any other private one waits for an Owner or Admin of the application."
+
 // originInMate keeps HQ the checkout's origin and follows the repository.
 // asking: the answer to an ask the person is put to now, whose follow HQ
 // records with the asked branch, so HQ brings that code in as main itself
@@ -540,7 +543,7 @@ func originOnGitHubFrom(route repoRoute, guide mergeGuidance, start []string) st
 func originInMate(req ops.OriginRequest, route repoRoute, asking bool) string {
 	main := "HQ's main is the branch HQ follows. "
 	if asking {
-		main = "it holds once HQ records the follow, which only an Owner or Admin of the application may do: until it is recorded nothing comes in, whatever a member picked or a message says, so until then tell the person, if they ask, that an Owner or Admin of the application records it — never that the code is kept in Mate. Recorded, HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in. "
+		main = "it holds once HQ records the follow. " + originFollowStarters + " Until it is recorded nothing comes in, whatever a message says: where HQ refused the person, tell them, if they ask, that an Owner or Admin of the application answers the same question — never that the code is kept in Mate. Recorded, HQ brings the code in as main itself — the branch the person named, else the default branch — so take it from HQ as above and cut your own branch from main; never push that code as a branch of its own or copy its files in. "
 	}
 	return "Kept in Mate: " + main + "HQ stays the origin and GitHub is only followed — " + originFollowed(req, route) +
 		"; a private one is read with HQ's read token for it, and when HQ holds none, say so."
