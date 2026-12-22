@@ -318,15 +318,16 @@ func populateRuntimeURLs(ctx context.Context, client platform.Client, projectID 
 	if err != nil || state == nil || state.Bootstrap == nil || state.Bootstrap.Plan == nil || len(state.Bootstrap.Plan.Targets) == 0 {
 		return
 	}
+	plan := state.Bootstrap.Plan
 	services, err := ops.ListProjectServices(ctx, client, projectID)
-	if err != nil {
+	if err != nil && plan.Repository == "" {
 		return
 	}
 
-	resp.RuntimeURLs = buildRuntimeURLs(ctx, client, projectID, services, state.Bootstrap.Plan, mateEnabled)
+	resp.RuntimeURLs = buildRuntimeURLs(ctx, client, projectID, services, plan, mateEnabled)
 	draftGuidance := standupDraftReady
-	if plan := state.Bootstrap.Plan; plan.Repository != "" && plan.Draft == "" {
-		draftGuidance = workflow.PooledMainURLGuidance
+	if plan.Repository != "" {
+		draftGuidance = workflow.PooledClosing(plan, resp.RuntimeURLs, unresolvedStages(plan, services, err == nil, resp.RuntimeURLs))
 	}
 	guidance := workflow.FormatRuntimeURLsForGuide(resp.RuntimeURLs, mateEnabled, draftGuidance)
 	if resp.Current != nil {
@@ -334,6 +335,23 @@ func populateRuntimeURLs(ctx context.Context, client platform.Client, projectID 
 	} else {
 		resp.Message += "\n\n" + guidance
 	}
+}
+
+// unresolvedStages are the plan's stages with an address that did not
+// resolve: open to the internet and missing from urls, or every one while the
+// project's services did not read.
+func unresolvedStages(plan *workflow.ServicePlan, services []platform.ServiceStack, read bool, urls []workflow.RuntimeURL) []string {
+	var out []string
+	for _, t := range plan.Targets {
+		for _, stage := range t.Runtime.StageHostnames() {
+			listed := slices.ContainsFunc(urls, func(u workflow.RuntimeURL) bool { return u.Hostname == stage })
+			open := slices.ContainsFunc(services, func(s platform.ServiceStack) bool { return s.Name == stage && s.SubdomainAccess })
+			if !listed && (open || !read) {
+				out = append(out, stage)
+			}
+		}
+	}
+	return out
 }
 
 // buildRuntimeURLs resolves the composed subdomain URL for every

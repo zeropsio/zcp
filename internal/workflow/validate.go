@@ -366,8 +366,11 @@ type ServicePlan struct {
 	// while their repository's main lacks their setups (docs/spec-mate.md
 	// §2.8b B-10): each part has its pool alone, its stage coming with the
 	// Draft's merge. Empty for every other plan.
-	Draft     string `json:"draft,omitempty"`
-	CreatedAt string `json:"createdAt"`
+	Draft string `json:"draft,omitempty"`
+	// Birth is what a Mate's pooled plan's birth learned of the person's
+	// code; nil for every other plan.
+	Birth     *PooledBirth `json:"birth,omitempty"`
+	CreatedAt string       `json:"createdAt"`
 }
 
 // RuntimeBase returns the base runtime name (before @) of the first target.

@@ -67,6 +67,7 @@ func (e *Engine) writeBootstrapOutputs(state *WorkflowState) {
 		}
 
 		meta := targetMeta(target, metaHostname, mode, stages, state.SessionID, now)
+		meta.BornOnDraft = plan.birthDraft()
 
 		// Gate R — recipe-bootstrap setup names come from the recipe shape's
 		// LITERAL zeropsSetup (carried on the target by DeriveRecipePlan): a
@@ -142,6 +143,7 @@ func (e *Engine) writeProvisionMetas(state *WorkflowState) {
 		// Partial: no BootstrappedAt, so the meta reads as provisioned, not
 		// bootstrapped, until writeBootstrapOutputs completes it.
 		meta := targetMeta(target, metaHostname, mode, stages, state.SessionID, "")
+		meta.BornOnDraft = state.Bootstrap.Plan.birthDraft()
 
 		// Gate R — partial-write counterpart of writeBootstrapOutputs (setup
 		// names from the target's literal zeropsSetup). So a crash between
@@ -275,6 +277,9 @@ func mergeExistingMeta(meta, existing *ServiceMeta) {
 	}
 	if meta.CodeVolume == nil {
 		meta.CodeVolume = existing.CodeVolume
+	}
+	if meta.BornOnDraft == nil {
+		meta.BornOnDraft = existing.BornOnDraft
 	}
 	// A pair recorded keyed by its dev pool stays so: a Mate's plan hands the
 	// engine its parts as existing targets, whose provision and close writes

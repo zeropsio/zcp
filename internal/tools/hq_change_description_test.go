@@ -91,12 +91,16 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		wantBuild    hq.PreviewBuildState
 		wantMessage  string
 		wantLabels   []string
+		born         *workflow.BirthDraft
 		unrelated    bool // HQ judges the head a history of its own
 	}{
 		// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
 		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "cannot merge as it is", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | " Its Preview builds only when the person accepts it in Mate. Leave → " Leave
 		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | if born == nil || len(r.DraftURLs) == 0 { → if born == nil || len(r.DraftURLs) != 0 {
+		{name: "ready, the Draft the code was brought in on", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, wantDraft: []string{draftURL}, wantMessage: "> Done, it runs in Draft #7. Your code is on main as it was.", wantTurnEnd: true},
+		{name: "ready, brought in and not running", answer: readyDraft, born: &workflow.BirthDraft{Number: 7}, wantMessage: "Tell the author about #7 as your instructions'", wantTurnEnd: true},
 		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
@@ -131,7 +135,7 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 			}
 			step := workflow.PlanEdit(copies, edit, true)
 			got := changeDescriptionResult{PullRequest: 7, Described: true}
-			got.handover("code", head, step, change, tc.heard, func() []topology.DevServerState { return tc.servers })
+			got.handover("code", head, step, change, tc.heard, tc.born, func() []topology.DevServerState { return tc.servers })
 			if got.PreviewBuildState != tc.wantBuild || !strings.Contains(got.Message, tc.wantMessage) {
 				t.Errorf("build state %q and message %q, want state %q and message containing %q", got.PreviewBuildState, got.Message, tc.wantBuild, tc.wantMessage)
 			}

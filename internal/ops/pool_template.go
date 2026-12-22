@@ -236,6 +236,29 @@ func stageSetupOf(p PoolPart, bases seedPartBases) seedSetup {
 	return stage
 }
 
+// StageSetupBuildsPart reports whether setup in main's zerops file builds the
+// part: false while it is still the template's placeholder (stageSetupOf), a
+// person's own setup being never one. false too for a file without the setup.
+func StageSetupBuildsPart(zeropsYaml, setup string) (bool, error) {
+	doc, err := ParseZeropsYmlContent([]byte(zeropsYaml), "")
+	if err != nil {
+		return false, err
+	}
+	if doc == nil {
+		return false, nil
+	}
+	entry := doc.FindEntry(setup)
+	if entry == nil {
+		return false, nil
+	}
+	for _, f := range entry.Build.deployFilesList() {
+		if strings.HasPrefix(strings.TrimPrefix(f, "./"), stagePlaceholderDir) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // staticPreviewServer is a static part's preview server on port: it serves
 // the checkout, scoped to the part's pool.
 func staticPreviewServer(p PoolPart, port int) devsup.Server {

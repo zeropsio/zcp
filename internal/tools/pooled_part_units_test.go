@@ -122,7 +122,7 @@ func pooledParts(names ...string) []workflow.BootstrapTarget {
 // repository they share.
 func completedPooledDiscover(t *testing.T, engine *workflow.Engine, plan []workflow.BootstrapTarget, repository string) {
 	t.Helper()
-	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(plan), repository, "", nil); err != nil {
+	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(plan), repository, "", nil, nil); err != nil {
 		t.Fatalf("complete the pooled discover: %v", err)
 	}
 }
@@ -788,7 +788,7 @@ func TestFixedOnDraft_PPSetupDoor_TheFixIsTheMatesDraftWhereverTheCodeIsKept(t *
 }
 
 // PP-DONE — see pooled_part_SENTENCES.md.
-// witness: internal/tools/workflow_bootstrap.go | if plan := state.Bootstrap.Plan; plan.Repository != "" && plan.Draft == "" { → if plan := state.Bootstrap.Plan; false && plan.Repository != "" {
+// witness: internal/tools/workflow_bootstrap.go | draftGuidance = workflow.PooledClosing( → _ = workflow.PooledClosing(
 func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 	t.Parallel()
 	f := newPooledPlanFixture(t)
@@ -810,7 +810,7 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 	text := extractText(result)
 	for _, want := range []string{
 		"built from repository \\\"app\\\" at the head of its main",
-		"There is no Draft to open: each stage below is its part's main's preview",
+		"No stage is known to run the person's code",
 		"https://appstage-a006-3000.prg1.zerops.app",
 	} {
 		if !strings.Contains(text, want) {

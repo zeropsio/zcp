@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1514,6 +1515,66 @@ func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *t
 
 			if client.CallCount("DeleteService") != 1 || len(lines) != 1 || !strings.Contains(lines[0], "sitepool is deleted") {
 				t.Errorf("lines = %q, %d deletes: want the closed repair Draft's pool deleted and said", lines, client.CallCount("DeleteService"))
+			}
+		})
+	}
+}
+
+// NP-MAIN — see plan_new_part_SENTENCES.md.
+// witness: internal/tools/pooled_part.go | case b.main.head == "", err == nil && !builds: → case false:
+// witness: internal/tools/pooled_part.go | b.main = birthMain{firstSetup: held.declaration == "", → b.main = birthMain{firstSetup: held.declaration != "",
+func TestPlanNewPart_NPMain_TheBirthKnowsWhatEachStageShows(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	site := pooledPartsFromPlan(pooledParts("site"))[0]
+	seed, err := ops.SeedFiles([]ops.PoolPart{site.poolPart()}, schema.Embedded())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := map[string]string{"index.js": "console.log('app')\n"}
+	withPlaceholder := maps.Clone(code)
+	maps.Copy(withPlaceholder, seed)
+	built := maps.Clone(withPlaceholder)
+	built["zerops.yaml"] = strings.Replace(built["zerops.yaml"], ".zcp/stage-placeholder/~", "./", 1)
+	const head = "main"
+	for _, tc := range []struct {
+		name   string
+		files  map[string]string
+		row    pooledPlanRow
+		want   workflow.StageShows
+		cause  string
+		draft  bool
+		serves workflow.StageShows
+	}{
+		{name: "code with setups that build it", files: built, row: pooledPlanRow{State: mate.RowDone, Commit: head}, want: workflow.StageShowsMain, serves: workflow.StageShowsMain},
+		{name: "code whose setup is the placeholder", files: withPlaceholder, row: pooledPlanRow{State: mate.RowDone, Commit: head}, want: workflow.StageShowsPlaceholder, serves: workflow.StageShowsPlaceholder},
+		{name: "a stage that failed", files: built, row: pooledPlanRow{State: mate.RowFailed, Cause: "it lacks a database"}, cause: "it lacks a database"},
+		{name: "a stage on another commit", files: built, row: pooledPlanRow{State: mate.RowDone, Commit: "older"}, cause: "it runs another commit than main holds now"},
+		{name: "code without setups", files: code, draft: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newNewPartLabOn(t, true, tc.files)
+			if err := lab.plan(); err != nil {
+				t.Fatalf("plan: %v", err)
+			}
+			if tc.row.Commit == head {
+				tc.row.Commit = lab.refHead("app", "main")
+			}
+			tc.row.Hostname = site.stage
+			rows := []pooledPlanRow{tc.row}
+			got := lab.birth.birthOf(rows, lab.parts)
+			if tc.draft {
+				if got.Draft == 0 || got.Draft != lab.birth.draft.number || got.MainEmpty || len(got.Stages) != 0 {
+					t.Errorf("birth = %+v, want the Draft the code was brought in on", got)
+				}
+				return
+			}
+			if len(got.Stages) != 1 || got.Stages[0].Shows != tc.want || got.Stages[0].Cause != tc.cause || got.Draft != 0 {
+				t.Errorf("birth = %+v, want its stage showing %q, cause %q", got, tc.want, tc.cause)
+			}
+			if rows[0].Serves != tc.serves {
+				t.Errorf("row serves %q, want %q", rows[0].Serves, tc.serves)
 			}
 		})
 	}

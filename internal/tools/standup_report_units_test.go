@@ -71,7 +71,8 @@ func TestStandupReport_SRTerms_SeparatesPreviewAndStage(t *testing.T) {
 		{"pooled stage not built", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineReady}}), []string{"a stage is not built", "draft in Mate"}},
 		{"pooled failed", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineFailed}}), []string{"verdict row names its state"}},
 		{"stage service", standupStageService(pair, pair.stages[0]).Next, []string{"part's stage running main", "https://stage.example"}},
-		{"pooled plan", pooledPlanStoodLine(mate.HeadlineReady, nil, nil, nil), []string{"stage that is not built", "draft in Mate"}},
+		{"pooled plan", pooledPlanStoodLine(mate.HeadlineReady, nil, nil, nil), []string{"stage that is not built"}},
+		{"pooled plan on a Draft", pooledPlanStoodLine(mate.HeadlineReady, nil, nil, &planDraft{repository: "app", branch: "add-site"}), []string{"stage that is not built", "draft in Mate"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -88,7 +88,7 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 }
 
 // witness: internal/workflow/bootstrap_guide_assembly.go | if state.Bootstrap.Plan.Repository != "" { → if false {
-// witness: internal/workflow/bootstrap_guide_assembly.go | if plan.Draft == "" { → if plan.Draft != "" {
+// witness: internal/workflow/bootstrap_guide_assembly.go | from, stage, branch = "the Draft's branch", → from, stage, branch = "main",
 func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 	t.Parallel()
 	targets := []BootstrapTarget{{Runtime: RuntimeTarget{
@@ -99,16 +99,16 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 		want        []string
 	}{
 		{name: "built from main", want: []string{
-			"built from repository \"app\" at the head of its main, the merged code",
+			"built from repository \"app\" at the head of its main",
+			"What runs where (for you, not the person)",
 			"**apppool**: the part's dev pool (nodejs@22 toolchain), built from main",
 			"**appstage** (nodejs@22): the part's main's preview, running main.",
-			"There is no Draft: the parts run main as it is",
 			"pools=[\"apppool\"]",
 		}},
 		{name: "riding on a Draft", draft: "mate/p1/3", want: []string{
 			"at the head of the Draft's branch \"mate/p1/3\"",
+			"built from the Draft's branch; a lease",
 			"**appstage** (nodejs@22): the part's main's preview, imported once the Draft merges.",
-			"The person opens the Draft in Mate once it is ready",
 			"branch=\"mate/p1/3\"",
 		}},
 	} {
@@ -127,5 +127,96 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// BG-CLOSING — see bootstrap_guide_SENTENCES.md.
+// witness: internal/workflow/pooled_words.go | placeholder = true → placeholder = false
+// witness: internal/workflow/pooled_words.go | where = "It is main of your GitHub repository." → where = "It is on main now."
+func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T) {
+	t.Parallel()
+	const app, api = "https://app.example", "https://api.example"
+	urls := []RuntimeURL{{Hostname: "appstage", URL: app}, {Hostname: "apistage", URL: api}}
+	stage := func(part string, shows StageShows, cause string) PooledStage {
+		return PooledStage{Hostname: part + "stage", Part: part, Shows: shows, Cause: cause}
+	}
+	runs := stage("app", StageShowsMain, "")
+	for _, tc := range []struct {
+		name       string
+		plan       ServicePlan
+		unresolved []string
+		want       []string
+		never      []string
+	}{
+		{name: "one part runs main", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{runs}}},
+			want: []string{
+				"> Done, it runs at [this address](https://app.example). It is on main now. The code is as it was, so there is nothing to approve.\n>\n> The address stays, and anyone you send it to can open it. When you want something in the code changed, I prepare it as a Draft and you look at it first.",
+				"Open https://app.example. Once it shows the app", "end your turn",
+			}, never: []string{"GitHub", "does not run yet"}},
+		{name: "kept on GitHub", plan: ServicePlan{Birth: &PooledBirth{OnGitHub: true, Stages: []PooledStage{runs}}},
+			want: []string{"It is main of your GitHub repository.", "What you add to main on GitHub builds here by itself."}, never: []string{"It is on main now"}},
+		{name: "several parts, one with no page", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("web", StageShowsMain, ""), stage("api", StageShowsMain, ""), stage("worker", StageShowsMain, "")}}},
+			want: []string{"Done, it runs: `api` at [this address](https://api.example), `web`, which has no page, and `worker`, which has no page. It is on main now.", "The address stays"}},
+		{name: "one of two does not run", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{runs, stage("api", "", "it lacks a database.")}}},
+			want: []string{"Done, it runs at [this address](https://app.example)", "`api` (it lacks a database)", "fix it in this turn"}, never: []string{"end your turn"}},
+		{name: "none runs", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("app", "", "it lacks a database.")}}},
+			want: []string{"does not run yet: `app` (it lacks a database)", "Give them no address"}, never: []string{"Done, it runs", app}},
+		{name: "the placeholder alone", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("app", StageShowsPlaceholder, "")}}},
+			want: []string{"Give them no address and never say it runs", "write the code they asked for"}, never: []string{"Done, it runs", app}},
+		{name: "the address did not read", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("web", StageShowsMain, "")}}}, unresolved: []string{"webstage"},
+			want: []string{"Read the address of webstage first", "[this address](<the address of webstage>)"}, never: []string{"no page"}},
+		{name: "recorded by an older zcp", want: []string{"No stage is known to run the person's code"}, never: []string{"Done, it runs", app}},
+		{name: "riding on a Draft", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1}},
+			want: []string{"its handover"}, never: []string{"Done, it runs", app}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := PooledClosing(&tc.plan, urls, tc.unresolved)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("closing lacks %q:\n%s", want, got)
+				}
+			}
+			for _, never := range tc.never {
+				if strings.Contains(got, never) {
+					t.Errorf("closing says %q:\n%s", never, got)
+				}
+			}
+		})
+	}
+}
+
+// BG-FIRSTDRAFT — see bootstrap_guide_SENTENCES.md.
+// witness: internal/workflow/pooled_words.go | main = "The repository was empty, so there is nothing on main yet." → main = "Your code is on main."
+// witness: internal/workflow/bootstrap_outputs.go | meta.BornOnDraft = existing.BornOnDraft → meta.BornOnDraft = nil
+func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		birth BirthDraft
+		want  string
+	}{
+		{BirthDraft{Number: 1}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
+		{BirthDraft{Number: 2, OnGitHub: true}, "Done, it runs in Draft #2. Main of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
+		{BirthDraft{Number: 1, OnGitHub: true, MainEmpty: true}, "Done, it runs in Draft #1. The repository was empty, so there is nothing on main yet.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
+	} {
+		if got := tc.birth.FirstWords(); got != tc.want {
+			t.Errorf("first words of %+v = %q, want %q", tc.birth, got, tc.want)
+		}
+	}
+
+	dir := t.TempDir()
+	target := BootstrapTarget{Runtime: RuntimeTarget{DevHostname: "apppool", ExplicitStage: "appstage", IsExisting: true}}
+	plan := &ServicePlan{Draft: "mate/p1/3", Birth: &PooledBirth{Draft: 3}}
+	born := &ServiceMeta{Hostname: "apppool", BootstrappedAt: "2026-12-22", BornOnDraft: plan.birthDraft()}
+	for _, meta := range []*ServiceMeta{born, {Hostname: "apppool", BootstrappedAt: "2026-12-22"}} {
+		if err := writeTargetMeta(dir, target, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := BornOnDraft(dir, 3); got == nil || got.Number != 3 {
+		t.Errorf("born on #3 = %+v, want it kept by a later write of the pair", got)
+	}
+	if got := BornOnDraft(dir, 4); got != nil {
+		t.Errorf("born on #4 = %+v, want none", got)
 	}
 }

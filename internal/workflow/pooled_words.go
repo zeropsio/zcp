@@ -1,0 +1,250 @@
+package workflow
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// PooledBirth is what a Mate's pooled plan's birth learned of the person's
+// code, kept with the plan because the first message about the code is said
+// from it: at the closing for parts main runs, at the handover for parts that
+// ride on a Draft. nil on every other plan and on one an older zcp recorded.
+type PooledBirth struct {
+	// Stages are the stages of the plan's parts in the plan's order; empty
+	// where the parts ride on a Draft.
+	Stages []PooledStage `json:"stages,omitempty"`
+	// OnGitHub is whether the person keeps the repository's code on GitHub.
+	OnGitHub bool `json:"onGitHub,omitempty"`
+	// Draft is the number of the Draft the parts ride on; 0 for none.
+	Draft int `json:"draft,omitempty"`
+	// MainEmpty is whether that Draft was cut from a main holding no code.
+	MainEmpty bool `json:"mainEmpty,omitempty"`
+}
+
+// PooledStage is one stage of a pooled plan's part once the birth ended.
+type PooledStage struct {
+	Hostname string `json:"hostname"`
+	// Part is the part's name, its setup in the zerops file.
+	Part  string     `json:"part"`
+	Shows StageShows `json:"shows,omitempty"`
+	// Cause is why a stage that shows nothing of main does not run.
+	Cause string `json:"cause,omitempty"`
+}
+
+// StageShows is what a stage's address shows once its birth ended; "" for a
+// stage that runs nothing of main's as it is.
+type StageShows string
+
+const (
+	// StageShowsMain is a stage running the code main holds now.
+	StageShowsMain StageShows = "main"
+	// StageShowsPlaceholder is a stage whose setup in main is still the pool
+	// template's page saying the part is not built yet.
+	StageShowsPlaceholder StageShows = "placeholder"
+)
+
+// BirthDraft is the Draft a pooled pair was born on, kept with the pair so
+// the Draft's handover, in any later session, knows its first message.
+type BirthDraft struct {
+	Number    int  `json:"number"`
+	MainEmpty bool `json:"mainEmpty,omitempty"`
+	OnGitHub  bool `json:"onGitHub,omitempty"`
+}
+
+// birthDraft is the Draft plan's parts were born on; nil for none.
+func (p *ServicePlan) birthDraft() *BirthDraft {
+	if p == nil || p.Birth == nil || p.Birth.Draft == 0 {
+		return nil
+	}
+	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub}
+}
+
+// BornOnDraft is the birth of a pair of this Mate on Draft number; nil when
+// none was born on it, or when the records do not read, which leaves the
+// Draft its ordinary words.
+func BornOnDraft(stateDir string, number int) *BirthDraft {
+	metas, err := ListServiceMetas(stateDir)
+	if err != nil {
+		return nil
+	}
+	for _, m := range metas {
+		if m.BornOnDraft != nil && m.BornOnDraft.Number == number {
+			return m.BornOnDraft
+		}
+	}
+	return nil
+}
+
+const (
+	nothingToApprove = "The code is as it was, so there is nothing to approve."
+	nextIsADraft     = "When you want something in the code changed, I prepare it as a Draft and you look at it first."
+)
+
+// FirstWords are the first message about a Draft the person's code was
+// brought in on: where it runs, what main holds, what the Draft adds and
+// where it runs once it is on main.
+func (d BirthDraft) FirstWords() string {
+	main := "Your code is on main as it was."
+	switch {
+	case d.MainEmpty:
+		main = "The repository was empty, so there is nothing on main yet."
+	case d.OnGitHub:
+		main = "Main of your GitHub repository is as it was."
+	}
+	first := fmt.Sprintf("Done, it runs in Draft #%d. %s", d.Number, main)
+	if !d.MainEmpty {
+		first += " The Draft adds the settings it runs with here."
+	}
+	look := "Have a look at it."
+	if d.OnGitHub {
+		look += " It goes to GitHub as a pull request."
+	}
+	return first + "\n\n" + look + " Once it is on main, it runs from there, at a new address that stays and that you can send on."
+}
+
+// servedWords are the message about code main runs as it is, each part at its
+// address; addresses maps a stage to it, and a stage without one has no page.
+func servedWords(served []PooledStage, addresses map[string]string, onGitHub bool) string {
+	where := "It is on main now."
+	if onGitHub {
+		where = "It is main of your GitHub repository."
+	}
+	var paged, pageless []string
+	for _, s := range served {
+		if addresses[s.Hostname] == "" {
+			pageless = append(pageless, fmt.Sprintf("`%s`, which has no page", s.Part))
+			continue
+		}
+		link := "this one"
+		if len(paged) == 0 {
+			link = "this address"
+		}
+		paged = append(paged, fmt.Sprintf("`%s` at [%s](%s)", s.Part, link, addresses[s.Hostname]))
+	}
+	runs := "Done, it runs."
+	switch {
+	case len(served) == 1 && len(paged) == 1:
+		runs = fmt.Sprintf("Done, it runs at [this address](%s).", addresses[served[0].Hostname])
+	case len(served) == 1:
+		runs = "Done, it runs. It has no page to open."
+	case len(served) > 1:
+		runs = "Done, it runs: " + andList(append(paged, pageless...)) + "."
+	}
+	var second []string
+	switch len(paged) {
+	case 0:
+	case 1:
+		second = append(second, "The address stays, and anyone you send it to can open it.")
+	default:
+		second = append(second, "The addresses stay, and anyone you send them to can open them.")
+	}
+	if onGitHub {
+		second = append(second, "What you add to main on GitHub builds here by itself.")
+	}
+	second = append(second, nextIsADraft)
+	return runs + " " + where + " " + nothingToApprove + "\n\n" + strings.Join(second, " ")
+}
+
+// andList joins items as a sentence lists them.
+func andList(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	case 2:
+		return items[0] + " and " + items[1]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + ", and " + items[len(items)-1]
+}
+
+// Quoted is text as a Markdown quote: the message the agent writes, apart
+// from what the answer tells the agent.
+func Quoted(text string) string {
+	return "> " + strings.ReplaceAll(strings.ReplaceAll(text, "\n", "\n> "), "\n> \n", "\n>\n")
+}
+
+// personWordsRules close every message a tool words for the person.
+const personWordsRules = "Write it in the person's language, in natural words of that language, with \"Draft\" and \"main\" kept as they are. Add at most one sentence of your own, and only when they need it to try the app. Name no hostname, pool, stage, lease, branch, release or production, and nothing of what an HQ report after this message says (a recipe, its environments, a change it proposes there): that is Mate's own work."
+
+// PooledClosing is what a Mate's agent does and says once a pooled plan is
+// closed, from what the birth found: the message for code main runs, no
+// address where none of the person's code runs yet, and nothing for a Draft,
+// whose handover words it. unresolved are the stages open to the internet
+// whose address did not read.
+func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) string {
+	if plan.Draft != "" {
+		return "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\"`) says what to tell them."
+	}
+	var served, waiting []PooledStage
+	placeholder := false
+	onGitHub := false
+	if plan.Birth != nil {
+		onGitHub = plan.Birth.OnGitHub
+		for _, s := range plan.Birth.Stages {
+			switch s.Shows {
+			case StageShowsMain:
+				served = append(served, s)
+			case StageShowsPlaceholder:
+				placeholder = true
+			default:
+				waiting = append(waiting, s)
+			}
+		}
+	}
+	addresses := make(map[string]string, len(urls))
+	for _, u := range urls {
+		addresses[u.Hostname] = u.URL
+	}
+	var open, unread []string
+	for _, s := range served {
+		if addresses[s.Hostname] != "" {
+			open = append(open, addresses[s.Hostname])
+		} else if slices.Contains(unresolved, s.Hostname) {
+			unread = append(unread, s.Hostname)
+			addresses[s.Hostname] = "<the address of " + s.Hostname + ">"
+		}
+	}
+	not := make([]string, 0, len(waiting))
+	for _, s := range waiting {
+		cause := s.Cause
+		if cause == "" {
+			cause = "its cause is not known, read its logs"
+		}
+		not = append(not, fmt.Sprintf("`%s` (%s)", s.Part, strings.TrimSuffix(cause, ".")))
+	}
+
+	switch {
+	case len(served) == 0 && len(waiting) > 0:
+		return "The person's code is on main and does not run yet: " + andList(not) + ". Give them no address and never say it runs. Read the cause, tell them in one short message what it lacks, and that you are adding it in a Draft and will tell them when it runs, for example:\n\n" +
+			Quoted("The code is on main, but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs.") +
+			"\n\n" + personWordsRules + " Then go on in this turn: the fix goes on a lease's branch, and its Draft's handover says what to tell them."
+	case len(served) == 0 && placeholder:
+		return "Main holds only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. Go on in this turn: write the code they asked for on a lease's branch, and its Draft's handover says what to tell them."
+	case len(served) == 0:
+		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state."
+	}
+
+	var sb strings.Builder
+	if len(unread) > 0 {
+		fmt.Fprintf(&sb, "Read the address of %s first: it is not listed below yet (`zerops_discover`). ", andList(unread))
+	}
+	if len(open) > 0 {
+		fmt.Fprintf(&sb, "Open %s. Once it shows the app, this is", andList(open))
+	} else {
+		sb.WriteString("This is")
+	}
+	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, onGitHub)) + "\n\n" + personWordsRules)
+	if len(waiting) > 0 {
+		fmt.Fprintf(&sb, " Between its two paragraphs say in one sentence what does not run yet and why, and that you are fixing it in a Draft: %s. Then fix it in this turn on a lease's branch.", andList(not))
+	}
+	if placeholder {
+		sb.WriteString(" A part whose stage still shows Mate's page (no code of its own on main) is not in it: write that part on a lease's branch.")
+	}
+	if len(waiting) == 0 && !placeholder {
+		sb.WriteString(" Then end your turn, unless their task asked for a change too: that goes on a lease's branch now, and its Draft's handover says what to tell them.")
+	}
+	sb.WriteString(" When the address does not show the app, never say it runs: find why and fix it on a lease's branch, as a Draft.")
+	return sb.String()
+}

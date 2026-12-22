@@ -416,8 +416,10 @@ func buildFailedIn(build hq.PreviewBuild, repo string) bool {
 }
 
 // handover says where the described head, repo's, stands: merged, ready,
-// accepting or still to hand over.
-func (r *changeDescriptionResult) handover(repo, head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, readServers func() []topology.DevServerState) {
+// accepting or still to hand over. born is the birth of the parts that ride on
+// the change, whose first message says where the person's code is; nil for any
+// other change.
+func (r *changeDescriptionResult) handover(repo, head string, step workflow.EditStep, current *hq.Change, heard *hq.MateChange, born *workflow.BirthDraft, readServers func() []topology.DevServerState) {
 	number := r.PullRequest
 	at := workflow.ShortEditHead(head)
 	if heard != nil && heard.OnMain() {
@@ -460,7 +462,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
-		r.Message = fmt.Sprintf("Draft #%d is ready at %s. Tell the author about #%d as your instructions' \"Words for the person\" say; its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), number)
+		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), r.readyWords(born))
 		r.Message += " Its Preview builds only when the person accepts it in Mate. Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil && current.Standing.Draft == nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
@@ -484,6 +486,18 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	default:
 		r.Message = prefix + ", but not handed over: " + step.Words() + "."
 	}
+}
+
+// readyWords say what to tell the author of a ready Draft: the instructions'
+// words, and for the Draft their code was brought in on, once a server runs
+// it, the first message about it.
+func (r *changeDescriptionResult) readyWords(born *workflow.BirthDraft) string {
+	number := r.PullRequest
+	if born == nil || len(r.DraftURLs) == 0 {
+		return fmt.Sprintf("Tell the author about #%d as your instructions' \"Words for the person\" say;", number)
+	}
+	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in natural words of their language, with \"Draft\" and \"main\" kept as they are:\n\n%s\n\n"+
+		"Add at most one sentence of your own: what you changed in their code to make it run, or what they need to try it. A later message about #%d says what changed since, as your instructions' \"Words for the person\" say;", number, workflow.Quoted(born.FirstWords()), number)
 }
 
 // unrelatedIn reports whether HQ judges change's head in repo a history
@@ -807,7 +821,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
-	result.handover(target.Repo, workcopy.head, step, current, heard, func() []topology.DevServerState {
+	result.handover(target.Repo, workcopy.head, step, current, heard, workflow.BornOnDraft(stateDir, number), func() []topology.DevServerState {
 		return readDraftServers(ctx, deps, copies)
 	})
 	// callerLines after one space each, none when there are none.

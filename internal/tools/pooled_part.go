@@ -2,6 +2,7 @@ package tools
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,9 @@ type pooledBirth struct {
 	// history is the address outside GitHub whose history this birth
 	// brought in as main (landHistory); "" for none.
 	history string
+	// main is what the birth read of the repository's main, which the
+	// person's first message is said from (birthOf).
+	main birthMain
 	// named is the repository addresses the bootstrap's task names: their
 	// code comes in before anything is built (originNamedFirst).
 	named []namedAddress
@@ -79,6 +83,20 @@ type pooledBirth struct {
 	// composeDraft replaces composeGroupRecipePass's composition of a
 	// Draft's tier entries when set (tests).
 	composeDraft func(ctx context.Context, draft []bundle.GroupRuntime) (draftComposition, error)
+}
+
+// birthMain is main as a birth onto it read it: zero for a main the birth
+// seeded itself, which holds no code.
+type birthMain struct {
+	// head and zeropsYaml are main's head and its zerops file where main
+	// holds every setup of the plan's parts.
+	head, zeropsYaml string
+	// empty is a main holding no code, the Draft cut from HQ's first commit.
+	empty bool
+	// firstSetup is a main Mate never set up: the Draft that carries the
+	// parts is where the person's code runs for the first time.
+	firstSetup bool
+	onGitHub   bool
 }
 
 // pooledPlanTimings is how long each phase of a plan's birth took, in
@@ -209,6 +227,45 @@ type pooledPlanRow struct {
 	Commit     string               `json:"commit,omitempty"`
 	Class      platform.ErrorClass  `json:"class,omitempty"`
 	Cause      string               `json:"cause,omitempty"`
+	// Serves is what the stage's address shows: main's code as it is, or
+	// the template's page. The Mate's web shows a stage serving main in the
+	// answer it was born in.
+	Serves workflow.StageShows `json:"serves,omitempty"`
+}
+
+// birthOf is what the birth learned of the person's code, and marks in rows
+// what each stage shows: main's code where its own build of main's head is
+// done with a setup that builds the part.
+func (b *pooledBirth) birthOf(rows []pooledPlanRow, parts []pooledPlanPart) *workflow.PooledBirth {
+	birth := &workflow.PooledBirth{OnGitHub: b.main.onGitHub}
+	if b.draft != nil {
+		if b.main.firstSetup {
+			birth.Draft, birth.MainEmpty = b.draft.number, b.main.empty
+		}
+		return birth
+	}
+	for _, part := range parts {
+		stage := workflow.PooledStage{Hostname: part.stage, Part: part.part}
+		builds, err := ops.StageSetupBuildsPart(b.main.zeropsYaml, part.part)
+		i := slices.IndexFunc(rows, func(r pooledPlanRow) bool { return r.Hostname == part.stage })
+		switch {
+		case b.main.head == "", err == nil && !builds:
+			stage.Shows = workflow.StageShowsPlaceholder
+		case i < 0:
+			stage.Cause = "its stage has no build yet"
+		case rows[i].State != mate.RowDone:
+			stage.Cause = cmp.Or(rows[i].Cause, "its build is "+string(rows[i].State))
+		case rows[i].Commit != b.main.head:
+			stage.Cause = "it runs another commit than main holds now"
+		case err == nil:
+			stage.Shows = workflow.StageShowsMain
+		}
+		if i >= 0 && rows[i].State == mate.RowDone {
+			rows[i].Serves = stage.Shows
+		}
+		birth.Stages = append(birth.Stages, stage)
+	}
+	return birth
 }
 
 // pooledPlanRows are the verdict rows of the stand-up's report.
@@ -306,7 +363,8 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	if birth.draft != nil {
 		draft = birth.draft.branch
 	}
-	resp, err := engine.BootstrapCompletePooledPlan(targets, repository, draft, schemas)
+	rows := pooledPlanRows(stood)
+	resp, err := engine.BootstrapCompletePooledPlan(targets, repository, draft, birth.birthOf(rows, parts), schemas)
 	if err != nil {
 		// What changed while the parts were born: the check above passed.
 		return convertError(pooledPlanRefusal(err, "The parts stand, and nothing of the bootstrap was completed."), WithRecoveryStatus())
@@ -314,7 +372,6 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	if needsStacks(resp) {
 		populateStacks(ctx, resp, schemaCache)
 	}
-	rows := pooledPlanRows(stood)
 	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, birth.draft) + historyLandedLine(repository, birth.history) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
@@ -438,10 +495,11 @@ func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, pa
 	var line strings.Builder
 	fmt.Fprintf(&line, "The plan's parts stand, verdict %s: %s.", headline, strings.Join(said, ", "))
 	if headline == mate.HeadlineReady {
-		line.WriteString(" A stage that is not built has its row's cause; the person tries the draft in Mate.")
+		line.WriteString(" A stage that is not built has its row's cause.")
 	}
 	branch := "<your branch>"
 	if draft != nil {
+		line.WriteString(" The person tries the draft in Mate.")
 		line.WriteString(" " + draft.words())
 		branch = draft.branch
 	}
@@ -626,6 +684,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		}
 		switch {
 		case onGitHub:
+			b.main = birthMain{empty: true, firstSetup: true, onGitHub: true}
 			// HQ's Core lands no first change into a repository GitHub
 			// mirrors (409 repo_mirrored): the parts ride on the Draft, cut
 			// from HQ's empty first commit, which reaches GitHub as its pull
@@ -716,7 +775,25 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	if err := b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch); err != nil {
 		return pooledHQError(fmt.Sprintf("%s's %s was written meanwhile, and seed #%d could not be closed", full, hqBase, change.Number), err)
 	}
-	return checkMainSetups(ctx, scratch, appID, repository, head, parts)
+	if err := checkMainSetups(ctx, scratch, appID, repository, head, parts); err != nil {
+		return err
+	}
+	held, err := readSetupFiles(ctx, scratch, head)
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
+	}
+	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, onGitHub: codeOnGitHub(repos, repository)}
+	return nil
+}
+
+// codeOnGitHub is whether HQ names the repository's code kept on GitHub. A
+// state that does not read answers false: the person is then told only that
+// the code is on main, which holds either way.
+func codeOnGitHub(repos partRepositories, repository string) bool {
+	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+	return err == nil && slices.ContainsFunc(rows, func(r hq.MateRepo) bool {
+		return r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub
+	})
 }
 
 // checkWrittenMain is the birth onto a main holding code: seeds an earlier
@@ -732,8 +809,10 @@ func (b *pooledBirth) checkWrittenMain(ctx context.Context, repos partRepositori
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
 	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, b.poolParts(parts)); len(lacks) > 0 {
+		b.main = birthMain{firstSetup: held.declaration == "", onGitHub: codeOnGitHub(repos, repository)}
 		return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, held, parts, schemas)
 	}
+	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, onGitHub: codeOnGitHub(repos, repository)}
 	return nil
 }
 

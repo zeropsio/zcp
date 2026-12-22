@@ -601,45 +601,55 @@ func planHasBuildFromGit(plan *ServicePlan) bool {
 // already built its parts, so nothing is imported or waited on here.
 const pooledProvisionGuidance = "### Provision: the parts stand\n\nDiscover built this plan's parts from the repository: each dev pool runs, and each stage comes with main (on a Draft, once it merges). Import nothing and wait for nothing. When a part's setups need a dependency's variables, read their names with `zerops_discover includeEnvs=true` (keys only). Then complete provision, attesting in one line what was built and where."
 
-// PooledMainURLGuidance is a Mate's runtime-URL guidance once a pooled plan's
-// parts were built from main: there is no Draft to open.
-const PooledMainURLGuidance = "There is no Draft to open: each stage below is its part's main's preview and runs main, the repository's merged code. Tell the person they can look at it there."
-
 // buildPooledTransitionMessage is the closing summary of a Mate's pooled
-// plan (docs/spec-mate.md §2.8b B-9): its discover built each part from the
-// repository, so the summary says what runs where — from main, or from the
-// head of the Draft the parts ride on while main lacks their setups.
+// plan (docs/spec-mate.md §2.8b B-9), for the agent: its discover built each
+// part from the repository, so it says what runs where — from main, or from
+// the head of the Draft the parts ride on while main lacks their setups. What
+// the person reads is PooledClosing's, under the runtime URLs.
 func buildPooledTransitionMessage(plan *ServicePlan) string {
 	var sb strings.Builder
 	pools := make([]string, 0, len(plan.Targets))
 	for _, t := range plan.Targets {
 		pools = append(pools, fmt.Sprintf("%q", t.Runtime.DevHostname))
 	}
+	from, stage, branch := "main", "running main", "<your branch>"
 	if plan.Draft == "" {
-		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of its main, the merged code: nothing was adopted as it stood and nothing waits for a first deploy.\n\n## What runs where\n\n", bootstrapCompleteMsg, plan.Repository)
-		for _, t := range plan.Targets {
-			fmt.Fprintf(&sb, "- **%s**: the part's dev pool (%s toolchain), built from main; a lease takes one of its containers for a branch.\n", t.Runtime.DevHostname, t.Runtime.Type)
-			for _, stage := range t.Runtime.StageHostnames() {
-				fmt.Fprintf(&sb, "  - **%s** (%s): the part's main's preview, running main.\n", stage, t.Runtime.StageEffectiveType())
-			}
-			writeDependencies(&sb, t.Dependencies)
-		}
-		sb.WriteString("\nEach row of the discover answer's `parts` names the commit it was built at; a stage that row marks not built has its cause there.\n")
-		sb.WriteString("\nThere is no Draft: the parts run main as it is, and nothing waits for the person to open. A release takes main to production. Tell the person in plain words what runs: each stage shows what main holds at the address below; a main holding only the setups this birth committed holds none of their code yet. New code they ask for comes in through a lease's branch, as its Draft. " + topology.ExistingHistoryWay + "\n")
-		fmt.Fprintf(&sb, "\nNext: to change a part, take a lease of its pool on a branch of its own: `zerops_lease action=\"acquire\" pools=[%s] branch=\"<your branch>\"`. That branch's Draft is what the person opens in Mate.\n", strings.Join(pools, ", "))
-		return sb.String()
+		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of its main: nothing was adopted as it stood and nothing waits for a first deploy.", bootstrapCompleteMsg, plan.Repository)
+	} else {
+		from, stage, branch = "the Draft's branch", "imported once the Draft merges", plan.Draft
+		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of the Draft's branch %q, which carries their setups while main lacks them: nothing was adopted as it stood.", bootstrapCompleteMsg, plan.Repository, plan.Draft)
 	}
-	fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of the Draft's branch %q, which carries their setups while main lacks them: nothing was adopted as it stood.\n\n## What runs where\n\n", bootstrapCompleteMsg, plan.Repository, plan.Draft)
+	sb.WriteString("\n\n## What runs where (for you, not the person)\n\n")
 	for _, t := range plan.Targets {
-		fmt.Fprintf(&sb, "- **%s**: the part's dev pool (%s toolchain), built from the Draft's branch; a lease takes one of its containers for a branch.\n", t.Runtime.DevHostname, t.Runtime.Type)
-		for _, stage := range t.Runtime.StageHostnames() {
-			fmt.Fprintf(&sb, "  - **%s** (%s): the part's main's preview, imported once the Draft merges.\n", stage, t.Runtime.StageEffectiveType())
+		fmt.Fprintf(&sb, "- **%s**: the part's dev pool (%s toolchain), built from %s; a lease takes one of its containers for a branch.\n", t.Runtime.DevHostname, t.Runtime.Type, from)
+		for _, s := range t.Runtime.StageHostnames() {
+			fmt.Fprintf(&sb, "  - **%s** (%s): the part's main's preview, %s%s.\n", s, t.Runtime.StageEffectiveType(), stage, notServingWords(plan, s))
 		}
 		writeDependencies(&sb, t.Dependencies)
 	}
-	sb.WriteString("\nThe person opens the Draft in Mate once it is ready; its merge brings the part into main and its stage.\n")
-	fmt.Fprintf(&sb, "\nNext: work on the Draft's branch through a lease of its pool: `zerops_lease action=\"acquire\" pools=[%s] branch=%q`.\n", strings.Join(pools, ", "), plan.Draft)
+	if plan.Draft == "" {
+		sb.WriteString("\n" + topology.ExistingHistoryWay + "\n")
+	}
+	fmt.Fprintf(&sb, "\nWork in a part through a lease of its pool: `zerops_lease action=\"acquire\" pools=[%s] branch=%q`. What to do and say now is under Runtime URLs.\n", strings.Join(pools, ", "), branch)
 	return sb.String()
+}
+
+// notServingWords is what a stage built from main shows when that is not the
+// person's code; "" when it is, or when the birth did not learn it.
+func notServingWords(plan *ServicePlan, stage string) string {
+	if plan.Birth == nil {
+		return ""
+	}
+	for _, s := range plan.Birth.Stages {
+		switch {
+		case s.Hostname != stage:
+		case s.Shows == StageShowsPlaceholder:
+			return ", whose setup only shows a page saying the part is not built yet"
+		case s.Cause != "":
+			return ", but it does not show it: " + strings.TrimSuffix(s.Cause, ".")
+		}
+	}
+	return ""
 }
 
 func writeDependencies(sb *strings.Builder, deps []Dependency) {

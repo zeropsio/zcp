@@ -127,6 +127,10 @@ type ServiceMeta struct {
 	// an app that is already live (B4/F11). Classic metas never carry it.
 	ProvisionedFromGit bool `json:"provisionedFromGit,omitempty"`
 
+	// BornOnDraft is the Draft a pooled pair was born on, whose first message
+	// says where the person's code is; nil for every other pair.
+	BornOnDraft *BirthDraft `json:"bornOnDraft,omitempty"`
+
 	// ProdLaunches is the post-launch back-reference: one entry per
 	// production project this pair was promoted into. Written at launch
 	// finalize (append-if-new keyed on ProdProjectID+ProdHostname); read

@@ -449,3 +449,28 @@ func TestPoolTemplate_PTSeedLandedBeneath_NotOpenIsSettled(t *testing.T) {
 		}
 	}
 }
+
+// PT-SEED-SERVES — A stage setup is told from the template's own placeholder:
+// the seed's stage setup, however the file writes its folder, builds no part,
+// and a person's setup does; a file without the setup builds none.
+// witness: internal/ops/pool_template.go | if strings.HasPrefix(strings.TrimPrefix(f, "./"), stagePlaceholderDir) { → if strings.HasPrefix(f, "nowhere") {
+func TestPoolTemplate_PTSeedServes_ThePlaceholderIsNoBuildOfThePart(t *testing.T) {
+	t.Parallel()
+	seed, err := SeedFiles([]PoolPart{{Part: "app", Pool: "apppool", DevType: "nodejs@22", StageType: "nodejs@22"}}, schema.Embedded())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, yaml string
+		want       bool
+	}{
+		{"the seed's own setup", seed["zerops.yaml"], false},
+		{"a person's setup", "zerops:\n  - setup: app\n    build:\n      deployFiles: [dist, package.json]\n", true},
+		{"a person's setup of the whole checkout", "zerops:\n  - setup: app\n    build:\n      deployFiles: ./\n", true},
+		{"no such setup", "zerops:\n  - setup: api\n    build:\n      deployFiles: ./\n", false},
+	} {
+		if got, err := StageSetupBuildsPart(tt.yaml, "app"); err != nil || got != tt.want {
+			t.Errorf("%s: builds = %v (%v), want %v", tt.name, got, err, tt.want)
+		}
+	}
+}
