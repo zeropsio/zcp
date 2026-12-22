@@ -140,3 +140,37 @@ func readJSON(t *testing.T, path string, v any) {
 		t.Fatalf("parse %s: %v\n%s", path, err, b)
 	}
 }
+
+// AA-CODEXROOT: `zcp init` runs in the workspace with ".", and the link to
+// the rules is absolute there too: it opens from Codex's home, and turning
+// Mate off removes it.
+// witness: internal/init/init_container.go | 		env.BaseDir = abs → 		_ = abs
+func TestRunAgentAdapters_AACodexRoot_LinksFromARelativeRoot(t *testing.T) {
+	home, bin, project := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "bare"))
+	if err := testexec.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.140.0'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rules := filepath.Join(project, ".zcp", "AGENTS.zcp.md")
+	if err := os.MkdirAll(filepath.Dir(rules), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rules, []byte("zcp's rules"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+	link := filepath.Join(home, ".codex", "AGENTS.md")
+	run := func(mate bool) {
+		zcpinit.RunAgentAdapters(t.Context(), ".", runtime.Info{InContainer: true, MateEnabled: mate}, func(k string) string { return map[string]string{"PATH": bin}[k] })
+	}
+
+	run(true)
+	if text, err := os.ReadFile(link); err != nil || string(text) != "zcp's rules" {
+		t.Errorf("Codex reads %q through the link (err %v), want zcp's rules", text, err)
+	}
+	run(false)
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("Lstat after Mate is off = %v, want no link", err)
+	}
+}

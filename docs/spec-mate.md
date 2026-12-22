@@ -5359,7 +5359,8 @@ one include per workspace repository. It writes it at each serve's start, after 
 the pairs, and at `zcp work`'s start once the release loader has committed that zcp, so an update reaches
 the rules before the next session loads them. `AGENTS.md` carries one line that imports the file (Claude
 Code follows it through `CLAUDE.md`'s `@AGENTS.md`; OpenCode's config lists the file; Codex gets it whole in every
-conversation, a crewmate's too, through the link `~/.codex/AGENTS.md`), and `CLAUDE.md` the include
+conversation, a crewmate's too, through the link `~/.codex/AGENTS.md`; the Mate server links a second
+account's Codex home to it at its next start), and `CLAUDE.md` the include
 of `AGENTS.md`. zcp writes those two files only to create a missing one or, once, to put that line in place
 of the old ZCP managed block, keeping every line outside it and leaving a file saved meanwhile as saved
 (`internal/content/mate_rules_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md`). Outside a Mate the

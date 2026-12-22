@@ -150,19 +150,28 @@ func linkCodexRules(env Env) error {
 	if linked {
 		return nil
 	}
-	existing, err := os.ReadFile(path)
+	// Only an empty regular file is zcp's to replace: it gives Codex nothing.
+	info, err := os.Lstat(path)
 	switch {
-	case err == nil && strings.TrimSpace(string(existing)) != "":
-		return fmt.Errorf("link %s to %s: the file has other instructions, so Codex does not get zcp's rules; move them to %s and delete the file",
-			path, rules, filepath.Join(root, "AGENTS.md"))
-	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("read %s: %w", path, err)
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return fmt.Errorf("link %s to %s: %w", path, rules, err)
+	default:
+		var text []byte
+		if info.Mode().IsRegular() {
+			if text, err = os.ReadFile(path); err != nil {
+				return fmt.Errorf("link %s to %s: %w", path, rules, err)
+			}
+		}
+		if !info.Mode().IsRegular() || strings.TrimSpace(string(text)) != "" {
+			return fmt.Errorf("link %s to %s: %s exists already, so Codex does not get zcp's rules; move its instructions to %s and delete it",
+				path, rules, path, filepath.Join(root, "AGENTS.md"))
+		}
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("link %s to %s: %w", path, rules, err)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("link %s to %s: %w", path, rules, err)
-	}
-	// An empty file or a link to a missing file gives Codex nothing.
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("link %s to %s: %w", path, rules, err)
 	}
 	if err := os.Symlink(rules, path); err != nil {

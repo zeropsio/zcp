@@ -426,7 +426,7 @@ func TestCodex_AACodexRules_LinkedInAMate(t *testing.T) {
 		{name: "a Mate", mate: true, wantLink: "$RULES"},
 		{name: "already linked", mate: true, link: "$RULES", wantLink: "$RULES"},
 		{name: "an empty file", mate: true, text: new(string), wantLink: "$RULES"},
-		{name: "a link to a missing file", mate: true, link: "/nowhere/AGENTS.md", wantLink: "$RULES"},
+		{name: "a person's link", mate: true, link: "/nowhere/AGENTS.md", wantLink: "/nowhere/AGENTS.md", wantErr: true},
 		{name: "a person's file", mate: true, text: ptr("Answer in Czech.\n"), wantText: "Answer in Czech.\n", wantErr: true},
 		{name: "no Mate"},
 		{name: "Mate turned off", link: "$RULES"},

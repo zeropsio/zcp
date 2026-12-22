@@ -140,6 +140,11 @@ func lookPathIn(path, name string) (string, error) {
 // dispatchAdapters runs each detected, valid adapter's ContainerInit, or with
 // refresh only the RefreshServer of those that have one.
 func dispatchAdapters(env adapters.Env, refresh bool) {
+	// `zcp init` runs with "."; the agents keep these paths in their own
+	// configs and links, where a relative path means another directory.
+	if abs, err := filepath.Abs(env.BaseDir); err == nil {
+		env.BaseDir = abs
+	}
 	for _, a := range registeredAdapters() {
 		refresher, ok := a.(adapters.ServerRefresher)
 		if refresh && !ok {
@@ -163,7 +168,7 @@ func dispatchAdapters(env adapters.Env, refresh bool) {
 			write = refresher.RefreshServer
 		}
 		if err := write(env); err != nil {
-			fmt.Fprintf(os.Stderr, "  ! %s config failed: %v (skip — re-run `zcp init` once the path resolves)\n", a.Name(), err)
+			fmt.Fprintf(os.Stderr, "  ! %s config failed: %v (skipped; fix it and run `zcp init` again)\n", a.Name(), err)
 		}
 	}
 }
