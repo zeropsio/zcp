@@ -74,6 +74,9 @@ var recipeServiceTitleForms = [][2]string{
 // that adds or removes, titled before zcp said which — none for any other
 // title.
 func recipeTitleHosts(title string) []string {
+	if recipeSharedTitled(title) {
+		return nil
+	}
 	for _, form := range recipeServiceTitleForms {
 		rest, ok := strings.CutPrefix(title, form[0])
 		if !ok {
