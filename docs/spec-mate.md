@@ -2573,7 +2573,15 @@ How zcp does it:
   proposal: while another recipe change of the Mate is open, or the pass proposes new parts, they
   wait for a later pass, and a proposal a person closed unmerged is not proposed again until a
   later recipe change of the Mate merges. A value the text edit cannot write is named, tier by
-  tier, in the pass's line and the commit message, for a person to add. Its merge changes only
+  tier, in the pass's line and the commit message, for a person to add. A Shared (project) variable
+  has the same way: one that a `zerops.yaml` of the app reads as `${KEY}` — at a repository's
+  `main` or at the head of one of the Mate's open Drafts — and a tier's project on `main` does not
+  declare joins that project's vault as the composer writes it, a secret as a generator or empty,
+  never with the Mate's value; one nothing reads is no reason to propose. A hand-over asks for the
+  pass, so the proposal stands before the Draft merges. A change carrying one is titled
+  `Add the variables the app reads to its environments`; the two titles are one proposal
+  (`TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject`,
+  `TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeItMerges`). Its merge changes only
   declarations, which HQ reports and Core lands (`zeropsio/mate-hq:spec/structure.md`, Core
   landing): a Mate gets the link at its next stand-up, which the merge starts (B-2), an
   environment made from the tiers afterwards starts with it, and one made before keeps the

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -369,19 +370,19 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 	return tiers
 }
 
-// wire adds to the tier's body each of values — keys by runtime — as
-// composedBody writes it, naming each one the edit cannot write in unwired.
+// wire adds to the tier's body each of values — keys by runtime, the
+// project's under "" — as composedBody writes it, naming each one the edit cannot write in unwired.
 func (tier *recipeServiceTier) wire(composedBody string, values map[string][]string) {
 	for _, host := range slices.Sorted(maps.Keys(values)) {
 		edited, err := bundle.AddTierServiceVault(tier.body, composedBody, host, values[host])
 		if err != nil {
 			for _, key := range values[host] {
-				tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(composedBody, host, key)))
+				tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", cmp.Or(host, "the project"), key, bundle.TierVaultValue(composedBody, host, key)))
 			}
 			continue
 		}
 		tier.body = edited
-		tier.wired = append(tier.wired, host+" "+strings.Join(values[host], ", "))
+		tier.wired = append(tier.wired, cmp.Or(host, "the project")+" "+strings.Join(values[host], ", "))
 	}
 }
 
