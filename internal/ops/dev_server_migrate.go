@@ -243,6 +243,17 @@ func PublicAddressesInCode(ctx context.Context, d LeaseDeps, hostname, dir, labe
 	return found, nil
 }
 
+// CodeNames says whether a file committed in hostname's dir, Markdown aside,
+// holds word.
+func CodeNames(ctx context.Context, d LeaseDeps, hostname, dir, word string) (bool, error) {
+	out, err := d.gitSSH(true).ExecSSH(ctx, hostname, leaseGitRead+shellQuote(cmp.Or(dir, LeaseWorkDir))+
+		" grep -Iqw --threads=1 -e "+shellQuote(word)+" HEAD -- . ':(exclude)*.md'; case $? in 0) echo named ;; 1) ;; *) exit 3 ;; esac")
+	if err != nil {
+		return false, fmt.Errorf("look for %s in the code on %s: %w", word, hostname, err)
+	}
+	return strings.TrimSpace(string(out)) == "named", nil
+}
+
 // ReadDevServerDeclaration reads .zcp/dev-servers.json in hostname's dir, ""
 // when it holds none or did not read.
 func ReadDevServerDeclaration(ctx context.Context, ssh SSHDeployer, hostname, dir string) string {

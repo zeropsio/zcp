@@ -36,6 +36,15 @@ type handoverCopy struct {
 	// addresses are the public addresses under a subdomain label the copy's
 	// committed code holds, by file.
 	addresses func(ctx context.Context, label string) (map[string][]string, error)
+	// names says whether the copy's committed code holds word.
+	names func(ctx context.Context, word string) (bool, error)
+}
+
+// stageGiven is what a main's preview reads beside its setup's: its service's
+// own variables by name, and the values of the project's.
+type stageGiven struct {
+	own    map[string]string
+	shared []string
 }
 
 func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting) handoverCopy {
@@ -53,6 +62,9 @@ func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, numb
 		},
 		addresses: func(ctx context.Context, label string) (map[string][]string, error) {
 			return ops.PublicAddressesInCode(ctx, deps, held.name, held.root, label)
+		},
+		names: func(ctx context.Context, word string) (bool, error) {
+			return ops.CodeNames(ctx, deps, held.name, held.root, word)
 		},
 	}
 }
@@ -136,9 +148,11 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, 
 // stage reads names: neither its setup nor given, the variables of the stage's
 // service and of the project. The Draft works, since zcp moves the pool's value
 // to the branch's own copy, and the change's Preview, Stage and Production have
-// no address of that part. What the pool's setup called before the branch is no
-// work of this change's; a read that failed refuses nothing.
-func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string, at topology.StageRef, names wiring.Names, given func(context.Context) ([]string, error)) error {
+// no address of that part. An address the stage's service has and its build
+// misses reaches no page either (buildReadError). What the pool's setup called
+// before the branch is no work of this change's; a read that failed refuses
+// nothing.
+func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string, at topology.StageRef, names wiring.Names, given func(context.Context) (stageGiven, error)) error {
 	if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) || c.before == nil {
 		return nil
 	}
@@ -162,13 +176,28 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 	if err != nil {
 		return nil //nolint:nilerr // the Preview itself shows it
 	}
-	for _, value := range values {
+	missed := map[string]string{} // the variable of the stage's service its build misses, by part
+	for _, name := range slices.Sorted(maps.Keys(values.own)) {
+		for _, part := range names.PointsAt(values.own[name]) {
+			if _, called := calls[part]; called && c.buildMisses(ctx, body, at.SetupName, name) {
+				missed[part] = name
+				continue
+			}
+			delete(calls, part)
+		}
+	}
+	for _, value := range values.shared {
 		for _, part := range names.PointsAt(value) {
 			delete(calls, part)
 		}
 	}
 	if len(calls) == 0 {
 		return nil
+	}
+	for _, part := range slices.Sorted(maps.Keys(calls)) {
+		if name := missed[part]; name != "" {
+			return buildReadError(file, part, name, at)
+		}
 	}
 	var said, set []string
 	for _, part := range slices.Sorted(maps.Keys(calls)) {
@@ -183,6 +212,27 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 			dev, file, strings.Join(said, ", "), at.Hostname),
 		fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s]. zcp writes each Preview, Stage and Production its own address there. A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
 			at.Hostname, strings.Join(set, ", "), at.SetupName))
+}
+
+// buildMisses says that the build of setup in body misses name, a variable of
+// its service, and that no file of the copy, a script say, reads it by the name
+// a build has it under; a read that failed says neither.
+func (c handoverCopy) buildMisses(ctx context.Context, body, setup, name string) bool {
+	if c.names == nil || !ops.BuildMissesVariable(body, setup, name) {
+		return false
+	}
+	named, err := c.names(ctx, "RUNTIME_"+name)
+	return err == nil && !named
+}
+
+// buildReadError says that the build of the stage at misses name, its address
+// of part, and the lines that give it.
+func buildReadError(file, part, name string, at topology.StageRef) error {
+	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
+		fmt.Sprintf("Not handed over: %s has the address of %s in %s, and the build of setup %s in %s does not get it. A build has a variable of its service only as RUNTIME_%s; $%s is empty there and ${%s} stays as text. The Draft works, and the page of the Preview could not reach the part.",
+			at.Hostname, part, name, at.SetupName, file, name, name, name),
+		fmt.Sprintf("In setup %s add to build.envVariables the line %s: ${RUNTIME_%s}. Its buildCommands and the scripts they run then read $%s, and one of them has to write it into the page. Then commit, push and hand over again.",
+			at.SetupName, name, name, name))
 }
 
 // codeAddressRefusal refuses a branch whose code holds the public address of a

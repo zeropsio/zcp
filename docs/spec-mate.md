@@ -3101,7 +3101,8 @@ whose deployed setup carries its `run.envVariables` and `build.envVariables` wir
 pipeline builds it, so an address a build bakes in is the preview's; its vault values are wired at
 each of its builds (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
 repository. A stage has its own variables, not its pool's, so a hand-over whose pool calls a part
-nothing on its stage names is refused with the variable to set there (HC-CALLER). No table reaches an
+nothing on its stage names is refused with the variable to set there (HC-CALLER), and so is one whose
+stage has the variable and builds without it (HC-BUILDREADS). No table reaches an
 address written in the code, so a hand-over whose code holds one of this project's is refused too
 (HC-CODEADDRESS). A value in a setup's `run.envVariables` beats a service variable of the same key, and
 Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.

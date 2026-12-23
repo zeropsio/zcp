@@ -771,7 +771,7 @@ func appReadHint(keys []string, input EnvInput) string {
 		return fmt.Sprintf("No zerops.yaml entry references %s yet — reference it in the run.envVariables of each service that needs it (e.g. `NAME: ${%s}`), then deploy.", names, keys[0])
 	}
 	host := input.ServiceHostname
-	return fmt.Sprintf("%s needs no line in zerops.yaml: %s has its own values by their names from its next start on. Another service reads it as `${%s_%s}` in its run.envVariables, after a deploy.",
+	return fmt.Sprintf("%s needs no line in zerops.yaml: %s has its own values by their names from its next start on, and its build has each as RUNTIME_<name>. Another service reads it as `${%s_%s}` in its run.envVariables, after a deploy.",
 		names, host, strings.ReplaceAll(host, "-", "_"), keys[0])
 }
 

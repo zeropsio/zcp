@@ -30,6 +30,11 @@ func TestPublicAddressesInCode_HCCodeAddress_TheCommittedCodeIsRead(t *testing.T
 	if want := map[string][]string{"web page/config.js": {own, port}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, %v; want %v", got, err, want)
 	}
+	for word, want := range map[string]bool{"config": false, "apistage": true, "prg": false} {
+		if named, err := CodeNames(context.Background(), deps, "webpool-1", "/var/www", word); err != nil || named != want {
+			t.Errorf("the code names %s: got %v, %v; want %v", word, named, err, want)
+		}
+	}
 	if got, err := PublicAddressesInCode(context.Background(), deps, "webpool-1", "/var/www", "8a"); err != nil || len(got) != 0 {
 		t.Fatalf("another project's label: got %v, %v; want none", got, err)
 	}

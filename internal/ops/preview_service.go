@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -290,6 +291,35 @@ func SetupLists(body, setup string) (run, build map[string]string, err error) {
 		}
 	}
 	return lists[0], lists[1], nil
+}
+
+// BuildMissesVariable says that setup in body builds without name, a variable
+// its service has. A build has the service's own as RUNTIME_<name> only, so it
+// misses one its commands or build.envVariables read by the plain name, and one
+// nothing in it mentions while it builds a static site, where no app reads it.
+func BuildMissesVariable(body, setup, name string) bool {
+	entry, _, _, err := previewSetupEntry(body, setup)
+	if err != nil {
+		return false
+	}
+	build, _ := entry["build"].(map[string]any)
+	run, _ := entry["run"].(map[string]any)
+	vars, _ := build["envVariables"].(map[string]any)
+	plain := regexp.MustCompile(`\$(\{` + regexp.QuoteMeta(name) + `[}:|]|` + regexp.QuoteMeta(name) + `\b)`)
+	for _, value := range vars {
+		if plain.MatchString(fmt.Sprint(value)) {
+			return true
+		}
+	}
+	if _, given := vars[name]; given {
+		return false
+	}
+	commands := slices.Concat(yamlStrings(build["prepareCommands"]), yamlStrings(build["buildCommands"]))
+	if plain.MatchString(strings.Join(commands, "\n")) {
+		return true
+	}
+	base, _ := run["base"].(string)
+	return strings.HasPrefix(base[strings.LastIndex(base, "/")+1:], "static")
 }
 
 // WirePreviewSetup is body, a zerops.yaml, with setup's run.envVariables and

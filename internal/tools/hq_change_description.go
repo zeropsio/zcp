@@ -950,24 +950,24 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 }
 
 // stageGivenValues are the values a main's preview (serviceID) reads beside its
-// setup's: its own service variables and the project's.
-func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string) ([]string, error) {
+// setup's.
+func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string) (stageGiven, error) {
+	given := stageGiven{own: map[string]string{}}
 	own, err := ops.FetchServiceUserEnvs(ctx, deps.Client, serviceID)
 	if err != nil {
-		return nil, err
+		return given, err
 	}
 	shared, err := deps.Client.GetProjectEnv(ctx, deps.ProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("read the project's variables: %w", err)
+		return given, fmt.Errorf("read the project's variables: %w", err)
 	}
-	var values []string
 	for _, row := range own {
-		values = append(values, row.Content)
+		given.own[row.Key] = row.Content
 	}
 	for _, row := range shared {
-		values = append(values, row.Content)
+		given.shared = append(given.shared, row.Content)
 	}
-	return values, nil
+	return given, nil
 }
 
 // handoverDeployChecks runs on body, the zerops.yaml kept as file, the checks
@@ -980,8 +980,8 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 // itself would refuse of held refuses here too (previewRefusal), for an added
 // part as for any other; a call only this Mate's project answers refuses for a
 // part that runs, whose stage can hold the variable instead (stageNamesRefusal),
-// and so does one its dev pool calls and its stage has no address of
-// (callerRefusal). An address of this project in the code refuses for every part
+// and so does one its dev pool calls and its stage has no address of, or has
+// one its build misses (callerRefusal). An address of this project in the code refuses for every part
 // (codeAddressRefusal).
 func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string, held handoverCopy) (string, error) {
 	if deps.Client == nil {
@@ -1048,7 +1048,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		if err := held.stageNamesRefusal(ctx, file, body, stage, names); err != nil {
 			return "", err
 		}
-		given := func(ctx context.Context) ([]string, error) {
+		given := func(ctx context.Context) (stageGiven, error) {
 			return stageGivenValues(ctx, deps, target.ID)
 		}
 		if err := held.callerRefusal(ctx, file, body, cmp.Or(pools[pool].Setup, pool), stage, names, given); err != nil {

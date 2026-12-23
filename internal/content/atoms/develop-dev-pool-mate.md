@@ -145,7 +145,9 @@ wires each such value in the branch's leases to the called part's version
 of the change. Never write such an address in the code or work it out
 from the page's own host: a hand-over refuses the first, and the second
 fails in the Preview. A page without a server reads it from a file its
-build and its dev server's `command` write from the variable. A
+build and its dev server's `command` write from the variable; the
+stage's build gets it only by `API_URL: ${RUNTIME_API_URL}` in its
+`build.envVariables`. A
 reference to any other key of the called part (a secret, a port) keeps
 reading its main's preview's value. A value you add to
 the pool setup in a lease's checkout reaches that lease at its next
