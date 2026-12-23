@@ -2475,7 +2475,7 @@ func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *tes
 
 // witness: internal/tools/review_build_take.go | b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base) → _ = entry.Run.Base
 // witness: internal/tools/review_build_take.go | b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) → b.http = b.http || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
-// witness: internal/tools/review_build_run.go | own, setup := s.binding.own(opened.ZeropsYaml), s.binding.part.Setup → own, setup := s.binding, s.binding.part.Setup
+// witness: internal/tools/review_build_run.go | s.binding.own(opened.ZeropsYaml).reviewStage( → s.binding.reviewStage(
 // witness: internal/tools/review_build_run.go | server.Service == pool && server.Port > 0 && !ops.IsStaticPreviewServer(server) { → server.Service == pool && server.Port > 0 {
 func TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup(t *testing.T) {
 	t.Parallel()
