@@ -11,7 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/workflow_record_deploy.go | case createdErr == nil && created.Before(pushedAt): → case created.Before(time.Time{}):
+// witness: internal/tools/workflow_record_deploy.go | case createdErr == nil && created.Before(pushedAt): → case createdErr == nil && created.Before(time.Time{}):
 func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	dir := t.TempDir()
 	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeStandard, BootstrappedAt: "2026-11-25",
