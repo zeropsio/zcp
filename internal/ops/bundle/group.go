@@ -444,6 +444,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 	withheld := map[string][]string{}
 	carriedBoxes := map[string]bool{}
 	var unclosed []string
+	renamed := false
 	var kept []keptAddress
 	var notes []orderNote
 	for _, policy := range groupTiers {
@@ -470,6 +471,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			carriedBoxes[host] = true
 		}
 		unclosed = append(unclosed, tier.unclosed...)
+		renamed = renamed || tier.renamed
 		kept = append(kept, tier.kept...)
 		notes = append(notes, tier.notes...)
 		layout.Tiers = append(layout.Tiers, recipe.Tier{
@@ -485,7 +487,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 	}
 
 	if len(unclosed) > 0 {
-		return recipe.Layout{}, nil, &TierClosureError{Recipe: inputs.Name, Reads: unclosed}
+		return recipe.Layout{}, nil, &TierClosureError{Recipe: inputs.Name, Reads: unclosed, Renamed: renamed}
 	}
 
 	var reasons []string
@@ -888,6 +890,8 @@ type groupTier struct {
 	warnings []string
 	boxes    []string
 	unclosed []string
+	// renamed is whether one names a part the tier runs under another name.
+	renamed bool
 	// heldBack are the reads, by a runtime it carries, of a utility zcp's
 	// rule leaves out of it (groupTierClosure): the tier is not proposed
 	// while one stands (recipe.Layout.HeldBack), and no other tier waits.
@@ -1082,7 +1086,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		}
 		services = append(services, yamlItem{comment: r.comment, fields: orderedFields(r.entry, serviceKeyOrder)})
 	}
-	unclosed, heldBack := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, policy.title, out)
+	unclosed, heldBack, renamed := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, policy.title, out, addresses.renames)
 
 	project := []yamlField{{key: "name", value: groupTierProjectName(inputs, policy)}}
 	if core := strings.TrimSpace(inputs.CorePackage); core == "LIGHT" || core == "SERIOUS" {
@@ -1101,7 +1105,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, renamed: renamed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
 // unsetValues are the values a group tier leaves for a person to set

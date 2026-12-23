@@ -157,6 +157,7 @@ func composeGroupRecipeInputs(
 		if err = cmp.Or(devEnvsErr, stagesErr, err); err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
 		}
+		openPlaceholderStages(stages, m, yamlBody)
 		repoURL, err := hq.RepoURLAt(address, orgID, appID, m.HQ.Repo)
 		if err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
@@ -309,6 +310,18 @@ func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.
 		stages = append(stages, part)
 	}
 	return stages, nil
+}
+
+// openPlaceholderStages opens each of m's stages the pair's zerops.yaml still
+// builds as the template's page as its part's recorded public access: that
+// page has no port, so a running stage's closed subdomain says nothing.
+func openPlaceholderStages(stages []bundle.GroupStage, m *workflow.ServiceMeta, zeropsYAML string) {
+	placeholders := ops.PlaceholderSetups(zeropsYAML)
+	for i, stage := range stages {
+		if slices.Contains(placeholders, stage.SetupName) {
+			stages[i].SubdomainEnabled = m.PublicAccessFor(stage.Hostname).Intent != topology.PublicAccessNone
+		}
+	}
 }
 
 // recipeMainsOfPass asks each repository's main once per pass, its answer or

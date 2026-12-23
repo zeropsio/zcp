@@ -13,7 +13,7 @@ import (
 // A pool container runs the run.envVariables of the version it was created
 // from, and only main's setup reaches a pool (DP-45). What the checkout's own
 // zerops.yaml sets otherwise reaches the copy alone: its dev servers through
-// the overlay, its commands through `zcp run` (docs/spec-workflows.md §8 DP-46).
+// the overlay, its commands through `zcp run` (LeaseEnv; docs/spec-workflows.md §8 DP-46).
 
 // leaseValues are a lease's own values (overlayReads.leaseValues).
 type leaseValues struct {
@@ -227,32 +227,31 @@ func replaceRefs(value string, replacement func(topology.EnvRef) (string, bool))
 	return b.String()
 }
 
-// LeaseBranchEnv is the variables the zerops.yaml checked out in the lease
-// behind alias sets otherwise than its container has them, resolved, for a
-// command run in it (`zcp run`), and one line for each it cannot give. A
-// caller never prints a value.
-func LeaseBranchEnv(ctx context.Context, d LeaseDeps, alias string) (env map[string]string, left []string, err error) {
+// LeaseEnv is what a command run in the lease behind alias (`zcp run`) gets
+// beside its container's own variables: the overlay its dev servers get
+// (leaseReach), and one line for each variable it cannot give that the branch
+// sets or that points at a part it leases, and for a read that failed. A caller never prints a value.
+func LeaseEnv(ctx context.Context, d LeaseDeps, alias string) (env map[string]string, left []string, err error) {
 	rec, err := loadLeaseRecord(d.StateDir, alias)
 	if err != nil {
 		return nil, nil, err
 	}
 	o, lease := d.overlayReads(), rec.targetInfo()
 	values, err := o.leaseValues(ctx, lease)
-	if err != nil || len(values.branch) == 0 {
+	if err != nil {
 		return nil, nil, err
 	}
 	reach, err := o.leaseReach(ctx, lease, values, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	env = map[string]string{}
-	for _, name := range reach.FromBranch {
-		env[name] = reach.overlay[name]
-	}
 	for _, name := range reach.LeftToContainerEnv {
-		if values.branch[name] {
+		if !reach.unleased[name] {
 			left = append(left, reach.leftText(name))
 		}
 	}
-	return env, left, nil
+	if len(reach.unread) > 0 {
+		left = append(left, fmt.Sprintf("could not read %s, so an address of another part may be main's", strings.Join(reach.unread, ", ")))
+	}
+	return reach.overlay, left, nil
 }

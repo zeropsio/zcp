@@ -200,3 +200,31 @@ func TestBuildGroupRecipe_TierClosure_RefusalIsATierClosureError(t *testing.T) {
 		t.Errorf("err = %v, want a refusal that is no *TierClosureError", err)
 	}
 }
+
+// TestBuildGroupRecipe_GSClosureRenamed_ARefusedPartNamesItsTierNameAndTheWayOut: a stage's setup that
+// names another part by its hostname here is refused with the name the tier
+// gives that part and the variable that carries it. It broke when the refusal
+// said the tier lacks the service: the agent read that the app's api was left
+// out, and no environment recipe was proposed again.
+// witness: internal/ops/bundle/group_reads.go | if name := renames[gap.read.host]; carried[name] { → if name := renames[gap.read.host]; false && carried[name] {
+func TestBuildGroupRecipe_GSClosureRenamed_ARefusedPartNamesItsTierNameAndTheWayOut(t *testing.T) {
+	t.Parallel()
+	refusal := func(vars map[string]string) string {
+		_, _, err := BuildGroupRecipe(closureInputs(setupVars{name: "runnerdev", vars: map[string]string{"NATS_PORT": "${broker_port}"}},
+			setupVars{name: "runnerprod", vars: vars}))
+		if err == nil {
+			t.Fatalf("BuildGroupRecipe(%v) composed, want a refusal", vars)
+		}
+		return err.Error()
+	}
+	const way = "give the calling stage a variable"
+	own := refusal(map[string]string{"SELF_URL": "http://runnerstage:8080"})
+	for _, want := range []string{`names "runnerstage", which the tier runs as "runner"`, way, "zerops_env"} {
+		if !strings.Contains(own, want) {
+			t.Errorf("the refusal does not say %q:\n%s", want, own)
+		}
+	}
+	if lacking := refusal(map[string]string{"MAIL_URL": "smtp://mailpit:1025"}); strings.Contains(lacking, way) {
+		t.Errorf("a service no tier runs is given a part's way out:\n%s", lacking)
+	}
+}

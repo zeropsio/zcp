@@ -93,7 +93,7 @@ func RunInService(ctx context.Context, ssh SSHStdioRunner, host, dir string, arg
 			return exit, fmt.Errorf("ssh to %s failed (exit %d): the message above is ssh's own, not the command's answer", host, exit)
 		}
 		if exit != 0 {
-			fmt.Fprintf(stderr, "zcp run: could not hand the command the variables the zerops.yaml checked out in %s sets (exit %d), so it runs with the container's own\n", host, exit)
+			fmt.Fprintf(stderr, "zcp run: could not hand the command the variables the zerops.yaml checked out in %s sets (exit %d), so it runs with the container's own, whose addresses of other parts are main's\n", host, exit)
 			envFile = ""
 		}
 	}

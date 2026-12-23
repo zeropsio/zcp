@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -156,5 +159,42 @@ func TestGroupRecipeStages_RCStageOpen_AStageNotRunYetOpensAsItsPartsRecordedAcc
 	}
 	if len(stages) != 2 || !stages[0].SubdomainEnabled || stages[1].SubdomainEnabled {
 		t.Errorf("stages = %+v, want appstage opened and adminstage closed", stages)
+	}
+}
+
+// TestGroupRecipeStages_RCStagePlaceholder_AStageOnTheTemplatesPageIsComposedOpened
+// (spec-mate §2.8a): a new app's recipe is composed while its stages still
+// run the template's page, which has no port, so no subdomain is on yet. It
+// broke when that closed subdomain was composed: the Stage made from the tier
+// had no address.
+// witness: internal/tools/hq_recipe_inputs.go | if slices.Contains(placeholders, stage.SetupName) { → if false && slices.Contains(placeholders, stage.SetupName) {
+func TestGroupRecipeStages_RCStagePlaceholder_AStageOnTheTemplatesPageIsComposedOpened(t *testing.T) {
+	t.Parallel()
+	seed, err := ops.SeedFiles([]ops.PoolPart{{Part: "app", Pool: "apppool", Stage: "appstage", DevType: "nodejs@24", StageType: "nodejs@24"}}, schema.Embedded())
+	if err != nil {
+		t.Fatalf("the seed: %v", err)
+	}
+	const built = "zerops:\n  - setup: app\n    build:\n      base: nodejs@24\n      deployFiles: [dist]\n    run:\n      base: nodejs@24\n"
+	for _, tc := range []struct {
+		name, main string
+		intent     topology.PublicAccessIntent
+		want       bool
+	}{
+		{"main builds the page", seed["zerops.yaml"], topology.PublicAccessAuto, true},
+		{"main builds the page of a part internal by intent", seed["zerops.yaml"], topology.PublicAccessNone, false},
+		{"main builds the part, its subdomain off", built, topology.PublicAccessAuto, false},
+	} {
+		m := &workflow.ServiceMeta{Hostname: "apppool", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "app"}}}
+		m.SetPublicAccess("appstage", topology.PublicAccessRecord{Intent: tc.intent})
+		client := platform.NewMock().WithServices([]platform.ServiceStack{liveRuntime("svc-appstage", "appstage", "nodejs@24")})
+		live := map[string]ops.ServiceInfo{"appstage": {Hostname: "appstage", ServiceID: "svc-appstage", Type: "nodejs@24"}}
+		stages, err := groupRecipeStages(t.Context(), client, m, live)
+		if err != nil {
+			t.Fatalf("%s: groupRecipeStages: %v", tc.name, err)
+		}
+		openPlaceholderStages(stages, m, tc.main)
+		if len(stages) != 1 || stages[0].SubdomainEnabled != tc.want {
+			t.Errorf("%s: stages = %+v, want opened %v", tc.name, stages, tc.want)
+		}
 	}
 }

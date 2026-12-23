@@ -72,10 +72,13 @@ type LeaseReach struct {
 	// branch, that the overlay leaves to the container's own value, sorted.
 	LeftToContainerEnv []string `json:"leftToContainerEnv,omitempty"`
 	// overlay is what `ctl env` sets: variable → wired value; why says, for
-	// each variable left, why; branch is the lease's.
-	overlay map[string]string
-	why     map[string]string
-	branch  string
+	// each variable left, why; unleased those left because the branch leases no
+	// part they point at; branch is the lease's; unread is draftTable's.
+	overlay  map[string]string
+	why      map[string]string
+	unleased map[string]bool
+	branch   string
+	unread   []string
 }
 
 // PartReach is one part a variable reaches, by the hostname of its main's
@@ -193,6 +196,8 @@ type draftTable struct {
 	place  wiring.Place
 	leased map[string]bool
 	why    map[string]string
+	// unread says which reads the table lacks because they failed, one each.
+	unread []string
 }
 
 // draftTableOf builds the Draft's table of group from f.
@@ -268,7 +273,7 @@ const subdomainHostRef = "zeropsSubdomainHost"
 // value the branch sets is set whatever it points at — a part the group does
 // not lease as main's preview — with its references resolved.
 func (t draftTable) reach(values leaseValues, branch string) LeaseReach {
-	r := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
+	r := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, unleased: map[string]bool{}, branch: branch}
 	prefix, _, _ := strings.Cut(t.names.SubdomainHost, ".")
 	for _, name := range slices.Sorted(maps.Keys(values.all)) {
 		if devsup.OverlayNameError(name) != nil {
@@ -292,6 +297,7 @@ func (t draftTable) reach(values leaseValues, branch string) LeaseReach {
 		var why string
 		switch still := slices.DeleteFunc(t.names.PointsAt(wired), func(part string) bool { return !t.leased[part] }); {
 		case len(leased) == 0 && !ofBranch:
+			r.unleased[name] = true
 			why = fmt.Sprintf("branch %s holds no lease of %s", branch, strings.Join(parts, ", "))
 		case len(still) > 0:
 			why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
@@ -332,13 +338,15 @@ func cmpOr(a, b string) string {
 // do not hold: the parts each pool serves, the project's services (each
 // part's stage HTTP ports) and subdomain host, each member's preview URL and
 // the declaration of each member's checkout not in known (by alias), all
-// members at once. Reads that fail leave what they would give out.
+// members at once. Reads that fail leave what they would give out, named in
+// the table's unread.
 func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInfo, known map[string]*devsup.Declaration) draftTable {
 	f := draftFacts{stagePorts: map[string][]int{}, declarations: map[string]*devsup.Declaration{}}
 	f.parts = o.poolParts.parts()
 	if len(f.parts) == 0 {
 		return draftTableOf(group, f)
 	}
+	var failed []string
 	if o.client != nil {
 		if services, err := o.client.ListServicesDirect(ctx, o.projectID); err == nil {
 			for _, svc := range services {
@@ -348,9 +356,13 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 					}
 				}
 			}
+		} else {
+			failed = append(failed, "the project's services")
 		}
 		if project, err := o.client.GetProject(ctx, o.projectID); err == nil && project != nil {
 			f.subdomainHost = project.SubdomainHost
+		} else {
+			failed = append(failed, "the project")
 		}
 		f.previewURL = leasePreviewURLs(ctx, o.client, o.projectID)
 	}
@@ -362,21 +374,27 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 			unread = append(unread, m)
 		}
 	}
-	read := make([]*devsup.Declaration, len(unread))
+	read, notes := make([]*devsup.Declaration, len(unread)), make([]string, len(unread))
 	idx := make([]int, len(unread))
 	for i := range idx {
 		idx[i] = i
 	}
 	runMembers(idx, func(i int) {
-		r, _ := readLeaseCheckout(ctx, o.ssh, unread[i].Alias, "")
+		var r leaseCheckoutRead
+		r, notes[i] = readLeaseCheckout(ctx, o.ssh, unread[i].Alias, "")
 		read[i] = r.declaration
 	})
 	for i, m := range unread {
 		if read[i] != nil {
 			f.declarations[m.Alias] = read[i]
 		}
+		if notes[i] != "" {
+			failed = append(failed, devsup.DeclarationPath+" in "+m.Alias)
+		}
 	}
-	return draftTableOf(group, f)
+	t := draftTableOf(group, f)
+	t.unread = failed
+	return t
 }
 
 // containerHostnameIn finds a pool container's hostname in a value.

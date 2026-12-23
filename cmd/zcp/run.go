@@ -90,7 +90,7 @@ func runRun(args []string) int {
 		stateDir:  brokeredGitStateDir(),
 		ssh:       platform.NewSystemSSHDeployer(),
 		leaseDeps: resolveInitLeaseDeps,
-		leaseEnv:  ops.LeaseBranchEnv,
+		leaseEnv:  ops.LeaseEnv,
 		stdin:     os.Stdin,
 		stdout:    os.Stdout,
 		stderr:    os.Stderr,
@@ -141,7 +141,7 @@ func runRunCmd(ctx context.Context, args []string, cwd string, d gitCmdDeps) int
 	}
 	var env map[string]string
 	var wg sync.WaitGroup
-	wg.Go(func() { env = leaseBranchEnv(ctx, host, d) })
+	wg.Go(func() { env = leaseEnv(ctx, host, d) })
 	// Without a heap the command runs on Node's own.
 	heap, _ := serviceNodeHeap(ctx, host, d.leaseDeps)
 	wg.Wait()

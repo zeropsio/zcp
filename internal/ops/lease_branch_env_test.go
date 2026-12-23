@@ -107,6 +107,56 @@ func TestLeaseBranchEnv_BESet_WhatTheCopysOwnZeropsYamlSetsReachesTheCopy(t *tes
 	}
 }
 
+// BE-COMMAND — A command run in a copy gets the variables its dev servers get,
+// an address moved to the branch's own copy among them though the branch sets
+// none; one it cannot move there is named with why, one of a part the branch
+// does not lease is not.
+// witness: internal/ops/lease_branch_env.go | return reach.overlay, left, nil → return map[string]string{}, left, nil
+func TestLeaseEnv_BECommand_ACommandReachesTheCopyItsServersReach(t *testing.T) {
+	t.Parallel()
+	lines := []string{"HQ_URL: http://hqstage:3000", "PUBLIC: ${HQ_URL}/v1", "API_URL: http://apistage:3000", "KEYED: ${HQ_URL}?key=${POOL_KEY}"}
+	deployed := make([]platform.ServiceEnvVar, 0, len(lines))
+	for _, line := range lines {
+		name, value, _ := strings.Cut(line, ": ")
+		deployed = append(deployed, platform.ServiceEnvVar{Key: name, Content: value})
+	}
+	client := branchClient(nil, deployed).WithServiceEnv("svc-web", []platform.ServiceEnvVar{
+		{Key: "POOL_KEY", Content: "pool-key", Type: platform.ServiceEnvUser, Sensitive: true},
+	})
+	copies := devservertest.NewSupervised(siblingDeclaration)
+	copies.YAML = branchYAML(lines...)
+	deps := LeaseDeps{SSH: copies, Client: client, ProjectID: "p1", StateDir: wiringState(t), PoolParts: overlayParts}
+	env, left, err := LeaseEnv(t.Context(), deps, "webpool-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const hq = "http://node-id-7.runtime.hqpool.zerops:3000"
+	if want := map[string]string{"HQ_URL": hq, "PUBLIC": hq + "/v1"}; !maps.Equal(env, want) {
+		t.Errorf("env = %v, want %v", env, want)
+	}
+	if len(left) != 1 || !strings.Contains(left[0], "KEYED") || strings.Contains(left[0], "pool-key") {
+		t.Errorf("left = %q, want one line naming KEYED and no value", left)
+	}
+}
+
+// BE-UNREAD — A command whose project could not be read is told that an
+// address may still be main's.
+// witness: internal/ops/lease_branch_env.go | if len(reach.unread) > 0 { → if false {
+func TestLeaseEnv_BEUnread_AFailedReadIsSaidBesideTheCommand(t *testing.T) {
+	t.Parallel()
+	client := branchClient(nil, []platform.ServiceEnvVar{{Key: "HQ_URL", Content: "http://hqstage:3000"}}).WithError("GetProject", errors.New("the platform does not answer"))
+	copies := devservertest.NewSupervised(siblingDeclaration)
+	copies.YAML = branchYAML("HQ_URL: http://hqstage:3000")
+	deps := LeaseDeps{SSH: copies, Client: client, ProjectID: "p1", StateDir: wiringState(t), PoolParts: overlayParts}
+	_, left, err := LeaseEnv(t.Context(), deps, "webpool-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || !strings.Contains(left[0], "could not read the project") {
+		t.Errorf("left = %q, want one line saying the project was not read", left)
+	}
+}
+
 // BE-REFUSE — A reference to zcp's own service, a credential of zcp's or a
 // pool's, the pool's own value, itself, a name nothing gives or a value the
 // platform has not resolved sets nothing: the variable is named with why.

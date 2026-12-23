@@ -85,7 +85,10 @@ func (o overlayReads) leaseReach(ctx context.Context, lease LeaseTargetInfo, val
 		known[lease.Alias] = own
 	}
 	o.poolParts = func() map[string]PoolServes { return served }
-	return o.readDraftTable(ctx, group, known).reach(values, branch), nil
+	table := o.readDraftTable(ctx, group, known)
+	reach := table.reach(values, branch)
+	reach.unread = table.unread
+	return reach, nil
 }
 
 // namesAPart reports whether one of values holds the hostname of a part, as

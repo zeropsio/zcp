@@ -185,11 +185,17 @@ func writtenValues(envs []ProjectEnvVar, promote func(string) string, mate mateA
 type TierClosureError struct {
 	Recipe string
 	Reads  []string
+	// Renamed is set when a read names a part the tier runs under another name.
+	Renamed bool
 }
 
 func (e *TierClosureError) Error() string {
-	return fmt.Sprintf("group recipe %q: a tier carries a runtime whose setup reads a service this Mate's project runs and the tier does not carry, so an environment made from it would start an app that cannot reach it — nothing is proposed until every tier carries what its runtimes read: %s. Carry the service in that tier (the warnings say why it is left out) or stop the setup reading it",
-		e.Recipe, strings.Join(e.Reads, "; "))
+	way := "Carry the service in that tier (the warnings say why it is left out) or stop the setup reading it"
+	if e.Renamed {
+		way += ". A part has another name in each environment, so its address cannot stand in a setup: give the calling stage a variable with the value it reads now, under a name the setup does not use (`zerops_env action=\"set\"` on that stage), which each tier writes with its own name. Then have the setup read that variable in a Draft: `${NAME}` in run.envVariables, `${RUNTIME_NAME}` in build.envVariables"
+	}
+	return fmt.Sprintf("group recipe %q: a tier carries a runtime whose setup reads a service this Mate's project runs and the tier does not carry, so an environment made from it would start an app that cannot reach it — nothing is proposed until every tier carries what its runtimes read: %s. %s",
+		e.Recipe, strings.Join(e.Reads, "; "), way)
 }
 
 // closureGap is a read by a reader, through the setup it builds, of a service
@@ -236,18 +242,23 @@ func closureGaps(sr *serviceReader, readers []tierReader, carried, project map[s
 // "<title>": <gap>` — `tier "<title>": runtime "<host>" builds setup
 // "<setup>", whose <variable> names "<service>"` — in the tier's order,
 // but a gap reading a utility zcp's rule leaves out of the tier (out),
-// which holds the tier back instead (heldBack) and refuses no other tier.
-func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project map[string]bool, title string, out map[string]bool) ([]string, []closureGap) {
-	var unclosed []string
-	var heldBack []closureGap
+// which holds the tier back instead (heldBack) and refuses no other tier. A
+// gap naming a part the tier runs under another name (renames) says that name
+// and sets renamed.
+func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project map[string]bool, title string, out map[string]bool, renames map[string]string) (unclosed []string, heldBack []closureGap, renamed bool) {
 	for _, gap := range closureGaps(sr, readers, carried, project) {
 		if out[gap.read.host] {
 			heldBack = append(heldBack, gap)
 			continue
 		}
-		unclosed = append(unclosed, fmt.Sprintf("tier %q: %s", title, gap))
+		line := fmt.Sprintf("tier %q: %s", title, gap)
+		if name := renames[gap.read.host]; carried[name] {
+			line += fmt.Sprintf(", which the tier runs as %q", name)
+			renamed = true
+		}
+		unclosed = append(unclosed, line)
 	}
-	return unclosed, heldBack
+	return unclosed, heldBack, renamed
 }
 
 // tierHostnames is the hostnames a tier's services carry.

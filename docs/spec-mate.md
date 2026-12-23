@@ -2497,7 +2497,7 @@ How zcp does it:
   a runtime of the Mate's project (a stage, `appstage`) or the name a group tier gives one (`app`), read as the name the
   group tiers on `main` give it (`tierHostname`); a host neither tier on `main` carries as a runtime is refused naming
   the ones they carry, as is the call while `main` carries neither. A front door is a part people open: a runtime the
-  tiers open to nobody (no `enableSubdomainAccess`) is refused naming the ones they open. zcp's key reaches the
+  tiers open to nobody (no `enableSubdomainAccess`) is refused naming the ones they open. A stage main still builds as the template's page, which has no port, is composed as the part's recorded public access opens it. zcp's key reaches the
   Mate's own project alone, never a Stage or a Production, so a part an environment opens by hand is one zcp cannot
   see; a person names that one in the file. What `main` names is HQ's reading of the file, the
   Mate state's `frontDoor` (mate-hq `spec/mate-link.md`); zcp never reads the file itself. A front door HQ already
