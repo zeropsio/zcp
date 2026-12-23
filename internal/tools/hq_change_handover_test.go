@@ -274,6 +274,16 @@ func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing
 	if want := "Adds the count.\n\n![the list](shot-1)\n\nIt sorts."; err != nil || over.text != want {
 		t.Errorf("kept words = %q, %v, want %q", over.text, err, want)
 	}
+
+	change["revision"].(map[string]any)["heldBody"], change["body"] = change["body"], ""
+	if raw, err = json.Marshal(change); err != nil {
+		t.Fatal(err)
+	}
+	rig.open = string(raw)
+	_, err = wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, "", true)
+	if err == nil || !strings.HasSuffix(strings.TrimSpace(strings.SplitN(err.Error(), "It sorts.", 2)[0]), "![the list](shot-1)") || strings.Contains(err.Error(), "shot-2") {
+		t.Errorf("words from before the push are quoted as %v, want them without the pictures at their end", err)
+	}
 }
 
 // A working note written for one revision never lands on a newer one HQ

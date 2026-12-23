@@ -1473,6 +1473,9 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 			}
 		}
 	}
+	if shoots {
+		held, earlier = withoutEndPictures(held), withoutEndPictures(earlier)
+	}
 	switch {
 	case text != "":
 		return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, nil
@@ -1490,9 +1493,6 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 			fmt.Sprintf(`HQ shows no description for the change on %q: none was written, or it was pushed to or got a working note since. Pass description="…" in markdown.`, target.Branch),
 			"Say what the change does and why, and how you checked it.",
 		)
-	}
-	if shoots {
-		held = withoutEndPictures(held)
 	}
 	return wordsOver{text: held, try: try}, nil
 }

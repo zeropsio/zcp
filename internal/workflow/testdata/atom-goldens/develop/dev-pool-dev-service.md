@@ -68,8 +68,8 @@ its containers away from the app.
    draft has no public address, say so. Keep Git terms, lease details and host names in tool calls.
    Describe the new draft work after pushing again. To add work after releasing
    the lease, lease the same branch again.
-5. `zerops_lease action=release lease="<alias>" branch="<branch>"` hands the
-   leased container back: reset, as the pool's warm container, or removed when the pool
+5. `zerops_lease action=release lease="<alias>"` hands the leased container
+   back: reset, as the pool's warm container, or removed when the pool
    already has one, it runs an outdated version, or the pool is full (its
    next acquire creates a container). It refuses while it holds
    commits on no remote branch or uncommitted files, naming them;

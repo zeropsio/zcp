@@ -96,8 +96,8 @@ its containers away from the app.
    To add work after releasing the lease, lease the same branch again.
 5. Keep a Draft's lease for its author to try: zcp releases a Draft's leases
    itself; when its dev copies end, `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` says.
-   Released earlier, `zerops_lease action=release lease="<alias>" branch="<branch>"`
-   hands a lease back. The
+   Released earlier, `zerops_lease action=release lease="<alias>"` hands a
+   lease back. The
    container is reset as the pool's warm container, or removed when the pool
    already has one, it runs an outdated version, or the pool is full (its
    next acquire creates a container). It refuses while it holds
