@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -21,7 +22,7 @@ import (
 // tier, api on Stage and Small Production. A value main's entry has stays
 // (Stage's address a person wrote), and neither a value naming the runtime
 // itself, a managed service nor a dev pool's own variable is a link.
-// witness: internal/tools/hq_recipe_links.go | tier.wire(file.Body, bundle.TierLinkValues(body, file.Body)) → tier.wire(file.Body, bundle.TierCallerValues(body, file.Body, nil))
+// witness: internal/tools/hq_recipe_links.go | values = bundle.TierLinkValues(body, file.Body) → values = bundle.TierCallerValues(body, file.Body, nil)
 // witness: internal/ops/bundle/group_parts.go | return slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return part == caller }) → return parts
 func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testing.T) {
 	t.Parallel()
@@ -43,7 +44,7 @@ func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testi
 			paths[hq.RecipeTierProduction]: tierBody("shop-production", dbEntry, callerApp("app", ""), tierEntry("api", "nodejs@22", shopRepo, "api")),
 		},
 	}
-	planned := tiers.links()
+	planned, _ := tiers.links(true, func(string) bool { return false })
 	want := []string{"0 — AI Agent: gives appstage API_URL", "4 — Small Production: gives app API_URL"}
 	if got := serviceTierEdits(planned); !slices.Equal(got, want) {
 		t.Errorf("edits = %q, want %q", got, want)
@@ -118,6 +119,99 @@ func TestGroupRecipeFollow_NPLinksFollow_ALinkSetAfterTheTiersLandedIsProposed(t
 	if said := lab.followRecipe(linked, "zerops_env", json.RawMessage(`{"action":"set"}`)); lab.hq.changeIn(hq.RecipeRepo, 3) != nil {
 		t.Errorf("a pass over a main carrying the link opened change #3 (said %q)", said)
 	}
+}
+
+// A Shared variable the app reads and a tier's project lacks reaches that
+// tier as the composer writes it: a generated secret as its generator, under
+// the preprocessor line without which it would be stored as text. One main
+// has in another case, or nothing reads, stays out.
+// witness: internal/ops/bundle/group_parts.go | if !held[strings.ToUpper(key)] && reads(key) { → if !held[strings.ToUpper(key)] {
+// witness: internal/ops/bundle/group_parts.go | held[strings.ToUpper(key)] = true → held[key] = true
+// witness: internal/ops/bundle/group_parts.go | out = append(out, strings.TrimSuffix(preprocessorHeader, "\n")) → _ = preprocessorHeader
+func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *testing.T) {
+	t.Parallel()
+	path := hq.RecipeTierPaths[hq.RecipeTierMate]
+	services := "services:\n" + dbEntry + "\n" + callerApp("appstage", "")
+	generator := "<@generateRandomString(<32>)>"
+	tiers := recipeTiers{
+		place: topology.CanonicalRepoURL,
+		composed: []recipe.File{{Path: path, Body: "#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n" +
+			"    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n    REGION: eu\n    SCRATCH: x\n" + services}},
+	}
+	reads := func(key string) bool { return key != "SCRATCH" }
+	tests := []struct{ name, main, want string }{
+		{"no vault yet", "project:\n  name: shop\n\n# The services.\n" + services,
+			"#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n    REGION: eu\n\n# The services.\n" + services},
+		{"a vault with one of them in another case", "project:\n  name: shop\n  vault:\n    region: us\n" + services,
+			"#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    region: us\n    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n" + services},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			own := tiers
+			own.main = map[string]string{path: tt.main}
+			planned, carries := own.links(true, reads)
+			if !carries || len(planned) != 1 || planned[0].body != tt.want {
+				t.Errorf("carries = %v, tiers = %+v, want\n%s", carries, planned, tt.want)
+			}
+		})
+	}
+}
+
+// A Shared secret set after the tiers landed is no reason to propose until
+// a Draft's zerops.yaml reads it: handing that Draft over proposes it to
+// every tier, before the Draft merges, never with the Mate's own value. A
+// person who closes the proposal is not asked again.
+// witness: internal/tools/hq_recipe_follow.go | peek.Action == actionRetire || peek.Action == actionDescribeChange, records → peek.Action == actionRetire, records
+// witness: internal/tools/hq_recipe_links.go | body, err := recipeDraftSetup(ctx, comp, in.Repo, change.Branch) → body, err := "", error(nil)
+// witness: internal/tools/hq_recipe_links.go | if t.lacksShared() && !declined(recipeTitled(recipeVariablesTitle)) { → if t.lacksShared() {
+func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeItMerges(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	if outcome := lab.proposeRecipe(recipeReconcileClient()); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	const own = "Zk3vQ9xLr7TbN2mWc8JdHs5YgPfA1uEo"
+	client := recipeReconcileClient().WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: own, Type: platform.ProjectEnvUser, Sensitive: true},
+	})
+	if said := lab.followRecipe(client, "zerops_env", json.RawMessage(`{"action":"set"}`)); lab.hq.changeIn(hq.RecipeRepo, 2) != nil {
+		t.Fatalf("a variable nothing reads opened change #2 (said %q)", said)
+	}
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
+	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
+		t.Fatal(text)
+	}
+	said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
+
+	change := lab.hq.changeIn(hq.RecipeRepo, 3)
+	if change == nil || change.Title != recipeVariablesTitle {
+		t.Fatalf("change #3 = %+v, want the variable proposed as %q (said %q)", change, recipeVariablesTitle, said)
+	}
+	for _, tier := range hq.RecipeTierPaths {
+		body := lab.hq.recipeFiles(recipeBranch(3))[tier]
+		if got := bundle.TierVaultValue(body, "", "API_SHARED_SECRET"); !strings.Contains(got, "<@generateRandomString(<32>)>") {
+			t.Errorf("%s gives the project %q, want a generated secret", tier, got)
+		}
+		if strings.Contains(body, own) {
+			t.Errorf("%s carries the Mate's own value", tier)
+		}
+	}
+
+	lab.hq.closeChange(hq.RecipeRepo, 3)
+	if said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`)); lab.hq.changeIn(hq.RecipeRepo, 4) != nil {
+		t.Errorf("a proposal a person closed was made again (said %q)", said)
+	}
+}
+
+// labZeropsYAMLReading is the lab's zerops.yaml with its setups reading the
+// Shared variable key.
+func labZeropsYAMLReading(key string) string {
+	return "zerops:\n  - setup: api\n    run:\n      base: nodejs@22\n      envVariables:\n        SECRET: ${" + key + "}\n      start: node index.js\n" +
+		"  - setup: prod\n    run:\n      base: nodejs@22\n      envVariables:\n        SECRET: ${" + key + "}\n      start: node index.js\n"
 }
 
 // sameTierBesideStamp reports whether two tier files read the same once

@@ -126,7 +126,8 @@ func pairStateDir(t *testing.T) string {
 // without an error — an import or a delete (the services a tier creates), a
 // variable set or deleted (what a tier carries, and which services a
 // runtime reads), the retire of a pool migration (a pair keyed by its pool),
-// a deploy to a stage (the type it runs as); a call that moved what zcp's
+// a deploy to a stage (the type it runs as), a hand-over (what its Draft
+// reads); a call that moved what zcp's
 // records hold of the pairs (a setup) asks for one whatever it answered,
 // since the record moved. A call the recipe reads nothing of — a scale and
 // public access, which change no tier's shape, a read, a lease — asks for
@@ -153,6 +154,7 @@ func TestRecipeFollower_AfterACall_FollowsWhatTheRecipeReads(t *testing.T) {
 		{name: "a variable read", tool: "zerops_env", args: map[string]any{"action": "get", "serviceHostname": "appstage"}},
 		{name: "a variable requested of the person", tool: "zerops_env", args: map[string]any{"action": "request", "key": "STRIPE_KEY"}},
 		{name: "a pool migration's retire", tool: "zerops_workflow", args: map[string]any{"workflow": "pool-migrate", "action": "retire", "service": "appdev"}, want: 1},
+		{name: "a hand-over, whose Draft may read a variable no tier has", tool: "zerops_workflow", args: map[string]any{"action": "describe-change"}, want: 1},
 		{name: "a status", tool: "zerops_workflow", args: map[string]any{"action": "status"}},
 		{name: "set-default-setup recording another stage setup", tool: "zerops_workflow", args: map[string]any{"action": "set-default-setup", "targetService": "appstage"},
 			recorded: [2]string{"appstage", "stage"}, want: 1},
