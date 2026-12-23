@@ -658,6 +658,7 @@ func (s *Server) registerTools() map[string]tools.Finisher {
 	// like every mate-shaped effect (§2.0).
 	if s.rtInfo.InContainer && s.rtInfo.MateEnabled && stateDir != "" {
 		tools.RegisterPublishPage(s.server, stateDir, filepath.Dir(filepath.Dir(stateDir)), canBrowse)
+		tools.RegisterArtifact(s.server, httpc.Within(tools.ArtifactCallTimeout), s.rtInfo, filepath.Dir(filepath.Dir(stateDir)))
 	}
 	return tools.KeptCallFinishers(tools.KeptCallDeps{
 		Client: s.client, HTTPClient: httpClient, SSH: s.sshDeployer, LogFetcher: s.logFetcher,

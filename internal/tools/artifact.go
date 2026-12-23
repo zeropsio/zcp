@@ -1,0 +1,113 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+)
+
+// ArtifactInput is what zerops_artifact takes.
+type ArtifactInput struct {
+	Action string `json:"action"          jsonschema:"publish makes a link; withdraw ends one this Mate published."`
+	Title  string `json:"title,omitempty" jsonschema:"publish: what it is, in a few words, shown above it."`
+	Path   string `json:"path,omitempty"  jsonschema:"publish: a file, or a folder with its index.html, in the project. A page published with zerops_publish_page is its page.file."`
+	ID     string `json:"id,omitempty"    jsonschema:"withdraw: the artifact's id."`
+}
+
+type publishedArtifact struct {
+	Artifact hq.Artifact `json:"artifact"`
+	// LeftOut is what the folder holds and the link does not: hidden files and links.
+	LeftOut []string `json:"leftOut,omitempty"`
+	Message string   `json:"message"`
+}
+
+// ArtifactCallTimeout bounds one call to HQ: it takes up to 20 MiB and puts
+// it at the artifact service before it answers.
+const ArtifactCallTimeout = 2 * time.Minute
+
+// RegisterArtifact registers zerops_artifact in a Mate that has an HQ. cwd is
+// the project a path resolves in; httpClient allows a call ArtifactCallTimeout.
+func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd string) {
+	if !rt.InContainer || !rt.MateEnabled {
+		return
+	}
+	if _, ok := openHQ(httpClient, rt); !ok {
+		return
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "zerops_artifact",
+		Description: "Publish a static file or folder at a public link, or withdraw one. Only when the person asks for a link " +
+			"or wants to send something out: anyone with the link opens it without signing in, so never include secrets or " +
+			"personal data. It loads only its own files and lasts 90 days. To show a page in the conversation, use zerops_publish_page.",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Publish at a public link",
+			DestructiveHint: boolPtr(true),
+			OpenWorldHint:   boolPtr(true),
+		},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ArtifactInput) (*mcp.CallToolResult, any, error) {
+		opened, ok := openHQ(httpClient, rt)
+		if !ok {
+			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so nothing was done.", "")), nil, nil
+		}
+		// A second try of an upload would make a second link.
+		client := opened.Once().Bounded(5*time.Second, ArtifactCallTimeout)
+		switch in.Action {
+		case "publish":
+			files, leftOut, err := ops.ArtifactFiles(cwd, in.Path)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			artifact, err := client.PublishArtifact(ctx, in.Title, files)
+			if err != nil {
+				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "nothing was published"), "")), nil, nil
+			}
+			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: leftOut, Message: fmt.Sprintf(
+				"Published. Give the person the url and say anyone who has it can open it until %s. It never changes: publish again for a new version, "+
+					`and end this one with action="withdraw" id=%q.`, artifact.ExpiresAt.Format("2 January 2006"), artifact.ID)}), nil, nil
+		case "withdraw":
+			if err := client.WithdrawArtifact(ctx, in.ID); err != nil {
+				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "the link may still open"), "")), nil, nil
+			}
+			return textResult("Withdrawn: the link no longer opens."), nil, nil
+		}
+		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "action is publish or withdraw", "")), nil, nil
+	})
+}
+
+// artifactRefusalWords is HQ's no in words that say what to do; undone is
+// what holds after it.
+func artifactRefusalWords(err error, undone string) string {
+	if hq.IsUnavailable(err) {
+		return "HQ or the artifact service did not answer, so " + undone + ". Try again in a moment."
+	}
+	var refused *hq.RefusedError
+	if !errors.As(err, &refused) {
+		return fmt.Sprintf("It failed (%v), so %s.", err, undone)
+	}
+	switch refused.Code + "/" + refused.Reason {
+	case "invalid/artifact_refused":
+		return "The artifact service did not take it: " + refused.Said + " So " + undone + "."
+	case "invalid/title":
+		return "It needs a title of 1 to 120 characters, so " + undone + "."
+	case "not_found/artifacts_off":
+		return "Public links are not available here, so " + undone + ". Tell the person; do not publish it anywhere else."
+	case "not_found/artifact_not_found":
+		return "This Mate has no such link that still opens: it ended, or a colleague's Mate published it."
+	case "forbidden/mate_not_in_app":
+		return "This Mate is in no application, so " + undone + "."
+	case "conflict/too_many":
+		return "The application has the most links allowed, so " + undone + ". Withdraw one that is no longer needed, asking the person which."
+	}
+	if refused.Status == http.StatusRequestEntityTooLarge {
+		return "It is over 20 MB or 200 files, so " + undone + ". Publish less, or smaller pictures."
+	}
+	return fmt.Sprintf("HQ refused it (%v), so %s.", err, undone)
+}

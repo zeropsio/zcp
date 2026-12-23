@@ -110,7 +110,7 @@ func publishPage(stateDir, cwd string, in PageInput, limits pageLimits, now time
 	if (in.HTML == "") == (in.Path == "") {
 		return nil, pageRefusal("Give the page as html or path, one of them")
 	}
-	reader := &projectReader{root: cwd, maxBytes: limits.maxBytes}
+	reader := &projectReader{root: cwd, maxBytes: limits.maxBytes, what: "page", refuse: pageRefusal}
 	html, base := in.HTML, cwd
 	if in.Path != "" {
 		file := in.Path
@@ -591,6 +591,9 @@ type projectReader struct {
 	root      string
 	maxBytes  int
 	readSoFar int
+	// what is being published ("page") and refuse words a file the reader does not take.
+	what   string
+	refuse func(format string, args ...any) error
 }
 
 func (r *projectReader) read(name, file string) ([]byte, error) {
@@ -611,7 +614,7 @@ func (r *projectReader) read(name, file string) ([]byte, error) {
 	}
 	resolved := filepath.Join(dir, filepath.Base(abs))
 	if rel, err := filepath.Rel(root, resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return nil, pageRefusal("%s is outside the project", name)
+		return nil, r.refuse("%s is outside the project", name)
 	}
 	info, err := os.Lstat(resolved)
 	if err != nil {
@@ -621,7 +624,7 @@ func (r *projectReader) read(name, file string) ([]byte, error) {
 		return nil, fmt.Errorf("stat %s: %w", name, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, pageRefusal("%s is not a file", name)
+		return nil, r.refuse("%s is not a file", name)
 	}
 	// Non-blocking, so a FIFO swapped in after the Lstat never holds the read.
 	f, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -634,7 +637,7 @@ func (r *projectReader) read(name, file string) ([]byte, error) {
 		return nil, fmt.Errorf("stat %s: %w", name, err)
 	}
 	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return nil, pageRefusal("%s is not a file", name)
+		return nil, r.refuse("%s is not a file", name)
 	}
 	left := r.maxBytes - r.readSoFar
 	data, err := io.ReadAll(io.LimitReader(f, int64(left)+1))
@@ -642,7 +645,7 @@ func (r *projectReader) read(name, file string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}
 	if len(data) > left {
-		return nil, pageRefusal("%s takes the page over the %d byte cap", name, r.maxBytes)
+		return nil, r.refuse("%s takes the %s over the %d byte cap", name, r.what, r.maxBytes)
 	}
 	r.readSoFar += len(data)
 	return data, nil

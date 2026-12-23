@@ -4460,6 +4460,13 @@ a page with its pictures inlined runs to megabytes, and a tool result reaches th
 
 Additive both ways: an older mate shows the call as any zcp call, and an older zcp has no tool.
 
+**A link for somebody outside.** `zerops_artifact` (Mate-gated, §2.0, and only with an HQ) publishes a file or a
+folder of the project as an artifact, at a link anyone who holds it can open, and withdraws one this Mate
+published (`zeropsio/mate-hq:spec/artifacts.md`). HQ alone holds the artifact service's credential; zcp uploads to HQ
+with the project key. A folder's hidden files and links are left out and named (`leftOut`), since anyone with
+the link reads what is published. The result carries the artifact as HQ answers it (`artifact`: `id`, `url`,
+`title`, `expiresAt`).
+
 ### 5.10 The origin — the agent asks where a repository's code is kept
 
 When the person gives a repository to develop, the Mate's agent asks where its code is kept, the
