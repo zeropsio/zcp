@@ -643,7 +643,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 			line += " A secret drawn at random is drawn anew in each."
 		}
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !w.byHand[key] }); len(byHand) > 0 {
-			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere: tell the person that after the merge each environment needs its own.", namedKeys(byHand))
+			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either.", namedKeys(byHand))
 		}
 		said = append(said, line)
 	}
