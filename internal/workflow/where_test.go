@@ -107,7 +107,7 @@ func TestWhere_WHPoolCopy_NamesTheAcquireOutsideTheAppFolder(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | 	if !facts.Chief && facts.StandupSince == "" && len(facts.Copies) → 	if !facts.Chief && len(facts.Copies)
+// witness: internal/workflow/where.go | 	} else if !facts.Chief && facts.StandupSince == "" && len(facts.Copies) → 	} else if !facts.Chief && len(facts.Copies)
 // witness: internal/workflow/where.go | 	if facts.StandupSince != "" { → 	if false {
 func TestWhere_WHStandup_SaysTheWorkWaitsForIt(t *testing.T) {
 	t.Parallel()
@@ -666,7 +666,7 @@ func TestWhere_WHRepoCode_ARepositoryHoldingCodeIsReadBeforeAnyPart(t *testing.T
 	}
 }
 
-// witness: internal/workflow/where.go | 	if !facts.Chief && facts.StandupSince == "" → 	if facts.StandupSince == ""
+// witness: internal/workflow/where.go | 	} else if !facts.Chief && facts.StandupSince == "" → 	} else if facts.StandupSince == ""
 func TestWhere_WHChief_AChiefIsNeverToldToBootstrap(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)

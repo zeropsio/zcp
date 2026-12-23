@@ -678,7 +678,7 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/progress.go | if versions[i].Sequence < deploy.buildFrom || → if versions[i].Sequence < 0 ||
+// witness: internal/ops/progress.go | if versions[i].Sequence < deploy.buildFrom { → if versions[i].Sequence < 0 {
 func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	t.Parallel()
 
