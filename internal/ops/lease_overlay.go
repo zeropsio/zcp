@@ -113,11 +113,11 @@ func (d LeaseDeps) overlayReads() overlayReads {
 // holds now, and its pool's own service
 // variables, each name once as the container's servers read it — a run value
 // beats a service variable of the same name, and either beats a build value.
-// A masked, system or ZCP_ variable is none. Those the branch alone sets are
-// marked (addBranchValues). A checkout whose zerops.yaml or
-// pool whose variables cannot be read is an error.
+// A value built on others of the lease's holds what they hold (expandOwnRefs),
+// so it moves with them; no other value takes in a secret. A masked, system or ZCP_ variable is none. Those the
+// branch alone sets are marked (addBranchValues). A checkout whose zerops.yaml
+// or pool whose variables cannot be read is an error.
 func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (leaseValues, error) {
-	values := map[string]string{}
 	_, body, err := ReadRepoConfigFile(ctx, o.ssh, lease.Alias, LeaseWorkDir)
 	if err != nil {
 		return leaseValues{}, err
@@ -127,23 +127,27 @@ func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (l
 	if err != nil {
 		return leaseValues{}, err
 	}
-	maps.Copy(values, build)
-	poolOwn := map[string]bool{}
+	rows, secrets, poolOwn := map[string]string{}, map[string]string{}, map[string]bool{}
 	if o.client != nil && lease.PoolServiceID != "" {
-		rows, err := FetchServiceUserEnvs(ctx, o.client, lease.PoolServiceID)
+		vars, err := FetchServiceUserEnvs(ctx, o.client, lease.PoolServiceID)
 		if err != nil {
 			return leaseValues{}, fmt.Errorf("read the variables of pool %s: %w", lease.Pool, err)
 		}
-		for _, row := range rows {
+		for _, row := range vars {
 			poolOwn[row.Key] = true
-			if !row.IsSystem() && !row.Masked && !strings.HasPrefix(row.Key, "ZCP_") {
-				values[row.Key] = row.Content
+			switch {
+			case row.IsSystem() || row.Masked || strings.HasPrefix(row.Key, "ZCP_"):
+			case row.IsSensitive() || credentialValueKeys[row.Key] || poolCredentialKeys[row.Key]:
+				secrets[row.Key] = row.Content
+			default:
+				rows[row.Key] = row.Content
 			}
 		}
 	}
-	maps.Copy(values, run)
-	own := leaseValues{all: values}
-	if err := o.addBranchValues(ctx, lease, body, setup, poolOwn, &own); err != nil {
+	own := leaseValues{all: expandedOver(rows, build)}
+	maps.Copy(own.all, secrets)
+	maps.Copy(own.all, expandedOver(rows, run))
+	if err := o.addBranchValues(ctx, lease, body, setup, rows, poolOwn, &own); err != nil {
 		return leaseValues{}, err
 	}
 	return own, nil

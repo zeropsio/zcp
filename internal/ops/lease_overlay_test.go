@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +95,39 @@ func TestLeaseOverlay_WRLeftKey_AReferenceToAnyOtherKeyIsLeftToTheContainer(t *t
 	}
 	if !slices.Equal(r.LeftToContainerEnv, []string{"ADMIN", "API_URL"}) {
 		t.Errorf("left to the container = %v, want ADMIN and API_URL (API_TOKEN points at no part)", r.LeftToContainerEnv)
+	}
+}
+
+// WR-CHAIN — A value built on others of the lease's own, in its setup or on
+// its pool, moves with them at every depth, so an unchanged setup reaches the
+// branch's own copy through each of them; one that leads to no leased part, or
+// through a secret of the pool, sets nothing.
+// witness: internal/ops/lease_overlay.go | maps.Copy(own.all, expandedOver(rows, run)) → maps.Copy(own.all, run)
+func TestLeaseOverlay_WRChain_AValueBuiltOnAnotherMovesWithIt(t *testing.T) {
+	t.Parallel()
+	lines := []string{"HQ_HOST: hqstage", "HQ_PORT: \"3000\"", "HQ_URL: http://${HQ_HOST}:${HQ_PORT}", "PUBLIC: ${HQ_URL}/v1", "DEEP: ${PUBLIC}/users",
+		"OF_POOL: ${POOL_URL}/v2", "OTHER: ${API_URL}/v1", "API_URL: http://apistage:3000", "PLAIN: ${NAME}!", "NAME: web",
+		"KEYED: ${HQ_URL}?key=${POOL_KEY}"}
+	deployed := make([]platform.ServiceEnvVar, 0, len(lines))
+	for _, line := range lines {
+		name, value, _ := strings.Cut(line, ": ")
+		deployed = append(deployed, platform.ServiceEnvVar{Key: name, Content: strings.Trim(value, "\"")})
+	}
+	client := branchClient(nil, deployed).WithServiceEnv("svc-web", []platform.ServiceEnvVar{
+		{Key: "POOL_URL", Content: "http://hqstage:3000", Type: platform.ServiceEnvUser},
+		{Key: "POOL_KEY", Content: "pool-key", Type: platform.ServiceEnvUser, Sensitive: true},
+	})
+	r := branchReach(t, client, branchYAML(lines...), "")
+	const hq = "node-id-7.runtime.hqpool.zerops"
+	want := map[string]string{
+		"HQ_HOST": hq, "HQ_URL": "http://" + hq + ":3000", "PUBLIC": "http://" + hq + ":3000/v1", "DEEP": "http://" + hq + ":3000/v1/users",
+		"POOL_URL": "http://" + hq + ":3000", "OF_POOL": "http://" + hq + ":3000/v2",
+	}
+	if !maps.Equal(r.overlay, want) {
+		t.Errorf("overlay = %v\nwant      %v", r.overlay, want)
+	}
+	if !slices.Equal(r.LeftToContainerEnv, []string{"API_URL", "KEYED", "OTHER"}) || len(r.FromBranch) != 0 {
+		t.Errorf("left to the container = %v (%v), from the branch %v", r.LeftToContainerEnv, r.why, r.FromBranch)
 	}
 }
 

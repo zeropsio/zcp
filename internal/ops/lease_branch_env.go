@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -28,8 +29,8 @@ type leaseValues struct {
 // addBranchValues marks in values the run.envVariables of setup in body, the
 // checkout's zerops.yaml, that differ from those the lease's container
 // deployed. A pool with no deploy has none.
-// poolOwn are the names of the pool's own variables.
-func (o overlayReads) addBranchValues(ctx context.Context, lease LeaseTargetInfo, body, setup string, poolOwn map[string]bool, values *leaseValues) error {
+// rows are the pool's own variables that are no secret, poolOwn the names of all.
+func (o overlayReads) addBranchValues(ctx context.Context, lease LeaseTargetInfo, body, setup string, rows map[string]string, poolOwn map[string]bool, values *leaseValues) error {
 	own, found, err := setupRunVariables(body, setup)
 	if err != nil {
 		return err
@@ -52,9 +53,10 @@ func (o overlayReads) addBranchValues(ctx context.Context, lease LeaseTargetInfo
 	if err != nil {
 		return fmt.Errorf("read the variables pool %s deployed: %w", lease.Pool, err)
 	}
-	for name, value := range own {
-		value = expandOwnRefs(value, own)
-		if have, ok := deployed[name]; ok && expandOwnRefs(have, deployed) == value {
+	ours, theirs := expandedOver(rows, own), expandedOver(rows, deployed)
+	for name := range own {
+		value := ours[name]
+		if have, ok := theirs[name]; ok && have == value {
 			continue
 		}
 		if values.branch == nil {
@@ -70,7 +72,7 @@ func (o overlayReads) addBranchValues(ctx context.Context, lease LeaseTargetInfo
 	if err != nil {
 		return fmt.Errorf("read the project's services: %w", err)
 	}
-	rows, err := o.client.GetProjectEnv(ctx, o.projectID)
+	shared, err := o.client.GetProjectEnv(ctx, o.projectID)
 	if err != nil {
 		return fmt.Errorf("read the project's Shared values: %w", err)
 	}
@@ -87,7 +89,7 @@ func (o overlayReads) addBranchValues(ctx context.Context, lease LeaseTargetInfo
 	for _, svc := range services {
 		r.types[svc.Name] = svc.ServiceStackTypeInfo.ServiceStackTypeVersionName
 	}
-	for _, row := range rows {
+	for _, row := range shared {
 		r.project.Shared[row.Key] = true
 		if row.Content != platform.MaskedEnvValue {
 			r.shared[row.Key] = row.Content
@@ -97,8 +99,23 @@ func (o overlayReads) addBranchValues(ctx context.Context, lease LeaseTargetInfo
 	return nil
 }
 
-// expandOwnRefs is value with each reference to another of own, the variables
-// of the same setup, replaced by it. A cycle leaves its references.
+// expandedOver is rows, a pool's own variables, under list, a setup's, which
+// beats them by name, each with its references to the others replaced.
+func expandedOver(rows, list map[string]string) map[string]string {
+	own := maps.Clone(rows)
+	if own == nil {
+		own = map[string]string{}
+	}
+	maps.Copy(own, list)
+	out := make(map[string]string, len(own))
+	for name, value := range own {
+		out[name] = expandOwnRefs(value, own)
+	}
+	return out
+}
+
+// expandOwnRefs is value with each reference to another of own replaced by it.
+// A cycle leaves its references.
 func expandOwnRefs(value string, own map[string]string) string {
 	for range maxRefExpansionDepth {
 		expanded := replaceRefs(value, func(ref topology.EnvRef) (string, bool) {

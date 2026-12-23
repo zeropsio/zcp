@@ -71,7 +71,7 @@ func branchReach(t *testing.T, client platform.Client, body, version string) Lea
 // than the version its container was created from, resolved from the services
 // and the Shared values of its project; what the two set alike is not set, so
 // a copy of an existing pool goes on unchanged.
-// witness: internal/ops/lease_branch_env.go | ok && expandOwnRefs(have, deployed) == value { → ok && have == own[name] {
+// witness: internal/ops/lease_branch_env.go | ours, theirs := expandedOver(rows, own), expandedOver(rows, deployed) → ours, theirs := own, deployed
 func TestLeaseBranchEnv_BESet_WhatTheCopysOwnZeropsYamlSetsReachesTheCopy(t *testing.T) {
 	t.Parallel()
 	const url = "DATABASE_URL: ${db_connectionString}/${db_dbName}"
