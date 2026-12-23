@@ -252,9 +252,9 @@ func renderClaudeSettings(mateEnabled bool) (string, error) {
 }
 
 // RefreshServer upserts only zcp's MCP server entry in ~/.claude.json, for a
-// running Mate: the project entry, the API-key approval and settings.json are
-// the container start's, since Claude Code and its person change them at run
-// time. An entry already equal is not written, so Claude Code's own writes to
+// running Mate, and adds a missing skillOverrides: the project entry, the
+// API-key approval and the rest of settings.json are the container start's,
+// since Claude Code and its person change them at run time. An entry already equal is not written, so Claude Code's own writes to
 // the file meet zcp's only once per changed entry.
 func (Claude) RefreshServer(env Env) error {
 	path := filepath.Join(env.Home, ".claude.json")
@@ -280,11 +280,36 @@ func (Claude) RefreshServer(env Env) error {
 			changed = true
 		}
 	}
-	if !changed {
+	if changed {
+		if err := SaveJSONFile(path, data); err != nil {
+			return fmt.Errorf("write ~/.claude.json: %w", err)
+		}
+	}
+	return addSkillOverrides(env)
+}
+
+// addSkillOverrides gives a running Mate mateSkillOverrides when its
+// settings.json has none yet, so its next conversation starts with the short
+// list without a container restart. A list already there stays: a person may
+// have changed it.
+func addSkillOverrides(env Env) error {
+	if !env.RT.MateEnabled {
 		return nil
 	}
-	if err := SaveJSONFile(path, data); err != nil {
-		return fmt.Errorf("write ~/.claude.json: %w", err)
+	path := filepath.Join(env.Home, ".claude", "settings.json")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil // the container start writes it whole
+	}
+	settings, err := LoadJSONFile(path)
+	if err != nil {
+		return fmt.Errorf("load ~/.claude/settings.json: %w", err)
+	}
+	if HasPath(settings, "skillOverrides") {
+		return nil
+	}
+	settings["skillOverrides"] = mateSkillOverrides
+	if err := SaveJSONFile(path, settings); err != nil {
+		return fmt.Errorf("write ~/.claude/settings.json: %w", err)
 	}
 	return nil
 }

@@ -102,8 +102,11 @@ func TestRunAgentAdapters_AARefresh_WritesOnlyTheServerEntries(t *testing.T) {
 	if claude.CustomAPIKeyResponses == nil || len(claude.CustomAPIKeyResponses.Approved) != 1 {
 		t.Errorf(".claude.json approved keys changed: %+v", claude.CustomAPIKeyResponses)
 	}
-	if b, _ := os.ReadFile(settings); string(b) != claudeSettings {
-		t.Errorf("~/.claude/settings.json changed:\n%s", b)
+	var set map[string]any
+	readJSON(t, settings, &set)
+	hooks, _ := set["hooks"].(map[string]any)
+	if set["model"] != "opus" || hooks["Stop"] == nil || set["skillOverrides"] == nil || len(set) != 3 {
+		t.Errorf("~/.claude/settings.json = %v, want the person's model and hooks and zcp's skillOverrides", set)
 	}
 
 	// A second release finds nothing to change and writes no file, so a
@@ -114,13 +117,13 @@ func TestRunAgentAdapters_AARefresh_WritesOnlyTheServerEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-time.Hour)
-	for _, path := range []string{openCodeConfig, claudeJSON} {
+	for _, path := range []string{openCodeConfig, claudeJSON, settings} {
 		if err := os.Chtimes(path, old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
 	refresh()
-	for _, path := range []string{openCodeConfig, claudeJSON} {
+	for _, path := range []string{openCodeConfig, claudeJSON, settings} {
 		if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(old) {
 			t.Errorf("%s written again by an unchanged release (err %v)", path, err)
 		}

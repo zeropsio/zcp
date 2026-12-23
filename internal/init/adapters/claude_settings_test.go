@@ -56,3 +56,46 @@ func TestClaudeSettings_CSSkills_MateListsSkillsByName(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/init/adapters/claude.go | HasPath(settings, "skillOverrides") → !HasPath(settings, "skillOverrides")
+func TestClaudeSettings_CSSkillsRunning_AddsMissingListOnly(t *testing.T) {
+	tests := []struct {
+		name, before string
+		mate         bool
+		wantReview   string
+	}{
+		{"a Mate without the list gets it", `{"tui":"default"}`, true, "name-only"},
+		{"a list already there stays", `{"tui":"default","skillOverrides":{"code-review":"on"}}`, true, "on"},
+		{"outside a Mate nothing is added", `{"tui":"default"}`, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := filepath.Join(home, ".claude", "settings.json")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			env := adapters.Env{BaseDir: home, Home: home, RT: runtime.Info{InContainer: true, MateEnabled: tt.mate}}
+			if err := adapters.NewClaude().RefreshServer(env); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				TUI            string            `json:"tui"`
+				SkillOverrides map[string]string `json:"skillOverrides"`
+			}
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.TUI != "default" || got.SkillOverrides["code-review"] != tt.wantReview {
+				t.Errorf("settings = %s, want code-review %q and the person's tui kept", raw, tt.wantReview)
+			}
+		})
+	}
+}
