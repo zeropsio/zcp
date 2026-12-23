@@ -583,6 +583,8 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 		}
 	}
 
+	d.addTierValues(ctx, src, live, progress)
+
 	var adoptedNow []workflow.BootstrapTarget
 	for _, sp := range pairs {
 		sp.dev = live[sp.pair.Dev.Hostname]

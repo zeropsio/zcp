@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -535,7 +536,7 @@ func (h hostCheckouts) ExecSSHStdin(ctx context.Context, host, command string, _
 // A dirty copy of another repository the change spans is work the handover
 // would not offer as well: refused before HQ is asked, naming that repository.
 // witness: internal/tools/hq_change_description.go | if len(dirty) > 0 { → if false {
-// witness: internal/tools/hq_change_description.go | return head, !dirty, true → return head, !dirty || true, true
+// witness: internal/tools/hq_change_description.go | copy.head, copy.branch, copy.dirty = head, at, dirty → copy.head, copy.branch, copy.dirty = head, at, dirty && false
 func TestDescribeChange_HCHandoverDirtyOther_RefusesAnotherRepositorysDirtyCopy(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
@@ -958,5 +959,41 @@ func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T)
 		if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "build build-1 is queued") || !strings.Contains(body, "Wait for that build") {
 			t.Fatalf("handover %v during a build = %s; want PREREQUISITE_MISSING saying to wait for the build", input["handoverScope"], body)
 		}
+	}
+}
+
+// HC-ZEROPSCHECK: a Draft over two repositories is checked in both copies,
+// and what the other repository's copy fails names that copy.
+// witness: internal/tools/hq_change_description.go | 		copies[repo] = other → 		_ = other
+// witness: internal/tools/hq_change_description.go | 		if repo != target.Repo { → 		if repo == target.Repo {
+func TestDescribeChange_HCZeropsCheck_TheOtherRepositorysCopyIsCheckedToo(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
+		t.Errorf("a handover whose second zerops.yaml is refused sent %s %s", req.Method, req.URL.Path)
+		return nil, errors.New("unexpected call to HQ")
+	})
+	rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(hqtest.DraftState("code"), `"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`,
+		`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"},{"repo":"web","head":"`+hqtest.PreviewHead+`"}]`, 1))
+	writeContractLeaseRecord(t, rig.d.stateDir, "webpool", "svc-webpool", "c-2", 2, "feature", "https://hq.example/git/org-1/app/web", "", &hq.RepoRef{AppID: "app", Repo: "web"})
+	stub, ok := rig.d.ssh.(*leaseStubSSH)
+	if !ok {
+		t.Fatalf("rig ssh = %T", rig.d.ssh)
+	}
+	stub.mu.Lock()
+	var filesRead atomic.Int32
+	stub.fn = func(command string) ([]byte, error) {
+		if strings.Contains(command, "checkout-head:") {
+			return draftCheckout{}.checkout(command)
+		}
+		// code's copy, read first, holds no zerops.yaml; web's does.
+		if strings.Contains(command, "@@zcp-file") && filesRead.Add(1) == 2 {
+			return []byte("@@zcp-file zerops.yaml\nzerops:\n  - setup: web\n    run:\n      envVariables:\n        API_URL: ${API_URL}\n"), nil
+		}
+		return nil, nil
+	}
+	stub.mu.Unlock()
+	body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
+	if !failed || refusalCode(t, body) != platform.ErrInvalidZeropsYml || !strings.Contains(body, "In webpool-2, the copy of web: ") || !strings.Contains(body, "API_URL") {
+		t.Errorf("handover = %s, want web's zerops.yaml refused, naming its copy", body)
 	}
 }

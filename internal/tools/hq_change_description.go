@@ -848,7 +848,8 @@ func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	if !input.Handover.Bool() {
 		return ask, handoverSaid{}, nil
 	}
-	heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
+	copies := map[string]descriptionCopy{target.Repo: workcopy}
+	heads, err := handoverHeads(ctx, deps, state, number, target, copies)
 	if err != nil {
 		return nil, handoverSaid{}, err
 	}
@@ -856,9 +857,36 @@ func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	if err != nil {
 		return nil, handoverSaid{}, err
 	}
-	checked, err := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, number, workcopy,
+	checked, err := handoverCopiesRefusal(ctx, deps, target, number, copies,
 		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts})
 	return ask, checked, err
+}
+
+// handoverCopiesRefusal runs handoverConfigRefusal on the copy of each
+// repository the hand-over names, by repository; what it says of a copy other
+// than the addressed one, target's, names that copy first.
+func handoverCopiesRefusal(ctx context.Context, deps ops.LeaseDeps, target changeTarget, number int, copies map[string]descriptionCopy, asked ops.Affecting) (string, error) {
+	var said strings.Builder
+	for _, repo := range slices.Sorted(maps.Keys(copies)) {
+		words, err := handoverConfigRefusal(ctx, deps, target.AppID, repo, number, copies[repo], asked)
+		where := ""
+		if repo != target.Repo {
+			where = fmt.Sprintf("In %s, the copy of %s: ", copies[repo].name, repo)
+		}
+		var refusal *platform.PlatformError
+		if errors.As(err, &refusal) && where != "" {
+			named := *refusal
+			named.Message = where + named.Message
+			return "", &named
+		}
+		if err != nil {
+			return "", err
+		}
+		if words != "" {
+			said.WriteString(" " + where + strings.TrimSpace(words))
+		}
+	}
+	return said.String(), nil
 }
 
 // reasonBuildOpen is HQ's refusal of added work while a build runs.
@@ -1715,7 +1743,8 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 	return pins, missing
 }
 
-// handoverHeads are the heads a handover of change number names: each
+// handoverHeads are the heads a handover of change number names, copies, which
+// holds the addressed copy, gaining the others it reads by repository: each
 // repository the change touches, at the head of the Mate's own copy of the
 // branch there — the addressed copy for target's repository. A repository
 // the Mate holds no copy of is refused by name, never filled from HQ's read:
@@ -1723,7 +1752,8 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // the one exception: a Draft's tier entries there are zcp's own write
 // (pooledBirth) or the agent's push from its own shell (group-recipe
 // branch=), which no copy holds, so its branch is pinned as HQ holds it.
-func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (heads map[string]string, err error) {
+func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, copies map[string]descriptionCopy) (heads map[string]string, err error) {
+	addressed := copies[target.Repo]
 	if refusal := handoverCopyRefusal(addressed); refusal != nil {
 		return nil, refusal
 	}
@@ -1745,11 +1775,15 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 		if repo == hq.RecipeRepo {
 			return held[repo], true
 		}
-		head, clean, found := copyHeadIn(ctx, deps, target.AppID, repo, addressed.branch)
-		if found && !clean {
+		other, found := copyIn(ctx, deps, target.AppID, repo, addressed.branch)
+		if !found {
+			return "", false
+		}
+		if other.dirty {
 			dirty = append(dirty, repo)
 		}
-		return head, found
+		copies[repo] = other
+		return other.head, true
 	})
 	if len(dirty) > 0 {
 		slices.Sort(dirty)
@@ -1848,18 +1882,18 @@ func uncommittedHandover(what string) error {
 		"Commit and push the work that belongs to the change (discard what does not), then hand over that commit.")
 }
 
-// copyHeadIn is the head of the Mate's own copy of branch in repo, a lease
-// of it, else a classic dev service holding it, and whether that copy holds
-// no uncommitted work; found is false where no copy holds the branch.
-func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch string) (head string, clean, found bool) {
+// copyIn is the Mate's own copy of branch in repo as Git reads it, a lease of
+// it, else a classic dev service holding it; found is false where no copy
+// holds the branch.
+func copyIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch string) (held descriptionCopy, found bool) {
 	if deps.SSH == nil {
-		return "", false, false
+		return descriptionCopy{}, false
 	}
 	var copies []descriptionCopy
 	if leases, err := ops.LeaseBranches(deps.StateDir); err == nil {
 		for _, lease := range leases {
 			if ref, placed := copyRepo(nil, &lease); placed && ref.AppID == appID && ref.Repo == repo && lease.Branch == branch {
-				copies = append(copies, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir})
+				copies = append(copies, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
 			}
 		}
 	}
@@ -1873,10 +1907,11 @@ func copyHeadIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch str
 	for _, copy := range copies {
 		head, at, dirty, err := ops.ReadEditHead(ctx, deps.SSH, copy.name, copy.root)
 		if err == nil && head != "" && at == branch {
-			return head, !dirty, true
+			copy.head, copy.branch, copy.dirty = head, at, dirty
+			return copy, true
 		}
 	}
-	return "", false, false
+	return descriptionCopy{}, false
 }
 
 // handoverAskOf is a handover's ask: its heads, the parts it states and its

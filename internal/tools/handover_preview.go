@@ -120,7 +120,7 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, 
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s on this branch calls a part by the name it has only in this Mate's project: %s. A Stage and a Production made from this application run every part under another name, so the call would fail there, and trying this Draft does not show it.",
 			setup, file, strings.Join(named, "; ")),
-		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"]. zcp carries it into the application's recipe, and a Stage or Production made from it gets it with its own name for the part; one that runs already needs it set there. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
+		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"]. zcp carries it into the application's recipe: once that merges every other Mate gets it, and a Stage or Production made from it, with its own name for the part; one that runs already needs it set there. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
 			at.Hostname, at.Hostname, setup))
 }
 
