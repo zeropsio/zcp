@@ -72,7 +72,7 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	case canRelease:
 		name := u.nameWork(candidate)
 		suggestion = "You can ask your Mate to release the copy for " + name + " if you no longer need it."
-		agentSuggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use zerops_lease action=release lease=%s.", name, candidate.Alias)
+		agentSuggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use %s.", name, leaseReleaseCallOf(candidate.Alias, candidate.Branch))
 	case u.read && len(u.yours) > 0:
 		suggestion = "Keep the work in its copy. Save and push any changes before asking your Mate to release a copy you no longer need."
 		agentSuggestion = "Tell the person what the checkout check found. Keep each copy until you can confirm its work is saved and pushed and the person agrees to release it."

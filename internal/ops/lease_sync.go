@@ -179,7 +179,7 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 	verdict := readLeaseOwnership(ctx, d, rec)
 	switch {
 	case verdict.own.lost():
-		return LeaseSyncView{}, lostLeaseRefusal(alias, "sync", verdict.why)
+		return LeaseSyncView{}, lostLeaseRefusal(rec, "sync", verdict.why)
 	case verdict.own == leaseUnverified:
 		return LeaseSyncView{}, unverifiedLeaseRefusal(alias, "synced", verdict)
 	case parkedContainer(verdict.container):
@@ -533,7 +533,7 @@ func memberStillHeld(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, sourc
 	switch v := readLeaseOwnership(ctx, d, rec); {
 	case v.own.lost():
 		m.Outcome = LeaseSyncLost
-		m.Note = lostLeaseNote(m.Alias, v.why, "did not fast-forward it")
+		m.Note = lostLeaseNote(rec, v.why, "did not fast-forward it")
 	case v.own == leaseUnverified:
 		m.Outcome = LeaseSyncUnverified
 		m.Note = fmt.Sprintf("%s: %s, so zcp did not fast-forward it; sync again once its pool's orchestrator answers: %s", m.Alias, v.why, LeaseSyncCall(source))

@@ -39,7 +39,9 @@ func (e endedLease) path(stateDir string) string {
 }
 
 // keepEndedLease remembers rec as ended in state, under the record lock its
-// caller holds. A failure loses only the later answer's explanation.
+// caller holds. A failure loses the later answer's explanation, and the refusal
+// of a release that means this lease once its alias is given out again
+// (LeaseReleaseBy), unless the caller took it itself.
 func keepEndedLease(stateDir string, rec leaseRecord, state string) {
 	if err := os.MkdirAll(endedLeaseDir(stateDir), 0o700); err != nil {
 		return
@@ -186,6 +188,13 @@ func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) er
 		return nil
 	}
 	before := "the lease you took under it ended"
+	if by.AcquiredAt != "" {
+		leases := readEndedLeases(stateDir)
+		i := slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias && e.AcquiredAt == by.AcquiredAt })
+		if was = i >= 0; was {
+			ended = leases[i]
+		}
+	}
 	if was {
 		before = ended.words()
 	}

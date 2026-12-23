@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -236,7 +237,7 @@ func poolShrinkDestruction(plan ops.PoolShrink, input ScaleInput) DiagnosedDestr
 			d.Targets = append(d.Targets, c.Alias)
 			d.Diagnoses = append(d.Diagnoses, TargetDiagnosis{Hostname: c.Alias, Cause: c.Whose()})
 			if c.Yours {
-				yours = append(yours, "zerops_lease action=release lease="+c.Alias)
+				yours = append(yours, "zerops_lease action=release lease="+c.Alias+" branch="+cmp.Or(c.Branch, "main"))
 			}
 		}
 		keep := fmt.Sprintf("keep maxContainers %d or higher, which deletes no lease", plan.LowestSafe)

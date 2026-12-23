@@ -525,7 +525,7 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 		rec, v, alias := members[i], verdicts[i], members[i].alias()
 		switch {
 		case v.own.lost():
-			outcomes[i].r, outcomes[i].kept = LeaseRewire{Alias: alias, Note: lostLeaseNote(alias, v.why, "sent it no overlay "+why)}, true
+			outcomes[i].r, outcomes[i].kept = LeaseRewire{Alias: alias, Note: lostLeaseNote(rec, v.why, "sent it no overlay "+why)}, true
 		case v.own == leaseUnverified:
 			outcomes[i].r, outcomes[i].kept = LeaseRewire{Alias: alias, Note: fmt.Sprintf("zcp sent %s no overlay %s: %s; %s sends it once its pool's orchestrator answers", alias, why, v.why, resendCall(alias, nil))}, true
 		case parkedContainer(v.container):

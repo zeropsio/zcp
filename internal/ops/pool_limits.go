@@ -274,11 +274,11 @@ func poolFullRefusal(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *pla
 	release := ""
 	switch {
 	case len(u.yours) > 0:
-		alias := u.yours[0].Alias
+		yours := u.yours[0]
 		if candidate, ok := u.safeReleaseCandidate(); ok {
-			alias = candidate.Alias
+			yours = candidate
 		}
-		release = fmt.Sprintf("Release a lease of yours you no longer need — ask the person first if this conversation did not take it (zerops_lease action=release lease=%s)", alias)
+		release = fmt.Sprintf("Release a lease of yours you no longer need — ask the person first if this conversation did not take it (%s)", leaseReleaseCallOf(yours.Alias, yours.Branch))
 	case len(u.crew) > 0:
 		release = "None of these leases is yours to release: only the Mate releases its crew's leases"
 	case u.listed:

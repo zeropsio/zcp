@@ -322,6 +322,10 @@ type ChangeRevision struct {
 	// Try is the result's pages the revision carries, [] for none; nil
 	// from an HQ that keeps no Try.
 	Try *[]TryItem `json:"try,omitempty"`
+	// HeldBody is the description the change holds while the revision is
+	// working and Body is empty, in its own Mate's read only: words for an
+	// earlier state of the work.
+	HeldBody string `json:"heldBody,omitempty"`
 }
 
 // ChangeStanding is HQ's answer for the current reader. The private draft

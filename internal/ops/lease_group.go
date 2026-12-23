@@ -2365,6 +2365,12 @@ func LeaseReleaseBranchCall(branch, repo string, force bool) string {
 	return call
 }
 
+// leaseReleaseCallOf is the call that releases the lease of branch at alias,
+// from any zcp session (LeaseReleaseBy).
+func leaseReleaseCallOf(alias, branch string) string {
+	return leaseReleaseCall(alias, false) + " branch=" + cmp.Or(branch, leaseDefaultBranch)
+}
+
 // leaseReleaseCall is the zerops_lease call that releases the lease at alias,
 // forced or not.
 func leaseReleaseCall(alias string, force bool) string {

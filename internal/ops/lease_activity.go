@@ -561,8 +561,8 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 			return fmt.Sprintf("Nothing has happened in %s for %s, but a release would lose %s. %s. Or park it, to stop its container and keep everything in it: %s.",
 				v.Alias, ago, describeUnsaved(u.Files, u.FileCount, u.UnpushedCommits), saveWorkHint(onHQ, "the container"), LeaseParkCall(v.Alias))
 		}
-		return fmt.Sprintf("Nothing has happened in %s for %s and it holds no uncommitted, untracked or unpushed work: zerops_lease action=release lease=%s frees its container. %s",
-			v.Alias, ago, v.Alias, leaseReleaseTakes)
+		return fmt.Sprintf("Nothing has happened in %s for %s and it holds no uncommitted, untracked or unpushed work: %s frees its container. %s",
+			v.Alias, ago, leaseReleaseCallOf(v.Alias, v.Branch), leaseReleaseTakes)
 	}
 	aliases := make([]string, 0, len(held))
 	states := make([]string, 0, len(held))

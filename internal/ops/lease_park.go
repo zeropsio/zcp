@@ -118,7 +118,7 @@ func leaseContainerFor(ctx context.Context, d LeaseDeps, rec leaseRecord, verb s
 	case v.own == leaseUnverified:
 		return leaseVerdict{}, unverifiedLeaseRefusal(alias, verb+"ed", v)
 	case v.own.lost():
-		return leaseVerdict{}, lostLeaseRefusal(alias, verb, v.why)
+		return leaseVerdict{}, lostLeaseRefusal(rec, verb, v.why)
 	case powerTransition(v.container):
 		return leaseVerdict{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s was not %sed: the orchestrator is %s its container right now", alias, verb, v.container.LockState),
@@ -142,10 +142,10 @@ func leaseLostOnCall(ctx context.Context, d LeaseDeps, rec leaseRecord, verb, wh
 
 // lostLeaseRefusal refuses a park or an unpark (verb) of a lease zcp no longer
 // holds, saying why.
-func lostLeaseRefusal(alias, verb, why string) error {
+func lostLeaseRefusal(r leaseRecord, verb, why string) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Lease %s cannot be %sed: %s; zcp does not re-lease it", alias, verb, why),
-		"zerops_lease action=release lease="+alias+" drops the record")
+		fmt.Sprintf("Lease %s cannot be %sed: %s; zcp does not re-lease it", r.alias(), verb, why),
+		r.releaseCall()+" drops the record")
 }
 
 // LeasePark parks the lease addressed by alias: it unmounts the lease, then

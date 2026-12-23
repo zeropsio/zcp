@@ -388,8 +388,8 @@ func unverifiedRefusal(msg string, v leaseVerdict) error {
 
 // lostLeaseNote is what a member of a sync or a rewire zcp no longer holds
 // says, with the release that drops its record.
-func lostLeaseNote(alias, why, what string) string {
-	return fmt.Sprintf("%s's lease is lost (%s), so zcp %s; zerops_lease action=release lease=%s drops its record", alias, why, what, alias)
+func lostLeaseNote(r leaseRecord, why, what string) string {
+	return fmt.Sprintf("%s's lease is lost (%s), so zcp %s; %s drops its record", r.alias(), why, what, r.releaseCall())
 }
 
 // siblingsMayBeWired names, for a lease dropped outside a release, the other

@@ -855,12 +855,12 @@ func TestLeaseStatus_IdleNothingUnsaved_NamesTheRelease(t *testing.T) {
 			if v.Idle.Since != tt.wantSince.UTC().Format(time.RFC3339) {
 				t.Errorf("idle since %s, want %s", v.Idle.Since, tt.wantSince.UTC().Format(time.RFC3339))
 			}
-			for _, want := range []string{tt.wantFor, "no uncommitted, untracked or unpushed work", "zerops_lease action=release lease=devpool-3", "ignores and stashes"} {
+			for _, want := range []string{tt.wantFor, "no uncommitted, untracked or unpushed work", "zerops_lease action=release lease=devpool-3 branch=", "ignores and stashes"} {
 				if !strings.Contains(v.Idle.Next, want) {
 					t.Errorf("idle next %q lacks %q", v.Idle.Next, want)
 				}
 			}
-			for _, banned := range []string{"force", "branch="} {
+			for _, banned := range []string{"force", "action=release branch="} {
 				if strings.Contains(v.Idle.Next, banned) {
 					t.Errorf("idle next %q carries %q", v.Idle.Next, banned)
 				}

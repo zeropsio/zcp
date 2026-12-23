@@ -1320,7 +1320,7 @@ func (r leaseRecord) releaseCall() string {
 	if r.HolderID != "" {
 		return mateLeaseReleaseCall
 	}
-	return leaseReleaseCall(r.alias(), false)
+	return leaseReleaseCallOf(r.alias(), recordBranch(r))
 }
 
 func mateHeldRefusal(aliases ...string) *platform.PlatformError {

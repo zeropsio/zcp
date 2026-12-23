@@ -76,7 +76,7 @@ func leaseInputSchema() *jsonschema.Schema {
 		"action": {Type: "string", Description: "acquire, status, release, rollout, sync, park or unpark."},
 		"pool":   {Type: "string", Description: "Pool service hostname. acquire (or pools), rollout: required. status: optional (default every pool)."},
 		"pools":  {Type: "array", Items: &jsonschema.Schema{Type: "string"}, Description: "acquire: one lease per pool on the branch, all or none."},
-		"branch": {Type: "string", Description: "acquire: required, the branch of your own the lease holds, never main; place, base, from, ask and combine only say where it starts (new work beside an open Draft of this Mate states place). release: every lease of it, all or none."},
+		"branch": {Type: "string", Description: "acquire: required, the branch of your own the lease holds, never main; place, base, from, ask and combine only say where it starts (new work beside an open Draft of this Mate states place). release: every lease of it, all or none; beside lease, the branch that one must hold."},
 		"from":   {Type: "string", Description: "acquire: a current Accepted commit in the Mate's repository, or an origin branch outside HQ. Prefer base for the person's choice."},
 		"base": {Description: "acquire, beside branch: where branch starts, the person's choice of main or an Accepted version.", AnyOf: []*jsonschema.Schema{
 			main(), objectSchema(map[string]*jsonschema.Schema{"change": {Type: "integer"}, "version": {Type: "integer"}}, "change", "version"),

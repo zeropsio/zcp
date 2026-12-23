@@ -46,6 +46,7 @@ func leaseCall(t *testing.T, srv *mcp.Server, args map[string]any) (string, bool
 // LR-REUSEDALIAS: an alias the pool gave out again releases only for the
 // session that took the lease it names now, or for a call naming its branch.
 // witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec, force); err != nil { → if err := by.refuse(d.StateDir, rec, force); false {
+// witness: internal/ops/lease_ended.go | if by.AcquiredAt != "" { → if false {
 // witness: internal/ops/lease_ended.go | if by.Branch == branch { → if by.Branch != "" {
 // witness: internal/tools/lease.go | 	taken.take(change.Leases) → 	_ = taken.take
 func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) {
@@ -86,6 +87,9 @@ func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) 
 	}
 	// A session that took none — a resumed conversation — names the branch.
 	acquire(other, "next")
+	if text, failed := leaseCall(t, one, release); !failed || held() != "next" || !strings.Contains(text, "(branch mine) is released already") {
+		t.Errorf("a release after two more leases of the alias = %s, want it refused naming the lease this session took", text)
+	}
 	if text, failed := leaseCall(t, one, map[string]any{"action": "release", "lease": "devpool-3", "branch": "next", "force": true}); failed || held() != "" {
 		t.Errorf("a release naming the present lease's branch = %s, want it done", text)
 	}

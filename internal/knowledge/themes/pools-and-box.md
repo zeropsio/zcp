@@ -117,7 +117,7 @@ zerops:
 
 - `activity`: `lastChangeAt` is the checkout's last change — the newest of HEAD's last move (a commit, a checkout) and any modified or untracked file git does not ignore; a deleted tracked file or a rename does not move it. `previewLastConnAt` and `previewOpenConns` are the preview's last connection and the connections open now, from a `zcp-devsup` new enough to report them. `acquiredAt` is when the lease was taken.
 - `unsaved`: the release's own check — uncommitted and untracked files (the first 20, all counted) and commits on no remote branch.
-- A lease with no activity for 24 h — no change, no preview connection, no acquire — is marked `idle` with `since` (its last activity) and `next`: with nothing unsaved, `zerops_lease action=release lease="<alias>"`; with unsaved work, what it holds and how to keep it (commit and push, or park it), never `force`.
+- A lease with no activity for 24 h — no change, no preview connection, no acquire — is marked `idle` with `since` (its last activity) and `next`: with nothing unsaved, `zerops_lease action=release lease="<alias>" branch="<branch>"`; with unsaved work, what it holds and how to keep it (commit and push, or park it), never `force`.
 - A preview connection open now is in use, however long ago it opened, so that lease is never idle. A fact that could not be read — an older `zcp-devsup`, an unreachable container — leaves the lease unmarked, never idle.
 - The leases of one branch across several pools are idle together or not at all, and `next` names the branch's release, or what each lease holds.
 - A full pool's refusal lists the leases zcp holds the same way, oldest activity first, each with what a release would lose.

@@ -1450,17 +1450,22 @@ func (w wordsOver) tryItems(given []TryPage, repo string) []hq.TryItem {
 }
 
 // wordsOverHeld is what a describe writes on this Mate's open change of
-// target: text, or the change's own words and their Try when the call gives none. Words HQ did not take yet are the change's before HQ's own. Kept
+// target: text, or the change's own words and their Try when the call gives
+// none. Words HQ did not take yet are the change's before HQ's own. Words held
+// for an earlier state of the work are named, never written by themselves. Kept
 // words lose the pictures at their end when the call takes new ones (shoots).
 // A failed read refuses only the call that gave no text.
 func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, text string, shoots bool) (wordsOver, error) {
 	change, err := hqc.Bounded(hqConnectBound, hqCallTimeout).OpenChangeOnBranch(ctx, target.Repo, target.Branch)
-	held := ""
+	held, earlier := "", ""
 	var try []hq.TryItem
 	if err == nil && change != nil {
 		held = strings.TrimSpace(change.Body)
-		if change.Revision != nil && change.Revision.Try != nil {
-			try = *change.Revision.Try
+		if change.Revision != nil {
+			earlier = strings.TrimSpace(change.Revision.HeldBody)
+			if change.Revision.Try != nil {
+				try = *change.Revision.Try
+			}
 		}
 		for _, c := range changesIn(hqChanges(stateDir), target.AppID, target.Repo) {
 			if c.Number == change.Number && c.Description != nil {
@@ -1470,9 +1475,15 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 	}
 	switch {
 	case text != "":
-		return wordsOver{text: text, replaced: linesWithout(held, text)}, nil
+		return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, nil
 	case err != nil:
 		return wordsOver{}, fmt.Errorf("the call gives no description, and the one the change holds was not read: %w", err)
+	case held == "" && earlier != "":
+		return wordsOver{}, platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			fmt.Sprintf("The change on %q was pushed to or got a working note since its description was written: nothing was written. It says:\n\n%s", target.Branch, earlier),
+			"Pass it as description, each line made true of the work as it is now.",
+		)
 	case held == "":
 		return wordsOver{}, platform.NewPlatformError(
 			platform.ErrInvalidParameter,

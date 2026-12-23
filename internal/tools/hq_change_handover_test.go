@@ -108,8 +108,10 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 
 // witness: internal/tools/hq_change_description.go | held = strings.TrimSpace(change.Body) → held = ""
 // witness: internal/tools/hq_change_description.go | Replaced:       over.replaced, → Replaced:       strings.ToUpper(over.replaced),
-// witness: internal/tools/hq_change_description.go | return wordsOver{text: text, replaced: linesWithout(held, text)}, nil → return wordsOver{text: text, replaced: linesWithout(held, text)}, err
+// witness: internal/tools/hq_change_description.go | return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, nil → return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, err
 // witness: internal/tools/hq_change_description.go | && !isPictureLine(line) && → &&
+// witness: internal/tools/hq_change_description.go | linesWithout(cmp.Or(held, earlier), text) → linesWithout(held, text)
+// witness: internal/tools/hq_change_description.go | case held == "" && earlier != "": → case false:
 // witness: internal/tools/hq_change_description.go | held, try = c.Description.Text, nil → try = nil
 // witness: internal/tools/hq_change_description.go | held, try = c.Description.Text, nil → held = c.Description.Text
 // witness: internal/tools/hq_change_description.go | if len(given) == 0 && len(w.try) > 0 { → if false {
@@ -118,6 +120,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
 	for _, tc := range []struct {
 		name, held, description  string
+		earlier                  string // words HQ holds for an earlier state of the work
 		unsent                   string // words this Mate kept because HQ did not take them
 		unread                   bool
 		wantTry                  int // of the one page HQ holds
@@ -130,6 +133,9 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 		{name: "none given and an unreadable change", unread: true, wantRefusal: platform.ErrUnknown, wantMessage: "was not read"},
 		{name: "a new one names what it leaves out", held: held, description: "Adds the item count.\nSorted.",
 			wantBody: "Adds the item count.\nSorted.", wantReplaced: "The Pay button makes a real write."},
+		{name: "a new one names what it leaves out of the words before the push", earlier: held, description: "Adds the item count.",
+			wantBody: "Adds the item count.", wantReplaced: "The Pay button makes a real write."},
+		{name: "none given and words from before the push", earlier: held, wantRefusal: platform.ErrInvalidParameter, wantMessage: "The Pay button makes a real write."},
 		{name: "a new one over an unreadable change", unread: true, description: "Sorted.", wantBody: "Sorted."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,6 +162,16 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				t.Fatal(err)
 			}
 			rig.open = withRevisionTry(t, string(raw), `[{"repo":"code","setup":"web","path":"/count"}]`)
+			if tc.earlier != "" {
+				if err := json.Unmarshal([]byte(rig.open), &change); err != nil {
+					t.Fatal(err)
+				}
+				change["revision"].(map[string]any)["heldBody"] = tc.earlier
+				if raw, err = json.Marshal(change); err != nil {
+					t.Fatal(err)
+				}
+				rig.open = string(raw)
+			}
 			if tc.unread {
 				rig.open = "7"
 			}
