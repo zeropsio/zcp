@@ -290,6 +290,7 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 		r.set[i], r.stages[bindings[i].part.Part] = bindings[i].part, bindings[i].stage
 	}
 	for {
+		r.readKinds(ctx, parts)
 		if result.Snapshot == nil {
 			if snapshot, err := readPreviewSnapshot(ctx, r.d); err == nil {
 				result.Snapshot = snapshot
@@ -535,8 +536,8 @@ type previewRun struct {
 	// view is the run's latest read of the change's preview services.
 	view previewView
 	// set is the run's part set, the parts its previews' table holds;
-	// stages each one's main's preview as the take bound it, by part — a
-	// part the change adds by what its plan recorded (previewAddedStage).
+	// stages each one's main's preview by part, with the ports the part's
+	// own setup serves on (previewBinding.own).
 	set    []hq.PreviewPart
 	stages map[string]*platform.ServiceStack
 	// settleBound replaces previewSettleBound when set (tests).
@@ -764,9 +765,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 // readySource is where part's candidate is read and prepared from for its
 // preview service, wired as this run wires it.
 func (r *previewRun) readySource(part *previewPart) reviewReadySource {
-	port, _ := ops.PreferredHTTPPort(part.binding.stage.Ports)
-	return reviewReadySource{source: r.source(part.binding), setup: part.binding.part.Setup, pool: part.binding.pool,
-		dynamic: part.binding.dynamic, public: part.binding.http, port: port.Port,
+	return reviewReadySource{source: r.source(part.binding), binding: part.binding,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int),
 		wire: r.wire}
 }
@@ -1215,8 +1214,7 @@ func (r *previewRun) address(ctx context.Context, svc *platform.ServiceStack, po
 // place is the change's previews' table (docs/spec-mate.md §2.8e Wiring):
 // each part of the run's set at the change's preview service of it, found by
 // part and role as the run's latest read finds them, with its address there
-// on each HTTP port of its main's preview — of the stage its binding stands
-// in, for a part the change adds, which has none yet. A preview of a part the
+// on each HTTP port its own setup serves (stages). A preview of a part the
 // set no longer holds, or holds in another role, is no row: a passing build
 // deletes it. A part whose preview the read lacks is not held either, so a
 // value pointing at it keeps main's preview.
@@ -1237,10 +1235,10 @@ func (r *previewRun) place() (wiring.Names, wiring.Place) {
 		}
 		row := wiring.Row{Host: preview.Service.Name, Addresses: map[int]string{}, Ports: map[int]int{}}
 		var ports []platform.Port
-		if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == mark.Part }); i >= 0 {
-			ports = r.view.services[i].Ports
-		} else if stage := r.stages[mark.Part]; stage != nil {
+		if stage := r.stages[mark.Part]; stage != nil {
 			ports = stage.Ports
+		} else if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == mark.Part }); i >= 0 {
+			ports = r.view.services[i].Ports
 		}
 		for _, port := range ports {
 			if !ops.IsHTTPPort(port) {
@@ -1262,6 +1260,35 @@ func (r *previewRun) wire(value string) string {
 	return names.Wire(value, place)
 }
 
+// from is what b's copy is built from: its repository's head merged onto its
+// main where the change touches the part, else its main.
+func (r *previewRun) from(b previewBinding) hq.BuildRepo {
+	if b.part.Role == topology.PreviewChanged {
+		from, _ := repoOf(r.repos, b.part.Repo)
+		return from
+	}
+	return hq.BuildRepo{Repo: b.part.Repo, Main: b.main}
+}
+
+// readKinds gives each part the kind and ports of its own setup
+// (previewBinding.own), read where its copy is built from, for the import and
+// the previews' table. One it cannot read keeps its main's preview's until
+// the next pass; its deploy reads the setup itself (reviewReadySource.Open).
+func (r *previewRun) readKinds(ctx context.Context, parts []previewPart) {
+	if r.values == nil {
+		return
+	}
+	for i := range parts {
+		binding := parts[i].binding
+		body, err := r.values.zeropsYaml(ctx, r.from(binding))
+		if err != nil {
+			continue
+		}
+		parts[i].binding = binding.own(body)
+		r.stages[binding.part.Part] = parts[i].binding.stage
+	}
+}
+
 // vault is what b's preview gets of its part's own vault values, wired
 // (ops.PreviewVault): its main's preview's variables beside the names its
 // setup's run.envVariables gives where it is built from.
@@ -1273,11 +1300,7 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 	if err != nil {
 		return nil, err
 	}
-	from := hq.BuildRepo{Repo: b.part.Repo, Main: b.main}
-	if b.part.Role == topology.PreviewChanged {
-		from, _ = repoOf(r.repos, b.part.Repo)
-	}
-	keys, err := r.values.runKeys(ctx, from, b.part.Setup)
+	keys, err := r.values.runKeys(ctx, r.from(b), b.part.Setup)
 	if err != nil {
 		return nil, err
 	}
@@ -1557,11 +1580,7 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 // change's wiring.
 type reviewReadySource struct {
 	source  ops.DeploySource
-	setup   string
-	pool    string
-	dynamic bool
-	public  bool
-	port    int
+	binding previewBinding
 	path    *string
 	tree    *string
 	check   *ops.ReviewReadiness
@@ -1604,24 +1623,26 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		}
 		return ops.CommitSource{}, fmt.Errorf("open stage source: %w", err)
 	}
+	own, setup := s.binding.own(opened.ZeropsYaml), s.binding.part.Setup
 	listener, listens := devsup.Server{}, false
-	if !s.public && s.dynamic && s.pool != "" {
-		listener, listens = reviewDeclaredListener(opened.DevServersJSON, s.pool)
+	if !own.http && own.dynamic && own.pool != "" {
+		listener, listens = reviewDeclaredListener(opened.DevServersJSON, own.pool)
 	}
-	stage, err := ops.ReviewStageSetup(opened.ZeropsYaml, s.setup, s.port, s.public || listens, s.dynamic)
+	port, _ := ops.PreferredHTTPPort(own.stage.Ports)
+	stage, err := ops.ReviewStageSetup(opened.ZeropsYaml, setup, port.Port, own.http || listens, own.dynamic)
 	if err != nil {
 		_ = opened.Archive.Close()
 		var missingPort *ops.ReviewStagePortError
 		if listens && errors.As(err, &missingPort) {
-			err = fmt.Errorf("part %s's dev server %s listens on %d; setup %s declares no HTTP port in run.ports: add the port and a real start",
-				s.setup, listener.Name, listener.Port, s.setup)
+			err = fmt.Errorf("part %s's dev server %s listens on %d; setup %s declares no HTTP port in run.ports: add the port and a real start, or for a worker take the port off the dev server",
+				setup, listener.Name, listener.Port, setup)
 		}
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
 	}
 	yaml := stage.Yaml
-	*s.path, *s.tree, *s.check, *s.serves = stage.Path, opened.Tree, ops.ReviewReadinessOf(yaml, s.setup), stage.HTTPPort
+	*s.path, *s.tree, *s.check, *s.serves = stage.Path, opened.Tree, ops.ReviewReadinessOf(yaml, setup), stage.HTTPPort
 	if s.wire != nil {
-		yaml, err = ops.WirePreviewSetup(yaml, s.setup, s.wire)
+		yaml, err = ops.WirePreviewSetup(yaml, setup, s.wire)
 		if err != nil {
 			_ = opened.Archive.Close()
 			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}
@@ -1633,14 +1654,15 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 
 // reviewDeclaredListener is the candidate declaration's proof that this
 // pooled part serves HTTP. Entries naming another pool or no pool say nothing
-// about this part; an entry without a port is a worker.
+// about this part; an entry without a port is a worker, and zcp's own static
+// server stays declared after a change turns the static site into a worker.
 func reviewDeclaredListener(body, pool string) (devsup.Server, bool) {
 	declaration, err := devsup.ParseDeclaration([]byte(body))
 	if err != nil {
 		return devsup.Server{}, false
 	}
 	for _, server := range declaration.Servers {
-		if server.Service == pool && server.Port > 0 {
+		if server.Service == pool && server.Port > 0 && !staticServer(server) {
 			return server, true
 		}
 	}

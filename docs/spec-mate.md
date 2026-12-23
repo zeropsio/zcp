@@ -2678,11 +2678,14 @@ port. Whether a candidate serves HTTP is its own prepared setup's answer, by one
 (`ops.ReviewStageSetup`), never its main's preview's: a dynamic setup serves on the port its
 readiness names, else its preferred `run.ports` port with `httpSupport` (several ports included),
 also where it replaces a placeholder that served nothing; a static or implicit-web setup serves on
-the platform port where its main's preview serves HTTP; a setup with no HTTP port (a worker, an
+port 80; a setup with no HTTP port (a worker, an
 `exec` readiness, an `httpGet` readiness on a port no `httpSupport` declares) serves none and is
-judged by its active version and running service, with no HTTP probe and no subdomain; a dynamic
-setup whose main's preview served HTTP and that declares no HTTP port fails in build, naming the
-setup. A candidate that serves HTTP is probed on its private hostname and port (custom domains and a
+judged by its active version and running service, with no HTTP probe and no subdomain, also where
+its main's preview served HTTP; a dynamic setup with no HTTP port whose pool's dev server listens
+on one fails in build, naming both. zcp's own static server is no such dev server: it stays
+declared after a change turns a static site into a worker. A run reads the setup before it imports
+the part's preview, so its subdomain and its row in the previews' table follow the same kind
+(`TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup`). A candidate that serves HTTP is probed on its private hostname and port (custom domains and a
 disabled subdomain do not change the probe), passes on 2xx and 3xx and fails in health on 4xx and
 5xx, and gets its subdomain after it passes the readiness check
 (`TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares`,
@@ -2912,15 +2915,17 @@ commit>`, never built twice. Each such deploy that goes active runs PA-1's deplo
 stage (`docs/spec-workflows.md` §8 O3), so its subdomain is switched on once where its public-access
 intent allows and a person opens `main` at its address; so does a pass that finds a stage already
 running `main` with no address, so a stage the stand-up made without one gets it without waiting
-for `main` to move. Once is zcp's own record (the stage's `subdomainEnabledByZcpAt`): the platform
-keeps no history of a subdomain's switches a pass could read whole, so a subdomain someone switched
-off before zcp ever switched it on is switched on once, and one zcp switched on that is off while
-its version has an HTTP port is never switched on again: a person closed it. Zerops itself switches
+for `main` to move. Once is zcp's own record (the stage's `subdomainEnabledByZcpAt`): Zerops keeps
+about a day of a subdomain's switches, so one zcp switched on that is off while its version has an
+HTTP port, with no switch in that history, is never switched on again: a person closed it. Zerops itself switches
 the subdomain off when a version with no HTTP port goes live. zcp then drops the record and keeps the
 intent, so the next `main` with a port gets its address (MR-FIRSTPORT). A person's switch-off runs a
 `stack.disableSubdomainAccess` process and Zerops's own does not, so the newest request to
-switch the subdomain, however it ended, says whether a person closed it. zcp also records what it observes before each deploy, since
-that history is short: a person's close stays closed through a `main` without a port. A commit whose deploy failed on the stage is left failed until `main`
+switch the subdomain, however it ended, decides in both directions: a request to switch it off
+closes it, and a request to switch it on opens it again, also after `zerops_subdomain disable` or a
+plan that kept it private. zcp also records what it observes before each deploy, since that history
+is short: a person's close stays closed through a `main` without a port, and an address a person
+opened again comes back after one. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).

@@ -238,17 +238,17 @@ func IsPlatformSubdomain(domain string) bool {
 	return strings.HasSuffix(name, platformSubdomainSuffix)
 }
 
-// SubdomainSwitchedOff reports whether the newest request to switch serviceID's
-// subdomain, in the project's process history, asked for it off, however its
-// process ended. Zerops starts no process when it switches a subdomain off
-// itself, as a version with no HTTP port goes live.
-func SubdomainSwitchedOff(ctx context.Context, client platform.Client, projectID, serviceID string) (bool, error) {
+// AskedSubdomain answers what the newest request to switch serviceID's
+// subdomain asked for, on or off, however its process ended, and "" when the
+// project's process history holds none. Zerops starts no process when it switches
+// a subdomain off itself, as a version with no HTTP port goes live.
+func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serviceID string) (topology.SubdomainState, error) {
 	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
 	if err != nil {
-		return false, fmt.Errorf("list the project's processes: %w", err)
+		return "", fmt.Errorf("list the project's processes: %w", err)
 	}
 	var newest time.Time
-	off := false
+	var asked topology.SubdomainState
 	for _, p := range processes {
 		action := actionNameMap[p.ActionName]
 		if (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) ||
@@ -257,13 +257,17 @@ func SubdomainSwitchedOff(ctx context.Context, client platform.Client, projectID
 		}
 		created, err := time.Parse(time.RFC3339, p.Created)
 		if err != nil {
-			return false, fmt.Errorf("parse the start of process %s %q: %w", p.ID, p.Created, err)
+			return "", fmt.Errorf("parse the start of process %s %q: %w", p.ID, p.Created, err)
 		}
-		if created.After(newest) {
-			newest, off = created, action == liveOpActionSubdomainDisable
+		if !created.After(newest) {
+			continue
+		}
+		newest, asked = created, topology.SubdomainOff
+		if action == liveOpActionSubdomainEnable {
+			asked = topology.SubdomainOn
 		}
 	}
-	return off, nil
+	return asked, nil
 }
 
 // hasLiveSubdomainEnable reports whether a live process is currently enabling

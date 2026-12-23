@@ -396,7 +396,8 @@ func mainRunWords(stage WhereStage) string {
 	switch stage.MainRun {
 	case "running":
 		if at == "" {
-			return "; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover"
+			return "; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover. " +
+				"Without one, zcp switches it on itself once a merge gives main an HTTP port, unless a person switched it off"
 		}
 		return "; main is built and serves" + at + ": that is its address"
 	case "asleep":

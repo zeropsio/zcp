@@ -113,7 +113,7 @@ func openMainsPreview(ctx context.Context, client platform.Client, httpClient op
 // preview with the version it runs now (PA-2), and reports whether that version
 // has no HTTP port. It runs before and after each deploy of main: once a version
 // without a port is live, only the project's process history, which is short,
-// shows whether a person switched the subdomain off.
+// shows whether a person switched the subdomain.
 func recordMainsPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir, hostname string) (portless bool, err error) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil {
@@ -127,22 +127,18 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 		return false, nil
 	}
 	portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
-	if rec := meta.PublicAccessFor(hostname); rec.SubdomainEnabledByZcpAt == "" || rec.Intent == topology.PublicAccessNone {
-		return portless, nil
-	}
 	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
 	if err != nil {
 		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
 	}
-	if portless && obs.Observed.Subdomain == topology.SubdomainOff {
-		closed, err := ops.SubdomainSwitchedOff(ctx, client, projectID, svc.ID)
-		if err != nil {
-			return false, fmt.Errorf("read who switched off the subdomain of %s: %w", hostname, err)
+	obs.Observed.Portless = portless
+	if obs.Observed.Subdomain == topology.SubdomainOff || meta.PublicAccessFor(hostname).Intent == topology.PublicAccessNone {
+		if obs.Observed.Asked, err = ops.AskedSubdomain(ctx, client, projectID, svc.ID); err != nil {
+			return false, fmt.Errorf("read who switched the subdomain of %s: %w", hostname, err)
 		}
-		obs.Observed.Portless = !closed
 	}
 	if err := workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
-		rec, changed := topology.ReconcilePublicAccess(m.PublicAccessFor(hostname), obs.Observed)
+		rec, changed := reconcilePublicAccess(m.PublicAccessFor(hostname), obs.Observed)
 		if !changed {
 			return workflow.ErrSkipWrite
 		}
@@ -152,6 +148,18 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 		return false, fmt.Errorf("record the public access of %s: %w", hostname, err)
 	}
 	return portless, nil
+}
+
+// reconcilePublicAccess is topology.ReconcilePublicAccess for a record to be
+// kept. A subdomain a person switched on is stamped as zerops_subdomain enable
+// stamps it, so zcp never switches it on again once a person closes it.
+func reconcilePublicAccess(rec topology.PublicAccessRecord, obs topology.PublicAccessObserved) (topology.PublicAccessRecord, bool) {
+	out, changed := topology.ReconcilePublicAccess(rec, obs)
+	if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain &&
+		obs.Subdomain != topology.SubdomainOff && out.SubdomainEnabledByZcpAt == "" {
+		out.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	return out, changed
 }
 
 // ensurePublicAccessAt is ensurePublicAccess's body. listener nil derives
@@ -199,7 +207,7 @@ func ensurePublicAccessAt(
 	obs.Observed.Listener = listener
 
 	rec := meta.PublicAccessFor(hostname)
-	rec2, changed := topology.ReconcilePublicAccess(rec, obs.Observed)
+	rec2, changed := reconcilePublicAccess(rec, obs.Observed)
 	if changed && meta != nil {
 		persistPublicAccess(stateDir, hostname, rec2)
 	}

@@ -17,9 +17,9 @@ const (
 	// PublicAccessDomain means a custom domain routes to this service
 	// (PA-3) — derived only, never planned; domains always win.
 	PublicAccessDomain PublicAccessIntent = "domain"
-	// PublicAccessNone means the runtime is internal-only by intent — either
-	// an explicit `zerops_subdomain disable`, or the user switched the
-	// subdomain off after zcp's one-time auto-enable stamp (PA-2).
+	// PublicAccessNone means the runtime is internal-only by intent — planned
+	// so, or a person switched the subdomain off, here or in Zerops (PA-2). It
+	// ends when a person switches the subdomain on.
 	PublicAccessNone PublicAccessIntent = "none"
 )
 
@@ -67,6 +67,9 @@ type PublicAccessObserved struct {
 	// Portless is true when the version the runtime runs declares no HTTP port.
 	// Zerops itself switches the subdomain off when such a version goes live.
 	Portless bool
+	// Asked is what the newest request to switch the subdomain asked for: on, off,
+	// or "" when the request is unknown.
+	Asked SubdomainState
 }
 
 // PublicAccessRecord is what ServiceMeta persists per hostname (E9): the
@@ -87,22 +90,36 @@ type PublicAccessRecord struct {
 //
 // Rules, in order:
 //  1. Domains ≠ ∅ ⇒ Intent = domain (PA-3) — domains win over everything.
-//  2. Stamped ∧ observed off ∧ Portless ∧ Intent ∈ {auto, subdomain} ⇒ the
-//     stamp is cleared (PA-2 — Zerops switched it off with the port, nobody did).
-//  3. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain, domain} ⇒ Intent = none
+//  2. Intent = none ∧ Asked on, or on/enabling with Asked unknown ⇒ Intent =
+//     subdomain (PA-2 — a person switched it on again). While it is off, the
+//     stamp is cleared too.
+//  3. Observed off ∧ Asked off ∧ Intent ∈ {auto, subdomain} ⇒ Intent = none
+//     (PA-2 — a person switched it off, stamped or not).
+//  4. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain} ∧ (Asked on ∨
+//     Portless) ⇒ the stamp is cleared (PA-2 — Zerops switched it off with the
+//     port, nobody did).
+//  5. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain, domain} ⇒ Intent = none
 //     (PA-2 — the user switched it off after zcp's one-time auto-enable).
-//  4. Remaining domain intent ⇒ Intent = auto (PA-3 — the domain was removed).
-//  5. Otherwise unchanged.
+//  6. Remaining domain intent ⇒ Intent = auto (PA-3 — the domain was removed).
+//  7. Otherwise unchanged.
 func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (PublicAccessRecord, bool) {
 	out := rec
+	off := obs.Subdomain == SubdomainOff
+	open := rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain
+	running := obs.Subdomain == SubdomainOn || obs.Subdomain == SubdomainEnabling
 	switch {
 	case len(obs.Domains) > 0:
 		out.Intent = PublicAccessDomain
-	case rec.SubdomainEnabledByZcpAt != "" && obs.Subdomain == SubdomainOff && obs.Portless &&
-		(rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain):
+	case rec.Intent == PublicAccessNone && (obs.Asked == SubdomainOn || (obs.Asked == "" && running)):
+		out.Intent = PublicAccessSubdomain
+		if off {
+			out.SubdomainEnabledByZcpAt = ""
+		}
+	case open && off && obs.Asked == SubdomainOff:
+		out.Intent = PublicAccessNone
+	case rec.SubdomainEnabledByZcpAt != "" && open && off && (obs.Asked == SubdomainOn || obs.Portless):
 		out.SubdomainEnabledByZcpAt = ""
-	case rec.SubdomainEnabledByZcpAt != "" && obs.Subdomain == SubdomainOff &&
-		(rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain || rec.Intent == PublicAccessDomain):
+	case rec.SubdomainEnabledByZcpAt != "" && off && (open || rec.Intent == PublicAccessDomain):
 		out.Intent = PublicAccessNone
 	case rec.Intent == PublicAccessDomain:
 		out.Intent = PublicAccessAuto

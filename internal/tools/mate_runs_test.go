@@ -1156,9 +1156,10 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // Zerops switches a stage's subdomain off when a main without a port goes live.
 // The next main with a port gets its address, unless a person switched the
 // subdomain off while the main before had a port, also during the deploy.
-// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !closed → obs.Observed.Portless = closed
-// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = !closed → obs.Observed.Portless = !closed || true
-// witness: internal/ops/public_access.go | if created.After(newest) { → if created.After(newest) || true {
+// A person who switches a closed subdomain on again opens it for good.
+// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = portless → _ = portless
+// witness: internal/tools/deploy_subdomain.go | if obs.Observed.Subdomain == topology.SubdomainOff || meta.PublicAccessFor(hostname).Intent == topology.PublicAccessNone { → if false {
+// witness: internal/ops/public_access.go | if !created.After(newest) { → if false && !created.After(newest) {
 // witness: internal/ops/public_access.go | (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) → action != liveOpActionSubdomainDisable
 // witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
@@ -1169,18 +1170,29 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 	switched := func(to, day, status string) platform.Process {
 		return platform.Process{ID: "p-" + to, ActionName: "stack." + to + "SubdomainAccess", Status: status, Created: "2026-12-" + day + "T10:00:00.5Z"}
 	}
+	zcps := topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: stamp}
+	closed := topology.PublicAccessRecord{Intent: topology.PublicAccessNone, SubdomainEnabledByZcpAt: stamp}
+	planned := topology.PublicAccessRecord{Intent: topology.PublicAccessNone}
 	for _, tc := range []struct {
 		name     string
+		rec      topology.PublicAccessRecord
 		on       bool               // the subdomain while the main with a port still ran
 		switches []platform.Process // the subdomain's switches, oldest last
 		want     int
 	}{
-		{"on until the port went", true, nil, 1},
-		{"switched off by a person", false, nil, 0},
-		{"switched off by a person during the deploy", true, []platform.Process{switched("disable", "20", platform.ProcessStatusFinished), switched("enable", "01", platform.ProcessStatusFinished)}, 0},
-		{"switched off and on again", true, []platform.Process{switched("enable", "21", platform.ProcessStatusFinished), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
-		{"a switch-off still waiting behind the deploy", true, []platform.Process{switched("disable", "20", platform.ProcessStatusPending)}, 0},
-		{"switched off, then on without a port to serve", true, []platform.Process{switched("enable", "21", platform.ProcessStatusFailed), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
+		{"closed, then switched on again in Zerops", closed, true, nil, 1},
+		{"planned private, then switched on in Zerops", planned, true, nil, 1},
+		{"closed, then switched on while main had no port", closed, false, []platform.Process{switched("enable", "21", platform.ProcessStatusFailed), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
+		{"closed, on and closed again", closed, true, []platform.Process{switched("disable", "22", platform.ProcessStatusFinished), switched("enable", "21", platform.ProcessStatusFinished)}, 0},
+		{"closed", closed, false, nil, 0},
+		{"planned private", planned, false, nil, 0},
+		{"never switched on by zcp, closed by a person", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}, false, []platform.Process{switched("disable", "20", platform.ProcessStatusFinished)}, 0},
+		{"on until the port went", zcps, true, nil, 1},
+		{"switched off by a person", zcps, false, nil, 0},
+		{"switched off by a person during the deploy", zcps, true, []platform.Process{switched("disable", "20", platform.ProcessStatusFinished), switched("enable", "01", platform.ProcessStatusFinished)}, 0},
+		{"switched off and on again", zcps, true, []platform.Process{switched("enable", "21", platform.ProcessStatusFinished), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
+		{"a switch-off still waiting behind the deploy", zcps, true, []platform.Process{switched("disable", "20", platform.ProcessStatusPending)}, 0},
+		{"switched off, then on without a port to serve", zcps, true, []platform.Process{switched("enable", "21", platform.ProcessStatusFailed), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
 	} {
 		stage := runsTestService("apistage", 3000, "v-port")
 		stage.ProjectID, stage.SubdomainAccess = "project", tc.on
@@ -1190,7 +1202,7 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 		stateDir := t.TempDir()
 		meta := runsTestPair("api", "apipool", "apistage")
 		meta.Mode = topology.PlanModeStandard
-		meta.SetPublicAccess("apistage", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: stamp})
+		meta.SetPublicAccess("apistage", tc.rec)
 		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
 			t.Fatal(err)
 		}
@@ -1225,6 +1237,16 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 		if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.want {
 			t.Errorf("%s: apistage's subdomain was switched on %d times once main had a port again, want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+// witness: internal/tools/deploy_subdomain.go | if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain && → if false && changed &&
+func TestReconcilePublicAccess_MRFirstPort_APersonsSwitchOnIsStamped(t *testing.T) {
+	t.Parallel()
+	opened, _ := reconcilePublicAccess(topology.PublicAccessRecord{Intent: topology.PublicAccessNone}, topology.PublicAccessObserved{Subdomain: topology.SubdomainOn})
+	closed, _ := reconcilePublicAccess(opened, topology.PublicAccessObserved{Subdomain: topology.SubdomainOff})
+	if opened.Intent != topology.PublicAccessSubdomain || closed.Intent != topology.PublicAccessNone {
+		t.Errorf("a planned private main a person opened is recorded %+v, and %+v once closed; want subdomain, then none", opened, closed)
 	}
 }
 

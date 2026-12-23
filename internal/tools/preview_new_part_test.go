@@ -225,7 +225,7 @@ func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *te
 	}
 }
 
-// witness: internal/tools/review_build_run.go | } else if stage := r.stages[mark.Part]; stage != nil { → } else if stage := r.stages[mark.Part]; stage == nil {
+// witness: internal/tools/review_build_run.go | if stage := r.stages[mark.Part]; stage != nil { → if stage := r.stages[mark.Part]; stage == nil {
 func TestPreviewPlace_NPAddedPorts_ANewPartsRowTakesItsBindingsPorts(t *testing.T) {
 	t.Parallel()
 	site := hq.PreviewPart{Repo: "app", Part: "sitestage", Setup: "site", Role: topology.PreviewChanged}

@@ -712,9 +712,9 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | s.public || listens → s.public
+// witness: internal/tools/review_build_run.go | own.http || listens → own.http
 // witness: internal/ops/review_readiness.go | if dynamic { → if false {
-// witness: internal/tools/review_build_run.go | public: part.binding.http, port: port.Port, → public: part.binding.http, port: port.Port * 0,
+// witness: internal/tools/review_build_run.go | setup, port.Port, own.http || listens → setup, port.Port*0, own.http || listens
 func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	t.Parallel()
 	const (
@@ -2216,6 +2216,9 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 				return answer, nil
 			})
 			source := reviewTestSource{yaml: "zerops:\n  - setup: base\n    run:\n      healthCheck:\n        httpGet:\n          path: /ready\n  - setup: api\n    extends: base\n"}
+			if tc.http {
+				source.yaml += "    run:\n      ports:\n        - port: 80\n          httpSupport: true\n"
+			}
 			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewTestRun(t, d, &report, source)
 			part, _, err := previewTestPass(t, &run, binding, partUnread)
@@ -2470,6 +2473,107 @@ func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *tes
 	}
 }
 
+// witness: internal/tools/review_build_take.go | b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base) → _ = entry.Run.Base
+// witness: internal/tools/review_build_take.go | b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) → b.http = b.http || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
+// witness: internal/tools/review_build_run.go | own, setup := s.binding.own(opened.ZeropsYaml), s.binding.part.Setup → own, setup := s.binding, s.binding.part.Setup
+// witness: internal/tools/review_build_run.go | server.Service == pool && server.Port > 0 && !staticServer(server) { → server.Service == pool && server.Port > 0 {
+func TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup(t *testing.T) {
+	t.Parallel()
+	const (
+		worker = "zerops:\n  - setup: api\n    run:\n      base: alpine/nodejs@26\n      start: node worker.js\n"
+		web    = "zerops:\n  - setup: api\n    run:\n      base: alpine/nodejs@26\n      start: node server.js\n      ports:\n        - port: 3000\n          httpSupport: true\n"
+		static = "zerops:\n  - setup: api\n    run:\n      base: alpine/static@1.0\n"
+		php    = "zerops:\n  - setup: api\n    run:\n      base: php-nginx@8.4\n"
+	)
+	served, own := []platform.Port{{Port: 80, Scheme: "http"}}, []platform.Port{{Port: 3000, Scheme: "http"}}
+	staticServer := `{"version":1,"servers":[{"name":"apipool","port":3999,"command":"npx --yes node-http-server@9.0.2 --port 3999","service":"apipool","preview":true}]}`
+	for _, tc := range []struct {
+		name, main string
+		mainPorts  []platform.Port
+		yaml       string
+		devServers string
+		// candidatePorts are the ports Zerops reads of the deployed candidate.
+		candidatePorts []platform.Port
+		want           hq.PreviewBuildState
+		probe, reason  string
+	}{
+		{name: "static turned worker", main: "alpine/static@1.0", mainPorts: served, yaml: worker, want: hq.PreviewBuildPassed},
+		{name: "static turned worker, its static dev server still declared", main: "alpine/static@1.0", mainPorts: served, yaml: worker, devServers: staticServer, want: hq.PreviewBuildPassed},
+		{name: "web turned worker", main: "nodejs@22", mainPorts: own, yaml: worker, want: hq.PreviewBuildPassed},
+		{name: "web turned worker, its dev server still listening", main: "nodejs@22", mainPorts: own, yaml: worker,
+			devServers: `{"version":1,"servers":[{"name":"apipool","port":3000,"command":"npm run dev","service":"apipool"}]}`,
+			want:       hq.PreviewBuildFailed, reason: "take the port off the dev server"},
+		{name: "static turned web", main: "alpine/static@1.0", mainPorts: served, yaml: web, candidatePorts: own, want: hq.PreviewBuildPassed, probe: "http://apic7:3000/"},
+		{name: "worker turned web", main: "nodejs@22", yaml: web, candidatePorts: own, want: hq.PreviewBuildPassed, probe: "http://apic7:3000/"},
+		{name: "worker turned static", main: "nodejs@22", yaml: static, candidatePorts: served, want: hq.PreviewBuildPassed, probe: "http://apic7:80/"},
+		{name: "web turned PHP", main: "nodejs@22", mainPorts: own, yaml: php, candidatePorts: served, want: hq.PreviewBuildPassed, probe: "http://apic7:80/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			preview := previewTestPreview()
+			preview.Ports = nil
+			mock := previewTestServices(d.client.(*platform.Mock), preview).
+				WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
+			stage := &previewPublicStage{Mock: mock, service: preview, ports: tc.candidatePorts}
+			d.client = &previewSubmission{Client: stage}
+			var probed []string
+			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if url := req.URL.String(); !slices.Contains(probed, url) {
+					probed = append(probed, url)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
+			run := previewTestRun(t, d, &report, reviewTestSource{yaml: tc.yaml, devServers: tc.devServers})
+			run.subdomainHost = "test.prg1.zerops.app"
+			previewTestValues(&run, mock, nil, tc.yaml)
+			binding := previewTestBinding()
+			binding.pool, binding.dynamic, binding.http = "apipool", tc.main == "nodejs@22", tc.mainPorts != nil
+			binding.stage.Ports, binding.stage.SubdomainAccess = tc.mainPorts, tc.mainPorts != nil
+			binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName = tc.main
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			if err := run.run(t.Context(), []previewBinding{binding}, &result); err != nil {
+				t.Fatal(err)
+			}
+			part, want := result.Parts[0], []string(nil)
+			if tc.probe != "" {
+				want = []string{tc.probe}
+			}
+			if result.Outcome != tc.want || !slices.Equal(probed, want) || stage.service.SubdomainAccess != (tc.probe != "") || !strings.Contains(part.Reason, tc.reason) {
+				t.Fatalf("outcome %s, part %+v, probed %q, subdomain %v; want %s, probed %q", result.Outcome, part, probed, stage.service.SubdomainAccess, tc.want, want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | parts[i].binding = binding.own(body) → _ = binding.own(body)
+// witness: internal/tools/review_build_run.go | r.stages[binding.part.Part] = parts[i].binding.stage → _ = parts[i].binding.stage
+func TestPreviewPlace_RBOwnKind_TheImportAndTheTableFollowTheCandidatesSetup(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	run := previewTestRun(t, d, &previewReport{}, reviewTestSource{})
+	run.subdomainHost = "test.prg1.zerops.app"
+	previewTestValues(&run, d.client.(*platform.Mock), nil, "zerops:\n  - setup: api\n    run:\n      base: alpine/nodejs@26\n      ports:\n        - port: 3000\n          httpSupport: true\n")
+	// Main's preview is a worker: it serves no port.
+	main := previewTestBinding()
+	main.stage.Ports, main.stage.SubdomainAccess = nil, false
+	run.stages = map[string]*platform.ServiceStack{"apistage": main.stage}
+	run.view = previewView{services: []platform.ServiceStack{*main.stage}, previews: []ops.PreviewService{{Service: previewTestPreview(),
+		Mark: topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}}}}
+	parts := []previewPart{{binding: main}}
+
+	run.readKinds(t.Context(), parts)
+
+	_, place := run.place()
+	if address := place.Rows["apistage"].Addresses[3000]; !parts[0].binding.http || address != "https://apic7-test-3000.prg1.zerops.app" {
+		t.Errorf("a worker turned web is imported with a subdomain %v and named to its callers at %q; want its own port 3000", parts[0].binding.http, address)
+	}
+}
+
 // witness: internal/tools/review_build_run.go | return pinnedSource{DeploySource: r.plain, commit: b.main} → return r.plain
 // witness: internal/tools/review_build_run.go | return s.DeploySource.Open(ctx, repository, s.commit) → return s.DeploySource.Open(ctx, repository, "")
 func TestPreviewStage_RBCallerMain_ACallerIsReadAtItsMain(t *testing.T) {
@@ -2525,7 +2629,7 @@ func TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares(t *test
 		{"several ports, no readiness: the preferred one", app(twoPorts, ""), 0, false, true, 9000, "/", false},
 		{"worker with an exec readiness", app("", readyExec), 0, false, true, 0, "", false},
 		{"worker with an HTTP readiness and no HTTP port", app(tcpPort, readyAt), 0, false, true, 0, "/health", false},
-		{"web turned worker", app("", ""), 80, true, true, 0, "", true},
+		{"a listening dev server and no HTTP port", app("", ""), 0, true, true, 0, "", true},
 		{"static web keeps the platform port", static, 80, true, false, 80, "/", false},
 		{"static that serves nothing public", static, 0, false, false, 0, "", false},
 	} {
@@ -3197,10 +3301,9 @@ func TestPreviewBuild_RBSettlement_ReportsTheObservedResult(t *testing.T) {
 				var journal []string
 				report := previewReport{hq: hqc, buildID: "build-1", waits: &previewWaits{},
 					last: hq.PreviewBuildProgress{TakeID: "take-1"}, log: func(line string) { journal = append(journal, line) }}
-				source := reviewTestSource{yaml: "zerops: [{setup: api, run: {healthCheck: {httpGet: {path: /ready}}}}]"}
+				source := reviewTestSource{yaml: "zerops: [{setup: api, run: {ports: [{port: 80, httpSupport: true}], healthCheck: {httpGet: {path: /ready}}}}]"}
 				run := previewTestRun(t, d, &report, source)
 				binding := previewTestBinding()
-				binding.http = true
 				result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
 					Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part, Outcome: previewNotRun}}}
 				runErr := run.run(t.Context(), []previewBinding{binding}, &result)

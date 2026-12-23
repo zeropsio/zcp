@@ -224,7 +224,8 @@ func TestWhere_WHMAINRUN_StageLineSaysItsMainRunsState(t *testing.T) {
 	for _, tc := range []struct{ state, failed, address, want string }{
 		{"building", "", "", "runs main 7e2d4c1; main's new version is building"},
 		{"running", "", "https://apistage-1c2d.prg1.zerops.app", "runs main 7e2d4c1; main is built and serves at https://apistage-1c2d.prg1.zerops.app: that is its address"},
-		{"running", "", "", "runs main 7e2d4c1; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover"},
+		{"running", "", "", "runs main 7e2d4c1; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover. " +
+			"Without one, zcp switches it on itself once a merge gives main an HTTP port, unless a person switched it off"},
 		{"asleep", "", "https://apistage-1c2d.prg1.zerops.app", "runs main 7e2d4c1; main is built and asleep at https://apistage-1c2d.prg1.zerops.app: opening it wakes it"},
 		{"failed", "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432", "", "runs main 7e2d4c1; main's newest build failed at 9f8e7d6"},
 		{"", "", "", "runs main 7e2d4c1"},

@@ -2,7 +2,10 @@ package topology
 
 import "testing"
 
-// witness: internal/topology/public_access.go | rec.Intent == PublicAccessSubdomain || rec.Intent == PublicAccessDomain): → rec.Intent == PublicAccessSubdomain):
+// witness: internal/topology/public_access.go | off && (open || rec.Intent == PublicAccessDomain): → off && open:
+// witness: internal/topology/public_access.go | (obs.Asked == SubdomainOn || (obs.Asked == "" && running)): → false:
+// witness: internal/topology/public_access.go | (obs.Asked == "" && running) → running
+// witness: internal/topology/public_access.go | case open && off && obs.Asked == SubdomainOff: → case false:
 func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -90,6 +93,34 @@ func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 			wantChange: false,
 		},
 		{
+			name:       "none, on => subdomain",
+			rec:        PublicAccessRecord{Intent: PublicAccessNone, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOn},
+			wantIntent: PublicAccessSubdomain,
+			wantChange: true,
+		},
+		{
+			name:       "none, still on while a person's switch-off runs => none, unchanged",
+			rec:        PublicAccessRecord{Intent: PublicAccessNone, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOn, Asked: SubdomainOff},
+			wantIntent: PublicAccessNone,
+			wantChange: false,
+		},
+		{
+			name:       "auto+nostamp+off, asked off => none",
+			rec:        PublicAccessRecord{Intent: PublicAccessAuto},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Asked: SubdomainOff},
+			wantIntent: PublicAccessNone,
+			wantChange: true,
+		},
+		{
+			name:       "none, off, asked on => subdomain",
+			rec:        PublicAccessRecord{Intent: PublicAccessNone},
+			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Asked: SubdomainOn},
+			wantIntent: PublicAccessSubdomain,
+			wantChange: true,
+		},
+		{
 			name:       "none+domains => domain",
 			rec:        PublicAccessRecord{Intent: PublicAccessNone},
 			obs:        PublicAccessObserved{Domains: []string{"example.com"}},
@@ -118,7 +149,7 @@ func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 	}
 }
 
-// witness: internal/topology/public_access.go | obs.Subdomain == SubdomainOff && obs.Portless && → obs.Subdomain == SubdomainOff && false &&
+// witness: internal/topology/public_access.go | (obs.Asked == SubdomainOn || obs.Portless): → obs.Asked == SubdomainOn:
 func TestReconcilePublicAccess_PAPortless_ClearsTheStampAndKeepsTheIntent(t *testing.T) {
 	t.Parallel()
 	for _, intent := range []PublicAccessIntent{PublicAccessAuto, PublicAccessSubdomain} {

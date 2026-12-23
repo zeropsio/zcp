@@ -30,9 +30,9 @@ type previewBinding struct {
 	stage   *platform.ServiceStack
 	pool    string
 	dynamic bool
-	// http: the part's main's preview serves HTTP, so its candidate must
-	// too (its readiness is wired to an HTTP port); a candidate whose own
-	// setup declares one serves HTTP whatever main's preview serves.
+	// http: the part serves HTTP, so its readiness is wired to an HTTP port
+	// of stage's. A run reads it, dynamic and stage's ports from the part's
+	// own setup (own).
 	http bool
 	// main is the main of the part's repository the run builds against: the
 	// one the take named for a part the change touches, its repository's at
@@ -341,6 +341,28 @@ func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app 
 	return bindings, nil
 }
 
+// own is b with its kind and its ports read from its setup in body, the
+// zerops.yaml its copy runs, never from its main's preview, which can be of
+// another kind: a change turns a static site into a worker. A setup that names
+// no run.base runs its main's preview's; a body without the setup leaves b as
+// it is, and the part fails at its submit.
+func (b previewBinding) own(body string) previewBinding {
+	doc, err := ops.ParseZeropsYmlContent([]byte(body), "")
+	if err != nil || doc == nil {
+		return b
+	}
+	found := doc.FindEntry(b.part.Setup)
+	if found == nil {
+		return b
+	}
+	entry, stage := *found, *b.stage
+	entry.Run.Base = cmp.Or(strings.TrimSpace(entry.Run.Base), stage.ServiceStackTypeInfo.ServiceStackTypeVersionName)
+	stage.Ports, b.stage = newPartPreviewPorts(entry), &stage
+	b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base)
+	b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
+	return b
+}
+
 // previewAddedStage is the main's preview of part, a part of pool whose stage
 // the project does not run, as the change adds it (docs/spec-mate.md §2.8b
 // B-10): a setup of its pair is on the change's head in its repository (at)
@@ -441,8 +463,8 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 	return stage, false, nil
 }
 
-// newPartPreviewPorts are the ports the preview of a part a change adds
-// serves on, from the setup the change adds for it. A static, nginx or PHP
+// newPartPreviewPorts are the ports a part's preview serves on, from the setup
+// its copy runs: one the change adds, or the part's own. A static, nginx or PHP
 // runtime keeps the platform's HTTP port 80, whether or not its setup
 // declares a port (§2.8a.6): it comes first, and a declared 80 is not listed
 // again. Any other runtime serves on what it declares, HTTP where it says so.
