@@ -865,28 +865,29 @@ func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 // handoverCopiesRefusal runs handoverConfigRefusal on the copy of each
 // repository the hand-over names, by repository; what it says of a copy other
 // than the addressed one, target's, names that copy first.
-func handoverCopiesRefusal(ctx context.Context, deps ops.LeaseDeps, target changeTarget, number int, copies map[string]descriptionCopy, asked ops.Affecting) (string, error) {
-	var said strings.Builder
+func handoverCopiesRefusal(ctx context.Context, deps ops.LeaseDeps, target changeTarget, number int, copies map[string]descriptionCopy, asked ops.Affecting) (said handoverSaid, refusal error) {
 	for _, repo := range slices.Sorted(maps.Keys(copies)) {
-		words, err := handoverConfigRefusal(ctx, deps, target.AppID, repo, number, copies[repo], asked)
+		checked, err := handoverConfigRefusal(ctx, deps, target.AppID, repo, number, copies[repo], asked)
 		where := ""
 		if repo != target.Repo {
 			where = fmt.Sprintf("In %s, the copy of %s: ", copies[repo].name, repo)
 		}
-		var refusal *platform.PlatformError
-		if errors.As(err, &refusal) && where != "" {
-			named := *refusal
+		var refused *platform.PlatformError
+		if errors.As(err, &refused) && where != "" {
+			named := *refused
 			named.Message = where + named.Message
-			return "", &named
+			return handoverSaid{}, &named
 		}
 		if err != nil {
-			return "", err
+			return handoverSaid{}, err
 		}
-		if words != "" {
-			said.WriteString(" " + where + strings.TrimSpace(words))
+		if checked.reply != "" {
+			said.reply += " " + where + strings.TrimSpace(checked.reply)
 		}
+		said.lines = append(said.lines, checked.lines...)
+		said.compared = said.compared || checked.compared
 	}
-	return said.String(), nil
+	return said, nil
 }
 
 // reasonBuildOpen is HQ's refusal of added work while a build runs.
