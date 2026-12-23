@@ -111,7 +111,6 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 // witness: internal/tools/hq_change_description.go | return text, linesWithout(held, text), nil → return text, linesWithout(held, text), err
 // witness: internal/tools/hq_change_description.go | && !isPictureLine(line) && → &&
 // witness: internal/tools/hq_change_description.go | held = c.Description.Text → _ = c.Description.Text
-// witness: internal/tools/hq_change_description.go | || isPictureLine(lines[len(lines)-1])) { → ) {
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
 	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
@@ -183,6 +182,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 // A call that takes new pictures and gives no words drops the ones the kept
 // words end with.
 // witness: internal/tools/hq_change_description.go | if shoots { → if !shoots {
+// witness: internal/tools/hq_change_description.go | || isPictureLine(lines[len(lines)-1])) { → ) {
 func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, nil)
