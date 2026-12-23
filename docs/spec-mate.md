@@ -3084,7 +3084,9 @@ service answers 502, and after a start the subdomain answers on its first reques
 **Wiring.** Each place a part runs in has one **table**: for each part it holds there, its hostname
 there, its public address there (none for a part with no HTTP port) and its ports there: for each HTTP
 port of the part's stage setup, the port that answers it in that place. A Draft's lease answers it on
-its declared Preview server's port (DP-22), which may differ from the stage's; a preview and a group
+its declared Preview server's port (DP-22), which may differ from the stage's, and its table takes the
+stage's ports from the setup in the branch's checkout beside those main's preview serves: before a
+part's first merge main's preview is a placeholder without one (WR-FIRSTDRAFT); a preview and a group
 environment run the stage setup, so their ports are the stage's. A Draft's holds each part the
 branch's group leases: the lease's container hostname and its preview URL (`docs/spec-workflows.md`
 §8 DP-31). A change's previews' holds each affected part: its preview service (*The name*) and that
@@ -3113,7 +3115,8 @@ pool's image is rebuilt only to `main`'s setup (DP-45), never to the Draft's. A 
 whose deployed setup carries its `run.envVariables` and `build.envVariables` wired, and Zerops's
 pipeline builds it, so an address a build bakes in is the preview's; its vault values are wired at
 each of its builds (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
-repository. A value in a setup's `run.envVariables` beats a service variable of the same key, and
+repository. A stage has its own variables, not its pool's, so a hand-over whose pool calls a part
+nothing on its stage names is refused with the variable to set there (HC-CALLER). A value in a setup's `run.envVariables` beats a service variable of the same key, and
 Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.
 `TestWire_WRForms_EachFormMovesToTheTablesPlace`, `TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing`,
 `TestWire_WREnvironment_AGroupTierMovesEveryReference`, `TestWire_WRBuildList_APreviewBuildsWithItsWiredBuildValues`,

@@ -361,7 +361,7 @@ func (b previewBinding) own(body string) previewBinding {
 	}
 	entry, stage := *found, *b.stage
 	entry.Run.Base = cmp.Or(strings.TrimSpace(entry.Run.Base), stage.ServiceStackTypeInfo.ServiceStackTypeVersionName)
-	stage.Ports, b.stage = newPartPreviewPorts(entry), &stage
+	stage.Ports, b.stage = ops.SetupPorts(entry), &stage
 	b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base)
 	b.containers = ops.PreviewContainers(body, b.part.Setup)
 	b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
@@ -464,32 +464,8 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 		return nil, false, fmt.Errorf("the setup %q the change adds for %s names no run.base, so nothing types its preview", part.Setup, part.Part)
 	}
 	stage = &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
-		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: newPartPreviewPorts(setup)}
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup)}
 	return stage, false, nil
-}
-
-// newPartPreviewPorts are the ports a part's preview serves on, from the setup
-// its copy runs: one the change adds, or the part's own. A static, nginx or PHP
-// runtime keeps the platform's HTTP port 80, whether or not its setup
-// declares a port (§2.8a.6): it comes first, and a declared 80 is not listed
-// again. Any other runtime serves on what it declares, HTTP where it says so.
-func newPartPreviewPorts(setup ops.ZeropsYmlEntry) []platform.Port {
-	var ports []platform.Port
-	implicit := ops.IsImplicitWebServerType(setup.Run.Base)
-	if implicit {
-		ports = append(ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: "http"})
-	}
-	for _, port := range setup.Run.Ports {
-		if implicit && port.Port == 80 {
-			continue
-		}
-		declared := platform.Port{Port: port.Port, Protocol: "tcp"}
-		if port.HTTPSupport {
-			declared.Scheme = "http"
-		}
-		ports = append(ports, declared)
-	}
-	return ports
 }
 
 type previewVaultRevision struct {
