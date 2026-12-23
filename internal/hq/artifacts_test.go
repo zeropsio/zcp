@@ -42,7 +42,7 @@ func TestPublishArtifact_HFPaths_FilesGoOnceAtTheirWholePaths(t *testing.T) {
 			`{"artifact":{"id":"a1","url":"https://a.example/a/a1","title":"Report","createdAt":"2026-12-23T10:00:00Z","expiresAt":"2027-03-23T10:00:00Z","mateProjectId":"p","createdBy":null}}`))}, nil
 	})}}.Once()
 	files := []ArtifactFile{{Path: "index.html", Bytes: []byte("page")}, {Path: "img/chart.png", Bytes: []byte("chart")}}
-	made, err := client.PublishArtifact(t.Context(), "Report", files)
+	made, err := client.PublishArtifact(t.Context(), ArtifactUpload{Title: "Report", Files: files})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,12 +53,12 @@ func TestPublishArtifact_HFPaths_FilesGoOnceAtTheirWholePaths(t *testing.T) {
 		t.Errorf("answered %+v", made)
 	}
 	calls, status = 0, http.StatusServiceUnavailable
-	if _, err := client.PublishArtifact(t.Context(), "Report", files); !IsUnavailable(err) || calls != 1 {
+	if _, err := client.PublishArtifact(t.Context(), ArtifactUpload{Title: "Report", Files: files}); !IsUnavailable(err) || calls != 1 {
 		t.Errorf("503: %v after %d calls, want unavailable after 1", err, calls)
 	}
 }
 
-// witness: internal/hq/artifacts.go | if title != "" { → if title != "" || method == http.MethodPut {
+// witness: internal/hq/artifacts.go | if field[1] == "" { → if field[1] == "" && method != http.MethodPut {
 func TestUpdateArtifact_HFUpdate_AnExtensionCarriesNeitherFilesNorTitle(t *testing.T) {
 	t.Parallel()
 	var sent string
@@ -74,7 +74,7 @@ func TestUpdateArtifact_HFUpdate_AnExtensionCarriesNeitherFilesNorTitle(t *testi
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(
 			`{"artifact":{"id":"a1","url":"https://a.example/a/a1","title":"Report","expiresAt":"2027-03-23T10:00:00Z"}}`))}, nil
 	})}}
-	if _, err := client.UpdateArtifact(t.Context(), "a1", "", nil); err != nil {
+	if _, err := client.UpdateArtifact(t.Context(), "a1", ArtifactUpload{}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "PUT /api/mate/artifacts/a1"; sent != want {

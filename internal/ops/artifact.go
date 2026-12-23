@@ -24,8 +24,8 @@ func artifactRefusal(format string, args ...any) error {
 		"Publish one file, or a built folder with its index.html, such as dist: static files only.")
 }
 
-// keptPage is a page zerops_publish_page keeps (PublishPage).
-var keptPage = regexp.MustCompile(`/\.zcp/state/` + pagesDir + `/page-[0-9a-f]+\.html$`)
+// keptPage is a page zerops_publish_page keeps (PublishPage), its digest captured.
+var keptPage = regexp.MustCompile(`/\.zcp/state/` + pagesDir + `/page-([0-9a-f]+)\.html$`)
 
 // pageHead gives a kept page, at a link, the colours it takes from the
 // conversation it was made for (internal/content/templates/agents_pages.md):
@@ -39,13 +39,29 @@ const pageHead = `<!doctype html><html><head><meta charset="utf-8"><meta name="v
 	`--muted:oklch(0.216 0.009 184);--muted-foreground:oklch(0.738 0.018 174);--border:oklch(0.296 0.013 180);--accent:oklch(0.281 0.012 179);--accent-foreground:oklch(0.945 0.006 170);--destructive:oklch(0.7 0.18 25)}}` +
 	`html,body{background:var(--background);color:var(--foreground);font-family:var(--font-sans)}body{margin:0}</style>`
 
+// ArtifactContent is what an artifact is published from.
+type ArtifactContent struct {
+	Files []hq.ArtifactFile
+	// LeftOut is what a folder holds and the artifact does not.
+	LeftOut []string
+	// Page is the page of the conversation it is, nil for anything else.
+	Page *ArtifactPage
+}
+
+// ArtifactPage names a page shown in the conversation as its link is found by
+// (zeropsio/mate-hq:spec/artifacts.md): its title and its content's digest.
+type ArtifactPage struct {
+	Title   string
+	Version string
+}
+
 // ArtifactFiles reads what path names in the project cwd: one file, or every
 // file of a folder at its path within it. Anyone with the link reads an
 // artifact, so a folder's hidden files and folders (.env, .git) and its links
 // are left out and named.
-func ArtifactFiles(cwd, path string) (files []hq.ArtifactFile, leftOut []string, err error) {
+func ArtifactFiles(cwd, path string) (*ArtifactContent, error) {
 	if strings.TrimSpace(path) == "" {
-		return nil, nil, artifactRefusal("Name the file or folder to publish as path")
+		return nil, artifactRefusal("Name the file or folder to publish as path")
 	}
 	root := path
 	if !filepath.IsAbs(root) {
@@ -54,21 +70,28 @@ func ArtifactFiles(cwd, path string) (files []hq.ArtifactFile, leftOut []string,
 	reader := &projectReader{root: cwd, maxBytes: ArtifactMaxBytes, what: "artifact", refuse: artifactRefusal}
 	info, err := os.Lstat(root)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, platform.NewPlatformError(platform.ErrFileNotFound, path+" is not there", "Name a file or folder in the project.")
+		return nil, platform.NewPlatformError(platform.ErrFileNotFound, path+" is not there", "Name a file or folder in the project.")
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("stat %s: %w", path, err)
+		return nil, fmt.Errorf("stat %s: %w", path, err)
 	}
 	if !info.IsDir() {
 		data, err := reader.read(path, root)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		if keptPage.MatchString(filepath.ToSlash(root)) {
-			return []hq.ArtifactFile{{Path: "index.html", Bytes: append([]byte(pageHead), data...)}}, nil, nil
+		if kept := keptPage.FindStringSubmatch(filepath.ToSlash(root)); kept != nil {
+			content := &ArtifactContent{Files: []hq.ArtifactFile{{Path: "index.html", Bytes: append([]byte(pageHead), data...)}}}
+			// A page kept before its title was goes out as any file does.
+			if title, err := os.ReadFile(titleFile(root)); err == nil {
+				content.Page = &ArtifactPage{Title: string(title), Version: kept[1]}
+			}
+			return content, nil
 		}
-		return []hq.ArtifactFile{{Path: filepath.Base(root), Bytes: data}}, nil, nil
+		return &ArtifactContent{Files: []hq.ArtifactFile{{Path: filepath.Base(root), Bytes: data}}}, nil
 	}
+	var files []hq.ArtifactFile
+	var leftOut []string
 	err = filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", file, err)
@@ -106,10 +129,10 @@ func ArtifactFiles(cwd, path string) (files []hq.ArtifactFile, leftOut []string,
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(files) == 0 {
-		return nil, nil, artifactRefusal("%s has no file to publish", path)
+		return nil, artifactRefusal("%s has no file to publish", path)
 	}
-	return files, limitRefs(leftOut), nil
+	return &ArtifactContent{Files: files, LeftOut: limitRefs(leftOut)}, nil
 }

@@ -62,31 +62,30 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 		client := opened.Once().Bounded(5*time.Second, ArtifactCallTimeout)
 		switch in.Action {
 		case "publish":
-			files, leftOut, err := ops.ArtifactFiles(cwd, in.Path)
+			content, err := ops.ArtifactFiles(cwd, in.Path)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			artifact, err := client.PublishArtifact(ctx, in.Title, files)
+			artifact, err := client.PublishArtifact(ctx, artifactUpload(client.ProjectID(), in.Title, content))
 			if err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "nothing was published"), "")), nil, nil
 			}
-			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: leftOut, Message: fmt.Sprintf(
+			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: content.LeftOut, Message: fmt.Sprintf(
 				"Published. Give the person the url and say anyone who has it can open it until %s. For a new version at the same link use "+
 					`action="update" id=%q, and to end it action="withdraw".`, artifact.ExpiresAt.Format("2 January 2006"), artifact.ID)}), nil, nil
 		case "update":
-			var files []hq.ArtifactFile
-			var leftOut []string
+			content := &ops.ArtifactContent{}
 			if in.Path != "" {
 				var err error
-				if files, leftOut, err = ops.ArtifactFiles(cwd, in.Path); err != nil {
+				if content, err = ops.ArtifactFiles(cwd, in.Path); err != nil {
 					return convertError(err), nil, nil
 				}
 			}
-			artifact, err := client.UpdateArtifact(ctx, in.ID, in.Title, files)
+			artifact, err := client.UpdateArtifact(ctx, in.ID, artifactUpload(client.ProjectID(), in.Title, content))
 			if err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "the link may still show what it did"), "")), nil, nil
 			}
-			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: leftOut, Message: fmt.Sprintf(
+			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: content.LeftOut, Message: fmt.Sprintf(
 				"Updated: the same link, open until %s.", artifact.ExpiresAt.Format("2 January 2006"))}), nil, nil
 		case "withdraw":
 			if err := client.WithdrawArtifact(ctx, in.ID); err != nil {
@@ -97,6 +96,18 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "action is publish, update or withdraw", "")), nil, nil
 	})
 	return true
+}
+
+// artifactUpload is content as HQ takes it. A page of the conversation says
+// which one it is, so it keeps one link whether the Mate or a person gives it
+// out (zeropsio/mate-hq:spec/artifacts.md).
+func artifactUpload(projectID, title string, content *ops.ArtifactContent) hq.ArtifactUpload {
+	upload := hq.ArtifactUpload{Title: title, Files: content.Files}
+	if content.Page != nil {
+		upload.Source = "page:" + projectID + ":" + content.Page.Title
+		upload.Version = content.Page.Version
+	}
+	return upload
 }
 
 // artifactRefusalWords is HQ's no in words that say what to do; undone is

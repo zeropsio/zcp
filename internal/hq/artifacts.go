@@ -24,28 +24,38 @@ type Artifact struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// PublishArtifact publishes files at a link of the Mate's application. HQ's
-// refusals come back as *RefusedError.
-func (c Client) PublishArtifact(ctx context.Context, title string, files []ArtifactFile) (Artifact, error) {
-	return c.uploadArtifact(ctx, http.MethodPost, "/api/mate/artifacts", "publish an artifact", title, files)
+// ArtifactUpload is what goes to a link. Source and Version say what it was
+// made of; an empty field is not sent.
+type ArtifactUpload struct {
+	Title, Source, Version string
+	Files                  []ArtifactFile
+}
+
+// PublishArtifact publishes upload at a link of the Mate's application, or at
+// the one its Source already has. HQ's refusals come back as *RefusedError.
+func (c Client) PublishArtifact(ctx context.Context, upload ArtifactUpload) (Artifact, error) {
+	return c.uploadArtifact(ctx, http.MethodPost, "/api/mate/artifacts", "publish an artifact", upload)
 }
 
 // UpdateArtifact puts files in place of what an artifact this Mate published
 // holds, at the same link, and starts its 90 days anew. No files leave the
 // files, and an empty title the title.
-func (c Client) UpdateArtifact(ctx context.Context, id, title string, files []ArtifactFile) (Artifact, error) {
-	return c.uploadArtifact(ctx, http.MethodPut, "/api/mate/artifacts/"+url.PathEscape(id), "update an artifact", title, files)
+func (c Client) UpdateArtifact(ctx context.Context, id string, upload ArtifactUpload) (Artifact, error) {
+	return c.uploadArtifact(ctx, http.MethodPut, "/api/mate/artifacts/"+url.PathEscape(id), "update an artifact", upload)
 }
 
-func (c Client) uploadArtifact(ctx context.Context, method, path, op, title string, files []ArtifactFile) (Artifact, error) {
+func (c Client) uploadArtifact(ctx context.Context, method, path, op string, upload ArtifactUpload) (Artifact, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
-	if title != "" {
-		if err := form.WriteField("title", title); err != nil {
+	for _, field := range [][2]string{{"title", upload.Title}, {"source", upload.Source}, {"version", upload.Version}} {
+		if field[1] == "" {
+			continue
+		}
+		if err := form.WriteField(field[0], field[1]); err != nil {
 			return Artifact{}, fmt.Errorf("%s: %w", op, err)
 		}
 	}
-	for _, file := range files {
+	for _, file := range upload.Files {
 		part, err := form.CreateFormFile("file", file.Path)
 		if err != nil {
 			return Artifact{}, fmt.Errorf("%s: %w", op, err)

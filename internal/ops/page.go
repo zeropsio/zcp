@@ -146,6 +146,9 @@ func publishPage(stateDir, cwd string, in PageInput, limits pageLimits, now time
 	if err := writeAtomically(file, []byte(inlined)); err != nil {
 		return nil, fmt.Errorf("publish page: %w", err)
 	}
+	if err := writeAtomically(titleFile(file), []byte(title)); err != nil {
+		return nil, fmt.Errorf("publish page: %w", err)
+	}
 	page := &Page{
 		ID:       id,
 		Title:    title,
@@ -676,6 +679,10 @@ func writeAtomically(file string, data []byte) error {
 	return nil
 }
 
+// titleFile holds the title of the page kept in file: a link to the page is
+// found by it (ArtifactPage).
+func titleFile(file string) string { return strings.TrimSuffix(file, ".html") + ".title" }
+
 // prunePages forgets every page kept longer than PageKeepFor. Best-effort: a
 // page that cannot be removed now is removed by a later publish.
 func prunePages(dir string, now time.Time) {
@@ -690,6 +697,7 @@ func prunePages(dir string, now time.Time) {
 		info, err := entry.Info()
 		if err == nil && now.Sub(info.ModTime()) > PageKeepFor {
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
+			_ = os.Remove(titleFile(filepath.Join(dir, entry.Name())))
 		}
 	}
 }

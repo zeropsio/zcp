@@ -1,6 +1,8 @@
 package ops
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -28,10 +30,11 @@ func TestArtifactFiles_AFHidden_AFolderGoesWholeWithoutItsHiddenFilesAndLinks(t 
 	if err := os.Symlink(filepath.Join(cwd, "dist", ".env"), filepath.Join(cwd, "dist", "settings.txt")); err != nil {
 		t.Fatal(err)
 	}
-	files, leftOut, err := ArtifactFiles(cwd, "dist")
+	content, err := ArtifactFiles(cwd, "dist")
 	if err != nil {
 		t.Fatal(err)
 	}
+	files, leftOut := content.Files, content.LeftOut
 	paths := make([]string, 0, len(files))
 	for _, file := range files {
 		paths = append(paths, file.Path+"="+string(file.Bytes))
@@ -53,13 +56,13 @@ func TestArtifactFiles_AFInside_NothingOutsideTheProjectIsPublished(t *testing.T
 		t.Fatal(err)
 	}
 	for _, path := range []string{outside, filepath.Join(outside, "login.json"), "linked/login.json"} {
-		if files, _, err := ArtifactFiles(cwd, path); err == nil {
-			t.Errorf("%s: published %d files, want a refusal", path, len(files))
+		if content, err := ArtifactFiles(cwd, path); err == nil {
+			t.Errorf("%s: published %d files, want a refusal", path, len(content.Files))
 		}
 	}
 }
 
-// witness: internal/ops/artifact.go | if keptPage.MatchString(filepath.ToSlash(root)) { → if keptPage.MatchString(path) && path == "" {
+// witness: internal/ops/artifact.go | Version: kept[1]} → Version: kept[0]}
 func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *testing.T) {
 	t.Parallel()
 	cwd := t.TempDir()
@@ -68,9 +71,14 @@ func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, _, err := ArtifactFiles(cwd, page.File)
+	content, err := ArtifactFiles(cwd, page.File)
 	if err != nil {
 		t.Fatal(err)
+	}
+	files := content.Files
+	// The version is the first 16 digits of the page's SHA-256, which the web computes from what it shows.
+	if digest := sha256.Sum256([]byte(html)); content.Page == nil || *content.Page != (ArtifactPage{Title: "Plan", Version: hex.EncodeToString(digest[:])[:16]}) {
+		t.Errorf("named %+v", content.Page)
 	}
 	sent := string(files[0].Bytes)
 	if len(files) != 1 || files[0].Path != "index.html" || !strings.HasSuffix(sent, html) {
@@ -85,7 +93,7 @@ func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *test
 	if err := os.WriteFile(filepath.Join(cwd, "own.html"), []byte(html), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if own, _, err := ArtifactFiles(cwd, "own.html"); err != nil || string(own[0].Bytes) != html || own[0].Path != "own.html" {
+	if own, err := ArtifactFiles(cwd, "own.html"); err != nil || own.Page != nil || string(own.Files[0].Bytes) != html || own.Files[0].Path != "own.html" {
 		t.Errorf("a person's own page: %+v, %v", own, err)
 	}
 }
