@@ -3655,7 +3655,7 @@ read are §3.11's. zcp serves it in **org mode**.
 **Switching it on.** `zcp serve` reads the state file's `chief` at start (`docs/mate-contract.md`), and asks HQ for the
 Mate's state only when the file carries none; a `chief` naming this Mate's own project turns org mode on
 (`runtime.Info.Chief`); while neither answers there is no Chief. A registration made or lost later restarts zcp:
-the Mate's server restarts it when its link's `chief` value changes (§3.11), so org mode follows the registration
+the Mate's server restarts it when its link's `chief` value starts or stops naming the Mate's own project (§3.11), so org mode follows the registration
 both ways. No service variable switches it and no credential of its own exists.
 
 **No write, ever; HQ is the only door.** Org mode's only door to the organization is HQ's Chief read,
@@ -4080,7 +4080,8 @@ a span attribute.
   the live registration by the Mate's project key, and its person is the person the Chief belongs to.
 - zcp reads its Chief from the state file at start (`docs/mate-contract.md`), else asks HQ, and serves org mode (§2.11). HQ
   sends the Mate its `chief` value when the registration changes, and the Mate's server restarts zcp
-  when it changes, so a Chief that loses its registration or its person's access leaves org mode and
+  when it starts or stops naming the Mate's own project (a move between other projects restarts
+  nothing), so a Chief that loses its registration or its person's access leaves org mode and
   a newly registered one enters it. Rotation does not wait for background work; work running at
   rotation is lost.
 - zcp's org-mode reads go to HQ: `POST /api/mate/chief/read` with the Chief's project key, body
@@ -4144,7 +4145,7 @@ a span attribute.
 | TC-3  | The key travels only in the link's first frame or zcp's header, never in a URL, and no log line carries it. Test to be written (HQ link, zcp client). |
 | TC-10 | The dev service stores no git credential; its git reaches HQ only through the relay, which carries the project key over its ssh session only and is never written into the dev service (§2.8). `TestRelayOnly_ADevServicesPushToHQIsAnsweredThroughTheRelayWithTheProjectKey`. |
 | TC-11 | zcp's Chief reads its organisation through HQ with its project key, and HQ reads Zerops' private API for it under its own identity, not the registered person's kept token; the client reads Zerops with the person's token (§2.11, §3.11). mate-hq `spec/protocol.md`, Chief (S19c). |
-| TC-18 | When the `chief` of the link's `state` frame changes, the Mate's server restarts zcp with the background-work loss of §3.11. Test to be written (Mate server). |
+| TC-18 | When the `chief` of the link's `state` frame starts or stops naming the Mate's own project, the Mate's server restarts zcp with the background-work loss of §3.11; any other change of it restarts nothing. z3 test RH-CHIEFSAME. |
 | TC-21 | When the Mate sends `key-refused`, HQ drops the key and closes the link. When zcp asks `POST /api/mate/key-recheck`, HQ verifies the key itself, at most once per key per minute, and cuts it off on a definite refusal. zcp `internal/hq/keyrecheck.go`. Test to be written (Mate server, zcp client, HQ link). |
 
 ---
