@@ -676,7 +676,7 @@ func composeGroupRecipePass(
 	mainRead.Go(func() { open(repo.AppID) })
 	keysRead.Go(func() { environmentKeys = recipeEnvironmentKeys(ctx, app) })
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
-		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), app)
+		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), app)
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
 	if err != nil {
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
@@ -743,6 +743,14 @@ func composeGroupRecipePass(
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
 	keysRead.Wait()
 	outcome.Required = append(outcome.Required, recipeToSetSteps(layout, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
+	unset, err := recipeUnsetHere(ctx, main, inputs.ProjectEnvs)
+	if err != nil {
+		outcome.Line = err.Error() + " — retrying on the next pass."
+		return groupRecipeComposition{}, outcome, false
+	}
+	if unset != "" {
+		outcome.Required = append(outcome.Required, unset)
+	}
 	for _, line := range bundle.MateHostsInSetups(inputs.Runtimes, layout) {
 		outcome.Required = append(outcome.Required, line+". "+recipeRequiredAgain)
 	}

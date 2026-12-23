@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -349,6 +350,11 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			setResult, err := ops.EnvSet(ctx, client, projectID, input.ServiceHostname, input.Project.Bool(), input.Variables, input.Sensitive.Ptr())
 			if err != nil {
 				return convertError(err), nil, nil
+			}
+			if options.stateDir != "" {
+				if err := ops.RecordGeneratedEnvs(ctx, client, projectID, options.stateDir, setResult); err != nil {
+					fmt.Fprintf(os.Stderr, "zcp: generated variables: %v\n", err)
+				}
 			}
 			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
 				Input: input, Keys: storedKeys(setResult.Stored), Stored: setResult.Stored, Scope: setResult.Scope,

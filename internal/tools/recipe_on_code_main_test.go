@@ -153,7 +153,7 @@ func TestGroupRecipeStages_RCStageOpen_AStageNotRunYetOpensAsItsPartsRecordedAcc
 	t.Parallel()
 	m := &workflow.ServiceMeta{Hostname: "apppool", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "app"}, {Hostname: "adminstage", SetupName: "admin"}}}
 	m.SetPublicAccess("adminstage", topology.PublicAccessRecord{Intent: topology.PublicAccessNone})
-	stages, err := groupRecipeStages(t.Context(), nil, m, nil)
+	stages, err := groupRecipeStages(t.Context(), nil, m, nil, "")
 	if err != nil {
 		t.Fatalf("groupRecipeStages: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestGroupRecipeStages_RCStagePlaceholder_AStageOnTheTemplatesPageIsComposed
 		m.SetPublicAccess("appstage", topology.PublicAccessRecord{Intent: tc.intent})
 		client := platform.NewMock().WithServices([]platform.ServiceStack{liveRuntime("svc-appstage", "appstage", "nodejs@24")})
 		live := map[string]ops.ServiceInfo{"appstage": {Hostname: "appstage", ServiceID: "svc-appstage", Type: "nodejs@24"}}
-		stages, err := groupRecipeStages(t.Context(), client, m, live)
+		stages, err := groupRecipeStages(t.Context(), client, m, live, "")
 		if err != nil {
 			t.Fatalf("%s: groupRecipeStages: %v", tc.name, err)
 		}

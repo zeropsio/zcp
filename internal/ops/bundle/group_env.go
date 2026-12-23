@@ -252,7 +252,8 @@ var recipeExternalShapes = []*regexp.Regexp{
 // recipeSecret decides one live variable: whether its value stays out of the
 // group repo, and whether a person set it by hand and sets it again — no
 // random value serving it, the tier leaves it for a person to set
-// (groupVaultFields).
+// (groupVaultFields). One zcp drew at random is no person's, whatever its
+// name (ProjectEnvVar.Generated).
 func recipeSecret(env ProjectEnvVar) (secret, setAgain bool) {
 	value := strings.TrimSpace(env.Value)
 	if isStrictWiring(value) {
@@ -268,7 +269,7 @@ func recipeSecret(env ProjectEnvVar) (secret, setAgain bool) {
 	if !flagged && (public || !recipeLooksSecret(env.Key, value)) {
 		return false, false
 	}
-	return true, !recipeAppSecret(env.Key, value)
+	return true, !env.Generated && !recipeAppSecret(env.Key, value)
 }
 
 // recipeLooksSecret reports a value its name or its shape keeps out of the
