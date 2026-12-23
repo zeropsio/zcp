@@ -46,6 +46,9 @@ type keptRecord struct {
 type keptCall struct {
 	path string
 	lock *os.File
+	// again leaves the record for the next take-up: its Finisher failed at a
+	// step that may work later.
+	again bool
 
 	mu     sync.Mutex
 	record keptRecord
@@ -274,7 +277,13 @@ func (h *HandedCalls) takeUp(ctx context.Context, path string) {
 	}
 	h.run(func() {
 		defer close(handed.done)
-		defer kept.done()
+		defer func() {
+			if kept.again {
+				kept.release()
+				return
+			}
+			kept.done()
+		}()
 		handed.answer = finish(context.WithoutCancel(ctx), kept)
 		fmt.Fprintf(os.Stderr, "zcp: the %s call of %s is over, failed: %t; its processes: %s\n", record.Tool,
 			record.KeptAt.Format(time.RFC3339), handed.answer != nil && handed.answer.IsError, strings.Join(record.ProcessIDs, ", "))

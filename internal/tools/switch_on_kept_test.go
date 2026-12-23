@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"testing/synctest"
@@ -49,6 +50,8 @@ func (c *dyingZcp) die() {
 // witness: internal/tools/switch_on_kept.go | reopened = asked == topology.SubdomainOn && newest != processIDs[0] → _, _ = asked, newest
 // witness: internal/tools/switch_on_kept.go | return svc.SubdomainAccess, false, nil → return !svc.SubdomainAccess, false, nil
 // witness: internal/tools/kept_finishers.go | keptSwitchOn: switchOnFinisher(d.Client, d.ProjectID, d.StateDir), → // none
+// witness: internal/tools/deploy_subdomain.go | kept.release() → kept.done()
+// witness: internal/tools/kept_call.go | if kept.again { → if false {
 // witness: internal/tools/preview_pass.go | keptSwitchOn: switchOnFinisher(d.client, d.rt.ProjectID, d.stateDir)}}).TakeUp(ctx) → }}).TakeUp(ctx)
 func TestSwitchOnKept_MRCloseKept_TheNextZcpClosesWhatAPersonClosed(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
@@ -59,16 +62,21 @@ func TestSwitchOnKept_MRCloseKept_TheNextZcpClosesWhatAPersonClosed(t *testing.T
 		closed, unnamed bool   // a person closed it, zcp died before it knew the process
 		newest          string // the newest switch-on's process
 		service         bool   // the Mate's service takes it up, not a serve
+		undoFails       bool   // zcp lives and its own undo fails
+		fails           string // the call Zerops fails at the first take-up
 		disable         int
 		intent          topology.PublicAccessIntent
 		stamped         bool
 	}{
-		{"closed, zcp killed in the wait", true, false, own, false, 1, topology.PublicAccessNone, true},
-		{"closed, taken up by the service", true, false, own, true, 1, topology.PublicAccessNone, true},
-		{"closed, zcp killed as it asked", true, true, own, false, 1, topology.PublicAccessNone, true},
-		{"closed and opened again by a person", true, false, "p-person", false, 0, topology.PublicAccessSubdomain, true},
-		{"not closed", false, false, own, false, 0, topology.PublicAccessAuto, true},
-		{"not closed, zcp killed as it asked", false, true, own, false, 0, topology.PublicAccessAuto, true},
+		{"closed, zcp killed in the wait", true, false, own, false, false, "", 1, topology.PublicAccessNone, true},
+		{"closed, taken up by the service", true, false, own, true, false, "", 1, topology.PublicAccessNone, true},
+		{"closed, zcp killed as it asked", true, true, own, false, false, "", 1, topology.PublicAccessNone, true},
+		{"closed and opened again by a person", true, false, "p-person", false, false, "", 0, topology.PublicAccessSubdomain, true},
+		{"closed, its zcp failed to switch it off", true, false, own, false, true, "", 1, topology.PublicAccessNone, true},
+		{"closed, its end not read at first", true, false, own, false, false, "GetProjectProcessesDirect", 1, topology.PublicAccessNone, true},
+		{"closed, not switched off at first", true, false, own, false, false, "DisableSubdomainAccess", 2, topology.PublicAccessNone, true},
+		{"not closed", false, false, own, false, false, "", 0, topology.PublicAccessAuto, true},
+		{"not closed, zcp killed as it asked", false, true, own, false, false, "", 0, topology.PublicAccessAuto, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -91,9 +99,13 @@ func TestSwitchOnKept_MRCloseKept_TheNextZcpClosesWhatAPersonClosed(t *testing.T
 						t.Error(err)
 					}
 				}}
+				if tc.undoFails {
+					first.WithError("DisableSubdomainAccess", errors.New("zerops failed"))
+					first.dies, left = nil, dir
+				}
 				ensurePublicAccess(t.Context(), first, okHTTP, "proj-1", dir, autoEnableTestHostname, &ops.DeployResult{})
-				if kept := keptRecords(t, dir); len(kept) != 0 {
-					t.Errorf("a settled switch-on is still kept: %v", kept)
+				if kept := keptRecords(t, dir); (len(kept) != 0) != tc.undoFails {
+					t.Errorf("kept after the switch-on: %v, want one only when its undo failed", kept)
 				}
 
 				next := autoEnableTestMock(t, true).WithPushes(make(chan struct{})).
@@ -119,8 +131,18 @@ func TestSwitchOnKept_MRCloseKept_TheNextZcpClosesWhatAPersonClosed(t *testing.T
 					d := devGitDeps{client: next, stateDir: left, rt: runtime.Info{ProjectID: "proj-1"}}
 					keepMatePreviews(t.Context(), func(context.Context) (devGitDeps, bool) { return d, true }, reads, NewPreviewMains(), nil, func(string) {})
 				} else {
-					(&HandedCalls{StateDir: left, ProjectID: "proj-1", Finishers: KeptCallFinishers(KeptCallDeps{
-						Client: next, HTTPClient: okHTTP, ProjectID: "proj-1", StateDir: left})}).TakeUp(t.Context())
+					calls := &HandedCalls{StateDir: left, ProjectID: "proj-1", Finishers: KeptCallFinishers(KeptCallDeps{
+						Client: next, HTTPClient: okHTTP, ProjectID: "proj-1", StateDir: left})}
+					if tc.fails != "" {
+						next.WithError(tc.fails, errors.New("zerops failed"))
+						calls.TakeUp(t.Context())
+						time.Sleep(time.Minute)
+						next.WithError(tc.fails, nil)
+						if got := looks().Intent; got != topology.PublicAccessNone {
+							t.Errorf("after a failed take-up the next zcp recorded %q, want none", got)
+						}
+					}
+					calls.TakeUp(t.Context())
 				}
 				time.Sleep(time.Minute) // the taken-up call ends in the bubble
 				if kept := keptRecords(t, left); len(kept) != 0 {

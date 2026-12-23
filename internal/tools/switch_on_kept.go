@@ -24,7 +24,8 @@ const keptSwitchOn = "switch-on"
 
 // switchOnFinisher goes on with a switch-on whose zcp ended before it read the
 // record again: it stamps one that opened the subdomain, and switches one off
-// again that a person closed meanwhile.
+// again that a person closed meanwhile. A failed step leaves the record, else
+// the next look would take the subdomain for one a person opened.
 func switchOnFinisher(client platform.Client, projectID, stateDir string) Finisher {
 	return func(ctx context.Context, kept *keptCall) *mcp.CallToolResult {
 		var hostname string
@@ -33,6 +34,7 @@ func switchOnFinisher(client platform.Client, projectID, stateDir string) Finish
 		}
 		opened, reopened, err := switchOnEnd(ctx, client, projectID, hostname, kept.record.ProcessIDs)
 		if err != nil {
+			kept.again = true
 			return convertError(fmt.Errorf("read how the switch-on of the subdomain of %s ended: %w", hostname, err))
 		}
 		var closed bool
@@ -42,6 +44,7 @@ func switchOnFinisher(client platform.Client, projectID, stateDir string) Finish
 			_, closed, err = settleSwitchedOn(ctx, client, projectID, stateDir, hostname, opened)
 		}
 		if err != nil {
+			kept.again = true
 			return convertError(err)
 		}
 		if closed {
