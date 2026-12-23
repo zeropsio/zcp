@@ -1,0 +1,118 @@
+// Tests for: tools/tier_values.go: a merged Draft's variables are in every
+// other Mate before main's code runs there (mate_runs_SENTENCES.md MR-VALUES).
+package tools
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// witness: internal/tools/preview_pass.go | gained: gained[stage.Hostname]}) → })
+// witness: internal/tools/tier_values.go | *repo.MainHead == v.head { → *repo.MainHead == "" {
+// witness: internal/tools/preview_pass.go | could not add the variables the application's recipe declares: %v", err)), false → could not add the variables the application's recipe declares: %v", err)), false }; if false { return nil, false
+func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
+	t.Parallel()
+	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
+	const secret = "  vault:\n    SHARED: {value: <@generateRandomString(<24>)>, sensitive: true}\n"
+	const link = "    vault:\n      API_URL: http://apistage:8080\n"
+	tier := func(project, stage string) string {
+		return "#zeropsPreprocessor=on\nproject:\n  name: shop\n" + project +
+			"services:\n  - hostname: apipool\n    type: swarm@1\n  - hostname: apistage\n    type: nodejs@22\n" + stage
+	}
+	for _, tc := range []struct {
+		name         string
+		tier         string
+		runs         string
+		status       string
+		refused      error
+		wantSet      int
+		wantRestarts int
+		wantDeploy   bool
+	}{
+		{"main's code not here yet: a secret and a link, then the deploy", tier(secret, link), older, "ACTIVE", nil, 2, 0, true},
+		{"main's code runs already: one restart for both", tier(secret, link), main, "ACTIVE", nil, 2, 1, false},
+		{"main's code runs already: a secret of the project alone", tier(secret, ""), main, "ACTIVE", nil, 1, 1, false},
+		{"a stage that sleeps starts with it", tier("", link), main, "STOPPED", nil, 1, 0, false},
+		{"nothing lacking", tier("", ""), main, "ACTIVE", nil, 0, 0, false},
+		{"Zerops refuses the secret: main waits", tier(secret, ""), older, "ACTIVE", errors.New("refused"), 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				svc := runsTestService("apistage", 3000, "v-1")
+				svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus(tc.status)
+				versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + tc.runs}}
+				mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
+					WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
+					WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+					WithProcess(&platform.Process{ID: "proc-envset-" + svc.ID, Status: platform.ProcessStatusFinished}).
+					WithProcess(&platform.Process{ID: "proc-restart-" + svc.ID, Status: platform.ProcessStatusFinished})
+				if tc.refused != nil {
+					mock.WithError("CreateProjectEnv", tc.refused)
+				}
+				meta := runsTestPair("api", "", "")
+				meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+				stateDir := t.TempDir()
+				if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+					t.Fatal(err)
+				}
+				group := strings.Repeat("4", 40)
+				reads := 0
+				d := devGitDeps{client: mock, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path != "/api/mate/recipe/mate" {
+						return previewTestRefusal(http.StatusNotFound, "{}"), nil
+					}
+					reads++
+					return previewTestAnswer(`{"state":"present","mainHead":"` + group + `","importYaml":` + mustJSON(t, tc.tier) + `}`), nil
+				}), rt: runtime.Info{ProjectID: "project",
+					HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+				app := "app"
+				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
+				var values tierValues
+				lines, _ := previewMainsPass(t.Context(), d, read, &values)
+
+				if tc.refused == nil {
+					if got := mock.CallCount("CreateProjectEnv") + mock.CallCount("CreateServiceEnvVar"); got != tc.wantSet {
+						t.Errorf("%d variables written, want %d (said %q)", got, tc.wantSet, lines)
+					}
+				} else if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "main is not deployed to its previews yet") }) {
+					t.Errorf("said %q, want why main waits", lines)
+				}
+				if got := mock.CallCount("RestartService"); got != tc.wantRestarts {
+					t.Errorf("%d restarts, want %d (said %q)", got, tc.wantRestarts, lines)
+				}
+				if got := slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }); got != tc.wantDeploy {
+					t.Errorf("a deploy of main %t, want %t (said %q)", got, tc.wantDeploy, lines)
+				}
+				if tc.refused != nil {
+					return
+				}
+				_, _ = previewMainsPass(t.Context(), d, read, &values)
+				if got := mock.CallCount("RestartService"); reads != 1 || got != tc.wantRestarts {
+					t.Errorf("the next read of the same main read the tier %d times and restarted %d times, want once and %d", reads, got, tc.wantRestarts)
+				}
+			})
+		})
+	}
+}
+
+// mustJSON is text as a JSON string.
+func mustJSON(t *testing.T, text string) string {
+	t.Helper()
+	b, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

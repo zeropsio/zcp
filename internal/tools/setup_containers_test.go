@@ -114,7 +114,7 @@ func TestHandover_SCFirstBuild_TheSeededSeveralIsAskedAbout(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/setup_containers.go | if !oneContainerLine.MatchString(line) { → if line != "" {
+// witness: internal/tools/setup_containers.go | if !marked.MatchString(line) { → if line != "" {
 func TestHandover_SCDescription_ATurnedPartsLine_StandsOnceAboveThePictures(t *testing.T) {
 	t.Parallel()
 	line := "Setup web runs in one container from this change on: it polls."
@@ -132,7 +132,7 @@ func TestHandover_SCDescription_ATurnedPartsLine_StandsOnceAboveThePictures(t *t
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := withContainerLines(tt.text, tt.lines); got != tt.want {
+			if got := withMarkedLines(tt.text, oneContainerLine, tt.lines); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})

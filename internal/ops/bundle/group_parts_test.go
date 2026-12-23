@@ -291,6 +291,7 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 }
 
 // What a branch changed of a tier survives main's own changes beside it.
+// witness: internal/ops/bundle/group_parts.go | vaultOnly = vaultOnly && (part != "" || sameBesideProject(was, now)) → vaultOnly = vaultOnly && part != ""
 // witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
 // witness: internal/ops/bundle/group_parts.go | } else if !reflect.DeepEqual(kept, now[part]) { → } else if kept == nil {
 // witness: internal/ops/bundle/group_parts.go | addedVaultKeys(stood, kept); vaultOnly || → addedVaultKeys(stood, kept); true || vaultOnly ||
@@ -313,6 +314,8 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 		{name: "a line ending of main's own", main: swap(before, "\n", "\r\n"), drafted: swap(before, ha...), want: swap(swap(before, ha...), "\n", "\r\n")},
 		{name: "the project's settings", main: swap(before, ha...), drafted: swap(before, "name: shop", "name: store"), want: swap(before, append(ha, "name: shop", "name: store")...)},
 		{name: "a value each gave one service", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      C: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n      C: c\n")},
+		{name: "a value each gave the project", main: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), drafted: swap(before, "name: shop\n", "name: shop\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n    C: c\n")},
+		{name: "a project value beside another setting", main: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), drafted: swap(before, "name: shop\n", "name: store\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), lost: []string{TierSettings}},
 		{name: "one value set two ways", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      B: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n"), lost: []string{"api"}},
 		{name: "one service changed two ways", main: swap(before, "postgresql@18", "postgresql@17"), drafted: swap(before, ha...), want: swap(before, "postgresql@18", "postgresql@17"), lost: []string{"db"}},
 		{name: "a service both added alike", main: before + cache, drafted: before + cache, want: before + cache},
@@ -380,5 +383,52 @@ func TestKeepTierEdits_GSChosen_TheChosenSideIsWritten(t *testing.T) {
 	unwritten, disputes := KeepTierEdits(flow, before, swap(before, "postgresql@18", "postgresql@16"), map[string]string{"db": KeepBranch})
 	if unwritten != flow || len(disputes) == 0 || disputes[len(disputes)-1].Settled || !disputes[len(disputes)-1].Unwritten {
 		t.Errorf("a file laid out its own way: %q, %+v; want main's, the choice unwritten", unwritten, disputes)
+	}
+}
+
+// witness: internal/ops/bundle/group_parts.go | if !kept && !shared { → if !kept {
+// witness: internal/ops/bundle/group_parts.go | slices.Sorted(maps.Keys(composedVaults[host])) { → slices.Sorted(maps.Keys(mainVaults[host])) {
+func TestTierOwnValues_DVOwn_WhatAServiceOfMainLacks(t *testing.T) {
+	t.Parallel()
+	const main = "project:\n  name: shop\n  vault:\n    REGION: eu\nservices:\n  - hostname: webdev\n    type: swarm@1\n\n  - hostname: web\n    type: nodejs@22\n    vault:\n      A: main\n"
+	const composed = "project:\n  name: shop\nservices:\n  - hostname: webdev\n    type: swarm@1\n    vault:\n      API_URL: http://api\n\n  - hostname: web\n    type: nodejs@22\n    vault:\n      A: mine\n      B: b\n      REGION: us\n\n  - hostname: new\n    type: nodejs@22\n    vault:\n      C: c\n"
+	if got := TierOwnValues(main, composed); len(got) != 2 || !slices.Equal(got["webdev"], []string{"API_URL"}) || !slices.Equal(got["web"], []string{"B"}) {
+		t.Errorf("TierOwnValues = %v", got)
+	}
+}
+
+// A value taken out leaves the file as it was before it went in.
+// witness: internal/ops/bundle/group_parts.go | drops = slices.ContainsFunc(keys, func(key string) bool { return strings.HasPrefix(text, key+":") }) → drops = slices.ContainsFunc(keys, func(key string) bool { return strings.HasPrefix(text, key) })
+// witness: internal/ops/bundle/group_parts.go | 	if left == 0 { → 	if false {
+func TestRemoveTierVaultValues_DVRemove_TakesOutWhatWasAdded(t *testing.T) {
+	t.Parallel()
+	const bare = "#zeropsPreprocessor=on\nproject:\n  name: shop\n\n# The services.\nservices:\n  - hostname: web\n    type: nodejs@22\n    vault:\n      TOKEN_OLD: a\n\n  - hostname: api\n    type: nodejs@22\n"
+	composed := strings.NewReplacer("  name: shop\n", "  name: shop\n  vault:\n    SECRET:\n      value: <@generateRandomString(<32>)>\n      sensitive: true\n    REGION: eu\n",
+		"      TOKEN_OLD: a\n", "      TOKEN_OLD: a\n      TOKEN: b\n", "api\n    type: nodejs@22\n", "api\n    type: nodejs@22\n    vault:\n      LINK: http://web\n").Replace(bare)
+	for _, body := range []string{bare, strings.ReplaceAll(bare, "\n", "\r\n")} {
+		edited := body
+		values := map[string][]string{"": {"REGION", "SECRET"}, "web": {"TOKEN"}, "api": {"LINK"}}
+		for host, keys := range values {
+			var err error
+			if edited, err = AddTierServiceVault(edited, composed, host, keys); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for host, keys := range values {
+			before := edited
+			var err error
+			if edited, err = RemoveTierVaultValues(edited, host, append(keys, "NOT_THERE")); err != nil || edited == before {
+				t.Fatalf("%s: %v, body\n%s", host, err, edited)
+			}
+		}
+		if edited != body {
+			t.Errorf("after adding and removing:\n%s\nwant\n%s", edited, body)
+		}
+	}
+	if same, err := RemoveTierVaultValues(bare, "gone", []string{"A"}); err != nil || same != bare {
+		t.Errorf("a service the tier lacks: %v", err)
+	}
+	if same, err := RemoveTierVaultValues("project: {name: shop, vault: {A: a}}\nservices: []\n", "", []string{"A"}); err == nil || !strings.Contains(same, "A: a") {
+		t.Errorf("a vault laid out its own way was edited: %q, %v", same, err)
 	}
 }

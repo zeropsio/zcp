@@ -252,6 +252,51 @@ func (s *Scratch) History(ctx context.Context, rev, path string) ([]Commit, erro
 	return commits, nil
 }
 
+// MessagesSince is the whole message of each commit of rev's history that
+// main's does not hold, newest first. Both are whole histories (Fetch).
+func (s *Scratch) MessagesSince(ctx context.Context, main, rev string) ([]string, error) {
+	out, err := s.git(ctx, nil, "log", "-z", "--format=%B", main+".."+rev)
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+}
+
+// Naming is which of words the files rev holds name as a whole word: each
+// word's files, a binary one left out.
+func (s *Scratch) Naming(ctx context.Context, rev string, words []string) (map[string]map[string]bool, error) {
+	naming := map[string]map[string]bool{}
+	if len(words) == 0 {
+		return naming, nil
+	}
+	rev, err := s.treeish(ctx, rev)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"grep", "-o", "-w", "-F", "-I", "-z"}
+	for _, word := range words {
+		args = append(args, "-e", word)
+	}
+	out, err := s.gitRaw(ctx, s.env, nil, append(args, rev)...)
+	if code, exited := GitExitCode(err); exited && code == 1 {
+		return naming, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		at, word, found := strings.Cut(line, "\x00")
+		if !found {
+			continue
+		}
+		if naming[word] == nil {
+			naming[word] = map[string]bool{}
+		}
+		naming[word][strings.TrimPrefix(at, rev+":")] = true
+	}
+	return naming, nil
+}
+
 // unborn is the rev of a branch HQ has no commit on yet: Fetch's head for a
 // branch it did not find. Every read of it reads the empty tree.
 const unborn = ""

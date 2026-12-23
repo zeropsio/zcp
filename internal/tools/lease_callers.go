@@ -15,6 +15,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -41,6 +42,9 @@ type draftCallers struct {
 type serverWork struct {
 	stopped <-chan struct{}
 	spawn   func(func())
+	// schemas are the platform's schemas a hand-over composes its Draft's
+	// variables with (draftValues.carry); nil composes none.
+	schemas *schema.Cache
 }
 
 // leaseDeps is deps with the warm policy's background work (DP-27, DP-32)

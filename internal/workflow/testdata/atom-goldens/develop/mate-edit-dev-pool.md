@@ -161,10 +161,11 @@ next acquire rebuilds the pool from `main` itself.
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname
 (`zerops_env action=set serviceHostname="<stage>"`). The change's previews
-get the stage's variables wired to the change's version of each part. zcp
-proposes it to the app's environment tiers, wired to each environment's
-hostnames, so a Mate or an environment made from them afterwards starts
-with it, and the app's other Mates get it once that lands.
+get the stage's variables wired to the change's version of each part. The
+Draft whose code names it carries it, as it does a Shared variable:
+`describe-change` writes it for the app's environments on the Draft's
+branch, wired to each one's hostnames, and names it in the description.
+No other Mate, Stage or Production has it before the Draft merges.
 
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls

@@ -377,9 +377,10 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 // followed: a read that finds each on main changed nothing.
 func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps, bool), reads <-chan hq.MateRead,
 	mains *PreviewMains, log func(string)) {
+	var values tierValues
 	for read := range reads {
 		if d, ok := deps(ctx); ok {
-			lines, deployed := previewMainsPass(ctx, d, read)
+			lines, deployed := previewMainsPass(ctx, d, read, &values)
 			for _, line := range lines {
 				log("preview pass: " + line)
 			}
@@ -395,8 +396,10 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 
 // previewMainsPass brings each main's preview to the main read names
 // (keepMainsOnMain), and says whether it started or followed a deploy; a read
-// without the application or the project's services brings none.
-func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead) ([]string, bool) {
+// without the application or the project's services brings none. The variables
+// the recipe's main declares come first (values): while one could not be
+// added, main's code is deployed nowhere here.
+func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, values *tierValues) ([]string, bool) {
 	app, err := read.App()
 	if err != nil || app == nil {
 		return nil, false
@@ -405,7 +408,12 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead) ([]st
 	if err != nil {
 		return []string{fmt.Sprintf("could not read the project's services for main's previews: %v", err)}, false
 	}
-	return keepMainsOnMain(ctx, d, read, *app, services)
+	gained, added, err := values.bring(ctx, d, read, services)
+	if err != nil {
+		return append(added, fmt.Sprintf("main is not deployed to its previews yet: could not add the variables the application's recipe declares: %v", err)), false
+	}
+	lines, deployed := keepMainsOnMain(ctx, d, read, *app, services, gained)
+	return append(added, lines...), deployed
 }
 
 // keepMainsOnMain commit-deploys each born main's preview whose active version
@@ -418,8 +426,9 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead) ([]st
 // stages' order, every deploy's own answer before any wait's.
 // A stage with no build yet is the stand-up's to birth, and one whose active
 // version's name zcp cannot read is left as it is. It says whether it started
-// or followed a deploy.
-func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack) ([]string, bool) {
+// or followed a deploy. One that runs main already and gained a variable is
+// restarted for it.
+func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, gained map[string]bool) ([]string, bool) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
 		return []string{fmt.Sprintf("could not read the stage records: %v", err)}, false
@@ -436,7 +445,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 			if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() {
 				continue
 			}
-			stages = append(stages, mainStage{svc: &services[i], setup: stage.SetupName, repo: meta.HQ.Repo, main: main})
+			stages = append(stages, mainStage{svc: &services[i], setup: stage.SetupName, repo: meta.HQ.Repo, main: main, gained: gained[stage.Hostname]})
 		}
 	}
 	deployed, waited := make([]string, len(stages)), make([]string, len(stages))
@@ -469,6 +478,8 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 type mainStage struct {
 	svc               *platform.ServiceStack
 	setup, repo, main string
+	// gained is whether it has a variable since this pass began.
+	gained bool
 }
 
 // keepOnMain commit-deploys main to the stage when it runs and builds no
@@ -482,6 +493,11 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is: %v", hostname, err), "", false
 	}
 	if topology.VersionBuiltFrom(running, s.main) {
+		if s.gained {
+			if line := s.restartGained(ctx, d); line != "" {
+				return line, "", false
+			}
+		}
 		// A stage the stand-up made without an address, already on main,
 		// gets it here rather than at main's next move.
 		if !s.svc.SubdomainAccess && !mainNeedsNoAddress(d.stateDir, s.svc) {

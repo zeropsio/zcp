@@ -915,7 +915,7 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 	app := "app"
 	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-	lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock))
+	lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
 	deployed := make([]string, 0, len(lines))
 	for _, line := range lines {
 		stage, ok := strings.CutPrefix(line, "could not deploy main to ")
@@ -961,7 +961,7 @@ func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) 
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main, StageHead: tc.stage}}})
-		lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock))
+		lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
 		if deployed := len(lines) == 1 && strings.HasPrefix(lines[0], "could not deploy main to apistage"); deployed != tc.deploy || len(lines) > 1 {
 			t.Errorf("%s: the pass answered %q, want a deploy %t", tc.name, lines, tc.deploy)
 		}
@@ -1012,7 +1012,7 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string, 1)
 		go func() {
-			lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock))
+			lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
 			done <- lines
 		}()
 		synctest.Wait()
@@ -1034,7 +1034,7 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 	})
 }
 
-// witness: internal/tools/preview_pass.go | 	return lines, done → 	return append(lines, func() []string { l, _ := previewMainsPass(ctx, d, read); return l }()...), done
+// witness: internal/tools/preview_pass.go | 	return lines, done → 	return append(lines, func() []string { l, _ := previewMainsPass(ctx, d, read, new(tierValues)); return l }()...), done
 func TestPreviewPass_MRBeside_AMergedChangesPreviewsGoWhileTheStageStillBuilds(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -1173,7 +1173,7 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-		lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock))
+		lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
 		if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.want {
 			t.Errorf("%s: apistage's subdomain was switched on %d times, want %d (lines %q)", tc.name, got, tc.want, lines)
 		}
@@ -1247,7 +1247,7 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 			mock.WithServices([]platform.ServiceStack{stage}).WithService(&stage).
 				WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
 			read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-			keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock))
+			keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
 		}
 		first, bare, again := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
 		// Main moves to a commit without a port. The deploy does not start here: HQ's identity names no organisation.
@@ -1334,7 +1334,10 @@ func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string)
-		go func() { lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock)); done <- lines }()
+		go func() {
+			lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+			done <- lines
+		}()
 		synctest.Wait()
 		client.mu.Lock()
 		begun := client.begun
@@ -1487,7 +1490,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		}
 		// HQ's identity names no organisation, so the deploy main's previews
 		// then start ends in its answer.
-		if lines, _ := previewMainsPass(t.Context(), d, read); !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
+		if lines, _ := previewMainsPass(t.Context(), d, read, new(tierValues)); !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
 			t.Fatalf("main's preview was not brought to main after the runs were written: %v", lines)
 		}
 	})

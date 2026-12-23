@@ -52,7 +52,7 @@ func (s handoverSaid) described(text string) string {
 	if !s.compared {
 		return text
 	}
-	return withContainerLines(text, s.lines)
+	return withMarkedLines(text, oneContainerLine, s.lines)
 }
 
 // handoverContainers compares the containers note of each setup production
@@ -136,16 +136,16 @@ func plainMarkdown(text string) string {
 	return out.String()
 }
 
-// withContainerLines is text with lines, the setups this change turns to one
-// container, in place of those an earlier hand-over wrote, above the pictures
-// it ends with. Lines that would make it longer than HQ keeps are left out.
-func withContainerLines(text string, lines []string) string {
-	if len(lines) == 0 && !hasContainerLine(text) {
+// withMarkedLines is text with lines in place of those marked matches, which an
+// earlier hand-over wrote, above the pictures it ends with. Lines that would
+// make it longer than HQ keeps are left out.
+func withMarkedLines(text string, marked *regexp.Regexp, lines []string) string {
+	if len(lines) == 0 && !hasMarkedLine(text, marked) {
 		return text
 	}
 	var kept []string
 	for line := range strings.SplitSeq(text, "\n") {
-		if !oneContainerLine.MatchString(line) {
+		if !marked.MatchString(line) {
 			kept = append(kept, line)
 		}
 	}
@@ -162,9 +162,9 @@ func withContainerLines(text string, lines []string) string {
 	return with
 }
 
-func hasContainerLine(text string) bool {
+func hasMarkedLine(text string, marked *regexp.Regexp) bool {
 	for line := range strings.SplitSeq(text, "\n") {
-		if oneContainerLine.MatchString(line) {
+		if marked.MatchString(line) {
 			return true
 		}
 	}

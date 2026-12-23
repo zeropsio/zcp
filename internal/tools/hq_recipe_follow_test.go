@@ -154,7 +154,6 @@ func TestRecipeFollower_AfterACall_FollowsWhatTheRecipeReads(t *testing.T) {
 		{name: "a variable read", tool: "zerops_env", args: map[string]any{"action": "get", "serviceHostname": "appstage"}},
 		{name: "a variable requested of the person", tool: "zerops_env", args: map[string]any{"action": "request", "key": "STRIPE_KEY"}},
 		{name: "a pool migration's retire", tool: "zerops_workflow", args: map[string]any{"workflow": "pool-migrate", "action": "retire", "service": "appdev"}, want: 1},
-		{name: "a hand-over, whose Draft may read a variable no tier has", tool: "zerops_workflow", args: map[string]any{"action": "describe-change"}, want: 1},
 		{name: "a status", tool: "zerops_workflow", args: map[string]any{"action": "status"}},
 		{name: "set-default-setup recording another stage setup", tool: "zerops_workflow", args: map[string]any{"action": "set-default-setup", "targetService": "appstage"},
 			recorded: [2]string{"appstage", "stage"}, want: 1},

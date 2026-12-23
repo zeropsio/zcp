@@ -247,7 +247,7 @@ func recipeCallOf(tool string, args json.RawMessage, stateDir string) recipeCall
 		// organization's AI key put in the vault.
 		return recipeCall{changes: peek.Action == "set" || peek.Action == "delete" || peek.Action == "ai-key"}
 	case toolWorkflow:
-		return recipeCall{changes: peek.Action == actionRetire || peek.Action == actionDescribeChange, records: true}
+		return recipeCall{changes: peek.Action == actionRetire, records: true}
 	case toolDeploy:
 		return recipeCall{changes: recipeStageHost(stateDir, peek.TargetService), records: true}
 	case toolDeployBatch:

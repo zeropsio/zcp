@@ -1,0 +1,183 @@
+// Tests for: tools/draft_values.go: the variables a Draft's code reads, which
+// travel with the Draft to the app's environments (hq_change_SENTENCES.md).
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+// draftValueOwn is a secret this Mate's project holds, which no tier may.
+const draftValueOwn = "Zk3vQ9xLr7TbN2mWc8JdHs5YgPfA1uEo"
+
+// draftValuesLab is the recipe lab whose tiers are on main beside a worker,
+// and whose project gained three variables since: a Shared secret, a Shared
+// one nothing names and the app stage's link to the worker.
+func draftValuesLab(t *testing.T) (*hqLab, platform.Client) {
+	t.Helper()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	if outcome := lab.proposeRecipe(addWorker(t, lab)); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	return lab, recipeReconcileClient(workerStage).WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+		{Key: "SCRATCH_NOTE", Content: "x", Type: platform.ProjectEnvUser},
+	}).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
+		{Key: "WORKER_URL", Content: "http://workerstage:8080", Type: platform.ServiceEnvUser},
+	})
+}
+
+// handOverWith is describe-change with handover for the change on branch
+// "words", its variables read through client.
+func (l *hqLab) handOverWith(client platform.Client) changeDescriptionResult {
+	l.t.Helper()
+	l.snapshotMate(l.t.Context())
+	res, _, err := handleDescribeChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay, Client: client}, l.rt,
+		serverWork{schemas: l.schemas}, WorkflowInput{Branch: "words", Description: describedWords, Handover: true})
+	if err != nil || res.IsError {
+		l.t.Fatalf("hand-over = %v, %s", err, resultText(l.t, res))
+	}
+	var answer changeDescriptionResult
+	if err := json.Unmarshal([]byte(resultText(l.t, res)), &answer); err != nil {
+		l.t.Fatal(err)
+	}
+	return answer
+}
+
+// witness: internal/tools/draft_values.go | draftCarriesTrailer + strings.Join( → "Brought: " + strings.Join(
+// witness: internal/tools/draft_values.go | return withMarkedLines(text, draftValuesLine, lines) → return text
+func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	main := lab.hq.recipeFiles("main")
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL)\n"})
+	opened, text, isError := lab.openChangeFrom("words", "Show the words")
+	if isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client)
+
+	if got := lab.hq.recipeFiles("main"); !maps.Equal(got, main) {
+		t.Error("the hand-over wrote main of the recipe repository")
+	}
+	if code := lab.hq.codeChangeOn(hq.RecipeRepo, "words"); code == nil || !slices.Contains(code.Joined, hq.RecipeRepo) {
+		t.Fatalf("the recipe repository did not join the Draft: %+v (said %q)", code, answer.Message)
+	}
+	link := map[string][2]string{
+		hq.RecipeTierMate: {"appstage", "http://workerstage:8080"}, hq.RecipeTierStage: {"app", "http://worker:8080"}, hq.RecipeTierProduction: {"app", "http://worker:8080"},
+	}
+	for tier, path := range hq.RecipeTierPaths {
+		body := lab.hq.recipeFiles("words")[path]
+		if got := bundle.TierVaultValue(body, "", "API_SHARED_SECRET"); !strings.Contains(got, "<@generateRandomString(") || strings.Contains(body, draftValueOwn) {
+			t.Errorf("%s gives the project %q, want a secret drawn anew:\n%s", path, got, body)
+		}
+		if got := bundle.TierVaultValue(body, link[tier][0], "WORKER_URL"); got != link[tier][1] {
+			t.Errorf("%s: WORKER_URL = %q, want %q", path, got, link[tier][1])
+		}
+		if bundle.TierHoldsValue(body, "", "SCRATCH_NOTE") {
+			t.Errorf("%s carries a variable nothing names", path)
+		}
+	}
+	const brings = "Brings `API_SHARED_SECRET` and `WORKER_URL` to the app's environments when it merges."
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, brings) {
+		t.Errorf("description = %q, want %q in it", got, brings)
+	}
+	if !strings.Contains(answer.Message, "Until it merges no other Mate") || !strings.Contains(answer.Message, "main's: `SCRATCH_NOTE`.") {
+		t.Errorf("answer = %q, want what travels and what is named nowhere", answer.Message)
+	}
+
+	head := lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "rev-parse", "refs/heads/words")
+	lab.handOverWith(client)
+	if got := lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "rev-parse", "refs/heads/words"); got != head {
+		t.Error("a hand-over that brings the same wrote the branch again")
+	}
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "\n"})
+	lab.handOverWith(client)
+	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierStage]]; bundle.TierHoldsValue(body, "app", "WORKER_URL") || !bundle.TierHoldsValue(body, "", "API_SHARED_SECRET") {
+		t.Errorf("the Draft no longer names WORKER_URL, its branch holds:\n%s", body)
+	}
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "WORKER_URL") || strings.Count(got, "Brings ") != 1 {
+		t.Errorf("description = %q, want the dropped variable gone", got)
+	}
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("OTHER")})
+	lab.handOverWith(client)
+	if got := lab.hq.recipeFiles("words"); !maps.Equal(got, main) {
+		t.Error("the Draft names none of them any more, and its branch in the recipe repository differs from main")
+	}
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Brings ") {
+		t.Errorf("description = %q, want no variables named", got)
+	}
+}
+
+// The pass by itself proposes nothing a waiting Draft reads, and brings a
+// link or a Shared variable once main's code names it and main's tiers lack
+// it.
+//
+// witness: internal/tools/draft_values.go | return n.onMain[key] && (host == "" || !n.newly[key]) → return true
+func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	set := json.RawMessage(`{"action":"set"}`)
+	code := map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL)\n"}
+	lab.pushBranch("words", code)
+	opened, text, isError := lab.openChangeFrom("words", "Show the words")
+	if isError {
+		t.Fatal(text)
+	}
+	before := len(lab.hq.changes)
+	if said := lab.followRecipe(client, "zerops_env", set); len(lab.hq.changes) != before {
+		t.Fatalf("the pass proposed a waiting Draft's variables (said %q)", said)
+	}
+	lab.hq.mergeChange("appdev", opened.PullRequest)
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": code["zerops.yaml"] + "  - setup: worker\n    run:\n      base: nodejs@22\n      start: node worker.js\n"})
+	said := lab.followRecipe(client, "zerops_env", set)
+	if len(lab.hq.changes) != before+1 {
+		t.Fatalf("main names variables its tiers lack, and the pass proposed nothing (said %q)", said)
+	}
+}
+
+// A tier composed anew for a new shape carries what main's code needs and
+// none of what a waiting Draft or nothing names.
+//
+// witness: internal/tools/hq_recipe_own.go | if file.Body, err = withoutDraftValues(ctx, comp, mainBody, file.Body); err != nil { → if err != nil {
+func TestGroupRecipe_DVAnew_ATierProposedAnewLeavesADraftsVariablesToIt(t *testing.T) {
+	t.Parallel()
+	lab, _ := draftValuesLab(t)
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
+		t.Fatal(text)
+	}
+	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
+	outcome := lab.proposeRecipe(recipeReconcileClient(workerStage, cache).WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+	}).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
+		{Key: "WORKER_URL", Content: "http://workerstage:8080", Type: platform.ServiceEnvUser},
+	}))
+	if !outcome.Created {
+		t.Fatalf("a new service proposed no tier anew: %+v", outcome)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		body := lab.hq.recipeFiles(recipeBranch(outcome.Change))[path]
+		if !strings.Contains(body, "hostname: cache") {
+			t.Errorf("%s lacks the new service:\n%s", path, body)
+		}
+		if strings.Contains(body, "API_SHARED_SECRET") || strings.Contains(body, "WORKER_URL") {
+			t.Errorf("%s carries the waiting Draft's variables:\n%s", path, body)
+		}
+	}
+}

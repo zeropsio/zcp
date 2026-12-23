@@ -642,6 +642,7 @@ func handleEngineFreeAction(ctx context.Context, projectID string, client platfo
 }
 
 func handleWorkflowAction(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, logFetcher platform.LogFetcher, input WorkflowInput, stateDir, selfHostname string, mounter ops.Mounter, sshDeployer ops.SSHDeployer, rt runtime.Info, apiHost string, birth *pooledBirth, swarm ops.SwarmFactory, work serverWork) (*mcp.CallToolResult, any, error) {
+	work.schemas = schemaCache
 	if result, _, err := handleEngineFreeAction(ctx, projectID, client, httpClient, input, stateDir, rt); result != nil || err != nil {
 		return result, nil, err
 	}

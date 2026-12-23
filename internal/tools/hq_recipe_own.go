@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -102,11 +103,43 @@ func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]rec
 		if err != nil {
 			return nil, fmt.Errorf("could not read %q of the recipe repository %q (%w)", file.Path, hq.RecipeRepo, err)
 		}
-		if found && !slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
-			replaced = append(replaced, file)
+		if !found || slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
+			continue
 		}
+		if file.Body, err = withoutDraftValues(ctx, comp, mainBody, file.Body); err != nil {
+			return nil, fmt.Errorf("%s of the recipe repository %q: %w", file.Path, hq.RecipeRepo, err)
+		}
+		replaced = append(replaced, file)
 	}
 	return replaced, nil
+}
+
+// withoutDraftValues is composed, this Mate's composition of a tier main
+// holds, without the values main's lacks and main's code does not need: those
+// are a Draft's or nobody's, and a Draft's reach the tier with it
+// (draftValues).
+func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, mainBody, composed string) (string, error) {
+	lacks := valueTier{main: mainBody, bare: mainBody, composed: composed}.lacks()
+	keys := make([]string, 0, len(lacks))
+	for _, lacked := range lacks {
+		keys = append(keys, lacked...)
+	}
+	slices.Sort(keys)
+	names, err := namesInCode(ctx, comp, slices.Compact(keys))
+	if err != nil {
+		return "", err
+	}
+	body := composed
+	for _, host := range slices.Sorted(maps.Keys(lacks)) {
+		held := slices.DeleteFunc(lacks[host], func(key string) bool { return names.mainNeeds(host, key) })
+		if body, err = bundle.RemoveTierVaultValues(body, host, held); err != nil {
+			return "", err
+		}
+	}
+	if mate, _, stamped := bundle.TierStamp(composed); stamped && body != composed {
+		body = bundle.StampTier(body, mate)
+	}
+	return body, nil
 }
 
 // recipeHeldReplacements is replaced with each tier the Mate's open recipe

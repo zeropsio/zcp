@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,14 +22,16 @@ import (
 // after the tiers landed never reached a Mate made from them, whose main
 // preview then called nothing (a joining Mate's page, 2026-12-19). The
 // composer already writes every runtime's link as its tier names the called
-// part; the pass brings the ones main lacks to every tier, as the Mate's one
-// change titled recipeLinksTitle (spec-mate §2.8a.5, Links).
+// part; the pass brings the ones main's code names and main's tiers lack to
+// every tier, as the Mate's one change titled recipeLinksTitle (spec-mate
+// §2.8a.5, Links).
 //
-// A Shared variable set after the tiers landed has the same way out: once a
-// zerops.yaml reads it, every place that runs the code needs it, and a place
-// takes its variables from its tier (another Mate's preview answered 503,
-// 2026-12-23). The same change brings it, titled by the variables' names
-// (recipeSharedTitle); one nothing reads is no reason to propose.
+// A Shared variable set after the tiers landed has the same way out once a
+// zerops.yaml on main reads it: every place that runs main needs it, and a
+// place takes its variables from its tier (another Mate's preview answered
+// 503, 2026-12-23). The same change brings it, titled by the variables' names
+// (recipeSharedTitle). A variable only a Draft's code names is the Draft's,
+// and reaches the tiers with it (draftValues), never through this pass.
 
 // recipeLinksTitle is the title of the pass's proposal of the links main's
 // tiers lack; recipeVariablesTitle once it carries a Shared variable whose
@@ -80,20 +83,21 @@ func recipeWiringTitled(title string) bool {
 }
 
 // links is, for each tier file on main, the link values its runtimes' entries
-// lack (bundle.TierLinkValues, none without linked) and the Shared variables
-// its project lacks and reads names, added as the composer wires them for
+// lack (bundle.TierLinkValues) and needs names, and the Shared variables its
+// project lacks and reads names, added as the composer wires them for
 // that tier; carried is the variables so added, by name.
-func (t recipeTiers) links(linked bool, reads func(key string) bool) (tiers []recipeServiceTier, carried []string) {
+func (t recipeTiers) links(needs func(host, key string) bool, reads func(key string) bool) (tiers []recipeServiceTier, carried []string) {
 	for _, file := range t.composed {
 		body, found := t.main[file.Path]
 		if !found {
 			continue
 		}
 		tier := recipeServiceTier{path: file.Path, body: body}
-		values := map[string][]string{}
-		if linked {
-			values = bundle.TierLinkValues(body, file.Body)
+		values := bundle.TierLinkValues(body, file.Body)
+		for host := range values {
+			values[host] = slices.DeleteFunc(values[host], func(key string) bool { return !needs(host, key) })
 		}
+		maps.DeleteFunc(values, func(_ string, keys []string) bool { return len(keys) == 0 })
 		if shared := bundle.TierProjectValues(body, file.Body, reads); len(shared) > 0 {
 			tier.wire(file.Body, map[string][]string{"": shared})
 			if len(tier.wired) > 0 {
@@ -107,70 +111,32 @@ func (t recipeTiers) links(linked bool, reads func(key string) bool) (tiers []re
 	return tiers, slices.Compact(carried)
 }
 
-// lacksShared reports whether a tier on main lacks a Shared variable the
-// composed one carries, read by the app's code or not.
-func (t recipeTiers) lacksShared() bool {
+// lackedLinks is every link key a tier on main lacks (bundle.TierLinkValues).
+func (t recipeTiers) lackedLinks() []string {
+	keys := map[string]bool{}
 	for _, file := range t.composed {
-		if body, found := t.main[file.Path]; found && len(bundle.TierProjectValues(body, file.Body, func(string) bool { return true })) > 0 {
-			return true
+		if body, found := t.main[file.Path]; found {
+			for _, lacked := range bundle.TierLinkValues(body, file.Body) {
+				for _, key := range lacked {
+					keys[key] = true
+				}
+			}
 		}
 	}
-	return false
+	return slices.Sorted(maps.Keys(keys))
 }
 
-// recipeReadVariables is every variable a zerops.yaml of the app reads as
-// ${NAME}: its repositories' at main, and at the head of each open Draft of
-// this Mate, whose variables have to be in the environments when it merges.
-func recipeReadVariables(ctx context.Context, comp groupRecipeComposition) (map[string]bool, error) {
+// recipeMainReads is every variable a zerops.yaml on main of the app's
+// repositories reads as ${NAME}. What a Draft reads travels with the Draft
+// (draftValues).
+func recipeMainReads(comp groupRecipeComposition) map[string]bool {
 	read := map[string]bool{}
-	take := func(body string) {
-		for _, ref := range topology.FindEnvRefs(body) {
+	for _, runtime := range comp.inputs.Runtimes {
+		for _, ref := range topology.FindEnvRefs(runtime.ZeropsYAMLBody) {
 			read[ref.Name] = true
 		}
 	}
-	for _, runtime := range comp.inputs.Runtimes {
-		take(runtime.ZeropsYAMLBody)
-	}
-	changes, err := comp.state.Changes("")
-	if err != nil {
-		return nil, fmt.Errorf("read the Mate's Drafts: %w", err)
-	}
-	for _, change := range changes {
-		if change.State != hq.ChangeOpen {
-			continue
-		}
-		for _, in := range change.Repos {
-			if in.Repo == hq.RecipeRepo {
-				continue
-			}
-			body, err := recipeDraftSetup(ctx, comp, in.Repo, change.Branch)
-			if err != nil {
-				return nil, fmt.Errorf("the Mate's Draft #%d in %s: %w", change.Number, in.Repo, err)
-			}
-			take(body)
-		}
-	}
-	return read, nil
-}
-
-// recipeDraftSetup is the zerops.yaml, else the zerops.yml, at the tip of
-// branch in repo, "" for none.
-func recipeDraftSetup(ctx context.Context, comp groupRecipeComposition, repo, branch string) (string, error) {
-	scratch, err := comp.hqc.OpenScratch(ctx, comp.appID, repo)
-	if err != nil {
-		return "", err
-	}
-	defer scratch.Close()
-	tip, found, err := scratch.FetchTip(ctx, branch)
-	if err != nil || !found {
-		return "", err
-	}
-	for _, name := range []string{"zerops.yaml", "zerops.yml"} {
-		if body, found, err := scratch.File(ctx, tip, name); err != nil || found {
-			return body, err
-		}
-	}
-	return "", nil
+	return read
 }
 
 // recipeWithLinks is outcome with the pass's turn for the links and the read
@@ -211,13 +177,17 @@ func recipeLinksTurn(ctx context.Context, comp groupRecipeComposition) (string, 
 	declined := func(titled func(string) bool) bool {
 		return !ours && recipeDeclined(ctx, comp.scratch, comp.main, comp.state, titled)
 	}
-	linked, read := !declined(recipeWiringTitled), map[string]bool{}
-	if t.lacksShared() && !declined(recipeSharedTitled) {
-		if read, err = recipeReadVariables(ctx, comp); err != nil {
+	read := recipeMainReads(comp)
+	if declined(recipeSharedTitled) {
+		read = nil
+	}
+	var names draftNames
+	if lacked := t.lackedLinks(); len(lacked) > 0 && !declined(recipeWiringTitled) {
+		if names, err = namesInCode(ctx, comp, lacked); err != nil {
 			return "", err
 		}
 	}
-	tiers, carried := t.links(linked, func(key string) bool { return read[key] })
+	tiers, carried := t.links(names.mainNeeds, func(key string) bool { return read[key] })
 	edits, unwired := serviceTierEdits(tiers), linksUnwired(tiers)
 	if !ours && len(edits) == 0 {
 		return unwired, nil
@@ -257,7 +227,7 @@ func recipeLinksTurn(ctx context.Context, comp groupRecipeComposition) (string, 
 	case written.edited:
 		return recipeEditedLine(written.number, url), nil
 	case (written.created || written.pushed) && len(edits) > 0:
-		return fmt.Sprintf("%s the tiers on %q of the recipe repository %q lack are proposed as change #%d (%s): %s — every other line of each tier as main has it. Once it lands, every Mate of the app gets those it lacks, and an environment made from the tiers starts with them; a running Stage or Production keeps the variables it holds, so a person sets them there. %s.%s",
+		return fmt.Sprintf("%s the tiers on %q of the recipe repository %q lack are proposed as change #%d (%s): %s — every other line of each tier as main has it. Once it lands, every Mate of the app gets those it lacks, and Stage and Production get them with their next deploy. %s.%s",
 			what, hqBase, hq.RecipeRepo, written.number, url, strings.Join(edits, "; "), recipeLanding, prefixed(" ", unwired)), nil
 	case written.pushed:
 		return fmt.Sprintf("main of the recipe repository %q carries what it lacked, so change #%d (%s), which proposed them, now adds nothing", hq.RecipeRepo, written.number, url), nil

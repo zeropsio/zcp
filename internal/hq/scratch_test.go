@@ -480,3 +480,57 @@ func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 		})
 	}
 }
+
+// A branch's commits are read apart from main's, and a name counts only as a
+// whole word of a text file.
+// witness: internal/hq/scratch.go | "--format=%B", main+".."+rev) → "--format=%B", rev)
+// witness: internal/hq/scratch.go | args := []string{"grep", "-o", "-w", "-F", "-I", "-z"} → args := []string{"grep", "-o", "-F", "-I", "-z"}
+func TestScratch_BranchReads_MessagesAndNames(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	ctx := t.Context()
+	c := Client{id: Identity{Origin: "https://hq.example.com", Key: "the-key", OrgID: "org-1"}}
+	scratch, err := c.OpenScratch(ctx, "app-1", RecipeRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(scratch.Close)
+	commit := func(message string, files map[string]string, parents ...string) string {
+		t.Helper()
+		base := unborn
+		if len(parents) > 0 {
+			base = parents[0]
+		}
+		tree, err := scratch.TreeWith(ctx, base, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev, err := scratch.Commit(ctx, CommitSpec{Tree: tree, Parents: parents, Message: message, Name: "Mate", Email: "mate@example.invalid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	main := commit("main's", map[string]string{"src/a b.ts": "use(API_URL_OLD)\n"})
+	branch := commit("first\n\nZcp-Carries: web/API_URL", map[string]string{"src/a b.ts": "use(API_URL, API_URL)\nAPI_URL\n", "ř.yaml": "x: ${TOKEN}\n", "logo.png": "TOKEN\x00\x01"}, main)
+	head := commit("second", nil, branch)
+
+	messages, err := scratch.MessagesSince(ctx, main, head)
+	if err != nil || len(messages) != 2 || strings.TrimSpace(messages[0]) != "second" || !strings.Contains(messages[1], "\nZcp-Carries: web/API_URL") {
+		t.Errorf("MessagesSince = %q, %v", messages, err)
+	}
+	if none, err := scratch.MessagesSince(ctx, head, head); err != nil || len(none) != 0 {
+		t.Errorf("MessagesSince of itself = %q, %v", none, err)
+	}
+	naming, err := scratch.Naming(ctx, head, []string{"API_URL", "TOKEN", "NOBODY"})
+	if err != nil || len(naming) != 2 || !maps.Equal(naming["API_URL"], map[string]bool{"src/a b.ts": true}) || !maps.Equal(naming["TOKEN"], map[string]bool{"ř.yaml": true}) {
+		t.Errorf("Naming = %v, %v", naming, err)
+	}
+	for _, rev := range []string{main, unborn} {
+		if naming, err = scratch.Naming(ctx, rev, []string{"API_URL"}); err != nil || len(naming) != 0 {
+			t.Errorf("Naming at %q = %v, %v", rev, naming, err)
+		}
+	}
+}

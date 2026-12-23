@@ -414,19 +414,20 @@ func differingFields(mine, other map[string]any, at string, hidden bool) []strin
 func keepTierPart(body, drafted, part string, was, now map[string]any) (edited string, ok bool) {
 	held, parsed := tierParts(body)
 	kept, listed := held[part]
-	keys, vaultOnly := addedVaultKeys(was, now)
+	keys, vaultOnly := addedVaultKeys(vaultHolder(was, part), vaultHolder(now, part))
+	vaultOnly = vaultOnly && (part != "" || sameBesideProject(was, now))
 	switch {
 	case !parsed:
 		return body, false
 	case !listed:
 		// Nothing is left to give the values to; which of them a person
 		// wrote, the entry does not say.
-		return body, part != "" && vaultOnly
+		return body, vaultOnly
 	case reflect.DeepEqual(kept, now):
 		return body, true
-	case part != "" && vaultOnly:
-		mainVault, _ := kept["vault"].(map[string]any)
-		vault, _ := now["vault"].(map[string]any)
+	case vaultOnly:
+		mainVault, _ := vaultHolder(kept, part)["vault"].(map[string]any)
+		vault, _ := vaultHolder(now, part)["vault"].(map[string]any)
 		var missing []string
 		for _, key := range keys {
 			value, set := mainVault[key]
@@ -444,6 +445,25 @@ func keepTierPart(body, drafted, part string, was, now map[string]any) (edited s
 	}
 	edited, err := takeTierPart(body, drafted, part, now)
 	return edited, err == nil
+}
+
+// vaultHolder is what holds the vault of a tier's part: the service's own
+// entry, or for "" the project's.
+func vaultHolder(entry map[string]any, part string) map[string]any {
+	if part != "" {
+		return entry
+	}
+	project, _ := entry["project"].(map[string]any)
+	return project
+}
+
+// sameBesideProject reports whether two readings of a tier's "" part agree in
+// everything but the project.
+func sameBesideProject(a, b map[string]any) bool {
+	a, b = maps.Clone(a), maps.Clone(b)
+	delete(a, "project")
+	delete(b, "project")
+	return reflect.DeepEqual(a, b)
 }
 
 // takeTierPart is body with part as drafted writes it, now, in place of its
@@ -650,6 +670,25 @@ func TierLinkValues(mainBody, composedBody string) map[string][]string {
 	})
 }
 
+// TierOwnValues names, for each service mainBody lists, a part's dev pool
+// among them, the vault values its composed entry gives it and main's lacks,
+// whatever they hold: a link to another part, a setting of its own. A key
+// main's project vault sets stays as main has it.
+func TierOwnValues(mainBody, composedBody string) map[string][]string {
+	mainVaults, composedVaults, project := tierVaults(mainBody), tierVaults(composedBody), tierProjectVault(mainBody)
+	out := map[string][]string{}
+	for _, host := range TierHostnames(mainBody) {
+		for _, key := range slices.Sorted(maps.Keys(composedVaults[host])) {
+			_, kept := mainVaults[host][key]
+			_, shared := project[key]
+			if !kept && !shared {
+				out[host] = append(out[host], key)
+			}
+		}
+	}
+	return out
+}
+
 // tierReachValues is, for each of callers, the keys of the vault values its
 // entry in composedBody reaches one of its targets by and its entry in
 // mainBody lacks, leaving out a key main's project vault sets.
@@ -717,6 +756,17 @@ func tierVaults(body string) map[string]map[string]any {
 		}
 	}
 	return vaults
+}
+
+// TierHoldsValue reports whether a tier file's service host, its project for
+// "", sets key in its vault, whatever to.
+func TierHoldsValue(body, host, key string) bool {
+	vault := tierVaults(body)[host]
+	if host == "" {
+		vault = tierProjectVault(body)
+	}
+	_, holds := vault[key]
+	return holds
 }
 
 // TierVaultValue is the entry a tier file's service host, its project for "",
@@ -860,6 +910,73 @@ func addTierServiceVault(mainBody, composedBody, host string, keys []string) (st
 	out = append(out, add...)
 	out = append(out, lines[at:]...)
 	return strings.Join(out, "\n"), nil
+}
+
+// RemoveTierVaultValues returns body without the vault values keys of host's
+// entry, or for "" of the project's; a vault left with none goes with them,
+// and a key the vault does not hold is no edit. One whose edit would read back
+// as anything but body without those values is refused, never written.
+func RemoveTierVaultValues(body, host string, keys []string) (string, error) {
+	vault := tierVaults(body)[host]
+	if host == "" {
+		vault = tierProjectVault(body)
+	}
+	keys = slices.DeleteFunc(slices.Clone(keys), func(key string) bool { _, holds := vault[key]; return !holds })
+	if len(keys) == 0 {
+		return body, nil
+	}
+	edited, err := inLineEnding(body, func(text string) (string, error) {
+		return removeTierVaultValues(text, host, keys)
+	})
+	if err != nil {
+		return body, err
+	}
+	before, parsed := tierParts(body)
+	after, read := tierParts(edited)
+	if holder := vaultHolder(before[host], host); holder != nil {
+		for _, key := range keys {
+			delete(vault, key)
+		}
+		holder["vault"] = vault
+		if len(vault) == 0 {
+			delete(holder, "vault")
+		}
+	}
+	if !parsed || !read || !reflect.DeepEqual(before, after) {
+		return body, fmt.Errorf("the edit would change more of %s than its values %s", cmp.Or(host, "the project"), strings.Join(keys, ", "))
+	}
+	return edited, nil
+}
+
+func removeTierVaultValues(body, host string, keys []string) (string, error) {
+	lines := strings.Split(body, "\n")
+	start, end := vaultHolderRange(lines, host)
+	if start < 0 {
+		return body, fmt.Errorf("the tier names no %s the edit reads", cmp.Or(host, "project"))
+	}
+	from, to := fieldBlockRange(lines, start, end, "vault:")
+	if from < 0 {
+		return body, fmt.Errorf("%s writes no vault the edit reads", cmp.Or(host, "the project"))
+	}
+	keyIndent, left, drops := 0, 0, false
+	kept := slices.Clone(lines[:from+1])
+	for _, line := range lines[from+1 : to] {
+		text := strings.TrimSpace(line)
+		if text != "" && !isComment(line) && (keyIndent == 0 || indentOf(line) <= keyIndent) {
+			keyIndent = indentOf(line)
+			drops = slices.ContainsFunc(keys, func(key string) bool { return strings.HasPrefix(text, key+":") })
+			if !drops {
+				left++
+			}
+		}
+		if !drops {
+			kept = append(kept, line)
+		}
+	}
+	if left == 0 {
+		kept = slices.Delete(kept, from, from+1)
+	}
+	return strings.Join(append(kept, lines[to:]...), "\n"), nil
 }
 
 // vaultHolderRange is the [from, to) lines of host's entry in a tier file, or

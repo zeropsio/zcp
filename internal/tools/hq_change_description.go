@@ -793,10 +793,11 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound)
 	defer cancelWrite()
 	reportHandoverCopies(ctx, deps, rt, target, ask)
-	removal, err := handoverRemoval(ctx, hqc, stateDir, target, state, number, workcopy.branch, ask)
+	carry, err := handoverTiers(ctx, hqc, deps, httpClient, rt, work, target, state, number, workcopy.branch, ask)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
+	text = carry.described(text)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	try := over.tryItems(input.Try, ref.Repo)
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
@@ -838,7 +839,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	})
 	// callerLines after one space each, none when there are none.
 	result.Message = shotWords + workcopy.describedWords() + result.Message + strings.Join(append([]string{""}, callerLines...), " ")
-	result.Message += checked.reply + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
+	result.Message += checked.reply + carry.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	result.Message = mergeWishEndedWords(ask.Scope, before, number) + result.Message
 	return jsonResult(result), nil, nil
 }
@@ -921,11 +922,7 @@ func handoverRemoval(ctx context.Context, hqc hq.Client, stateDir string, target
 	if !ask.Handover {
 		return draftRemoval{}, nil
 	}
-	title := ""
-	if c, err := state.Change(number); err == nil && c != nil && c.Title != nil {
-		title = *c.Title
-	}
-	removal, err := carryDroppedParts(ctx, hqc, stateDir, target.AppID, number, title, branch, ask.Heads)
+	removal, err := carryDroppedParts(ctx, hqc, stateDir, target.AppID, number, titleIn(state, number), branch, ask.Heads)
 	if err != nil {
 		return draftRemoval{}, err
 	}
@@ -938,6 +935,48 @@ func handoverRemoval(ctx context.Context, hqc hq.Client, stateDir string, target
 	return removal, nil
 }
 
+// titleIn is the title state gives change number, "" for none.
+func titleIn(state hq.MateState, number int) string {
+	if c, err := state.Change(number); err == nil && c != nil && c.Title != nil {
+		return *c.Title
+	}
+	return ""
+}
+
+// handoverTiers is what a hand-over (ask) of change number on branch writes to
+// the tiers: the parts it takes out (handoverRemoval), then the variables it
+// brings (handoverValues), with both lines in order.
+func handoverTiers(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk) (draftCarry, error) {
+	removal, err := handoverRemoval(ctx, hqc, deps.StateDir, target, state, number, branch, ask)
+	if err != nil {
+		return draftCarry{}, err
+	}
+	carry, err := handoverValues(ctx, deps, httpClient, rt, work, target, state, number, branch, ask)
+	if err != nil {
+		return draftCarry{}, err
+	}
+	carry.line = removal.line + carry.line
+	return carry, nil
+}
+
+// handoverValues is, for a hand-over (ask) of change number on branch, the
+// variables it brings to the tiers (draftValues.carry), its head pinned in ask
+// and its line ready to append; none for a working note.
+func handoverValues(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk) (draftCarry, error) {
+	if !ask.Handover {
+		return draftCarry{}, nil
+	}
+	carry, err := draftValues{number: number, title: titleIn(state, number), branch: branch, heads: ask.Heads}.carry(ctx, deps, httpClient, rt, work, target.AppID)
+	if err != nil {
+		return draftCarry{}, err
+	}
+	if carry.head != "" {
+		ask.Heads[hq.RecipeRepo] = carry.head
+	}
+	carry.line = prefixed(" ", carry.line)
+	return carry, nil
+}
+
 // recipeBranchHanded says a handover pinned branch of the recipe repository
 // at its head in heads as HQ holds it, and how the agent reads it; "" for a
 // handover without the recipe repository.
@@ -947,7 +986,7 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 		return ""
 	}
 	url, _ := hqc.RepoURL(appID, hq.RecipeRepo)
-	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there, so it needs no copy or lease: zcp writes and keeps the tier entries of the parts the change adds or takes out and the values their callers reach them by, and any other tier edit there is the one you pushed. To read it: %s.",
+	return fmt.Sprintf(" The recipe repository %q went with it at %s, as HQ holds %q there, so it needs no copy or lease: zcp writes and keeps the tier entries of the parts the change adds or takes out and the values their callers reach them by, and the variables its code reads, and any other tier edit there is the one you pushed. To read it: %s.",
 		hq.RecipeRepo, shortCommit(head), branch, hq.RecipeBranchRead(url, branch))
 }
 
@@ -1611,7 +1650,7 @@ func linesWithout(held, text string) string {
 	var gone []string
 	for line := range strings.Lines(held) {
 		line = strings.TrimSpace(line)
-		if line != "" && !isPictureLine(line) && !oneContainerLine.MatchString(line) && !strings.Contains(text, line) {
+		if line != "" && !isPictureLine(line) && !oneContainerLine.MatchString(line) && !draftValuesLine.MatchString(line) && !strings.Contains(text, line) {
 			gone = append(gone, line)
 		}
 	}

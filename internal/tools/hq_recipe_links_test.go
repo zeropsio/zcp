@@ -22,15 +22,16 @@ import (
 // The app's link to the api, set on its stage after the tiers landed,
 // reaches each tier as that tier names the api: apistage on the AI Agent
 // tier, api on Stage and Small Production. A value main's entry has stays
-// (Stage's address a person wrote), and neither a value naming the runtime
-// itself, a managed service nor a dev pool's own variable is a link.
-// witness: internal/tools/hq_recipe_links.go | values = bundle.TierLinkValues(body, file.Body) → values = bundle.TierCallerValues(body, file.Body, nil)
+// (Stage's address a person wrote), one main's code does not need is left out,
+// and neither a value naming the runtime itself, a managed service nor a dev
+// pool's own variable is a link.
+// witness: internal/tools/hq_recipe_links.go | values := bundle.TierLinkValues(body, file.Body) → values := bundle.TierCallerValues(body, file.Body, nil)
 // witness: internal/ops/bundle/group_parts.go | return slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return part == caller }) → return parts
 func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testing.T) {
 	t.Parallel()
 	paths := hq.RecipeTierPaths
 	app := func(host, api string) string {
-		return callerApp(host, "      API_URL: http://"+api+":8080\n      DB_HOST: db\n      GREETING: hello\n      SELF_URL: http://"+host+":3000\n")
+		return callerApp(host, "      API_URL: http://"+api+":8080\n      UNNEEDED_URL: http://"+api+":8080\n      DB_HOST: db\n      GREETING: hello\n      SELF_URL: http://"+host+":3000\n")
 	}
 	pool := poolEntry("apppool") + "    vault:\n      API_URL: http://apistage:8080\n"
 	tiers := recipeTiers{
@@ -46,7 +47,7 @@ func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testi
 			paths[hq.RecipeTierProduction]: tierBody("shop-production", dbEntry, callerApp("app", ""), tierEntry("api", "nodejs@22", shopRepo, "api")),
 		},
 	}
-	planned, _ := tiers.links(true, func(string) bool { return false })
+	planned, _ := tiers.links(func(_, key string) bool { return key != "UNNEEDED_URL" }, func(string) bool { return false })
 	want := []string{"0 — AI Agent: gives appstage API_URL", "4 — Small Production: gives app API_URL"}
 	if got := serviceTierEdits(planned); !slices.Equal(got, want) {
 		t.Errorf("edits = %q, want %q", got, want)
@@ -70,7 +71,8 @@ func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testi
 	}
 }
 
-// The Mate's app stage gains a link to the worker after the tiers landed: the
+// The Mate's app stage gains a link to the worker, which main's code names,
+// after the tiers landed: the
 // pass a variable set asks for proposes it to every tier, wired for each, as
 // the Mate's one change titled for it, every other line as main has it; once
 // it merged, the next pass proposes nothing.
@@ -89,6 +91,7 @@ func TestGroupRecipeFollow_NPLinksFollow_ALinkSetAfterTheTiersLandedIsProposed(t
 	linked := recipeReconcileClient(workerStage).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
 		{Key: "WORKER_URL", Content: "http://workerstage:8080", Type: platform.ServiceEnvUser},
 	})
+	lab.hq.landOnMain("appdev", map[string]string{"app.js": "fetch(process.env.WORKER_URL)\n"})
 	said := lab.followRecipe(linked, "zerops_env", json.RawMessage(`{"action":"set"}`))
 
 	change := lab.hq.changeIn(hq.RecipeRepo, 2)
@@ -155,7 +158,7 @@ func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *
 			t.Parallel()
 			own := tiers
 			own.main = map[string]string{path: tt.main}
-			planned, carried := own.links(true, reads)
+			planned, carried := own.links(func(string, string) bool { return true }, reads)
 			if !slices.Equal(carried, tt.carried) || len(planned) != 1 || planned[0].body != tt.want {
 				t.Errorf("carried = %v, tiers = %+v, want\n%s", carried, planned, tt.want)
 			}
@@ -163,15 +166,13 @@ func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *
 	}
 }
 
-// A Shared secret set after the tiers landed is no reason to propose until
-// a Draft's zerops.yaml reads it: handing that Draft over proposes it to
-// every tier, before the Draft merges, never with the Mate's own value. A
-// person who closes the proposal is not asked again.
-// witness: internal/tools/hq_recipe_follow.go | peek.Action == actionRetire || peek.Action == actionDescribeChange, records → peek.Action == actionRetire, records
-// witness: internal/tools/hq_recipe_links.go | body, err := recipeDraftSetup(ctx, comp, in.Repo, change.Branch) → body, err := "", error(nil)
-// witness: internal/tools/hq_recipe_links.go | if t.lacksShared() && !declined(recipeSharedTitled) { → if t.lacksShared() {
+// A Shared secret set after the tiers landed is no reason to propose until a
+// zerops.yaml on main reads it: the next pass then proposes it to every tier,
+// never with the Mate's own value. A person who closes the proposal is not
+// asked again.
+// witness: internal/tools/hq_recipe_links.go | if declined(recipeSharedTitled) { → if false {
 // witness: internal/tools/hq_recipe_links.go | if title != under && written.other == nil && !written.edited { → if false {
-func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeItMerges(t *testing.T) {
+func TestGroupRecipeFollow_NPSharedFollow_ASharedVariableMainReadsIsProposed(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
 	lab.hq.seed(hq.RecipeRepo)
@@ -187,18 +188,15 @@ func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeI
 		t.Fatalf("a variable nothing reads opened change #2 (said %q)", said)
 	}
 
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
-	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
-		t.Fatal(text)
-	}
-	said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
+	said := lab.followRecipe(client, "zerops_env", json.RawMessage(`{"action":"set"}`))
 
-	change := lab.hq.changeIn(hq.RecipeRepo, 3)
+	change := lab.hq.changeIn(hq.RecipeRepo, 2)
 	if want := "Add API_SHARED_SECRET to the app's environments"; change == nil || change.Title != want {
-		t.Fatalf("change #3 = %+v, want the variable proposed as %q (said %q)", change, want, said)
+		t.Fatalf("change #2 = %+v, want the variable proposed as %q (said %q)", change, want, said)
 	}
 	for _, tier := range hq.RecipeTierPaths {
-		body := lab.hq.recipeFiles(recipeBranch(3))[tier]
+		body := lab.hq.recipeFiles(recipeBranch(2))[tier]
 		if got := bundle.TierVaultValue(body, "", "API_SHARED_SECRET"); !strings.Contains(got, "<@generateRandomString(<32>)>") {
 			t.Errorf("%s gives the project %q, want a generated secret", tier, got)
 		}
@@ -207,18 +205,18 @@ func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeI
 		}
 	}
 
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET} ${DIGEST_TOKEN")})
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET} ${DIGEST_TOKEN")})
 	client = client.WithProjectEnv([]platform.ProjectEnvVar{
 		{Key: "API_SHARED_SECRET", Content: own, Type: platform.ProjectEnvUser, Sensitive: true},
 		{Key: "DIGEST_TOKEN", Content: own, Type: platform.ProjectEnvUser, Sensitive: true},
 	})
-	said = lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
-	if change, want := lab.hq.changeIn(hq.RecipeRepo, 3), "Add API_SHARED_SECRET and DIGEST_TOKEN to the app's environments"; change.Title != want {
-		t.Errorf("change #3 with a second variable is titled %q, want %q (said %q)", change.Title, want, said)
+	said = lab.followRecipe(client, "zerops_env", json.RawMessage(`{"action":"set"}`))
+	if change, want := lab.hq.changeIn(hq.RecipeRepo, 2), "Add API_SHARED_SECRET and DIGEST_TOKEN to the app's environments"; change.Title != want {
+		t.Errorf("change #2 with a second variable is titled %q, want %q (said %q)", change.Title, want, said)
 	}
 
-	lab.hq.closeChange(hq.RecipeRepo, 3)
-	if said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`)); lab.hq.changeIn(hq.RecipeRepo, 4) != nil {
+	lab.hq.closeChange(hq.RecipeRepo, 2)
+	if said := lab.followRecipe(client, "zerops_env", json.RawMessage(`{"action":"set"}`)); lab.hq.changeIn(hq.RecipeRepo, 3) != nil {
 		t.Errorf("a proposal a person closed was made again (said %q)", said)
 	}
 }
@@ -242,19 +240,18 @@ func TestGroupRecipeFollow_NPGenerated_ASecretZcpDrewIsDrawnAnewEverywhere(t *te
 			t.Fatal(getTextContent(t, result))
 		}
 	}
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("GREETER_TOKEN") + "        PARTNER: ${PARTNER_TOKEN}\n"})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("GREETER_TOKEN} ${PARTNER_TOKEN")})
 	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
 		t.Fatal(text)
 	}
 
-	said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
+	answer := lab.handOverWith(client)
 
-	change := lab.hq.changeIn(hq.RecipeRepo, 3)
-	if change == nil {
-		t.Fatalf("no change brings the variables (said %q)", said)
+	if !strings.Contains(answer.Message, "drawn anew in each") || !strings.Contains(answer.Message, "The value of `PARTNER_TOKEN` was set by hand") {
+		t.Errorf("answer = %q, want each secret's way said", answer.Message)
 	}
 	for _, tier := range hq.RecipeTierPaths {
-		body := lab.hq.recipeFiles(recipeBranch(3))[tier]
+		body := lab.hq.recipeFiles("words")[tier]
 		if got := bundle.TierVaultValue(body, "", "GREETER_TOKEN"); !strings.Contains(got, "<@generateRandomString(") {
 			t.Errorf("%s gives the project GREETER_TOKEN %q, want it generated: zcp drew it", tier, got)
 		}
