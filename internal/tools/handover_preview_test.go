@@ -43,7 +43,7 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 		want                    string // "" hands over
 	}{
 		{name: "an app with its port", body: run + port, declaration: vite, status: 200},
-		{name: "a placeholder setup under a running app", body: placeholder, declaration: vite, want: "Not built yet"},
+		{name: "a placeholder setup under a running app", body: placeholder, declaration: vite, want: "keep `cache: true` in its build"},
 		{name: "a placeholder setup of a part with no app yet", body: placeholder, declaration: template},
 		{name: "a placeholder setup on the Draft the code came in on", body: placeholder, declaration: template, broughtIn: true, want: "Not built yet"},
 		{name: "a dev server that listens and a setup without a port", body: run, declaration: vite, want: "declares no HTTP port in run.ports"},

@@ -33,6 +33,11 @@ const sourceWithDevAndStage = `zerops:
       base: nodejs@22
       buildCommands:
         - npm ci
+    deploy:
+      readinessCheck:
+        httpGet:
+          port: 3000
+          path: /status
     run:
       base: nodejs@22
       start: node dist/server.js
@@ -75,6 +80,9 @@ func TestDeriveProdSetupBlock_PreferStage(t *testing.T) {
 	}
 	if strings.Contains(got, "npm install") {
 		t.Errorf("expected stage template, not dev:\n%s", got)
+	}
+	if !strings.Contains(got, "readinessCheck:") || !strings.Contains(got, "path: /status") {
+		t.Errorf("the source's readiness check is lost:\n%s", got)
 	}
 }
 
@@ -342,6 +350,8 @@ func TestProdSetupGuidanceWithBlock_EmbedsBlockAndChecklist(t *testing.T) {
 		"prodSetupNameOverride",
 		"npm install",
 		"healthCheck",
+		"deploy.readinessCheck",
+		"build.cache: true",
 		"NODE_ENV=production",
 		"```yaml",
 	} {

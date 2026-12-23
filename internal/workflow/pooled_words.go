@@ -208,7 +208,7 @@ func personWordsRules(trunk string) string {
 func draftClosing(plan *ServicePlan) string {
 	const notForThem = "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\" handover=true`) says what to tell them."
 	trunk := plan.trunkName()
-	stageBuild := " The stage of " + trunk + " runs each part by its stage setup in `zerops.yaml`: where that still builds Mate's \"Not built yet\" page, write the part's own build, files, port and start there, or " + trunk + " shows that page in place of their app."
+	stageBuild := " The stage of " + trunk + " runs each part by its stage setup in `zerops.yaml`: where that still builds Mate's \"Not built yet\" page, write the part's own build, files, port and start there and keep `cache: true` in its build, or " + trunk + " shows that page in place of their app."
 	born := plan.birthDraft()
 	if born == nil {
 		return notForThem

@@ -56,7 +56,7 @@ func (c handoverCopy) previewRefusal(ctx context.Context, body string, at topolo
 	servers := c.serversOf(pool)
 	runsApp := slices.ContainsFunc(servers, func(s devsup.Server) bool { return !ops.IsStaticPreviewServer(s) })
 	if (c.broughtIn || changed && runsApp) && slices.Contains(ops.PlaceholderSetups(body), setup) {
-		return fmt.Sprintf("setup %s in zerops.yaml still builds Mate's \"Not built yet\" page. Write its own build, files, port and start there, as the app runs in this Draft.", setup)
+		return fmt.Sprintf("setup %s in zerops.yaml still builds Mate's \"Not built yet\" page. Write its own build, files, port and start there, as the app runs in this Draft, and keep `cache: true` in its build.", setup)
 	}
 	if !changed {
 		return ""

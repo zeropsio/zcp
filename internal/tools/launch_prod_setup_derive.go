@@ -28,7 +28,7 @@ const (
 //     to the first non-prod setup; if only `setup: prod` exists (which
 //     shouldn't happen because the caller already checked hasSetupNamed),
 //     return ErrNoSourceSetup.
-//  3. Marshal a new block with `setup: <setupName>` + the source's build/run
+//  3. Marshal a new block with `setup: <setupName>` + the source's build, deploy and run
 //     blocks verbatim, except that Mate's frame sources leave the run
 //     block (bundle.WithoutMateFraming): production keeps the app's own
 //     framing. framed reports whether any did, so the guidance says so
@@ -58,6 +58,9 @@ func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, frame
 	}
 	if build, ok := template[platformBuildToken]; ok {
 		prod[platformBuildToken] = build
+	}
+	if deploy, ok := template["deploy"]; ok {
+		prod["deploy"] = deploy
 	}
 	if run, ok := template["run"]; ok {
 		// A dev or stage setup written in a Mate may let Mate's preview
@@ -177,6 +180,8 @@ func prodSetupGuidanceWithBlock(wantName string, availableNames []string, propos
 	b.WriteString("```\n\n")
 	b.WriteString("Production readiness checklist before commit:\n")
 	b.WriteString("- Add `run.healthCheck` (httpGet path on the runtime port) — prod-readiness rubric requires it.\n")
+	b.WriteString("- Add `deploy.readinessCheck` on the same path if the block has none — without it visitors get a 502 from the new container until the app listens.\n")
+	b.WriteString("- Add `build.cache: true` if the block's build has no `cache` — without it a release can cut off the whole production project for a few seconds.\n")
 	b.WriteString("- Verify build commands install only prod deps where possible (e.g. `npm ci --omit=dev`).\n")
 	b.WriteString("- Verify start command uses production env (`NODE_ENV=production`, `APP_ENV=production`, etc.) — set in the run block, or in the project vault referenced from it.\n")
 	if framed {

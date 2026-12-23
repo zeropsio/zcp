@@ -67,9 +67,21 @@ type seedSetup struct {
 }
 
 type seedBuild struct {
-	Base          string   `yaml:"base"`
-	BuildCommands []string `yaml:"buildCommands,omitempty"`
-	DeployFiles   string   `yaml:"deployFiles,omitempty"`
+	Base          string    `yaml:"base"`
+	BuildCommands []string  `yaml:"buildCommands,omitempty"`
+	DeployFiles   string    `yaml:"deployFiles,omitempty"`
+	Cache         keptBuild `yaml:"cache,omitempty"`
+}
+
+// keptBuild is a build.cache of true, written with its reason beside it: whoever
+// replaces the seeded build reads there why the line stays.
+type keptBuild bool
+
+func (k keptBuild) MarshalYAML() (any, error) {
+	return &yaml.Node{
+		Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(bool(k)),
+		LineComment: "# Keep: without it Zerops deletes the build container after each build, which can cut off the whole project for seconds.",
+	}, nil
 }
 
 type seedRun struct {
@@ -212,6 +224,7 @@ const stagePlaceholderDir = ".zcp/stage-placeholder"
 // a start command. zcp does not know the part's build, and a static or PHP
 // stage serves every file it is given, so the checkout is never deployed:
 // the repository's source would be served on the stage's public address.
+// Production builds this setup too, so it keeps its build container.
 func stageSetupOf(p PoolPart, bases seedPartBases) seedSetup {
 	page := fmt.Sprintf(`<!doctype html><meta charset="utf-8"><title>Not built yet</title>`+
 		`<p>This stage shows a placeholder. Its setup %q does not build the part yet: write its build there and deploy again.</p>`, p.Part)
@@ -222,6 +235,7 @@ func stageSetupOf(p PoolPart, bases seedPartBases) seedSetup {
 			BuildCommands: []string{"mkdir -p " + stagePlaceholderDir + " && printf '%s\\n' " + shellQuote(page) +
 				" > " + stagePlaceholderDir + "/index.html"},
 			DeployFiles: stagePlaceholderDir + "/~",
+			Cache:       true,
 		},
 		Run: seedRun{Base: p.StageType},
 	}

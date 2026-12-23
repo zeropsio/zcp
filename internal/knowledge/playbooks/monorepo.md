@@ -94,6 +94,9 @@ repository of its own, which splits one repo into several — zcp refuses that s
   replaces lists whole (`buildCommands`, `deployFiles`, ports) and merges maps, so
   repeat a list in the child when it differs.
 - Every setup needs a `run` section, including static parts.
+- Every setup that Stage or production builds keeps `cache: true` in its `build`, or a
+  list of paths to cache. Keep the line when you replace the placeholder's build: without
+  it a release can cut off the whole production project for a few seconds.
 - pnpm is not in the base image: install it in `build.prepareCommands`. The
   Ubuntu Node run image ships it through Corepack: never `npm i -g pnpm` in
   `run.prepareCommands` or over SSH — it fails with `EEXIST`.

@@ -217,6 +217,7 @@ func TestPoolTemplate_PTSeedPreview_StaticPoolsGetPreviewServers(t *testing.T) {
 // witness: internal/ops/pool_template.go | if topology.RuntimeClassFor(p.StageType) == topology.RuntimeDynamic { → if topology.RuntimeClassFor(p.StageType) != topology.RuntimeDynamic {
 // witness: internal/ops/pool_template.go | Run: seedRun{Base: p.StageType}, → Run: seedRun{Base: p.DevType},
 // witness: internal/ops/pool_template.go | DeployFiles: stagePlaceholderDir + "/~", → DeployFiles: "./",
+// witness: internal/ops/pool_template.go | Cache:       true, → Cache:       false,
 func TestPoolTemplate_PTSeedStage_StageSetupDeploysAPlaceholderNotTheCheckout(t *testing.T) {
 	t.Parallel()
 	files, err := SeedFiles([]PoolPart{
@@ -229,6 +230,9 @@ func TestPoolTemplate_PTSeedStage_StageSetupDeploysAPlaceholderNotTheCheckout(t 
 		t.Fatalf("SeedFiles: %v", err)
 	}
 	setups := seedSetupsOf(t, files)
+	if !strings.Contains(files["zerops.yaml"], "cache: true # Keep: ") {
+		t.Errorf("no stage setup says why it keeps its build container:\n%s", files["zerops.yaml"])
+	}
 	const deployed, page = ".zcp/stage-placeholder/~", "> .zcp/stage-placeholder/index.html"
 	for _, tc := range []struct{ part, build, run, start string }{
 		{part: "api", build: "nodejs@22", run: "nodejs@22", start: "zsc noop --silent"},
@@ -245,6 +249,9 @@ func TestPoolTemplate_PTSeedStage_StageSetupDeploysAPlaceholderNotTheCheckout(t 
 		}
 		if stage.Build.DeployFiles != deployed || len(stage.Build.BuildCommands) != 1 || !strings.HasSuffix(stage.Build.BuildCommands[0], page) {
 			t.Errorf("stage %q deploys %q built by %q; want only the placeholder page, %q written by its build", tc.part, stage.Build.DeployFiles, stage.Build.BuildCommands, deployed)
+		}
+		if !stage.Build.Cache {
+			t.Errorf("stage %q does not keep its build container:\n%s", tc.part, files["zerops.yaml"])
 		}
 		if stage.Run.Start != tc.start {
 			t.Errorf("stage %q run.start = %q, want %q", tc.part, stage.Run.Start, tc.start)

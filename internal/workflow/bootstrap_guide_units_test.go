@@ -175,7 +175,7 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 			want: []string{"Read the address of webstage first", "[this address](<the address of webstage>)"}, never: []string{"no page"}},
 		{name: "recorded by an older zcp", want: []string{"No stage is known to run the person's code"}, never: []string{"Done, it runs", app}},
 		{name: "riding on a Draft", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1}},
-			want: []string{"its handover", "are Draft #1's change, so hand it over in this turn even when you change nothing yourself", "write the part's own build, files, port and start there", "do not end your turn"}, never: []string{"Done, it runs", app}},
+			want: []string{"its handover", "are Draft #1's change, so hand it over in this turn even when you change nothing yourself", "write the part's own build, files, port and start there and keep `cache: true` in its build", "do not end your turn"}, never: []string{"Done, it runs", app}},
 		{name: "riding on a Draft of an empty main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1, MainEmpty: true}},
 			want: []string{"its handover", "write what they asked for on that branch first"}, never: []string{"even when you change nothing", app}},
 		{name: "riding on a Draft of an empty trunk", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1, MainEmpty: true, Trunk: "trunk"}},

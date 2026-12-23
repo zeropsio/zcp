@@ -322,7 +322,7 @@ func runtimeEntryFromInput(r LaunchRuntimeInput, classifications map[string]topo
 	case r.MinContainers > 0:
 		minContainers = r.MinContainers
 		if minContainers < runtimeProductionMinContainers {
-			warnings = append(warnings, fmt.Sprintf("prod consent: %s minContainers=%d (below the HA floor of 2 by explicit user decision — no failover, brief downtime per deploy)", r.ProdHostname, minContainers))
+			warnings = append(warnings, fmt.Sprintf("prod consent: %s minContainers=%d (below the HA floor of 2 by explicit user decision — no failover)", r.ProdHostname, minContainers))
 		}
 	default:
 		minContainers = runtimeProductionMinContainers

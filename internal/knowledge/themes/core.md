@@ -52,11 +52,13 @@ run:
 
 - A service that deploys from itself loses its source code with any other `deployFiles` than `[.]`.
 - With `[.]`, build output stays in its folder, so change the paths in a `start` taken from a recipe. `deployFiles: dist/~` with `start: bun index.js` becomes `deployFiles: [.]` with `start: bun dist/index.js`.
+- Write `build.cache` into every setup that stage or production builds: `cache: true`, or the paths to keep, such as `node_modules`. Without it, and without `build.prepareCommands`, Zerops deletes the build container after each build. In a project with the `SERIOUS` core, that can cut off every service for up to 4 seconds.
 - `zerops_deploy` needs a git repository. It uploads the tracked files, and the untracked ones that `.gitignore` doesn't exclude. To make the upload smaller, read `zerops_knowledge uri="zerops://themes/deploy-upload"`.
 - Most projects need no `.deployignore`. Add it only for a path that is committed to git and must not reach the runtime. Never list `dist`, `node_modules` or anything that `deployFiles` selects, because the runtime then starts without it.
 
 ## Health and readiness checks
 
+- Give every setup that runs the application in stage or production a `deploy.readinessCheck`. Without it, Zerops sends visitors to the new container before the application listens, and they get a 502 until it does.
 - Add `run.healthCheck` and `deploy.readinessCheck` only to a setup whose `start` runs the application. In a dev setup nothing answers, so a health check would restart the container while you work.
 - Point the `readinessCheck` at a path that answers without a signed-in user and without another service. It runs on every start of a container, so a check that needs the database also fails a restart while the database is down.
 - When a deploy fails and the runtime log is empty, the framework may be showing the error only in its response. Remove both checks, deploy, and request the path in the container: `ssh {host} "curl -s http://localhost:{port}{path}"`. Put the checks back after the fix.

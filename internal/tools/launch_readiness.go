@@ -144,14 +144,14 @@ func runReadinessRubric(bundle *ops.LaunchBundle, inputs ops.LaunchBundleInputs,
 		})
 	case consentedSubFloor > 0:
 		// Gap plan P2.1: an EXPLICIT user decision below the floor is a
-		// consented trade-off (cheaper, no failover, brief downtime per
-		// deploy) — reported honestly as a warn, never a block, never
+		// consented trade-off (cheaper, no failover)
+		// — reported honestly as a warn, never a block, never
 		// silently raised.
 		out = append(out, readinessCheck{
 			ID:       readinessCheckRuntimeMinContainers,
 			Severity: readinessSeverityWarn,
 			Status:   readinessStatusPass,
-			Message:  fmt.Sprintf("%d runtime(s) at minContainers below the HA floor by EXPLICIT user consent (no failover; brief downtime on each deploy)", consentedSubFloor),
+			Message:  fmt.Sprintf("%d runtime(s) at minContainers below the HA floor by EXPLICIT user consent (no failover)", consentedSubFloor),
 		})
 	default:
 		out = append(out, readinessCheck{
