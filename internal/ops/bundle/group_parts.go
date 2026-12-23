@@ -675,6 +675,37 @@ func tierReachValues(mainBody, composedBody string, callers []string, targets fu
 	return out
 }
 
+// TierProjectValues names the project vault values composedBody writes that
+// mainBody's project declares no way and reads answers true for: a Shared
+// variable the app reads, set after the tier landed. One main's project
+// declares, in any case, stays as main has it.
+func TierProjectValues(mainBody, composedBody string, reads func(key string) bool) []string {
+	var main struct {
+		Project struct {
+			Vault        map[string]any `yaml:"vault"`
+			EnvVariables map[string]any `yaml:"envVariables"`
+			EnvSecrets   map[string]any `yaml:"envSecrets"`
+		} `yaml:"project"`
+	}
+	if err := yaml.Unmarshal([]byte(mainBody), &main); err != nil {
+		return nil
+	}
+	held := map[string]bool{}
+	for _, block := range []map[string]any{main.Project.Vault, main.Project.EnvVariables, main.Project.EnvSecrets} {
+		for key := range block {
+			held[strings.ToUpper(key)] = true
+		}
+	}
+	var keys []string
+	for key := range tierProjectVault(composedBody) {
+		if !held[strings.ToUpper(key)] && reads(key) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
 // tierVaults is each service's vault in a tier file, by hostname.
 func tierVaults(body string) map[string]map[string]any {
 	services, _ := tierServices(body)
@@ -688,12 +719,16 @@ func tierVaults(body string) map[string]map[string]any {
 	return vaults
 }
 
-// TierVaultValue is the entry a tier file's service host sets key to in its
-// vault, "" when it sets none.
+// TierVaultValue is the entry a tier file's service host, its project for "",
+// sets key to in its vault, "" when it sets none.
 func TierVaultValue(body, host, key string) string {
-	entry, isMap := tierVaults(body)[host][key].(map[string]any)
+	vault := tierVaults(body)[host]
+	if host == "" {
+		vault = tierProjectVault(body)
+	}
+	entry, isMap := vault[key].(map[string]any)
 	if !isMap {
-		return vaultText(tierVaults(body)[host][key])
+		return vaultText(vault[key])
 	}
 	// A `{value: …}` entry is written whole, its value first: its other
 	// fields (sensitive, say) are the person's to add as well.
@@ -760,9 +795,10 @@ func wordSeparator(b byte) bool {
 }
 
 // AddTierServiceVault returns mainBody with composedBody's vault values keys
-// added to host's entry — into its vault, or as a vault after its last line
-// when it has none. One whose edit would read back as anything but main with
-// those values added to host's vault is refused, never written.
+// added to host's entry, or for "" to the project's — into its vault, or as a
+// vault after its last line when it has none, a generated value under the
+// preprocessor line it needs. One whose edit would read back as anything but
+// main with those values added to that vault is refused, never written.
 func AddTierServiceVault(mainBody, composedBody, host string, keys []string) (string, error) {
 	if len(keys) == 0 {
 		return mainBody, nil
@@ -774,17 +810,17 @@ func AddTierServiceVault(mainBody, composedBody, host string, keys []string) (st
 		return edited, err
 	}
 	if !addsVaultOnly(mainBody, edited, composedBody, host, keys) {
-		return mainBody, fmt.Errorf("the edit would change more of %s than its values %s — add them by hand", host, strings.Join(keys, ", "))
+		return mainBody, fmt.Errorf("the edit would change more of %s than its values %s — add them by hand", cmp.Or(host, "the project"), strings.Join(keys, ", "))
 	}
 	return edited, nil
 }
 
 func addTierServiceVault(mainBody, composedBody, host string, keys []string) (string, error) {
 	lines, composed := strings.Split(mainBody, "\n"), strings.Split(composedBody, "\n")
-	start, end := hostEntryRange(lines, host)
-	from, to := hostEntryRange(composed, host)
+	start, end := vaultHolderRange(lines, host)
+	from, to := vaultHolderRange(composed, host)
 	if start < 0 || from < 0 {
-		return mainBody, fmt.Errorf("the tier names no %s as a `- hostname:` item the edit reads", host)
+		return mainBody, fmt.Errorf("the tier names no %s the edit reads", cmp.Or(host, "project"))
 	}
 	field := indentOf(lines[start]) + 2
 	at, keyIndent, header := end, field+2, []string{strings.Repeat(" ", field) + "vault:"}
@@ -796,7 +832,7 @@ func addTierServiceVault(mainBody, composedBody, host string, keys []string) (st
 	}
 	cFrom, cTo := fieldBlockRange(composed, from, to, "vault:")
 	if cFrom < 0 {
-		return mainBody, fmt.Errorf("the composed tier gives %s no vault", host)
+		return mainBody, fmt.Errorf("the composed tier gives %s no vault", cmp.Or(host, "the project"))
 	}
 	add := header
 	for _, key := range keys {
@@ -808,7 +844,7 @@ func addTierServiceVault(mainBody, composedBody, host string, keys []string) (st
 			}
 		}
 		if kFrom < 0 {
-			return mainBody, fmt.Errorf("the composed tier gives %s no value %s", host, key)
+			return mainBody, fmt.Errorf("the composed tier gives %s no value %s", cmp.Or(host, "the project"), key)
 		}
 		kTo := kFrom + 1
 		for kTo < cTo && indentOf(composed[kTo]) > indentOf(composed[kFrom]) {
@@ -816,11 +852,37 @@ func addTierServiceVault(mainBody, composedBody, host string, keys []string) (st
 		}
 		add = append(add, reindent(composed[kFrom:kTo], keyIndent-indentOf(composed[kFrom]))...)
 	}
-	out := make([]string, 0, len(lines)+len(add))
+	out := make([]string, 0, len(lines)+len(add)+1)
+	if usesPreprocessorDirective(strings.Join(add, "\n")) && !strings.Contains(strings.ToLower(lines[0]), "preprocessor=on") {
+		out = append(out, strings.TrimSuffix(preprocessorHeader, "\n"))
+	}
 	out = append(out, lines[:at]...)
 	out = append(out, add...)
 	out = append(out, lines[at:]...)
 	return strings.Join(out, "\n"), nil
+}
+
+// vaultHolderRange is the [from, to) lines of host's entry in a tier file, or
+// for "" of its project, blank and comment lines after it left out; -1 for none.
+func vaultHolderRange(lines []string, host string) (int, int) {
+	if host != "" {
+		return hostEntryRange(lines, host)
+	}
+	start := slices.Index(lines, "project:")
+	if start < 0 {
+		return -1, -1
+	}
+	end := start + 1
+	for i := end; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "" || isComment(lines[i]) {
+			continue
+		}
+		if indentOf(lines[i]) == 0 {
+			break
+		}
+		end = i + 1
+	}
+	return start, end
 }
 
 // fieldBlockRange is the [from, to) lines of the field named name inside the
@@ -848,17 +910,20 @@ func fieldBlockRange(lines []string, start, end int, name string) (int, int) {
 }
 
 // addsVaultOnly reports whether edited reads as mainBody with composedBody's
-// values keys added to host's vault and nothing else changed.
+// values keys added to host's vault, the project's for "", and nothing else changed.
 func addsVaultOnly(mainBody, edited, composedBody, host string, keys []string) bool {
 	var before, after map[string]any
 	if yaml.Unmarshal([]byte(mainBody), &before) != nil || yaml.Unmarshal([]byte(edited), &after) != nil {
 		return false
 	}
 	composed := tierVaults(composedBody)[host]
-	was, _ := before["services"].([]any)
-	for _, svc := range was {
-		entry, ok := svc.(map[string]any)
-		if !ok || entry["hostname"] != host {
+	holders, _ := before["services"].([]any)
+	if host == "" {
+		composed, holders = tierProjectVault(composedBody), []any{before["project"]}
+	}
+	for _, holder := range holders {
+		entry, ok := holder.(map[string]any)
+		if !ok || host != "" && entry["hostname"] != host {
 			continue
 		}
 		vault, _ := entry["vault"].(map[string]any)

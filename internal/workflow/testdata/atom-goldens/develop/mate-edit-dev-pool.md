@@ -160,7 +160,7 @@ the calling part's stage at the called part's stage hostname
 get the stage's variables wired to the change's version of each part. zcp
 proposes it to the app's environment tiers, wired to each environment's
 hostnames, so a Mate or an environment made from them afterwards starts
-with it; one made before keeps its own variables.
+with it, and the app's other Mates get it once that lands.
 
 **A branch across several parts.** Give the branch one lease per part whose
 code the change edits and runs, each part its own pool; a part it only calls

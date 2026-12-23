@@ -34,8 +34,8 @@ import (
 // recipeOwnTitles is the titles zcp gives its recipe proposals, as a regular
 // expression's alternatives: the additive one's, a part's, a managed
 // service's or the new parts' in each of its forms (recipeServiceTitle), a
-// scale's (recipeScalingTitle), the links' (recipeLinksTitle). main's
-// history keeps the squashes of proposals zcp titled before it titled them in
+// scale's (recipeScalingTitle), the links' and the variables' (recipeLinksTitle,
+// recipeVariablesTitle). main's history keeps the squashes of proposals zcp titled before it titled them in
 // the person's words, and before it said whether one adds or removes, so
 // those titles are its own too.
 func recipeOwnTitles() string {
@@ -43,7 +43,7 @@ func recipeOwnTitles() string {
 		`|Add \S+(?:(?:, | and )\S+)* to the app's environments|Remove \S+(?:(?:, | and )\S+)* from the app's environments` +
 		`|Update \S+(?:(?:, | and )\S+)* in the app's environments|Update \S+'s size in the app's environments` +
 		`|Mate: the group's import files|Mate: \S+(?:, \S+)* in the group recipe|Mate: \S+'s scale in the group recipe|Mate: \S+ as the front door` +
-		`|` + regexp.QuoteMeta(recipeLinksTitle)
+		`|` + regexp.QuoteMeta(recipeLinksTitle) + `|` + regexp.QuoteMeta(recipeVariablesTitle)
 }
 
 // recipeOwnSubject is the subject Core's squash gives one of zcp's recipe
