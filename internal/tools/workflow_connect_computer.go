@@ -1,0 +1,299 @@
+package tools
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+)
+
+// computerStatusTimeout bounds one `computer status --json`, so a computer
+// that stops answering mid-check cannot hold the call open.
+const computerStatusTimeout = 30 * time.Second
+
+// computerStatusWaitDelay bounds the wait for `computer`'s output pipes after
+// it is killed, so a child it left running cannot hold the call.
+const computerStatusWaitDelay = 2 * time.Second
+
+// The systems a computer runs, as `computer status --json` names them.
+const (
+	computerSystemMac     = "mac"
+	computerSystemWindows = "windows"
+	computerSystemLinux   = "linux"
+)
+
+// What `apps` says about seeing and clicking apps on the computer.
+const (
+	computerAppsNone    = "none"
+	computerAppsOff     = "off"
+	computerAppsAsking  = "asking"
+	computerAppsBlocked = "blocked"
+	computerAppsOn      = "on"
+)
+
+const connectComputerAgain = `When the person says they did it, call zerops_workflow action="connect-computer" again: it checks the computer and says the next step.`
+
+// computerStatus is the object `computer status --json` prints
+// (docs/spec-mate.md §2.10). Mate owns the shape and the lines in it; zcp
+// only reads it and repeats the lines.
+type computerStatus struct {
+	Connect   computerConnect   `json:"connect"`
+	Computers []personsComputer `json:"computers"`
+}
+
+// computerConnect holds the one line a person pastes, per system.
+type computerConnect struct {
+	Mac     string `json:"mac"`
+	Windows string `json:"windows"`
+	Linux   string `json:"linux"`
+}
+
+type personsComputer struct {
+	Name     string   `json:"name"`
+	System   string   `json:"system"`
+	Version  string   `json:"version"`
+	Here     bool     `json:"here"`
+	Confined bool     `json:"confined"`
+	Apps     string   `json:"apps"`
+	Missing  []string `json:"missing"`
+}
+
+// connectComputerResult is connect-computer's answer: the Mate's status as
+// read, and the next step in words the agent relays to the person.
+type connectComputerResult struct {
+	Connect   computerConnect   `json:"connect"`
+	Computers []personsComputer `json:"computers"`
+	Message   string            `json:"message"`
+}
+
+// handleConnectComputer is zerops_workflow action="connect-computer": zcp's
+// guidance for connecting a computer of the person's to this Mate, and for
+// bringing back one that stopped answering. It keeps no state: every call
+// re-reads the Mate's own `computer status --json`.
+//
+// The guidance is rendered here rather than in atoms: atoms are selected by
+// the lifecycle envelope's axes, and a computer is probed per call,
+// while every step names values only this call reads (the Mate's lines, the
+// computer's name and the permissions its system withholds).
+func handleConnectComputer(ctx context.Context, rt runtime.Info) (*mcp.CallToolResult, any, error) {
+	if !rt.MateEnabled {
+		return convertError(platform.NewPlatformError(
+			platform.ErrPrerequisiteMissing,
+			"Connecting the person's computer is a Zerops Mate's: this is not a Mate, so there is no computer to connect here.",
+			"Nothing else here depends on it.",
+		)), nil, nil
+	}
+	path, found := computerOnPath()
+	if !found {
+		return convertError(platform.NewPlatformError(
+			platform.ErrPrerequisiteMissing,
+			"This Mate has no `computer` command yet.",
+			"Connecting the person's computer arrives with a Mate update: tell the person it is not available on this Mate until it is updated.",
+		)), nil, nil
+	}
+	return computerAnswer(runComputerStatus(ctx, path, computerStatusTimeout), computerStatusTimeout), nil, nil
+}
+
+// computerOnPath finds the Mate's `computer` command. Its presence is the
+// capability: a Mate that ships it answers `computer status --json`.
+func computerOnPath() (string, bool) {
+	path, err := exec.LookPath("computer")
+	return path, err == nil
+}
+
+// computerRun is what one `computer status --json` did.
+type computerRun struct {
+	stdout, stderr []byte
+	err            error
+	timedOut       bool
+}
+
+func runComputerStatus(ctx context.Context, path string, timeout time.Duration) computerRun {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, path, "status", "--json")
+	cmd.WaitDelay = computerStatusWaitDelay
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return computerRun{
+		stdout:   stdout.Bytes(),
+		stderr:   stderr.Bytes(),
+		err:      err,
+		timedOut: errors.Is(runCtx.Err(), context.DeadlineExceeded),
+	}
+}
+
+// computerAnswer is connect-computer's answer from one `computer status
+// --json`. Anything but a zero exit with one readable object is `computer`
+// failing, reported with what it printed and never guessed into an answer.
+func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult {
+	stderr := strings.TrimSpace(string(run.stderr))
+	failed := func(msg string) *mcp.CallToolResult {
+		pe := platform.NewPlatformError(platform.ErrUnknown, msg,
+			"This is the Mate's own `computer` command failing, not a step for the person: say so, with what it printed, and call zerops_workflow action=\"connect-computer\" again later.")
+		pe.Diagnostic = stderr
+		return convertError(pe)
+	}
+	if run.timedOut {
+		return failed(fmt.Sprintf("`computer status --json` did not answer within %s.", timeout))
+	}
+	if run.err != nil {
+		return failed(fmt.Sprintf("`computer status --json` failed (%v): %s", run.err, stderr))
+	}
+	var status computerStatus
+	if err := json.Unmarshal(bytes.TrimSpace(run.stdout), &status); err != nil {
+		return failed(fmt.Sprintf("`computer status --json` printed something that is not its status object (%v).", err))
+	}
+	if problem := computerStatusProblem(status); problem != "" {
+		return failed(fmt.Sprintf("`computer status --json` printed a status zcp cannot read: %s.", problem))
+	}
+	return jsonResult(connectComputerResult{
+		Connect:   status.Connect,
+		Computers: status.Computers,
+		Message:   connectComputerMessage(status),
+	})
+}
+
+// computerStatusProblem names what makes a status object unusable for
+// guidance.
+func computerStatusProblem(s computerStatus) string {
+	if s.Connect.Mac == "" || s.Connect.Windows == "" || s.Connect.Linux == "" {
+		return "a connect line is missing"
+	}
+	if s.Computers == nil {
+		return "no list of computers"
+	}
+	for _, c := range s.Computers {
+		switch c.System {
+		case computerSystemMac, computerSystemWindows, computerSystemLinux:
+		default:
+			return fmt.Sprintf("unknown system %q", c.System)
+		}
+		switch c.Apps {
+		case computerAppsNone, computerAppsOff, computerAppsAsking, computerAppsOn:
+		case computerAppsBlocked:
+			if len(c.Missing) == 0 {
+				return "apps blocked without the missing permissions"
+			}
+		default:
+			return fmt.Sprintf("unknown apps value %q", c.Apps)
+		}
+	}
+	return ""
+}
+
+// connectComputerMessage is the next step, written for the agent to relay to
+// a person who may not be a developer.
+func connectComputerMessage(s computerStatus) string {
+	if len(s.Computers) == 0 {
+		return "No computer is connected to this Mate yet. If you do not know whether the person has a Mac, a Windows PC or a Linux machine, ask them. " +
+			"Then give them the one line for their system to paste:\n" +
+			"- Mac, in Terminal: `" + s.Connect.Mac + "`\n" +
+			"- Windows, in PowerShell: `" + s.Connect.Windows + "`\n" +
+			"- Linux, in a terminal: `" + s.Connect.Linux + "`\n" +
+			"It installs what it needs, asks them to sign in to Zerops in the browser and may ask for the computer's own password. Nothing else is needed.\n" +
+			connectComputerAgain
+	}
+	var parts []string
+	anyHere, waits := false, false
+	for i := range s.Computers {
+		c := &s.Computers[i]
+		parts = append(parts, computerMessage(c, s.Connect))
+		anyHere = anyHere || c.Here
+		waits = waits || !c.Here || c.Apps == computerAppsAsking || c.Apps == computerAppsBlocked
+	}
+	if anyHere {
+		parts = append(parts, "Work there with `computer`: `computer copy` copies the current directory there (it leaves out what .gitignore names), "+
+			"`computer run --as \"<a few plain words>\" <command>` runs a command in that copy, named so for the person, who sees it and can stop it, and goes on if the connection drops, `computer get <path> [to]` brings a file or folder back, "+
+			"`computer runs`, `computer wait <id>` and `computer stop <id>` follow and stop runs, and `computer help` lists the rest.")
+	}
+	if len(s.Computers) > 1 {
+		parts = append(parts, "With more than one computer, every command names the one it is for right after its first word: `computer run --on \""+computerName(&s.Computers[0])+"\" <command>`.")
+	}
+	if waits {
+		parts = append(parts, connectComputerAgain)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// computerMessage says how one computer is and what the person does about it.
+func computerMessage(c *personsComputer, lines computerConnect) string {
+	if !c.Here {
+		return computerName(c) + " is this Mate's but does not answer now: it is asleep, off or signed out, or its VPN is off or on another project. " +
+			"Ask the person to wake it and sign in; it comes back by itself once it is awake and on the VPN. " +
+			"If it still does not answer, have them paste its line again, " + pasteWhere(c.System) + ": `" + connectLine(lines, c.System) + "`. That reconnects the VPN. " +
+			"Go on with work that does not need it meanwhile."
+	}
+	work := computerName(c) + " is connected and ready. "
+	if c.Confined {
+		work += "What you run there cannot open the person's files outside its own folder. "
+	} else {
+		work += "What you run there can open the person's files outside its own folder: say so if they ask. "
+	}
+	return work + computerAppsMessage(c)
+}
+
+// computerAppsMessage says whether the agent may see and click apps on a
+// ready computer, and the person's one step when they can change it.
+func computerAppsMessage(c *personsComputer) string {
+	noNeed := "Running things needs none of this: renders, builds and a headless browser work as they are."
+	switch c.Apps {
+	case computerAppsOn:
+		return "You may also see and click apps there: `computer open <app>` launches one (never through `computer run`), " +
+			"`computer device <agent-device args>` drives it and `computer screenshot` brings a picture back."
+	case computerAppsNone:
+		return "Seeing and clicking apps is not available on this system. " + noNeed
+	case computerAppsOff:
+		return "The person has not allowed you to see and click apps there. When the work needs it, ask them to turn on \"See and use apps\" in Your computers, in the side panel; the Mac then asks them once more itself. " + noNeed
+	case computerAppsAsking:
+		return "The computer is asking the person whether you may see and click apps there. " + noNeed
+	default: // blocked
+		permissions := strings.Join(c.Missing, " and ") + " permission"
+		if len(c.Missing) > 1 {
+			permissions += "s"
+		}
+		return "The person allowed you to see and click apps, but the system has not given `node` the " + permissions + ". " +
+			"Ask them to open System Settings > Privacy & Security and, under " + strings.Join(c.Missing, " and under ") + ", turn on `node`. " +
+			noNeed
+	}
+}
+
+func computerName(c *personsComputer) string {
+	if c.Name == "" {
+		return "The computer"
+	}
+	return c.Name
+}
+
+func connectLine(lines computerConnect, system string) string {
+	switch system {
+	case computerSystemMac:
+		return lines.Mac
+	case computerSystemWindows:
+		return lines.Windows
+	default:
+		return lines.Linux
+	}
+}
+
+func pasteWhere(system string) string {
+	switch system {
+	case computerSystemMac:
+		return "in Terminal on the Mac"
+	case computerSystemWindows:
+		return "in PowerShell on the PC"
+	default:
+		return "in a terminal on the Linux machine"
+	}
+}
