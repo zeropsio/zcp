@@ -50,15 +50,15 @@ Run the app with the `start` command of its production setup, in the leased cont
 | `maxRam` of PostgreSQL | 4, 8, 16 or 24 GB. Its memory settings grow at these sizes, and only then it restarts, which is a short outage for a single database. RAM between two sizes only caches more data. |
 | `maxDisk` | 10 GB for a runtime that keeps no files. For a database, three times the data you expect in two years, at least 20 GB. |
 | `maxCpu` | As many cores as the app can use at once: 2 for a process that computes in one thread, such as Node.js, and one for each parallel job otherwise. Too few only make it slower. |
-| `maxContainers` | This caps the price. 2 or 3 for a small web app, never 1 to save money. |
+| `maxContainers` | This caps the price. 2 or 3 for a small web app, never 1 to save money. A part whose line in zerops.yaml says `# containers: one` keeps 1. |
 
 When you aren't sure, choose the larger RAM and fewer containers. A high maximum costs nothing until the app uses it, too little RAM restarts the app. A database that fills its disk stops.
 
 Set them with `zerops_scale` on the stage service or the database of this project, then carry them over with `zerops_workflow action="group-recipe" scaling="<hostname>"`.
 
-Leave `minContainers` and the highly available variants in production's setup as they are. The person chooses between one copy and spare copies when they put the app live.
+Leave `minContainers` and the highly available variants in production's setup as they are. The line above a part's setup in zerops.yaml says whether it can run in several containers. The person chooses only whether to pay for spare copies when they put the app live.
 
-Production for real customers runs every runtime in at least two containers, so make work safe that must happen only once. Put a job on a schedule into `run.crontab` with `allContainers: false`, which runs it in one container. Let a program that must run all the time but only once, such as a chat bot, take a lock in the database first: the second container waits and takes over when the first one fails.
+Production for real customers runs every runtime in at least two containers, except a part whose line says one. So make work safe that must happen only once. Put a job on a schedule into `run.crontab` with `allContainers: false`, which runs it in one container. Let a program that must run all the time but only once, such as a chat bot, take a lock in the database first: the second container waits and takes over when the first one fails.
 
 ## 5. Tell the person the price
 

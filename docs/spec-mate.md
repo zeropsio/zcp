@@ -2940,6 +2940,30 @@ that moment, so each publish of the runs value, by any writer, that moves a main
 the dev git observer and the preview pass their last read again (MR-MAINMOVED, MR-AGAIN), and so does one wake
 just past the earliest bound (MR-MERGEDBOUND), so a main that failed or never came frees them then.
 
+**The containers note.** One comment line above a setup in zerops.yaml says in how many containers
+its part may run: `# containers: several`, or `# containers: one, because <what people would
+notice with two>`. It is a claim about the code, so it lives with the code, and the agent keeps it true.
+The note nearest above `- setup:` in its comment block holds, blank lines aside. A reason goes on over the
+comment lines below it until its sentence ends. A setup without a note takes the one of the setup it
+extends, of several the last that has one. Every reader reads the cases of
+`internal/ops/testdata/setup_containers.json` the same way (SC-READ); HQ's reader takes a copy of that table.
+Before each build zcp sets the containers from the file of the commit it builds (SC-HOLD):
+
+| Note | A change's preview | A part's main's preview |
+|---|---|---|
+| `several` | two | left as it is scaled |
+| `one` | one | held at one |
+| none | one | left as it is scaled |
+
+Two containers is where an app that keeps something in memory shows it while the person tries the
+change. A main's preview held at one stays at one after its note turns to `several`, until somebody
+scales it. A scaling that fails is logged and the build goes on. The seed gives every part `several` (SC-SEED);
+code that a person brought gets no note at its birth, since nobody has read it for this. An acquire asks
+the agent for a missing note, and so does each hand-over while it is missing (SC-ASK, SC-HANDOVER). In a Mate the plan of a new app says first what two containers need (BG-CONTAINERS).
+A hand-over refuses a change that loses a note its base has, or that puts a setup in one container without a
+reason. A setup the change turns to one is said in the agent's reply and by one line of the change's
+description (SC-HANDOVER, SC-DESCRIPTION). The hand-over whose build takes the seed's placeholder's place asks whether `several` is true of the code (SC-FIRSTBUILD). The reason is a Mate's text, so every surface shows it as text.
+
 **No build before Accept.** A Draft ends with a commit and a handover; the build runs once, at
 Accept (§2.8a.6), and the repository's tests in its CI on the pull request (§2.8a *Tests*).
 `zerops_deploy` takes no `check`: its schema refuses the parameter as one that does
@@ -3018,7 +3042,7 @@ change (its number, which names it in its application, HQ's protocol, Changes), 
 (`changed` or `caller`). A `ZCP_*` name is hidden from every vault (C-15). A service whose
 `ZCP_PREVIEW` does not decode is no preview: zcp neither reports nor touches it.
 
-**The service.** zcp imports it with the type of the part's main's preview, one container, its mark,
+**The service.** zcp imports it with the type of the part's main's preview, as many containers as its setup's note says (*The containers note*), its mark,
 its part's own vault values and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing
 else is set on it. The vault values are the service variables of the part's main's preview as the
 vault holds them, each wired (*Wiring*) — a value the platform withholds from zcp's key (a project-scoped key

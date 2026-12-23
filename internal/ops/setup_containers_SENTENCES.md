@@ -1,0 +1,5 @@
+# The containers note (`setup_containers.go`)
+
+- SC-READ — A setup's containers note is read as the shared table says (`testdata/setup_containers.json`, which HQ's reader takes too): several or one with its whole reason, the nearest note above the setup, else the one of the setup it extends, and a Preview runs two containers for several and one for anything else. Breaks: a part that keeps its rooms in memory runs twice and people miss each other's messages, or a reason is cut in the middle of its sentence.
+- SC-SEED — Every part a Mate's new repository is seeded with says several above its own setup, and its pool's setup says nothing. Breaks: an app is written for one container and its first Preview runs one, so nobody meets what two would break before production does.
+- SC-HOLD — Before each build zcp gives a change's Preview exactly the containers the built file's note says, and holds a main's preview at one where the note says one, the service's memory kept; a pool and a main's preview of any other part are left alone. Breaks: the person tries an app in one container that production runs in two, or main's preview scales a part to ten that must run once.

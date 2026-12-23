@@ -87,6 +87,30 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 	}
 }
 
+// witness: internal/workflow/bootstrap_guide_assembly.go | Mate:        b.inMate, → Mate:        false,
+func TestBootstrapStart_BGContainers_OnlyAMatesPlanIsForTwoContainers(t *testing.T) {
+	t.Parallel()
+	const said = "Every part runs in two or more containers"
+	for name, tc := range map[string]struct {
+		engine *Engine
+		want   bool
+	}{
+		"in a Mate":      {NewMateEngine(t.TempDir(), EnvContainer, nil), true},
+		"outside a Mate": {NewEngine(t.TempDir(), EnvContainer, nil), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resp, err := tc.engine.BootstrapStart("proj-1", "a guest book")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(resp.Current.DetailedGuide, said); got != tc.want {
+				t.Errorf("the plan speaks of two containers: %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/workflow/bootstrap_guide_assembly.go | if state.Bootstrap.Plan.Repository != "" { → if false {
 // witness: internal/workflow/bootstrap_guide_assembly.go | from, stage, branch = "the Draft's branch", → from, stage, branch = "main",
 // witness: internal/workflow/bootstrap_guide_assembly.go | trunk := plan.trunkName() → trunk := defaultTrunk

@@ -1,0 +1,221 @@
+[
+  {
+    "name": "several",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  - setup: app"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": false,
+    "why": "",
+    "preview": 2
+  },
+  {
+    "name": "one with its reason",
+    "file": [
+      "zerops:",
+      "  # containers: one, because Discord lets the bot connect only once.",
+      "  - setup: bot"
+    ],
+    "setup": "bot",
+    "said": true,
+    "one": true,
+    "why": "Discord lets the bot connect only once.",
+    "preview": 1
+  },
+  {
+    "name": "a reason wrapped onto the next lines goes on until its sentence ends",
+    "file": [
+      "zerops:",
+      "  # containers: one, because the list of who is in a room lives in the app's memory: with two, people in the",
+      "  # same room would not see each other.",
+      "  # Builds keep their cache.",
+      "  - setup: chat"
+    ],
+    "setup": "chat",
+    "said": true,
+    "one": true,
+    "why": "the list of who is in a room lives in the app's memory: with two, people in the same room would not see each other.",
+    "preview": 1
+  },
+  {
+    "name": "one without a reason",
+    "file": [
+      "zerops:",
+      "  # containers: one",
+      "  - setup: app"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": true,
+    "why": "",
+    "preview": 1
+  },
+  {
+    "name": "other ways to write the value",
+    "file": [
+      "zerops:",
+      "  #Containers: One container - it polls.",
+      "",
+      "  - setup: \"app\" # the web"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": true,
+    "why": "it polls.",
+    "preview": 1
+  },
+  {
+    "name": "what follows several is no reason",
+    "file": [
+      "zerops:",
+      "  # containers: several (sessions in the database)",
+      "  - setup: app"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": false,
+    "why": "",
+    "preview": 2
+  },
+  {
+    "name": "one or more is no value",
+    "file": [
+      "zerops:",
+      "  # containers: one or more",
+      "  - setup: app"
+    ],
+    "setup": "app",
+    "said": false,
+    "one": false,
+    "why": "",
+    "preview": 1
+  },
+  {
+    "name": "the note nearest to the setup holds",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  # The bot's setup.",
+      "  # containers: one, because it polls.",
+      "  - setup: bot"
+    ],
+    "setup": "bot",
+    "said": true,
+    "one": true,
+    "why": "it polls.",
+    "preview": 1
+  },
+  {
+    "name": "a note above another setup is not this one's",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  - setup: app",
+      "    run:",
+      "      base: nodejs@24",
+      "  - setup: apppool"
+    ],
+    "setup": "apppool",
+    "said": false,
+    "one": false,
+    "why": "",
+    "preview": 1
+  },
+  {
+    "name": "a setup without a note takes the one it extends",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  - setup: base",
+      "    run:",
+      "      base: nodejs@24",
+      "  - setup: app",
+      "    extends: base"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": false,
+    "why": "",
+    "preview": 2
+  },
+  {
+    "name": "of several extended setups the last with a note holds",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  - setup: web",
+      "  # containers: one, because it polls.",
+      "  - setup: jobs",
+      "  - setup: plain",
+      "  - setup: app",
+      "    extends:",
+      "      - web",
+      "      - jobs",
+      "      - plain"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": true,
+    "why": "it polls.",
+    "preview": 1
+  },
+  {
+    "name": "its own note stands over the extended one",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  - setup: web",
+      "  # containers: one, because it polls.",
+      "  - setup: jobs",
+      "    extends: [web]"
+    ],
+    "setup": "jobs",
+    "said": true,
+    "one": true,
+    "why": "it polls.",
+    "preview": 1
+  },
+  {
+    "name": "setups that extend each other end",
+    "file": [
+      "zerops:",
+      "  - setup: a",
+      "    extends: b",
+      "  - setup: b",
+      "    extends: a"
+    ],
+    "setup": "a",
+    "said": false,
+    "one": false,
+    "why": "",
+    "preview": 1
+  },
+  {
+    "name": "no note",
+    "file": [
+      "zerops:",
+      "  - setup: app"
+    ],
+    "setup": "app",
+    "said": false,
+    "one": false,
+    "why": "",
+    "preview": 1
+  },
+  {
+    "name": "a setup the file does not hold",
+    "file": [
+      "zerops:",
+      "  # containers: several",
+      "  - setup: app"
+    ],
+    "setup": "api",
+    "said": false,
+    "one": false,
+    "why": "",
+    "preview": 1
+  }
+]

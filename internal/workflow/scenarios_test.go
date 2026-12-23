@@ -1475,6 +1475,10 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		}},
 
 		// A Mate's project whose part is a dev pool: its idle entry and its edit.
+		{"mate/bootstrap/classic-discover", StateEnvelope{
+			Phase: PhaseBootstrapActive, Environment: EnvContainer, Mate: true,
+			Bootstrap: &BootstrapSessionSummary{Route: BootstrapRouteClassic, Step: StepDiscover},
+		}},
 		{"mate/idle/dev-pool", StateEnvelope{
 			Phase: PhaseIdle, Environment: EnvContainer, Mate: true, IdleScenario: IdleBootstrapped,
 			Services: []ServiceSnapshot{fixSnapPool("partpool", "swarm@1")},
@@ -1507,6 +1511,7 @@ func TestScenario_PinCoverage_AllAtomsReachable(t *testing.T) {
 		// bootstrap-* (17 atoms)
 		"bootstrap-adopt-baseline-commit",
 		"bootstrap-adopt-discover",
+		"bootstrap-classic-plan-containers",
 		"bootstrap-classic-plan-dynamic",
 		"bootstrap-classic-plan-static",
 		"bootstrap-close",

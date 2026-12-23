@@ -60,17 +60,17 @@ func PreviewHostnames(previews []PreviewService) map[string]bool {
 }
 
 // ImportPreviewService imports a change's preview of a part: the type of the
-// part's main's preview, one container, its mark, its part's own vault
+// part's main's preview, the containers its setup's note says, its mark, its part's own vault
 // values wired (PreviewVault) and the subdomain's variable where the setup
 // serves HTTP. Nothing else is set: shared storage is mounted by the part's
 // own initCommands, and the subdomain itself is enabled after the first
 // deploy, before which Zerops refuses it.
-func ImportPreviewService(ctx context.Context, client platform.Client, projectID, hostname, serviceType string, mark topology.PreviewMark, vault []PreviewVaultValue, http bool) error {
+func ImportPreviewService(ctx context.Context, client platform.Client, projectID, hostname, serviceType string, mark topology.PreviewMark, vault []PreviewVaultValue, http bool, containers int) error {
 	service := map[string]any{
 		"hostname":      hostname,
 		"type":          serviceType,
-		"minContainers": 1,
-		"maxContainers": 1,
+		"minContainers": containers,
+		"maxContainers": containers,
 		"envVariables":  map[string]string{topology.PreviewMarkKey: mark.Encode()},
 	}
 	// Each value carries its own flag, so the import's name rule never makes

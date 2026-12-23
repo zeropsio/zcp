@@ -193,6 +193,19 @@ func bootstrapGoldenScenarios() []goldenScenario {
 			},
 		},
 		{
+			id:          "bootstrap/classic/discover-mate",
+			description: "Classic route, discover step on a Mate — the first part of a new app.",
+			envelope: StateEnvelope{
+				Phase:       PhaseBootstrapActive,
+				Environment: EnvContainer,
+				Mate:        true,
+				Bootstrap: &BootstrapSessionSummary{
+					Route: BootstrapRouteClassic,
+					Step:  StepDiscover,
+				},
+			},
+		},
+		{
 			id:          "bootstrap/classic/provision-local",
 			description: "Classic route, provision step on a local-machine env (no Zerops container).",
 			envelope: StateEnvelope{

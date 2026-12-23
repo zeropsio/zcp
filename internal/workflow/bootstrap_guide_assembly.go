@@ -156,6 +156,7 @@ func (b *BootstrapState) synthesisEnvelope(step string, env Environment) StateEn
 	return StateEnvelope{
 		Phase:       PhaseBootstrapActive,
 		Environment: env,
+		Mate:        b.inMate,
 		Services:    services,
 		Bootstrap:   summary,
 	}

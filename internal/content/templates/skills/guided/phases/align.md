@@ -88,13 +88,13 @@ Before physical services, name only the **logical components** the story really 
 | **Persist** *(floor if stateful)* | managed DB `:single` (hobby) | managed DB `:single` (staging) + backups | managed DB `:ha` (production) + backups |
 | **Files** *(floor if files bit)* | object-storage | object-storage | object-storage |
 | Search | in-proc DB query / FTS | DB FTS, or a dedicated search service `:single` if core | dedicated search `:ha` |
-| Async | in-proc timer | in-proc, or a message service `:single` + worker if heavy | message service `:ha` + dedicated worker runtime |
+| Async | `run.crontab` | `run.crontab`, or a message service `:single` + worker if heavy | message service `:ha` + dedicated worker runtime |
 | Cache / sessions | none | cache service `:single` if hot reads / multi-container | cache `:ha` (**required once minContainers ≥ 2 holds sessions**) |
-| Real-time | in-proc (1 container) | cache/message pub-sub | message service `:ha` pub-sub + connection runtime |
+| Real-time | the database's own messages (PostgreSQL LISTEN/NOTIFY) or cache pub-sub | cache/message pub-sub | message service `:ha` pub-sub + connection runtime |
 | Vector (AI) | pgvector in the database | dedicated vector service `:single` | vector `:ha` |
 | Analytics | in the database | dedicated analytics DB `:single` if real analytics | analytics `:ha` |
 
-**D7 Grade** (DERIVED from D5 tier, clamped by D1/D2 floor) — the runtime is always a **dev/stage pair**; tier sets the knobs, not whether the pair exists: runtime scale (experiment min=max=1 small → lean autoscale 1..2 → production minContainers ≥ 2 + headroom); managed mode `:single`→`:single`→`:ha` on stateful; backups off-unless-irreplaceable → on → on+retention.
+**D7 Grade** (DERIVED from D5 tier, clamped by D1/D2 floor) — the runtime is always a **dev/stage pair**; tier sets the knobs, not whether the pair exists: runtime scale (experiment small, in as many containers as the line above its setup says → lean autoscale 1..2 → production minContainers ≥ 2 + headroom); managed mode `:single`→`:single`→`:ha` on stateful; backups off-unless-irreplaceable → on → on+retention.
 
 **Floor clamps (independent of tier — budget sets the ceiling, never the floor):** durable data → managed database (+backups if irreplaceable); multi-user → auth + server-side authorization **in app code** (no Zerops knob guarantees this — it's app-code work you own); never runtime-disk persistence; files → object-storage.
 

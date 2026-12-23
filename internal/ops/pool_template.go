@@ -67,21 +67,10 @@ type seedSetup struct {
 }
 
 type seedBuild struct {
-	Base          string    `yaml:"base"`
-	BuildCommands []string  `yaml:"buildCommands,omitempty"`
-	DeployFiles   string    `yaml:"deployFiles,omitempty"`
-	Cache         keptBuild `yaml:"cache,omitempty"`
-}
-
-// keptBuild is a build.cache of true, written with its reason beside it: whoever
-// replaces the seeded build reads there why the line stays.
-type keptBuild bool
-
-func (k keptBuild) MarshalYAML() (any, error) {
-	return &yaml.Node{
-		Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(bool(k)),
-		LineComment: "# Keep: without it Zerops deletes the build container after each build, which can cut off the whole project for seconds.",
-	}, nil
+	Base          string   `yaml:"base"`
+	BuildCommands []string `yaml:"buildCommands,omitempty"`
+	DeployFiles   string   `yaml:"deployFiles,omitempty"`
+	Cache         bool     `yaml:"cache,omitempty"`
 }
 
 type seedRun struct {
@@ -173,6 +162,11 @@ func SeedFiles(parts []PoolPart, catalog *schema.Schemas) (map[string]string, er
 	if err != nil {
 		return nil, fmt.Errorf("encode the seed's %s: %w", zeropsYmlPrimary, err)
 	}
+	stages := map[string]bool{}
+	for _, p := range parts {
+		stages[p.Part] = true
+	}
+	body = commentSetups(body, ContainersComment, stages)
 	decl, err := json.MarshalIndent(devsup.Declaration{Version: 1, PreviewPortBase: SeedPreviewPortBase, Servers: servers}, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("encode the seed's %s: %w", devsup.DeclarationPath, err)
@@ -312,6 +306,31 @@ func encodeSetups(doc any) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+// ContainersComment is what the seed writes above the setup production builds:
+// what several containers ask of the code, why the build keeps its cache, and
+// last the note (SetupContainers).
+const ContainersComment = `# Keep the last line: it sets how many containers run, two or more from the first Preview on. Every deploy replaces
+# them, so what must last or be shared lives in the database, Valkey or Object Storage, never in the app's memory or on
+# its disk. Where two cannot run at once, write there instead: one, because <what people would notice>.
+# Keep cache: true in the build: without it Zerops deletes the build container after each build, which can cut off the
+# whole project for seconds.
+# containers: several`
+
+// commentSetups writes comment above each of names' items in body, a
+// zerops.yaml encodeSetups wrote.
+func commentSetups(body, comment string, names map[string]bool) string {
+	var out strings.Builder
+	for line := range strings.SplitAfterSeq(body, "\n") {
+		if m := setupItemLine.FindStringSubmatch(strings.TrimRight(line, "\n")); m != nil && names[m[2]] {
+			for c := range strings.SplitSeq(comment, "\n") {
+				out.WriteString(m[1] + c + "\n")
+			}
+		}
+		out.WriteString(line)
+	}
+	return out.String()
 }
 
 // SeedTitle is the seed change's title and its commit's message head.

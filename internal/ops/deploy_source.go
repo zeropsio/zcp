@@ -40,6 +40,9 @@ type CommitSource struct {
 	// none), read from the commit as HQ reads it, whatever .deployignore
 	// leaves out of the archive.
 	ZeropsYaml string
+	// CommittedYaml is the file as the commit holds it where ZeropsYaml was
+	// prepared for a Preview, which drops its comments; empty: the same.
+	CommittedYaml string
 	// DevServersJSON is the commit's optional .zcp/dev-servers.json, read
 	// from the same tree as ZeropsYaml and before .deployignore.
 	DevServersJSON string

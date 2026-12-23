@@ -821,7 +821,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	}
 	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
-		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http)
+		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http, max(1, part.binding.containers))
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
 		part.imported = true
 		return part.wait(importAsked, "")
@@ -857,7 +857,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	}
 	res, err := ops.CommitDeploy(ctx, r.d.client, part.source, ops.CommitDeployRequest{
 		ServiceID: part.svc.ID, Hostname: part.svc.Name, Setup: part.binding.part.Setup,
-		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding),
+		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding), Preview: true,
 	})
 	asked := res.BuildRequested || res.ProcessID != ""
 	if asked {
@@ -1636,7 +1636,7 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}
 		}
 	}
-	opened.ZeropsYaml = yaml
+	opened.CommittedYaml, opened.ZeropsYaml = opened.ZeropsYaml, yaml
 	return opened, nil
 }
 

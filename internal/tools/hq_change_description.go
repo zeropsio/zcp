@@ -765,6 +765,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
+	text = checked.described(text)
 	if input.Combine != nil && ask != nil {
 		combine := slices.Clone(input.Combine)
 		ask.Combine = &combine
@@ -836,24 +837,24 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	})
 	// callerLines after one space each, none when there are none.
 	result.Message = shotWords + workcopy.describedWords() + result.Message + strings.Join(append([]string{""}, callerLines...), " ")
-	result.Message += checked + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
+	result.Message += checked.reply + removal.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	result.Message = mergeWishEndedWords(ask.Scope, before, number) + result.Message
 	return jsonResult(result), nil, nil
 }
 
 // handedOverAsk is ask, or the handover's when input hands the change over,
 // with what its zerops.yaml checks say (HC-ZEROPSCHECK).
-func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, workcopy descriptionCopy, input WorkflowInput, ask *handoverAsk) (*handoverAsk, string, error) {
+func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, workcopy descriptionCopy, input WorkflowInput, ask *handoverAsk) (*handoverAsk, handoverSaid, error) {
 	if !input.Handover.Bool() {
-		return ask, "", nil
+		return ask, handoverSaid{}, nil
 	}
 	heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
 	if err != nil {
-		return nil, "", err
+		return nil, handoverSaid{}, err
 	}
 	ask, err = handoverAskOf(deps.StateDir, target.AppID, state, number, heads, input)
 	if err != nil {
-		return nil, "", err
+		return nil, handoverSaid{}, err
 	}
 	checked, err := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, number, workcopy,
 		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts})
@@ -924,21 +925,28 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 // its zerops.yaml declares a key as a reference to itself (HC-SELFSHADOW) or
 // fails the checks a deploy of a main's preview of repo runs
 // (HC-ZEROPSCHECK) or those the Accept's build of change number makes
-// (HC-PREVIEWCHECK); said is what those checks say without refusing, "" for
-// nothing. A copy holding another branch, or a file not read, refuses nothing:
-// the Accept build reads the file.
-func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy, asked ops.Affecting) (said string, refusal error) {
+// (HC-PREVIEWCHECK), or loses a setup's containers note
+// (handoverContainers); said is what those checks say without refusing. A copy
+// holding another branch, or a file not read, refuses nothing: the Accept
+// build reads the file.
+func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy, asked ops.Affecting) (said handoverSaid, refusal error) {
 	if deps.SSH == nil || held.checkout != "" {
-		return "", nil
+		return handoverSaid{}, nil
 	}
 	file, body, err := ops.ReadRepoConfigFile(ctx, deps.SSH, held.name, held.root)
 	if err != nil || file == "" {
-		return "", nil //nolint:nilerr // a file not read refuses nothing; the Accept build reads it
+		return handoverSaid{}, nil //nolint:nilerr // a file not read refuses nothing; the Accept build reads it
 	}
 	if refusal := handoverShadowRefusal(file, body); refusal != nil {
-		return "", refusal
+		return handoverSaid{}, refusal
 	}
-	return handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, repo, number, held, asked))
+	said, refusal = handoverContainers(ctx, deps, appID, repo, held, asked, file, body)
+	if refusal != nil {
+		return handoverSaid{}, refusal
+	}
+	deploys, refusal := handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, repo, number, held, asked))
+	said.reply += deploys
+	return said, refusal
 }
 
 // handoverDeployChecks runs on body, the zerops.yaml kept as file, the checks
@@ -1528,12 +1536,13 @@ func isPictureLine(line string) bool {
 }
 
 // linesWithout is held's lines that text does not carry, cut at
-// replacedMaxRunes. A picture's line is left out: the next one replaces it.
+// replacedMaxRunes. A picture's line and one a hand-over wrote are left out:
+// the next replaces them.
 func linesWithout(held, text string) string {
 	var gone []string
 	for line := range strings.Lines(held) {
 		line = strings.TrimSpace(line)
-		if line != "" && !isPictureLine(line) && !strings.Contains(text, line) {
+		if line != "" && !isPictureLine(line) && !oneContainerLine.MatchString(line) && !strings.Contains(text, line) {
 			gone = append(gone, line)
 		}
 	}

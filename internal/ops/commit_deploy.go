@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -20,6 +21,9 @@ type CommitDeployRequest struct {
 	// Commit is the full commit id, or a Preview build's candidate key, which
 	// is never a commit id; the app version is named by it.
 	Commit string
+	// Preview is whether the service is a change's Preview, which runs in
+	// exactly the containers its setup's note says (SetupContainers).
+	Preview bool
 }
 
 // CommitDeployResult is a submitted or joined commit deploy: the app version
@@ -230,6 +234,7 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 	if err := ctx.Err(); err != nil {
 		return CommitDeployResult{}, false, fmt.Errorf("before creating the app version: %w", err)
 	}
+	holdNotedContainers(ctx, r.client, req, cmp.Or(opened.CommittedYaml, opened.ZeropsYaml))
 	versionID, err := r.client.CreateAppVersion(ctx, req.ServiceID, name)
 	if err != nil {
 		return CommitDeployResult{}, false, err

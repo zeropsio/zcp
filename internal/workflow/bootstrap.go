@@ -64,6 +64,10 @@ type BootstrapState struct {
 	// and rewrite both derive from shape+overrides). Pointer+omitempty: nil for
 	// non-recipe routes and pre-R3-P4 sessions (→ verbatim derive). (R3-P4)
 	RecipeOverrides *RecipeShapeOverrides `json:"recipeOverrides,omitempty"`
+
+	// inMate is whether this zcp serves a Mate, for the guide's `mate:` axis
+	// (Engine.bootstrapResponse).
+	inMate bool
 }
 
 // BootstrapResponse is returned from conductor actions.

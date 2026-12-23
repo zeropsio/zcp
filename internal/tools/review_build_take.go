@@ -34,6 +34,9 @@ type previewBinding struct {
 	// of stage's. A run reads it, dynamic and stage's ports from the part's
 	// own setup (own).
 	http bool
+	// containers is how many the setup's containers note gives the preview, 0
+	// until its setup was read (own).
+	containers int
 	// main is the main of the part's repository the run builds against: the
 	// one the take named for a part the change touches, its repository's at
 	// the take for a caller.
@@ -342,7 +345,7 @@ func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app 
 	return bindings, nil
 }
 
-// own is b with its kind and its ports read from its setup in body, the
+// own is b with its kind, its ports and its containers read from its setup in body, the
 // zerops.yaml its copy runs, never from its main's preview, which can be of
 // another kind: a change turns a static site into a worker. A setup that names
 // no run.base runs its main's preview's; a body without the setup leaves b as
@@ -360,6 +363,7 @@ func (b previewBinding) own(body string) previewBinding {
 	entry.Run.Base = cmp.Or(strings.TrimSpace(entry.Run.Base), stage.ServiceStackTypeInfo.ServiceStackTypeVersionName)
 	stage.Ports, b.stage = newPartPreviewPorts(entry), &stage
 	b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base)
+	b.containers = ops.PreviewContainers(body, b.part.Setup)
 	b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
 	return b
 }
