@@ -2924,13 +2924,15 @@ copy before Accept and its preview after, never both (HQ's `open`).
 **Main's preview.** zcp commit-deploys each stage half with the commit HQ's state names for it
 (`repos[].stageHead`): the repository's `main` while the Mate's main's preview follows main, the
 Mate's default; the commit a person last brought it to (Update) while the Mate holds it; null while
-it holds it with no commit pinned, when zcp leaves the born stage as it runs. An HQ that names no
+it holds it with no commit pinned, or while a change has landed in some of its repositories and not in all, when zcp leaves the
+born stage as it runs. An HQ that names no
 `stageHead` is read as following, `repos[].mainHead`. A `merged` delivery carries the Mate's
 `stageHead` with the moved `main` (one naming none is read as following: the moved `main`), and a `stage` delivery `{repo, stageHead}` moves it alone
 (a person held, followed or updated it); zcp patches its read with both (`docs/mate-contract.md`).
 zcp lists `stage-hold`, as it leaves a held stage as it runs (*Who builds previews*). It deploys at the part's birth (§2.8b B-1) with
 `main` and, beside the preview passes, for the newest read whose stage commit the stage runs no version of. A pass that finds
-`group`'s `main` moved since its last first adds what the AI Agent tier there declares and this Mate lacks, to the project and to
+a `main` moved asks HQ for the AI Agent tier, since the mains of one Merge reach it one at a time with the code's first, and where
+`group`'s `main` moved since its last it first adds what the tier declares and this Mate lacks, to the project and to
 each service, by the birth's rules (B-2: what is held is never written, a secret drawn at random is drawn anew here, one a person
 sets is asked for): a merged Draft's variables (B-11) are here before its code runs. While Zerops or HQ refuses that, `main` is
 deployed nowhere here and the next read tries again. A running stage that gained one and has no deploy coming is restarted once; a

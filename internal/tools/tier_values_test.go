@@ -19,7 +19,7 @@ import (
 )
 
 // witness: internal/tools/preview_pass.go | gained: gained[stage.Hostname]}) → })
-// witness: internal/tools/tier_values.go | *repo.MainHead == v.head { → *repo.MainHead == "" {
+// witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
 // witness: internal/tools/preview_pass.go | gained, added, err := values.bring( → gained, added, _ := values.bring(
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
@@ -105,6 +105,55 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 			})
 		})
 	}
+}
+
+// A Merge over the code and the recipe reaches the read one main at a time,
+// the code's first: the variable is there before that main is deployed.
+//
+// witness: internal/tools/tier_values.go | fmt.Fprintf(&mains, "%s %s\n", repo.Name, *repo.MainHead) → if repo.Name == hq.RecipeRepo { mains.WriteString(*repo.MainHead) }
+func TestPreviewPass_MRValues_TheCodesMainHeardBeforeTheRecipes(t *testing.T) {
+	t.Parallel()
+	older, main := strings.Repeat("b", 40), strings.Repeat("c", 40)
+	recipeOlder, recipeMain := strings.Repeat("3", 40), strings.Repeat("4", 40)
+	synctest.Test(t, func(t *testing.T) {
+		svc := runsTestService("apistage", 3000, "v-1")
+		svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus("ACTIVE")
+		versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older}}
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
+			WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
+			WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
+		meta := runsTestPair("api", "", "")
+		meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		held, vault := recipeOlder, ""
+		d := devGitDeps{client: mock, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path != "/api/mate/recipe/mate" {
+				return previewTestRefusal(http.StatusNotFound, "{}"), nil
+			}
+			tier := "project:\n  name: shop\n" + vault + "services:\n  - hostname: apistage\n    type: nodejs@22\n"
+			return previewTestAnswer(`{"state":"present","mainHead":"` + held + `","importYaml":` + mustJSON(t, tier) + `}`), nil
+		}), rt: runtime.Info{ProjectID: "project",
+			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+		app := "app"
+		heard := func(code, recipe string) hq.MateRead {
+			return hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &code}, {Name: hq.RecipeRepo, MainHead: &recipe}}})
+		}
+		var values tierValues
+		_, _ = previewMainsPass(t.Context(), d, heard(older, recipeOlder), &values)
+
+		held, vault = recipeMain, "  vault:\n    GREETING: hello\n"
+		_, _ = previewMainsPass(t.Context(), d, heard(main, recipeOlder), &values)
+		if got := mock.CallCount("CreateProjectEnv"); got != 1 {
+			t.Errorf("%d variables written before main's code, want 1", got)
+		}
+		_, _ = previewMainsPass(t.Context(), d, heard(main, recipeMain), &values)
+		if set, restarts := mock.CallCount("CreateProjectEnv"), mock.CallCount("RestartService"); set != 1 || restarts != 0 {
+			t.Errorf("the recipe's main heard after wrote %d variables and restarted %d times, want 1 and none", set, restarts)
+		}
+	})
 }
 
 // mustJSON is text as a JSON string.

@@ -147,7 +147,8 @@ type MateRepo struct {
 
 // Stage is the commit the repository's main's preview runs as HQ names it: its
 // stageHead, or its main from an HQ that names none; "" leaves a born main's
-// preview as it runs (its Mate holds its stage and HQ pins no commit).
+// preview as it runs (its Mate holds its stage and HQ pins no commit, or a
+// change is still landing over several repositories).
 func (r MateRepo) Stage() string {
 	switch {
 	case r.StageHead.Named && r.StageHead.Commit != nil:

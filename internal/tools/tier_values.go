@@ -27,18 +27,32 @@ const (
 )
 
 // tierValues is what the pass over main's previews last brought of the tier's
-// values: head is the recipe's main they were read at, "" for none yet.
-type tierValues struct{ head string }
+// values: mains are the mains it asked HQ for the tier at, head the recipe's
+// main HQ answered then, both "" for none yet.
+type tierValues struct{ mains, head string }
 
 // bring gives the project, and each of services, the variables main's AI Agent
-// tier declares and they lack, once per main of the recipe repository. gained
-// is each service that has a value it did not start with, all of them for a
+// tier declares and they lack, once per main of the recipe repository. It asks
+// HQ for the tier at each move of any main: a Merge over several repositories
+// reaches the read one main at a time, the code's first, while HQ holds them
+// all. gained is each service that has a value it did not start with, all of them for a
 // project's. An error leaves them to the next read, whose deploys of main wait
 // for it.
 func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, services []platform.ServiceStack) (gained map[string]bool, lines []string, err error) {
-	repo, err := read.Repo(hq.RecipeRepo)
-	if err != nil || repo == nil || repo.MainHead == nil || *repo.MainHead == v.head {
+	repos, err := read.Repos()
+	if err != nil {
 		return nil, nil, err
+	}
+	var recipe bool
+	var mains strings.Builder
+	for _, repo := range repos {
+		if repo.MainHead != nil {
+			recipe = recipe || repo.Name == hq.RecipeRepo
+			fmt.Fprintf(&mains, "%s %s\n", repo.Name, *repo.MainHead)
+		}
+	}
+	if !recipe || mains.String() == v.mains {
+		return nil, nil, nil
 	}
 	hqc, linked := openHQ(d.httpClient, d.rt)
 	if !linked {
@@ -47,7 +61,7 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 	gained = map[string]bool{}
 	for try := 1; ; try++ {
 		var said []string
-		said, err = bringTierValues(ctx, d, hqc, services, gained)
+		said, err = v.try(ctx, d, hqc, services, gained)
 		lines = append(lines, said...)
 		if err == nil || try == tierValueTries || ctx.Err() != nil {
 			break
@@ -58,19 +72,18 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 		}
 	}
 	if err == nil {
-		v.head = *repo.MainHead
+		v.mains = mains.String()
 	}
 	return gained, lines, err
 }
 
-// bringTierValues is one try of tierValues.bring, naming in gained the
-// services that got a value.
-func bringTierValues(ctx context.Context, d devGitDeps, hqc hq.Client, services []platform.ServiceStack, gained map[string]bool) (lines []string, err error) {
+// try is one try of bring, naming in gained the services that got a value.
+func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, services []platform.ServiceStack, gained map[string]bool) (lines []string, err error) {
 	tier, err := hqc.RecipeTier(ctx, hq.RecipeTierMate)
 	if err != nil {
 		return nil, fmt.Errorf("read the application's tier: %w", err)
 	}
-	if tier.State != hq.RecipePresent {
+	if tier.State != hq.RecipePresent || tier.MainHead == v.head {
 		return nil, nil
 	}
 	keys, failed := ops.AddTierProjectVariables(ctx, d.client, d.rt.ProjectID, tier.ImportYAML)
@@ -87,6 +100,9 @@ func bringTierValues(ctx context.Context, d devGitDeps, hqc hq.Client, services 
 			lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to "+svc.Name)
 		}
 		failed = errors.Join(failed, err)
+	}
+	if failed == nil {
+		v.head = tier.MainHead
 	}
 	return lines, failed
 }

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -274,6 +275,7 @@ func TestStandup_NPStageMove_APushAnUpdateAndFollowingAgainEachRunTheStandup(t *
 
 // witness: internal/tools/standup_pooled.go | if stage != "" && repo.MainHead != nil && stage == *repo.MainHead { → if stage != "" {
 // witness: internal/tools/standup_pooled.go | if repo == nil || !repo.StageHead.Named { → if repo == nil {
+// witness: internal/tools/standup_pooled.go | return !repo.StageHead.Named }) { → return repo.StageHead.Named }) {
 // witness: internal/tools/standup_pooled.go | if s.kind != mate.RowStage || draft != "" { → if draft != "" {
 func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing.T) {
 	t.Parallel()
@@ -309,6 +311,20 @@ func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing
 	for _, r := range rows {
 		if got := rowTargetOf(r.s, r.draft, held, "tip"); got != r.want {
 			t.Errorf("%s: built at %q, want %q", r.name, got, r.want)
+		}
+	}
+	null := hq.StageHead{Named: true}
+	for _, w := range []struct {
+		name  string
+		group hq.StageHead
+		want  string
+	}{
+		{"a Mate that holds its stage", null, "Update on its merged app builds it"},
+		{"a change landed in app and not in group", hq.StageHead{}, "Merge again on that change finishes it"},
+	} {
+		repos := []hq.MateRepo{*held, {Name: hq.RecipeRepo, MainHead: &main, StageHead: w.group}}
+		if got := stageWithoutCommit("appstage", repos); !strings.Contains(got, w.want) {
+			t.Errorf("%s: said %q, want %q in it", w.name, got, w.want)
 		}
 	}
 }

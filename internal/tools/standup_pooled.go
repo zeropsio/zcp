@@ -358,8 +358,12 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	}
 
 	var stageRepo *hq.MateRepo
+	var repos []hq.MateRepo
 	if draft == "" && slices.ContainsFunc(toBuild, func(s pooledService) bool { return s.kind == mate.RowStage }) {
-		stageRepo, _ = hqc.ReadMate(hq.MatePartRepos).Repo(sp.pair.RepoName)
+		repos, _ = hqc.ReadMate(hq.MatePartRepos).Repos()
+		if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
+			stageRepo = &repos[i]
+		}
 	}
 	var wg sync.WaitGroup
 	var started atomic.Bool
@@ -367,7 +371,7 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		target := rowTargetOf(s, draft, stageRepo, commit)
 		if target == "" {
 			rows.set(s.host, func(in *ops.StandupRowInput) {
-				in.Class, in.Cause = platform.ClassRefused, fmt.Sprintf("%s is held (After merge: Only manually) with no commit to run: Update on its merged app builds it", s.host)
+				in.Class, in.Cause = platform.ClassRefused, stageWithoutCommit(s.host, repos)
 			})
 			continue
 		}
@@ -415,6 +419,18 @@ func stageTargetOf(repo *hq.MateRepo, tip string) string {
 		return tip
 	}
 	return stage
+}
+
+// stageWithoutCommit says why HQ names no commit for the stage host, from
+// repos, the application's as HQ names them to this Mate. A Mate that holds
+// its stage reads a stageHead on every one; one that follows main reads it,
+// null, only where main waits for a change that landed in some of its
+// repositories and not in all, and HQ refuses an Update until then.
+func stageWithoutCommit(host string, repos []hq.MateRepo) string {
+	if slices.ContainsFunc(repos, func(repo hq.MateRepo) bool { return !repo.StageHead.Named }) {
+		return host + " waits for a change that is still landing: its merge reached some of its repositories and not all. Merge again on that change finishes it, and zerops_standup then builds " + host
+	}
+	return host + " is held (After merge: Only manually) with no commit to run: Update on its merged app builds it"
 }
 
 // keepBuilt is a service that has a build: never written, its row read from
