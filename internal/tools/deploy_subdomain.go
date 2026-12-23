@@ -127,46 +127,58 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 		return false, nil
 	}
 	portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
-	// A closed subdomain that is off, and one zcp never switched on under a main
-	// without a port, are as recorded.
 	rec := meta.PublicAccessFor(hostname)
-	if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess ||
-		rec.Intent != topology.PublicAccessNone && rec.SubdomainEnabledByZcpAt == "" && portless {
+	if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess { // a close that holds
 		return portless, nil
 	}
+	_, _, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec, portless)
+	return portless, err
+}
+
+// recordPublicAccess observes svc's public access and records what it says of
+// rec, the record read before. A record changed meanwhile is kept as it is: the
+// observation is older than that decision. A service with no record gets rec reconciled.
+func recordPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord, portless bool) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
 	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
 	if err != nil {
-		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
+		return obs, rec, fmt.Errorf("read the public access of %s: %w", svc.Name, err)
 	}
 	obs.Observed.Portless = portless
-	if obs.Observed.Subdomain == topology.SubdomainOff || rec.Intent == topology.PublicAccessNone {
+	if rec.Intent == topology.PublicAccessNone && obs.Observed.Subdomain == topology.SubdomainOn {
 		if obs.Observed.Asked, err = ops.AskedSubdomain(ctx, client, projectID, svc.ID); err != nil {
-			return false, fmt.Errorf("read who switched the subdomain of %s: %w", hostname, err)
+			return obs, rec, fmt.Errorf("read who switched the subdomain of %s: %w", svc.Name, err)
 		}
 	}
-	if err := workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
-		rec, changed := reconcilePublicAccess(m.PublicAccessFor(hostname), obs.Observed)
-		if !changed {
-			return workflow.ErrSkipWrite
+	reconciled := reconcilePublicAccess(rec, obs.Observed)
+	kept, err := workflow.ChangePublicAccess(stateDir, svc.Name, func(now topology.PublicAccessRecord) topology.PublicAccessRecord {
+		if now != rec {
+			return now
 		}
-		m.SetPublicAccess(hostname, rec)
-		return nil
-	}); err != nil {
-		return false, fmt.Errorf("record the public access of %s: %w", hostname, err)
+		return reconciled
+	})
+	if errors.Is(err, workflow.ErrServiceMetaNotFound) {
+		return obs, reconciled, nil
 	}
-	return portless, nil
+	return obs, kept, err
 }
 
 // reconcilePublicAccess is topology.ReconcilePublicAccess for a record to be
 // kept. A subdomain a person switched on is stamped as zerops_subdomain enable
 // stamps it, so zcp never switches it on again once a person closes it.
-func reconcilePublicAccess(rec topology.PublicAccessRecord, obs topology.PublicAccessObserved) (topology.PublicAccessRecord, bool) {
+func reconcilePublicAccess(rec topology.PublicAccessRecord, obs topology.PublicAccessObserved) topology.PublicAccessRecord {
 	out, changed := topology.ReconcilePublicAccess(rec, obs)
-	if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain &&
-		obs.Subdomain != topology.SubdomainOff && out.SubdomainEnabledByZcpAt == "" {
-		out.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
+	if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain {
+		out = stampedPublicAccess(out)
 	}
-	return out, changed
+	return out
+}
+
+// stampedPublicAccess marks a subdomain switched on now, unless it is marked.
+func stampedPublicAccess(rec topology.PublicAccessRecord) topology.PublicAccessRecord {
+	if rec.SubdomainEnabledByZcpAt == "" {
+		rec.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	return rec
 }
 
 // ensurePublicAccessAt is ensurePublicAccess's body. listener nil derives
@@ -188,7 +200,12 @@ func ensurePublicAccessAt(
 	if lease, ok, _ := ops.LeaseTarget(stateDir, hostname); ok {
 		hostname = lease.Pool
 	}
-	meta, _ := workflow.FindServiceMeta(stateDir, hostname)
+	meta, err := workflow.FindServiceMeta(stateDir, hostname)
+	if err != nil {
+		result.Warnings = append(result.Warnings,
+			fmt.Sprintf("the subdomain of %s was left as it is: its public-access record could not be read: %v", hostname, err))
+		return
+	}
 	svc, eligible, err := serviceEligibleForSubdomain(ctx, client, meta, projectID, hostname)
 	if err != nil {
 		result.Warnings = append(result.Warnings,
@@ -205,7 +222,7 @@ func ensurePublicAccessAt(
 		listener = *listenerOverride
 	}
 
-	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
+	obs, rec, err := recordPublicAccess(ctx, client, projectID, stateDir, svc, meta.PublicAccessFor(hostname), false)
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("observe public access failed%s: %v (subdomain state unknown)", platform.ClassOf(err).Note(), err))
@@ -213,21 +230,20 @@ func ensurePublicAccessAt(
 	}
 	obs.Observed.Listener = listener
 
-	rec := meta.PublicAccessFor(hostname)
-	rec2, changed := reconcilePublicAccess(rec, obs.Observed)
-	if changed && meta != nil {
-		persistPublicAccess(stateDir, hostname, rec2)
-	}
-
 	enabledNow := false
-	if topology.ShouldAutoEnableSubdomain(rec2, obs.Observed) {
-		subRes, enableErr := enablePublicSubdomain(ctx, client, projectID, hostname)
+	if topology.ShouldAutoEnableSubdomain(rec, obs.Observed) {
+		subRes, enableErr := switchPublicSubdomain(ctx, client, projectID, hostname, actionEnable)
+		var closed bool
+		if meta != nil {
+			var err error
+			rec, closed, err = settleSwitchedOn(ctx, client, projectID, stateDir, hostname, enableErr == nil)
+			enableErr = errors.Join(enableErr, err)
+		}
 		switch {
+		case closed:
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("the subdomain of %s was closed while zcp switched it on, so zcp switched it off again", hostname))
 		case enableErr == nil:
-			rec2.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
-			if meta != nil {
-				persistPublicAccess(stateDir, hostname, rec2)
-			}
 			result.SubdomainAccessEnabled = true
 			// The URL is the HTTP port's own address — a multi-port
 			// service (mailpit: SMTP 1025 + HTTP UI 8025) serves each port
@@ -266,7 +282,7 @@ func ensurePublicAccessAt(
 	}
 
 	// PA-5 (docs/spec-workflows.md §8 O3): fill the structured summary
-	// from the same reconciled intent (rec2) and observation (obs) this
+	// from the same reconciled intent (rec) and observation (obs) this
 	// hook already computed — Subdomain reflects "on" whenever this call
 	// enabled the route or found it already live (result.SubdomainAccessEnabled),
 	// else the pre-enable observed state (off/enabling).
@@ -275,7 +291,7 @@ func ensurePublicAccessAt(
 		obs.URL = result.SubdomainURL
 	}
 	result.PublicAccess = &ops.PublicAccessSummary{
-		Intent:    string(rec2.Intent),
+		Intent:    string(rec.Intent),
 		Subdomain: string(obs.Observed.Subdomain),
 		URL:       result.SubdomainURL,
 		Domains:   obs.Observed.Domains,
@@ -295,13 +311,14 @@ func ensurePublicAccessAt(
 	}
 }
 
-func enablePublicSubdomain(ctx context.Context, client platform.Client, projectID, hostname string) (*ops.SubdomainResult, error) {
-	result, err := ops.Subdomain(ctx, client, projectID, hostname, "enable")
+// switchPublicSubdomain switches the subdomain and waits for its process, by its id.
+func switchPublicSubdomain(ctx context.Context, client platform.Client, projectID, hostname, action string) (*ops.SubdomainResult, error) {
+	result, err := ops.Subdomain(ctx, client, projectID, hostname, action)
 	if err != nil {
-		return nil, fmt.Errorf("enable subdomain: %w", err)
+		return nil, fmt.Errorf("%s subdomain: %w", action, err)
 	}
 	process := result.Process
-	if process == nil { // The direct read in ops.Subdomain found the route already enabled.
+	if process == nil { // The direct read in ops.Subdomain found the route already as asked.
 		return result, nil
 	}
 	if ops.IsProcessLive(process.Status) {
@@ -311,25 +328,36 @@ func enablePublicSubdomain(ctx context.Context, client platform.Client, projectI
 		// process, within PollProcess's own bound.
 		process, err = ops.FollowProcess(ctx, client, process.ID, nil)
 		if err != nil {
-			return nil, fmt.Errorf("wait for subdomain enable: %w", err)
+			return nil, fmt.Errorf("wait for subdomain %s: %w", action, err)
 		}
 	}
 	if ops.ProcessOutcomeOf(process.Status) != ops.ProcessFinished {
-		return nil, fmt.Errorf("subdomain enable ended %s", process.Status)
+		return nil, fmt.Errorf("subdomain %s ended %s", action, process.Status)
 	}
 	return result, nil
 }
 
-// persistPublicAccess writes rec as hostname's public-access record via the
-// locked FindServiceMeta/WriteServiceMeta read-modify-write pair
-// (workflow.UpdateServiceMeta). Errors are swallowed — a failed persist
-// means the next hook re-reconciles from the live observation again next
-// time, same as every other best-effort ServiceMeta stamp in this file.
-func persistPublicAccess(stateDir, hostname string, rec topology.PublicAccessRecord) {
-	_ = workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
-		m.SetPublicAccess(hostname, rec)
-		return nil
+// settleSwitchedOn records zcp's own switch-on once it ended: stamped when it
+// opened the subdomain. One a person closed meanwhile keeps their close: zcp
+// switches it off again, also after a switch-on whose end it could not see,
+// and answers closed.
+func settleSwitchedOn(ctx context.Context, client platform.Client, projectID, stateDir, hostname string, opened bool) (rec topology.PublicAccessRecord, closed bool, err error) {
+	rec, err = workflow.ChangePublicAccess(stateDir, hostname, func(now topology.PublicAccessRecord) topology.PublicAccessRecord {
+		if !opened {
+			return now
+		}
+		return stampedPublicAccess(now)
 	})
+	if err != nil {
+		return rec, false, fmt.Errorf("zcp's switch-on of the subdomain of %s is not recorded: %w", hostname, err)
+	}
+	if rec.Intent != topology.PublicAccessNone {
+		return rec, false, nil
+	}
+	if _, err := switchPublicSubdomain(ctx, client, projectID, hostname, actionDisable); err != nil {
+		return rec, false, fmt.Errorf("the subdomain of %s was closed while zcp switched it on and may still be public, close it with zerops_subdomain action=disable: %w", hostname, err)
+	}
+	return rec, true, nil
 }
 
 // isDeferredStartTarget reports whether hostname is a deferred-start runtime

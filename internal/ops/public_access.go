@@ -85,11 +85,21 @@ func (a PublicAccessObservation) Address() string {
 //
 // Subdomain state: svc.SubdomainAccess (REST-authoritative GetService field)
 // ⇒ on; else a live (non-terminal) "stack.enableSubdomainAccess" process
-// referencing svc.ID — read via ops.ProjectActivity ⇒ enabling; else off.
+// referencing svc.ID, read in the project's process list ⇒ enabling; else off.
+// Asked is read from the same list, so it is empty while the subdomain is on
+// (AskedSubdomain).
 func ObservePublicAccess(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack) (PublicAccessObservation, error) {
-	subdomain, err := observeSubdomainState(ctx, client, projectID, svc)
-	if err != nil {
-		return PublicAccessObservation{}, fmt.Errorf("observe public access: %w", err)
+	subdomain := topology.SubdomainOn
+	var switches subdomainSwitches
+	if !svc.SubdomainAccess {
+		var err error
+		if switches, err = readSubdomainSwitches(ctx, client, projectID, svc.ID); err != nil {
+			return PublicAccessObservation{}, fmt.Errorf("observe public access: %w", err)
+		}
+		subdomain = topology.SubdomainOff
+		if switches.enabling != "" {
+			subdomain = topology.SubdomainEnabling
+		}
 	}
 
 	routings, err := client.ListPublicHTTPRoutings(ctx, projectID)
@@ -97,7 +107,9 @@ func ObservePublicAccess(ctx context.Context, client platform.Client, projectID 
 		return PublicAccessObservation{}, fmt.Errorf("observe public access: list public http routings: %w", err)
 	}
 
-	return buildPublicAccessObservation(ctx, client, projectID, svc, subdomain, routings), nil
+	obs := buildPublicAccessObservation(ctx, client, projectID, svc, subdomain, routings)
+	obs.Observed.Asked = switches.asked
+	return obs, nil
 }
 
 // ObservePublicAccessAll is ObservePublicAccess batched across every svc in
@@ -148,24 +160,6 @@ func ObservePublicAccessAll(ctx context.Context, client platform.Client, project
 		out[svc.Name] = buildPublicAccessObservation(ctx, client, projectID, svc, subdomain, routings)
 	}
 	return out, nil
-}
-
-// observeSubdomainState reads svc's live subdomain on/off/enabling state —
-// the single-service half of ObservePublicAccess's read, factored out so
-// ObservePublicAccessAll can share the per-service routing-list fan-out
-// (buildPublicAccessObservation) without duplicating it.
-func observeSubdomainState(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack) (topology.SubdomainState, error) {
-	if svc.SubdomainAccess {
-		return topology.SubdomainOn, nil
-	}
-	enabling, err := hasLiveSubdomainEnable(ctx, client, projectID, svc)
-	if err != nil {
-		return "", err
-	}
-	if enabling {
-		return topology.SubdomainEnabling, nil
-	}
-	return topology.SubdomainOff, nil
 }
 
 // buildPublicAccessObservation assembles svc's PublicAccessObservation from
@@ -238,16 +232,30 @@ func IsPlatformSubdomain(domain string) bool {
 }
 
 // AskedSubdomain answers what the newest request to switch serviceID's
-// subdomain asked for, on or off, however its process ended, and "" when the
-// project's process history holds none. Zerops starts no process when it switches
-// a subdomain off itself, as a version with no HTTP port goes live.
+// subdomain asked for (subdomainSwitches.asked).
 func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serviceID string) (topology.SubdomainState, error) {
+	switches, err := readSubdomainSwitches(ctx, client, projectID, serviceID)
+	return switches.asked, err
+}
+
+// subdomainSwitches is what the project's process list says about one
+// service's subdomain.
+type subdomainSwitches struct {
+	// asked is what the newest request asked for, on or off, however its process
+	// ended, and "" when the list holds none. Zerops starts no process when it
+	// switches a subdomain off itself, as a version with no HTTP port goes live.
+	asked topology.SubdomainState
+	// enabling is the process that is switching the subdomain on now, or "".
+	enabling string
+}
+
+func readSubdomainSwitches(ctx context.Context, client platform.Client, projectID, serviceID string) (subdomainSwitches, error) {
 	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
 	if err != nil {
-		return "", fmt.Errorf("list the project's processes: %w", err)
+		return subdomainSwitches{}, fmt.Errorf("list the project's processes: %w", err)
 	}
 	var newest time.Time
-	var asked topology.SubdomainState
+	var out subdomainSwitches
 	for _, p := range processes {
 		action := actionNameMap[p.ActionName]
 		if (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) ||
@@ -256,32 +264,18 @@ func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serv
 		}
 		created, err := time.Parse(time.RFC3339, p.Created)
 		if err != nil {
-			return "", fmt.Errorf("parse the start of process %s %q: %w", p.ID, p.Created, err)
+			return subdomainSwitches{}, fmt.Errorf("parse the start of process %s %q: %w", p.ID, p.Created, err)
+		}
+		if action == liveOpActionSubdomainEnable && IsProcessLive(p.Status) {
+			out.enabling = p.ID
 		}
 		if !created.After(newest) {
 			continue
 		}
-		newest, asked = created, topology.SubdomainOff
+		newest, out.asked = created, topology.SubdomainOff
 		if action == liveOpActionSubdomainEnable {
-			asked = topology.SubdomainOn
+			out.asked = topology.SubdomainOn
 		}
 	}
-	return asked, nil
-}
-
-// hasLiveSubdomainEnable reports whether a live process is currently enabling
-// svc's subdomain access — the transitional state between off and on. Reads
-// via ops.ProjectActivity rather than
-// duplicating the live-process query here.
-func hasLiveSubdomainEnable(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack) (bool, error) {
-	activity, err := ProjectActivity(ctx, client, projectID, map[string]string{svc.ID: svc.Name})
-	if err != nil {
-		return false, err
-	}
-	for _, op := range activity[svc.Name] {
-		if op.Action == liveOpActionSubdomainEnable {
-			return true, nil
-		}
-	}
-	return false, nil
+	return out, nil
 }

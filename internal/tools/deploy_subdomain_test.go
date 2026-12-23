@@ -795,3 +795,86 @@ func (d *countingDoer) Do(*http.Request) (*http.Response, error) {
 	d.calls++
 	return &http.Response{StatusCode: d.status, Body: io.NopCloser(strings.NewReader(""))}, nil
 }
+
+// personAt is a client under which a person closes the subdomain, on record, as
+// zcp makes the named call.
+type personAt struct {
+	*platform.Mock
+	call   string
+	closes func()
+}
+
+func (c personAt) EnableSubdomainAccess(ctx context.Context, serviceID string) (*platform.Process, error) {
+	if c.call == "enable" {
+		c.closes()
+	}
+	return c.Mock.EnableSubdomainAccess(ctx, serviceID)
+}
+
+func (c personAt) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
+	if c.call == "processes" {
+		c.closes()
+	}
+	return c.Mock.GetProjectProcessesDirect(ctx, projectID)
+}
+
+func (c personAt) GetService(ctx context.Context, serviceID string) (*platform.ServiceStack, error) {
+	svc, err := c.Mock.GetService(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	read := *svc
+	read.SubdomainAccess = read.SubdomainAccess || c.CallCounts["EnableSubdomainAccess"] > 0
+	return &read, nil
+}
+
+// witness: internal/tools/deploy_subdomain.go | if now != rec { → if false {
+// witness: internal/tools/deploy_subdomain.go | if rec.Intent != topology.PublicAccessNone { → if true {
+// witness: internal/tools/deploy_subdomain.go | if rec.Intent == topology.PublicAccessNone && obs.Observed.Subdomain == topology.SubdomainOn { → if false {
+func TestEnsurePublicAccess_MRCloseWins_APersonsCloseOutlastsZcpsOwnSwitch(t *testing.T) {
+	// non-parallel: the HTTP readiness wait's bounds are the package's.
+	defer ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)()
+	const stamp = "2026-12-01T10:00:00Z"
+	switched := func(to, status string) []platform.Process {
+		return []platform.Process{{ID: "p-" + to, ActionName: "stack." + to + "SubdomainAccess", Status: status, Created: "2026-12-20T10:00:00Z",
+			ServiceStacks: []platform.ServiceStackRef{{ID: autoEnableTestServiceID}}}}
+	}
+	for _, tc := range []struct {
+		name            string
+		rec             topology.PublicAccessRecord
+		on              bool
+		history         []platform.Process
+		at, end         string // zcp's call a person closes it at, and how zcp's switch-on ends
+		enable, disable int
+	}{
+		{"closed while zcp switches it on", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}, false, nil, "enable", platform.ProcessStatusFinished, 1, 1},
+		{"closed while zcp's switch-on fails", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}, false, nil, "enable", platform.ProcessStatusFailed, 1, 1},
+		{"closed while zcp reads it", topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain, SubdomainEnabledByZcpAt: stamp}, false, switched("enable", platform.ProcessStatusFinished), "processes", platform.ProcessStatusFinished, 0, 0},
+		{"closed, its switch-off still running", topology.PublicAccessRecord{Intent: topology.PublicAccessNone}, true, switched("disable", platform.ProcessStatusRunning), "", platform.ProcessStatusFinished, 0, 0},
+	} {
+		dir := t.TempDir()
+		writeMetaWithPublicAccess(t, dir, topology.PlanModeStandard, tc.rec)
+		mock := autoEnableTestMock(t, tc.on).WithProjectProcesses(tc.history).
+			WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + autoEnableTestServiceID, Status: tc.end}).
+			WithProcess(&platform.Process{ID: "proc-subdomain-disable-" + autoEnableTestServiceID, Status: platform.ProcessStatusFinished})
+		client := personAt{Mock: mock, call: tc.at, closes: func() {
+			if _, err := workflow.ChangePublicAccess(dir, autoEnableTestHostname, func(rec topology.PublicAccessRecord) topology.PublicAccessRecord {
+				rec.Intent = topology.PublicAccessNone
+				return rec
+			}); err != nil {
+				t.Error(err)
+			}
+		}}
+		ensurePublicAccess(t.Context(), client, okHTTP, "proj-1", dir, autoEnableTestHostname, &ops.DeployResult{})
+		meta, err := workflow.FindServiceMeta(dir, autoEnableTestHostname)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := meta.PublicAccessFor(autoEnableTestHostname).Intent; got != topology.PublicAccessNone {
+			t.Errorf("%s: recorded %q, want none", tc.name, got)
+		}
+		if on, off := mock.CallCounts["EnableSubdomainAccess"], mock.CallCounts["DisableSubdomainAccess"]; on != tc.enable || off != tc.disable {
+			t.Errorf("%s: switched on %d and off %d times, want %d and %d", tc.name, on, off, tc.enable, tc.disable)
+		}
+	}
+}

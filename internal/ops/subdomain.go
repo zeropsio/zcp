@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -194,6 +195,21 @@ func Subdomain(
 		result.Process = proc
 		attachSubdomainUrlsToResult(ctx, client, result, projectID, svc.ID)
 	} else {
+		if !detail.SubdomainAccess {
+			// A switch-on that still runs would open the subdomain after this answer.
+			switches, err := readSubdomainSwitches(ctx, client, projectID, svc.ID)
+			if err != nil {
+				return nil, fmt.Errorf("read whether %s is being switched on: %w", hostname, err)
+			}
+			if switches.enabling != "" {
+				if _, err := FollowProcess(ctx, client, switches.enabling, nil); err != nil {
+					return nil, fmt.Errorf("%s is not switched off: wait for its switch-on, then disable it again: %w", hostname, err)
+				}
+				if detail, err = client.GetService(ctx, svc.ID); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if !detail.SubdomainAccess {
 			// Symmetric to enable: skip the platform API call when the
 			// subdomain is already disabled. Platform behavior on redundant

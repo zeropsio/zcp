@@ -1176,7 +1176,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 	port, serves := *source.serves, source.servesHTTP()
 	if serves {
-		if _, err := enablePublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name); err != nil {
+		if _, err := switchPublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name, actionEnable); err != nil {
 			return reviewUnavailable, "could not enable the preview's subdomain"
 		}
 	}

@@ -775,6 +775,29 @@ func UpdateServiceMeta(stateDir, hostname string, mutate func(*ServiceMeta) erro
 	})
 }
 
+// ChangePublicAccess is the one writer of the public access of a service in use
+// (docs/spec-workflows.md §8 O3 PA-2): change gets the record as it is under the
+// lock, so a decision made meanwhile is never written over. It answers the record kept.
+func ChangePublicAccess(stateDir, hostname string, change func(topology.PublicAccessRecord) topology.PublicAccessRecord) (topology.PublicAccessRecord, error) {
+	if stateDir == "" {
+		return topology.PublicAccessRecord{}, ErrServiceMetaNotFound
+	}
+	var kept topology.PublicAccessRecord
+	err := UpdateServiceMeta(stateDir, hostname, func(m *ServiceMeta) error {
+		was := m.PublicAccessFor(hostname)
+		kept = change(was)
+		if kept == was {
+			return ErrSkipWrite
+		}
+		m.SetPublicAccess(hostname, kept)
+		return nil
+	})
+	if err != nil {
+		return topology.PublicAccessRecord{}, fmt.Errorf("record the public access of %s: %w", hostname, err)
+	}
+	return kept, nil
+}
+
 // UpsertServiceMeta is the create-or-update sibling of UpdateServiceMeta for
 // constructive writers (bootstrap provision, local auto-adopt). Under the
 // .services.lock it reads the pair-keyed meta (nil → a zero meta with Hostname

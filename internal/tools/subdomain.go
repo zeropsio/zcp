@@ -2,8 +2,8 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -51,10 +51,17 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		if err := refuseKeptService(ctx, client, projectID, stateDir, rt.MateEnabled, input.ServiceHostname, ""); err != nil {
 			return convertError(err), nil, nil
 		}
+		// A close is recorded before the switch, so zcp's own switch-on that runs
+		// at the same moment sees it, and again after it, over what a pass read between.
+		var unrecorded error
+		if input.Action == actionDisable {
+			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, true)
+		}
 		result, err := ops.Subdomain(ctx, client, projectID, input.ServiceHostname, input.Action)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
+		ended := result.Process == nil // it was as asked already
 		if result.Process != nil && result.Process.ID != "" {
 			onProgress := buildProgressCallback(ctx, req)
 			finalProc, cut := pollManageProcess(ctx, client, result.Process, onProgress)
@@ -71,25 +78,28 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 					fmt.Sprintf("process poll timed out for action=%s; state may be stale — retry or check zerops_discover", input.Action))
 			}
 			result.Process = finalProc
+			ended = ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished
 		}
 		// Belt-and-suspenders TOCTOU race handling: check-before-enable in
 		// ops.Subdomain normally prevents this branch from firing (authoritative
 		// GetService read short-circuits before EnableSubdomainAccess is
 		// called). But if the subdomain got enabled between our check and our
 		// call, the platform returns a Process that immediately FAILs with
-		// error.code=noSubdomainPorts. Normalize to already_enabled when URLs
-		// are present — but preserve the FailReason in Warnings so a genuine
+		// error.code=noSubdomainPorts. Normalize to already_enabled when the
+		// service reads on — but preserve the FailReason in Warnings so a genuine
 		// platform error (distinct failure mode not yet observed) never gets
 		// silently swallowed.
 		if input.Action == actionEnable && result.Process != nil &&
-			ops.ProcessOutcomeOf(result.Process.Status) == ops.ProcessFailed && len(result.SubdomainUrls) > 0 {
-			reason := "FAILED process normalized to already_enabled (URLs present — likely TOCTOU race with concurrent enable)"
+			ops.ProcessOutcomeOf(result.Process.Status) == ops.ProcessFailed && len(result.SubdomainUrls) > 0 &&
+			subdomainIsOn(ctx, client, result.ServiceID) {
+			reason := "FAILED process normalized to already_enabled (the subdomain is on — likely TOCTOU race with concurrent enable)"
 			if result.Process.FailReason != nil && *result.Process.FailReason != "" {
 				reason = fmt.Sprintf("%s: %s", reason, *result.Process.FailReason)
 			}
 			result.Warnings = append(result.Warnings, reason)
 			result.Status = ops.SubdomainStatusAlreadyEnabled
 			result.Process = nil
+			ended = true
 		}
 		// Plan 1 commit 5: L7 propagation window is 440ms-1.3s after enable.
 		// Wait for each SubdomainUrl to respond with <500 before returning,
@@ -120,36 +130,41 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		if input.Action == actionEnable {
 			result.NextActions = nextActionSubdomainEnable
 		}
-		recordExplicitPublicAccessIntent(stateDir, input.ServiceHostname, input.Action)
+		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, ended)); err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("the choice is not recorded, so a later deploy may switch the subdomain the other way; run it again: %v", err))
+		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
 	})
 }
 
-// recordExplicitPublicAccessIntent records the user's explicit public-access
-// intent (E9) after a zerops_subdomain call: enable ⇒ Intent=subdomain
-// (stamping SubdomainEnabledByZcpAt if this is the first record, so a later
-// platform-observed "off" is correctly read as PA-2 "user switched it off"
-// rather than "zcp never touched this"); disable ⇒ Intent=none. A missing
-// ServiceMeta (manual/adopted service, no Work Session) is a silent no-op —
-// there's nothing to persist to, and that's not a caller error.
-func recordExplicitPublicAccessIntent(stateDir, hostname, action string) {
-	meta, _ := workflow.FindServiceMeta(stateDir, hostname)
-	if meta == nil {
-		return
-	}
-	rec := meta.PublicAccessFor(hostname)
-	switch action {
-	case actionEnable:
-		rec.Intent = topology.PublicAccessSubdomain
-		if rec.SubdomainEnabledByZcpAt == "" {
-			rec.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
+// recordExplicitPublicAccess records what a person asked of a subdomain (E9):
+// disable ⇒ none, enable ⇒ subdomain. An enable that ended is stamped as zcp's
+// one switch-on, so a later off is a person's close. One that did not is left
+// unstamped: the next version with an HTTP port gets the address asked for.
+// A service with no record is a silent no-op.
+func recordExplicitPublicAccess(stateDir, hostname, action string, ended bool) error {
+	_, err := workflow.ChangePublicAccess(stateDir, hostname, func(rec topology.PublicAccessRecord) topology.PublicAccessRecord {
+		switch {
+		case action == actionDisable:
+			rec.Intent = topology.PublicAccessNone
+		case !ended:
+			rec = topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}
+		default:
+			rec.Intent = topology.PublicAccessSubdomain
+			rec = stampedPublicAccess(rec)
 		}
-	case actionDisable:
-		rec.Intent = topology.PublicAccessNone
-	default:
-		return
+		return rec
+	})
+	if errors.Is(err, workflow.ErrServiceMetaNotFound) {
+		return nil
 	}
-	persistPublicAccess(stateDir, hostname, rec)
+	return err
+}
+
+// subdomainIsOn reads the service itself; an unread one is not on.
+func subdomainIsOn(ctx context.Context, client platform.Client, serviceID string) bool {
+	svc, err := client.GetService(ctx, serviceID)
+	return err == nil && svc != nil && svc.SubdomainAccess
 }
 
 // skipDeferredStartProbe returns true when the L7-readiness probe should be
