@@ -401,7 +401,7 @@ func tierVaultsOf(t *testing.T, body string) map[string]map[string]string {
 // names the value a person adds by hand.
 // witness: internal/tools/hq_recipe_parts.go | tier.wire(file.Body, bundle.TierCallerValues(tier.body, file.Body, tier.added)) → tier.wire(file.Body, map[string][]string{})
 // witness: internal/ops/bundle/group_parts.go | 			if _, kept := mainVaults[host][key]; kept { → 			if _, kept := mainVaults[host][key]; kept && key == "" {
-// witness: internal/tools/hq_recipe_parts.go | tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", host, key, bundle.TierVaultValue(composedBody, host, key))) → _ = key
+// witness: internal/tools/hq_recipe_parts.go | tier.unwired = append(tier.unwired, fmt.Sprintf("%s's vault needs %s: %s", cmp.Or(host, "the project"), key, bundle.TierVaultValue(composedBody, host, key))) → _ = key
 // witness: internal/tools/hq_recipe_parts.go | 		message += "\n\n" + unwired → 		_ = unwired
 func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t *testing.T) {
 	t.Parallel()
