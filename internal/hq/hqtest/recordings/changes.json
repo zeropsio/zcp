@@ -276,7 +276,8 @@
           },
           "text": "43f704a844e4667cc290292fb5165e0c19299e3baf12b20d4f3863705c0a6491",
           "try": [],
-          "state": "working"
+          "state": "working",
+          "heldBody": "A working note"
         },
         "versions": [],
         "appId": "app",
