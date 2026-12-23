@@ -450,14 +450,14 @@ server reached command readiness, `blockers` being the Mate's own words on what 
 why?}`, `drained` once it stopped taking work; `why`, sent with `drained: false`, is the Mate's one
 line on what it waits on or why it refuses, optional (zcp never requires it), at most 300 bytes on
 the wire: zcp decodes at most 4096 bytes of either answer; a drain answer it cannot decode is no
-answer and records nothing, a readiness answer it cannot decode leaves `why` empty. zcp reads one
-word of them: a blocker whose text, after an optional leading `<id>: `, starts with `native resume `
-or is exactly `unresponsive run` is overridable. The first is the Mate's words for "a restart would
+answer and records nothing, a readiness answer it cannot decode leaves `why` empty. The Mate lets an
+operator's force pass one kind of blocker: one whose text, after an optional leading `<id>: `, starts with `native resume `
+or is exactly `unresponsive run`. The first is the Mate's words for "a restart would
 not resume this conversation's native session", the second for a turn that stopped answering with no
 call open, which the restart cuts and continues (since Mate 0.16.900); the Mate keeps both for such
 blockers only. Every other blocker, an unknown
-one included, is live work. Only an operator's forced update (`docs/spec-mate.md` §2.1d) reads the word; every other question
-leaves both answers opaque.
+one included, is live work. Only an operator's forced update (`docs/spec-mate.md` §2.1d) sends the force; zcp reads
+neither answer's words, so both stay opaque to it.
 An automatic question leaves the server open and waits up to 10 minutes for it to be idle and quiet,
 under the organization's policy; a person's question stops intake at once. Not now (a refusal, the
 deadline, no answer) is followed by `POST cancel`, which reopens what the question closed and makes

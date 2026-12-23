@@ -41,10 +41,9 @@ type handoverCopy struct {
 }
 
 // stageGiven is what a main's preview reads beside its setup's: its service's
-// own variables by name, and the values of the project's.
+// own variables and the project's, each by name.
 type stageGiven struct {
-	own    map[string]string
-	shared []string
+	own, shared map[string]string
 }
 
 func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting) handoverCopy {
@@ -139,14 +138,15 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, 
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s on this branch calls a part by the name it has only in this Mate's project: %s. A Stage and a Production made from this application run every part under another name, so the call would fail there, and trying this Draft does not show it.",
 			setup, file, strings.Join(named, "; ")),
-		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"]. zcp carries it into the application's recipe, and a Stage or Production made from it gets it with its own name for the part; one that runs already needs it set there. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
+		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"] sensitive=false. zcp carries it into the application's recipe, and a Stage or Production made from it gets it with its own name for the part; one that runs already needs it set there. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
 			at.Hostname, at.Hostname, setup))
 }
 
 // callerRefusal refuses a changed part whose dev pool's setup (dev), in body
 // kept as file, calls another part of the application (names) that nothing its
 // stage reads names: neither its setup nor given, the variables of the stage's
-// service and of the project. The Draft works, since zcp moves the pool's value
+// service and of the project; one whose key the setup declares never reaches
+// it, since the setup's value beats the service's. The Draft works, since zcp moves the pool's value
 // to the branch's own copy, and the change's Preview, Stage and Production have
 // no address of that part. An address the stage's service has and its build
 // misses reaches no page either (buildReadError). What the pool's setup called
@@ -176,8 +176,15 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 	if err != nil {
 		return nil //nolint:nilerr // the Preview itself shows it
 	}
+	run, _, err := ops.SetupLists(body, at.SetupName)
+	if err != nil {
+		return nil //nolint:nilerr // the check a deploy runs says it
+	}
 	missed := map[string]string{} // the variable of the stage's service its build misses, by part
 	for _, name := range slices.Sorted(maps.Keys(values.own)) {
+		if _, declared := run[name]; declared {
+			continue
+		}
 		for _, part := range names.PointsAt(values.own[name]) {
 			if _, called := calls[part]; called && c.buildMisses(ctx, body, at.SetupName, name) {
 				missed[part] = name
@@ -186,7 +193,10 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 			delete(calls, part)
 		}
 	}
-	for _, value := range values.shared {
+	for name, value := range values.shared {
+		if _, declared := run[name]; declared {
+			continue
+		}
 		for _, part := range names.PointsAt(value) {
 			delete(calls, part)
 		}
@@ -200,18 +210,24 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 		}
 	}
 	var said, set []string
+	taken := ""
 	for _, part := range slices.Sorted(maps.Keys(calls)) {
 		call := calls[part]
 		said = append(said, fmt.Sprintf("%s by %s", part, call.name))
-		if line := fmt.Sprintf("%q", call.name+"="+call.value); !slices.Contains(set, line) {
+		name := call.name
+		if _, declared := run[name]; declared {
+			name = "<NAME>"
+			taken = fmt.Sprintf(" Setup %s declares %s itself, and its value beats the service's, so choose a <NAME> it does not declare and read that one.", at.SetupName, call.name)
+		}
+		if line := fmt.Sprintf("%q", name+"="+call.value); !slices.Contains(set, line) {
 			set = append(set, line)
 		}
 	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s calls %s, and nothing gives %s, which the Preview, Stage and Production run as, that address. The Draft works, and the Preview could not reach the part.",
 			dev, file, strings.Join(said, ", "), at.Hostname),
-		fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s]. zcp writes each Preview, Stage and Production its own address there. A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
-			at.Hostname, strings.Join(set, ", "), at.SetupName))
+		fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s] sensitive=false.%s zcp writes each Preview, Stage and Production its own address there, which it cannot do in a hidden value. A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
+			at.Hostname, strings.Join(set, ", "), taken, at.SetupName))
 }
 
 // buildMisses says that the build of setup in body misses name, a variable of
@@ -239,10 +255,12 @@ func buildReadError(file, part, name string, at topology.StageRef) error {
 // part of the application in this Mate's project: the change's Preview, every
 // Stage and Production run the part at another address, so a page there calls
 // this project's copy or nothing. pools maps each dev pool to its stages, and
-// body is the zerops.yaml that says a stage's port. An address the file held
+// body, then services, says a stage's port. A part that may call it and does not
+// run yet, one the change adds, has no service to hold the variable, so the
+// address refuses nothing there. An address the file held
 // where the branch left main is no work of this change's, and a read that
 // failed refuses nothing.
-func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stages []topology.StageRef, names wiring.Names, pools map[string][]string) error {
+func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stages []topology.StageRef, names wiring.Names, pools map[string][]string, services []platform.ServiceStack) error {
 	if c.addresses == nil || c.before == nil {
 		return nil
 	}
@@ -266,31 +284,49 @@ func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stage
 			if served := pools[called]; len(served) > 0 {
 				called = served[0]
 			}
-			return codeAddressError(file, address, called, body, stages)
+			callers := slices.DeleteFunc(slices.Clone(stages), func(stage topology.StageRef) bool { return stage.Hostname == called })
+			if len(callers) == 0 {
+				callers = stages // the part's own code holds its own address
+			}
+			if slices.ContainsFunc(callers, func(stage topology.StageRef) bool {
+				return !slices.ContainsFunc(services, func(s platform.ServiceStack) bool { return s.Name == stage.Hostname })
+			}) {
+				continue
+			}
+			_, domain, _ := strings.Cut(address, ".")
+			value := ops.PublicAddressValue(called, stagePort(called, body, stages, services), domain)
+			return codeAddressError(file, address, called, value, callers)
 		}
 	}
 	return nil
 }
 
-// codeAddressError says a file's address of the part called and the way out: a
-// variable every place gets with its own address of the part.
-func codeAddressError(file, address, called, body string, stages []topology.StageRef) error {
-	caller, port := "<the stage of the part that calls>", ""
-	var others []string
+// stagePort is the first HTTP port of the stage called: its setup's in body,
+// else, for a part of another repository, its running service's; 80 where
+// neither says one.
+func stagePort(called, body string, stages []topology.StageRef, services []platform.ServiceStack) int {
 	for _, stage := range stages {
-		if stage.Hostname != called {
-			others = append(others, stage.Hostname)
-			continue
-		}
-		if ports := ops.SetupHTTPPorts(body, stage.SetupName); len(ports) > 0 && ports[0] != 80 {
-			port = fmt.Sprintf("-%d", ports[0])
+		if ports := ops.SetupHTTPPorts(body, stage.SetupName); stage.Hostname == called && len(ports) > 0 {
+			return ports[0]
 		}
 	}
-	if len(others) == 1 {
-		caller = others[0]
+	for _, service := range services {
+		for _, port := range service.Ports {
+			if service.Name == called && ops.IsHTTPPort(port) {
+				return port.Port
+			}
+		}
 	}
-	_, domain, _ := strings.Cut(address, ".")
-	value := fmt.Sprintf("https://%s-${zeropsSubdomainHost}%s.%s", called, port, domain)
+	return 80
+}
+
+// codeAddressError says a file's address of the part called and the way out: a
+// variable every place gets with its own address of the part, value here.
+func codeAddressError(file, address, called, value string, callers []topology.StageRef) error {
+	caller := "<the stage of the part that calls>"
+	if len(callers) == 1 {
+		caller = callers[0].Hostname
+	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: %s holds %s, an address only this Mate's project has. The change's Preview, every Stage and Production run %s at another address, so the app there would call this copy or nothing. The Draft does not show it.",
 			file, address, called),

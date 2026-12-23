@@ -345,8 +345,18 @@ func (t draftTable) unmoved(part string) string {
 	if len(ports) == 0 {
 		return fmt.Sprintf("%s has no HTTP port: its setup in zerops.yaml declares none in run.ports with httpSupport: true", part)
 	}
-	return fmt.Sprintf("%s answers on port %d, and the value names another: write https://%s-${%s}-%d.<domain>, or http://%s:%d for a call from a server",
-		part, ports[0], part, subdomainHostRef, ports[0], part, ports[0])
+	return fmt.Sprintf("%s answers on port %d, and the value names another: write %s, or http://%s:%d for a call from a server",
+		part, ports[0], PublicAddressValue(part, ports[0], "<domain>"), part, ports[0])
+}
+
+// PublicAddressValue is the public address of part on port as a value every
+// project resolves to its own; port 80 has no suffix.
+func PublicAddressValue(part string, port int, domain string) string {
+	suffix := ""
+	if port != 80 {
+		suffix = fmt.Sprintf("-%d", port)
+	}
+	return fmt.Sprintf("https://%s-${%s}%s.%s", part, subdomainHostRef, suffix, domain)
 }
 
 func cmpOr(a, b string) string {
@@ -419,7 +429,9 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 		if setup == "" {
 			return
 		}
-		_, body, err := ReadRepoConfigFile(ctx, o.ssh, m.Alias, LeaseWorkDir)
+		readCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
+		defer cancel()
+		_, body, err := ReadRepoConfigFile(readCtx, o.ssh, m.Alias, LeaseWorkDir)
 		if err != nil {
 			r.failed = append(r.failed, "zerops.yaml in "+m.Alias)
 			return

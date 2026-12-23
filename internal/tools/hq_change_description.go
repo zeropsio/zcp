@@ -22,6 +22,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -952,12 +953,12 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 // stageGivenValues are the values a main's preview (serviceID) reads beside its
 // setup's.
 func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string) (stageGiven, error) {
-	given := stageGiven{own: map[string]string{}}
+	given := stageGiven{own: map[string]string{}, shared: map[string]string{}}
 	own, err := ops.FetchServiceUserEnvs(ctx, deps.Client, serviceID)
 	if err != nil {
 		return given, err
 	}
-	shared, err := deps.Client.GetProjectEnv(ctx, deps.ProjectID)
+	shared, err := inventory.FetchProjectEnvs(ctx, deps.Client, deps.ProjectID)
 	if err != nil {
 		return given, fmt.Errorf("read the project's variables: %w", err)
 	}
@@ -965,7 +966,7 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 		given.own[row.Key] = row.Content
 	}
 	for _, row := range shared {
-		given.shared = append(given.shared, row.Content)
+		given.shared[row.Key] = row.Content
 	}
 	return given, nil
 }
@@ -981,8 +982,8 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 // part as for any other; a call only this Mate's project answers refuses for a
 // part that runs, whose stage can hold the variable instead (stageNamesRefusal),
 // and so does one its dev pool calls and its stage has no address of, or has
-// one its build misses (callerRefusal). An address of this project in the code refuses for every part
-// (codeAddressRefusal).
+// one its build misses (callerRefusal). An address of this project in the code
+// refuses while every part that may call it runs (codeAddressRefusal).
 func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string, held handoverCopy) (string, error) {
 	if deps.Client == nil {
 		return "", nil
@@ -1028,11 +1029,10 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 			served[meta.Hostname] = meta.StageHostnames()
 		}
 	}
-	if err := held.codeAddressRefusal(ctx, body, stages, names, served); err != nil {
+	if err := held.codeAddressRefusal(ctx, body, stages, names, served, services); err != nil {
 		return "", err
 	}
 	var said []string
-	pools := poolParts(deps.StateDir)()
 	answering := true // after one unanswered Zerops check, the later setups get zcp's own check only
 	for _, stage := range stages {
 		target, err := ops.FindService(services, stage.Hostname)
@@ -1051,7 +1051,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		given := func(ctx context.Context) (stageGiven, error) {
 			return stageGivenValues(ctx, deps, target.ID)
 		}
-		if err := held.callerRefusal(ctx, file, body, cmp.Or(pools[pool].Setup, pool), stage, names, given); err != nil {
+		if err := held.callerRefusal(ctx, file, body, poolSetupOf(metas, pool), stage, names, given); err != nil {
 			return "", err
 		}
 		warnings, err := ops.ValidateZeropsYmlContent([]byte(body), file, stage.SetupName, target.ServiceStackTypeInfo.ServiceStackTypeVersionName, ops.DeployClassCross)

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -20,12 +21,14 @@ import (
 // witness: internal/tools/handover_preview.go | drop(setupCalls(before, dev, names)) → drop(setupCalls(before[:0], dev, names))
 // witness: internal/tools/handover_preview.go | for _, part := range names.PointsAt(value) { → for _, part := range names.PointsAt(value[:0]) {
 // witness: internal/tools/hq_change_description.go | for _, row := range shared { → for _, row := range shared[:0] {
+// witness: internal/tools/handover_preview.go | name = "<NAME>" → name += ""
 func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 	t.Parallel()
 	const public = "https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app"
 	for _, tt := range []struct {
 		name, pool, stage, before string // API_URL of setup webpool, of setup web, and of webpool before the branch
 		service, project          string // a variable of webstage's service, of the project
+		key, set                  string // the service variable's name, "" for OTHER; the name the refusal says to set, "" for API_URL
 		unread, refused           bool
 	}{
 		{name: "nothing gives the stage the address", pool: public, refused: true},
@@ -33,6 +36,7 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 		{name: "a variable of the stage's service names the part", pool: public, service: "https://apistage-2280-3000.prg1.zerops.app"},
 		{name: "a variable of the project names it", pool: public, project: public},
 		{name: "a variable of the stage names another part", pool: public, service: "http://auth:3000", refused: true},
+		{name: "the stage's setup declares the variable's name itself", pool: public, stage: "https://api.example.com", service: public, key: "API_URL", set: "<NAME>", refused: true},
 		{name: "the stage's setup names it", pool: "http://auth:3000", stage: "http://auth:3000"},
 		{name: "the pool calls its own part", pool: "http://webstage:3000"},
 		{name: "the pool calls no part", pool: "http://db:5432"},
@@ -65,7 +69,7 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 			client := platform.NewMock().
 				WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "2280.prg1.zerops.app"}).
 				WithServices([]platform.ServiceStack{{ID: "svc-webstage", Name: "webstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}}).
-				WithServiceEnv("svc-webstage", []platform.ServiceEnvVar{{Key: "OTHER", Content: tt.service, Type: platform.ServiceEnvUser}}).
+				WithServiceEnv("svc-webstage", []platform.ServiceEnvVar{{Key: cmp.Or(tt.key, "OTHER"), Content: tt.service, Type: platform.ServiceEnvUser}}).
 				WithProjectEnv([]platform.ProjectEnvVar{{Key: "SHARED", Content: tt.project}})
 			held := handoverCopy{pool: "webpool", repo: "app", asked: ops.Affecting{Touched: []string{"app"}, Stated: []hq.PartRef{{Repo: "app", Part: "webstage"}}},
 				status: func(context.Context, int, string) int { return 200 },
@@ -84,7 +88,7 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 			}
 			var pe *platform.PlatformError
 			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "calls apistage by API_URL") ||
-				!strings.Contains(pe.Suggestion, "serviceHostname=\"webstage\" variables=[\"API_URL="+tt.pool+"\"]") {
+				!strings.Contains(pe.Suggestion, "serviceHostname=\"webstage\" variables=[\""+cmp.Or(tt.set, "API_URL")+"="+tt.pool+"\"] sensitive=false") {
 				t.Fatalf("got %v, want a refusal naming the part, its variable and what sets it on the stage", err)
 			}
 		})

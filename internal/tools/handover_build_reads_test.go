@@ -19,6 +19,7 @@ import (
 // witness: internal/ops/preview_service.go | if plain.MatchString(fmt.Sprint(value)) { → if plain.MatchString(fmt.Sprint(value)[:0]) {
 // witness: internal/ops/preview_service.go | if plain.MatchString(strings.Join(commands, "\n")) { → if plain.MatchString(strings.Join(commands[:0], "\n")) {
 // witness: internal/ops/preview_service.go | if _, given := vars[name]; given { → if _, given := vars[name]; given && false {
+// witness: internal/ops/preview_service.go | run["envReplace"]; replaced { → run["envReplace"]; replaced && false {
 // witness: internal/tools/handover_preview.go | return err == nil && !named → return err == nil && (named || !named)
 func TestHandover_HCBuildReads_AnAddressTheBuildMissesIsRefused(t *testing.T) {
 	t.Parallel()
@@ -35,6 +36,7 @@ func TestHandover_HCBuildReads_AnAddressTheBuildMissesIsRefused(t *testing.T) {
 		{name: "a server reads it from its environment", base: "nodejs@22", build: "      buildCommands:\n        - npm ci\n"},
 		{name: "the build's list has it", base: "static@1.0", build: "      envVariables:\n        API_URL: ${RUNTIME_API_URL}\n      buildCommands:\n        - sh config.sh\n"},
 		{name: "the build's list gives it a value of its own", base: "static@1.0", build: "      envVariables:\n        API_URL: /api\n      buildCommands:\n        - echo \"$API_URL\" > config.js\n"},
+		{name: "the site's files get it at its start", base: "static@1.0\n      envReplace:\n        delimiter: \"%%\"\n        target: ./config.js", build: "      buildCommands:\n        - sh config.sh\n"},
 		{name: "a script reads the build's name of it", base: "static@1.0", build: "      buildCommands:\n        - sh config.sh\n", inScript: true},
 		{name: "the code did not read", base: "static@1.0", build: "      buildCommands:\n        - sh config.sh\n", unread: true},
 	} {
