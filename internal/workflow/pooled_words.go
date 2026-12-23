@@ -99,6 +99,14 @@ const (
 // TrunkName is the repository's own name for its main branch.
 func (d BirthDraft) TrunkName() string { return cmp.Or(d.Trunk, defaultTrunk) }
 
+// trunkName is the plan's repository's own name for its main branch.
+func (p *ServicePlan) trunkName() string {
+	if p.Birth == nil {
+		return defaultTrunk
+	}
+	return cmp.Or(p.Birth.Trunk, defaultTrunk)
+}
+
 // FirstWords are the first message about a Draft the person's code was
 // brought in on: where it runs, what main holds, what the Draft adds and
 // where it runs once it is on main.
@@ -199,13 +207,14 @@ func personWordsRules(trunk string) string {
 // says the settings are the change and names each step to the handover.
 func draftClosing(plan *ServicePlan) string {
 	const notForThem = "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\" handover=true`) says what to tell them."
-	const stageBuild = " Main runs each part by its stage setup in `zerops.yaml`: where that still builds Mate's \"Not built yet\" page, write the part's own build, files, port and start there, or main shows that page in place of their app."
+	trunk := plan.trunkName()
+	stageBuild := " The stage of " + trunk + " runs each part by its stage setup in `zerops.yaml`: where that still builds Mate's \"Not built yet\" page, write the part's own build, files, port and start there, or " + trunk + " shows that page in place of their app."
 	born := plan.birthDraft()
 	if born == nil {
 		return notForThem
 	}
 	if born.MainEmpty {
-		return notForThem + " Main holds no code yet, so write what they asked for on that branch first." + stageBuild
+		return notForThem + " There is no code on " + trunk + " yet, so write what they asked for on that branch first." + stageBuild
 	}
 	return fmt.Sprintf("%s The settings zcp wrote on the branch are Draft #%d's change, so hand it over in this turn even when you change nothing yourself: take the lease above, start the app's server in it and see the app on its page (a part without a page: in its log), then hand the Draft over.%s Until its answer gives you the words, write nothing to the person and do not end your turn.", notForThem, born.Number, stageBuild)
 }
@@ -225,9 +234,9 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 	}
 	var served, waiting []PooledStage
 	placeholder := false
-	onGitHub, trunk := false, defaultTrunk
+	onGitHub, trunk := false, plan.trunkName()
 	if plan.Birth != nil {
-		onGitHub, trunk = plan.Birth.OnGitHub, cmp.Or(plan.Birth.Trunk, defaultTrunk)
+		onGitHub = plan.Birth.OnGitHub
 		for _, s := range plan.Birth.Stages {
 			switch s.Shows {
 			case StageShowsMain:
@@ -267,7 +276,7 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 			Quoted("The code is on "+trunk+", but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs.") +
 			"\n\n" + personWordsRules(trunk) + " Then go on in this turn: the fix goes on a lease's branch, and its Draft's handover says what to tell them."
 	case len(served) == 0 && placeholder:
-		return "Main holds only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. When they asked for an app, go on in this turn: write it on a lease's branch, and its Draft's handover says what to tell them. When they asked only for a place for one, this is your whole message, with what they said comes next in its second sentence:\n\n" +
+		return "The code on " + trunk + " is only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. When they asked for an app, go on in this turn: write it on a lease's branch, and its Draft's handover says what to tell them. When they asked only for a place for one, this is your whole message, with what they said comes next in its second sentence:\n\n" +
 			Quoted(emptyPlaceWords) + "\n\n" + personWordsRules(trunk) + " Then end your turn."
 	case len(served) == 0:
 		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state."
@@ -287,7 +296,7 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 		fmt.Fprintf(&sb, " Between its two paragraphs say in one sentence what does not run yet and why, and that you are fixing it in a Draft: %s. Then fix it in this turn on a lease's branch.", andList(not))
 	}
 	if placeholder {
-		sb.WriteString(" A part whose stage still shows Mate's page (no code of its own on main) is not in it: write that part on a lease's branch.")
+		sb.WriteString(" A part whose stage still shows Mate's page (no code of its own on " + trunk + ") is not in it: write that part on a lease's branch.")
 	}
 	if len(waiting) == 0 && !placeholder {
 		sb.WriteString(" Then end your turn, unless their task asked for a change too: that goes on a lease's branch now, and its Draft's handover says what to tell them.")

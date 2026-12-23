@@ -1,7 +1,6 @@
 package workflow
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"sort"
@@ -613,10 +612,7 @@ func buildPooledTransitionMessage(plan *ServicePlan) string {
 	for _, t := range plan.Targets {
 		pools = append(pools, fmt.Sprintf("%q", t.Runtime.DevHostname))
 	}
-	trunk := defaultTrunk
-	if plan.Birth != nil {
-		trunk = cmp.Or(plan.Birth.Trunk, defaultTrunk)
-	}
+	trunk := plan.trunkName()
 	from, stage, branch := trunk, "running "+trunk, "<your branch>"
 	if plan.Draft == "" {
 		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of its %s: nothing was adopted as it stood and nothing waits for a first deploy.", bootstrapCompleteMsg, plan.Repository, trunk)

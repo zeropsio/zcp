@@ -89,7 +89,7 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 
 // witness: internal/workflow/bootstrap_guide_assembly.go | if state.Bootstrap.Plan.Repository != "" { → if false {
 // witness: internal/workflow/bootstrap_guide_assembly.go | from, stage, branch = "the Draft's branch", → from, stage, branch = "main",
-// witness: internal/workflow/bootstrap_guide_assembly.go | cmp.Or(plan.Birth.Trunk, defaultTrunk) → cmp.Or(defaultTrunk, plan.Birth.Trunk)
+// witness: internal/workflow/bootstrap_guide_assembly.go | trunk := plan.trunkName() → trunk := defaultTrunk
 func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 	t.Parallel()
 	targets := []BootstrapTarget{{Runtime: RuntimeTarget{
@@ -136,7 +136,7 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 // BG-CLOSING — see bootstrap_guide_SENTENCES.md.
 // witness: internal/workflow/pooled_words.go | placeholder = true → placeholder = false
 // witness: internal/workflow/pooled_words.go | if born.MainEmpty { → if !born.MainEmpty {
-// witness: internal/workflow/pooled_words.go | cmp.Or(plan.Birth.Trunk, defaultTrunk) → defaultTrunk
+// witness: internal/workflow/pooled_words.go | cmp.Or(p.Birth.Trunk, defaultTrunk) → defaultTrunk
 func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T) {
 	t.Parallel()
 	const app, api = "https://app.example", "https://api.example"
@@ -178,6 +178,12 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 			want: []string{"its handover", "are Draft #1's change, so hand it over in this turn even when you change nothing yourself", "write the part's own build, files, port and start there", "do not end your turn"}, never: []string{"Done, it runs", app}},
 		{name: "riding on a Draft of an empty main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1, MainEmpty: true}},
 			want: []string{"its handover", "write what they asked for on that branch first"}, never: []string{"even when you change nothing", app}},
+		{name: "riding on a Draft of an empty trunk", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{Draft: 1, MainEmpty: true, Trunk: "trunk"}},
+			want: []string{"no code on trunk yet", "The stage of trunk runs", "or trunk shows that page"}, never: []string{" main", "Main "}},
+		{name: "the placeholder alone on another trunk", plan: ServicePlan{Birth: &PooledBirth{Trunk: "trunk", Stages: []PooledStage{stage("app", StageShowsPlaceholder, "")}}},
+			want: []string{"The code on trunk is only the setup Mate wrote"}, never: []string{" main", "Main "}},
+		{name: "a placeholder beside a part that runs on another trunk", plan: ServicePlan{Birth: &PooledBirth{Trunk: "trunk", Stages: []PooledStage{runs, stage("api", StageShowsPlaceholder, "")}}},
+			want: []string{"no code of its own on trunk"}, never: []string{" main", "Main "}},
 		{name: "a new part on a Draft of a set up main", plan: ServicePlan{Draft: "mate/p1/1", Birth: &PooledBirth{}},
 			want: []string{"its handover"}, never: []string{"even when you change nothing", app}},
 	} {
