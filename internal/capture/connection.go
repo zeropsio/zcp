@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 )
 
 // ConnectionFromEnvironment discovers a scoped wrapper capture. All
@@ -30,9 +29,9 @@ func ConnectionFromEnvironment(ctx context.Context) (*Connection, bool, error) {
 		return nil, true, errors.New("scoped capture requires session ID, session directory, control socket, and control token")
 	}
 	client := NewControlClient(socket, token)
-	healthCtx, cancel := context.WithTimeout(ctx, time.Second)
-	status, err := client.Status(healthCtx)
-	cancel()
+	// No clock: the wrapper listens before it starts this process, and the
+	// socket of one that has ended refuses at once.
+	status, err := client.Status(ctx)
 	if err != nil {
 		client.Close()
 		return nil, true, fmt.Errorf("verify scoped capture control: %w", err)
