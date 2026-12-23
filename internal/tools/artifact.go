@@ -16,10 +16,10 @@ import (
 
 // ArtifactInput is what zerops_artifact takes.
 type ArtifactInput struct {
-	Action string `json:"action"          jsonschema:"publish makes a link; withdraw ends one this Mate published."`
-	Title  string `json:"title,omitempty" jsonschema:"publish: what it is, in a few words, shown above it."`
-	Path   string `json:"path,omitempty"  jsonschema:"publish: a file, or a folder with its index.html, in the project. A page published with zerops_publish_page is its page.file."`
-	ID     string `json:"id,omitempty"    jsonschema:"withdraw: the artifact's id."`
+	Action string `json:"action"          jsonschema:"publish makes a link; update puts a new version at a link this Mate published, or extends it; withdraw ends one."`
+	Title  string `json:"title,omitempty" jsonschema:"What it is, in a few words, shown above it. Required to publish."`
+	Path   string `json:"path,omitempty"  jsonschema:"A file, or a folder with its index.html, in the project; it replaces everything at the link. Leave out in an update that only extends it. A page published with zerops_publish_page is its page.file."`
+	ID     string `json:"id,omitempty"    jsonschema:"update, withdraw: the artifact's id."`
 }
 
 type publishedArtifact struct {
@@ -44,7 +44,7 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_artifact",
-		Description: "Publish a static file or folder at a public link, or withdraw one. Only when the person asks for a link " +
+		Description: "Publish a static file or folder at a public link, update it there, or withdraw it. Only when the person asks for a link " +
 			"or wants to send something out: anyone with the link opens it without signing in, so never include secrets or " +
 			"personal data. It loads only its own files and lasts 90 days. To show a page in the conversation, use zerops_publish_page.",
 		Annotations: &mcp.ToolAnnotations{
@@ -70,15 +70,30 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "nothing was published"), "")), nil, nil
 			}
 			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: leftOut, Message: fmt.Sprintf(
-				"Published. Give the person the url and say anyone who has it can open it until %s. It never changes: publish again for a new version, "+
-					`and end this one with action="withdraw" id=%q.`, artifact.ExpiresAt.Format("2 January 2006"), artifact.ID)}), nil, nil
+				"Published. Give the person the url and say anyone who has it can open it until %s. For a new version at the same link use "+
+					`action="update" id=%q, and to end it action="withdraw".`, artifact.ExpiresAt.Format("2 January 2006"), artifact.ID)}), nil, nil
+		case "update":
+			var files []hq.ArtifactFile
+			var leftOut []string
+			if in.Path != "" {
+				var err error
+				if files, leftOut, err = ops.ArtifactFiles(cwd, in.Path); err != nil {
+					return convertError(err), nil, nil
+				}
+			}
+			artifact, err := client.UpdateArtifact(ctx, in.ID, in.Title, files)
+			if err != nil {
+				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "the link may still show what it did"), "")), nil, nil
+			}
+			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: leftOut, Message: fmt.Sprintf(
+				"Updated: the same link, open until %s.", artifact.ExpiresAt.Format("2 January 2006"))}), nil, nil
 		case "withdraw":
 			if err := client.WithdrawArtifact(ctx, in.ID); err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "the link may still open"), "")), nil, nil
 			}
 			return textResult("Withdrawn: the link no longer opens."), nil, nil
 		}
-		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "action is publish or withdraw", "")), nil, nil
+		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "action is publish, update or withdraw", "")), nil, nil
 	})
 }
 
