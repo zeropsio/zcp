@@ -149,7 +149,7 @@ func renewLeaseSupervisor(ctx context.Context, d LeaseDeps, alias string, woken 
 	if d.ZCPRelease == "" {
 		return nil
 	}
-	readCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
+	readCtx, cancel := context.WithTimeout(ctx, leaseSupervisorTimeout)
 	defer cancel()
 	out, err := d.SSH.ExecSSH(readCtx, alias, leaseSupervisorRenewalRead)
 	if err != nil {
@@ -288,7 +288,11 @@ func leaseSupervisorRenewCommand(plan supervisorRenewal, warm bool) string {
 			`[ "$(`+hostDevsup+` ctl version)" = `+q(plan.version)+` ] || refuse 'the zcp-devsup Zerops provides changed meanwhile'`,
 		)
 	}
-	if plan.pid != 0 {
+	if plan.pid == 0 {
+		// Removing the file under a supervisor that boots now would leave it
+		// running beside a newer ctl.
+		steps = append(steps, leaseSupervisorStatus+` >/dev/null; [ $? -eq 2 ] || refuse 'a supervisor started meanwhile'`)
+	} else {
 		same := `[ "$code" -eq 0 ] && [ "$state" = ` + q(plan.status) + ` ] || refuse 'the supervisor changed or started servers meanwhile'`
 		if plan.woken {
 			same = `[ "$code" -eq 0 ] || refuse 'the supervisor stopped answering meanwhile'`

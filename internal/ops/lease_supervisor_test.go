@@ -36,6 +36,9 @@ type supervisedContainer struct {
 	renewed        bool
 	probed         bool
 	resumed        bool
+	// boots is the version of the supervisor the container starts between the
+	// renewal's read and its command, "" for none.
+	boots string
 }
 
 // supervisedSSH answers for each container what is installed, what its host
@@ -79,6 +82,12 @@ func (c *supervisedContainer) versions() []byte {
 func (c *supervisedContainer) renew(command string) ([]byte, error) {
 	if c.renewErr != nil {
 		return nil, c.renewErr
+	}
+	if c.boots != "" {
+		c.running, c.pid = c.boots, 31
+		if strings.Contains(command, "a supervisor started meanwhile") {
+			return nil, errors.New("a supervisor started meanwhile")
+		}
 	}
 	c.renewed = true
 	drop, stop := strings.Index(command, "rm -f -- "+imageDevsup), strings.Index(command, `kill -TERM "$pid"`)
@@ -190,6 +199,16 @@ func TestLeaseAcquire_LPSupSame_KeepsTheSupervisor(t *testing.T) {
 				t.Errorf("acquire reported %q and left %+v; want the supervisor and its process kept", view.SupervisorVersion, c)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/lease_supervisor.go | if plan.pid == 0 { → if plan.pid < 0 {
+func TestLeaseAcquire_LPSupAppears_KeepsTheFileOfASupervisorThatStartedMeanwhile(t *testing.T) {
+	t.Parallel()
+	c := &supervisedContainer{installed: imageSupervisorVersion, host: hostSupervisorVersion, boots: imageSupervisorVersion}
+	view := acquireSupervised(t, hostSupervisorVersion, c)
+	if view.State != LeaseStateHeld || c.installed != imageSupervisorVersion || c.pid != 31 || !strings.Contains(view.Note, "a supervisor started meanwhile") {
+		t.Errorf("acquire left %s with %+v, note %q; want the image's file kept under its supervisor", view.State, c, view.Note)
 	}
 }
 

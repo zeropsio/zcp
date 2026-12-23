@@ -62,8 +62,9 @@
 - LP-SUP-SAME — A fresh acquire whose container already runs the newest zcp-devsup it has, or a build that is no release, leaves the file and the running supervisor in place.
 - LP-SUP-HELD — A branch acquires its held lease again, even to finish an interrupted checkout, without stopping the supervisor that runs, and says when that supervisor is older than the acquiring zcp.
 - LP-SUP-CURRENT — A lease left on a supervisor older than the acquiring zcp has a note naming both versions; a current one has none. Breaks: an agent debugs a dev server against a supervisor that lacks what this zcp expects, and nothing says so.
-- LP-SUP-WARM-RECORD — A warm container's failed supervisor renewal is kept as the pool's warm status, naming the failure and this zcp's version. Breaks: the warm container serves the next lease on an older supervisor with the reason on stderr only.
+- LP-SUP-WARM-RECORD — A warm container's failed supervisor renewal is kept as the pool's warm status, naming the failure. Breaks: the warm container serves the next lease on an older supervisor with the reason on stderr only.
 - LP-SUP-UNPARK — Unpark brings a parked lease's container to the newest zcp-devsup it has before starting it, and leaves an already running lease on its version.
+- LP-SUP-APPEARS — A supervisor that starts while a renewal is under way keeps the file it started from, and the lease says so. Breaks: the image's supervisor runs on beside a newer ctl, and zcp takes its abilities from the file.
 - LP-SUP-WOKEN — An unpark or a pool's wake that started the lease's container ends an older supervisor its boot started, servers and all, for the newest the container has, which starts them again; a lease whose container was running keeps its supervisor. Breaks: every woken lease runs the image's old supervisor, because its boot starts servers before zcp can swap an idle one.
 - LP-SUP-WARM — An acquire's warm top-up leaves its new free container on the newest zcp-devsup it has.
 - LP-SUP-FALLBACK — A failed supervisor renewal leaves a fresh lease held with the supervisor it has and a note naming the failure.
