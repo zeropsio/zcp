@@ -2577,7 +2577,10 @@ How zcp does it:
   has the same way: one that a `zerops.yaml` of the app reads as `${KEY}` — at a repository's
   `main` or at the head of one of the Mate's open Drafts — and a tier's project on `main` does not
   declare joins that project's vault as the composer writes it, a secret as a generator or empty,
-  never with the Mate's value; one nothing reads is no reason to propose. A hand-over asks for the
+  never with the Mate's value; one nothing reads is no reason to propose. A Mate whose project lacks
+  a Shared secret the AI Agent tier writes empty is told so by its own pass, a required step naming
+  the call that asks the person
+  (`TestGroupRecipeFollow_NPUnsetHere_AMateLackingAHandSetSecretAsksForIt`). A hand-over asks for the
   pass, so the proposal stands before the Draft merges. A change carrying one is titled
   `Add the variables the app reads to its environments`; the two titles are one proposal
   (`TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject`,
@@ -6171,7 +6174,10 @@ password resets) on a public subdomain and, left out, would answer anyone — is
 `<@generateRandomString(<N>)>`, N its live length (16 to 1024; 32 when masked), a `user:password`
 keeping only a plain-word user: any random value serves it, and each environment makes its own
 (`bundle.recipeOwnUISignIn`, `TestBuildGroupRecipe_AUIsOwnSignIn_StaysGenerated`); a pair under
-any other name may be a third party's, and is set by hand.
+any other name may be a third party's, and is set by hand. So is generated, whatever its name, a
+value zcp drew whole at random itself: `zerops_env action="set"` records the row it wrote under
+zcp's state (`generated-envs`, never the value), and a value written since is judged like any other
+(`TestGroupRecipeFollow_NPGenerated_ASecretZcpDrewIsDrawnAnewEverywhere`).
 Every other secret a person set by hand — a vendor's key, an OAuth client's ID or secret, a
 password (a person signs in with it or another service checks it: `SMTP_PASS` is the mail
 provider's, and no name tells the one from the other), an opaque value — no random value serves,

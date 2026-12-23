@@ -22,9 +22,9 @@ type envOptions struct {
 	// aiKey reaches this Mate's HQ; nil outside a Mate,
 	// where zerops_env has no ai-key action.
 	aiKey *orgAIKey
-	// vaultAsks is the state directory a request's open ask is recorded
-	// under (WithVaultAsks); "" records none.
-	vaultAsks string
+	// stateDir is the state directory a request's open ask and a generated
+	// variable are recorded under (WithVaultAsks); "" records none.
+	stateDir string
 	// asks is true where a Mate's client draws a request's card (WithAskCard,
 	// WithVaultAsks): request is offered only then.
 	asks bool

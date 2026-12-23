@@ -72,13 +72,14 @@ func discoverWithoutPreviews(ctx context.Context, client platform.Client, projec
 // A dev-service pair whose repository's main holds the pool setup of every
 // part is written as a dev pool per stage (groupRecipeMainPools): how a part
 // is developed is a fact of its repository, never of this Mate's project.
-// zcpHostname is this zcp service, the one a pool so written admits over SSH.
+// zcpHostname is this zcp service, the one a pool so written admits over SSH,
+// and stateDir holds which values zcp drew itself (ops.GeneratedEnv).
 // production is HQ's observation of the application, which says what
 // production runs of a part taken out of the app.
 func composeGroupRecipeInputs(
 	ctx context.Context,
 	client platform.Client,
-	projectID, group, mountRoot, address, orgID, appID, zcpHostname string,
+	projectID, group, mountRoot, address, orgID, appID, zcpHostname, stateDir string,
 	metas, wired []*workflow.ServiceMeta,
 	readMain recipeRepoSetup,
 	production ops.AppSource,
@@ -102,6 +103,10 @@ func composeGroupRecipeInputs(
 	if len(waits) > 0 {
 		return bundle.GroupRecipeInputs{}, waits, fmt.Errorf("pairs not wired yet: %s", strings.Join(names, ", "))
 	}
+	ownEnvs, err := groupRecipeProjectEnvs(projectEnvs, stateDir)
+	if err != nil {
+		return bundle.GroupRecipeInputs{}, nil, err
+	}
 	live := make(map[string]ops.ServiceInfo, len(discovered.Services))
 	// Every service the project runs is what a tier's runtimes may read: the
 	// composer refuses a tier whose runtime reads one the tier lacks.
@@ -120,7 +125,7 @@ func composeGroupRecipeInputs(
 		MateProjectID:     projectID,
 		MateSubdomainHost: project.SubdomainHost,
 		CorePackage:       project.Mode,
-		ProjectEnvs:       groupRecipeProjectEnvs(projectEnvs),
+		ProjectEnvs:       ownEnvs,
 		// The composer tells a service from a project variable by it.
 		ProjectHostnames: projectHostnames,
 	}
@@ -142,8 +147,8 @@ func composeGroupRecipeInputs(
 		var pairReads sync.WaitGroup
 		// An unread scale is the composer's to warn about.
 		pairReads.Go(func() { shape, _ = ops.FetchServiceShape(ctx, client, dev.svc.ServiceID) })
-		pairReads.Go(func() { devEnvs, devEnvsErr = groupRecipeServiceEnvs(ctx, client, dev.svc) })
-		pairReads.Go(func() { stages, stagesErr = groupRecipeStages(ctx, client, m, live) })
+		pairReads.Go(func() { devEnvs, devEnvsErr = groupRecipeServiceEnvs(ctx, client, dev.svc, stateDir) })
+		pairReads.Go(func() { stages, stagesErr = groupRecipeStages(ctx, client, m, live, stateDir) })
 		offMain, err := groupRecipePartOffMain(ctx, mains, productionOfPass, m, dev, live)
 		pairReads.Wait()
 		if err != nil {
@@ -231,7 +236,7 @@ func composeGroupRecipeInputs(
 			// (groupRecipeWaits): a pair is never a utility.
 			continue
 		default:
-			utility, utilityWarnings, err := groupRecipeUtility(ctx, client, svc)
+			utility, utilityWarnings, err := groupRecipeUtility(ctx, client, svc, stateDir)
 			if err != nil {
 				return bundle.GroupRecipeInputs{}, nil, err
 			}
@@ -293,12 +298,12 @@ func groupRecipeMainPools(m *workflow.ServiceMeta, live map[string]ops.ServiceIn
 // runtime of its own in the group environments, typed, scaled and reached as
 // the stage runs — a stage that does not run is typed by its setup and
 // opened as the part's recorded public access, as a Draft's recipe opens it.
-func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.ServiceMeta, live map[string]ops.ServiceInfo) ([]bundle.GroupStage, error) {
+func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.ServiceMeta, live map[string]ops.ServiceInfo, stateDir string) ([]bundle.GroupStage, error) {
 	stages := make([]bundle.GroupStage, 0, len(m.Stages))
 	for _, stage := range m.Stages {
 		part := bundle.GroupStage{Hostname: stage.Hostname, SetupName: stage.SetupName}
 		if svc, ok := live[stage.Hostname]; ok && stage.Hostname != "" {
-			envs, err := groupRecipeServiceEnvs(ctx, client, svc)
+			envs, err := groupRecipeServiceEnvs(ctx, client, svc, stateDir)
 			if err != nil {
 				return nil, err
 			}
@@ -656,22 +661,26 @@ func isControlPlaneEnv(key string) bool {
 // user-set ones, the control plane's left out. The platform's own (SYSTEM:
 // envIsolation, the subdomain host, CDN addresses) are made anew by every
 // project the tier creates.
-func groupRecipeProjectEnvs(envs []platform.ProjectEnvVar) []bundle.ProjectEnvVar {
+func groupRecipeProjectEnvs(envs []platform.ProjectEnvVar, stateDir string) ([]bundle.ProjectEnvVar, error) {
 	out := make([]bundle.ProjectEnvVar, 0, len(envs))
 	for _, env := range envs {
 		if env.Type == platform.ProjectEnvSystem || isControlPlaneEnv(env.Key) {
 			continue
 		}
-		out = append(out, bundle.ProjectEnvVar{Key: env.Key, Value: env.Content, Sensitive: env.Sensitive})
+		generated, err := ops.GeneratedEnv(stateDir, "", env.Key, env.ID, env.LastUpdate)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, bundle.ProjectEnvVar{Key: env.Key, Value: env.Content, Sensitive: env.Sensitive, Generated: generated})
 	}
-	return out
+	return out, nil
 }
 
 // groupRecipeServiceEnvs reads a runtime's own user-set variables — the
 // layer its zerops.yaml does not rebuild — the control plane's left out, and
 // a pool's orchestrator tokens (ops.IsPoolOrBoxCredential), which the
 // platform makes anew for every pool.
-func groupRecipeServiceEnvs(ctx context.Context, client platform.Client, svc ops.ServiceInfo) ([]bundle.ProjectEnvVar, error) {
+func groupRecipeServiceEnvs(ctx context.Context, client platform.Client, svc ops.ServiceInfo, stateDir string) ([]bundle.ProjectEnvVar, error) {
 	envs, err := ops.FetchServiceUserEnvs(ctx, client, svc.ServiceID)
 	if err != nil {
 		return nil, fmt.Errorf("could not read %s's variables: %w", svc.Hostname, err)
@@ -686,7 +695,11 @@ func groupRecipeServiceEnvs(ctx context.Context, client platform.Client, svc ops
 			// The bundle reads the platform's mask as "a secret to set again".
 			value = platform.MaskedEnvValue
 		}
-		out = append(out, bundle.ProjectEnvVar{Key: env.Key, Value: value, Sensitive: env.Sensitive})
+		generated, err := ops.GeneratedEnv(stateDir, svc.Hostname, env.Key, env.ID, env.LastUpdate)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, bundle.ProjectEnvVar{Key: env.Key, Value: value, Sensitive: env.Sensitive, Generated: generated})
 	}
 	return out, nil
 }
@@ -718,7 +731,7 @@ func groupRecipeManaged(ctx context.Context, client platform.Client, svc ops.Ser
 
 // groupRecipeUtility reads a standalone runtime: a utility when its active
 // version was built from a public repository, left out and said otherwise.
-func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.ServiceInfo) (*bundle.GroupUtility, []string, error) {
+func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.ServiceInfo, stateDir string) (*bundle.GroupUtility, []string, error) {
 	shape, err := ops.FetchServiceShape(ctx, client, svc.ServiceID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not read where %s is built from: %w", svc.Hostname, err)
@@ -727,7 +740,7 @@ func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.Ser
 		return nil, []string{fmt.Sprintf(
 			"runtime %q is not in the recipe: it has no repository in HQ yet and was not built from a public one", svc.Hostname)}, nil
 	}
-	envs, err := groupRecipeServiceEnvs(ctx, client, svc)
+	envs, err := groupRecipeServiceEnvs(ctx, client, svc, stateDir)
 	if err != nil {
 		return nil, nil, err
 	}

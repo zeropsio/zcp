@@ -146,6 +146,9 @@ func parseSince(s string) (time.Time, error) {
 type envPair struct {
 	Key   string
 	Value string
+	// generated reports a value drawn at random whole, from the directive
+	// alone (generateString).
+	generated bool
 }
 
 // parseEnvPairs splits "KEY=value" strings into key/value pairs.

@@ -70,11 +70,24 @@ func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
 // value a person sets, never one added as nothing, as HQ's birth writes none:
 // a project holding it empty would read it as set.
 func TierProjectVariablesToAdd(tierYAML string, has func(key string) bool) (pairs []string, flags map[string]bool, err error) {
+	pairs, flags, _, err = tierProjectVariables(tierYAML, has)
+	return pairs, flags, err
+}
+
+// TierProjectVariablesToSet names the secrets the tier's project block writes
+// empty and the project lacks: ones a person sets, which no stand-up adds
+// (TierProjectVariablesToAdd), so the person is asked for them.
+func TierProjectVariablesToSet(tierYAML string, has func(key string) bool) ([]string, error) {
+	_, _, unset, err := tierProjectVariables(tierYAML, has)
+	return unset, err
+}
+
+func tierProjectVariables(tierYAML string, has func(key string) bool) (pairs []string, flags map[string]bool, unset []string, err error) {
 	var doc struct {
 		Project tierVariables `yaml:"project"`
 	}
 	if err := yaml.Unmarshal([]byte(tierYAML), &doc); err != nil {
-		return nil, nil, fmt.Errorf("read the tier: %w", err)
+		return nil, nil, nil, fmt.Errorf("read the tier: %w", err)
 	}
 	return doc.Project.toAdd("project", has)
 }
@@ -99,9 +112,9 @@ func (v tierVariables) declares(key string) bool {
 	return false
 }
 
-// toAdd are the variables has names no holder of, by TierProjectVariablesToAdd's rules; scope
-// names the entry in an error.
-func (v tierVariables) toAdd(scope string, has func(key string) bool) (pairs []string, flags map[string]bool, err error) {
+// toAdd are the variables has names no holder of, by TierProjectVariablesToAdd's rules, unset
+// the secrets among them written empty; scope names the entry in an error.
+func (v tierVariables) toAdd(scope string, has func(key string) bool) (pairs []string, flags map[string]bool, unset []string, err error) {
 	flags = map[string]bool{}
 	seen := map[string]bool{}
 	for _, block := range []struct {
@@ -121,13 +134,14 @@ func (v tierVariables) toAdd(scope string, has func(key string) bool) (pairs []s
 			}
 			item, err := parseVaultItem(block.name, key, raw)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			seen[strings.ToUpper(key)] = true
 			if item.sensitive == nil && block.sensitive {
 				item.sensitive = &block.sensitive
 			}
 			if item.value == "" && item.sensitive != nil && *item.sensitive {
+				unset = append(unset, key)
 				continue
 			}
 			pairs = append(pairs, key+"="+item.value)
@@ -137,7 +151,8 @@ func (v tierVariables) toAdd(scope string, has func(key string) bool) (pairs []s
 		}
 	}
 	sort.Strings(pairs)
-	return pairs, flags, nil
+	sort.Strings(unset)
+	return pairs, flags, unset, nil
 }
 
 // AddTierProjectVariables adds to the project the tier's project variables it
@@ -210,7 +225,7 @@ func AddTierServiceVariables(ctx context.Context, client platform.Client, projec
 			hold(v.Key)
 		}
 	}
-	pairs, flags, err := declared.toAdd("services."+svc.Name, func(key string) bool { return held[strings.ToUpper(key)] })
+	pairs, flags, _, err := declared.toAdd("services."+svc.Name, func(key string) bool { return held[strings.ToUpper(key)] })
 	if err != nil || len(pairs) == 0 {
 		return nil, err
 	}
