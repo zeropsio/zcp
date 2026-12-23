@@ -196,7 +196,7 @@ func peerState(p hq.Peer) string {
 	case !p.Awake:
 		return "asleep"
 	case !p.SignedIn:
-		return "not signed in"
+		return "its owner not signed in"
 	}
 	return "awake"
 }
@@ -446,7 +446,7 @@ func sentWords(sent hq.SentMessage) string {
 	case hq.DeliveryOnWake:
 		return to + " It is asleep, so it gets the message once it wakes. Its answer comes back here then." + later
 	case hq.DeliveryOnSignIn:
-		return to + " It is not signed in, so it gets the message once its owner signs it in. Its answer comes back here then." + later
+		return to + " Its owner is not signed in there. Where its project holds a token for Claude Code it can answer now, else it gets the message once its owner signs in. Its answer comes back here then." + later
 	case hq.DeliveryOnUpdate:
 		return to + " It needs an update, so it gets the message once it updates. Its answer comes back here then." + later
 	}

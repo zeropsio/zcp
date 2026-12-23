@@ -297,7 +297,7 @@ func TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks(t *testing
 // and the suggested version of HQ's Mate state, from the Mate's own project
 // under its application's name, without an observation; while HQ names no
 // release offer — nothing waits, or an HQ older than it — it says so, and
-// while HQ's facts name no production it says how the first release goes instead.
+// while HQ's facts name no production it says how it is put live instead.
 // witness: internal/tools/app_propose.go | noProduction := err == nil && nothingLive(state) → noProduction := false
 // witness: internal/tools/app_propose.go | offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion} → offer = &ops.ReleaseOfferParams{Head: o.Head}
 func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testing.T) {
