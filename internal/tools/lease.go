@@ -656,7 +656,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				}
 				forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
 				return jsonResult(leaseToolResult{
-					Action: input.Action, Leases: slices.Concat([]ops.LeaseView{}, change.Leases), Rewired: change.Rewired,
+					Action: input.Action, Leases: append([]ops.LeaseView{}, change.Leases...), Rewired: change.Rewired,
 					NextActions: joinNext(leaseEndedNext(change.Ended), leaseReleaseBranchNext(change.Leases, input.Branch, input.Repo, force), leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
 				}), nil, nil
 			case input.Lease == "":

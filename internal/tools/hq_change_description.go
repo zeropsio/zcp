@@ -697,9 +697,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return refused, nil, nil
 	}
 	target.Branch = workcopy.branch
-	var replaced string
+	over := wordsOver{text: text}
 	if openedPick == nil {
-		text, replaced, err = wordsOverHeld(ctx, hqc, stateDir, target, text, len(input.Shoot) > 0)
+		over, err = wordsOverHeld(ctx, hqc, stateDir, target, text, len(input.Shoot) > 0)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -711,7 +711,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// at once. The pages the caller names are pictured then too: a page that
 	// does not answer writes nothing.
 	known, _ := target.pick(nil, kept, changeVerbDescribe)
-	text, shotWords, err := describeKnownPictures(ctx, deps, target, workcopy, input.Shoot, text, workflow.PictureTarget(target.AppID, known.Number))
+	text, shotWords, err := describeKnownPictures(ctx, deps, target, workcopy, input.Shoot, over.text, workflow.PictureTarget(target.AppID, known.Number))
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -795,7 +795,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
-	try := tryItems(input.Try, ref.Repo)
+	try := over.tryItems(input.Try, ref.Repo)
 	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
 
 	url := hqc.ChangeURL(target.AppID, number)
@@ -814,7 +814,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		PullRequest:    number,
 		PullRequestURL: url,
 		Described:      true,
-		Replaced:       replaced,
+		Replaced:       over.replaced,
 		Pages:          workcopy.pages(ctx, ssh, stateDir, rt),
 	}
 	result.Try, shotWords = tryAnswer(answer, try, shotWords)
@@ -846,11 +846,16 @@ func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	if !input.Handover.Bool() {
 		return ask, "", nil
 	}
-	heads, checked, err := handoverHeads(ctx, deps, state, number, target, workcopy, input.Parts)
+	heads, err := handoverHeads(ctx, deps, state, number, target, workcopy)
 	if err != nil {
 		return nil, "", err
 	}
 	ask, err = handoverAskOf(deps.StateDir, target.AppID, state, number, heads, input)
+	if err != nil {
+		return nil, "", err
+	}
+	checked, err := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, number, workcopy,
+		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts})
 	return ask, checked, err
 }
 
@@ -921,7 +926,7 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 // (HC-PREVIEWCHECK); said is what those checks say without refusing, "" for
 // nothing. A copy holding another branch, or a file not read, refuses nothing:
 // the Accept build reads the file.
-func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy, parts string) (said string, refusal error) {
+func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy, asked ops.Affecting) (said string, refusal error) {
 	if deps.SSH == nil || held.checkout != "" {
 		return "", nil
 	}
@@ -932,7 +937,7 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 	if refusal := handoverShadowRefusal(file, body); refusal != nil {
 		return "", refusal
 	}
-	return handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, number, held, parts))
+	return handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, repo, number, held, asked))
 }
 
 // handoverDeployChecks runs on body, the zerops.yaml kept as file, the checks
@@ -1429,29 +1434,47 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 // replacedMaxRunes bounds what an answer repeats of a replaced description.
 const replacedMaxRunes = 1500
 
-// wordsOverHeld is the text a describe puts on this Mate's open change of
-// target, the change's own when the call gives none, and the lines it takes
-// away. Words HQ did not take yet are the change's before HQ's own. Kept
+// wordsOver is a description a describe writes: its text, the Try kept with
+// the change's own words, and the held lines it takes away.
+type wordsOver struct {
+	text, replaced string
+	try            []hq.TryItem
+}
+
+// tryItems is the Try the call gives, else the one kept with the words.
+func (w wordsOver) tryItems(given []TryPage, repo string) []hq.TryItem {
+	if len(given) == 0 && len(w.try) > 0 {
+		return w.try
+	}
+	return tryItems(given, repo)
+}
+
+// wordsOverHeld is what a describe writes on this Mate's open change of
+// target: text, or the change's own words and their Try when the call gives none. Words HQ did not take yet are the change's before HQ's own. Kept
 // words lose the pictures at their end when the call takes new ones (shoots).
 // A failed read refuses only the call that gave no text.
-func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, text string, shoots bool) (string, string, error) {
+func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, text string, shoots bool) (wordsOver, error) {
 	change, err := hqc.Bounded(hqConnectBound, hqCallTimeout).OpenChangeOnBranch(ctx, target.Repo, target.Branch)
 	held := ""
+	var try []hq.TryItem
 	if err == nil && change != nil {
 		held = strings.TrimSpace(change.Body)
+		if change.Revision != nil && change.Revision.Try != nil {
+			try = *change.Revision.Try
+		}
 		for _, c := range changesIn(hqChanges(stateDir), target.AppID, target.Repo) {
 			if c.Number == change.Number && c.Description != nil {
-				held = c.Description.Text
+				held, try = c.Description.Text, nil
 			}
 		}
 	}
 	switch {
 	case text != "":
-		return text, linesWithout(held, text), nil
+		return wordsOver{text: text, replaced: linesWithout(held, text)}, nil
 	case err != nil:
-		return "", "", fmt.Errorf("the call gives no description, and the one the change holds was not read: %w", err)
+		return wordsOver{}, fmt.Errorf("the call gives no description, and the one the change holds was not read: %w", err)
 	case held == "":
-		return "", "", platform.NewPlatformError(
+		return wordsOver{}, platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf(`The change on %q has no description yet, so describe-change needs one: pass description="…" in markdown.`, target.Branch),
 			"Say what the change does and why, and how you checked it.",
@@ -1460,7 +1483,7 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 	if shoots {
 		held = withoutEndPictures(held)
 	}
-	return held, "", nil
+	return wordsOver{text: held, try: try}, nil
 }
 
 // withoutEndPictures is text without the picture lines it ends with.
@@ -1666,17 +1689,13 @@ func revisionPins(held map[string]string, target, head string, copyHead func(rep
 // the one exception: a Draft's tier entries there are zcp's own write
 // (pooledBirth) or the agent's push from its own shell (group-recipe
 // branch=), which no copy holds, so its branch is pinned as HQ holds it.
-func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy, parts string) (heads map[string]string, checked string, err error) {
+func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, addressed descriptionCopy) (heads map[string]string, err error) {
 	if refusal := handoverCopyRefusal(addressed); refusal != nil {
-		return nil, "", refusal
-	}
-	checked, refusal := handoverConfigRefusal(ctx, deps, target.AppID, target.Repo, number, addressed, parts)
-	if refusal != nil {
-		return nil, "", refusal
+		return nil, refusal
 	}
 	c, err := state.Change(number)
 	if err != nil {
-		return nil, "", hqUnread("which repositories the change touches", err)
+		return nil, hqUnread("which repositories the change touches", err)
 	}
 	var held map[string]string
 	if c != nil {
@@ -1700,14 +1719,14 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	})
 	if len(dirty) > 0 {
 		slices.Sort(dirty)
-		return nil, "", uncommittedHandover(fmt.Sprintf("the copy of %q in %s holds uncommitted work", addressed.branch, strings.Join(dirty, ", ")))
+		return nil, uncommittedHandover(fmt.Sprintf("the copy of %q in %s holds uncommitted work", addressed.branch, strings.Join(dirty, ", ")))
 	}
 	if len(missing) > 0 {
-		return nil, "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was handed over: this Mate holds no readable copy of %q in %s, which the change touches.", addressed.branch, strings.Join(missing, ", ")),
 			fmt.Sprintf("zerops_lease action=acquire branch=%q in that repository's pool, check that the work there is committed and pushed, then hand over again.", addressed.branch))
 	}
-	return heads, checked, nil
+	return heads, nil
 }
 
 // statedParts are a handover's parts as the agent states them (parts=

@@ -3457,7 +3457,7 @@ names a setup its zerops.yaml declares, else the refusal names those (HC-TRY-SET
 of what a valid Try is (a path's rule, an identity, a length): its refusal of the edit is relayed with
 its reason, never as "the same input again" (HC-TRY-REFUSED). zcp sends it as the edit's `try` beside `body`, `{repo, setup, page?, path?, port?,
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the
-description it was given with (HC-TRY). In HQ it is part of
+description it was given with; a describe without a description keeps the Try HQ holds (HC-TRY). In HQ it is part of
 the description's revision (a Try change changes `revision.text`), and a head not yet described opens
 each service's usual page. The result carries the described copy's pages line beside it, when that copy serves the Draft. HQ answers the Try it keeps as `revision.try`, `[]` for none, and the result says which pages HQ keeps; an answer
 without it is an HQ that keeps no Try, and the result says the card opens the usual pages

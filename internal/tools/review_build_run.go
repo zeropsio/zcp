@@ -1621,9 +1621,8 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 		}
 		return ops.CommitSource{}, fmt.Errorf("open stage source: %w", err)
 	}
-	own, setup := s.binding.own(opened.ZeropsYaml), s.binding.part.Setup
-	port, _ := ops.PreferredHTTPPort(own.stage.Ports)
-	stage, err := reviewStageOf(opened.ZeropsYaml, opened.DevServersJSON, setup, own.pool, port.Port, own.http, own.dynamic)
+	setup := s.binding.part.Setup
+	stage, err := s.binding.own(opened.ZeropsYaml).reviewStage(opened.ZeropsYaml, opened.DevServersJSON)
 	if err != nil {
 		_ = opened.Archive.Close()
 		return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("prepare stage readiness: %w", err)}
@@ -1641,16 +1640,17 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 	return opened, nil
 }
 
-// reviewStageOf prepares setup of the zerops.yaml body as a part's Preview
-// deploys it. The part serves HTTP when public says so, its setup declares an
-// HTTP port, or declaration, the .zcp/dev-servers.json, has a server of pool
-// that listens; a dynamic part that serves HTTP without a port is refused.
-func reviewStageOf(body, declaration, setup, pool string, port int, public, dynamic bool) (ops.ReviewStage, error) {
-	listener, listens := devsup.Server{}, false
-	if !public && dynamic && pool != "" {
-		listener, listens = reviewDeclaredListener(declaration, pool)
+// reviewStage prepares b's setup of the zerops.yaml body as its Preview deploys
+// it, b read from that body (own). The part serves HTTP when its setup declares
+// an HTTP port, or declaration, the .zcp/dev-servers.json, has a server of its
+// pool that listens; a dynamic part that serves HTTP without a port is refused.
+func (b previewBinding) reviewStage(body, declaration string) (ops.ReviewStage, error) {
+	setup, listener, listens := b.part.Setup, devsup.Server{}, false
+	if !b.http && b.dynamic && b.pool != "" {
+		listener, listens = reviewDeclaredListener(declaration, b.pool)
 	}
-	stage, err := ops.ReviewStageSetup(body, setup, port, public || listens, dynamic)
+	port, _ := ops.PreferredHTTPPort(b.stage.Ports)
+	stage, err := ops.ReviewStageSetup(body, setup, port.Port, b.http || listens, b.dynamic)
 	var missingPort *ops.ReviewStagePortError
 	if listens && errors.As(err, &missingPort) {
 		return stage, fmt.Errorf("part %s's dev server %s listens on %d; setup %s declares no HTTP port in run.ports: add the port and a real start, or for a worker take the port off the dev server",

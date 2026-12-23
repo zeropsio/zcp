@@ -46,12 +46,12 @@ type previewBinding struct {
 type previewPrepared struct {
 	bindings []previewBinding
 	values   *previewValues
-	// all is every part of the application the set was chosen from, stated
-	// the parts the build builds as changed, and mains each uncovered
+	// all is every part of the application the set was chosen from, asked
+	// what says which of them the change changes, and mains each uncovered
 	// repository's main as the read named it.
-	all    []hq.PreviewPart
-	stated []hq.PartRef
-	mains  map[string]string
+	all   []hq.PreviewPart
+	asked ops.Affecting
+	mains map[string]string
 	// unwired says, a line each, which parts the build goes on without
 	// reading, and why (previewAppParts, previewValues.affected).
 	unwired []string
@@ -72,7 +72,7 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 // mains the state names now.
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) (previewPrepared, error) {
 	build, read := work.build, work.read()
-	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), stated: build.Selection, mains: map[string]string{}}
+	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), asked: ops.Affecting{Stated: build.Selection}, mains: map[string]string{}}
 	var parts []hq.PreviewPart
 	mains := map[string]string{}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
@@ -102,23 +102,24 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
 		}
 		heads := previewQueuedRepos(read, build)
-		in := ops.Affecting{Stated: build.Selection}
-		for _, r := range heads {
-			in.Touched = append(in.Touched, r.Repo)
-		}
 		var unbuilt map[string]bool
 		if added, unbuilt, err = previewStandIns(ctx, d, work.app, all, metas, services, heads); err != nil {
 			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
 		}
-		prepared.all = nil
+		in := ops.Affecting{Stated: build.Selection}
+		for _, r := range heads {
+			in.Touched = append(in.Touched, r.Repo)
+		}
+		for _, part := range all {
+			if added[part.Part] != nil {
+				in.Added = append(in.Added, hq.PartRef{Repo: part.Repo, Part: part.Part})
+			}
+		}
+		prepared.asked, prepared.all = in, nil
 		for _, part := range all {
 			ref := hq.PartRef{Repo: part.Repo, Part: part.Part}
 			elsewhere, out := unbuilt[part.Part]
 			switch {
-			case added[part.Part] != nil && !in.Changed(ref):
-				// A part the change adds is one of its changed parts,
-				// whatever its Mate stated: the change's head holds it.
-				prepared.stated = append(slices.Clone(prepared.stated), ref)
 			case elsewhere:
 				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: another Draft adds it, and it runs no preview yet", part.Part, part.Repo))
 				continue
@@ -130,7 +131,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		}
 		all = prepared.all
 		var unread []string
-		parts, unread, err = prepared.values.affected(ctx, all, heads, prepared.stated, func(repo string) string { return prepared.mains[repo] })
+		parts, unread, err = prepared.values.affected(ctx, all, heads, in, func(repo string) string { return prepared.mains[repo] })
 		prepared.unwired = append(prepared.unwired, unread...)
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
@@ -152,7 +153,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 // longer holds stays a caller, so the take keeps the set it prepared.
 func (p previewPrepared) recall(ctx context.Context, parts []hq.PreviewPart, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
 	// The lines of parts left unread were said when the set was prepared.
-	affected, _, err := p.values.affected(ctx, p.all, repos, p.stated, func(repo string) string { return p.mains[repo] })
+	affected, _, err := p.values.affected(ctx, p.all, repos, p.asked, func(repo string) string { return p.mains[repo] })
 	if err != nil {
 		return nil, err
 	}

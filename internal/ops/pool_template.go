@@ -286,21 +286,6 @@ func IsStaticPreviewServer(server devsup.Server) bool {
 	return strings.HasPrefix(server.Command, staticPreviewCommand)
 }
 
-// TemplateServer is IsStaticPreviewServer.
-func TemplateServer(s devsup.Server) bool { return IsStaticPreviewServer(s) }
-
-// SetupRunBase is setup's run.base in zeropsYaml, "" when it names none.
-func SetupRunBase(zeropsYaml, setup string) string {
-	doc, err := ParseZeropsYmlContent([]byte(zeropsYaml), "")
-	if err != nil || doc == nil {
-		return ""
-	}
-	if entry := doc.FindEntry(setup); entry != nil {
-		return entry.Run.Base
-	}
-	return ""
-}
-
 // encodeSetups is doc as a zerops.yaml, two spaces an indent.
 func encodeSetups(doc any) (string, error) {
 	var buf strings.Builder

@@ -107,10 +107,12 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 }
 
 // witness: internal/tools/hq_change_description.go | held = strings.TrimSpace(change.Body) → held = ""
-// witness: internal/tools/hq_change_description.go | Replaced:       replaced, → Replaced:       strings.ToUpper(replaced),
-// witness: internal/tools/hq_change_description.go | return text, linesWithout(held, text), nil → return text, linesWithout(held, text), err
+// witness: internal/tools/hq_change_description.go | Replaced:       over.replaced, → Replaced:       strings.ToUpper(over.replaced),
+// witness: internal/tools/hq_change_description.go | return wordsOver{text: text, replaced: linesWithout(held, text)}, nil → return wordsOver{text: text, replaced: linesWithout(held, text)}, err
 // witness: internal/tools/hq_change_description.go | && !isPictureLine(line) && → &&
-// witness: internal/tools/hq_change_description.go | held = c.Description.Text → _ = c.Description.Text
+// witness: internal/tools/hq_change_description.go | held, try = c.Description.Text, nil → try = nil
+// witness: internal/tools/hq_change_description.go | held, try = c.Description.Text, nil → held = c.Description.Text
+// witness: internal/tools/hq_change_description.go | if len(given) == 0 && len(w.try) > 0 { → if false {
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
 	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
@@ -118,10 +120,11 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 		name, held, description  string
 		unsent                   string // words this Mate kept because HQ did not take them
 		unread                   bool
+		wantTry                  int // of the one page HQ holds
 		wantBody, wantReplaced   string
 		wantRefusal, wantMessage string
 	}{
-		{name: "none given keeps the change's own", held: held, wantBody: held},
+		{name: "none given keeps the change's own", held: held, wantBody: held, wantTry: 1},
 		{name: "none given and newer words HQ did not take", held: held, unsent: "Sorted, too.", wantBody: "Sorted, too."},
 		{name: "none given and none held", wantRefusal: platform.ErrInvalidParameter, wantMessage: "no description yet"},
 		{name: "none given and an unreadable change", unread: true, wantRefusal: platform.ErrUnknown, wantMessage: "was not read"},
@@ -152,7 +155,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 			if err != nil {
 				t.Fatal(err)
 			}
-			rig.open = string(raw)
+			rig.open = withRevisionTry(t, string(raw), `[{"repo":"code","setup":"web","path":"/count"}]`)
 			if tc.unread {
 				rig.open = "7"
 			}
@@ -174,6 +177,9 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 			}
 			if edits[0].Body == nil || *edits[0].Body != tc.wantBody || answer.Replaced != tc.wantReplaced {
 				t.Errorf("wrote %+v and replaced %q, want %q and %q", edits[0], answer.Replaced, tc.wantBody, tc.wantReplaced)
+			}
+			if edits[0].Try == nil || len(*edits[0].Try) != tc.wantTry {
+				t.Errorf("wrote the Try %v, want %d of HQ's page", edits[0].Try, tc.wantTry)
 			}
 		})
 	}
@@ -200,9 +206,9 @@ func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing
 	if !linked {
 		t.Fatal("the rig's Mate is not linked")
 	}
-	text, _, err := wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, "", true)
-	if want := "Adds the count.\n\n![the list](shot-1)\n\nIt sorts."; err != nil || text != want {
-		t.Errorf("kept words = %q, %v, want %q", text, err, want)
+	over, err := wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, "", true)
+	if want := "Adds the count.\n\n![the list](shot-1)\n\nIt sorts."; err != nil || over.text != want {
+		t.Errorf("kept words = %q, %v, want %q", over.text, err, want)
 	}
 }
 

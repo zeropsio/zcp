@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -15,10 +16,11 @@ import (
 // HC-PREVIEWCHECK — a hand-over the Accept's build would refuse, or whose
 // Preview would show the template's page, is refused before HQ hears it.
 // witness: internal/tools/hq_change_description.go | target); refused != "" { → target); refused == "refused" {
-// witness: internal/tools/handover_preview.go | if (c.broughtIn || runsApp) && → if runsApp && false &&
+// witness: internal/tools/handover_preview.go | if (c.broughtIn || changed && runsApp) && → if false &&
 // witness: internal/tools/handover_preview.go | return s.Port == stage.HTTPPort → return s.Port == 0
-// witness: internal/tools/handover_preview.go | strings.TrimSpace(part) == host → strings.TrimSpace(part) == ""
-// witness: internal/tools/handover_preview.go | if !c.changes(at.Hostname) { → if false {
+// witness: internal/tools/handover_preview.go | asked.Added = append(slices.Clone(asked.Added), ref) → asked.Added = slices.Clone(asked.Added)
+// witness: internal/tools/handover_preview.go | if !changed { → if false {
+// witness: internal/tools/handover_preview.go | (c.broughtIn || changed && runsApp) → (changed && (c.broughtIn || runsApp))
 // witness: internal/tools/handover_preview.go | c.status(ctx, server.Port, stage.Path) != 404 → c.status(ctx, server.Port, stage.Path) != 0
 func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testing.T) {
 	t.Parallel()
@@ -36,8 +38,8 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 	for _, tt := range []struct {
 		name, body, declaration string
 		broughtIn, notRunning   bool
-		status, elsewhere       int // elsewhere: a port that answers 404 whatever status is
-		parts                   string
+		status, elsewhere       int    // elsewhere: a port that answers 404 whatever status is
+		stated                  string // the one part the hand-over says it changes, "" for none stated
 		want                    string // "" hands over
 	}{
 		{name: "an app with its port", body: run + port, declaration: vite, status: 200},
@@ -49,8 +51,12 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 		{name: "a worker without a port", body: run, declaration: worker},
 		{name: "a readiness path the copy answers 404", body: run + port + health, declaration: vite, status: 404, want: "/health"},
 		{name: "a readiness path the setup's own server answers", body: run + port + health, declaration: pair, status: 200, elsewhere: 5173},
-		{name: "a placeholder setup of a part the hand-over leaves out", body: placeholder, declaration: vite, parts: "apistage"},
-		{name: "a placeholder setup of a part it names", body: placeholder, declaration: vite, parts: "apistage, webstage", want: "Not built yet"},
+		{name: "a placeholder setup of a part the hand-over leaves out", body: placeholder, declaration: vite, stated: "apistage"},
+		{name: "a setup without a port of a part it leaves out", body: run, declaration: vite, stated: "apistage"},
+		{name: "the same of a part the change adds", body: run, declaration: vite, notRunning: true, stated: "apistage", want: "declares no HTTP port in run.ports"},
+		{name: "a placeholder setup of an added part it leaves out", body: placeholder, declaration: vite, notRunning: true, stated: "apistage", want: "Not built yet"},
+		{name: "a placeholder setup it leaves out on the Draft the code came in on", body: placeholder, declaration: template, broughtIn: true, stated: "apistage", want: "Not built yet"},
+		{name: "a placeholder setup of a part it names", body: placeholder, declaration: vite, stated: "webstage", want: "Not built yet"},
 		{name: "a copy that does not answer", body: run + port + health, declaration: vite},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,7 +77,11 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 			if tt.notRunning {
 				services = nil
 			}
-			copied := handoverCopy{pool: "webpool", declaration: tt.declaration, broughtIn: tt.broughtIn, parts: tt.parts,
+			asked := ops.Affecting{Touched: []string{"web"}}
+			if tt.stated != "" {
+				asked.Stated = []hq.PartRef{{Repo: "web", Part: tt.stated}}
+			}
+			copied := handoverCopy{pool: "webpool", declaration: tt.declaration, broughtIn: tt.broughtIn, repo: "web", asked: asked,
 				status: func(_ context.Context, port int, _ string) int {
 					if port == tt.elsewhere {
 						return 404

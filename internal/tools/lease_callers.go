@@ -352,7 +352,7 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 	}
 	bodies := map[string]body{}
 	var read *hq.MateRead
-	return values.affectedBy(ctx, all, touched, stated, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
+	return values.affectedBy(ctx, all, ops.Affecting{Touched: touched, Stated: stated}, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
 		got, ok := bodies[part.Repo]
 		if !ok {
 			if alias, leased := checkouts[part.Repo]; leased {

@@ -67,8 +67,21 @@ func TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart(t *te
 	}
 }
 
-// witness: internal/ops/affected_parts.go | return touched(part.Repo) && (!stated || slices.Contains(in.Stated, part)) → return touched(part.Repo) && (stated || true)
-// witness: internal/ops/affected_parts.go | return touched(part.Repo) && (!stated || slices.Contains(in.Stated, part)) → return !stated && touched(part.Repo) || slices.Contains(in.Stated, part)
+// A part the change adds is built from its head whatever its Mate stated; the
+// rest of its repository is not.
+// witness: internal/ops/affected_parts.go |  || slices.Contains(in.Added, part)) → )
+func TestAffectedParts_AFAdded_AnAddedPartIsChangedWhateverIsStated(t *testing.T) {
+	t.Parallel()
+	in := Affecting{Touched: []string{"web"}, Stated: []hq.PartRef{{Repo: "web", Part: "adminstage"}}, Added: []hq.PartRef{{Repo: "web", Part: "storestage"}}}
+	for part, want := range map[string]bool{"adminstage": true, "storestage": true, "docsstage": false} {
+		if got := in.Changed(hq.PartRef{Repo: "web", Part: part}); got != want {
+			t.Errorf("Changed(%s) = %v, want %v", part, got, want)
+		}
+	}
+}
+
+// witness: internal/ops/affected_parts.go | return touched(part.Repo) && (!stated || slices.Contains(in.Stated, part) || slices.Contains(in.Added, part)) → return touched(part.Repo) && (stated || true)
+// witness: internal/ops/affected_parts.go | return touched(part.Repo) && (!stated || slices.Contains(in.Stated, part) || slices.Contains(in.Added, part)) → return !stated && touched(part.Repo) || slices.Contains(in.Stated, part)
 func TestAffectedParts_AFStated_OnlyTheStatedPartsAreChanged(t *testing.T) {
 	t.Parallel()
 	parts := []PartValues{{Repo: "web", Part: "storestage"}, {Repo: "web", Part: "adminstage"}}

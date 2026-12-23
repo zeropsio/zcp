@@ -247,7 +247,7 @@ func TestPreviewPlace_NPAddedPorts_ANewPartsRowTakesItsBindingsPorts(t *testing.
 }
 
 // witness: internal/tools/review_build_take.go | case out && !in.Changed(ref): → case out && false && !in.Changed(ref):
-// witness: internal/tools/review_build_take.go | prepared.stated = append(slices.Clone(prepared.stated), ref) → prepared.stated = slices.Clone(prepared.stated)
+// witness: internal/tools/review_build_take.go | in.Added = append(in.Added, hq.PartRef{Repo: part.Repo, Part: part.Part}) → in.Added = in.Added[:len(in.Added)]
 func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing.T) {
 	t.Parallel()
 	// The new part's pool names web's stage in a variable of its own: the

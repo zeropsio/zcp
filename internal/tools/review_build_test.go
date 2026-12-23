@@ -141,7 +141,7 @@ func TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt(t *testing.T)
 	all := []hq.PreviewPart{part("code", "apistage", "api"), part("code", "webstage", "web"),
 		part("other", "adminstage", "admin"), part("other", "docsstage", "docs"), part("other", "mailstage", "mail"),
 		part("other", "jobsstage", "jobs")}
-	got, _, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, func(string) string { return other.Main })
+	got, _, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, ops.Affecting{}, func(string) string { return other.Main })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -712,9 +712,9 @@ func TestReviewSetup_RBReadiness_PublicStage_UsesProbePath(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | port, public || listens, dynamic) → port, public, dynamic)
+// witness: internal/tools/review_build_run.go | b.http || listens, b.dynamic) → b.http, b.dynamic)
 // witness: internal/ops/review_readiness.go | if dynamic { → if false {
-// witness: internal/tools/review_build_run.go | setup, own.pool, port.Port, own.http → setup, own.pool, port.Port*0, own.http
+// witness: internal/tools/review_build_run.go | setup, port.Port, b.http || listens → setup, port.Port*0, b.http || listens
 func TestReviewStage_RBListener_PooledListenerNeedsCandidatePort(t *testing.T) {
 	t.Parallel()
 	const (
@@ -4227,14 +4227,14 @@ func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothi
 		mainOf := func(string) string { return "admin-main" }
 		// apistage's variables were read; adminstage's do not answer.
 		values.vault["apistage"] = nil
-		got, unread, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, mainOf)
+		got, unread, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, ops.Affecting{}, mainOf)
 		want := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}}
 		if err != nil || !reflect.DeepEqual(got, want) || len(unread) != 1 || !strings.Contains(unread[0], "part adminstage of repository admin") {
 			t.Fatalf("part set %+v, unread %q, %v; want apistage alone and adminstage named", got, unread, err)
 		}
 		// A changed part that cannot be read holds the build.
 		delete(values.vault, "apistage")
-		if _, _, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, nil, mainOf); err == nil {
+		if _, _, err := values.affected(t.Context(), all, []hq.BuildRepo{code}, ops.Affecting{}, mainOf); err == nil {
 			t.Error("a changed part's unread values were passed over")
 		}
 	})
@@ -4264,7 +4264,7 @@ func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothi
 	})
 }
 
-// witness: internal/tools/review_build_values.go | touched = append(touched, r.Repo) → touched = append(touched, r.Repo[:0]+repos[0].Repo)
+// witness: internal/tools/review_build_values.go | asked.Touched = append(asked.Touched, r.Repo) → asked.Touched = append(asked.Touched, r.Repo[:0]+repos[0].Repo)
 func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHQ(t)
