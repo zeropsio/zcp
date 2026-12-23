@@ -80,14 +80,17 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 	})
 }
 
+// witness: internal/ops/build_watch.go | pushedAt.Truncate(time.Second) → pushedAt
 func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(400 * time.Millisecond)
 		pushedAt := time.Now()
+		created := pushedAt.Truncate(time.Second).Format(time.RFC3339) // as Zerops writes it: the push's own second
 		client := platform.NewMock().WithPushes(make(chan struct{}))
 		go func() {
 			time.Sleep(time.Minute)
-			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: "ACTIVE", Created: time.Now().Format(time.RFC3339Nano)}})
+			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: "ACTIVE", Created: created}})
 		}()
 		res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", IntegrationPush{At: pushedAt}, nil)
 		if err != nil || !res.Observed || res.Event.ID != "ours" {

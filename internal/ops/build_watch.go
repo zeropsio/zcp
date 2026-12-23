@@ -137,6 +137,7 @@ func WatchIntegrationBuild(
 // firstBuildSince returns the appVersion event for serviceID created first
 // at-or-after pushedAt (parse-compare): a later one is another push's.
 func firstBuildSince(events []platform.AppVersionEvent, serviceID string, pushedAt time.Time) *platform.AppVersionEvent {
+	since := pushedAt.Truncate(time.Second) // Zerops writes created in whole seconds
 	var first *platform.AppVersionEvent
 	var firstAt time.Time
 	for i := range events {
@@ -150,7 +151,7 @@ func firstBuildSince(events []platform.AppVersionEvent, serviceID string, pushed
 				continue
 			}
 		}
-		if created.Before(pushedAt) {
+		if created.Before(since) {
 			continue
 		}
 		if first == nil || created.Before(firstAt) {
