@@ -109,7 +109,7 @@ func TestTierProjectVariables_IMTierVars_TheProjectGetsOnlyWhatItLacks(t *testin
 	mock := platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
 		{ID: "env-1", Key: "APP_KEY", Content: "the project's own", Sensitive: true},
 		{ID: "env-2", Key: "zeropsSubdomainHost", Content: "abc"},
-	})
+	}).WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
 	keys, err := AddTierProjectVariables(context.Background(), mock, "proj-1", tierWithVariables)
 	if err != nil {
 		t.Fatal(err)
@@ -163,5 +163,50 @@ services: []
 	}
 	if want := []string{"LABEL="}; !slices.Equal(pairs, want) || len(flags) != 0 {
 		t.Errorf("added %v %v, want %v alone: an empty secret is a person's to set, in the field HQ reads first", pairs, flags, want)
+	}
+}
+
+// witness: internal/ops/import_tier.go | if !doc.Project.declares(v.Key) { → if doc.Project.declares(v.Key) {
+// witness: internal/ops/import_tier.go | if ProcessOutcomeOf(stored.Status) != ProcessFinished { → if ProcessOutcomeOf(stored.Status) == ProcessFinished {
+func TestTierServiceVariables_IMTierSvc_AServiceGetsOnlyWhatItLacks(t *testing.T) {
+	t.Parallel()
+	tier := `#zeropsPreprocessor=on
+project:
+  name: shop
+  vault:
+    LOG_LEVEL: info
+services:
+  - hostname: webstage
+    type: nodejs@22
+    vault:
+      API_URL: http://apistage:8080
+      LOG_LEVEL: debug
+      MOVED: by the tier
+      OWN: by the tier
+      SESSION_KEY: {value: <@generateRandomString(<24>)>, sensitive: true}
+    envSecrets:
+      STRIPE_KEY: ""
+`
+	svc := platform.ServiceStack{ID: "svc-web", Name: "webstage"}
+	mockOf := func(status string, own ...platform.ServiceEnvVar) *platform.Mock {
+		return platform.NewMock().WithServices([]platform.ServiceStack{svc}).
+			WithServiceEnv("svc-web", own).
+			WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOG_LEVEL", Content: "info"}, {Key: "moved", Content: "by the Mate"}}).
+			WithProcess(&platform.Process{ID: "proc-envset-svc-web", Status: status})
+	}
+	add := func(mock *platform.Mock) ([]string, error) {
+		return AddTierServiceVariables(t.Context(), mock, "proj-1", tier, svc)
+	}
+	own := platform.ServiceEnvVar{Key: "own", Content: "the service's own"}
+	want := []string{"API_URL", "LOG_LEVEL", "SESSION_KEY"}
+	if keys, err := add(mockOf(platform.ProcessStatusFinished, own)); err != nil || !slices.Equal(keys, want) {
+		t.Errorf("added %v (%v), want %v", keys, err, want)
+	}
+	if keys, err := add(mockOf(platform.ProcessStatusFailed, own)); err == nil || !slices.Equal(keys, want) {
+		t.Errorf("a write Zerops did not finish answers %v (%v), want its keys and the failure", keys, err)
+	}
+	held := mockOf(platform.ProcessStatusFinished, own, platform.ServiceEnvVar{Key: "API_URL"}, platform.ServiceEnvVar{Key: "LOG_LEVEL"}, platform.ServiceEnvVar{Key: "SESSION_KEY"})
+	if keys, err := add(held); err != nil || len(keys) != 0 {
+		t.Errorf("a service holding every variable got %v (%v), want nothing added", keys, err)
 	}
 }

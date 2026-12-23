@@ -71,15 +71,37 @@ func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
 // a project holding it empty would read it as set.
 func TierProjectVariablesToAdd(tierYAML string, has func(key string) bool) (pairs []string, flags map[string]bool, err error) {
 	var doc struct {
-		Project struct {
-			EnvVariables map[string]any `yaml:"envVariables"`
-			EnvSecrets   map[string]any `yaml:"envSecrets"`
-			Vault        map[string]any `yaml:"vault"`
-		} `yaml:"project"`
+		Project tierVariables `yaml:"project"`
 	}
 	if err := yaml.Unmarshal([]byte(tierYAML), &doc); err != nil {
 		return nil, nil, fmt.Errorf("read the tier: %w", err)
 	}
+	return doc.Project.toAdd("project", has)
+}
+
+// tierVariables are the variables a tier writes on its project or on one of
+// its services.
+type tierVariables struct {
+	EnvVariables map[string]any `yaml:"envVariables"`
+	EnvSecrets   map[string]any `yaml:"envSecrets"`
+	Vault        map[string]any `yaml:"vault"`
+}
+
+// declares says the tier writes key here, case aside.
+func (v tierVariables) declares(key string) bool {
+	for _, block := range []map[string]any{v.EnvVariables, v.EnvSecrets, v.Vault} {
+		for declared := range block {
+			if strings.EqualFold(strings.TrimSpace(declared), key) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// toAdd are the variables has names no holder of, by TierProjectVariablesToAdd's rules; scope
+// names the entry in an error.
+func (v tierVariables) toAdd(scope string, has func(key string) bool) (pairs []string, flags map[string]bool, err error) {
 	flags = map[string]bool{}
 	seen := map[string]bool{}
 	for _, block := range []struct {
@@ -87,9 +109,9 @@ func TierProjectVariablesToAdd(tierYAML string, has func(key string) bool) (pair
 		values    map[string]any
 		sensitive bool
 	}{
-		{"project.envVariables", doc.Project.EnvVariables, false},
-		{"project.envSecrets", doc.Project.EnvSecrets, true},
-		{"project.vault", doc.Project.Vault, false},
+		{scope + ".envVariables", v.EnvVariables, false},
+		{scope + ".envSecrets", v.EnvSecrets, true},
+		{scope + ".vault", v.Vault, false},
 	} {
 		for _, key := range slices.Sorted(maps.Keys(block.values)) {
 			raw := block.values[key]
@@ -137,13 +159,90 @@ func AddTierProjectVariables(ctx context.Context, client platform.Client, projec
 	if err != nil || len(pairs) == 0 {
 		return nil, err
 	}
-	if _, err := EnvSetEach(ctx, client, projectID, "", true, pairs, flags); err != nil {
-		return nil, fmt.Errorf("add the tier's project variables: %w", err)
+	keys, err := addTierPairs(ctx, client, projectID, "", pairs, flags)
+	if err != nil {
+		return keys, fmt.Errorf("add the tier's project variables: %w", err)
+	}
+	return keys, nil
+}
+
+// AddTierServiceVariables adds to the service the variables the tier writes on
+// it and it lacks, by the project's rules (AddTierProjectVariables), and names
+// the keys it added. A key the service has any way, its zerops.yaml's among
+// them, is held; so is one the project holds and the tier writes on the
+// service alone: the Mate moved it there, and a service's value would win over it.
+func AddTierServiceVariables(ctx context.Context, client platform.Client, projectID, tierYAML string, svc platform.ServiceStack) ([]string, error) {
+	var doc struct {
+		Project  tierVariables `yaml:"project"`
+		Services []struct {
+			Hostname      string `yaml:"hostname"`
+			tierVariables `yaml:",inline"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(tierYAML), &doc); err != nil {
+		return nil, fmt.Errorf("read the tier: %w", err)
+	}
+	var declared tierVariables
+	for _, entry := range doc.Services {
+		if strings.TrimSpace(entry.Hostname) == svc.Name {
+			declared = entry.tierVariables
+			break
+		}
+	}
+	if len(declared.EnvVariables)+len(declared.EnvSecrets)+len(declared.Vault) == 0 {
+		return nil, nil
+	}
+	own, err := FetchServiceEnv(ctx, client, svc.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read %s's variables: %w", svc.Name, err)
+	}
+	shared, err := client.GetProjectEnv(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("read the project's variables: %w", err)
+	}
+	held := make(map[string]bool, len(own)+len(shared))
+	hold := func(key string) { held[strings.ToUpper(key)] = true }
+	for _, v := range own {
+		hold(v.Key)
+	}
+	for _, v := range shared {
+		if !doc.Project.declares(v.Key) {
+			hold(v.Key)
+		}
+	}
+	pairs, flags, err := declared.toAdd("services."+svc.Name, func(key string) bool { return held[strings.ToUpper(key)] })
+	if err != nil || len(pairs) == 0 {
+		return nil, err
+	}
+	keys, err := addTierPairs(ctx, client, projectID, svc.Name, pairs, flags)
+	if err != nil {
+		return keys, fmt.Errorf("add the tier's variables to %s: %w", svc.Name, err)
+	}
+	return keys, nil
+}
+
+// addTierPairs stores pairs on the service hostname names, on the project for
+// "", and waits until Zerops has them: a restart before then starts without
+// them. It names the keys it stored, also when that wait fails.
+func addTierPairs(ctx context.Context, client platform.Client, projectID, hostname string, pairs []string, flags map[string]bool) ([]string, error) {
+	set, err := EnvSetEach(ctx, client, projectID, hostname, hostname == "", pairs, flags)
+	if err != nil {
+		return nil, err
 	}
 	keys := make([]string, 0, len(pairs))
 	for _, pair := range pairs {
 		key, _, _ := strings.Cut(pair, "=")
 		keys = append(keys, key)
+	}
+	if set.Process == nil || set.Process.ID == "" {
+		return keys, nil
+	}
+	stored, err := PollProcess(ctx, client, set.Process.ID, nil)
+	if err != nil {
+		return keys, fmt.Errorf("follow process %s: %w", set.Process.ID, err)
+	}
+	if ProcessOutcomeOf(stored.Status) != ProcessFinished {
+		return keys, fmt.Errorf("process %s ended %s", stored.ID, stored.Status)
 	}
 	return keys, nil
 }
