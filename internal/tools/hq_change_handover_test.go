@@ -191,6 +191,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 // witness: internal/tools/hq_change_open.go | , Created: opened.Created} → , Created: true}
 func TestOpenChange_HCWordsHeldOpen_AnOpenOverAnOpenChangeNamesTheWordsItReplaces(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for _, handed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("handed=%t", handed), func(t *testing.T) {
 			t.Parallel()
