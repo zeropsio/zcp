@@ -5645,7 +5645,9 @@ mark-oauth` for the VS Code panel. The flag is written only after the agent CLI'
 signed in, so a planted or stale credential file never sets it. Sign-out deletes the OAuth flag and
 an `oauth` auth-type row, never a token's.
 
-The flag decides what is signed in, for every surface, as in the Zerops GUI and the VS Code panel.
+The flag decides what is signed in, for every surface, as in the Zerops GUI and the VS Code panel,
+save that in a Mate a token flag counts only while the environment the agent's own process gets
+carries a token that agent reads and it is not blank (MA-1).
 The five-value state is the welcome panel's matrix, `spec-welcome-mode.md §3`, verbatim.
 
 What zcp writes for agents: the `zerops` MCP server in OpenCode's `~/.config/opencode/opencode.json`,
@@ -5663,7 +5665,7 @@ OpenCode server (`internal/init/init_agents_SENTENCES.md`, `cmd/zcp/work_agents_
 
 | ID | Invariant |
 |---|---|
-| MA-1 | The feed's `state` equals the welcome panel's matrix for every combination of flag/credential; credential files are probed for presence only. |
+| MA-1 | The feed's `state` equals the welcome panel's matrix for every combination of flag/credential, save that a token flag (`ZCP_AGENT_TOKEN_<S>`) counts only while the environment the agent's own process gets (the Mate server's with the instance's Settings rows laid over it) carries a token that agent reads and it is not blank; only Claude Code reads one. Credential files are probed for presence only. |
 | MA-3 | The OAuth flag is written non-sensitive and a legacy sensitive row is replaced (`migrated:true`); sign-out deletes it and an `oauth` auth-type row, never a token's. mate ZS3, ZS4, ZS5. |
 
 ## 10. zcp and HQ
