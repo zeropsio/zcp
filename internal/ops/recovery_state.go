@@ -296,9 +296,9 @@ func deriveRecoveryThen(state RecoveryState, hostname string) string {
 // liveProcessForHostname returns the processId of a live (PENDING/RUNNING/
 // ROLLBACKING/CANCELING) process referencing hostname's service, or "" when
 // none. Reuses ProjectActivity (the single busy-truth owner) rather than a
-// second ad hoc SearchProcesses scan.
+// second scan of its own.
 func liveProcessForHostname(ctx context.Context, client platform.Client, projectID, hostname string) (string, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return "", err
 	}

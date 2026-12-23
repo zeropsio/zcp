@@ -92,7 +92,7 @@ func TestLaunchBaseline_EnvTypeEnumsStayClosed(t *testing.T) {
 	// --- Service envs ---
 	// Pick the first non-system service; any service type works (every
 	// service exposes SYSTEM intrinsics; user-set and yaml-baked vars are USER).
-	services, err := h.client.ListServices(ctx, h.projectID)
+	services, err := h.client.ListServicesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("ListServices: %v", err)
 	}

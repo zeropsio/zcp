@@ -21,12 +21,8 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// ActiveVersionReader reads the platform's name of a stage's active version.
-type ActiveVersionReader func(context.Context, string, string) (string, error)
-
 const (
-	whereVersionEvent = "version"
-	whereNoAnswer     = "no answer in 3 s"
+	whereNoAnswer = "no answer in 3 s"
 	// whereReadBound bounds a checkout's read outside a where call, as long
 	// as where waits (whereNoAnswer).
 	whereReadBound = 3 * time.Second
@@ -39,7 +35,7 @@ type whereEvent struct {
 	baseUnpushed      *int
 	change            *hq.Change
 	envelope          workflow.StateEnvelope
-	ids               map[string]string
+	services          []platform.ServiceStack
 	changes           []workflow.HQRepoChanges
 	standing          string
 	read              ops.DevServerRead
@@ -59,13 +55,12 @@ type whereGatherer struct {
 	rt           runtime.Info
 	aliases      []string
 	now          time.Time
-	active       ActiveVersionReader
 	events       chan whereEvent
 	pending      int
 	env          workflow.StateEnvelope
 	havePreview  bool
 	haveEnvelope bool
-	versions     map[string]whereEvent
+	services     []platform.ServiceStack
 	branches     map[string]whereEvent
 	servers      map[string]ops.DevServerRead
 	work         map[string]ops.DevServerRead
@@ -84,8 +79,8 @@ type whereGatherer struct {
 
 // WhereAnswer reads the facts for a turn without changing a checkout or a
 // supervisor. The caller supplies the shared deadline and the read time.
-func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) (string, error) {
-	answer, _, err := WhereAnswerRepairDue(ctx, deps, rt, aliases, now, active)
+func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time) (string, error) {
+	answer, _, err := WhereAnswerRepairDue(ctx, deps, rt, aliases, now)
 	return answer, err
 }
 
@@ -95,23 +90,23 @@ func WhereAnswer(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, alias
 // first sees HQ's conflict notice, and the repair is zcp's
 // own, never the agent's, so the caller starts it (RunTierRepair) and the
 // agent only ends its turn. The answer itself changes nothing.
-func WhereAnswerRepairDue(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) (string, bool, error) {
-	g := newWhereGatherer(deps, rt, aliases, now, active)
+func WhereAnswerRepairDue(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time) (string, bool, error) {
+	g := newWhereGatherer(deps, rt, aliases, now)
 	if err := g.gather(ctx); err != nil {
 		return "", false, err
 	}
 	return g.render(), g.repairDue, nil
 }
 
-func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time, active ActiveVersionReader) *whereGatherer {
+func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, aliases []string, now time.Time) *whereGatherer {
 	if deps.Client == nil || deps.ProjectID == "" {
 		return nil
 	}
 	return &whereGatherer{
-		deps: deps, rt: rt, aliases: aliases, now: now, active: active,
+		deps: deps, rt: rt, aliases: aliases, now: now,
 		events: make(chan whereEvent, 256), pending: 2,
-		versions: map[string]whereEvent{}, branches: map[string]whereEvent{},
-		servers: map[string]ops.DevServerRead{}, work: map[string]ops.DevServerRead{},
+		branches: map[string]whereEvent{},
+		servers:  map[string]ops.DevServerRead{}, work: map[string]ops.DevServerRead{},
 		refs: map[string]whereEvent{}, hqReads: map[string]whereEvent{},
 		mate: mateStateAsked(rt),
 	}
@@ -159,11 +154,7 @@ func (g *whereGatherer) receive(ctx context.Context) error {
 
 func (g *whereGatherer) start(ctx context.Context) {
 	preview := workflow.WithEnvelopePreview(func(env workflow.StateEnvelope, services []platform.ServiceStack) {
-		ids := make(map[string]string, len(services))
-		for _, service := range services {
-			ids[service.Name] = service.ID
-		}
-		g.send(ctx, whereEvent{kind: "preview", envelope: env, ids: ids})
+		g.send(ctx, whereEvent{kind: "preview", envelope: env, services: services})
 	})
 	deps := g.deps
 	// One read of the Mate's state in HQ serves the envelope's lease starts
@@ -221,7 +212,7 @@ func (g *whereGatherer) render() string {
 }
 
 func (g *whereGatherer) facts() workflow.WhereFacts {
-	facts := whereFacts(g.env, g.versions, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads, g.mate)
+	facts := whereFacts(g.env, g.services, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads, g.mate)
 	facts.OwnStage = g.ownStage
 	facts.Repos = g.repos
 	return facts
@@ -264,15 +255,9 @@ func whereOwnStage(state *hq.MateState) *workflow.WhereOwnStage {
 func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 	switch event.kind {
 	case "preview":
-		g.havePreview, g.env = true, event.envelope
+		g.havePreview, g.env, g.services = true, event.envelope, event.services
 		for _, service := range g.env.Services {
-			if len(service.PairStageHostnames()) == 0 {
-				continue
-			}
-			for _, host := range service.PairStageHostnames() {
-				g.startVersion(ctx, host, event.ids[host])
-			}
-			if !service.DevIsPool {
+			if len(service.PairStageHostnames()) > 0 && !service.DevIsPool {
 				g.startDev(ctx, service.Hostname, service.HQRepo)
 			}
 		}
@@ -287,9 +272,6 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.pending--
 		g.changes, g.standing, g.repairDue, g.repairFailed, g.ownStage, g.repos = event.changes, event.standing, event.repairDue, event.repairFailed, event.ownStage, event.repos
 		g.mate = func() *hq.MateState { return event.state }
-	case whereVersionEvent:
-		g.pending--
-		g.versions[event.host] = event
 	case "branch":
 		g.pending--
 		g.branches[event.host] = event
@@ -335,25 +317,6 @@ func (g *whereGatherer) startLeases(ctx context.Context) {
 			g.startChangeRead(ctx, lease.Alias, lease.HQ.Repo, lease.Branch)
 		}
 	}
-}
-
-func (g *whereGatherer) startVersion(ctx context.Context, host, id string) {
-	if _, exists := g.versions[host]; exists {
-		return
-	}
-	g.versions[host] = whereEvent{value: whereNoAnswer}
-	if id == "" || g.active == nil {
-		g.versions[host] = whereEvent{value: "stage service not read"}
-		return
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	g.pending++
-	go func() {
-		name, err := g.active(ctx, g.deps.ProjectID, id)
-		g.send(ctx, whereEvent{kind: whereVersionEvent, host: host, value: name, err: err})
-	}()
 }
 
 func (g *whereGatherer) startDev(ctx context.Context, host, repo string) {
@@ -555,7 +518,25 @@ func whereStandupSince(rt runtime.Info, statusPath string) string {
 	return status.Standup.StartedAt
 }
 
-func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent, state mateStateOf) workflow.WhereFacts {
+// stageVersionRead is the name of the version the stage host runs, from the
+// project's service list: "" when it runs no deployed one, or why it is not
+// known.
+func stageVersionRead(services []platform.ServiceStack, host string) (version, unread string) {
+	i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == host })
+	switch {
+	case i < 0:
+		return "", "stage service not read"
+	case !services[i].HasDeployedCode():
+		return "", ""
+	case services[i].ActiveAppVersion.Name == nil:
+		return "", "Zerops did not name its version"
+	case *services[i].ActiveAppVersion.Name == "":
+		return "an unnamed version", ""
+	}
+	return *services[i].ActiveAppVersion.Name, ""
+}
+
+func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, branches map[string]whereEvent, servers, work map[string]ops.DevServerRead, changes []workflow.HQRepoChanges, rt runtime.Info, aliases []string, now time.Time, refs, hqReads map[string]whereEvent, state mateStateOf) workflow.WhereFacts {
 	serverStates := make(map[string][]topology.DevServerState, len(servers))
 	for host, read := range servers {
 		serverStates[host] = read.Servers
@@ -582,21 +563,8 @@ func whereFacts(env workflow.StateEnvelope, versions, branches map[string]whereE
 		}
 		repos[service.Hostname] = service.HQRepo
 		for _, stage := range service.WireStages {
-			got, ok := versions[stage.Hostname]
 			item := workflow.WhereStage{Hostname: stage.Hostname, Part: stage.Part}
-			switch {
-			case !ok:
-				item.Unread = whereNoAnswer
-			case got.err != nil:
-				item.Unread = "platform version search failed"
-				if errors.Is(got.err, context.DeadlineExceeded) || errors.Is(got.err, context.Canceled) {
-					item.Unread = whereNoAnswer
-				}
-			case got.kind != whereVersionEvent:
-				item.Unread = got.value
-			default:
-				item.Version = got.value
-			}
+			item.Version, item.Unread = stageVersionRead(services, stage.Hostname)
 			if run, ok := mainRuns[stage.Hostname]; ok {
 				item.MainRun, item.MainFailed, item.MainAddress = run.State, run.FailedCommit, run.Address
 			}

@@ -145,7 +145,7 @@ func gatherLaunchSourceContext(ctx context.Context, client platform.Client, sour
 		}
 	}
 
-	if services, err := ops.ListProjectServices(ctx, client, sourceProjectID); err == nil {
+	if services, err := ops.ListProjectServicesDirect(ctx, client, sourceProjectID); err == nil {
 		for _, s := range services {
 			// A Swarm pool (USER category) and a Zerops Box (STANDARD) are
 			// told apart from a runtime and a managed dependency by type,

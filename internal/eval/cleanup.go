@@ -53,7 +53,7 @@ func CleanupEvalServices(ctx context.Context, client platform.Client, projectID,
 		return fmt.Errorf("cleanup: prefix %q too short (min 2 chars)", prefix)
 	}
 
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return fmt.Errorf("cleanup list services: %w", err)
 	}
@@ -380,7 +380,7 @@ func unmountStaleEntries(ctx context.Context, dir string) {
 // callers re-list immediately before delete (race defense) without
 // duplicating the filter.
 func listDeletableServices(ctx context.Context, client platform.Client, projectID string) ([]platform.ServiceStack, error) {
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, err
 	}

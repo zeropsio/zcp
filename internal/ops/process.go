@@ -318,22 +318,38 @@ func waitServiceProcesses(ctx context.Context, client ProcessGetter, hostname st
 	}, nil
 }
 
-// waitForProcessSet polls each id in the FIXED set to terminal, in order. Returns
-// the per-process final statuses, whether the wait timed out (soft — caller turns
-// it into a TimedOut result), and the id that was still in flight at timeout.
-// ids must already be deduped/non-empty.
+// waitForProcessSet follows every id of the FIXED set to its end at once
+// (FollowEach). Returns the final statuses of those that ended and the ids
+// still in flight when the wait's time was up (soft — the caller turns it into
+// a TimedOut result), both in the order of ids. A read Zerops refused ends the
+// whole wait. ids must already be deduped/non-empty.
 func waitForProcessSet(ctx context.Context, client ProcessGetter, ids []string, onProgress ProgressCallback) (results []ProcessStatusResult, pending []string, err error) {
-	for i, id := range ids {
-		proc, perr := PollProcess(ctx, client, id, onProgress)
-		if perr != nil {
-			if isWaitTimeout(perr) {
-				return results, ids[i:], nil
-			}
-			return nil, nil, fmt.Errorf("wait process %s: %w", id, perr)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ended := make([]*platform.Process, len(ids))
+	FollowEach(ctx, client, ids, onProgress, func(i int, proc *platform.Process, perr error) string {
+		switch {
+		case err != nil:
+		case perr == nil:
+			ended[i] = proc
+			return proc.ActionName + " " + proc.Status
+		case !isWaitTimeout(perr):
+			err = fmt.Errorf("wait process %s: %w", ids[i], perr)
+			cancel()
+		}
+		return ""
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, proc := range ended {
+		if proc == nil {
+			pending = append(pending, ids[i])
+			continue
 		}
 		results = append(results, toStatusResult(proc))
 	}
-	return results, nil, nil
+	return results, pending, nil
 }
 
 // newestProcessOf returns the project's newest process on a service that `of`

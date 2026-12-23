@@ -707,7 +707,7 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 		// Unit tests can pass a nil client when only the SSH shape matters.
 		return nil
 	}
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return err
 	}

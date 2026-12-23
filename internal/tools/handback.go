@@ -1,0 +1,196 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/ops"
+)
+
+// followArg is the argument by which a call asks for the process ids at once.
+const followArg = "follow"
+
+// addFollowedTool registers a tool whose action runs on in processes at
+// Zerops, in both modes of docs/spec-workflows.md §3.6: a call follows them to
+// their end, and one with follow=false hands their ids back (handBackCall).
+func addFollowedTool[In any](srv *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, any]) {
+	schema, _ := tool.InputSchema.(*jsonschema.Schema)
+	if schema == nil {
+		inferred, err := jsonschema.For[In](nil)
+		if err != nil {
+			panic(fmt.Sprintf("%s: input schema: %v", tool.Name, err))
+		}
+		schema = inferred
+	}
+	schema.Properties[followArg] = flexBoolSchema("false: answer at once with the process ids; zerops_process action=wait brings the end. Default true: hold until the end.")
+	tool.InputSchema = schema
+	mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, input In) (*mcp.CallToolResult, any, error) {
+		follow, err := followOf(req)
+		if err != nil {
+			return convertError(err), nil, nil
+		}
+		if follow {
+			return handler(ctx, req, input)
+		}
+		return handBackCall(ctx, func(ctx context.Context) (*mcp.CallToolResult, any, error) { return handler(ctx, req, input) })
+	})
+}
+
+// followOf is the call's follow argument, true when it has none.
+func followOf(req *mcp.CallToolRequest) (bool, error) {
+	if req == nil || req.Params == nil || len(req.Params.Arguments) == 0 {
+		return true, nil
+	}
+	var args struct {
+		Follow *FlexBool `json:"follow"`
+	}
+	if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+		return false, fmt.Errorf("follow: %w", err)
+	}
+	return args.Follow == nil || args.Follow.Bool(), nil
+}
+
+// handedCall is a call that handed its processes back and goes on without its
+// caller. answer is set once done is closed.
+type handedCall struct {
+	processIDs []string
+	done       chan struct{}
+	answer     *mcp.CallToolResult
+}
+
+// HandedCalls are a server's handed calls by each of their process ids. They
+// end with zcp; the processes themselves are Zerops' and stay readable.
+type HandedCalls struct{ byProcess sync.Map }
+
+type handedCallsKey struct{}
+
+// Middleware gives each call the server's handed calls, so a later wait on
+// their processes brings their results. Without it a wait brings the
+// processes' ends alone.
+func (h *HandedCalls) Middleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		return next(context.WithValue(ctx, handedCallsKey{}, h), method, req)
+	}
+}
+
+// handedCallsOf is the calls Middleware gave ctx, or none of its own.
+func handedCallsOf(ctx context.Context) *HandedCalls {
+	if h, ok := ctx.Value(handedCallsKey{}).(*HandedCalls); ok {
+		return h
+	}
+	return &HandedCalls{}
+}
+
+// handedAnswer is the answer of a call that handed its processes back.
+type handedAnswer struct {
+	Processes   []ops.StartedProcess `json:"processes"`
+	Message     string               `json:"message"`
+	NextActions string               `json:"nextActions"`
+}
+
+// handBackCall runs call on and answers its processes as soon as they are
+// known. The rest of the call — the wait and what the change needs after it —
+// goes on in zcp, and its answer waits for zerops_process action=wait. A call
+// that ends before it names a process (refused, nothing to do) answers as any
+// other. A caller gone before a process is named ends the call with it.
+func handBackCall(ctx context.Context, call func(context.Context) (*mcp.CallToolResult, any, error)) (*mcp.CallToolResult, any, error) {
+	handed := &handedCall{done: make(chan struct{})}
+	calls := handedCallsOf(ctx)
+	started := make(chan []ops.StartedProcess, 1)
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	unlink := context.AfterFunc(ctx, cancel)
+	runCtx = ops.WithHandBack(runCtx, func(processes []ops.StartedProcess) {
+		unlink()
+		for _, p := range processes {
+			handed.processIDs = append(handed.processIDs, p.ProcessID)
+		}
+		for _, id := range handed.processIDs {
+			calls.byProcess.Store(id, handed)
+		}
+		started <- processes
+	})
+	var err error
+	go func() {
+		defer cancel()
+		defer close(handed.done)
+		handed.answer, _, err = call(runCtx)
+		if err != nil {
+			handed.answer = convertError(err)
+		}
+	}()
+	select {
+	case processes := <-started:
+		return jsonResult(handedAnswer{
+			Processes:   processes,
+			Message:     "Started, not ended. zcp follows it on and does what the change needs after it.",
+			NextActions: fmt.Sprintf("zerops_process action=\"wait\" processIds=[\"%s\"] answers its end and this call's result.", strings.Join(handed.processIDs, `","`)),
+		}), nil, nil
+	case <-handed.done:
+		return handed.answer, nil, err
+	}
+}
+
+// waitAnswer is the answer of zerops_process action=wait: the processes, and
+// the results of the calls that handed them back.
+type waitAnswer struct {
+	*ops.WaitResult
+	Results []json.RawMessage `json:"results,omitempty"`
+}
+
+// waitWithHanded adds to a settled wait the result of each call that handed
+// back processes, all of which the wait saw end. The call still has its last
+// steps to do then, so its result is waited for while the wait's call holds.
+func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolResult {
+	answer := waitAnswer{WaitResult: waited}
+	if !waited.Settled {
+		return jsonResult(answer)
+	}
+	ended := make([]string, 0, len(waited.Processes))
+	for _, p := range waited.Processes {
+		ended = append(ended, p.ProcessID)
+	}
+	calls := handedCallsOf(ctx)
+	var seen []*handedCall
+	for _, id := range ended {
+		v, _ := calls.byProcess.Load(id)
+		handed, ok := v.(*handedCall)
+		if !ok || slices.Contains(seen, handed) ||
+			slices.ContainsFunc(handed.processIDs, func(id string) bool { return !slices.Contains(ended, id) }) {
+			continue
+		}
+		seen = append(seen, handed)
+		select {
+		case <-handed.done:
+			answer.Results = append(answer.Results, answerText(handed.answer))
+		case <-ctx.Done():
+		}
+	}
+	return jsonResult(answer)
+}
+
+// answerText is a tool result's text, as JSON.
+func answerText(result *mcp.CallToolResult) json.RawMessage {
+	var text string
+	if result != nil {
+		for _, c := range result.Content {
+			if t, ok := c.(*mcp.TextContent); ok {
+				text += t.Text
+			}
+		}
+	}
+	if json.Valid([]byte(text)) {
+		return json.RawMessage(text)
+	}
+	quoted, err := json.Marshal(text)
+	if err != nil {
+		return nil
+	}
+	return quoted
+}

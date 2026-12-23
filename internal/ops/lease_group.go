@@ -309,7 +309,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	}
 	repoURL, err := resolveGroupRepo(d, pools, repo)
 	if err != nil {
-		services, listErr := ListProjectServices(ctx, d.Client, d.ProjectID)
+		services, listErr := ListProjectServicesDirect(ctx, d.Client, d.ProjectID)
 		if listErr != nil {
 			// The repo refusal still holds; a listing error must not hide it.
 			return LeaseAcquireOutcome{}, err
@@ -811,7 +811,7 @@ func resolveGroupPools(ctx context.Context, d LeaseDeps, pools []string, group [
 		members[0].rp = rp
 		return members, nil
 	}
-	services, err := ListProjectServices(ctx, d.Client, d.ProjectID)
+	services, err := ListProjectServicesDirect(ctx, d.Client, d.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}

@@ -205,10 +205,10 @@ func executeExistingProjectMutation(
 	// 4a. The target's current services, read once: the conflict preflight
 	// below matches them against the bundle, and the composer counts what
 	// production already runs as carried, so a launched runtime reading one
-	// is not refused (P-LP-19). Routed through ops.ListProjectServices to
+	// is not refused (P-LP-19). Routed through ops.ListProjectServicesDirect to
 	// satisfy the architecture invariant (CLAUDE.md "tools/eval reach
 	// platform via ops" — single cache/retry/instrumentation site).
-	existingServices, err := ops.ListProjectServices(ctx, target, input.ExistingProjectID)
+	existingServices, err := ops.ListProjectServicesDirect(ctx, target, input.ExistingProjectID)
 	if err != nil {
 		return convertError(fmt.Errorf("existing-project preflight: list services: %w", err), WithRecoveryStatus())
 	}

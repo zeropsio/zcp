@@ -50,9 +50,7 @@ func mateOwnRecipeClient() *platform.Mock {
 		runner, home,
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).
-		WithServicesDirect(services).
-		WithServices(services).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).WithServices(services).
 		WithServiceEnv("svc-agentrunner", []platform.ServiceEnvVar{
 			{Key: "KIOSK_SERVER", Content: "https://appdev-a012-5173.prg1.zerops.app", Type: platform.ServiceEnvUser},
 			{Key: "CLAUDE_CODE_OAUTH_TOKEN", Content: "sk-ant-oat01-fake", Type: platform.ServiceEnvUser, Sensitive: true},

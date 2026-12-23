@@ -20,7 +20,7 @@ type ProcessInput struct {
 func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_process",
-		Description: "Check, wait for, or cancel async work. Mutating tools wait by themselves; use action=\"wait\" with service=<hostname> for work in flight and for a call cut off before its answer: it waits the service's running processes and names its last one once all ended (processId/processIds: specific ones). action=\"cancel\" stops a pending, uploading, waiting or building process; action=\"status\" (default) reads one.",
+		Description: "Check, wait for, or cancel async work. Mutating tools wait by themselves unless follow=false. action=\"wait\": service=<hostname> waits its running processes, or names its last one once all ended, also for a call cut off before its answer; processId/processIds: specific ones. action=\"cancel\" stops a pending, uploading, waiting or building process; action=\"status\" (default) reads one.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Wait for, check, or cancel async process",
 			IdempotentHint:  true,
@@ -61,7 +61,7 @@ func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) 
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			return jsonResult(result), nil, nil
+			return waitWithHanded(ctx, result), nil, nil
 		case "cancel":
 			result, err := ops.CancelProcess(ctx, client, input.ProcessID)
 			if err != nil {

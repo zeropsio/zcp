@@ -179,13 +179,12 @@ func checkServices(t *testing.T, read string, got []ServiceStack, recorded []raw
 }
 
 // RC-DECODE — Every recording in `e2e/recordings/` decodes through ZeropsClient's own reads into the user, the project and every recorded service with its hostname, status and ports as the recording holds them.
-// witness: internal/platform/zerops_mappers.go | Status:            ReadServiceStatus(s.Status.String()), → Status:            ReadServiceStatus(""),
+// witness: internal/platform/zerops_mappers.go | Status:             ReadServiceStatus(s.Status.String()), → Status:             ReadServiceStatus(""),
 func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 	t.Parallel()
 	const (
 		userSchema    = "GET /api/rest/public/user/info"
 		projectSchema = "GET /api/rest/public/project/{id}"
-		searchSchema  = "POST /api/rest/public/service-stack/search"
 		directSchema  = "GET /api/rest/public/project/{id}/service-stack"
 		serviceSchema = "GET /api/rest/public/service-stack/{id}"
 	)
@@ -208,10 +207,6 @@ func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 		ClientID string `json:"clientId"`
 	}
 	decodeRaw(t, raw, projectSchema, &project)
-	var search struct {
-		Items []rawService `json:"items"`
-	}
-	decodeRaw(t, raw, searchSchema, &search)
 	var direct struct {
 		List []rawService `json:"list"`
 	}
@@ -253,12 +248,6 @@ func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 	}
 
 	client.BindOrg(project.ClientID)
-	searched, err := client.ListServices(ctx, project.ID)
-	if err != nil {
-		t.Fatalf("service search: %v", err)
-	}
-	checkServices(t, "service search", searched, search.Items, project.ID)
-
 	listed, err := client.ListServicesDirect(ctx, project.ID)
 	if err != nil {
 		t.Fatalf("project services: %v", err)

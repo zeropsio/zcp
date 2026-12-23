@@ -956,8 +956,8 @@ func TestMountService_AliasShapedName_LookedUpLikeAnyName(t *testing.T) {
 	if len(mounter.states) != 0 {
 		t.Errorf("the mounter was asked to mount a host nothing resolves: %v", mounter.states)
 	}
-	if n := mock.CallCount("ListServices"); n != 1 {
-		t.Errorf("ListServices calls = %d, want the one lookup", n)
+	if n := mock.CallCount("ListServicesDirect"); n != 1 {
+		t.Errorf("ListServicesDirect calls = %d, want the one lookup", n)
 	}
 }
 

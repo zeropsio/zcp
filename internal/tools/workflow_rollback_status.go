@@ -30,7 +30,7 @@ func attachRollbackInfo(ctx context.Context, services []workflow.ServiceSnapshot
 		return
 	}
 	started := time.Now()
-	live, err := ops.ListProjectServices(ctx, client, projectID)
+	live, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return
 	}

@@ -42,9 +42,8 @@ func TestServiceStack_IsSystem(t *testing.T) {
 // import leaves the service ACTIVE with an ACTIVE app version of source NONE
 // and no build (live-verified 2026-09-29 on a Mate added from its group's
 // recipe), so neither the status nor the presence of an app version says
-// code was ever deployed. Only the version's source does — and only the
-// full-DTO reads carry it; the Elasticsearch list's light digest names the
-// id alone, which reads as deployed, as it always has.
+// code was ever deployed. Only the version's source does; a
+// digest that names the id alone reads as deployed, as it always has.
 func TestServiceStack_HasDeployedCode(t *testing.T) {
 	t.Parallel()
 

@@ -155,13 +155,14 @@ func TestAdoptGate_TerminalTarget_Proceeds(t *testing.T) {
 	}
 }
 
-// TestAdoptGate_StaleSearchRow_Proceeds pins the F4 fix: SearchProcesses returns
-// a stale RUNNING row, but GetProcess (authoritative + current) reports the
+// TestAdoptGate_BRStaleRow_Proceeds pins the F4 fix: the project's process list
+// returns a stale RUNNING row, but GetProcess (read a moment later) reports the
 // process FINISHED — the gate freshens and opens, so adopt is not deadlocked.
-func TestAdoptGate_StaleSearchRow_Proceeds(t *testing.T) {
+// witness: internal/tools/adopt_activity_gate.go | return ops.IsProcessLive(p.Status) → return true || ops.IsProcessLive(p.Status)
+func TestAdoptGate_BRStaleRow_Proceeds(t *testing.T) {
 	t.Parallel()
 	procs, _ := liveBuild("id-appdev", "appdev", "stale-proc")
-	// GetProcess says the process is actually FINISHED (search row is stale).
+	// GetProcess says the process is actually FINISHED (the row is stale).
 	freshTerminal := &platform.Process{ID: "stale-proc", Status: platform.ProcessStatusFinished, ActionName: "stack.build"}
 	srv, _ := adoptActivityHarness(t,
 		[]platform.ServiceStack{svcID("id-appdev", "appdev", "nodejs@22")},
@@ -171,7 +172,7 @@ func TestAdoptGate_StaleSearchRow_Proceeds(t *testing.T) {
 		"action": "complete", "step": "discover", "scope": []any{"appdev"},
 	})
 	if result.IsError {
-		t.Fatalf("stale RUNNING search row + FINISHED GetProcess must NOT deadlock adopt; got: %s", getTextContent(t, result))
+		t.Fatalf("stale RUNNING row + FINISHED GetProcess must NOT deadlock adopt; got: %s", getTextContent(t, result))
 	}
 }
 

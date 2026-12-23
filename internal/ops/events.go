@@ -2,13 +2,16 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // EventsResult contains the merged activity timeline.
@@ -70,6 +73,9 @@ type TimelineEvent struct {
 	// nothing for it. Populated only when a LogFetcher was available.
 	BuildLogTail []string `json:"buildLogTail,omitempty"`
 	Hint         string   `json:"hint,omitempty"`
+
+	// appVersionID is the app version of a build or deploy event.
+	appVersionID string
 }
 
 // Event type constants.
@@ -140,8 +146,10 @@ func statusHint(status string, hints map[string]string) string {
 
 const defaultEventsLimit = 50
 
-// Events fetches and merges the project activity timeline.
-// Parallel fetch of processes, app versions, and services. When fetcher
+// Events fetches and merges the project activity timeline from the project's own
+// lists: its services, its processes and its services' app versions. None goes
+// through Zerops' searches, which trail a build by tens of seconds, so a build
+// that just ended is in the timeline. When fetcher
 // is non-nil, failed appVersion events are enriched with structured
 // FailureClass + FailureCause via the deploy-failure classifier — same
 // classification taxonomy the synchronous deploy path produces, so the
@@ -161,40 +169,26 @@ func Events(
 	}
 
 	var (
-		processes     []platform.ProcessEvent
-		appVersions   []platform.AppVersionEvent
-		services      []platform.ServiceStack
-		processErr    error
-		appVersionErr error
-		serviceErr    error
+		processes  []platform.Process
+		services   []platform.ServiceStack
+		processErr error
+		serviceErr error
 	)
 
 	var wg sync.WaitGroup
-	wg.Add(3)
-
-	go func() {
-		defer wg.Done()
-		processes, processErr = client.SearchProcesses(ctx, projectID, limit)
-	}()
-	go func() {
-		defer wg.Done()
-		appVersions, appVersionErr = client.SearchAppVersions(ctx, projectID, limit)
-	}()
-	go func() {
-		defer wg.Done()
-		services, serviceErr = client.ListServices(ctx, projectID)
-	}()
-
+	wg.Go(func() { processes, processErr = client.GetProjectProcessesDirect(ctx, projectID) })
+	wg.Go(func() { services, serviceErr = ListProjectServicesDirect(ctx, client, projectID) })
 	wg.Wait()
 
 	if processErr != nil {
 		return nil, processErr
 	}
-	if appVersionErr != nil {
-		return nil, appVersionErr
-	}
 	if serviceErr != nil {
 		return nil, serviceErr
+	}
+	appVersions, err := timelineAppVersions(ctx, client, services, serviceHostname)
+	if err != nil {
+		return nil, err
 	}
 
 	// Build serviceID -> hostname map.
@@ -245,6 +239,7 @@ func Events(
 	}
 
 	// Map app version events.
+	failed := map[string]*platform.AppVersionEvent{}
 	for i := range appVersions {
 		av := appVersions[i]
 		// Skip startWithoutCode appVersions (Source="NONE", no build info).
@@ -268,42 +263,18 @@ func Events(
 			eventType = eventTypeBuild
 		}
 
-		te := TimelineEvent{
-			Timestamp: av.Created,
-			Type:      eventType,
-			Action:    eventType,
-			Status:    av.Status,
-			Service:   svcName,
-			Hint:      statusHint(av.Status, appVersionHintMap),
+		if FailurePhaseFromStatus(av.Status) != "" {
+			failed[av.ID] = &appVersions[i]
 		}
-
-		// C3 closure: classify failed async builds. The deploy-failure
-		// classifier already handles the synchronous deploy path
-		// (deploy_poll.go); wiring it here gives webhook/actions builds
-		// the same `failureClass` + `failureCause` shape the agent
-		// already knows from sync deploys, so atoms can read one field
-		// regardless of whether the build was ZCP-driven or external.
-		// Skipped when fetcher is nil (test/mock callsites that only
-		// need metadata) or when status isn't a failure.
-		if fetcher != nil {
-			if phase := FailurePhaseFromStatus(av.Status); phase != "" {
-				logs, tail := FetchBuildLogTail(ctx, client, fetcher, projectID, &av, 200, buildLogTailLines)
-				te.BuildLogTail = tail
-				if cls := ClassifyDeployFailure(FailureInput{
-					Phase:     phase,
-					Status:    av.Status,
-					BuildLogs: logs,
-				}); cls != nil {
-					te.FailureClass = string(cls.Category)
-					te.FailureCause = cls.LikelyCause
-					// Parity with the deploy-poll path: carry the grounded
-					// next-step, not just category + cause (Wave-1 gap).
-					te.SuggestedAction = cls.SuggestedAction
-				}
-			}
-		}
-
-		events = append(events, te)
+		events = append(events, TimelineEvent{
+			Timestamp:    av.Created,
+			Type:         eventType,
+			Action:       eventType,
+			Status:       av.Status,
+			Service:      svcName,
+			Hint:         statusHint(av.Status, appVersionHintMap),
+			appVersionID: av.ID,
+		})
 	}
 
 	// Filter by service if specified.
@@ -317,11 +288,14 @@ func Events(
 		events = filtered
 	}
 
-	appVersionCandidates, err := resolveAppVersionCandidates(ctx, client, services, serviceHostname)
-	if err != nil {
-		return nil, err
+	var appVersionCandidates []AppVersionCandidate
+	if serviceHostname != "" {
+		appVersionCandidates = versionCandidates(appVersions)
 	}
-	nameEventAppVersions(ctx, client, projectID, appVersionCandidates)
+	names := BuildVersionNames(processes)
+	for i := range appVersionCandidates {
+		appVersionCandidates[i].Name = names[appVersionCandidates[i].ID]
+	}
 
 	// Sort by parsed instant, descending (parse-compare — see
 	// sortTimelineDescending). Then trim to limit.
@@ -329,7 +303,13 @@ func Events(
 	if len(events) > limit {
 		events = events[:limit]
 	}
-	readProcessErrors(ctx, client, events)
+	if fetcher != nil {
+		for i := range events {
+			if av := failed[events[i].appVersionID]; av != nil {
+				classifyFailedVersion(ctx, client, fetcher, projectID, av, &events[i])
+			}
+		}
+	}
 
 	// Compute counts from filtered+trimmed events.
 	processCount := 0
@@ -355,72 +335,57 @@ func Events(
 	}, nil
 }
 
-// The direct version list has no names; build processes carry the version ID
-// and name. A missing process leaves its version name unknown.
-func nameEventAppVersions(ctx context.Context, client platform.Client, projectID string, candidates []AppVersionCandidate) {
-	if len(candidates) == 0 {
+// timelineAppVersions reads the app versions of the runtime named
+// serviceHostname, or of every runtime of the project when it is "".
+func timelineAppVersions(ctx context.Context, client platform.Client, services []platform.ServiceStack, serviceHostname string) ([]platform.AppVersionEvent, error) {
+	var (
+		wg   sync.WaitGroup
+		read = make([][]platform.AppVersionEvent, len(services))
+		errs = make([]error, len(services))
+	)
+	for i, svc := range services {
+		if svc.IsSystem() || topology.IsManagedService(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) ||
+			serviceHostname != "" && svc.Name != serviceHostname {
+			continue
+		}
+		wg.Go(func() { read[i], errs[i] = client.ListServiceAppVersions(ctx, svc.ID) })
+	}
+	wg.Wait()
+	return slices.Concat(read...), errors.Join(errs...)
+}
+
+// classifyFailedVersion gives a failed build or deploy the diagnosis the
+// synchronous deploy path gives it (deploy_poll.go), so the agent reads one
+// field whether zcp or a push outside it drove the build.
+func classifyFailedVersion(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, av *platform.AppVersionEvent, te *TimelineEvent) {
+	logs, tail := FetchBuildLogTail(ctx, client, fetcher, projectID, av, 200, buildLogTailLines)
+	te.BuildLogTail = tail
+	cls := ClassifyDeployFailure(FailureInput{
+		Phase:     FailurePhaseFromStatus(av.Status),
+		Status:    av.Status,
+		BuildLogs: logs,
+	})
+	if cls == nil {
 		return
 	}
-	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
-	if err != nil {
-		return
-	}
+	te.FailureClass = string(cls.Category)
+	te.FailureCause = cls.LikelyCause
+	// Parity with the deploy-poll path: carry the grounded next-step, not just
+	// category + cause (Wave-1 gap).
+	te.SuggestedAction = cls.SuggestedAction
+}
+
+// BuildVersionNames is the name of each app version processes build, by the
+// version's id. The direct version list has no names; a build process carries
+// its version's.
+func BuildVersionNames(processes []platform.Process) map[string]string {
+	names := map[string]string{}
 	for _, process := range processes {
-		version := process.AppVersion
-		if process.ActionName != "stack.build" || version == nil || version.Name == "" {
-			continue
-		}
-		for i := range candidates {
-			candidate := &candidates[i]
-			if candidate.ID == version.ID {
-				candidate.Name = version.Name
-			}
+		if version := process.AppVersion; process.ActionName == actionStackBuild && version != nil && version.Name != "" {
+			names[version.ID] = version.Name
 		}
 	}
-}
-
-// readProcessErrors fills a failed process's FailReason from its by-ID read
-// where the activity search gave none: the search's process carries only
-// publicMeta.failReason, never the process's `error`, so a failed stack.build
-// reached the timeline with no reason at all (verified 2026-10-16 on a
-// BUILD_FAILED Next.js build). Best-effort: a failed read leaves it empty.
-func readProcessErrors(ctx context.Context, client platform.Client, events []TimelineEvent) {
-	for i := range events {
-		e := &events[i]
-		if e.Type != eventTypeProcess || ProcessOutcomeOf(e.Status) != ProcessFailed || e.FailReason != "" || e.ProcessID == "" {
-			continue
-		}
-		proc, err := client.GetProcess(ctx, e.ProcessID)
-		if err != nil || proc.FailReason == nil {
-			continue
-		}
-		e.FailReason = *proc.FailReason
-	}
-}
-
-// resolveAppVersionCandidates is Events' per-service `appVersions`
-// section (docs/spec-workflows.md §8 R2 / §12.6 GF-8): only populated
-// when the caller scoped the call to one service, by resolving its
-// serviceID from the already-fetched services list and reading the SAME
-// candidate rows ReactivateAppVersion's "does not belong" refusal lists.
-// A hostname with no matching service (typo, or the service was just
-// deleted) returns (nil, nil) rather than erroring — the timeline itself
-// is still valid and useful without it.
-func resolveAppVersionCandidates(ctx context.Context, client platform.Client, services []platform.ServiceStack, serviceHostname string) ([]AppVersionCandidate, error) {
-	if serviceHostname == "" {
-		return nil, nil
-	}
-	for _, s := range services {
-		if s.Name != serviceHostname {
-			continue
-		}
-		candidates, err := AppVersionCandidates(ctx, client, s.ID)
-		if err != nil {
-			return nil, fmt.Errorf("events: %w", err)
-		}
-		return candidates, nil
-	}
-	return nil, nil
+	return names
 }
 
 // mapActionName normalizes a Zerops action name.

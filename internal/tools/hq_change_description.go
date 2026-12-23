@@ -975,7 +975,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the build that takes it in meets it.",
 			what, maskReviewLogCredentials(platform.WordsOf(err)), file)
 	}
-	services, err := ops.ListProjectServices(ctx, deps.Client, deps.ProjectID)
+	services, err := ops.ListProjectServicesDirect(ctx, deps.Client, deps.ProjectID)
 	if err != nil {
 		return unchecked("which services the project runs", err), nil
 	}

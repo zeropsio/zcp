@@ -40,7 +40,7 @@ type ExportEnvelopeOpts struct {
 // problem the way SynthesizeImmediatePhase had (which passed no service
 // context at all).
 //
-// The empty-target branch deliberately skips the ListServices call —
+// The empty-target branch deliberately skips the ListServicesDirect call —
 // scope-prompt is the very response telling the agent which runtime is
 // available, so re-fetching mid-render would be redundant; the handler
 // runs Discover anyway to assemble the runtime list for the response
@@ -49,7 +49,7 @@ type ExportEnvelopeOpts struct {
 // Errors:
 //   - opts.Client == nil with a non-empty target → "client unavailable"
 //   - service not found in project → identifies the missing hostname
-//   - ListServices network/auth failures → wrapped through.
+//   - ListServicesDirect network/auth failures → wrapped through.
 func BuildExportEnvelope(
 	ctx context.Context,
 	targetServiceHostname string,
@@ -67,9 +67,9 @@ func BuildExportEnvelope(
 	if opts.Client == nil {
 		return StateEnvelope{}, fmt.Errorf("BuildExportEnvelope: opts.Client is required for non-empty target %q", targetServiceHostname)
 	}
-	services, err := opts.Client.ListServices(ctx, opts.ProjectID)
+	services, err := opts.Client.ListServicesDirect(ctx, opts.ProjectID)
 	if err != nil {
-		return StateEnvelope{}, fmt.Errorf("BuildExportEnvelope: ListServices: %w", err)
+		return StateEnvelope{}, fmt.Errorf("BuildExportEnvelope: list services: %w", err)
 	}
 	for _, svc := range services {
 		if svc.Name != targetServiceHostname {

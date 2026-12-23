@@ -21,7 +21,7 @@ import (
 //
 // Returns an empty slice (not nil) when the YAML lists hostnames but none
 // match existing services. Errors propagate from the YAML parse and the
-// ListServices call; YAML structural issues (missing services list,
+// ListServicesDirect call; YAML structural issues (missing services list,
 // non-string hostnames) yield an empty result rather than an error so the
 // downstream Import call can produce its own structured error.
 func IdentifyOverrideTargets(

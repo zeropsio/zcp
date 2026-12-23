@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -44,4 +45,47 @@ func FollowProcess(ctx context.Context, client ProcessGetter, id string, onProgr
 		return nil, &StillRunningError{ProcessIDs: []string{id}, Cause: err}
 	}
 	return proc, err
+}
+
+// FollowEach follows the processes ids at once, each by its own wait, and
+// returns when every follow has stopped. ended gets each one as it stops, one
+// at a time, with what FollowProcess answered; the words it returns for one
+// that ended are told as progress beside the count of those that ended,
+// except for the last, whose end is the call's own answer.
+// onProgress may be nil.
+func FollowEach(
+	ctx context.Context,
+	client ProcessGetter,
+	ids []string,
+	onProgress ProgressCallback,
+	ended func(i int, proc *platform.Process, err error) string,
+) {
+	var (
+		mu        sync.Mutex
+		following sync.WaitGroup
+		stopped   int
+		furthest  float64
+	)
+	var tell ProgressCallback
+	if onProgress != nil {
+		tell = func(message string, progress, total float64) {
+			mu.Lock()
+			defer mu.Unlock()
+			furthest = max(furthest, progress)
+			onProgress(message, furthest, total)
+		}
+	}
+	for i, id := range ids {
+		following.Go(func() {
+			proc, err := FollowProcess(ctx, client, id, tell)
+			mu.Lock()
+			defer mu.Unlock()
+			stopped++
+			said := ended(i, proc, err)
+			if said != "" && onProgress != nil && stopped < len(ids) {
+				onProgress(fmt.Sprintf("Process %s: %s, %d of %d ended", id, said, stopped, len(ids)), furthest, 100)
+			}
+		})
+	}
+	following.Wait()
 }

@@ -319,7 +319,7 @@ func (e *UnresolvedRefsError) Error() string {
 // services slice and an optional brownfield-overrides map. Callers
 // that need to use the same services list for follow-on work (e.g.
 // EnvGenerateDotenv's VPN probe) pass services here to avoid a
-// redundant ListServices call. Pass nil to have the builder list
+// redundant ListServicesDirect call. Pass nil to have the builder list
 // services itself when refs need resolving.
 //
 // brownfieldOverrides carries values from a brownfield-adopt pass
@@ -431,7 +431,7 @@ func buildEnvPlanWith(
 	if len(entry.Run.EnvVariables) > 0 {
 		services := preListed
 		if services == nil {
-			listed, listErr := ListProjectServices(ctx, client, projectID)
+			listed, listErr := ListProjectServicesDirect(ctx, client, projectID)
 			if listErr != nil {
 				return nil, fmt.Errorf("build env plan: list services: %w", listErr)
 			}

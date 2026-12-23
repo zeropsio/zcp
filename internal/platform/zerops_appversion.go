@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -160,12 +159,11 @@ func (z *ZeropsClient) GetAppVersionZeropsYaml(ctx context.Context, appVersionID
 	return "", nil
 }
 
-// ListServiceAppVersions reads a service's app-version history via the
-// DIRECT (non-Elasticsearch) GET /service-stack/{id}/app-version — lag-
-// free, unlike the ES-backed SearchAppVersions. Used by
+// ListServiceAppVersions reads a service's app-version history via
+// GET /service-stack/{id}/app-version, which shows a change as soon as
+// Zerops made it. Used by
 // ops.ComputeRecoveryState to read facts about the newest appVersion
-// (ArtifactBuilt/GitProvisioned/HasContainer) right after a mutation,
-// where ES lag could otherwise misclassify a just-settled service.
+// (ArtifactBuilt/GitProvisioned/HasContainer) right after a mutation.
 //
 // Returns newest-first by Sequence descending regardless of what order the
 // platform emits `list` in — callers key off index 0 as "the newest".
@@ -282,34 +280,8 @@ func (z *ZeropsClient) ListServiceAppVersionNames(ctx context.Context, projectID
 	return names, nil
 }
 
-// AppVersionName answers a name read before from memory, else searches the
-// service's versions and keeps every name it reads.
-func (z *ZeropsClient) AppVersionName(ctx context.Context, projectID, serviceID, versionID string) (string, bool, error) {
-	z.versionNamesMu.Lock()
-	name, ok := z.versionNames[versionID]
-	z.versionNamesMu.Unlock()
-	if ok {
-		return name, true, nil
-	}
-	names, err := z.ListServiceAppVersionNames(ctx, projectID, serviceID)
-	if err != nil {
-		return "", false, err
-	}
-	z.versionNamesMu.Lock()
-	defer z.versionNamesMu.Unlock()
-	if z.versionNames == nil {
-		z.versionNames = map[string]string{}
-	}
-	maps.Copy(z.versionNames, names)
-	name, ok = names[versionID]
-	return name, ok, nil
-}
-
 // mapDirectAppVersion projects the SDK's GetAppVersion (as returned by the
-// DIRECT service-stack app-version list) onto AppVersionEvent — the same
-// wire shape ES-backed SearchAppVersions returns (mapEsAppVersionEvent in
-// zerops_event_mappers.go), so callers can treat both sources
-// interchangeably. Both source DTOs carry the same build facts.
+// service's own app-version list) onto AppVersionEvent.
 func mapDirectAppVersion(av output.GetAppVersion) AppVersionEvent {
 	event := AppVersionEvent{
 		ID:             av.Id.TypedString().String(),
@@ -575,46 +547,4 @@ func (z *ZeropsClient) ListUploadingAppVersions(ctx context.Context, projectID, 
 		events = append(events, event)
 	}
 	return events, nil
-}
-
-// ActiveAppVersionName reads the platform's name of the active version of a
-// stage. The search's raw body carries name, which the SDK's DTO omits.
-func (z *ZeropsClient) ActiveAppVersionName(ctx context.Context, projectID, serviceID string) (string, error) {
-	clientID, err := z.OrgID(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read app version organization: %w", err)
-	}
-	filter := body.EsFilter{
-		Search: body.EsFilterSearch{
-			body.EsSearchItem{Name: types.NewString("clientId"), Operator: types.NewString("eq"), Value: types.NewString(clientID)},
-			body.EsSearchItem{Name: types.NewString("projectId"), Operator: types.NewString("eq"), Value: types.NewString(projectID)},
-			body.EsSearchItem{Name: types.NewString("serviceStackId"), Operator: types.NewString("eq"), Value: types.NewString(serviceID)},
-			body.EsSearchItem{Name: types.NewString("status"), Operator: types.NewString("eq"), Value: types.NewString(AppVersionStatusActive)},
-		},
-		Limit: types.NewIntNull(directListLimit),
-	}
-	resp := sdkBase.Post(ctx, z.env, "/api/rest/public/app-version/search", filter)
-	if resp.Err != nil {
-		return "", mapSDKError(resp.Err, "appVersion")
-	}
-	raw := resp.ResponseData.Bytes()
-	if status := resp.HttpResponse.StatusCode; status >= http.StatusMultipleChoices {
-		return "", appVersionAnswerError(status, raw)
-	}
-	var result struct {
-		Items []struct {
-			ServiceID string `json:"serviceStackId"`
-			Status    string `json:"status"`
-			Name      string `json:"name"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return "", fmt.Errorf("decode active app version search: %w", err)
-	}
-	for _, item := range result.Items {
-		if item.ServiceID == serviceID && item.Status == AppVersionStatusActive {
-			return item.Name, nil
-		}
-	}
-	return "", nil
 }

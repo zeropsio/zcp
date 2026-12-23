@@ -118,8 +118,8 @@ func resetRemoteMainEmpty(t *testing.T, env launchLifecycleEnv, hostname string)
 
 // launchResp is the minimal agent-visible response shape the test asserts on.
 type launchResp struct {
-	Status          string `json:"status"`
-	Blockers        []struct {
+	Status   string `json:"status"`
+	Blockers []struct {
 		ID       string `json:"id"`
 		Severity string `json:"severity"`
 		Message  string `json:"message"`

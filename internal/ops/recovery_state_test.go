@@ -194,12 +194,6 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
 				WithServices([]platform.ServiceStack{tt.service}).
-				// Seeds BOTH the ES-backed shape classifier (SearchAppVersions,
-				// via WithAppVersionEvents) and the DIRECT R2 fact reader
-				// (ListServiceAppVersions, via WithServiceAppVersions) with the
-				// same settled history — the scenario this fixture models is a
-				// service whose history has already settled, not one caught
-				// mid-ES-lag.
 				WithAppVersionEvents(tt.serviceAppVersions).
 				WithServiceAppVersions("s1", tt.serviceAppVersions)
 

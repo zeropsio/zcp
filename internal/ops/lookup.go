@@ -8,20 +8,10 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// ListProjectServices is the canonical entry point for upper layers
-// (tools, eval) that need every service in a project. It exists so the
-// dozens of tools/eval sites previously calling client.ListServices
-// directly converge on one ops.* surface — caching, auth fingerprint,
-// retries, or instrumentation can land here without touching every
-// caller. Behavior today is a passthrough.
-func ListProjectServices(ctx context.Context, client platform.Client, projectID string) ([]platform.ServiceStack, error) {
-	return client.ListServices(ctx, projectID)
-}
-
-// ListProjectServicesDirect is ListProjectServices read lag-free: the
-// project's service stacks by direct GET, never the Elasticsearch search that
-// trails writes — for a caller judging state right after an import or a
-// mutation, as ops.Discover does.
+// ListProjectServicesDirect is the one way the upper layers (tools, eval)
+// read every service of a project: the project's own service list, which shows
+// a change as soon as Zerops made it. Caching, retries or instrumentation can
+// land here without touching a caller; today it is a passthrough.
 func ListProjectServicesDirect(ctx context.Context, client platform.Client, projectID string) ([]platform.ServiceStack, error) {
 	return client.ListServicesDirect(ctx, projectID)
 }
@@ -38,7 +28,7 @@ func LookupService(ctx context.Context, client platform.Client, projectID, hostn
 }
 
 // FetchServiceEnv is the canonical entry point for callers that need a
-// service's full env-var list. Like ListProjectServices, it exists so
+// service's full env-var list. Like ListProjectServicesDirect, it exists so
 // upper layers don't reach into platform.Client directly. It is also the one
 // place that decides a row is masked: a value the platform answers with
 // platform.MaskedEnvValue is marked Masked and its Content blanked, so no

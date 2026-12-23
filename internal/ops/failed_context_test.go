@@ -217,7 +217,7 @@ func TestLatestFailedAppVersionContext_WaitingToBuildFallback(t *testing.T) {
 		client := platform.NewMock().
 			WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 			WithAppVersionEvents(waiting).
-			WithProcessEvents([]platform.ProcessEvent{
+			WithProjectProcesses([]platform.Process{
 				{ID: "p-1", ActionName: "stack.build", Status: platform.ProcessStatusFailed,
 					ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}}},
 			})
@@ -235,7 +235,7 @@ func TestLatestFailedAppVersionContext_WaitingToBuildFallback(t *testing.T) {
 		client := platform.NewMock().
 			WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 			WithAppVersionEvents(waiting).
-			WithProcessEvents([]platform.ProcessEvent{
+			WithProjectProcesses([]platform.Process{
 				{ID: "p-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 					ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}}},
 			})

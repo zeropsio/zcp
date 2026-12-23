@@ -13,88 +13,8 @@ import (
 // rfc3339Re matches RFC3339/RFC3339Nano timestamps (contains "T", ends with "Z" or offset).
 var rfc3339Re = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}`)
 
-func TestMapEsProcessEvent_TimestampsRFC3339(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 3, 23, 14, 30, 0, 0, time.UTC)
-	started := now.Add(1 * time.Second)
-	finished := now.Add(5 * time.Second)
-
-	tests := []struct {
-		name         string
-		input        output.EsProcess
-		wantCreated  string
-		wantStarted  *string
-		wantFinished *string
-	}{
-		{
-			name: "all_timestamps_rfc3339",
-			input: output.EsProcess{
-				Created:  types.NewDateTime(now),
-				Started:  types.NewDateTimeNull(started),
-				Finished: types.NewDateTimeNull(finished),
-				Status:   enum.ProcessStatusEnumRunning,
-			},
-			wantCreated:  now.Format(time.RFC3339Nano),
-			wantStarted:  strPtr(started.Format(time.RFC3339Nano)),
-			wantFinished: strPtr(finished.Format(time.RFC3339Nano)),
-		},
-		{
-			name: "nil_optional_timestamps",
-			input: output.EsProcess{
-				Created: types.NewDateTime(now),
-				Status:  enum.ProcessStatusEnumRunning,
-			},
-			wantCreated:  now.Format(time.RFC3339Nano),
-			wantStarted:  nil,
-			wantFinished: nil,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			result := mapEsProcessEvent(tt.input)
-
-			if !rfc3339Re.MatchString(result.Created) {
-				t.Errorf("Created not RFC3339: %q", result.Created)
-			}
-			if result.Created != tt.wantCreated {
-				t.Errorf("Created = %q, want %q", result.Created, tt.wantCreated)
-			}
-
-			if tt.wantStarted != nil {
-				if result.Started == nil {
-					t.Fatal("Started is nil, want non-nil")
-				}
-				if !rfc3339Re.MatchString(*result.Started) {
-					t.Errorf("Started not RFC3339: %q", *result.Started)
-				}
-				if *result.Started != *tt.wantStarted {
-					t.Errorf("Started = %q, want %q", *result.Started, *tt.wantStarted)
-				}
-			} else if result.Started != nil {
-				t.Errorf("Started = %q, want nil", *result.Started)
-			}
-
-			if tt.wantFinished != nil {
-				if result.Finished == nil {
-					t.Fatal("Finished is nil, want non-nil")
-				}
-				if !rfc3339Re.MatchString(*result.Finished) {
-					t.Errorf("Finished not RFC3339: %q", *result.Finished)
-				}
-				if *result.Finished != *tt.wantFinished {
-					t.Errorf("Finished = %q, want %q", *result.Finished, *tt.wantFinished)
-				}
-			} else if result.Finished != nil {
-				t.Errorf("Finished = %q, want nil", *result.Finished)
-			}
-		})
-	}
-}
-
-func TestMapEsProcessEvent_FailReason(t *testing.T) {
+// witness: internal/platform/zerops_mappers.go | if s, ok := fr.(string); ok && s != "" { → if s, ok := fr.(string); ok {
+func TestMapProcess_PMReason_AProcessCarriesItsFailReason(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -127,12 +47,12 @@ func TestMapEsProcessEvent_FailReason(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			input := output.EsProcess{
+			input := output.Process{
 				Created:    types.NewDateTime(time.Now()),
 				Status:     enum.ProcessStatusEnumFailed,
 				PublicMeta: tt.publicMeta,
 			}
-			result := mapEsProcessEvent(input)
+			result := mapProcess(input)
 
 			if tt.wantFailReason == nil {
 				if result.FailReason != nil {

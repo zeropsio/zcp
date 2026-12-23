@@ -224,7 +224,7 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	}
 
 	receive, send := keepAlive(keepAliveInterval, keepAliveGap)
-	srv.AddReceivingMiddleware(s.observe(), s.followRecipe(), s.followRepos(), receive, decodeStringifiedArguments(), alwaysLoadTools())
+	srv.AddReceivingMiddleware(s.observe(), s.followRecipe(), s.followRepos(), receive, (&tools.HandedCalls{}).Middleware, decodeStringifiedArguments(), alwaysLoadTools())
 	srv.AddSendingMiddleware(send)
 	s.registerTools() //nolint:contextcheck // registerTools wires a lazy background schema provider (schemaCache.Get(context.Background())); no request context applies at startup wiring time
 
@@ -793,7 +793,7 @@ func runLocalAutoAdopt(ctx context.Context, client platform.Client, projectID, s
 		logger.Warn("auto-adopt: get project failed", "err", projectErr)
 	}
 
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		logger.Warn("auto-adopt: list services failed", "err", err)
 		return workflow.FormatLocalStateNote(metas, nil, projectName)

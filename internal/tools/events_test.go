@@ -18,7 +18,7 @@ func TestEventsTool_Basic(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "api"},
 		}).
-		WithProcessEvents([]platform.ProcessEvent{
+		WithProjectProcesses([]platform.Process{
 			{ID: "p-1", ActionName: "stack.start", Status: platform.ProcessStatusFinished, Created: "2025-01-01T00:00:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}}},
 		}).
@@ -49,7 +49,7 @@ func TestEventsTool_WithService(t *testing.T) {
 			{ID: "svc-1", Name: "api"},
 			{ID: "svc-2", Name: "db"},
 		}).
-		WithProcessEvents([]platform.ProcessEvent{
+		WithProjectProcesses([]platform.Process{
 			{ID: "p-1", ActionName: "stack.start", Status: platform.ProcessStatusFinished, Created: "2025-01-01T00:00:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}}},
 			{ID: "p-2", ActionName: "stack.start", Status: platform.ProcessStatusFinished, Created: "2025-01-01T01:00:00Z",
@@ -90,7 +90,7 @@ func TestEvents_ServiceFilter_ListsAppVersions(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appstage"},
 		}).
-		WithProcessEvents([]platform.ProcessEvent{}).
+		WithProjectProcesses([]platform.Process{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
 			{ID: "av-new", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 2},
@@ -133,7 +133,7 @@ func TestEvents_NoServiceFilter_OmitsAppVersions(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appstage"},
 		}).
-		WithProcessEvents([]platform.ProcessEvent{}).
+		WithProjectProcesses([]platform.Process{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
 			{ID: "av-new", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
@@ -160,7 +160,7 @@ func TestEventsTool_WithLimit(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{}).
-		WithProcessEvents([]platform.ProcessEvent{}).
+		WithProjectProcesses([]platform.Process{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -176,7 +176,7 @@ func TestEventsTool_WithLimit(t *testing.T) {
 func TestEventsTool_Error(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithError("SearchProcesses", platform.NewPlatformError(platform.ErrAPIError, "API error", ""))
+		WithError("GetProjectProcessesDirect", platform.NewPlatformError(platform.ErrAPIError, "API error", ""))
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterEvents(srv, mock, nil, "proj-1")

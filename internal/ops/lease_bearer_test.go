@@ -106,7 +106,7 @@ func TestLeaseStatus_LPBearerLive_AMateReadsTheLiveEnvAlone(t *testing.T) {
 			fx.deps.MateEnabled = true
 			if tc.status != "" {
 				mock := fx.deps.Client.(*platform.Mock)
-				services, _ := mock.ListServices(t.Context(), "p1")
+				services, _ := mock.ListServicesDirect(t.Context(), "p1")
 				services[0].Status = platform.ReadServiceStatus(tc.status)
 				mock.WithServices(services)
 			}

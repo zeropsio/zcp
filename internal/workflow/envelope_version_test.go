@@ -2,10 +2,8 @@ package workflow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -13,9 +11,10 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// VER-STATES — A stage carries its ACTIVE version on a Mate's envelope only,
-// with a commit only when a commit deploy named it.
-// witness: internal/workflow/compute_envelope.go | if !rt.MateEnabled || read == nil { → if read == nil {
+// VER-STATES — On a Mate a stage's envelope says the version it runs, by the
+// name the project's service list gives it, with a commit only when a commit
+// deploy named it; an unnamed version is left out, and no read is made for it.
+// witness: internal/workflow/compute_envelope.go | ActiveAppVersion.Name == nil { → ActiveAppVersion.Name == nil && false {
 func TestStageVersion_VERStates_ActiveVersionOnly(t *testing.T) {
 	t.Parallel()
 	// The recorded rows (e2e/recordings/project-service-stack.json): an
@@ -23,41 +22,34 @@ func TestStageVersion_VERStates_ActiveVersionOnly(t *testing.T) {
 	const (
 		activeID      = "REC0000000000000000032"
 		placeholderID = "REC0000000000000000044"
-		newerID       = "REC0000000000000000099"
 		devID         = "REC0000000000000000098"
 		created       = "2026-01-01T00:00:00Z"
 		commit        = "0123456789abcdef0123456789abcdef01234567"
 		sha256Commit  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-		newerCommit   = "89abcdef0123456789abcdef0123456789abcdef"
 		candidateHash = "fedcba9876543210fedcba9876543210"
 	)
-	active := &platform.ActiveAppVersionDigest{ID: activeID, Created: created, Source: "CLI", Built: true}
-	placeholder := &platform.ActiveAppVersionDigest{ID: placeholderID, Created: created, Source: platform.AppVersionSourceNone}
+	active := func(name string) *platform.ActiveAppVersionDigest {
+		return &platform.ActiveAppVersionDigest{ID: activeID, Name: &name, Created: created, Source: "CLI", Built: true}
+	}
+	noName := ""
 	for _, tc := range []struct {
 		name   string
 		mate   bool
 		active *platform.ActiveAppVersionDigest
-		names  map[string]string
-		err    error
 		want   *StageVersion
 	}{
-		{"named by a commit deploy", true, active, map[string]string{activeID: "zcp " + commit}, nil,
-			&StageVersion{ID: activeID, Commit: commit, At: created}},
-		{"named by a commit deploy of a SHA-256 commit", true, active, map[string]string{activeID: "zcp " + sha256Commit}, nil,
+		{"named by a commit deploy", true, active("zcp " + commit), &StageVersion{ID: activeID, Commit: commit, At: created}},
+		{"named by a commit deploy of a SHA-256 commit", true, active("zcp " + sha256Commit),
 			&StageVersion{ID: activeID, Commit: sha256Commit, At: created}},
-		{"named by a Review build's candidate", true, active, map[string]string{activeID: "zcp review " + candidateHash}, nil,
-			&StageVersion{ID: activeID, At: created}},
-		{"named by its commit outside a commit deploy", true, active, map[string]string{activeID: commit}, nil,
-			&StageVersion{ID: activeID, At: created}},
-		{"a newer version building or failed above the active one", true, active,
-			map[string]string{newerID: "zcp " + newerCommit, activeID: "zcp " + commit}, nil,
-			&StageVersion{ID: activeID, Commit: commit, At: created}},
-		{"no active version", true, nil, map[string]string{}, nil, nil},
-		{"the startWithoutCode placeholder", true, placeholder, map[string]string{placeholderID: ""}, nil, nil},
-		{"zerops does not answer", true, active, nil, errors.New("app version search: 503 Service Unavailable"), nil},
-		{"zerops refuses", true, active, nil, errors.New("app version search: 403 Forbidden"), nil},
-		{"the search does not return the active version yet", true, active, map[string]string{newerID: "zcp " + newerCommit}, nil, nil},
-		{"not a Mate", false, active, map[string]string{activeID: "zcp " + commit}, nil, nil},
+		{"named by a Review build's candidate", true, active("zcp review " + candidateHash), &StageVersion{ID: activeID, At: created}},
+		{"named by its commit outside a commit deploy", true, active(commit), &StageVersion{ID: activeID, At: created}},
+		{"a version without a name", true, active(""), &StageVersion{ID: activeID, At: created}},
+		{"a list that does not name the active version", true,
+			&platform.ActiveAppVersionDigest{ID: activeID, Created: created, Source: "CLI", Built: true}, nil},
+		{"no active version", true, nil, nil},
+		{"the startWithoutCode placeholder", true,
+			&platform.ActiveAppVersionDigest{ID: placeholderID, Name: &noName, Created: created, Source: platform.AppVersionSourceNone}, nil},
+		{"not a Mate", false, active("zcp " + commit), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -67,37 +59,30 @@ func TestStageVersion_VERStates_ActiveVersionOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 			node := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
-			client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+			devName := "zcp " + commit
+			client := platform.NewMock().WithServices([]platform.ServiceStack{
 				{ID: "dev-id", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node,
-					ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: devID, Created: created, Source: "CLI", Built: true}},
+					ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: devID, Name: &devName, Created: created, Source: "CLI", Built: true}},
 				{ID: "stage-id", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: node, ActiveAppVersion: tc.active},
-			}).WithProject(&platform.Project{ID: "proj-1", Name: "demo"})
-			answers := map[string]map[string]string{"dev-id": {devID: "zcp " + newerCommit}, "stage-id": tc.names}
-			read := func(_ context.Context, serviceID, versionID string) (string, bool, error) {
-				name, ok := answers[serviceID][versionID]
-				return name, ok, tc.err
-			}
+			}).WithProject(&platform.Project{ID: "proj-1", Name: "demo"}).
+				WithError("ListServiceAppVersionNames", errors.New("the envelope searches no versions"))
 			rt := runtime.Info{InContainer: true, ServiceName: "zcp", ProjectID: "proj-1", MateEnabled: tc.mate}
 
-			base, err := ComputeEnvelope(context.Background(), client, dir, "proj-1", rt, fixedTime)
+			got, err := ComputeEnvelope(context.Background(), client, dir, "proj-1", rt, fixedTime)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := ComputeEnvelope(context.Background(), client, dir, "proj-1", rt, fixedTime, WithVersionName(read))
-			if err != nil {
-				t.Fatalf("an envelope with a stage version read: %v", err)
-			}
-			want := base
-			want.Services = slices.Clone(base.Services)
-			for i := range want.Services {
-				if want.Services[i].Hostname == "appstage" {
-					want.Services[i].Version = tc.want
+			for _, svc := range got.Services {
+				want := tc.want
+				if svc.Hostname != "appstage" {
+					want = nil
+				}
+				if !reflect.DeepEqual(svc.Version, want) {
+					t.Errorf("%s carries the version %+v, want %+v", svc.Hostname, svc.Version, want)
 				}
 			}
-			if !reflect.DeepEqual(got, want) {
-				gotJSON, gotErr := json.Marshal(got)
-				wantJSON, wantErr := json.Marshal(want)
-				t.Errorf("envelope differs beyond the stage's version:\n got %s %v\nwant %s %v", gotJSON, gotErr, wantJSON, wantErr)
+			if searched := client.CallCount("ListServiceAppVersionNames"); searched != 0 {
+				t.Errorf("the envelope searched the versions %d times", searched)
 			}
 		})
 	}

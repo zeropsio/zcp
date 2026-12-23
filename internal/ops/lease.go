@@ -483,8 +483,7 @@ func listingResolver(d LeaseDeps) poolResolver {
 }
 
 // resolverFrom resolves pools from services, the project's services as one
-// listing already read — never a listing of its own (each is an ES-backed
-// search, §3.5).
+// listing already read, never a listing of its own.
 func resolverFrom(d LeaseDeps, services []platform.ServiceStack) poolResolver {
 	return func(ctx context.Context, hostname string) (*resolvedPool, error) {
 		svc, err := FindService(services, hostname)

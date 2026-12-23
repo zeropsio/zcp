@@ -630,7 +630,7 @@ func scenarioBaselineHostnames(sc *Scenario) []string {
 // row, the O7 artifact_promotion dev_unchanged row) treats as "no baseline
 // for <host>" → blocked, never a silent pass.
 func (r *Runner) recordScenarioBaseline(ctx context.Context, hostnames []string, result *BehavioralResult) {
-	services, err := r.client.ListServicesDirect(ctx, r.projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, r.client, r.projectID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: scenario baseline: ListServicesDirect: %v\n", err)
 		return

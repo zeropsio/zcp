@@ -889,7 +889,7 @@ func TestEnvGenerateDotenv_YamlRefOverridesDenylist(t *testing.T) {
 // that ref expansion fetches the project's service list once at the start
 // of EnvGenerateDotenv — not lazily per cache miss in the recursive
 // expander. With three distinct cross-service refs the unfixed code called
-// ListServices three times (one per cache miss inside expandRefs).
+// ListServicesDirect three times (one per cache miss inside expandRefs).
 func TestEnvGenerateDotenv_ListServices_CalledOncePerBatch(t *testing.T) {
 	t.Parallel()
 
@@ -928,8 +928,8 @@ func TestEnvGenerateDotenv_ListServices_CalledOncePerBatch(t *testing.T) {
 		t.Fatalf("EnvGenerateDotenv: %v", err)
 	}
 
-	if got := mock.CallCounts["ListServices"]; got != 1 {
-		t.Errorf("ListServices called %d times, want exactly 1 per batch", got)
+	if got := mock.CallCounts["ListServicesDirect"]; got != 1 {
+		t.Errorf("ListServicesDirect called %d times, want exactly 1 per batch", got)
 	}
 }
 

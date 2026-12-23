@@ -151,11 +151,12 @@ func realCaptureConnection(t *testing.T, sessionDir string) *capture.Connection 
 	return connection
 }
 
-// freshThenRealClient wraps a platform.Client so its FIRST ListServicesDirect
-// call (the §10.4 preflight's fresh-target read) always succeeds with an
+// freshThenRealClient wraps a platform.Client so its ListServicesDirect calls
+// up to the end of the seed's cleanup (the §10.4 preflight's fresh-target read,
+// then the cleanup's own look before and after it deletes) succeed with an
 // empty result — the project looks fresh — while every subsequent call (the
 // task-end freeze, or a test's own ordering probe) delegates to the wrapped
-// client unchanged. This lets a test seed a platform.Mock with the
+// client unchanged. noPreflight is for a run that has no §10.4 preflight. This lets a test seed a platform.Mock with the
 // freeze-time state it wants to observe (services, processes, errors)
 // without that same static state also failing the new preflight, which a
 // single static Mock snapshot cannot represent on its own (the same read is
@@ -163,6 +164,7 @@ func realCaptureConnection(t *testing.T, sessionDir string) *capture.Connection 
 // differently each time).
 type freshThenRealClient struct {
 	platform.Client
+	noPreflight  bool
 	mu           sync.Mutex
 	serviceCalls int
 	processCalls int
@@ -171,9 +173,13 @@ type freshThenRealClient struct {
 func (c *freshThenRealClient) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
 	c.mu.Lock()
 	c.serviceCalls++
-	first := c.serviceCalls == 1
+	freshCalls := 3
+	if c.noPreflight {
+		freshCalls = 2
+	}
+	fresh := c.serviceCalls <= freshCalls
 	c.mu.Unlock()
-	if first {
+	if fresh {
 		return nil, nil
 	}
 	return c.Client.ListServicesDirect(ctx, projectID)
@@ -337,7 +343,7 @@ func TestBehavioralOutcome_RequiredFalseAssertion_Failed(t *testing.T) { // non-
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-false-assertion"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -439,7 +445,7 @@ func TestBehavioralOutcome_SimulatorOrLiveProcessUnsettled_NotPassed(t *testing.
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-unsettled"))
 
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectProcesses([]platform.Process{
 			{ID: "p-live", ActionName: "stack.build", Status: platform.ProcessStatusRunning, Created: time.Now().Add(time.Minute).Format(time.RFC3339)},
 		})
@@ -483,7 +489,7 @@ func TestBehavioralOutcome_TaskEndPrecedesRetrospective_Frozen(t *testing.T) { /
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-order"))
 
-	client := &orderProbeClient{Mock: platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}), retroMarker: retroMarker}
+	client := &orderProbeClient{Mock: platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}), retroMarker: retroMarker}
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -549,7 +555,7 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id
 `
 	h.writeClaudeScript(t, script)
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-retro-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -604,7 +610,7 @@ func TestBehavioralOutcome_PersistenceFailure_RetainsEvidenceAndNoCleanup(t *tes
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-persist-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -669,11 +675,10 @@ Finish the offline fixture application.
 	scenarioPath := h.writeScenario(t, scenario)
 	client := &deleteTrackingClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}}).
-		WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}}).
 		WithProcess(&platform.Process{ID: "proc-delete-app-1", ActionName: "delete", Status: platform.ProcessStatusFinished}).
 		WithDeleteRemovesService(true), retroMarker: retroMarker}
 	cfg := h.config()
-	runner := NewRunner(cfg, nil, client, "offline-project")
+	runner := NewRunner(cfg, nil, &freshThenRealClient{Client: client, noPreflight: true}, "offline-project")
 	result, err := runner.RunBehavioralScenario(context.Background(), scenarioPath, "suite")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -700,14 +705,14 @@ Finish the offline fixture application.
 		t.Errorf("advisory = %+v, want a fail service_status finding", doc.Advisory)
 	}
 	if !client.listServicesCalledAfterMarker {
-		t.Fatal("cleanup (ListServices) never ran after the retrospective marker existed")
+		t.Fatal("cleanup never listed the services after the retrospective marker existed")
 	}
 	if _, err := os.Stat(retroMarker); err != nil {
 		t.Fatal("retrospective marker missing — --resume never ran")
 	}
 }
 
-// deleteTrackingClient records whether ListServices ran after the
+// deleteTrackingClient records whether the services were listed after the
 // retrospective marker existed, so observe-mode's "cleanup after
 // retrospective" ordering is independently verifiable (CleanupProject lists
 // services before it deletes any).
@@ -717,11 +722,11 @@ type deleteTrackingClient struct {
 	listServicesCalledAfterMarker bool
 }
 
-func (c *deleteTrackingClient) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
+func (c *deleteTrackingClient) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
 	if _, err := os.Stat(c.retroMarker); err == nil {
 		c.listServicesCalledAfterMarker = true
 	}
-	return c.Mock.ListServices(ctx, projectID)
+	return c.Mock.ListServicesDirect(ctx, projectID)
 }
 
 // TestBehavioralOutcome_MetaPersistenceFailure_Blocked pins the meta.json
@@ -734,7 +739,7 @@ func TestBehavioralOutcome_MetaPersistenceFailure_Blocked(t *testing.T) { // non
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-meta-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -819,7 +824,7 @@ func TestBehavioralOutcome_SnapshotPersistenceFailure_ArtifactsAgree(t *testing.
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-snapshot-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true
@@ -909,7 +914,7 @@ Finish the offline fixture application.
 	defer server.Close()
 
 	client := &baselineOrderClient{agentMarker: agentMarker, Mock: platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "appstage-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true, Ports: []platform.Port{{Port: 80, Scheme: "http"}}},
 			{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 			{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
@@ -964,7 +969,7 @@ func TestBehavioralOutcome_ProcessReadFails_UnsettledBlocked(t *testing.T) { // 
 	h.writeClaudeScript(t, defaultFakeClaudeDone)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-process-read-fails"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	mock.WithError("GetProjectProcessesDirect", errors.New("process read unavailable"))
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
@@ -1032,7 +1037,7 @@ exit 1
 `)
 	t.Setenv("RETRO_MARKER", filepath.Join(h.root, "retro-marker"))
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("required-maxturns"))
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("FAILED")}})
 	cfg := h.config()
 	cfg.Capture = &capture.Connection{CaptureID: "owned", ProxyURL: "http://127.0.0.1:1", SessionDir: t.TempDir()}
 	cfg.CaptureOwned = true

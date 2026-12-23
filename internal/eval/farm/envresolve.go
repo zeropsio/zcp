@@ -162,17 +162,16 @@ func (r *EnvResolver) ensureOSFetched() error {
 
 // fetchServiceEnv looks hostname up in r.projectID and reads its full env
 // as a key->content map (docs/spec-eval-farm.md §3.1 FM-17). The lookup is
-// the project-level direct read, never ops.LookupService: that one runs the
-// service-stack search, scoped to the one clientId GetUserInfo derives —
-// the first org in the token's clientUserList (D11). The account-wide
-// ZCP_FARM_ACCOUNT_TOKEN belongs to more than one org and the farm
-// project's is not the first, so the search sees none of its services. Its error never carries a value — ops's own "not
-// found" / platform errors name services and keys only.
+// the project's own list, never a search: a search is scoped to the first org
+// of the token's clientUserList (D11), and the account-wide
+// ZCP_FARM_ACCOUNT_TOKEN belongs to more than one, the farm project's not the
+// first, so it would see none of its services. Its error never carries a value
+// — ops's own "not found" / platform errors name services and keys only.
 func (r *EnvResolver) fetchServiceEnv(hostname string) (map[string]string, error) {
 	if r.client == nil {
 		return nil, fmt.Errorf("farm: resolve env: no account client available (construct one from ZCP_FARM_ACCOUNT_TOKEN)")
 	}
-	services, err := r.client.ListServicesDirect(r.ctx, r.projectID)
+	services, err := ops.ListProjectServicesDirect(r.ctx, r.client, r.projectID)
 	if err != nil {
 		return nil, fmt.Errorf("farm: resolve env: %w", err)
 	}

@@ -105,7 +105,7 @@ func devServerPublicURLs(ctx context.Context, client platform.Client, projectID 
 	if client == nil {
 		return nil, errNoPlatformClient
 	}
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -147,7 +147,7 @@ func UnsupervisedServerStates(ctx context.Context, client platform.Client, proje
 	if client == nil {
 		return nil, errNoPlatformClient
 	}
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -217,7 +217,7 @@ func leasePreviewAddress(ctx context.Context, client platform.Client, projectID,
 	if client == nil {
 		return "", errNoPlatformClient
 	}
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return "", fmt.Errorf("list services: %w", err)
 	}
@@ -225,14 +225,10 @@ func leasePreviewAddress(ctx context.Context, client platform.Client, projectID,
 	if svc == nil {
 		return "", nil
 	}
-	detail, err := client.GetService(ctx, svc.ID)
-	if err != nil {
-		return "", fmt.Errorf("read pool %s: %w", pool, err)
-	}
-	if requireOn && !detail.SubdomainAccess {
+	if requireOn && !svc.SubdomainAccess {
 		return "", nil
 	}
-	if !slices.ContainsFunc(detail.Ports, func(p platform.Port) bool { return p.Port == port }) {
+	if !slices.ContainsFunc(svc.Ports, func(p platform.Port) bool { return p.Port == port }) {
 		return "", nil
 	}
 	proj, err := client.GetProject(ctx, projectID)

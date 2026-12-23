@@ -187,7 +187,7 @@ func blockedNodePostgresRows(in NodePostgresInput, now time.Time, message string
 func (v NodePostgresVerifier) Verify(ctx context.Context, in NodePostgresInput) []RequiredCheck {
 	now := time.Now().UTC()
 
-	services, err := v.Client.ListServicesDirect(ctx, in.ProjectID)
+	services, err := ops.ListProjectServicesDirect(ctx, v.Client, in.ProjectID)
 	if err != nil {
 		return blockedNodePostgresRows(in, now, fmt.Sprintf("ListServicesDirect failed: %v", err))
 	}

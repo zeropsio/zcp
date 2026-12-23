@@ -112,7 +112,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		}
 		boxDeps = &d
 	}
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_import",
 		Description: "REQUIRES active workflow context (zerops_workflow bootstrap/develop). Import services from YAML into the project. project.vault applies the project's values first; other project.* fields are rejected. A secret-shaped name without its own `sensitive` goes in sensitive, project and services alike. The API validates server-side and returns apiMeta on errors. Blocks until all processes complete; returns final statuses (FINISHED/FAILED).",
 		InputSchema: importInputSchema(),
@@ -453,23 +453,30 @@ func pollImportProcesses(
 ) {
 	finished := 0
 	failed := 0
-	var unseen, unread []string
+	var unseen, unread, ids []string
+	var followed []*ops.ImportProcessOutput
+	var started []ops.StartedProcess
 	for i := range result.Processes {
-		proc := &result.Processes[i]
-		if proc.ProcessID == "" {
-			continue
+		if proc := &result.Processes[i]; proc.ProcessID != "" {
+			ids = append(ids, proc.ProcessID)
+			followed = append(followed, proc)
+			started = append(started, ops.StartedProcess{ProcessID: proc.ProcessID, Action: strings.TrimSpace(proc.ActionName + " " + proc.Service)})
 		}
-		finalProc, err := ops.FollowProcess(ctx, client, proc.ProcessID, onProgress)
-		var running *ops.StillRunningError
-		if errors.As(err, &running) {
-			// Not seen to end: its last status stays and the summary names it.
-			unseen = append(unseen, fmt.Sprintf("%s (%s %s: %s)", proc.ProcessID, proc.ActionName, proc.Service, platform.WordsOf(err)))
-			continue
-		}
+	}
+	ops.TellStarted(ctx, started...)
+	ops.FollowEach(ctx, client, ids, onProgress, func(i int, finalProc *platform.Process, err error) string {
+		proc := followed[i]
 		if err != nil {
-			// Not read at all: no claim it runs, its error is said.
-			unread = append(unread, fmt.Sprintf("%s (%s %s: %s)", proc.ProcessID, proc.ActionName, proc.Service, platform.WordsOf(err)))
-			continue
+			line := fmt.Sprintf("%s (%s %s: %s)", proc.ProcessID, proc.ActionName, proc.Service, platform.WordsOf(err))
+			var running *ops.StillRunningError
+			if errors.As(err, &running) {
+				// Not seen to end: its last status stays and the summary names it.
+				unseen = append(unseen, line)
+			} else {
+				// Not read at all: no claim it runs, its error is said.
+				unread = append(unread, line)
+			}
+			return ""
 		}
 		proc.Status = finalProc.Status
 		proc.FailReason = finalProc.FailReason
@@ -480,8 +487,11 @@ func pollImportProcesses(
 			failed++
 		case ops.ProcessRunning, ops.ProcessUnknown:
 		}
-	}
+		return strings.TrimSpace(proc.ActionName + " " + proc.Service + " " + proc.Status)
+	})
 
+	slices.Sort(unseen) // named in one order, whichever follow stopped first
+	slices.Sort(unread)
 	total := len(result.Processes)
 	if total == 0 {
 		return

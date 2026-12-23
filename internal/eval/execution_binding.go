@@ -163,7 +163,7 @@ func sha256File(path string) (string, error) {
 // live process referencing a service outside that set, or a project-level
 // action with no refs, still refuses.
 func assertFreshTarget(ctx context.Context, client platform.Client, projectID string) error {
-	services, err := client.ListServicesDirect(ctx, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return fmt.Errorf("fresh-target service read: %w", err)
 	}

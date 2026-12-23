@@ -343,7 +343,8 @@ type ServiceSnapshot struct {
 
 	// Version is the version a pair's stage runs, carried on a Mate's
 	// envelope (docs/spec-mate.md §1.7). It is nil on every other snapshot,
-	// on a stage running no deployed code, and when its read did not answer.
+	// on a stage running no deployed code, and when the service list does not
+	// name the version it runs.
 	Version *StageVersion `json:"version,omitempty"`
 }
 

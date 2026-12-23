@@ -69,9 +69,7 @@ func queueRunnerProject(extra ...platform.ServiceStack) *platform.Mock {
 		broker,
 	}, extra...)
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "queue-mate", Status: "ACTIVE", Mode: "LIGHT"}).
-		WithServicesDirect(services).
-		WithServices(services)
+		WithProject(&platform.Project{ID: "p1", Name: "queue-mate", Status: "ACTIVE", Mode: "LIGHT"}).WithServices(services)
 }
 
 // writeQueueRunnerMeta seeds the runner pair the repository pass wired, both

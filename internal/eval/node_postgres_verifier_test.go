@@ -148,7 +148,7 @@ func mockWithSubdomainFixture(extraServices ...platform.ServiceStack) *platform.
 	}
 	services := append([]platform.ServiceStack{svc}, extraServices...)
 	return platform.NewMock().
-		WithServicesDirect(services).
+		WithServices(services).
 		WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "testproj.example.com"})
 }
 
@@ -474,7 +474,7 @@ func TestNodePostgresVerifier_ForeignOrMissingBinding_ZeroDataPlaneCalls(t *test
 		server := httptest.NewServer(app.handler())
 		defer server.Close()
 		// No SubdomainAccess — ResolveSubdomainURL yields "".
-		client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+		client := platform.NewMock().WithServices([]platform.ServiceStack{
 			{ID: "appstage-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: false},
 			{ID: "db-1", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 			{ID: "other-1", Name: "other", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/testhttp"
@@ -78,11 +77,9 @@ func TestGetAppVersionUserData_NewModel_ReturnsUserOnly(t *testing.T) {
 	}
 }
 
-// TestListServiceAppVersions_MapsListNewestFirst pins the DIRECT (non-ES)
-// GET /service-stack/{id}/app-version read (docs/spec-workflows.md §8 R2):
-// ComputeRecoveryState needs a lag-free view of the newest appVersion right
-// after a mutation, unlike SearchAppVersions (ES-backed). Regardless of the
-// order the platform emits `list` in, the wrapper returns newest-first by
+// TestListServiceAppVersions_MapsListNewestFirst pins the service's own
+// version list, GET /service-stack/{id}/app-version (docs/spec-workflows.md §8 R2).
+// Regardless of the order the platform emits `list` in, the wrapper returns newest-first by
 // Sequence so callers can always key off index 0.
 func TestListServiceAppVersions_MapsListNewestFirst(t *testing.T) {
 	t.Parallel()
@@ -170,42 +167,5 @@ func TestRedeployAppVersion_SendsYamlAndSetup_ReturnsProcess(t *testing.T) {
 	}
 	if capturedBody["zeropsYamlSetup"] != "prod" {
 		t.Errorf("zeropsYamlSetup = %v, want %q", capturedBody["zeropsYamlSetup"], "prod")
-	}
-}
-
-// AV-NAME — A version's name never changes, so zcp searches for it once; a version the search does not return yet is asked for again.
-// witness: internal/platform/zerops_appversion.go | maps.Copy(z.versionNames, names) → maps.Copy(z.versionNames, map[string]string{})
-func TestAppVersionName_AVName_ReadOnceIsNotSearchedAgain(t *testing.T) {
-	t.Parallel()
-	var searches atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/api/rest/public/app-version/search" {
-			searches.Add(1)
-			_, _ = io.WriteString(w, `{"items":[{"id":"av-1","name":"zcp abc"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{"id":"user-1","clientUserList":[{"id":"cu-1","clientId":"org-1","userId":"user-1"}]}`)
-	}))
-	t.Cleanup(srv.Close)
-	z := NewZeropsClientOn("token", srv.URL, testhttp.Client(srv))
-
-	for _, tc := range []struct {
-		version, name string
-		found         bool
-		searches      int32
-	}{
-		{"av-1", "zcp abc", true, 1},
-		{"av-1", "zcp abc", true, 1},
-		{"av-2", "", false, 2},
-		{"av-2", "", false, 3},
-	} {
-		name, ok, err := z.AppVersionName(context.Background(), "proj", "svc", tc.version)
-		if err != nil || name != tc.name || ok != tc.found {
-			t.Fatalf("AppVersionName(%s) = %q, %v, %v; want %q, %v", tc.version, name, ok, err, tc.name, tc.found)
-		}
-		if n := searches.Load(); n != tc.searches {
-			t.Errorf("after %s: %d searches, want %d", tc.version, n, tc.searches)
-		}
 	}
 }

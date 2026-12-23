@@ -248,9 +248,8 @@ func TestRunVerification_UsesDirectPlatformReads(t *testing.T) {
 		NoFailedProcesses: true,
 	}}
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{Name: "stale-search-only", Status: platform.ReadServiceStatus("FAILED")}}).
-		WithServicesDirect([]platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}}).
-		WithProcessEvents([]platform.ProcessEvent{{ID: "stale-es", Status: "FAILED"}}).
+		WithServices([]platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithProjectProcesses([]platform.Process{{ID: "stale-es", Status: "FAILED"}}).
 		WithProjectProcesses([]platform.Process{{ID: "direct-ok", Status: "FINISHED"}})
 
 	got := RunVerification(context.Background(), sc, "p1", client, nil, "", time.Time{}, RuntimeInputs{})
@@ -259,9 +258,6 @@ func TestRunVerification_UsesDirectPlatformReads(t *testing.T) {
 	}
 	if client.CallCounts["ListServicesDirect"] != 1 || client.CallCounts["GetProjectProcessesDirect"] != 1 {
 		t.Fatalf("direct calls = services:%d processes:%d, want 1 each", client.CallCounts["ListServicesDirect"], client.CallCounts["GetProjectProcessesDirect"])
-	}
-	if client.CallCounts["ListServices"] != 0 || client.CallCounts["SearchProcesses"] != 0 {
-		t.Fatalf("verification used ES-backed reads: services=%d processes=%d", client.CallCounts["ListServices"], client.CallCounts["SearchProcesses"])
 	}
 }
 
@@ -628,7 +624,7 @@ func TestVerification_UnchangedRow_PerHostname(t *testing.T) {
 	t.Run("via generateRequiredChecks with sc.Verification.Unchanged — one row per hostname", func(t *testing.T) {
 		t.Parallel()
 		sc := &Scenario{Verification: &VerificationConfig{Unchanged: []string{"appstage"}}}
-		client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+		client := platform.NewMock().WithServices([]platform.ServiceStack{
 			{Name: "appstage", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 		})
 		observation := collectPlatformObservation(context.Background(), client, "p1", true, false)
@@ -676,7 +672,7 @@ func TestVerification_UnchangedRow_SupervisorMigration(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			sc := &Scenario{Verification: &VerificationConfig{Unchanged: []string{"appdev"}}}
-			client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+			client := platform.NewMock().WithServices([]platform.ServiceStack{
 				{Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-2"}},
 			})
 			observation := collectPlatformObservation(context.Background(), client, "p1", true, false)
@@ -749,7 +745,7 @@ func writeMCPCallsFixture(t *testing.T, calls []mcpCallFixture) string {
 func TestVerification_UnchangedRow_MissingBaseline_Blocked(t *testing.T) {
 	t.Parallel()
 	sc := &Scenario{Verification: &VerificationConfig{Unchanged: []string{"appstage"}}}
-	client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+	client := platform.NewMock().WithServices([]platform.ServiceStack{
 		{Name: "appstage", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}},
 	})
 	observation := collectPlatformObservation(context.Background(), client, "p1", true, false)
@@ -770,7 +766,7 @@ func TestVerification_UnchangedRow_MissingBaseline_Blocked(t *testing.T) {
 func TestVerification_UnchangedRow_PerHostnameBaseline_IndependentVerdicts(t *testing.T) {
 	t.Parallel()
 	sc := &Scenario{Verification: &VerificationConfig{Unchanged: []string{"hostA", "hostB"}}}
-	client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+	client := platform.NewMock().WithServices([]platform.ServiceStack{
 		{Name: "hostA", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-A-changed"}},
 		{Name: "hostB", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-B-1"}},
 	})
@@ -805,7 +801,7 @@ func TestRunVerification_LaunchShapeAndSecret_RowsAppended(t *testing.T) {
 	client := platform.NewMock().
 		WithUserInfo(&platform.UserInfo{Memberships: []platform.ClientMembership{{ClientID: "u1"}}}).
 		WithProjects([]platform.Project{{ID: "prod1-id", Name: "prod1", ClientID: "u1"}}).
-		WithServicesDirect(nil)
+		WithServices(nil)
 	observation := collectPlatformObservation(context.Background(), client, "p1", false, false)
 	runtime := RuntimeInputs{MCPStreamPaths: []string{"testdata/mcpstream/declared.jsonl"}}
 
@@ -853,7 +849,7 @@ func TestRunVerification_LaunchTokenHashedNeverStored(t *testing.T) {
 	client := platform.NewMock().
 		WithUserInfo(&platform.UserInfo{Memberships: []platform.ClientMembership{{ClientID: "u1"}}}).
 		WithProjects([]platform.Project{{ID: "prod1-id", Name: "prod1", ClientID: "u1"}}).
-		WithServicesDirect([]platform.ServiceStack{})
+		WithServices([]platform.ServiceStack{})
 	observation := collectPlatformObservation(context.Background(), client, "p1", false, false)
 	runtime := RuntimeInputs{LaunchTokenSHA256: digest}
 

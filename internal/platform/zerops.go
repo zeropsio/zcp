@@ -49,11 +49,6 @@ type ZeropsClient struct {
 	// org the pushes read again at each connect.
 	projectID string
 
-	// versionNames are the version names read so far, by version id
-	// (AppVersionName).
-	versionNamesMu sync.Mutex
-	versionNames   map[string]string
-
 	// keyRefused hears Zerops refusing the key (OnKeyRefused).
 	keyRefused keyRefusalHook
 	// base is the transport under the key: the upload, which no request
@@ -347,52 +342,6 @@ func (z *ZeropsClient) GetProject(ctx context.Context, projectID string) (*Proje
 // ---------------------------------------------------------------------------
 // Service discovery
 // ---------------------------------------------------------------------------
-
-func (z *ZeropsClient) ListServices(ctx context.Context, projectID string) ([]ServiceStack, error) {
-	clientID, err := z.OrgID(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Scope to the project server-side. The clientId-only filter spans the
-	// whole account; on the org-wide launch key (projectAdminClient) that
-	// means every service in every project, which the server default page
-	// size can truncate before the client-side projectID filter below runs.
-	// zcli sends the same projectId term on service-stack search.
-	filter := body.EsFilter{
-		Search: body.EsFilterSearch{
-			body.EsSearchItem{
-				Name:     types.NewString("clientId"),
-				Operator: types.NewString("eq"),
-				Value:    types.NewString(clientID),
-			},
-			body.EsSearchItem{
-				Name:     types.NewString("projectId"),
-				Operator: types.NewString("eq"),
-				Value:    types.NewString(projectID),
-			},
-		},
-		Sort: body.EsFilterSort{},
-	}
-
-	resp, err := z.handler.PostServiceStackSearch(ctx, filter)
-	if err != nil {
-		return nil, mapSDKError(err, "service")
-	}
-	out, err := resp.Output()
-	if err != nil {
-		return nil, mapSDKError(err, "service")
-	}
-
-	services := make([]ServiceStack, 0, len(out.Items))
-	for _, s := range out.Items {
-		svc := mapEsServiceStack(s)
-		if svc.ProjectID == projectID {
-			services = append(services, svc)
-		}
-	}
-	return services, nil
-}
 
 func (z *ZeropsClient) GetService(ctx context.Context, serviceID string) (*ServiceStack, error) {
 	pathParam := path.ServiceStackId{Id: uuid.ServiceStackId(serviceID)}

@@ -21,12 +21,12 @@ import (
 // a few dozen services / live processes, so one page of 1000 covers it.
 const directListLimit = 1000
 
-// ListServicesDirect reads the project's service stacks via the DIRECT
-// GET /project/{id}/service-stack endpoint (SDK GetProjectServiceStack),
-// NOT the Elasticsearch-backed /service-stack/search. The direct read
-// reflects authoritative REST state immediately after a mutation, where the
-// ES search lags by several seconds. Each item maps via mapFullServiceStack
-// (the same mapper GetService by-id uses), so the shape matches GetService.
+// ListServicesDirect reads the project's service stacks via
+// GET /project/{id}/service-stack (SDK GetProjectServiceStack), which shows a
+// mutation as soon as Zerops made it; Zerops' service search trails it by
+// seconds, and by tens of seconds after a build. Each item maps via
+// mapFullServiceStack (the same mapper GetService by-id uses), so the shape
+// matches GetService.
 func (z *ZeropsClient) ListServicesDirect(ctx context.Context, projectID string) ([]ServiceStack, error) {
 	pathParam := path.ProjectId{Id: uuid.ProjectId(projectID)}
 	queryParam := query.ListProjectServiceStacks{
@@ -58,12 +58,10 @@ type directProcessErrorResponse struct {
 	Error apiError.Error `json:"error"`
 }
 
-// GetProjectProcessesDirect reads all of a project's processes via the DIRECT
-// GET /project/{id}/process endpoint, NOT the Elasticsearch-backed
-// /process/search. Returns ALL processes (live + terminal) mapped via
+// GetProjectProcessesDirect reads all of a project's processes via
+// GET /project/{id}/process. Returns ALL processes (live + terminal) mapped via
 // mapProcess (each carries the embedded appVersion phase); the caller
-// (ops.ProjectActivity) filters to live + sorts newest-first. Used for live
-// in-flight detection where the ES search lags writes.
+// (ops.ProjectActivity) filters to live + sorts newest-first.
 //
 // Read through directGet, not the generated GetProjectProcess handler: the
 // handler turns a gateway's non-JSON 5xx page into a bare error, where

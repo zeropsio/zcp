@@ -133,7 +133,7 @@ Read the home before new call sites:
 - A `zcp git` relay frame is answered only from zcp-side records and the call's own argv, never the dev checkout's config or ServiceMeta.RemoteURL; HQ mints for any repository the application mounts (`docs/spec-mate.md` §6.8, `TestBrokeredGit_Relay_RemoteAddedInCheckoutConfig_Declined`).
 - A new zcp-devsup ctl verb or flag is a capability: send it only when `ctl version` lists it; a running supervisor can be older than its container's file, and its ctl fails on what it does not know (`TestDevServer_SupervisorWithoutEnvCapability_NotSentEnv`).
 - JSON stdout only, debug stderr; cmd/ CLI exempt (`TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath`).
-- tools/eval/cmd call ops.*, never client ListServices/GetServiceEnv/GetProjectEnv (`TestNoDirectClientCallsInToolsEvalCmd`).
+- tools/eval/cmd call ops.*, never client ListServicesDirect/GetServiceEnv/GetProjectEnv (`TestNoDirectClientCallsInToolsEvalCmd`).
 - vscode-bootstrap template edits require BootstrapExtVersion bump (`TestBootstrapExtVersion_ParityWithManifest`).
 - Service userData writes use hand-rolled platform.CreateServiceEnvVar with sensitive, never SDK UserDataPost/Put: the SDK has Sensitive since zerops-go v1.0.31 but does not scrub a refusal that echoes the secret (`TestCreateServiceEnvVar_SendsSensitiveInBody`).
 - Data Console writes authorize caller X-Write-Token via safety.Policy.AuthorizeWrite, never read bearer/X-Confirm (`docs/spec-dataconsole.md` §5, `TestWriteToken_DualClient_CallerBound`).

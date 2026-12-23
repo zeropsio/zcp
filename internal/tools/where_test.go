@@ -29,7 +29,6 @@ import (
 
 type whereBlockedSSH struct {
 	started chan struct{}
-	version chan struct{}
 	once    sync.Once
 }
 
@@ -141,7 +140,6 @@ func TestWhere_WGStanding_ListsOnlyOpenChanges(t *testing.T) {
 }
 
 func (s *whereBlockedSSH) ExecSSH(ctx context.Context, _, _ string) ([]byte, error) {
-	<-s.version
 	s.once.Do(func() { close(s.started) })
 	<-ctx.Done()
 	return nil, ctx.Err()
@@ -235,12 +233,14 @@ func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
-	stage := platform.ServiceStack{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}
+	running := "main 7e2d4c1"
+	stage := platform.ServiceStack{ID: "svc-stage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
+		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1", Built: true, Source: "CLI", Name: &running}}
 	client := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{pool, stage}).
 		WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test", Sensitive: true}})
 	orchestrator := retireSwarm{containers: []platform.SwarmContainer{{ID: "c-abc", Number: 3, Hostname: "node-id-3.runtime.devpool.zerops", Status: "ACTIVE", LockState: "reserved"}}}
-	ssh := &whereBlockedSSH{started: make(chan struct{}), version: make(chan struct{})}
+	ssh := &whereBlockedSSH{started: make(chan struct{})}
 	deps := ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: dir, SSH: ssh,
 		Swarm: func(string, string) ops.SwarmAPI { return orchestrator }}
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -253,10 +253,7 @@ func TestWhere_WGBound_KeepsIndependentFacts(t *testing.T) {
 		}
 		result := make(chan answer, 1)
 		go func() {
-			text, err := WhereAnswer(ctx, deps, runtime.Info{}, []string{"devpool-3"}, at, func(context.Context, string, string) (string, error) {
-				close(ssh.version)
-				return "main 7e2d4c1", nil
-			})
+			text, err := WhereAnswer(ctx, deps, runtime.Info{}, []string{"devpool-3"}, at)
 			result <- answer{text, err}
 		}()
 		<-ssh.started
@@ -317,7 +314,7 @@ func TestWhere_WGPoolDown_SaysTheCopySleepsAndItsChange(t *testing.T) {
 				WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: "test", Sensitive: true}})
 			deps := ops.LeaseDeps{Client: client, ProjectID: "project", StateDir: dir,
 				Swarm: func(string, string) ops.SwarmAPI { return retireSwarm{} }}
-			answer, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC), nil)
+			answer, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -374,7 +371,7 @@ func TestWhere_WGOneRead_ReadsTheMatesStateOnce(t *testing.T) {
 	counted := &countedHQ{hq: rt.HQ.HTTP}
 	rt.HQ.HTTP = counted
 	deps := ops.LeaseDeps{Client: platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "proj"}), ProjectID: "project", StateDir: dir}
-	if _, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC), nil); err != nil {
+	if _, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	if got := counted.reads.Load(); got != 1 {
@@ -409,7 +406,7 @@ func TestWhere_WGOwnStage_AStageMateKnowsItIsThatStage(t *testing.T) {
 			counted := &countedHQ{hq: hqtest.StateHQ(`{"rev":1,"projectId":"project","appId":"app","repos":[],"changes":[],"chief":null,`+strings.TrimPrefix(app, "{"), nil)}
 			rt.HQ.HTTP = counted
 			deps := ops.LeaseDeps{Client: platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "proj"}), ProjectID: "project", StateDir: dir}
-			answer, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC), nil)
+			answer, err := WhereAnswer(t.Context(), deps, rt, nil, time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -620,7 +617,7 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 				if tc.baseReadFails {
 					ssh.err = errors.New("checkout did not answer")
 				}
-				g := newWhereGatherer(ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", SSH: ssh}, runtime.Info{MateEnabled: true}, nil, time.Time{}, nil)
+				g := newWhereGatherer(ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", SSH: ssh}, runtime.Info{MateEnabled: true}, nil, time.Time{})
 				g.pending = 1
 				err := g.process(context.Background(), whereEvent{kind: "branch", host: "appdev", root: "/var/www", repo: "classic", value: tc.branch, head: head, dirty: tc.dirty})
 				if err != nil {

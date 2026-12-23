@@ -109,7 +109,7 @@ func TestExecutionBinding_NonFreshTarget_ZeroMutation(t *testing.T) { // non-par
 	candidate, sha := h.writeFakeCandidate(t, "#!/bin/sh\nexit 0\n")
 	scenarioPath := h.writeScenario(t, requiredExpectedAppScenario("binding-not-fresh"))
 
-	client := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+	client := platform.NewMock().WithServices([]platform.ServiceStack{
 		{ID: "zcp-1", Name: ProtectedService, Status: platform.ReadServiceStatus("ACTIVE")},
 		{ID: "app-1", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")},
 	})
@@ -145,7 +145,7 @@ func TestExecutionBinding_NonFreshTarget_ZeroMutation(t *testing.T) { // non-par
 func TestExecutionBinding_ControlServiceOwnProcess_IsFresh(t *testing.T) {
 	t.Parallel()
 	client := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "zcp-1", Name: ProtectedService, Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithProjectProcesses([]platform.Process{
@@ -194,7 +194,7 @@ func TestExecutionBinding_ControlServiceBuild_IsFresh_RegardlessOfRefShape(t *te
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
-				WithServicesDirect([]platform.ServiceStack{
+				WithServices([]platform.ServiceStack{
 					{ID: "zcp-1", Name: ProtectedService, Status: platform.ReadServiceStatus("ACTIVE")},
 					{ID: "l7-1", Name: "L7HttpBalancer", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "HTTP_L7_BALANCER"}},
 				}).
@@ -227,7 +227,7 @@ func TestExecutionBinding_RefLessOrBuildOnly_Refused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
-				WithServicesDirect([]platform.ServiceStack{
+				WithServices([]platform.ServiceStack{
 					{ID: "zcp-1", Name: ProtectedService, Status: platform.ReadServiceStatus("ACTIVE")},
 				}).
 				WithProjectProcesses([]platform.Process{tc.proc})
@@ -281,7 +281,7 @@ func TestExecutionBinding_ForeignServiceProcess_StillRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().
-				WithServicesDirect([]platform.ServiceStack{
+				WithServices([]platform.ServiceStack{
 					{ID: "zcp-1", Name: ProtectedService, Status: platform.ReadServiceStatus("ACTIVE")},
 				}).
 				WithProjectProcesses(tc.procs)

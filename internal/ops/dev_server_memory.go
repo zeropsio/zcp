@@ -75,14 +75,12 @@ func readContainerMemory(ctx context.Context, ssh SSHDeployer, hostname string) 
 
 // serviceMaxRAMKB is the RAM the service's autoscaling can grow to (maxRam,
 // GiB) in KiB, 0 when unknown. The cgroup's memory.max is only what is granted
-// now. The project's service list carries only customAutoscaling, which a
-// default-autoscaled service lacks; the service's own detail carries the
-// resolved currentAutoscaling.
+// now.
 func serviceMaxRAMKB(ctx context.Context, client platform.Client, projectID, hostname string) int64 {
 	if client == nil {
 		return 0
 	}
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return 0
 	}
@@ -90,11 +88,7 @@ func serviceMaxRAMKB(ctx context.Context, client platform.Client, projectID, hos
 	if err != nil {
 		return 0
 	}
-	detail, err := client.GetService(ctx, svc.ID)
-	if err != nil {
-		return 0
-	}
-	if a := effectiveAutoscaling(detail); a != nil {
+	if a := effectiveAutoscaling(svc); a != nil {
 		return int64(a.MaxRAM * gbKB)
 	}
 	return 0

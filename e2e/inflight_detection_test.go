@@ -81,8 +81,8 @@ func TestInFlightActivity_LiveBuildTimeline(t *testing.T) {
 	serviceID := importInflightProbe(t, h, ctx, hostname, inflightRecipeRepo)
 	idToHost := map[string]string{serviceID: hostname}
 
-	// 0) The DIRECT list surfaces the just-imported service at-creation (the fix:
-	// discover no longer goes blind during the import while the ES search lags).
+	// 0) The DIRECT list surfaces the just-imported service at-creation, so
+	// discover is never blind during the import.
 	var directSaw bool
 	for i := 0; i < 15 && !directSaw; i++ {
 		svcs, derr := h.client.ListServicesDirect(ctx, h.projectID)
@@ -139,8 +139,7 @@ func TestInFlightActivity_LiveBuildTimeline(t *testing.T) {
 	// 2) ID cross-reference via the DIRECT process source (the one ProjectActivity
 	// uses): the live stack.build process references the target serviceID, and any
 	// OTHER ref (the ephemeral build container) is a distinct id — so target-id
-	// matching is unambiguous. (The ES SearchProcesses would still be empty here —
-	// detection is at-creation, faster than the ES index.)
+	// matching is unambiguous.
 	procs, err := h.client.GetProjectProcessesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("GetProjectProcessesDirect: %v", err)
@@ -196,7 +195,7 @@ func TestInFlightActivity_LiveBuildTimeline(t *testing.T) {
 	if proc != nil {
 		waitForProcessDirect(ctx, h.client, proc.ID)
 	}
-	services, err := h.client.ListServices(ctx, h.projectID)
+	services, err := h.client.ListServicesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("list services after delete: %v", err)
 	}

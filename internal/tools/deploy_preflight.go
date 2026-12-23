@@ -279,7 +279,7 @@ func resolveSetupEntry(doc *ops.ZeropsYmlDoc, setup string, role topology.Mode, 
 
 // preflightEnvRefs validates env var references against live API data for a single target.
 func preflightEnvRefs(ctx context.Context, client platform.Client, projectID, hostname string, entry *ops.ZeropsYmlEntry) []workflow.StepCheck {
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return []workflow.StepCheck{{
 			Name: hostname + "_env_refs", Status: statusPass,
@@ -390,7 +390,7 @@ func preflightEnvUnresolved(ctx context.Context, client platform.Client, project
 		return workflow.StepCheck{Name: name, Status: statusPass,
 			Detail: fmt.Sprintf("env rows unavailable (%v) — unresolved ${...} references unverified; retry after `zcli vpn up`", err)}
 	}
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return unverified(err)
 	}

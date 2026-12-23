@@ -19,8 +19,7 @@ func TestCollectBehavioralPlatformEvidence_DirectPositiveStateAndFreshProcesses(
 	runStart := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	failedReason := "build failed"
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "stale", Name: "stale-search", Status: platform.ReadServiceStatus("FAILED")}}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{
 				ID: "app-1", Name: "appdev", ProjectID: "project-1", Status: platform.ReadServiceStatus("ACTIVE"),
 				SubdomainAccess: true,
@@ -66,9 +65,6 @@ func TestCollectBehavioralPlatformEvidence_DirectPositiveStateAndFreshProcesses(
 	}
 	if client.CallCounts["ListServicesDirect"] != 1 || client.CallCounts["GetProjectProcessesDirect"] != 1 {
 		t.Fatalf("direct call counts = %+v", client.CallCounts)
-	}
-	if client.CallCounts["ListServices"] != 0 || client.CallCounts["SearchProcesses"] != 0 {
-		t.Fatalf("snapshot used ES-backed reads: %+v", client.CallCounts)
 	}
 
 	encoded, err := json.Marshal(snapshot)

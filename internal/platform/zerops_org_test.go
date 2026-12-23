@@ -137,7 +137,8 @@ func TestProjectReads_CarryTheOrgThatOwnsTheProject(t *testing.T) {
 	}
 }
 
-func TestListServices_SearchesTheOrgOfTheBoundProject(t *testing.T) {
+// witness: internal/platform/zerops.go | orgID, err := soleOrg(info.Memberships) → orgID, err := info.Memberships[0].ClientID, error(nil)
+func TestASearch_KPSearchOrg_ReadsTheOrgOfTheBoundProject(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name        string
@@ -172,11 +173,11 @@ func TestListServices_SearchesTheOrgOfTheBoundProject(t *testing.T) {
 				client.BindOrg(tt.bind)
 			}
 
-			_, err := client.ListServices(context.Background(), "proj-b")
+			_, err := client.ListServiceAppVersionNames(context.Background(), "proj-b", "svc-b")
 			if tt.wantCode != "" {
 				var pe *platform.PlatformError
 				if !errors.As(err, &pe) || pe.Code != tt.wantCode {
-					t.Fatalf("ListServices error = %v, want code %s", err, tt.wantCode)
+					t.Fatalf("ListServiceAppVersionNames error = %v, want code %s", err, tt.wantCode)
 				}
 				if len(api.searches) != 0 {
 					t.Errorf("a refused call must not search, got %d searches", len(api.searches))
@@ -184,11 +185,11 @@ func TestListServices_SearchesTheOrgOfTheBoundProject(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("ListServices: %v", err)
+				t.Fatalf("ListServiceAppVersionNames: %v", err)
 			}
 			got := <-api.searches
-			if got.Path != "service-stack/search" || got.ClientID != tt.wantClient {
-				t.Errorf("search = %+v, want service-stack/search with clientId %s", got, tt.wantClient)
+			if got.Path != "app-version/search" || got.ClientID != tt.wantClient {
+				t.Errorf("search = %+v, want app-version/search with clientId %s", got, tt.wantClient)
 			}
 		})
 	}
@@ -203,11 +204,11 @@ func TestAccountClient_SearchesTheConfiguredOrgNotTheFirstMembership(t *testing.
 	}
 	t.Cleanup(admin.Close)
 
-	if _, err := admin.ListServices(context.Background(), "proj-b"); err != nil {
-		t.Fatalf("ListServices: %v", err)
+	if _, err := admin.ListProjects(context.Background()); err != nil {
+		t.Fatalf("ListProjects: %v", err)
 	}
 	if got := <-api.searches; got.ClientID != "org-b" {
-		t.Errorf("service search clientId = %q, want org-b", got.ClientID)
+		t.Errorf("project search clientId = %q, want org-b", got.ClientID)
 	}
 }
 
@@ -261,10 +262,10 @@ func TestNewProjectClient_TargetsTheOrgOwningTheProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewProjectClient: %v", err)
 	}
-	if _, err := client.GetProjectEnv(context.Background(), "proj-b"); err != nil {
-		t.Fatalf("GetProjectEnv: %v", err)
+	if _, err := client.ListServiceAppVersionNames(context.Background(), "proj-b", "svc-b"); err != nil {
+		t.Fatalf("ListServiceAppVersionNames: %v", err)
 	}
 	if got := <-api.searches; got.ClientID != "org-b" {
-		t.Errorf("env search clientId = %q, want org-b", got.ClientID)
+		t.Errorf("version search clientId = %q, want org-b", got.ClientID)
 	}
 }

@@ -1385,10 +1385,10 @@ func TestVerifyAll_SingleListServicesCall(t *testing.T) {
 		t.Errorf("Services count = %d, want 5", len(result.Services))
 	}
 
-	// VerifyAll should call ListServices exactly once, not 1+N times.
-	calls := mock.CallCounts["ListServices"]
+	// VerifyAll should call ListServicesDirect exactly once, not 1+N times.
+	calls := mock.CallCounts["ListServicesDirect"]
 	if calls != 1 {
-		t.Errorf("ListServices called %d times, want 1 (was %d before fix)", calls, 1+len(result.Services))
+		t.Errorf("ListServicesDirect called %d times, want 1 (was %d before fix)", calls, 1+len(result.Services))
 	}
 }
 

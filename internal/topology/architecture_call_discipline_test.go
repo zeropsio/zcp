@@ -25,7 +25,7 @@ type directClientCallViolation struct {
 // upper layers (tools/, eval/, cmd/) MUST reach through ops/ helpers
 // instead of calling on the client directly. The convention is documented
 // in CLAUDE.md ("tools/eval reach platform via ops"); the helpers
-// (ops.ListProjectServices / ops.LookupService / ops.FetchServiceEnv /
+// (ops.ListProjectServicesDirect / ops.LookupService / ops.FetchServiceEnv /
 // inventory.FetchProjectEnvs) own caching, retries, classification, and
 // instrumentation that would be lost if a caller goes around them.
 //
@@ -33,9 +33,9 @@ type directClientCallViolation struct {
 // project layer via inventory.FetchProjectEnvs so the single project-read path
 // (and its future typed availability) can't be bypassed by a raw client call.
 var forbiddenDirectClientMethods = map[string]bool{
-	"ListServices":  true,
-	"GetServiceEnv": true,
-	"GetProjectEnv": true,
+	"ListServicesDirect": true,
+	"GetServiceEnv":      true,
+	"GetProjectEnv":      true,
 }
 
 // scanForDirectClientCalls walks Go files under roots looking for call
@@ -44,7 +44,7 @@ var forbiddenDirectClientMethods = map[string]bool{
 //
 // Test files (*_test.go) are exempt by design: direct platform setup
 // in test helpers is legal (e.g., e2e/helpers_test.go:78 calls
-// ListServices to verify probe state).
+// ListServicesDirect to verify probe state).
 //
 // Production code under the allowed layers (ops/, platform/, workflow/)
 // is also legal — those layers OWN the convention. The caller specifies
@@ -122,8 +122,8 @@ func scanForMethodCalls(roots []string, methods map[string]bool) ([]directClient
 
 // TestNoDirectClientCallsInToolsEvalCmd pins the CLAUDE.md
 // "tools/eval reach platform via ops" convention. tools/, eval/, and
-// cmd/ MUST NOT call client.ListServices or client.GetServiceEnv
-// directly; they go through ops.{ListProjectServices,LookupService,
+// cmd/ MUST NOT call client.ListServicesDirect or client.GetServiceEnv
+// directly; they go through ops.{ListProjectServicesDirect,LookupService,
 // FetchServiceEnv} so caching, retries, and instrumentation land at
 // one site.
 //
@@ -151,7 +151,7 @@ func TestNoDirectClientCallsInToolsEvalCmd(t *testing.T) {
 	for _, v := range violations {
 		t.Errorf(
 			"forbidden direct client call — %s:%d uses %q\n"+
-				"\t→ route through ops.{ListProjectServices,LookupService,FetchServiceEnv}\n"+
+				"\t→ route through ops.{ListProjectServicesDirect,LookupService,FetchServiceEnv}\n"+
 				"\t→ see CLAUDE.md Conventions: \"tools/eval reach platform via ops\"",
 			v.File, v.Line, v.Method,
 		)
@@ -176,7 +176,7 @@ import "context"
 
 type fakeClient struct{}
 
-func (fakeClient) ListServices(ctx context.Context, projectID string) ([]string, error) {
+func (fakeClient) ListServicesDirect(ctx context.Context, projectID string) ([]string, error) {
 	return nil, nil
 }
 func (fakeClient) GetServiceEnv(ctx context.Context, serviceID string) (map[string]string, error) {
@@ -188,7 +188,7 @@ func (fakeClient) GetProjectEnv(ctx context.Context, projectID string) (map[stri
 
 func use(ctx context.Context) {
 	var c fakeClient
-	_, _ = c.ListServices(ctx, "p1")
+	_, _ = c.ListServicesDirect(ctx, "p1")
 	_, _ = c.GetServiceEnv(ctx, "s1")
 	_, _ = c.GetProjectEnv(ctx, "p1")
 }
@@ -202,7 +202,7 @@ func use(ctx context.Context) {
 		t.Fatalf("scanForDirectClientCalls: %v", err)
 	}
 	if len(violations) != 3 {
-		t.Fatalf("expected 3 violations (ListServices + GetServiceEnv + GetProjectEnv), got %d: %+v",
+		t.Fatalf("expected 3 violations (ListServicesDirect + GetServiceEnv + GetProjectEnv), got %d: %+v",
 			len(violations), violations)
 	}
 
@@ -210,7 +210,7 @@ func use(ctx context.Context) {
 	for _, v := range violations {
 		saw[v.Method] = true
 	}
-	for _, want := range []string{"ListServices", "GetServiceEnv", "GetProjectEnv"} {
+	for _, want := range []string{"ListServicesDirect", "GetServiceEnv", "GetProjectEnv"} {
 		if !saw[want] {
 			t.Errorf("scanner did not flag method %q in fixture", want)
 		}
@@ -230,13 +230,13 @@ import "context"
 
 type fakeClient struct{}
 
-func (fakeClient) ListServices(ctx context.Context, projectID string) ([]string, error) {
+func (fakeClient) ListServicesDirect(ctx context.Context, projectID string) ([]string, error) {
 	return nil, nil
 }
 
 func TestSomething(_ context.Context) {
 	var c fakeClient
-	_, _ = c.ListServices(context.Background(), "p1")
+	_, _ = c.ListServicesDirect(context.Background(), "p1")
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "scanner_exempt_test.go"), []byte(src), 0o644); err != nil {

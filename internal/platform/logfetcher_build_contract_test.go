@@ -70,15 +70,21 @@ func pickBuildEvent(t *testing.T) (string, *platform.AppVersionEvent, platform.C
 	projectID := projects[0].ID
 	client.BindOrg(projects[0].ClientID)
 
-	events, err := client.SearchAppVersions(ctx, projectID, 20)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
-		t.Fatalf("SearchAppVersions: %v", err)
+		t.Fatalf("ListServicesDirect: %v", err)
 	}
-	for i := range events {
-		ev := events[i]
-		if ev.Build != nil && ev.Build.ServiceStackID != nil && ev.Build.PipelineStart != nil {
-			t.Logf("using build event: id=%s stackID=%s pipelineStart=%s", ev.ID, *ev.Build.ServiceStackID, *ev.Build.PipelineStart)
-			return projectID, &events[i], client, projects[0].ClientID
+	for _, svc := range services {
+		events, err := client.ListServiceAppVersions(ctx, svc.ID)
+		if err != nil {
+			t.Fatalf("ListServiceAppVersions: %v", err)
+		}
+		for i := range events {
+			ev := events[i]
+			if ev.Build != nil && ev.Build.ServiceStackID != nil && ev.Build.PipelineStart != nil {
+				t.Logf("using build event: id=%s stackID=%s pipelineStart=%s", ev.ID, *ev.Build.ServiceStackID, *ev.Build.PipelineStart)
+				return projectID, &events[i], client, projects[0].ClientID
+			}
 		}
 	}
 	t.Skip("no build event with PipelineStart in recent history")

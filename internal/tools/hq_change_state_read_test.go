@@ -119,7 +119,7 @@ func TestWhere_HCStateRead_NamesUnreadFacts(t *testing.T) {
 				ProjectID: "project", Key: "test-key", StatePath: filepath.Join(dir, "state.json"), HTTP: doer}}
 			project := platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "Where"})
 			answer, err := WhereAnswer(t.Context(), ops.LeaseDeps{Client: project, ProjectID: "project", StateDir: dir},
-				rt, nil, time.Now(), nil)
+				rt, nil, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}

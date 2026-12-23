@@ -656,18 +656,11 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 				failedID = newest.ID
 			}
 		}
-		if svc.ActiveAppVersion == nil && failedID == "" {
-			continue
-		}
-		names, err := p.client.ListServiceAppVersionNames(ctx, p.projectID, svc.ID)
-		if err != nil {
-			continue
-		}
-		if svc.ActiveAppVersion != nil {
-			read.names[svc.ID] = names[svc.ActiveAppVersion.ID]
+		if svc.ActiveAppVersion != nil && svc.ActiveAppVersion.Name != nil {
+			read.names[svc.ID] = *svc.ActiveAppVersion.Name
 		}
 		if failedID != "" {
-			read.failures[svc.ID] = names[failedID]
+			read.failures[svc.ID] = ops.BuildVersionNames(read.processes)[failedID]
 		}
 	}
 }

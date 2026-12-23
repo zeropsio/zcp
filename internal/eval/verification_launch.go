@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -233,10 +234,9 @@ func findLaunchProdProject(ctx context.Context, client platform.Client, name str
 // first_release_is_first_build) against the prod project's runtime
 // services and their appVersion history. Both reads are direct (lag-free,
 // readable with a project-scoped token): ListServicesDirect, then
-// ListServiceAppVersions per runtime. The ES-backed SearchAppVersions is not
-// used — it answered empty for projects with real history.
+// ListServiceAppVersions per runtime.
 func evaluateLaunchProdRuntimeRows(ctx context.Context, client platform.Client, projectID string) []RequiredCheck {
-	services, err := client.ListServicesDirect(ctx, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		msg := fmt.Sprintf("ListServicesDirect failed: %v", err)
 		return []RequiredCheck{
@@ -351,13 +351,13 @@ func launchShapeRuntimeRow(field, scope string, fails []string, expected string)
 	if len(fails) == 0 {
 		return RequiredCheck{
 			ID: launchShapeRowID(field), Check: "launch_shape", Scope: scope,
-			Result: CheckPassed, Expected: expected, Observed: "none", Source: "SearchAppVersions",
+			Result: CheckPassed, Expected: expected, Observed: "none", Source: "ListServiceAppVersions",
 			Message: "no violation found",
 		}
 	}
 	return RequiredCheck{
 		ID: launchShapeRowID(field), Check: "launch_shape", Scope: scope,
-		Result: CheckFailed, Expected: expected, Observed: strings.Join(fails, "; "), Source: "SearchAppVersions",
+		Result: CheckFailed, Expected: expected, Observed: strings.Join(fails, "; "), Source: "ListServiceAppVersions",
 		Message: strings.Join(fails, "; "),
 	}
 }

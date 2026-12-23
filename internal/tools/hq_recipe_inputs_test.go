@@ -61,9 +61,7 @@ func medusaLikeProject(extra ...platform.ServiceStack) *platform.Mock {
 		mailpit, db, storage, search,
 	}, extra...)
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).
-		WithServicesDirect(services).
-		WithServices(services).
+		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).WithServices(services).
 		WithProjectEnv([]platform.ProjectEnvVar{
 			{Key: "API_URL", Content: "https://appstage-${zeropsSubdomainHost}-3000.prg1.zerops.app", Type: platform.ProjectEnvUser},
 			{Key: "JWT_SECRET", Content: "live-jwt-value-0123456789", Type: platform.ProjectEnvUser, Sensitive: true},

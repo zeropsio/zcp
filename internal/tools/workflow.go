@@ -924,7 +924,7 @@ func handleReset(ctx context.Context, engine *workflow.Engine, client platform.C
 	var liveServices []platform.ServiceStack
 	livenessKnown := false
 	if client != nil {
-		if live, listErr := ops.ListProjectServices(ctx, client, projectID); listErr == nil {
+		if live, listErr := ops.ListProjectServicesDirect(ctx, client, projectID); listErr == nil {
 			liveServices = live
 			preserved.LiveServices = len(live)
 			livenessKnown = true
@@ -1150,14 +1150,14 @@ func pruneOrphanMetasBeforeBootstrap(ctx context.Context, client platform.Client
 	if client == nil || projectID == "" || stateDir == "" {
 		return nil
 	}
-	live, err := ops.ListProjectServices(ctx, client, projectID)
+	live, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil
 	}
 	return workflow.PruneServiceMetas(stateDir, liveHostnamesMap(live))
 }
 
-// listExistingServices is a best-effort wrapper around ops.ListProjectServices
+// listExistingServices is a best-effort wrapper around ops.ListProjectServicesDirect
 // that tolerates a nil client (test fixtures without platform access). In a
 // Mate it passes a change's previews by: bootstrap and adopt discovery never
 // offer one (passPreviews).
@@ -1165,7 +1165,7 @@ func listExistingServices(ctx context.Context, client platform.Client, projectID
 	if client == nil || projectID == "" {
 		return nil, nil
 	}
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list existing services: %w", err)
 	}

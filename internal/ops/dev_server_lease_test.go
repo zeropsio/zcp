@@ -174,7 +174,7 @@ func TestLeasePreviewURL_BuiltFromThePoolsSubdomainAndThePreviewPort(t *testing.
 		})
 	}
 
-	// witness: internal/ops/dev_server_envelope.go | if requireOn && !detail.SubdomainAccess { → if false {
+	// witness: internal/ops/dev_server_envelope.go | if requireOn && !svc.SubdomainAccess { → if false {
 	t.Run("the pool's subdomain is off", func(t *testing.T) {
 		t.Parallel()
 		off := poolClient(0, httpPorts...)

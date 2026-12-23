@@ -89,13 +89,13 @@ func TestSeedSettled_TolerantOfFailed(t *testing.T) {
 		}).
 		WithProcess(&platform.Process{ID: "proc-import-1", Status: "FAILED"})
 	// SeedSettled calls SeedEmpty first; mock starts empty so no delete dance is
-	// needed. After ImportServices the test arranges ListServices to report the
+	// needed. After ImportServices the test arranges ListServicesDirect to report the
 	// api stack in FAILED so waitAllSettled returns immediately.
 	mock = mock.WithServices([]platform.ServiceStack{
 		{ID: "svc-failed", Name: "api", Status: platform.ReadServiceStatus("FAILED"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}},
 	})
-	// Note: the mock's ListServices returns this list both before AND after
+	// Note: the mock's ListServicesDirect returns this list both before AND after
 	// the cleanup step. Cleanup tries to delete each non-system service; the
 	// helper below registers the delete-process FINISHED so cleanup stops
 	// looping. WithDeleteRemovesService removes the service from the mock's
@@ -267,7 +267,7 @@ func (f *fakeSeedExpectExecer) ExecSSH(_ context.Context, hostname, command stri
 func TestSeed_ExpectMismatch_BlocksPreparation(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectProcesses([]platform.Process{
 			{ID: "proc-deploy", ActionName: "stack.deploy", Status: "FINISHED", ServiceStacks: []platform.ServiceStackRef{{Name: "api"}}},
 		})
@@ -294,7 +294,7 @@ func TestSeed_ExpectMismatch_BlocksPreparation(t *testing.T) {
 func TestSeed_ExpectMatch_ProceedsToSpawn(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithProjectProcesses([]platform.Process{
 			{ID: "proc-deploy", ActionName: "stack.deploy", Status: "FINISHED", ServiceStacks: []platform.ServiceStackRef{{Name: "api"}}},
 		})

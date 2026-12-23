@@ -103,7 +103,7 @@ func handleDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 	var liveHostnames map[string]bool
 	var liveServices []platform.ServiceStack
 	if client != nil {
-		services, listErr := ops.ListProjectServices(ctx, client, projectID)
+		services, listErr := ops.ListProjectServicesDirect(ctx, client, projectID)
 		if listErr == nil {
 			liveServices = services
 			liveHostnames = make(map[string]bool, len(services))
@@ -475,7 +475,7 @@ func mateStandUpStages(ctx context.Context, client platform.Client, projectID st
 	}
 	live := map[string]*platform.ServiceStack{}
 	if client != nil {
-		if services, err := client.ListServicesDirect(ctx, projectID); err == nil {
+		if services, err := ops.ListProjectServicesDirect(ctx, client, projectID); err == nil {
 			for i := range services {
 				live[services[i].Name] = &services[i]
 			}

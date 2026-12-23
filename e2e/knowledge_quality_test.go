@@ -182,7 +182,7 @@ func TestE2E_KnowledgeQuality(t *testing.T) {
 		t.Fatal("embedded import schema has no service types")
 	}
 
-	services, err := h.client.ListServices(ctx, h.projectID)
+	services, err := h.client.ListServicesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("list services: %v", err)
 	}

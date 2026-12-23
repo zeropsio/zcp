@@ -62,30 +62,6 @@ func TestDiscover_AllServices(t *testing.T) {
 	}
 }
 
-// TestDiscover_ReadsDirectNotES pins that Discover sources its service list from
-// the DIRECT (lag-free) ListServicesDirect, NOT the Elasticsearch ListServices.
-// A just-imported service is visible to the direct read seconds before ES
-// indexes it; the mock models that by seeding ONLY the direct list. If Discover
-// regressed to ListServices, it would return zero services here.
-func TestDiscover_ReadsDirectNotES(t *testing.T) {
-	t.Parallel()
-	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
-		WithServices(nil). // ES list empty (not yet indexed)
-		WithServicesDirect([]platform.ServiceStack{
-			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
-				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-		})
-
-	result, err := Discover(context.Background(), mock, "proj-1", "", false, false, false)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	if len(result.Services) != 1 || result.Services[0].Hostname != "appdev" {
-		t.Fatalf("Discover must read the DIRECT list (appdev), got %+v", result.Services)
-	}
-}
-
 // TestDiscover_FiltersBuildContainersFromDirectList pins that the BUILD-category
 // rows the direct GET /project/{id}/service-stack returns (ephemeral build
 // containers, present once a build runs) are filtered out via IsSystem and never
@@ -94,7 +70,7 @@ func TestDiscover_FiltersBuildContainersFromDirectList(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			{ID: "svc-build", Name: "buildappdevv123", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
@@ -126,7 +102,7 @@ func TestDiscover_RuntimeDeployedFlag(t *testing.T) {
 	placeholder := &platform.ActiveAppVersionDigest{ID: "av-none", Source: platform.AppVersionSourceNone}
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			runtime("s1", "appdev", "alpine/nodejs@24", placeholder),
 			runtime("s2", "appstage", "alpine/nodejs@24", &platform.ActiveAppVersionDigest{ID: "av-cli", Source: "CLI", Built: true}),
 			runtime("s3", "mailpit", "alpine@3.24", placeholder),
@@ -208,7 +184,7 @@ func TestDiscover_ModeNotSerializedToAgent(t *testing.T) {
 func TestDiscover_SingleService_Found(t *testing.T) {
 	t.Parallel()
 
-	// ListServices returns minimal info (only CustomAutoscaling — often nulls/zeros).
+	// ListServicesDirect returns minimal info (only CustomAutoscaling — often nulls/zeros).
 	services := []platform.ServiceStack{
 		{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},

@@ -2011,7 +2011,6 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 			preview.Ports = []platform.Port{{Port: 3000, Scheme: "http"}}
 			mock := previewTestServices(d.client.(*platform.Mock), preview).
 				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: status, Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
-				WithError("SearchAppVersions", errors.New("search unavailable")).
 				WithProjectProcesses([]platform.Process{reviewTestProcess(previewTestVersion, "FAILED")}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
 				WithServiceEnv("preview", append(previewTestMark(7, "apistage"), []platform.ServiceEnvVar{

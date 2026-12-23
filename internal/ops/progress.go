@@ -312,6 +312,7 @@ func pollBuildFollowing(
 		build := deployBuild(versions, buildFrom)
 		if buildAppeared(build) {
 			stopEnd(build.Status)
+			tellBuildStarted(ctx, client, build)
 		} else if w := word.Load(); w != nil && w.seen && w.rc != 0 {
 			return build, false, &PushEndedError{ServiceID: serviceStackID, ExitCode: w.rc, Words: w.words}
 		}

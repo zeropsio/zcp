@@ -193,7 +193,7 @@ func holdSyncLeases(t *testing.T, gf *groupFixture, recs []leaseRecord) {
 	if !ok {
 		t.Fatal("holdSyncLeases: the fixture's client is not a *platform.Mock")
 	}
-	services, err := mock.ListServices(context.Background(), "p1")
+	services, err := mock.ListServicesDirect(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}

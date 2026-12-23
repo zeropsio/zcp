@@ -273,7 +273,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 	if options.aiKey != nil {
 		actions += ", ai-key (the organization's AI key into the Shared vault, unseen)"
 	}
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_env",
 		Description: "Manage the vault: " + vaults + ". Actions: " + actions + ". An app has its service's own values by name. Others need a run.envVariables line: `NAME: ${KEY}` for a Shared one, `${host_KEY}`. set: sensitive per key, expands <@...>, 'stored' verifies. set/delete restart the key's readers unless skipRestart=true",
 		InputSchema: envInputSchema(options.aiKey != nil, options.asks),
@@ -618,7 +618,7 @@ func planRestart(ctx context.Context, client platform.Client, projectID string, 
 	if plan.ownVault {
 		return plan
 	}
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		plan.unlisted = true
 		plan.warnings = append(plan.warnings, fmt.Sprintf("could not list services to find the readers: %v — restart the services that read the key manually", err))
@@ -1003,7 +1003,7 @@ func detectSetShadows(ctx context.Context, client platform.Client, projectID str
 	if !input.Project.Bool() || len(stored) == 0 {
 		return nil, nil
 	}
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, []string{fmt.Sprintf("every service (their list could not be read%s: %v)", platform.ClassOf(err).Note(), err)}
 	}

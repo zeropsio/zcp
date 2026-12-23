@@ -62,7 +62,7 @@ func TestLive_ExportComposerAgainstEvalZcp(t *testing.T) {
 		t.Fatal("expected live eval-zcp project to have at least one env (platform SYSTEM envs are auto-injected)")
 	}
 
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		t.Fatalf("ListServices: %v", err)
 	}

@@ -78,8 +78,7 @@ func DeployLocal(
 
 // DeployLocalFromListing is DeployLocal resolving its target from services —
 // the project's services as one listing the caller already read for its own
-// checks — rather than a listing of its own (each is an ES-backed search,
-// docs/spec-workflows.md §3.5). nil services: it lists them.
+// checks — rather than a listing of its own. nil services: it lists them.
 func DeployLocalFromListing(
 	ctx context.Context,
 	client platform.Client,

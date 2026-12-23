@@ -80,7 +80,7 @@ func repoPartsPlanError(ctx context.Context, client platform.Client, projectID s
 func stagesNotLive(ctx context.Context, client platform.Client, projectID string, plan []workflow.BootstrapTarget) []string {
 	live := map[string]bool{}
 	if client != nil {
-		if services, err := client.ListServicesDirect(ctx, projectID); err == nil {
+		if services, err := ops.ListProjectServicesDirect(ctx, client, projectID); err == nil {
 			for _, svc := range services {
 				live[svc.Name] = true
 			}

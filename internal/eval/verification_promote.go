@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -32,14 +33,8 @@ var artifactPromotionTargetFields = []string{"created_after_start", "source_cli"
 // be unchanged from baseline.
 //
 // Finding E2/T4 (live gate8): every field is read straight off the direct,
-// lag-free ListServicesDirect (ServiceStack.ActiveAppVersion) — never
-// through the ES-backed SearchAppVersions index. The prior implementation
-// found the target's active appVersion id via ListServicesDirect but then
-// re-resolved created/source/publicGitSource by looking that id up inside
-// SearchAppVersions, retrying while the ES index caught up; a finished
-// cross-deploy could still read "not yet indexed" for several seconds. The
-// direct read already carries created/source/publicGitSource (mapped by
-// platform.mapActiveAppVersion), so there is nothing left to search for.
+// lag-free ListServicesDirect (ServiceStack.ActiveAppVersion), which carries
+// created/source/publicGitSource (platform.mapActiveAppVersion).
 func evaluateArtifactPromotionRows(
 	ctx context.Context,
 	entry ArtifactPromotionEntry,
@@ -52,7 +47,7 @@ func evaluateArtifactPromotionRows(
 		return blockedArtifactPromotionRows(entry.To, "no platform client available", "")
 	}
 
-	services, err := client.ListServicesDirect(ctx, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return blockedArtifactPromotionRows(entry.To, fmt.Sprintf("ListServicesDirect failed: %v", err), "ListServicesDirect")
 	}

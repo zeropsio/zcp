@@ -53,7 +53,7 @@ func TestListProjectServices_Passthrough(t *testing.T) {
 		{ID: "s-db", Name: "db"},
 	})
 
-	services, err := ListProjectServices(context.Background(), mock, "p1")
+	services, err := ListProjectServicesDirect(context.Background(), mock, "p1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

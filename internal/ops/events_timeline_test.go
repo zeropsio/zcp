@@ -19,7 +19,7 @@ func TestEvents_MergedTimeline(t *testing.T) {
 		{ID: "svc-2", Name: "db"},
 	}
 
-	processes := []platform.ProcessEvent{
+	processes := []platform.Process{
 		{
 			ID:            "p1",
 			ActionName:    "stack.start",
@@ -61,7 +61,7 @@ func TestEvents_MergedTimeline(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(processes).
+		WithProjectProcesses(processes).
 		WithAppVersionEvents(appVersions)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "", 50)
@@ -155,7 +155,7 @@ func TestEvents_FilterByService(t *testing.T) {
 		{ID: "svc-2", Name: "db"},
 	}
 
-	processes := []platform.ProcessEvent{
+	processes := []platform.Process{
 		{
 			ID:            "p1",
 			ActionName:    "stack.start",
@@ -174,7 +174,7 @@ func TestEvents_FilterByService(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(processes).
+		WithProjectProcesses(processes).
 		WithAppVersionEvents(nil)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "api", 50)
@@ -195,9 +195,9 @@ func TestEvents_LimitApplied(t *testing.T) {
 
 	services := []platform.ServiceStack{{ID: "svc-1", Name: "api"}}
 
-	processes := make([]platform.ProcessEvent, 10)
+	processes := make([]platform.Process, 10)
 	for i := range processes {
-		processes[i] = platform.ProcessEvent{
+		processes[i] = platform.Process{
 			ID:            fmt.Sprintf("p%d", i),
 			ActionName:    "stack.start",
 			Status:        platform.ProcessStatusFinished,
@@ -208,7 +208,7 @@ func TestEvents_LimitApplied(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(processes).
+		WithProjectProcesses(processes).
 		WithAppVersionEvents(nil)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "", 3)
@@ -225,7 +225,7 @@ func TestEvents_EmptyResult(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(nil).
-		WithProcessEvents(nil).
+		WithProjectProcesses(nil).
 		WithAppVersionEvents(nil)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "", 50)
@@ -245,7 +245,7 @@ func TestEvents_DefaultLimit(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(nil).
-		WithProcessEvents(nil).
+		WithProjectProcesses(nil).
 		WithAppVersionEvents(nil)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "", 0)
@@ -266,7 +266,7 @@ func TestEvents_FilterByService_SummaryCounts(t *testing.T) {
 		{ID: "svc-2", Name: "db"},
 	}
 
-	processes := []platform.ProcessEvent{
+	processes := []platform.Process{
 		{
 			ID:            "p1",
 			ActionName:    "stack.start",
@@ -300,7 +300,7 @@ func TestEvents_FilterByService_SummaryCounts(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(processes).
+		WithProjectProcesses(processes).
 		WithAppVersionEvents(appVersions)
 
 	tests := []struct {
@@ -374,7 +374,7 @@ func TestEvents_SkipsStartWithoutCode(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(nil).
+		WithProjectProcesses(nil).
 		WithAppVersionEvents(appVersions)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "api", 50)
@@ -396,16 +396,16 @@ func TestEvents_ParallelFetchError(t *testing.T) {
 	t.Parallel()
 
 	mock := platform.NewMock().
-		WithError("SearchProcesses", &platform.PlatformError{
+		WithError("GetProjectProcessesDirect", &platform.PlatformError{
 			Code:    platform.ErrAPIError,
-			Message: "search failed",
+			Message: "read failed",
 		}).
 		WithServices(nil).
 		WithAppVersionEvents(nil)
 
 	_, err := Events(context.Background(), mock, nil, "proj-1", "", 50)
 	if err == nil {
-		t.Fatal("expected error from SearchProcesses")
+		t.Fatal("expected the process list's error")
 	}
 }
 
@@ -467,8 +467,7 @@ func TestClassifyDeployFailure_BuildBaseline_NamesBuildLogTail(t *testing.T) {
 // A build the platform stopped for memory restarts its builder in the same
 // container, and the second run's output (here a failed source unpack) then
 // fills the tail: the platform's alert must survive in the event, and the
-// stack.build process's own error — absent from the activity search — must be
-// read by its ID (shape verified 2026-10-16 on a BUILD_FAILED Next.js build).
+// stack.build process's own error must be in its event (shape verified 2026-10-16 on a BUILD_FAILED Next.js build).
 func TestAFailedBuildsEventsShowThePlatformsOutOfMemoryAlertAndTheBuildProcessError(t *testing.T) {
 	t.Parallel()
 
@@ -493,11 +492,10 @@ func TestAFailedBuildsEventsShowThePlatformsOutOfMemoryAlertAndTheBuildProcessEr
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "web"}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"}).
-		WithProcessEvents([]platform.ProcessEvent{{
+		WithProjectProcesses([]platform.Process{{
 			ID: "proc-build", ActionName: "stack.build", Status: platform.ProcessStatusFailed, Created: "2026-10-16T03:51:30Z",
-			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "web"}},
+			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "web"}}, FailReason: strPtr(procErr),
 		}}).
-		WithProcess(&platform.Process{ID: "proc-build", ActionName: "stack.build", Status: platform.ProcessStatusFailed, FailReason: strPtr(procErr)}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{
 			ID: "av-fail", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-10-16T03:51:33Z",
 			Build: &platform.BuildInfo{PipelineStart: strPtr("2026-10-16T03:51:33.711Z"), ServiceStackID: strPtr(buildSvc)},

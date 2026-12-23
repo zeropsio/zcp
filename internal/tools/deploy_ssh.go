@@ -294,7 +294,7 @@ func RegisterDeploySSH(
 		"strategy=git-push: pushes committed code to an external git remote. " +
 		"Blocks through the build (minutes); for two or more deploys make one zerops_deploy_batch call."
 
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_deploy",
 		Description: desc,
 		InputSchema: deploySSHInputSchema(),
@@ -479,7 +479,7 @@ func prepareMateDeploys(ctx context.Context, client platform.Client, projectID, 
 	if !enabled {
 		return nil
 	}
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return fmt.Errorf("resolve deploy targets: %w", err)
 	}

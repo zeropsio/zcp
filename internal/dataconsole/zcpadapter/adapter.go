@@ -59,7 +59,7 @@ func (a *Adapter) Project(_ context.Context) (console.ProjectRef, error) {
 // ManagedServices lists the project's managed services, classified via the
 // single core owner topology.IsManagedService — never a Data-Console-local list.
 func (a *Adapter) ManagedServices(ctx context.Context) ([]console.ManagedServiceRef, error) {
-	services, err := ops.ListProjectServices(ctx, a.client, a.info.ProjectID)
+	services, err := ops.ListProjectServicesDirect(ctx, a.client, a.info.ProjectID)
 	if err != nil {
 		return nil, err
 	}

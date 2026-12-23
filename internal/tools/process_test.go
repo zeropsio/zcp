@@ -126,7 +126,7 @@ func TestProcessTool_WaitService(t *testing.T) {
 	t.Parallel()
 	const svcID = "svc1"
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
+		WithServices([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
 		WithProjectProcesses([]platform.Process{{
 			ID: "build-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: svcID, Name: "appdev"}},
@@ -157,7 +157,7 @@ func TestProcessTool_WaitService(t *testing.T) {
 func TestProcessTool_WaitUnknownService(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc1", Name: "appdev"}})
+		WithServices([]platform.ServiceStack{{ID: "svc1", Name: "appdev"}})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterProcess(srv, mock, "proj-1")

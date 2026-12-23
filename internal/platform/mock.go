@@ -28,9 +28,7 @@ type Mock struct {
 	logAccess          *LogAccess
 	importResult       *ImportResult
 	activeServiceTypes []mockServiceTypeVersion
-	processEvents      []ProcessEvent
 	appVersionEvents   []AppVersionEvent
-	servicesDirect     []ServiceStack      // optional override for ListServicesDirect; nil → falls back to services
 	projectProcesses   []Process           // returned by GetProjectProcessesDirect
 	publicHTTPRoutings []PublicHTTPRouting // returned by ListPublicHTTPRoutings
 	autoscalingProcess *Process            // non-nil → SetAutoscaling returns this process
@@ -38,7 +36,7 @@ type Mock struct {
 	serviceExportYAML  string              // service export YAML
 
 	// deleteRemovesService — when true, a successful DeleteService call
-	// drops the service from m.services so subsequent ListServices reflects
+	// drops the service from m.services so subsequent ListServicesDirect reflects
 	// the deletion. Default off preserves backwards-compatibility with
 	// tests that model the eventual-consistency window (delete process
 	// FINISHED but list still reports the service).
@@ -77,9 +75,9 @@ type Mock struct {
 	// appVersionZeropsYaml seeds GetAppVersionZeropsYaml — the ZEROPS_YAML
 	// blob text per app-version ID (R2 artifact-redeploy yaml source #1).
 	appVersionZeropsYaml map[string]string
-	// serviceAppVersions seeds ListServiceAppVersions — the DIRECT
-	// (non-ES) app-version list per service ID (R2 artifact/container
-	// facts). Distinct from appVersionEvents (SearchAppVersions, ES).
+	// serviceAppVersions seeds ListServiceAppVersions — the
+	// app-version list per service ID (R2 artifact/container facts); a service
+	// with none there answers from appVersionEvents.
 	serviceAppVersions map[string][]AppVersionEvent
 	// pushes answers Pushes (WithPushes); nil wakes every read at once.
 	pushes chan struct{}
@@ -200,9 +198,8 @@ func (m *Mock) WithAppVersionZeropsYaml(appVersionID, yaml string) *Mock {
 	return m
 }
 
-// WithServiceAppVersions seeds the DIRECT (non-ES) app-version list
-// returned by ListServiceAppVersions for a service ID — distinct from
-// WithAppVersionEvents (which backs the ES-backed SearchAppVersions).
+// WithServiceAppVersions seeds the app-version list ListServiceAppVersions
+// returns for a service ID.
 // Callers key off index 0 as newest, mirroring the real client's
 // newest-first-by-sequence contract; seed already in that order.
 // WithPushes makes Pushes answer pushes: a test sends a wake on it when the
@@ -293,22 +290,11 @@ func (m *Mock) WithProject(project *Project) *Mock {
 	return m
 }
 
-// WithServices sets the services returned by ListServices.
+// WithServices sets the services returned by ListServicesDirect.
 func (m *Mock) WithServices(services []ServiceStack) *Mock {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.services = services
-	return m
-}
-
-// WithServicesDirect sets the services returned by ListServicesDirect. When
-// unset, ListServicesDirect falls back to the WithServices list — so tests that
-// only seed WithServices keep working; set this only to assert discover uses the
-// DIRECT read (e.g. seed it non-empty while WithServices is empty/stale).
-func (m *Mock) WithServicesDirect(services []ServiceStack) *Mock {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.servicesDirect = services
 	return m
 }
 
@@ -389,15 +375,7 @@ func (m *Mock) WithImportResult(result *ImportResult) *Mock {
 	return m
 }
 
-// WithProcessEvents sets the process events returned by SearchProcesses.
-func (m *Mock) WithProcessEvents(events []ProcessEvent) *Mock {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.processEvents = events
-	return m
-}
-
-// WithAppVersionEvents sets the app version events returned by SearchAppVersions.
+// WithAppVersionEvents sets the project's app versions, each in its service's list.
 func (m *Mock) WithAppVersionEvents(events []AppVersionEvent) *Mock {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -431,7 +409,7 @@ func (m *Mock) WithServiceExportYAML(yaml string) *Mock {
 
 // WithDeleteRemovesService toggles the realistic-platform behavior on
 // DeleteService: when true, a successful DeleteService call drops the
-// matching service from the mock's services list so the next ListServices
+// matching service from the mock's services list so the next ListServicesDirect
 // reflects deletion. Default off keeps existing tests that intentionally
 // model the eventual-consistency race ("process FINISHED but service
 // still listed") and don't expect the mock to honor the delete.

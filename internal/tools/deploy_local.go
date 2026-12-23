@@ -85,7 +85,7 @@ func RegisterDeployLocal(
 	engine *workflow.Engine,
 	recipeProbe RecipeSessionProbe,
 ) {
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name: "zerops_deploy",
 		Description: "Push local code to Zerops — blocks until build completes. " +
 			"Requires zerops.yaml and zcli installed. " +

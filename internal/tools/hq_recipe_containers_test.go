@@ -13,7 +13,7 @@ import (
 // running in 1 to most containers.
 func stageContainersClient(most int32, stageRAM float64) *platform.Mock {
 	client := pairScalingClient(stageRAM)
-	listed, _ := client.ListServices(context.Background(), labMate)
+	listed, _ := client.ListServicesDirect(context.Background(), labMate)
 	services := make([]platform.ServiceStack, 0, len(listed))
 	for _, svc := range listed {
 		if svc.Name == "appstage" {
@@ -23,7 +23,7 @@ func stageContainersClient(most int32, stageRAM float64) *platform.Mock {
 		}
 		services = append(services, svc)
 	}
-	return client.WithServicesDirect(services).WithServices(services)
+	return client.WithServices(services)
 }
 
 // tierCounts is the container counts of host's entry in a tier file of ref.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -32,7 +33,7 @@ func deleteUserServices(ctx context.Context, client platform.Client, projectID s
 	deadline := time.Now().Add(timeout)
 	deleted := map[string]bool{}
 	for {
-		services, err := client.ListServicesDirect(ctx, projectID)
+		services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 		if err != nil {
 			return fmt.Errorf("existing-prod reset: list services: %w", err)
 		}

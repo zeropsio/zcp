@@ -70,7 +70,7 @@ func TestWaitProcesses_NoTargets(t *testing.T) {
 func TestWaitServiceSettled_WaitsResolvedLiveSet(t *testing.T) {
 	const svcID = "svc1"
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
+		WithServices([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
 		WithProjectProcesses([]platform.Process{{
 			ID: "build-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: svcID, Name: "appdev"}},
@@ -115,7 +115,7 @@ func TestWaitServiceSettled_BWAgain_ACutOffCallIsAnsweredByItsService(t *testing
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			mock := platform.NewMock().WithServicesDirect(tt.services).
+			mock := platform.NewMock().WithServices(tt.services).
 				WithProjectProcesses([]platform.Process{on("older", "stack.build", "2026-06-30T09:00:00Z"), tt.last})
 			res, err := WaitServiceSettled(context.Background(), mock, "proj-1", "appdev", nil)
 			if err != nil {
@@ -138,7 +138,7 @@ func TestWaitServiceSettled_BWAgain_ACutOffCallIsAnsweredByItsService(t *testing
 func TestWaitServiceSettled_FailedBeforeFirstRead_Flagged(t *testing.T) {
 	const svcID = "svc1"
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
+		WithServices([]platform.ServiceStack{{ID: svcID, Name: "appdev"}}).
 		WithProjectProcesses([]platform.Process{{
 			ID: "build-fail", ActionName: "stack.build", Status: platform.ProcessStatusFailed,
 			ServiceStacks: []platform.ServiceStackRef{{ID: svcID, Name: "appdev"}},
@@ -167,7 +167,7 @@ func TestWaitServiceSettled_FailedBeforeFirstRead_Flagged(t *testing.T) {
 // dropping the loop's soft-timeout branch).
 func TestWaitServiceSettled_ResolutionTimeout_SoftNotError(t *testing.T) {
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc1", Name: "appdev"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc1", Name: "appdev"}}).
 		WithError("GetProjectProcessesDirect", platform.NewPlatformError(platform.ErrAPITimeout, "slow", "retry"))
 
 	res, err := WaitServiceSettled(context.Background(), mock, "proj-1", "appdev", nil)
@@ -182,7 +182,7 @@ func TestWaitServiceSettled_ResolutionTimeout_SoftNotError(t *testing.T) {
 // TestWaitServiceSettled_UnknownHost rejects a hostname absent from the project.
 func TestWaitServiceSettled_UnknownHost(t *testing.T) {
 	mock := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{{ID: "svc1", Name: "appdev"}})
+		WithServices([]platform.ServiceStack{{ID: "svc1", Name: "appdev"}})
 	_, err := WaitServiceSettled(context.Background(), mock, "proj-1", "ghost", nil)
 	if err == nil {
 		t.Fatal("want INVALID_PARAMETER for unknown hostname")

@@ -328,7 +328,7 @@ func resolvedBearerReferences(t *testing.T, client platform.Client, projectID st
 		if !ok {
 			return "", false
 		}
-		services, err := client.ListServices(context.Background(), projectID)
+		services, err := client.ListServicesDirect(context.Background(), projectID)
 		if err != nil {
 			return "", false
 		}

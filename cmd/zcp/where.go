@@ -12,7 +12,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
-	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/tools"
 )
@@ -66,11 +65,7 @@ func runWhereCmd(args []string) int {
 	if err != nil {
 		return whereError(jsonOutput, fmt.Errorf("where: platform did not provide the project"))
 	}
-	client, ok := deps.Client.(*platform.ZeropsClient)
-	if !ok {
-		return whereError(jsonOutput, fmt.Errorf("where: no platform client"))
-	}
-	answer, repairDue, err := tools.WhereAnswerRepairDue(ctx, deps, rt, aliases, started, client.ActiveAppVersionName)
+	answer, repairDue, err := tools.WhereAnswerRepairDue(ctx, deps, rt, aliases, started)
 	if err != nil {
 		return whereError(jsonOutput, err)
 	}

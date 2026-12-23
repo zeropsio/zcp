@@ -514,19 +514,6 @@ func TestPollBuild_ContextCanceled(t *testing.T) {
 	}
 }
 
-func TestPollBuild_SearchError(t *testing.T) {
-	t.Parallel()
-
-	mock := platform.NewMock().
-		WithError("SearchAppVersions", fmt.Errorf("connection refused"))
-	ctx := context.Background()
-
-	_, err := pollBuild(ctx, mock, "svc-1", 0, nil, testConfig())
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
 func TestPollBuild_CallbackCalled(t *testing.T) {
 	t.Parallel()
 

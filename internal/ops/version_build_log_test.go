@@ -61,7 +61,6 @@ func TestVersionBuildLog_VBL2_SeparatesUnavailableReadsFromEmptyLogs(t *testing.
 	}{
 		{"empty", "", false, false, false},
 		{"version list failed", "ListServiceAppVersions", false, false, true},
-		{"search unavailable", "SearchAppVersions", false, false, false},
 		{"log access failed", "GetProjectLog", false, false, true},
 		{"log backend failed", "", true, false, true},
 		{"build alerts failed", "", false, true, true},
@@ -152,8 +151,7 @@ func TestServiceBuildLog_VBLDirect_LatestBuild_ReadsDirectBuildFacts(t *testing.
 			}
 			client := platform.NewMock().WithServices([]platform.ServiceStack{svc}).
 				WithServiceAppVersions(svc.ID, []platform.AppVersionEvent{version}).
-				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
-				WithError("SearchAppVersions", errors.New("search unavailable"))
+				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := newRecordingLogFetcher([]platform.LogEntry{
 				{Timestamp: before, Facility: "local0", Severity: "Error", Message: "earlier build error"},
 				{Timestamp: start, Facility: "local0", Severity: "Informational", Tag: "zbuilder@version", Message: buildLine},

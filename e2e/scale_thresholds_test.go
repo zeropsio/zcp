@@ -39,7 +39,7 @@ func TestE2E_ScaleThresholds(t *testing.T) {
 	}
 
 	// Find a USER-category service to test with.
-	services, err := client.ListServices(ctx, authInfo.ProjectID)
+	services, err := client.ListServicesDirect(ctx, authInfo.ProjectID)
 	if err != nil {
 		t.Fatalf("list services: %v", err)
 	}

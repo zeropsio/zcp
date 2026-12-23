@@ -76,8 +76,8 @@ type ServiceStack struct {
 	// Profile is the live scaling tier (autoscalingProfileId) for
 	// profile-bearing managed services (PostgreSQL/Valkey) — e.g.
 	// "oltp-hobby", "oltp-staging", "staging". Read only from the FULL
-	// GetService DTO; the lighter list (EsServiceStack) does not carry it,
-	// so a service surfaced only via ListServices has an empty Profile.
+	// GetService DTO; the project's service list does not carry it, so a
+	// service read only from the list has an empty Profile.
 	Profile string `json:"autoscalingProfileId,omitempty"`
 	// ProfileOverrides are the profile's overridden settings (Valkey's
 	// maxmemory-policy, a custom PostgreSQL's config), as the full DTO
@@ -100,13 +100,9 @@ type ServiceStack struct {
 // integration). Empty fields mean the service has no active app version
 // OR the version wasn't deployed via integration.
 //
-// Created, Source and PublicGitSource are populated only through the
-// full-DTO mapping path (mapActiveAppVersion, behind ListServicesDirect /
-// GetService) for the eval farm's O7 artifact-promotion oracle
+// Created, Source and PublicGitSource serve the eval farm's O7 artifact-promotion oracle
 // (docs/spec-eval-farm.md §4.4 O7, finding E2): a direct, lag-free read of
-// the target's ACTIVE appVersion, replacing a lookup through the
-// ES-backed SearchAppVersions index that could report "not yet indexed"
-// on a target that was genuinely active. Never serialized into any
+// the target's ACTIVE appVersion. Never serialized into any
 // agent/user-facing tool response, state file or envelope — internal/tools,
 // internal/ops and internal/workflow project ServiceStack onto narrower
 // output types (ServiceInfo, ServiceSnapshot, launchState, …), none of
@@ -114,14 +110,17 @@ type ServiceStack struct {
 //
 // Plan: plans/setup-name-local-canonical-2026-05-27.md §SDK surface.
 type ActiveAppVersionDigest struct {
-	ID                         string               `json:"id,omitempty"`
-	GithubIntegrationSetup     string               `json:"githubIntegrationSetup,omitempty"`
-	PublicGitSourceExplicitSet *bool                `json:"publicGitSourceExplicitSetup,omitempty"`
-	Created                    string               `json:"created,omitempty"`
-	Source                     string               `json:"source,omitempty"`
-	PublicGitSource            *AppVersionGitSource `json:"publicGitSource,omitempty"`
+	ID                         string `json:"id,omitempty"`
+	GithubIntegrationSetup     string `json:"githubIntegrationSetup,omitempty"`
+	PublicGitSourceExplicitSet *bool  `json:"publicGitSourceExplicitSetup,omitempty"`
+	// Name is the name its deploy gave the version, "" for a version without
+	// one; nil when the read does not tell it.
+	Name            *string              `json:"name,omitempty"`
+	Created         string               `json:"created,omitempty"`
+	Source          string               `json:"source,omitempty"`
+	PublicGitSource *AppVersionGitSource `json:"publicGitSource,omitempty"`
 	// Built reports that the version carries a build — the other half, with
-	// Source, of the startWithoutCode marker. Full-DTO reads only, like Source.
+	// Source, of the startWithoutCode marker.
 	Built bool `json:"built,omitempty"`
 }
 
@@ -133,8 +132,7 @@ const AppVersionSourceNone = "NONE"
 // true` import leaves ACTIVE — source NONE and no build. Its container runs,
 // but nothing was ever deployed into it (live-verified 2026-09-29: every
 // runtime of a Mate added from its group's recipe carried one, sequence 1,
-// until its first real deploy made it BACKUP). An id-only digest (the
-// Elasticsearch list) names no source and never reads as the placeholder.
+// until its first real deploy made it BACKUP).
 func (d *ActiveAppVersionDigest) IsStartWithoutCode() bool {
 	return d != nil && d.Source == AppVersionSourceNone && !d.Built
 }
@@ -142,9 +140,7 @@ func (d *ActiveAppVersionDigest) IsStartWithoutCode() bool {
 // HasDeployedCode reports whether code was ever deployed into the service:
 // it has an active app version and that version is not the startWithoutCode
 // placeholder. Neither Status (ACTIVE either way) nor the mere presence of an
-// app version can tell an empty runtime from a deployed one. The placeholder is
-// recognised only on a full-DTO read (ListServicesDirect, GetService); on the
-// Elasticsearch list an active version reads as deployed code.
+// app version can tell an empty runtime from a deployed one.
 //
 // Meaningful for runtimes only — a managed service never has an app version.
 func (s *ServiceStack) HasDeployedCode() bool {
@@ -248,11 +244,12 @@ type Process struct {
 	Started       *string           `json:"started,omitempty"`
 	Finished      *string           `json:"finished,omitempty"`
 	FailReason    *string           `json:"failReason,omitempty"`
+	// CreatedByUser is the person whose act started it, nil for Zerops' own.
+	// Only the timeline shows it.
+	CreatedByUser *UserRef `json:"-"`
 	// AppVersion is the embedded build/deploy phase digest of a stack.build
-	// process (BUILDING/DEPLOYING/...). Populated from the DIRECT GET /process
-	// DTOs (not the ES search); nil for lifecycle processes or when absent.
-	// Used by ops.ProjectActivity to label build-vs-deploy without an ES-lagged
-	// SearchAppVersions call.
+	// process (BUILDING/DEPLOYING/...). nil for lifecycle processes or when
+	// absent. Used by ops.ProjectActivity to label build-vs-deploy.
 	AppVersion *ProcessAppVersion `json:"appVersion,omitempty"`
 }
 
@@ -544,22 +541,7 @@ type LogEntry struct {
 	ContainerID string `json:"containerId,omitempty"` // container UUID
 }
 
-// ProcessEvent represents a process from the search API (activity timeline).
-type ProcessEvent struct {
-	ID              string            `json:"id"`
-	ProjectID       string            `json:"projectId"`
-	ServiceStacks   []ServiceStackRef `json:"serviceStacks,omitempty"`
-	ActionName      string            `json:"actionName"`
-	Status          string            `json:"status"`
-	Created         string            `json:"created"`
-	Started         *string           `json:"started,omitempty"`
-	Finished        *string           `json:"finished,omitempty"`
-	FailReason      *string           `json:"failReason,omitempty"`
-	CreatedByUser   *UserRef          `json:"createdByUser,omitempty"`
-	CreatedBySystem bool              `json:"createdBySystem"`
-}
-
-// AppVersionEvent represents a build/deploy event from the search API.
+// AppVersionEvent is one app version of a service: a build or deploy.
 type AppVersionEvent struct {
 	ID              string               `json:"id"`
 	ProjectID       string               `json:"projectId"`

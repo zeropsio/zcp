@@ -152,7 +152,7 @@ func TestE2E_APIErrorMeta_ValidateZeropsYaml(t *testing.T) {
 	// handlers take in production.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	services, err := h.client.ListServices(ctx, h.projectID)
+	services, err := h.client.ListServicesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("list services: %v", err)
 	}

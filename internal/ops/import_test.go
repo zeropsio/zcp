@@ -624,7 +624,7 @@ func TestExtractHostnames(t *testing.T) {
 	}
 }
 
-// deletingMock wraps platform.Mock but overrides ListServices to simulate DELETING services.
+// deletingMock wraps platform.Mock but overrides ListServicesDirect to simulate DELETING services.
 type deletingMock struct {
 	*platform.Mock
 	listServicesFunc func() []platform.ServiceStack

@@ -80,7 +80,6 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 	})
 }
 
-// witness: internal/ops/build_watch.go | 		versions, err := client.ListServiceAppVersions(ctx, serviceID) → 		versions, err := client.SearchAppVersions(ctx, "proj", 30)
 func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -96,9 +95,6 @@ func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T)
 		}
 		if late := time.Since(pushedAt) - time.Minute; late > 2*time.Second {
 			t.Errorf("the build that ended at a minute was heard %s after, on a silent socket", late)
-		}
-		if n := client.CallCount("SearchAppVersions"); n != 0 {
-			t.Errorf("the lagging search was read %d times", n)
 		}
 	})
 }

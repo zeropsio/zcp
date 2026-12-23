@@ -102,7 +102,7 @@ func TestLeaseTool_Acquire_SwitchesThePoolsPublicAccessOn(t *testing.T) {
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
 		}
 		m.WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"}).
-			WithService(&pool).
+			WithServices([]platform.ServiceStack{pool}).
 			WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-webpool", Status: platform.ProcessStatusFinished})
 	})
 

@@ -29,9 +29,8 @@ type FailedDeployContext struct {
 	FailureCause string
 }
 
-// failedContextLimit is the appVersion search window for failed-history
-// detection. Per plan v4 §1.3 — single SearchAppVersions call per pre-flight
-// gate; 10 entries cover typical service churn comfortably.
+// failedContextLimit is how many of the service's newest app versions
+// failed-history detection reads through: 10 cover typical service churn.
 const failedContextLimit = 10
 
 // appVersionSourceNone is the marker for `startWithoutCode: true` bootstrap
@@ -44,7 +43,7 @@ const appVersionSourceNone = "NONE"
 // queued but never produced a recognized failure phase (FailurePhaseFromStatus
 // returns "" for it). A stuck WAITING_TO_BUILD whose underlying build PROCESS
 // FAILED is a build failure the appVersion status alone can't see — the P2
-// fallback consults SearchProcesses to tell genuinely-queued from stuck-failed.
+// fallback consults the project's processes to tell genuinely-queued from stuck-failed.
 const appVersionStatusWaitingToBuild = "WAITING_TO_BUILD"
 
 // actionStackBuild is the Zerops API action name for the build pipeline (per
@@ -77,7 +76,7 @@ func LatestFailedAppVersionContext(
 	fetcher platform.LogFetcher,
 	projectID, hostname string,
 ) (*FailedDeployContext, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -92,18 +91,15 @@ func LatestFailedAppVersionContext(
 		return nil, nil //nolint:nilnil // not-found sentinel: hostname doesn't resolve to a service in this project
 	}
 
-	appVersions, err := client.SearchAppVersions(ctx, projectID, failedContextLimit)
+	appVersions, err := newestAppVersions(ctx, client, serviceStackID)
 	if err != nil {
 		return nil, err
 	}
 
-	// API returns sorted desc by created — first match wins.
+	// Newest first — first match wins.
 	sawWaitingToBuild := false
 	for i := range appVersions {
 		av := appVersions[i]
-		if av.ServiceStackID != serviceStackID {
-			continue
-		}
 		// Mirror ops/events.go: skip startWithoutCode appVersions
 		// (Source="NONE", no build info) — bootstrap stamps, not real builds.
 		if av.Source == appVersionSourceNone && av.Build == nil {
@@ -113,7 +109,7 @@ func LatestFailedAppVersionContext(
 		if phase == "" {
 			// A WAITING_TO_BUILD appVersion has no failure phase — but its build
 			// PROCESS may have FAILED (the recover-failed stuck case). Remember
-			// we saw one so the post-loop fallback can consult SearchProcesses.
+			// we saw one so the post-loop fallback can consult the processes.
 			if av.Status == appVersionStatusWaitingToBuild {
 				sawWaitingToBuild = true
 			}
@@ -144,12 +140,12 @@ func LatestFailedAppVersionContext(
 	// P2 fallback: no recognized failure phase, but the service has an
 	// appVersion stuck in WAITING_TO_BUILD. The appVersion status can't tell
 	// "queued, still building" from "build process already failed" — only the
-	// process list can. Consult SearchProcesses for a FAILED build process bound
+	// process list can. Consult it for a FAILED build process bound
 	// to this serviceStackId: present → classify as a build failure (the gate's
 	// per-target class is now non-nil); absent → genuinely queued, return nil
 	// (no false failure verdict). This is the queued-vs-stuck guard.
 	if sawWaitingToBuild {
-		processes, perr := client.SearchProcesses(ctx, projectID, failedContextLimit)
+		processes, perr := client.GetProjectProcessesDirect(ctx, projectID)
 		if perr != nil {
 			return nil, perr
 		}
@@ -168,7 +164,7 @@ func LatestFailedAppVersionContext(
 // build process (action stack.build) bound to the given serviceStackId. The
 // queued-vs-stuck discriminator for the WAITING_TO_BUILD fallback — only a
 // FAILED build process turns a stuck appVersion into a build-failure verdict.
-func failedBuildProcessForStack(processes []platform.ProcessEvent, serviceStackID string) bool {
+func failedBuildProcessForStack(processes []platform.Process, serviceStackID string) bool {
 	for i := range processes {
 		p := processes[i]
 		if ProcessOutcomeOf(p.Status) != ProcessFailed || p.ActionName != actionStackBuild {
@@ -181,6 +177,16 @@ func failedBuildProcessForStack(processes []platform.ProcessEvent, serviceStackI
 		}
 	}
 	return false
+}
+
+// newestAppVersions is the service's newest failedContextLimit app versions,
+// newest first, from its own version list.
+func newestAppVersions(ctx context.Context, client platform.Client, serviceID string) ([]platform.AppVersionEvent, error) {
+	versions, err := client.ListServiceAppVersions(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	return versions[:min(len(versions), failedContextLimit)], nil
 }
 
 // HasPriorDeployAttempt returns true when the named service has any
@@ -208,7 +214,7 @@ func HasPriorDeployAttempt(
 	client platform.Client,
 	projectID, hostname string,
 ) (bool, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return false, err
 	}
@@ -223,15 +229,12 @@ func HasPriorDeployAttempt(
 		return false, nil
 	}
 
-	appVersions, err := client.SearchAppVersions(ctx, projectID, failedContextLimit)
+	appVersions, err := newestAppVersions(ctx, client, serviceStackID)
 	if err != nil {
 		return false, err
 	}
 	for i := range appVersions {
 		av := appVersions[i]
-		if av.ServiceStackID != serviceStackID {
-			continue
-		}
 		// Mirror LatestFailedAppVersionContext + events.go: skip
 		// startWithoutCode appVersions (Source="NONE", no build info) —
 		// bootstrap stamps, not real deploy attempts.

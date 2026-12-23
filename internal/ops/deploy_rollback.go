@@ -35,15 +35,12 @@ type AppVersionCandidate struct {
 	Backup bool `json:"backup,omitempty"`
 }
 
-// AppVersionCandidates reads serviceID's app-version history via the
-// DIRECT (non-Elasticsearch) ListServiceAppVersions endpoint — the same
-// lag-free source ReactivateAppVersion already used for its "does not
+// AppVersionCandidates reads serviceID's app-version history via
+// ListServiceAppVersions — the same source ReactivateAppVersion already used for its "does not
 // belong" refusal, now exported so zerops_events and the status envelope
 // can surface the identical rows without an agent needing to probe
 // zerops_deploy with a fake appVersion id to harvest them from an error
-// message. Unlike the ES-backed SearchAppVersions this package's Events()
-// otherwise reads (CLAUDE.md's search-lag note), this DIRECT endpoint is
-// NOT ES-backed and does not carry that lag — but a version created in
+// message. A version created in
 // the last moments of an in-flight build/deploy can still be a beat
 // behind other platform state settling; a caller reading this right
 // after a mutation should re-query rather than treat a short list as
@@ -55,6 +52,12 @@ func AppVersionCandidates(ctx context.Context, client platform.Client, serviceID
 	if err != nil {
 		return nil, fmt.Errorf("app version candidates: %w", err)
 	}
+	return versionCandidates(versions), nil
+}
+
+// versionCandidates is one service's app versions as the rows a rollback
+// chooses from.
+func versionCandidates(versions []platform.AppVersionEvent) []AppVersionCandidate {
 	out := make([]AppVersionCandidate, 0, len(versions))
 	for _, v := range versions {
 		out = append(out, AppVersionCandidate{
@@ -66,7 +69,7 @@ func AppVersionCandidates(ctx context.Context, client platform.Client, serviceID
 			Backup:   v.Status == platform.BuildStatusBackup,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // ReactivateAppVersion re-activates a SPECIFIC recorded appVersion of
@@ -151,6 +154,7 @@ func ReactivateAppVersion(
 		AppVersionID:    appVersionID,
 	}
 
+	TellStarted(ctx, StartedProcess{ProcessID: proc.ID, Action: proc.ActionName})
 	final, err := FollowProcess(ctx, client, proc.ID, nil)
 	var running *StillRunningError
 	if errors.As(err, &running) {

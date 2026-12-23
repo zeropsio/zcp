@@ -836,7 +836,7 @@ func pairHosts(p workflow.MateTierPair) []string {
 // only read that tells a runtime imported empty from a deployed one. A
 // change's preview is passed by: it never stands for a tier's half.
 func (d standupDeps) liveServices(ctx context.Context) (map[string]*platform.ServiceStack, error) {
-	services, err := d.batch.client.ListServicesDirect(ctx, d.batch.projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, d.batch.client, d.batch.projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}

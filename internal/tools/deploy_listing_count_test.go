@@ -26,10 +26,9 @@ const (
 	wantManageListings      = 1
 )
 
-// serviceLists counts every list of the project's services, by the search or
-// by the direct read.
+// serviceLists counts every list of the project's services.
 func serviceLists(mock *platform.Mock) int {
-	return mock.CallCount("ListServices") + mock.CallCount("ListServicesDirect")
+	return mock.CallCount("ListServicesDirect")
 }
 
 func listingCountServices() []platform.ServiceStack {
@@ -102,7 +101,6 @@ func TestDeployBatchTool_NoPoolProject_ListsAsBeforePools(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/manage.go | client.ListServicesDirect(ctx, projectID) → client.ListServices(ctx, projectID)
 func TestManageTool_StopRestart_ListsTheServicesOnce(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"stop", "restart"} {
@@ -115,9 +113,6 @@ func TestManageTool_StopRestart_ListsTheServicesOnce(t *testing.T) {
 			result := callTool(t, srv, "zerops_manage", map[string]any{"action": action, "serviceHostname": "appstage"})
 			if result.IsError {
 				t.Fatalf("%s: %s", action, getTextContent(t, result))
-			}
-			if n := mock.CallCount("ListServices"); n != 0 {
-				t.Errorf("searches = %d: a %s must not wait for Zerops' search", n, action)
 			}
 			if n := serviceLists(mock); n != wantManageListings {
 				t.Errorf("service lists = %d, want %d: the Box check reads the service the %s resolved", n, wantManageListings, action)

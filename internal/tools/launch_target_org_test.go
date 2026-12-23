@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -56,23 +55,10 @@ func targetOrgAPI(t *testing.T, memberships ...string) *httptest.Server {
 				entries = append(entries, fmt.Sprintf(`{"id":"cu-%s","clientId":%q,"userId":"tok-1"}`, org, org))
 			}
 			fmt.Fprintf(w, `{"id":"tok-1","email":"a@b.com","fullName":"T","clientUserList":[%s]}`, strings.Join(entries, ","))
-		case path == "service-stack/search":
-			var body struct {
-				Search []struct {
-					Name  string `json:"name"`
-					Value string `json:"value"`
-				} `json:"search"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			for _, term := range body.Search {
-				if term.Name == "clientId" && term.Value == "org-target" {
-					fmt.Fprint(w, `{"items":[`+
-						`{"id":"svc-app","name":"app","projectId":"prod-1","clientId":"org-target","status":"ACTIVE"},`+
-						`{"id":"svc-db","name":"db","projectId":"prod-1","clientId":"org-target","status":"ACTIVE"}]}`)
-					return
-				}
-			}
-			fmt.Fprint(w, `{"items":[]}`)
+		case path == "project/prod-1/service-stack":
+			fmt.Fprint(w, `{"list":[`+
+				`{"id":"svc-app","name":"app","projectId":"prod-1","clientId":"org-target","status":"ACTIVE"},`+
+				`{"id":"svc-db","name":"db","projectId":"prod-1","clientId":"org-target","status":"ACTIVE"}]}`)
 		case path == "project/prod-1" && r.Method == http.MethodDelete:
 			fmt.Fprint(w, `{"id":"del-1","status":"RUNNING","actionName":"project.delete"}`)
 		case path == "project/prod-1":

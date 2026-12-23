@@ -130,7 +130,7 @@ const maxRefExpansionDepth = 16
 // EnvGenerateDotenv invocation: one GetServiceEnv per touched service,
 // regardless of how many refs reference the service or how deeply they
 // recurse. The project's full service list and classifier are built once
-// in EnvGenerateDotenv and passed in — expandRefs never calls ListServices.
+// in EnvGenerateDotenv and passed in — expandRefs never calls ListServicesDirect.
 type refExpander struct {
 	client       platform.Client
 	classifier   *EnvRefClassifier
@@ -388,11 +388,11 @@ func EnvGenerateDotenv(
 			"Check that zerops.yaml has a setup: entry matching the supplied name")
 	}
 
-	// Single ListServices call powers both the plan builder (for
+	// Single ListServicesDirect call powers both the plan builder (for
 	// classifier + index) and the VPN probe (for port info). Without
 	// this, BuildEnvPlan would list once and probe would list again —
 	// pinned by TestEnvGenerateDotenv_ListServices_CalledOncePerBatch.
-	services, err := ListProjectServices(ctx, client, projectID)
+	services, err := ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -554,7 +554,7 @@ func atomicWriteFile(path string, data []byte) error {
 // probeTouchedServices attempts one TCP dial per touched managed
 // service. Returns a hint string when any probe fails, empty when
 // all succeed (or no port info is available to probe against). The
-// services slice is reused from the caller's earlier ListServices —
+// services slice is reused from the caller's earlier ListServicesDirect —
 // pinned by TestEnvGenerateDotenv_ListServices_CalledOncePerBatch.
 func probeTouchedServices(ctx context.Context, projectID string, services []platform.ServiceStack, touchedHosts []string) string {
 	if len(touchedHosts) == 0 {

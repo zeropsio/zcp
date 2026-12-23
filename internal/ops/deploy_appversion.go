@@ -24,9 +24,8 @@ import (
 // verified: the platform does NOT reuse the stored yaml, so the caller
 // resends it verbatim.
 //
-// The newest appVersion (by Sequence, via the DIRECT ListServiceAppVersions
-// — never the ES-backed SearchAppVersions, so a just-settled status is
-// never missed) must be DEPLOY_FAILED (the artifact-redeploy shape R2
+// The newest appVersion (by Sequence, via ListServiceAppVersions, so a
+// just-settled status is never missed) must be DEPLOY_FAILED (the artifact-redeploy shape R2
 // names) — any other status, ACTIVE included, is refused INVALID_PARAMETER
 // naming it, since no other status names a built, redeployable artifact.
 //
@@ -123,6 +122,7 @@ func RedeployLastAppVersion(
 		TargetServiceID: svc.ID,
 	}
 
+	TellStarted(ctx, StartedProcess{ProcessID: proc.ID, Action: proc.ActionName})
 	final, err := FollowProcess(ctx, client, proc.ID, nil)
 	var running *StillRunningError
 	if errors.As(err, &running) {

@@ -1,11 +1,13 @@
 package ops
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -42,7 +44,7 @@ func TestFollowProcess_BWStill_AStoppedFollowNamesTheRunningProcess(t *testing.T
 	}
 }
 
-// witness: internal/ops/process.go | return results, ids[i:], nil → return results, ids[i:i+1], nil
+// witness: internal/ops/process.go | pending = append(pending, ids[i]) → pending = []string{ids[i]}
 func TestWaitProcesses_BWPending_ATimedOutWaitNamesEveryProcessNotSeenToEnd(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -58,6 +60,53 @@ func TestWaitProcesses_BWPending_ATimedOutWaitNamesEveryProcessNotSeenToEnd(t *t
 		}
 		if !strings.Contains(got.Message, "p-1, p-2") {
 			t.Errorf("message = %q, want both ids", got.Message)
+		}
+	})
+}
+
+// witness: internal/ops/process_follow.go | following.Go(func() { → func(run func()) { run() }(func() {
+func TestWaitProcesses_BWEach_TellsEachEndAsItComes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock := platform.NewMock().WithPushes(make(chan struct{})).
+			WithProcess(&platform.Process{ID: "p-slow", ActionName: "stack.create", Status: platform.ProcessStatusRunning}).
+			WithProcess(&platform.Process{ID: "p-quick", ActionName: "stack.start", Status: platform.ProcessStatusFinished})
+		var told []string
+		got, err := WaitProcesses(t.Context(), mock, []string{"p-slow", "p-quick"}, func(message string, _, _ float64) {
+			told = append(told, message)
+			if strings.Contains(message, "1 of 2 ended") {
+				mock.WithProcess(&platform.Process{ID: "p-slow", ActionName: "stack.create", Status: platform.ProcessStatusFailed})
+			}
+		})
+		if err != nil || !got.Settled {
+			t.Fatalf("wait = %+v, %v; told %q", got, err, told)
+		}
+		if !slices.Contains(told, "Process p-quick: stack.start FINISHED, 1 of 2 ended") {
+			t.Errorf("told %q, want the quick one's end while the slow one runs", told)
+		}
+		if got.Processes[0].ProcessID != "p-slow" || got.Processes[0].Status != platform.ProcessStatusFailed || got.Processes[1].ProcessID != "p-quick" {
+			t.Errorf("whole = %+v, want both ends in the asked order", got.Processes)
+		}
+	})
+}
+
+// witness: internal/ops/handback.go | if p.AppVersion != nil && p.AppVersion.ID == build.ID { → if p.AppVersion != nil {
+func TestPollBuild_BWBuildID_NamesTheProcessThatDrivesTheBuild(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock := platform.NewMock().WithPushes(make(chan struct{})).
+			WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuilding, Sequence: 2}}).
+			WithProjectProcesses([]platform.Process{
+				{ID: "p-other", ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: "av-9"}},
+				{ID: "p-ours", ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: "av-2"}},
+			})
+		var told [][]StartedProcess
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		ctx = WithHandBack(ctx, func(p []StartedProcess) { told = append(told, p) })
+		_, _ = PollBuild(ctx, mock, &DeployResult{TargetServiceID: "svc-1", buildFrom: 2}, nil)
+		if len(told) != 1 || !slices.Equal(told[0], []StartedProcess{{ProcessID: "p-ours", Action: "stack.build"}}) {
+			t.Errorf("told %v, want p-ours once", told)
 		}
 	})
 }

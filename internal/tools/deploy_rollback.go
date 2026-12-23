@@ -57,8 +57,6 @@ func runAppVersionRollback(
 		AppVersionID: appVersionID,
 	}
 
-	// The service is read by a direct listing: a search lags the writes
-	// that made the version a backup.
 	result, err := reactivateOn(ctx, client, projectID, targetService, appVersionID)
 	if err != nil {
 		attempt.Error = err.Error()

@@ -49,9 +49,7 @@ func subdomainRecipeClient() *platform.Mock {
 		runner,
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).
-		WithServicesDirect(services).
-		WithServices(services).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).WithServices(services).
 		WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
 			{Key: "PUBLIC_URL", Content: "https://appstage-a012-3000.prg1.zerops.app", Type: platform.ServiceEnvUser},
 		}).

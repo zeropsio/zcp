@@ -111,10 +111,19 @@ func mapProcess(p output.Process) Process {
 		status = ProcessStatusCanceled
 	}
 
+	var user *UserRef
+	if fn, ok := p.CreatedByUser.FullName.Get(); ok {
+		u := UserRef{FullName: fn.String()}
+		if email, ok := p.CreatedByUser.Email.Get(); ok {
+			u.Email = email.Native()
+		}
+		user = &u
+	}
+
 	// Embedded appVersion digest — the build/deploy PHASE of a stack.build
 	// process. Present on the direct GET /process DTOs (lets ProjectActivity
-	// refine the build-vs-deploy label without a separate, ES-lagged
-	// SearchAppVersions call). nil for lifecycle processes or when absent.
+	// refine the build-vs-deploy label without a second read). nil for lifecycle
+	// processes or when absent.
 	var appVersion *ProcessAppVersion
 	if p.AppVersion != nil && p.AppVersion.Status != nil {
 		appVersion = &ProcessAppVersion{
@@ -135,58 +144,9 @@ func mapProcess(p output.Process) Process {
 		Started:       started,
 		Finished:      finished,
 		FailReason:    failReason,
+		CreatedByUser: user,
 		AppVersion:    appVersion,
 	}
-}
-
-func mapEsServiceStack(s output.EsServiceStack) ServiceStack {
-	var autoscaling *CustomAutoscaling
-	if s.CustomAutoscaling != nil {
-		autoscaling = mapOutputCustomAutoscaling(s.CustomAutoscaling)
-	}
-
-	mode := ""
-	if v, ok := s.Mode.Get(); ok {
-		mode = v.Native()
-	}
-
-	return ServiceStack{
-		ID:        s.Id.TypedString().String(),
-		Name:      s.Name.String(),
-		ProjectID: s.ProjectId.TypedString().String(),
-		ServiceStackTypeInfo: ServiceTypeInfo{
-			ServiceStackTypeID:           s.ServiceStackTypeId.Native(),
-			ServiceStackTypeVersionName:  s.ServiceStackTypeInfo.ServiceStackTypeVersionName.String(),
-			ServiceStackTypeCategoryName: s.ServiceStackTypeInfo.ServiceStackTypeCategory.String(),
-		},
-		Status:            ReadServiceStatus(s.Status.String()),
-		Mode:              mode,
-		SubdomainAccess:   s.SubdomainAccess.Native(),
-		Ports:             mapServicePorts(s.Ports),
-		CustomAutoscaling: autoscaling,
-		Created:           s.Created.Format(time.RFC3339Nano),
-		LastUpdate:        s.LastUpdate.Format(time.RFC3339Nano),
-		// ListServices carries activeAppVersion as a lighter shape than
-		// GetService; map its ID so callers can fetch the app-version
-		// userDataList (yaml-baked vars) without an extra GetService.
-		ActiveAppVersion: mapAppVersionLight(s.ActiveAppVersion),
-	}
-}
-
-// mapAppVersionLight projects the ES list's AppVersionLight onto the
-// ActiveAppVersionDigest, carrying only the ID (the list shape has no
-// GH-integration / public-git-source fields). Returns nil when there's
-// no active app version (never-deployed service) so callers can branch
-// on lifecycle state.
-func mapAppVersionLight(av *output.AppVersionLight) *ActiveAppVersionDigest {
-	if av == nil {
-		return nil
-	}
-	id := av.Id.TypedString().String()
-	if id == "" {
-		return nil
-	}
-	return &ActiveAppVersionDigest{ID: id}
 }
 
 func mapFullServiceStack(s output.ServiceStack) ServiceStack {
@@ -199,6 +159,9 @@ func mapFullServiceStack(s output.ServiceStack) ServiceStack {
 	if s.CurrentAutoscaling != nil {
 		currentAutoscaling = mapOutputCustomAutoscaling(s.CurrentAutoscaling)
 	}
+
+	active := mapActiveAppVersion(s.ActiveAppVersion)
+	nameActiveVersion(active, s.UserData)
 
 	return ServiceStack{
 		ID:        s.Id.TypedString().String(),
@@ -219,7 +182,31 @@ func mapFullServiceStack(s output.ServiceStack) ServiceStack {
 		CurrentAutoscaling: currentAutoscaling,
 		Created:            s.Created.Format(time.RFC3339Nano),
 		LastUpdate:         s.LastUpdate.Format(time.RFC3339Nano),
-		ActiveAppVersion:   mapActiveAppVersion(s.ActiveAppVersion),
+		ActiveAppVersion:   active,
+	}
+}
+
+// nameActiveVersion gives the active version the name the service itself holds.
+// The service's data names its last deploy's version (appVersionId,
+// appVersionName), which after a failed deploy is not the one running, so the
+// name counts only when that id is the active version's.
+func nameActiveVersion(active *ActiveAppVersionDigest, userData output.ServiceStackUserData) {
+	if active == nil {
+		return
+	}
+	var id string
+	var name *string
+	for _, d := range userData {
+		switch d.Key.Native() {
+		case "appVersionId":
+			id = d.Content.Native()
+		case "appVersionName":
+			n := d.Content.Native()
+			name = &n
+		}
+	}
+	if id != "" && id == active.ID {
+		active.Name = name
 	}
 }
 

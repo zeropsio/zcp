@@ -25,16 +25,18 @@ type Client interface {
 	AccountVerified(ctx context.Context, clientID string) (bool, error)
 
 	// Project discovery
+	// ListProjects is the organization's projects the token reads (POST
+	// /project/search: it alone answers what the token reaches, the direct list
+	// names every project of the organization). Its delay harms nobody: no
+	// caller takes a project missing from it as one that does not exist.
 	ListProjects(ctx context.Context, clientID string) ([]Project, error)
 	GetProject(ctx context.Context, projectID string) (*Project, error)
 
 	// Service discovery
-	ListServices(ctx context.Context, projectID string) ([]ServiceStack, error)
-	// ListServicesDirect reads the project's service stacks via the DIRECT
-	// (non-Elasticsearch) GET /project/{id}/service-stack — authoritative +
-	// lag-free right after an import, where ListServices (ES search) trails by
-	// seconds. Used by ops.Discover so a just-imported service is visible
-	// immediately.
+	// ListServicesDirect reads the project's own service list
+	// (GET /project/{id}/service-stack), which shows a change as soon as Zerops
+	// made it. Zerops' service search trails it by seconds, so nothing reads
+	// the services through the search.
 	ListServicesDirect(ctx context.Context, projectID string) ([]ServiceStack, error)
 	GetService(ctx context.Context, serviceID string) (*ServiceStack, error)
 	// ActiveServiceTypeVersions reads the platform's current provisioning
@@ -124,10 +126,8 @@ type Client interface {
 	GetProjectLog(ctx context.Context, projectID string) (*LogAccess, error)
 
 	// Activity
-	SearchProcesses(ctx context.Context, projectID string, limit int) ([]ProcessEvent, error)
-	SearchAppVersions(ctx context.Context, projectID string, limit int) ([]AppVersionEvent, error)
-	// GetProjectProcessesDirect reads ALL of a project's processes via the
-	// DIRECT (non-Elasticsearch) GET /project/{id}/process — lag-free, each
+	// GetProjectProcessesDirect reads ALL of a project's processes via
+	// GET /project/{id}/process, each
 	// process carrying its embedded appVersion phase. Used by ops.ProjectActivity
 	// for live in-flight detection (the caller filters to live + sorts).
 	GetProjectProcessesDirect(ctx context.Context, projectID string) ([]Process, error)
@@ -169,23 +169,19 @@ type Client interface {
 	// which does not reuse the platform's stored yaml on its own.
 	GetAppVersionZeropsYaml(ctx context.Context, appVersionID string) (string, error)
 
-	// ListServiceAppVersions reads a service's app-version history via the
-	// DIRECT (non-Elasticsearch) GET /service-stack/{id}/app-version —
-	// lag-free, unlike the ES-backed SearchAppVersions. Returns newest-
-	// first by Sequence. Used by ops.ComputeRecoveryState for the R2
+	// ListServiceAppVersions reads a service's app-version history via
+	// GET /service-stack/{id}/app-version. Returns newest-first by Sequence. Used by ops.ComputeRecoveryState for the R2
 	// artifact/container facts (docs/spec-workflows.md §8 R2).
 	ListServiceAppVersions(ctx context.Context, serviceID string) ([]AppVersionEvent, error)
 	// NextAppVersionSequence is the Sequence the next app version created on
 	// the service will have, read from the direct list: a deploy reads it
 	// before its push, so its build wait follows only what the push made.
 	NextAppVersionSequence(ctx context.Context, serviceID string) (int, error)
-	// ListServiceAppVersionNames reads names from the service's search index.
-	// The caller must compare its IDs with the direct list: search can lag.
+	// ListServiceAppVersionNames reads names from the service's search index,
+	// the only place that names a version which is not the active one. Its delay
+	// harms nobody: the caller has the versions from the direct list, and one the
+	// search does not name yet reads as unanswered, never as absent.
 	ListServiceAppVersionNames(ctx context.Context, projectID, serviceID string) (map[string]string, error)
-	// AppVersionName is one version's name; false when the search does not
-	// return that version yet. A version's name never changes, so a client
-	// searches for it once and then answers it from memory.
-	AppVersionName(ctx context.Context, projectID, serviceID, versionID string) (string, bool, error)
 
 	// RedeployAppVersion re-deploys an existing appVersion via PUT
 	// /app-version/{id}/deploy — the ONLY in-place recovery for a never-
@@ -212,7 +208,8 @@ type Client interface {
 	BuildAndDeployAppVersion(ctx context.Context, appVersionID, zeropsYaml, setup string) (*Process, error)
 	// ListUploadingAppVersions is the service's versions still UPLOADING,
 	// with their names (POST /app-version/search; the direct list carries
-	// no name). Being a search it may trail a write by seconds.
+	// no name). Its delay harms nobody: an upload it does not show yet is
+	// removed by the next deploy, and one it still shows is skipped by id.
 	ListUploadingAppVersions(ctx context.Context, projectID, serviceID string) ([]AppVersionEvent, error)
 	// DeleteAppVersion is DELETE /app-version/{id}: how a version left
 	// UPLOADING by a cut upload goes (it stays UPLOADING for 14 min and

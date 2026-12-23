@@ -50,8 +50,8 @@ func adoptActivityGate(ctx context.Context, client platform.Client, projectID st
 		if len(live) == 0 {
 			continue
 		}
-		// Freshen each op: keep only those STILL live right now, so a stale search
-		// row (a FINISHED process still indexed as RUNNING) can't deadlock the gate.
+		// Freshen each op: keep only those STILL live right now, so one that
+		// ended since the list was read does not hold the gate.
 		var stillLive []ops.LiveOp
 		for _, op := range live {
 			if processStillLive(ctx, client, op.ProcessID) {
@@ -90,8 +90,8 @@ func adoptTargetHostnames(input WorkflowInput) []string {
 
 // processStillLive confirms via GetProcess (authoritative, current) that the
 // named process is non-terminal right now. A not-found / errored / terminal
-// process returns false — i.e. the gate opens (fail-open), defeating both a
-// stale search row and a transient hiccup. ops.IsProcessLive is the single owner
+// process returns false — i.e. the gate opens (fail-open), whether the
+// row ended since the list was read or the read met a hiccup. ops.IsProcessLive is the single owner
 // of the live-status set (shared with ProjectActivity).
 func processStillLive(ctx context.Context, client platform.Client, processID string) bool {
 	if processID == "" {

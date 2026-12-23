@@ -47,7 +47,8 @@ type ProjectAdminClient interface {
 	// ListProjects lists the projects of the token's organization it can
 	// read (read-only): a launch whose call ended before it recorded what
 	// CreateAndImportProject did finds the project it created by its name.
-	// An ES-backed search: a project created seconds ago may be missing.
+	// A search, which alone answers what the token reaches: a project created seconds ago
+	// may be missing, so the launch never takes its absence for "not created".
 	ListProjects(ctx context.Context) ([]Project, error)
 
 	// GetProject reads the target project (read-only) — notably SubdomainHost,
@@ -252,7 +253,7 @@ func NewProjectAdminClient(launchKey, apiHost string) (ProjectAdminClient, error
 // a token that is OWNER in more than one — it targets the caller-supplied
 // clientID and refuses, before any write, when the token's clientUserList
 // does not contain it. Every call the client makes — the role grant's
-// clientUser, the project create, the service searches — targets that org.
+// clientUser, the project create, the project search — targets that org.
 // Used by launch-production (the org owning the source project) and the
 // farm controller (ZCP_FARM_CLIENT_ID).
 //
@@ -429,13 +430,13 @@ func (p *projectAdminClient) CreateAndImportProject(ctx context.Context, yaml st
 	return result, nil
 }
 
-// ListServices implements ProjectAdminClient — same semantics as Client.ListServices
+// ListServices implements ProjectAdminClient — same semantics as Client.ListServicesDirect
 // but uses the admin transport.
 func (p *projectAdminClient) ListServices(ctx context.Context, projectID string) ([]ServiceStack, error) {
 	if p.zerops == nil {
 		return nil, ErrClientClosed
 	}
-	return p.zerops.ListServices(ctx, projectID)
+	return p.zerops.ListServicesDirect(ctx, projectID)
 }
 
 // ListProjects implements ProjectAdminClient — the organization the

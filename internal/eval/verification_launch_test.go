@@ -23,7 +23,7 @@ func TestVerification_LaunchShape_AllRowsFromSnapshot(t *testing.T) {
 		client := platform.NewMock().
 			WithUserInfo(&platform.UserInfo{Memberships: []platform.ClientMembership{{ClientID: "client-1"}}}).
 			WithProjects([]platform.Project{{ID: "prod-1", Name: "zcp-farm-r1-prod", ClientID: "client-1"}}).
-			WithServicesDirect([]platform.ServiceStack{
+			WithServices([]platform.ServiceStack{
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 				{ID: "svc-app2", ProjectID: "prod-1", Name: "app2", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}},
 			}).
@@ -45,7 +45,7 @@ func TestVerification_LaunchShape_AllRowsFromSnapshot(t *testing.T) {
 		client := platform.NewMock().
 			WithUserInfo(&platform.UserInfo{Memberships: []platform.ClientMembership{{ClientID: "client-1"}}}).
 			WithProjects([]platform.Project{{ID: "prod-1", Name: "zcp-farm-r1-prod", ClientID: "client-1"}}).
-			WithServicesDirect([]platform.ServiceStack{
+			WithServices([]platform.ServiceStack{
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).
 			// Source "GIT" (finding E4: the platform's real value, uppercase —
@@ -74,7 +74,7 @@ func TestLaunchShape_CliBuild_NoBuildFromGitPasses(t *testing.T) {
 	client := platform.NewMock().
 		WithUserInfo(&platform.UserInfo{Memberships: []platform.ClientMembership{{ClientID: "client-1"}}}).
 		WithProjects([]platform.Project{{ID: "prod-1", Name: "zcp-farm-r1-prod", ClientID: "client-1"}}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "CLI", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z", Build: &platform.BuildInfo{}}})
@@ -180,7 +180,7 @@ func TestLaunchShape_ProdProjectIDEnv_ResolvesByID(t *testing.T) {
 	cfg := &LaunchShapeConfig{ProdProjectIDEnv: envName}
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "prod-secret-id-1", Name: "some-prod-name"}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-app1", ProjectID: "prod-secret-id-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-secret-id-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}})
@@ -239,7 +239,7 @@ func TestLaunchShape_ProdTokenEnv_ReadsWithTheScopedToken(t *testing.T) {
 		gotToken = token
 		return platform.NewMock().
 			WithProject(&platform.Project{ID: "prod-1", Name: "prod"}).
-			WithServicesDirect([]platform.ServiceStack{
+			WithServices([]platform.ServiceStack{
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).
 			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}}), nil
@@ -313,7 +313,7 @@ func TestLaunchShape_LaunchKey_ReadsTheProjectItCreated(t *testing.T) {
 		return platform.NewMock().
 			WithUserInfo(&platform.UserInfo{Memberships: []platform.ClientMembership{{ClientID: "client-1"}}}).
 			WithProjects([]platform.Project{{ID: "prod-1", Name: "zcp-farm-r1-prod", ClientID: "client-1"}}).
-			WithServicesDirect([]platform.ServiceStack{
+			WithServices([]platform.ServiceStack{
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).
 			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{
@@ -334,13 +334,13 @@ func TestLaunchShape_LaunchKey_ReadsTheProjectItCreated(t *testing.T) {
 }
 
 // TestLaunchShape_RuntimeHistory_ReadsDirectNotSearch pins that the runtime
-// rows read each runtime's appVersion history directly: the ES-backed search
+// rows read each runtime's appVersion history from its own list: a search once
 // answered empty for projects with real history (probe 2026-10-15), which
 // failed a correct launch with "no appVersion history found".
 func TestLaunchShape_RuntimeHistory_ReadsDirectNotSearch(t *testing.T) {
 	t.Parallel()
 	client := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithAppVersionEvents(nil).
@@ -375,7 +375,7 @@ func TestVerificationLaunch_PoolNotRuntime(t *testing.T) {
 	t.Run("app plus pool and box, only the app is held to the shape", func(t *testing.T) {
 		t.Parallel()
 		client := platform.NewMock().
-			WithServicesDirect(append([]platform.ServiceStack{app}, nonRuntimes...)).
+			WithServices(append([]platform.ServiceStack{app}, nonRuntimes...)).
 			WithServiceAppVersions("svc-app1", appHistory)
 		rows := evaluateLaunchProdRuntimeRows(context.Background(), client, "prod-1")
 		for _, r := range rows {
@@ -387,7 +387,7 @@ func TestVerificationLaunch_PoolNotRuntime(t *testing.T) {
 
 	t.Run("only pool and box, no runtime services", func(t *testing.T) {
 		t.Parallel()
-		client := platform.NewMock().WithServicesDirect(nonRuntimes)
+		client := platform.NewMock().WithServices(nonRuntimes)
 		rows := evaluateLaunchProdRuntimeRows(context.Background(), client, "prod-1")
 		if len(rows) == 0 {
 			t.Fatal("no rows")

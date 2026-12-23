@@ -220,7 +220,7 @@ func TestHandleAdoptLocal_StageStartedWithoutCode_NoStamp(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	mock := platform.NewMock().WithServicesDirect([]platform.ServiceStack{
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{
 		{
 			ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{

@@ -163,7 +163,7 @@ func FetchObjectStorageShape(ctx context.Context, client platform.Client, servic
 
 // FetchServiceProfile reads the live scaling-tier profile (autoscalingProfileId)
 // of a profile-bearing managed service (PostgreSQL/Valkey) from the FULL service
-// stack — the lighter ListServices shape (EsServiceStack) does not carry it.
+// stack — the project's service list does not carry it.
 // Returns "" with no error when the service has no profile set. Export's identity
 // snapshot (R7) uses it so a re-imported DB keeps its tier instead of reverting
 // to the platform default.
@@ -272,7 +272,7 @@ func ExportService(
 	projectID string,
 	hostname string,
 ) (string, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return "", fmt.Errorf("list services: %w", err)
 	}

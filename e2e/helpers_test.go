@@ -59,7 +59,7 @@ func cleanupOrphanedTestServices() {
 		return
 	}
 
-	services, err := client.ListServices(ctx, authInfo.ProjectID)
+	services, err := client.ListServicesDirect(ctx, authInfo.ProjectID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orphan cleanup: list services: %v\n", err)
 		return
@@ -219,7 +219,7 @@ func randomSuffix() string {
 
 // cleanupServices deletes services by hostname (best-effort, logs errors).
 func cleanupServices(ctx context.Context, client platform.Client, projectID string, hostnames ...string) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cleanup: list services: %v\n", err)
 		return

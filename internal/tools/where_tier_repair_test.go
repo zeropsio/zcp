@@ -64,7 +64,7 @@ func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
 				recordTierRepair(dir, 12, "a2c5e0cb7b", "the merge stopped on tiers.yaml")
 			}
 			answer, due, err := WhereAnswerRepairDue(t.Context(), ops.LeaseDeps{Client: project, ProjectID: "project", StateDir: dir},
-				rt, nil, time.Now(), nil)
+				rt, nil, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}

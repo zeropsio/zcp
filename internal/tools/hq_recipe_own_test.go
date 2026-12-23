@@ -68,9 +68,7 @@ func (l *hqLab) moveLabPairOntoPool() {
 		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
 	}
 	l.mock = platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).
-		WithServicesDirect(services).
-		WithServices(services).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).WithServices(services).
 		WithServiceEnv(testPoolID, []platform.ServiceEnvVar{
 			{Key: "sshIsolation", Content: "vpn service@zcp", Type: platform.ServiceEnvUser},
 			{Key: "API_TOKEN", Content: "pool-api-token", Type: platform.ServiceEnvUser, Sensitive: true},
@@ -296,9 +294,7 @@ func recipeShapedClient(minContainers int32, mode string, extra ...platform.Serv
 		{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}},
 	}, extra...)
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).
-		WithServicesDirect(services).
-		WithServices(services).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).WithServices(services).
 		WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "APP_MODE", Content: mode, Type: platform.ServiceEnvUser}})
 }
 

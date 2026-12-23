@@ -474,7 +474,7 @@ type mainStage struct {
 // and the deploy, waited for the wait; and whether it started or followed one.
 func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string, deploys bool) {
 	hostname := s.svc.Name
-	runs, known := stageRunsCommit(ctx, d, s.svc, s.main)
+	runs, known := stageRunsCommit(s.svc, s.main)
 	if !known {
 		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is", hostname), "", false
 	}
@@ -539,16 +539,13 @@ func (s mainStage) open(ctx context.Context, d devGitDeps) string {
 }
 
 // stageRunsCommit reports whether svc's active version was built from commit
-// (topology.VersionBuiltFrom), and whether its name could be read: the direct
-// read names no version, and the name search can lag a new one.
-func stageRunsCommit(ctx context.Context, d devGitDeps, svc *platform.ServiceStack, commit string) (runs, known bool) {
+// (topology.VersionBuiltFrom), and whether svc's own read named that version.
+func stageRunsCommit(svc *platform.ServiceStack, commit string) (runs, known bool) {
 	if svc.ActiveAppVersion == nil {
 		return false, true
 	}
-	names, err := d.client.ListServiceAppVersionNames(ctx, d.rt.ProjectID, svc.ID)
-	name, named := names[svc.ActiveAppVersion.ID]
-	if err != nil || !named {
+	if svc.ActiveAppVersion.Name == nil {
 		return false, false
 	}
-	return topology.VersionBuiltFrom(name, commit), true
+	return topology.VersionBuiltFrom(*svc.ActiveAppVersion.Name, commit), true
 }

@@ -194,10 +194,8 @@ func poolMigratePairMeta() *workflow.ServiceMeta {
 }
 
 type poolMigrateFixture struct {
-	meta     *workflow.ServiceMeta
-	services []platform.ServiceStack
-	// search, when set, is what the lagging ES search returns.
-	search    []platform.ServiceStack
+	meta      *workflow.ServiceMeta
+	services  []platform.ServiceStack
 	processes []platform.Process
 	// env holds each service's service env rows, by service id.
 	env       map[string][]platform.ServiceEnvVar
@@ -256,12 +254,7 @@ func (f *poolMigrateFixture) build(t *testing.T) {
 	if f.mock != nil {
 		return
 	}
-	f.mock = platform.NewMock().WithServicesDirect(f.services).WithProjectProcesses(f.processes)
-	if f.search != nil {
-		f.mock.WithServices(f.search)
-	} else {
-		f.mock.WithServices(f.services)
-	}
+	f.mock = platform.NewMock().WithServices(f.services).WithProjectProcesses(f.processes)
 	for id, rows := range f.env {
 		f.mock.WithServiceEnv(id, rows)
 		f.mock.WithProcess(&platform.Process{ID: "proc-envset-" + id, Status: platform.ProcessStatusFinished})
@@ -580,25 +573,6 @@ func TestPoolMigrate_StepFromLiveState_PoolImportInFlight_Provision(t *testing.T
 	}
 }
 
-// TestPoolMigrate_StepFromLiveState_DecidesOnDirectReads pins that the step is
-// read from the direct service list, never the lagging search: a pool just
-// imported is absent from the search for seconds.
-func TestPoolMigrate_StepFromLiveState_DecidesOnDirectReads(t *testing.T) {
-	t.Parallel()
-	f := newPoolMigrateFixture()
-	f.search = slices.Clone(f.services) // the search has not indexed the pool yet
-	f.services = append(f.services, poolMigratePool("apppool", "svc-pool"))
-	withDevEnvToCopy(&f)
-	out, mock := f.run(t)
-
-	if out["step"] != "env" {
-		t.Fatalf("step = %v, want env: the direct read lists the pool", out["step"])
-	}
-	if n := mock.CallCount("ListServices"); n != 0 {
-		t.Fatalf("the lagging search was read %d times", n)
-	}
-}
-
 func TestPoolMigrate_NotACandidate_Refused(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -854,7 +828,7 @@ func TestPoolMigrate_ReadSideWritesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := snapshotTree(t, stateDir)
-			mock := platform.NewMock().WithServicesDirect(f.services).WithServices(f.services)
+			mock := platform.NewMock().WithServices(f.services)
 			for id, rows := range f.env {
 				mock.WithServiceEnv(id, rows)
 			}
@@ -891,7 +865,7 @@ func TestPoolMigrate_RepeatCall_SameStep(t *testing.T) {
 	if err := workflow.WriteServiceMeta(stateDir, f.meta); err != nil {
 		t.Fatal(err)
 	}
-	mock := platform.NewMock().WithServicesDirect(f.services).WithServices(f.services)
+	mock := platform.NewMock().WithServices(f.services)
 	call := func() string {
 		result, _, err := dispatchPoolMigrate(mock, f.ssh, f.input, stateDir, f.rt)
 		if err != nil {
@@ -917,7 +891,7 @@ func TestPoolMigrate_Dispatch_ReachesTheFlow(t *testing.T) {
 		if err := workflow.WriteServiceMeta(stateDir, f.meta); err != nil {
 			t.Fatal(err)
 		}
-		mock := platform.NewMock().WithServicesDirect(f.services).WithServices(f.services)
+		mock := platform.NewMock().WithServices(f.services)
 		engine := workflow.NewEngine(stateDir, workflow.EnvContainer, nil)
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 		RegisterWorkflow(srv, mock, nil, "proj-1", nil, engine, nil, stateDir, "zcp", nil, f.ssh, f.rt, "")

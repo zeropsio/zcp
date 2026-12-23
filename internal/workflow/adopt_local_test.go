@@ -188,7 +188,7 @@ func TestLocalAutoAdopt_OneRuntime_StartedWithoutCode_NoStamp(t *testing.T) {
 	dir := t.TempDir()
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "myproject"}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{
 				ID: "rt-1", Name: "apistage", Status: platform.ReadServiceStatus("ACTIVE"),
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{

@@ -405,9 +405,7 @@ func readPoolMigrateDev(ctx context.Context, d poolMigrateDeps, input WorkflowIn
 		), WithRecoveryStatus())
 	}
 
-	// The direct read, never the ES search: a pool imported a moment ago is
-	// absent from the search for seconds (docs/spec-workflows.md §3.5).
-	live, err := client.ListServicesDirect(ctx, d.projectID)
+	live, err := ops.ListProjectServicesDirect(ctx, client, d.projectID)
 	if err != nil {
 		return nil, nil, convertError(fmt.Errorf("pool-migrate: list services: %w", err), WithRecoveryStatus())
 	}

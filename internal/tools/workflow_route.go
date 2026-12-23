@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -33,7 +34,7 @@ func handleRoute(ctx context.Context, _ *workflow.Engine, client platform.Client
 		// The direct read: its active app version names its source, which
 		// is how a runtime imported without code reads as not deployed. A
 		// change's preview is never offered for adoption.
-		svcs, err := client.ListServicesDirect(ctx, projectID)
+		svcs, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 		if err == nil {
 			svcs, err = passPreviews(ctx, client, rt.MateEnabled, svcs)
 		}

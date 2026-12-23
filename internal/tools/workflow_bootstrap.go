@@ -67,7 +67,7 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 	// attestation path (managed-only).
 	if input.Step == "discover" {
 		if bootstrapSessionRoute(engine) == workflow.BootstrapRouteAdopt {
-			existing, listErr := ops.ListProjectServices(ctx, client, projectID)
+			existing, listErr := ops.ListProjectServicesDirect(ctx, client, projectID)
 			if listErr == nil {
 				existing, listErr = passPreviews(ctx, client, rt.MateEnabled, existing)
 			}
@@ -304,7 +304,7 @@ func appendTransitionMessage(resp *workflow.BootstrapResponse, engine *workflow.
 // AR-IMPORTS) — workflow only defines the RuntimeURL shape and
 // renders guidance from it (workflow.FormatRuntimeURLsForGuide), never
 // resolves URLs itself. Best-effort: a service whose URL can't be resolved
-// (ListProjectServices error, or ops.ResolveSubdomainURL returning "") is
+// (ListProjectServicesDirect error, or ops.ResolveSubdomainURL returning "") is
 // simply left out of the collection — never a fabricated URL, never an
 // error that blocks close. The rendered guidance is appended to the close
 // step's DetailedGuide (session still open) or to resp.Message (terminal),
@@ -319,8 +319,6 @@ func populateRuntimeURLs(ctx context.Context, client platform.Client, projectID 
 		return
 	}
 	plan := state.Bootstrap.Plan
-	// Lag-free: the birth opened a pooled part's stage moments ago, and a
-	// trailing search would say the part has no page.
 	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil && plan.Repository == "" {
 		return
@@ -580,11 +578,10 @@ func autoMountTargets(ctx context.Context, client platform.Client, projectID str
 // hostname's ServiceMeta. Best-effort, same posture as InitServiceGit
 // above: errors go to stderr, never to AutoMountInfo.
 //
-// appVersionID comes from ListServicesDirect (lag-free — CLAUDE.md's
-// ES-search trap: this runs moments after adopt/import, when the
-// ES-backed ListServices could still miss the service or its version).
+// appVersionID comes from ListServicesDirect: this runs moments after
+// adopt/import.
 func adoptRepoBaseline(ctx context.Context, client platform.Client, projectID string, ssh ops.SSHDeployer, stateDir, hostname string) {
-	services, err := client.ListServicesDirect(ctx, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: AdoptRepoBaseline %s: list services: %v\n", hostname, err)
 		return

@@ -27,7 +27,7 @@ type ManageInput struct {
 // RegisterManage registers the zerops_manage tool. In a Mate it refuses a
 // change's preview (refuseKeptService).
 func RegisterManage(srv *mcp.Server, client platform.Client, projectID string, rt runtime.Info) {
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_manage",
 		Description: "Manage service lifecycle: start, stop, restart, reload. After an env change restart, NOT reload — a runtime keeps its boot env; PHP-FPM keeps its boot config. reload (~4s) is for graceful config/code reloads. A Zerops Box is the opposite: reload applies an API key change, keeping sandboxes running; restart/stop park them.",
 		Annotations: &mcp.ToolAnnotations{
@@ -142,6 +142,7 @@ func pollManageProcess(
 	if proc == nil || proc.ID == "" {
 		return proc, waitCut{}
 	}
+	ops.TellStarted(ctx, ops.StartedProcess{ProcessID: proc.ID, Action: proc.ActionName})
 	finalProc, err := ops.PollProcess(ctx, client, proc.ID, onProgress)
 	if err != nil {
 		return proc, waitCutBy(ctx, err, "process "+proc.ID, fmt.Sprintf(`zerops_process action="status" processId=%q`, proc.ID))

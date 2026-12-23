@@ -196,9 +196,7 @@ func pairScalingClient(stageRAM float64) *platform.Mock {
 		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}},
 	}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).
-		WithServicesDirect(services).
-		WithServices(services)
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE"}).WithServices(services)
 }
 
 // TestGroupRecipeScaling_PairsStageScale_ReachesEveryTiersEntryForItsPart is a

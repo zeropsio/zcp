@@ -74,7 +74,7 @@ func TestAPI_GetProject(t *testing.T) {
 
 func TestAPI_ListServices(t *testing.T) {
 	h := apitest.New(t)
-	services, err := h.Client().ListServices(h.Ctx(), h.ProjectID())
+	services, err := h.Client().ListServicesDirect(h.Ctx(), h.ProjectID())
 	if err != nil {
 		t.Fatalf("ListServices failed: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestAPI_ListServices(t *testing.T) {
 
 func TestAPI_GetService(t *testing.T) {
 	h := apitest.New(t)
-	services, err := h.Client().ListServices(h.Ctx(), h.ProjectID())
+	services, err := h.Client().ListServicesDirect(h.Ctx(), h.ProjectID())
 	if err != nil {
 		t.Fatalf("ListServices failed: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestAPI_GetService(t *testing.T) {
 
 func TestAPI_GetServiceEnv(t *testing.T) {
 	h := apitest.New(t)
-	services, err := h.Client().ListServices(h.Ctx(), h.ProjectID())
+	services, err := h.Client().ListServicesDirect(h.Ctx(), h.ProjectID())
 	if err != nil {
 		t.Fatalf("ListServices failed: %v", err)
 	}
@@ -156,51 +156,6 @@ func TestAPI_GetProjectLog(t *testing.T) {
 	}
 	if access.URL == "" {
 		t.Error("URL is empty")
-	}
-}
-
-func TestAPI_SearchProcesses(t *testing.T) {
-	h := apitest.New(t)
-	events, err := h.Client().SearchProcesses(h.Ctx(), h.ProjectID(), 10)
-	if err != nil {
-		t.Fatalf("SearchProcesses failed: %v", err)
-	}
-	for _, e := range events {
-		if e.ID == "" {
-			t.Error("event ID is empty")
-		}
-		if e.Status == "" {
-			t.Error("event Status is empty")
-		}
-		if e.ActionName == "" {
-			t.Error("event ActionName is empty")
-		}
-		// Verify status normalization
-		if e.Status == "DONE" {
-			t.Errorf("raw DONE status not normalized to FINISHED")
-		}
-		if e.Status == "CANCELLED" {
-			t.Errorf("raw CANCELLED status not normalized to CANCELED")
-		}
-	}
-}
-
-func TestAPI_SearchAppVersions(t *testing.T) {
-	h := apitest.New(t)
-	events, err := h.Client().SearchAppVersions(h.Ctx(), h.ProjectID(), 10)
-	if err != nil {
-		t.Fatalf("SearchAppVersions failed: %v", err)
-	}
-	for _, e := range events {
-		if e.ID == "" {
-			t.Error("event ID is empty")
-		}
-		if e.Status == "" {
-			t.Error("event Status is empty")
-		}
-		if e.Source == "" {
-			t.Error("event Source is empty")
-		}
 	}
 }
 

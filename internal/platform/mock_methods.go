@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 )
 
@@ -94,16 +95,6 @@ func (m *Mock) GetProject(_ context.Context, _ string) (*Project, error) {
 	return m.project, nil
 }
 
-func (m *Mock) ListServices(_ context.Context, _ string) ([]ServiceStack, error) {
-	m.trackCall("ListServices")
-	if err := m.getError("ListServices"); err != nil {
-		return nil, err
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.services, nil
-}
-
 func (m *Mock) ListServicesDirect(_ context.Context, _ string) ([]ServiceStack, error) {
 	m.trackCall("ListServicesDirect")
 	if err := m.getError("ListServicesDirect"); err != nil {
@@ -111,10 +102,28 @@ func (m *Mock) ListServicesDirect(_ context.Context, _ string) ([]ServiceStack, 
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if m.servicesDirect != nil {
-		return m.servicesDirect, nil
+	services := slices.Clone(m.services)
+	for i := range services {
+		services[i].ActiveAppVersion = m.namedVersion(services[i].ActiveAppVersion)
 	}
-	return m.services, nil
+	return services, nil
+}
+
+// namedVersion is active with the name its version was seeded with through
+// WithAppVersionEvents, when the service row has none: one platform behind
+// both reads.
+func (m *Mock) namedVersion(active *ActiveAppVersionDigest) *ActiveAppVersionDigest {
+	if active == nil || active.Name != nil {
+		return active
+	}
+	for _, event := range m.appVersionEvents {
+		if event.ID == active.ID {
+			named := *active
+			named.Name = &event.Name
+			return &named
+		}
+	}
+	return active
 }
 
 func (m *Mock) GetProjectProcessesDirect(_ context.Context, _ string) ([]Process, error) {
@@ -236,7 +245,12 @@ func (m *Mock) ListServiceAppVersions(_ context.Context, serviceID string) ([]Ap
 			out = append(out, e)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Sequence > out[j].Sequence })
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Sequence != out[j].Sequence {
+			return out[i].Sequence > out[j].Sequence
+		}
+		return out[i].Created > out[j].Created
+	})
 	return out, nil
 }
 
@@ -281,6 +295,7 @@ func (m *Mock) NextAppVersionSequence(ctx context.Context, serviceID string) (in
 }
 
 func (m *Mock) ListServiceAppVersionNames(_ context.Context, _, serviceID string) (map[string]string, error) {
+	m.trackCall("ListServiceAppVersionNames")
 	if err := m.getError("ListServiceAppVersionNames"); err != nil {
 		return nil, err
 	}
@@ -293,13 +308,6 @@ func (m *Mock) ListServiceAppVersionNames(_ context.Context, _, serviceID string
 		}
 	}
 	return names, nil
-}
-
-// AppVersionName answers from the seeded versions, without a memory.
-func (m *Mock) AppVersionName(ctx context.Context, projectID, serviceID, versionID string) (string, bool, error) {
-	names, err := m.ListServiceAppVersionNames(ctx, projectID, serviceID)
-	name, ok := names[versionID]
-	return name, ok, err
 }
 
 // RedeployAppVersion records the call and returns the seeded process (see
@@ -395,20 +403,16 @@ func (m *Mock) GetService(_ context.Context, serviceID string) (*ServiceStack, e
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if m.service != nil {
-		return m.service, nil
-	}
+	found := m.service
 	for i := range m.services {
-		if m.services[i].ID == serviceID {
-			return &m.services[i], nil
+		if found == nil && m.services[i].ID == serviceID {
+			found = &m.services[i]
 		}
 	}
-	// A by-id read is direct, like ListServicesDirect: it sees a service the
-	// lagging search has not indexed yet.
-	for i := range m.servicesDirect {
-		if m.servicesDirect[i].ID == serviceID {
-			return &m.servicesDirect[i], nil
-		}
+	if found != nil {
+		service := *found
+		service.ActiveAppVersion = m.namedVersion(found.ActiveAppVersion)
+		return &service, nil
 	}
 	// Return the same typed error the real client maps a 404 to (C4), so
 	// production code that does errors.As(*PlatformError) + code switches is
@@ -759,29 +763,6 @@ func (m *Mock) GetProjectLog(_ context.Context, _ string) (*LogAccess, error) {
 	return m.logAccess, nil
 }
 
-func (m *Mock) SearchProcesses(_ context.Context, projectID string, limit int) ([]ProcessEvent, error) {
-	if err := m.getError("SearchProcesses"); err != nil {
-		return nil, err
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	// Mirror the real client (C4): scope to the project, order newest-first by
-	// Created, then apply the limit — so consumers that depend on "latest"
-	// semantics (LatestFailedAppVersionContext, the events timeline) are tested
-	// against realistic ordering instead of fixture insertion order.
-	out := make([]ProcessEvent, 0, len(m.processEvents))
-	for _, e := range m.processEvents {
-		if projectID == "" || e.ProjectID == "" || e.ProjectID == projectID {
-			out = append(out, e)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Created > out[j].Created })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
 // ListOwnTokenDelegations returns the seeded delegations (WithTokenDelegations),
 // or empty when unseeded / after a successful mint (F4).
 func (m *Mock) ListOwnTokenDelegations(_ context.Context) ([]TokenDelegation, error) {
@@ -817,25 +798,6 @@ func (m *Mock) MintDelegatedLaunchToken(_ context.Context, _ string) (MintedToke
 		return *m.mintedToken, nil
 	}
 	return MintedToken{Token: "mock-minted-token", TokenID: "mock-minted-token-id"}, nil
-}
-
-func (m *Mock) SearchAppVersions(_ context.Context, projectID string, limit int) ([]AppVersionEvent, error) {
-	if err := m.getError("SearchAppVersions"); err != nil {
-		return nil, err
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]AppVersionEvent, 0, len(m.appVersionEvents))
-	for _, e := range m.appVersionEvents {
-		if projectID == "" || e.ProjectID == "" || e.ProjectID == projectID {
-			out = append(out, e)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Created > out[j].Created })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
 }
 
 // MintBoxAccess answers the access seeded for serviceID (WithBoxAccess), or

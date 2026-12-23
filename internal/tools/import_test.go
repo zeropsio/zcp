@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -122,6 +124,33 @@ func TestImportTool_PollMultipleSuccess(t *testing.T) {
 			t.Errorf("process[%d] status = %s, want FINISHED", i, p.Status)
 		}
 	}
+}
+
+// witness: internal/tools/import.go | ops.TellStarted(ctx, started...) → ops.TellStarted(ctx, started[:1]...)
+func TestImportTool_PFHandBackAll_NamesEveryProcess(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock := platform.NewMock().WithPushes(make(chan struct{})).
+			WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
+				{ID: "svc-1", Name: "api", Processes: []platform.Process{{ID: "hb-import-1", ActionName: "stack.create", Status: "PENDING"}}},
+				{ID: "svc-2", Name: "db", Processes: []platform.Process{{ID: "hb-import-2", ActionName: "stack.create", Status: "PENDING"}}},
+			}}).
+			WithProcess(&platform.Process{ID: "hb-import-1", Status: platform.ProcessStatusRunning}).
+			WithProcess(&platform.Process{ID: "hb-import-2", Status: platform.ProcessStatusRunning})
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
+		text := getTextContent(t, callTool(t, srv, "zerops_import", map[string]any{"follow": false,
+			"content": "services:\n  - hostname: api\n    type: nodejs@20\n  - hostname: db\n    type: postgresql@16\n"}))
+		var handed handedAnswer
+		if err := json.Unmarshal([]byte(text), &handed); err != nil || !slices.Equal(handed.Processes, []ops.StartedProcess{
+			{ProcessID: "hb-import-1", Action: "stack.create api"}, {ProcessID: "hb-import-2", Action: "stack.create db"},
+		}) {
+			t.Errorf("answer %s, want both processes", text)
+		}
+		mock.WithProcess(&platform.Process{ID: "hb-import-1", Status: platform.ProcessStatusFinished}).
+			WithProcess(&platform.Process{ID: "hb-import-2", Status: platform.ProcessStatusFinished})
+		time.Sleep(time.Minute) // the handed call sees the ends and stops
+	})
 }
 
 func TestImportTool_PollPartialFailure(t *testing.T) {

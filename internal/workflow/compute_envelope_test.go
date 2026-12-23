@@ -319,7 +319,7 @@ func TestComputeEnvelope_ServiceDeployedFlag(t *testing.T) {
 				ActiveAppVersion: tt.svcActive,
 			}
 			mock := platform.NewMock().
-				WithServicesDirect([]platform.ServiceStack{svc}).
+				WithServices([]platform.ServiceStack{svc}).
 				WithProject(&platform.Project{ID: "p1", Name: "demo"})
 
 			env, err := ComputeEnvelope(context.Background(), mock, dir, "p1", runtime.Info{}, fixedTime)
@@ -949,16 +949,13 @@ func TestDeriveDeployed_AStageThePlatformStillListsReadyToDeployIsNotDeployed(t 
 }
 
 // TestComputeEnvelope_ReadsDirectList pins that the envelope reads services
-// off the DIRECT list: it is the only read that carries the active version's
-// source, which tells an empty startWithoutCode runtime from a deployed one,
-// and it is lag-free — a service the ES index has not caught up with yet is
-// still in the envelope.
+// off the project's own list, which carries the active version's source: it
+// tells an empty startWithoutCode runtime from a deployed one.
 func TestComputeEnvelope_ReadsDirectList(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "demo"}).
-		WithServices(nil). // ES list not indexed yet
-		WithServicesDirect([]platform.ServiceStack{{
+		WithServices([]platform.ServiceStack{{
 			ID: "s1", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"},
 		}})
@@ -984,7 +981,7 @@ func TestComputeEnvelope_UntrackedRuntimeDeployedFromPlatform(t *testing.T) {
 	}
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "demo"}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			svc("appdev", "alpine/nodejs@24", &platform.ActiveAppVersionDigest{ID: "av-1", Source: platform.AppVersionSourceNone}),
 			svc("api", "alpine/nodejs@24", &platform.ActiveAppVersionDigest{ID: "av-2", Source: "CLI", Built: true}),
 			svc("db", "postgresql:single@17", nil),

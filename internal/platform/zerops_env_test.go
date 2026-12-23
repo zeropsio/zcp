@@ -238,15 +238,14 @@ func TestEnvReads_CarryWhenEachRowLastChanged(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/rest/public/service-stack/svc-1/env":
 			_, _ = w.Write([]byte(`{"items":[` + row + `]}`))
-		case "/api/rest/public/project/search":
-			_, _ = w.Write([]byte(`{"items":[{"id":"proj-1","clientId":"org-1","name":"p","status":"ACTIVE","envList":[` + row + `]}]}`))
+		case "/api/rest/public/project/proj-1/env":
+			_, _ = w.Write([]byte(`{"items":[` + row + `]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	t.Cleanup(srv.Close)
 	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
-	z.BindOrg("org-1")
 
 	svcEnvs, err := z.GetServiceEnv(context.Background(), "svc-1")
 	if err != nil {

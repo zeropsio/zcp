@@ -108,7 +108,7 @@ func reconcileGitPushOnBootstrapFinish(
 	if resp == nil || resp.Current != nil || !rt.InContainer || sshDeployer == nil || client == nil {
 		return
 	}
-	existing, err := ops.ListProjectServices(ctx, client, projectID)
+	existing, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil || len(existing) == 0 {
 		return
 	}

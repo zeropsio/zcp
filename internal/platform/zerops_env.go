@@ -193,28 +193,10 @@ func (z *ZeropsClient) DeleteUserData(ctx context.Context, userDataID string) (*
 // Project environment
 // ---------------------------------------------------------------------------
 
+// GetProjectEnv reads the project's own variables (GET /project/{id}/env),
+// which show a write as soon as Zerops made it.
 func (z *ZeropsClient) GetProjectEnv(ctx context.Context, projectID string) ([]ProjectEnvVar, error) {
-	clientID, err := z.OrgID(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	filter := body.EsFilter{
-		Search: body.EsFilterSearch{
-			body.EsSearchItem{
-				Name:     types.NewString("clientId"),
-				Operator: types.NewString("eq"),
-				Value:    types.NewString(clientID),
-			},
-			body.EsSearchItem{
-				Name:     types.NewString("id"),
-				Operator: types.NewString("eq"),
-				Value:    types.NewString(projectID),
-			},
-		},
-		Sort: body.EsFilterSort{},
-	}
-	resp, err := z.handler.PostProjectSearch(ctx, filter)
+	resp, err := z.handler.GetProjectEnvList(ctx, path.ProjectId{Id: uuid.ProjectId(projectID)})
 	if err != nil {
 		return nil, mapSDKError(err, "project")
 	}
@@ -222,13 +204,9 @@ func (z *ZeropsClient) GetProjectEnv(ctx context.Context, projectID string) ([]P
 	if err != nil {
 		return nil, mapSDKError(err, "project")
 	}
-	if len(out.Items) == 0 {
-		return nil, NewPlatformError(ErrServiceNotFound, "project not found", "Check projectId")
-	}
-	project := out.Items[0]
 
-	envs := make([]ProjectEnvVar, 0, len(project.EnvList))
-	for _, e := range project.EnvList {
+	envs := make([]ProjectEnvVar, 0, len(out.Items))
+	for _, e := range out.Items {
 		envs = append(envs, ProjectEnvVar{
 			ID:         e.Id.TypedString().String(),
 			Key:        e.Key.String(),

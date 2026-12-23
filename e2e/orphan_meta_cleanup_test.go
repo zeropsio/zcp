@@ -5,7 +5,7 @@
 // Engine plan 2026-04-27 ticket E3 made orphan ServiceMeta cleanup a
 // transparent side-effect of bootstrap-start. The cleanup primitive is
 // `workflow.PruneServiceMetas(stateDir, liveHostnames)`, fed by
-// `ops.ListProjectServices`. This test exercises that path against the
+// `ops.ListProjectServicesDirect`. This test exercises that path against the
 // real Zerops API: live services from the E2E project are converted to a
 // liveHostnames map; orphan metas seeded in a temp state dir whose
 // hostnames don't match any live service are pruned, while one seeded
@@ -51,9 +51,9 @@ func TestE2E_PruneServiceMetas_DeletesOrphansAgainstLiveEvalZcp(t *testing.T) {
 		t.Fatalf("auth resolve: %v", err)
 	}
 
-	live, err := ops.ListProjectServices(ctx, client, authInfo.ProjectID)
+	live, err := ops.ListProjectServicesDirect(ctx, client, authInfo.ProjectID)
 	if err != nil {
-		t.Fatalf("ListProjectServices: %v", err)
+		t.Fatalf("ListProjectServicesDirect: %v", err)
 	}
 	if len(live) == 0 {
 		t.Fatal("the E2E project returned zero live services — cannot anchor the survivor case")

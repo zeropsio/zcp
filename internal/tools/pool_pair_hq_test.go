@@ -357,9 +357,7 @@ func poolPairProject() *platform.Mock {
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "USER"}}
 	services := []platform.ServiceStack{pool, stage, db, liveRuntime("svc-zcp", "zcp", "zcp@1")}
 	return platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).
-		WithServicesDirect(services).
-		WithServices(services).
+		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).WithServices(services).
 		WithServiceEnv(testPoolID, []platform.ServiceEnvVar{
 			{Key: "NODE_ENV", Content: "development", Type: platform.ServiceEnvUser},
 			{Key: "API_TOKEN", Content: "pool-api-token", Type: platform.ServiceEnvUser, Sensitive: true},
@@ -487,8 +485,7 @@ func TestGroupRecipeInputs_PoolDevHalf_EveryPoolKeyingAPairIsCarried(t *testing.
 					liveRuntime("svc-zcp", "zcp", "zcp@1"),
 				}
 				return platform.NewMock().
-					WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).
-					WithServicesDirect(services).WithServices(services)
+					WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).WithServices(services)
 			},
 		},
 	}
@@ -556,8 +553,7 @@ func TestGroupRecipeInputs_SplitPoolPairs_EveryPartItsPoolAndStage(t *testing.T)
 		liveRuntime("svc-zcp", "zcp", "zcp@1"),
 	}
 	mock := platform.NewMock().
-		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).
-		WithServicesDirect(services).WithServices(services)
+		WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).WithServices(services)
 
 	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), mock, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, nil, nil)
 	if err != nil {
@@ -616,8 +612,7 @@ func TestGroupRecipeInputs_ZeropsYAMLFromHQ(t *testing.T) {
 			} else {
 				services := []platform.ServiceStack{liveRuntime("svc-appdev", "appdev", "nodejs@22"), liveRuntime("svc-appstage", "appstage", "nodejs@22")}
 				mock = platform.NewMock().
-					WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE"}).
-					WithServicesDirect(services).WithServices(services)
+					WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE"}).WithServices(services)
 			}
 			mountRoot := t.TempDir()
 			if tt.mount != "" {
@@ -672,7 +667,7 @@ func TestGroupRecipePass_NPDraftPart_NeverProposesADraftsNewPartOnItsOwn(t *test
 			}
 			// The Draft's part runs its pool alone: its stage comes with the merge.
 			alone := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
-			project := poolPairProject().WithServicesDirect(alone).WithServices(alone)
+			project := poolPairProject().WithServices(alone)
 			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, nil)
 			carried := err == nil && slices.ContainsFunc(inputs.Runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == testPool })
 			if carried != tt.carried {
@@ -710,7 +705,7 @@ func TestGroupRecipePass_NPTakenOut_APartMainDroppedIsNeverProposedBack(t *testi
 			// The part's pool and its stage still run: the change that took
 			// the part out merged, and the Mate has not deleted them.
 			running := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-appstage", "appstage", "nodejs@22"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
-			project := poolPairProject().WithServicesDirect(running).WithServices(running)
+			project := poolPairProject().WithServices(running)
 			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, productionApp{})
 			carried := err == nil && slices.ContainsFunc(inputs.Runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == testPool })
 			if carried != tt.carried {
@@ -774,7 +769,7 @@ func TestGroupRecipePass_NPTakenOutProd_SaysWhatProductionRunsOfThePart(t *testi
 				return recipeMainSetup{ZeropsYAML: "zerops:\n  - setup: other\n    run:\n      start: node .\n"}, nil
 			}
 			running := []platform.ServiceStack{liveRuntime(testPoolID, testPool, "swarm@1"), liveRuntime("svc-appstage", "appstage", "nodejs@22"), liveRuntime("svc-zcp", "zcp", "zcp@1")}
-			project := poolPairProject().WithServicesDirect(running).WithServices(running)
+			project := poolPairProject().WithServices(running)
 			_, warnings, _ := composeGroupRecipeInputs(t.Context(), project, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", metas, metas, readMain, tt.app)
 			if !warningsHave(warnings, "taken out of the app") || !warningsHave(warnings, tt.want) {
 				t.Errorf("warnings %q do not say %q of the part taken out", warnings, tt.want)

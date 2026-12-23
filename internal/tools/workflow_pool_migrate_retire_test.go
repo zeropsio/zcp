@@ -692,23 +692,6 @@ func TestPoolMigrateRetire_FingerprintChanged_Aborts(t *testing.T) {
 	}
 }
 
-func TestPoolMigrateRetire_DeletesByRecordedID(t *testing.T) {
-	t.Parallel()
-	r := newRetireRig(t, nil)
-	// The lagging search lists another service under the dev's hostname.
-	r.f.mock.WithServices([]platform.ServiceStack{
-		poolMigrateRuntime("appdev", "svc-impostor"),
-		poolMigrateRuntime("appstage", "svc-stage"),
-		poolMigratePool("apppool", "svc-pool"),
-	})
-	if out, isErr := r.retire(t, retireInput(true, false)); isErr || out["step"] != "retired" {
-		t.Fatalf("retire = %v", out)
-	}
-	if got := r.client.deletes(); !slices.Equal(got, []string{"svc-dev"}) {
-		t.Fatalf("deletes = %q, want only the id read directly", got)
-	}
-}
-
 func TestPoolMigrateRetire_UnsavedWork_NeedsForceAfterTheBundle(t *testing.T) {
 	t.Parallel()
 	r := newRetireRig(t, func(f *poolMigrateFixture) { f.ssh.output = poolMigrateUnsavedCensus() })

@@ -80,7 +80,7 @@ func TestEvents_StatusHints(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		process  *platform.ProcessEvent
+		process  *platform.Process
 		appVer   *platform.AppVersionEvent
 		wantHint string
 	}{
@@ -126,7 +126,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		},
 		{
 			name: "process FINISHED",
-			process: &platform.ProcessEvent{
+			process: &platform.Process{
 				ID: "p1", ActionName: "stack.start", Status: platform.ProcessStatusFinished,
 				Created:       "2024-01-01T00:06:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
@@ -135,7 +135,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		},
 		{
 			name: "process RUNNING",
-			process: &platform.ProcessEvent{
+			process: &platform.Process{
 				ID: "p2", ActionName: "stack.start", Status: "RUNNING",
 				Created:       "2024-01-01T00:07:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
@@ -144,7 +144,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		},
 		{
 			name: "process FAILED",
-			process: &platform.ProcessEvent{
+			process: &platform.Process{
 				ID: "p3", ActionName: "stack.start", Status: platform.ProcessStatusFailed,
 				Created:       "2024-01-01T00:08:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
@@ -153,7 +153,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		},
 		{
 			name: "process PENDING",
-			process: &platform.ProcessEvent{
+			process: &platform.Process{
 				ID: "p4", ActionName: "stack.start", Status: "PENDING",
 				Created:       "2024-01-01T00:09:00Z",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}},
@@ -166,10 +166,10 @@ func TestEvents_StatusHints(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var processes []platform.ProcessEvent
+			var processes []platform.Process
 			var appVersions []platform.AppVersionEvent
 			if tt.process != nil {
-				processes = []platform.ProcessEvent{*tt.process}
+				processes = []platform.Process{*tt.process}
 			}
 			if tt.appVer != nil {
 				appVersions = []platform.AppVersionEvent{*tt.appVer}
@@ -177,7 +177,7 @@ func TestEvents_StatusHints(t *testing.T) {
 
 			mock := platform.NewMock().
 				WithServices(services).
-				WithProcessEvents(processes).
+				WithProjectProcesses(processes).
 				WithAppVersionEvents(appVersions)
 
 			result, err := Events(context.Background(), mock, nil, "proj-1", "", 50)
@@ -201,7 +201,7 @@ func TestEvents_InternalActionsFiltered(t *testing.T) {
 
 	services := []platform.ServiceStack{{ID: "svc-1", Name: "api"}}
 
-	processes := []platform.ProcessEvent{
+	processes := []platform.Process{
 		{
 			ID: "p1", ActionName: "stack.start", Status: platform.ProcessStatusFinished,
 			Created:       "2024-01-01T00:01:00Z",
@@ -216,7 +216,7 @@ func TestEvents_InternalActionsFiltered(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(processes).
+		WithProjectProcesses(processes).
 		WithAppVersionEvents(nil)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "", 50)
@@ -238,7 +238,7 @@ func TestEvents_FailReasonPropagated(t *testing.T) {
 	services := []platform.ServiceStack{{ID: "svc-1", Name: "api"}}
 	reason := "out of memory"
 
-	processes := []platform.ProcessEvent{
+	processes := []platform.Process{
 		{
 			ID: "p1", ActionName: "stack.start", Status: platform.ProcessStatusFailed,
 			Created:       "2024-01-01T00:01:00Z",
@@ -249,7 +249,7 @@ func TestEvents_FailReasonPropagated(t *testing.T) {
 
 	mock := platform.NewMock().
 		WithServices(services).
-		WithProcessEvents(processes).
+		WithProjectProcesses(processes).
 		WithAppVersionEvents(nil)
 
 	result, err := Events(context.Background(), mock, nil, "proj-1", "", 50)

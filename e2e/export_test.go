@@ -52,7 +52,7 @@ func TestE2E_Export_ServiceAPI(t *testing.T) {
 	defer cancel()
 
 	// Find a service to export (use the first one).
-	services, err := h.client.ListServices(ctx, h.projectID)
+	services, err := h.client.ListServicesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("ListServices: %v", err)
 	}

@@ -28,12 +28,12 @@ func mustAppVersionID(t *testing.T, id string) uuid.AppVersionId {
 	return v
 }
 
-func TestMapEsServiceStack_PortMapping(t *testing.T) {
+func TestMapFullServiceStack_PortMapping(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name      string
-		sdkPorts  output.EsServiceStackPorts
+		sdkPorts  output.ServiceStackPorts
 		wantPorts []Port
 	}{
 		{
@@ -43,7 +43,7 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 		},
 		{
 			name: "single_tcp_public_via_port_routing",
-			sdkPorts: output.EsServiceStackPorts{
+			sdkPorts: output.ServiceStackPorts{
 				{
 					Port:        types.NewInt(8080),
 					Protocol:    enum.ServicePortProtocolEnumTcp,
@@ -57,7 +57,7 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 		},
 		{
 			name: "public_via_http_routing",
-			sdkPorts: output.EsServiceStackPorts{
+			sdkPorts: output.ServiceStackPorts{
 				{
 					Port:        types.NewInt(3000),
 					Protocol:    enum.ServicePortProtocolEnumTcp,
@@ -72,7 +72,7 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 		},
 		{
 			name: "private_port",
-			sdkPorts: output.EsServiceStackPorts{
+			sdkPorts: output.ServiceStackPorts{
 				{
 					Port:        types.NewInt(5432),
 					Protocol:    enum.ServicePortProtocolEnumTcp,
@@ -86,7 +86,7 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 		},
 		{
 			name: "multiple_mixed_ports",
-			sdkPorts: output.EsServiceStackPorts{
+			sdkPorts: output.ServiceStackPorts{
 				{
 					Port:        types.NewInt(80),
 					Protocol:    enum.ServicePortProtocolEnumTcp,
@@ -107,7 +107,7 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 		},
 		{
 			name: "http_support_null_routing",
-			sdkPorts: output.EsServiceStackPorts{
+			sdkPorts: output.ServiceStackPorts{
 				{
 					Port:     types.NewInt(9000),
 					Protocol: enum.ServicePortProtocolEnumTcp,
@@ -124,10 +124,7 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			es := output.EsServiceStack{
-				Ports: tt.sdkPorts,
-			}
-			result := mapEsServiceStack(es)
+			result := mapFullServiceStack(output.ServiceStack{Ports: tt.sdkPorts})
 
 			if len(result.Ports) != len(tt.wantPorts) {
 				t.Fatalf("Ports length = %d, want %d", len(result.Ports), len(tt.wantPorts))
@@ -151,132 +148,6 @@ func TestMapEsServiceStack_PortMapping(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestMapFullServiceStack_PortMapping(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		sdkPorts  output.ServiceStackPorts
-		wantPorts []Port
-	}{
-		{
-			name:      "no_ports",
-			sdkPorts:  nil,
-			wantPorts: nil,
-		},
-		{
-			name: "public_and_private_ports",
-			sdkPorts: output.ServiceStackPorts{
-				{
-					Port:        types.NewInt(3000),
-					Protocol:    enum.ServicePortProtocolEnumTcp,
-					PortRouting: types.NewBoolNull(true),
-					HttpRouting: types.NewBoolNull(true),
-					Scheme:      enum.ServicePortSchemeEnumHttp,
-				},
-				{
-					Port:        types.NewInt(9090),
-					Protocol:    enum.ServicePortProtocolEnumUdp,
-					PortRouting: types.NewBoolNull(false),
-					HttpRouting: types.NewBoolNull(false),
-				},
-			},
-			wantPorts: []Port{
-				{Port: 3000, Protocol: "tcp", Public: true, HTTPSupport: true, Scheme: "http"},
-				{Port: 9090, Protocol: "udp", Public: false, HTTPSupport: false},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ss := output.ServiceStack{
-				Ports: tt.sdkPorts,
-			}
-			result := mapFullServiceStack(ss)
-
-			if len(result.Ports) != len(tt.wantPorts) {
-				t.Fatalf("Ports length = %d, want %d", len(result.Ports), len(tt.wantPorts))
-			}
-			for i, want := range tt.wantPorts {
-				got := result.Ports[i]
-				if got.Port != want.Port {
-					t.Errorf("Ports[%d].Port = %d, want %d", i, got.Port, want.Port)
-				}
-				if got.Protocol != want.Protocol {
-					t.Errorf("Ports[%d].Protocol = %q, want %q", i, got.Protocol, want.Protocol)
-				}
-				if got.Public != want.Public {
-					t.Errorf("Ports[%d].Public = %v, want %v", i, got.Public, want.Public)
-				}
-				if got.HTTPSupport != want.HTTPSupport {
-					t.Errorf("Ports[%d].HTTPSupport = %v, want %v", i, got.HTTPSupport, want.HTTPSupport)
-				}
-				if got.Scheme != want.Scheme {
-					t.Errorf("Ports[%d].Scheme = %q, want %q", i, got.Scheme, want.Scheme)
-				}
-			}
-		})
-	}
-}
-
-func TestMapProcess_TimestampsRFC3339(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 3, 23, 14, 30, 0, 0, time.UTC)
-	started := now.Add(1 * time.Second)
-	finished := now.Add(5 * time.Second)
-
-	p := output.Process{
-		Created:  types.NewDateTime(now),
-		Started:  types.NewDateTimeNull(started),
-		Finished: types.NewDateTimeNull(finished),
-		Status:   enum.ProcessStatusEnumRunning,
-	}
-	result := mapProcess(p)
-
-	if !rfc3339MapperRe.MatchString(result.Created) {
-		t.Errorf("Created not RFC3339: %q", result.Created)
-	}
-	if result.Created != now.Format(time.RFC3339Nano) {
-		t.Errorf("Created = %q, want %q", result.Created, now.Format(time.RFC3339Nano))
-	}
-	if result.Started == nil {
-		t.Fatal("Started is nil")
-	}
-	if !rfc3339MapperRe.MatchString(*result.Started) {
-		t.Errorf("Started not RFC3339: %q", *result.Started)
-	}
-	if result.Finished == nil {
-		t.Fatal("Finished is nil")
-	}
-	if !rfc3339MapperRe.MatchString(*result.Finished) {
-		t.Errorf("Finished not RFC3339: %q", *result.Finished)
-	}
-}
-
-func TestMapEsServiceStack_TimestampsRFC3339(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 3, 23, 14, 30, 0, 0, time.UTC)
-	later := now.Add(10 * time.Second)
-
-	es := output.EsServiceStack{
-		Created:    types.NewDateTime(now),
-		LastUpdate: types.NewDateTime(later),
-	}
-	result := mapEsServiceStack(es)
-
-	if !rfc3339MapperRe.MatchString(result.Created) {
-		t.Errorf("Created not RFC3339: %q", result.Created)
-	}
-	if !rfc3339MapperRe.MatchString(result.LastUpdate) {
-		t.Errorf("LastUpdate not RFC3339: %q", result.LastUpdate)
 	}
 }
 
@@ -300,12 +171,30 @@ func TestMapFullServiceStack_TimestampsRFC3339(t *testing.T) {
 	}
 }
 
+// witness: internal/platform/zerops_mappers.go | if id != "" && id == active.ID { → if id != "" {
+func TestNameActiveVersion_AVName_OnlyTheActiveVersionsOwnName(t *testing.T) {
+	t.Parallel()
+	data := output.ServiceStackUserData{
+		{Key: types.NewString("appVersionId"), Content: types.NewText("av-2")},
+		{Key: types.NewString("appVersionName"), Content: types.NewText("main 1a2b3c4")},
+	}
+	running := &ActiveAppVersionDigest{ID: "av-2"}
+	nameActiveVersion(running, data)
+	if running.Name == nil || *running.Name != "main 1a2b3c4" {
+		t.Errorf("name = %v, want the service's own", running.Name)
+	}
+	before := &ActiveAppVersionDigest{ID: "av-1"}
+	nameActiveVersion(before, data)
+	if before.Name != nil {
+		t.Errorf("av-1 is named %q, the name of the deploy after it", *before.Name)
+	}
+}
+
 // TestMapActiveAppVersion_CreatedSourcePublicGitSource pins the digest
 // fields the O7 artifact-promotion oracle reads directly off
 // ListServicesDirect's ActiveAppVersion (docs/spec-eval-farm.md §4.4 O7,
 // finding E2) — Created, Source and PublicGitSource, populated straight
-// from the SDK's full GetAppVersion DTO, never through the ES-backed
-// SearchAppVersions index.
+// from the SDK's full GetAppVersion DTO.
 func TestMapActiveAppVersion_CreatedSourcePublicGitSource(t *testing.T) {
 	t.Parallel()
 
@@ -449,5 +338,41 @@ func TestMapFullServiceStack_ProfileOverrides(t *testing.T) {
 				t.Errorf("ProfileOverrides = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// witness: internal/platform/zerops_mappers.go | created := p.Created.Format(time.RFC3339Nano) → created := p.Created.Format(time.RFC1123)
+func TestMapProcess_TimestampsRFC3339(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 3, 23, 14, 30, 0, 0, time.UTC)
+	started := now.Add(1 * time.Second)
+	finished := now.Add(5 * time.Second)
+
+	p := output.Process{
+		Created:  types.NewDateTime(now),
+		Started:  types.NewDateTimeNull(started),
+		Finished: types.NewDateTimeNull(finished),
+		Status:   enum.ProcessStatusEnumRunning,
+	}
+	result := mapProcess(p)
+
+	if !rfc3339MapperRe.MatchString(result.Created) {
+		t.Errorf("Created not RFC3339: %q", result.Created)
+	}
+	if result.Created != now.Format(time.RFC3339Nano) {
+		t.Errorf("Created = %q, want %q", result.Created, now.Format(time.RFC3339Nano))
+	}
+	if result.Started == nil {
+		t.Fatal("Started is nil")
+	}
+	if !rfc3339MapperRe.MatchString(*result.Started) {
+		t.Errorf("Started not RFC3339: %q", *result.Started)
+	}
+	if result.Finished == nil {
+		t.Fatal("Finished is nil")
+	}
+	if !rfc3339MapperRe.MatchString(*result.Finished) {
+		t.Errorf("Finished not RFC3339: %q", *result.Finished)
 	}
 }

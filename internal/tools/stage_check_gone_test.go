@@ -53,13 +53,15 @@ func TestMateDeploy_MDCheckGone_ACheckIsAParameterThatDoesNotExist(t *testing.T)
 	}
 }
 
-// witness: internal/tools/deploy_rollback.go | services, err := ops.ListProjectServicesDirect(ctx, client, projectID) → services, err := ops.ListProjectServices(ctx, client, projectID)
+// witness: internal/tools/deploy_rollback.go | return ops.ReactivateAppVersion(ctx, client, *svc, appVersionID) → _ = svc; return ops.ReactivateAppVersion(ctx, client, services[0], appVersionID)
 func TestMateDeploy_MDRollbackDirect_ARollbackReadsTheServiceDirectly(t *testing.T) {
 	t.Parallel()
-	// The search does not list appstage yet; the direct listing does.
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "p"}).
-		WithServicesDirect([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithServices([]platform.ServiceStack{
+			{ID: "s0", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE")},
+			{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
+		}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
 			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
 			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},

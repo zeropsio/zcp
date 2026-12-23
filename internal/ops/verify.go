@@ -241,7 +241,7 @@ func VerifyWithMeta(
 	runtimeMeta RuntimeMeta,
 	publicAccess PublicAccessInput,
 ) (*VerifyResult, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +535,7 @@ func VerifyAllWithMeta(
 	publicAccessFor PublicAccessResolver,
 ) (*VerifyAllResult, error) {
 	started := time.Now()
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}

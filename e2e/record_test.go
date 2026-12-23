@@ -86,21 +86,6 @@ var recordedEndpoints = []recordedEndpoint{
 		schema: "GET /api/rest/public/service-stack/{id}",
 		path:   func(s recordScope) string { return "/api/rest/public/service-stack/" + s.serviceID },
 	},
-	{
-		file:   "service-stack-search.json",
-		method: http.MethodPost,
-		schema: "POST /api/rest/public/service-stack/search",
-		path:   func(recordScope) string { return "/api/rest/public/service-stack/search" },
-		body: func(s recordScope) any {
-			return map[string]any{
-				"search": []map[string]string{
-					{"name": "clientId", "operator": "eq", "value": s.clientID},
-					{"name": "projectId", "operator": "eq", "value": s.projectID},
-				},
-				"sort": []any{},
-			}
-		},
-	},
 }
 
 // recording is the file shape: who produced the value, and the value.

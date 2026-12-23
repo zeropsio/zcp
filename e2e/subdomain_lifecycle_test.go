@@ -334,7 +334,7 @@ func assertSubdomainURL(t *testing.T, url, hostname string) {
 // mustGetServiceByHostname resolves a service by hostname using the platform client.
 func mustGetServiceByHostname(t *testing.T, h *e2eHarness, ctx context.Context, hostname string) *platformServiceInfo {
 	t.Helper()
-	services, err := h.client.ListServices(ctx, h.projectID)
+	services, err := h.client.ListServicesDirect(ctx, h.projectID)
 	if err != nil {
 		t.Fatalf("list services: %v", err)
 	}

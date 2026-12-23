@@ -132,10 +132,8 @@ type fakeRequest struct {
 // GET /api/rest/public/user/info, POST /api/rest/public/project/search, GET
 // /api/rest/public/project/{id} (the candidate `serve` process's own
 // runtime-context lookup on Linux CLI acceptance runs), GET
-// /api/rest/public/project/{id}/service-stack (direct), POST
-// /api/rest/public/service-stack/search (Elasticsearch-backed, used by
-// SeedEmpty/CleanupProject), GET /api/rest/public/project/{id}/process
-// (direct). Any other path is logged (test failure via t.Errorf, not a
+// /api/rest/public/project/{id}/service-stack, GET
+// /api/rest/public/project/{id}/process. Any other path is logged (test failure via t.Errorf, not a
 // crash) and answered 404, per the brief's "discover empirically" method.
 type fakeZeropsServer struct {
 	t           *testing.T
@@ -180,16 +178,10 @@ func (f *fakeZeropsServer) record(r *http.Request) {
 	f.requests = append(f.requests, fakeRequest{Method: r.Method, Path: r.URL.Path, At: time.Now()})
 }
 
-func (f *fakeZeropsServer) esSearchCount() int {
+func (f *fakeZeropsServer) serviceListCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	n := 0
-	for _, req := range f.requests {
-		if req.Method == http.MethodPost && req.Path == "/api/rest/public/service-stack/search" {
-			n++
-		}
-	}
-	return n
+	return f.directServiceCalls
 }
 
 // requestPaths returns every request path this server has observed, in
@@ -247,10 +239,6 @@ func (f *fakeZeropsServer) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/rest/public/project/"+fakeProjectID+"/service-stack":
 		appVisible := f.directServiceStackAppVisible()
 		fmt.Fprint(w, `{"list":[`+f.serviceStackItemsJSON(appVisible)+`],"totalCount":`+fmt.Sprint(f.serviceStackCount(appVisible))+`}`)
-		return
-
-	case r.Method == http.MethodPost && r.URL.Path == "/api/rest/public/service-stack/search":
-		fmt.Fprint(w, `{"limit":1000,"offset":0,"totalHits":`+fmt.Sprint(f.serviceStackCount(true))+`,"items":[`+f.serviceStackItemsJSON(true)+`]}`)
 		return
 
 	case r.Method == http.MethodGet && r.URL.Path == "/api/rest/public/project/"+fakeProjectID+"/process":
@@ -495,12 +483,11 @@ func TestBehavioralCLI_ObserveMode_PreservesExecutionOnlyExit(t *testing.T) {
 		t.Errorf("stderr missing observe-mode advisory task line\nstderr:\n%s", stderr)
 	}
 
-	// Legacy cleanup runs the ES service-stack search at least twice: once
-	// during SeedEmpty (before task work) and once more from the deferred
-	// post-scenario CleanupProject (after the run) — the execution-only exit
-	// and legacy cleanup path observe mode keeps.
-	if n := h.server.esSearchCount(); n < 2 {
-		t.Errorf("POST /service-stack/search count = %d, want >= 2 (seed + post-run cleanup)", n)
+	// Observe mode keeps the execution-only exit and the cleanup after the run:
+	// each cleanup lists the services before and after it deletes, and the task's
+	// end lists them once.
+	if n := h.server.serviceListCount(); n < 5 {
+		t.Errorf("the services were listed %d times, want at least 5 (the seed's cleanup, the task's end, the cleanup after the run)", n)
 	}
 }
 

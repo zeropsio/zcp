@@ -95,8 +95,8 @@ func TestKeyedProjectClient_KPFollow_FollowsTheReplacedKeyAndTheProjectsNewOrgAn
 	if err != nil || org != "org-owner" {
 		t.Fatalf("CurrentOrg = %q, %v; want org-owner", org, err)
 	}
-	if _, err := client.ListServices(ctx, "proj"); err != nil {
-		t.Fatalf("ListServices: %v", err)
+	if _, err := client.ListServiceAppVersionNames(ctx, "proj", "svc"); err != nil {
+		t.Fatalf("ListServiceAppVersionNames: %v", err)
 	}
 	api.mu.Lock()
 	searched := append([]string(nil), api.searched...)

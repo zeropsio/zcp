@@ -72,7 +72,7 @@ func MountService(
 	if err := platform.ValidateMountName(hostname); err != nil {
 		return nil, err
 	}
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -269,7 +269,7 @@ func UnmountService(
 	// mistaken for a deleted one).
 	var resolveErr error
 	if !isLeaseAlias(hostname) {
-		services, err := client.ListServices(ctx, projectID)
+		services, err := client.ListServicesDirect(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list services: %w", err)
 		}
@@ -322,7 +322,7 @@ func MountStatus(
 	mounter Mounter,
 	hostname string,
 ) (*MountStatusResult, error) {
-	services, err := client.ListServices(ctx, projectID)
+	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}

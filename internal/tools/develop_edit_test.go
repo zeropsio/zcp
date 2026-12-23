@@ -437,8 +437,8 @@ func TestEditReads_WD13_ReusesTheSuppliedEnvelope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Join(guidance, "\n") + plan.Primary.Label; !strings.Contains(got, tt.want) || client.CallCount("GetProject") != 0 || client.CallCount("ListServices") != 0 {
-				t.Errorf("briefing = %q; project reads = %d, service reads = %d", got, client.CallCount("GetProject"), client.CallCount("ListServices"))
+			if got := strings.Join(guidance, "\n") + plan.Primary.Label; !strings.Contains(got, tt.want) || client.CallCount("GetProject") != 0 || client.CallCount("ListServicesDirect") != 0 {
+				t.Errorf("briefing = %q; project reads = %d, service reads = %d", got, client.CallCount("GetProject"), client.CallCount("ListServicesDirect"))
 			}
 		})
 	}

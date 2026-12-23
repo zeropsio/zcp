@@ -173,7 +173,7 @@ func newRewireTrio(t *testing.T, hqRelease func()) (*rewireFixture, *devserverte
 	if !ok {
 		t.Fatal("the fixture's client is not a *platform.Mock")
 	}
-	services, err := mock.ListServices(context.Background(), "p1")
+	services, err := mock.ListServicesDirect(context.Background(), "p1")
 	if err != nil {
 		t.Fatal(err)
 	}

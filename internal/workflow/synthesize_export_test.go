@@ -69,7 +69,7 @@ func TestBuildExportEnvelope_KnownTargetSingleEntryServices(t *testing.T) {
 // (b): when target is empty (scope-prompt state), BuildExportEnvelope
 // returns an envelope with an empty Services slice — atoms for
 // scope-prompt MUST NOT use service-scoped axes, so no anchor service
-// exists. Skips the ListServices call entirely (no client lookup
+// exists. Skips the ListServicesDirect call entirely (no client lookup
 // needed for an unselected target).
 func TestBuildExportEnvelope_EmptyTargetEmptyServices(t *testing.T) {
 	t.Parallel()
@@ -95,7 +95,7 @@ func TestBuildExportEnvelope_EmptyTargetEmptyServices(t *testing.T) {
 }
 
 // TestBuildExportEnvelope_ServiceNotFound pins the not-found error
-// path: a target that doesn't appear in the project's ListServices
+// path: a target that doesn't appear in the project's ListServicesDirect
 // response surfaces a clear error rather than silently emitting an
 // envelope with empty Services (which would mislead the synthesizer
 // into rendering scope-prompt atoms).

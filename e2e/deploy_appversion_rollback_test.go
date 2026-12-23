@@ -275,8 +275,8 @@ func mustHTTPBody(t *testing.T, url string, deadline time.Duration) string {
 	return ""
 }
 
-// appVersionStatus reads the live status of a specific appVersion via the
-// DIRECT (non-ES) app-version list — never SearchAppVersions, which lags.
+// appVersionStatus reads the live status of a specific appVersion from
+// its service's version list.
 func appVersionStatus(t *testing.T, ctx context.Context, client platform.Client, serviceID, appVersionID string) string {
 	t.Helper()
 	versions, err := client.ListServiceAppVersions(ctx, serviceID)

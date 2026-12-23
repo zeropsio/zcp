@@ -50,11 +50,6 @@ type LeaseRead struct {
 	NotAnswering string
 }
 
-// VersionName reads the name of one app version of a service; false when the
-// read did not return that version. It is injected (WithVersionName) by the
-// carrier, which bounds each read.
-type VersionName func(ctx context.Context, serviceID, versionID string) (string, bool, error)
-
 // PreviewNames reads which of services are a change's previews
 // (docs/spec-mate.md §2.8e): the hostname of each service whose mark decodes.
 // It is injected (WithPreviewNames) on a Mate's envelope, so workflow does not
@@ -69,7 +64,6 @@ type envelopeConfig struct {
 	leaseReads   map[string]LeaseRead
 	leasesAlways bool
 	leaseHQ      func() hq.MateRead
-	versionName  VersionName
 	previewNames PreviewNames
 	preview      func(StateEnvelope, []platform.ServiceStack)
 	edit         bool
@@ -120,12 +114,6 @@ func WithLeaseActivity(reads map[string]LeaseRead) EnvelopeOption {
 	return func(c *envelopeConfig) { c.leaseReads = reads }
 }
 
-// WithVersionName injects the reader that names the version each pair's
-// stage runs (ServiceSnapshot.Version). Without it no envelope carries one.
-func WithVersionName(r VersionName) EnvelopeOption {
-	return func(c *envelopeConfig) { c.versionName = r }
-}
-
 // WithPreviewNames injects the reader of a change's previews: the envelope
 // passes each by, so a marked service is never a pair or a service of the
 // envelope (docs/spec-mate.md §2.8e "Only zcp writes them"). The envelope
@@ -139,10 +127,7 @@ func WithPreviewNames(r PreviewNames) EnvelopeOption {
 //
 // I/O parallelism: the three dependent reads (platform ListServicesDirect,
 // local ServiceMeta list, WorkSession load) are independent and run
-// concurrently. The service list is the DIRECT read, not the ES search: it
-// is lag-free (a just-imported service is in the envelope at once) and it is
-// the only list whose active app version names its source — which is how a
-// runtime imported startWithoutCode reads as not deployed (HasDeployedCode).
+// concurrently.
 // ComputeEnvelope itself is deterministic given the same inputs — callers
 // relying on compaction-safety should hold the client and stateDir stable.
 //
@@ -216,6 +201,7 @@ func ComputeEnvelope(
 	snapshots := buildServiceSnapshots(services, metas, ws, selfHostnameFromRT(rt))
 	if rt.MateEnabled {
 		markStandIns(snapshots, metas)
+		nameStageVersions(services, snapshots)
 	}
 
 	var wsSummary *WorkSessionSummary
@@ -252,7 +238,6 @@ func ComputeEnvelope(
 		records = readLeaseRecordSnapshots(stateDir)
 		removeOpenedLeaseStarts(stateDir, cfg.leaseHQ, records)
 	}
-	withVersions := readStageVersions(ctx, cfg.versionName, rt, services, snapshots)
 	if cfg.preview != nil {
 		preview := envelope
 		if cfg.leases != nil {
@@ -262,57 +247,32 @@ func ComputeEnvelope(
 		cfg.preview(preview, services)
 	}
 	envelope.Leases = readLeases(ctx, cfg, records, metas)
-	envelope.Services = withVersions()
 	return envelope, nil
 }
 
-// readStageVersions starts reading the version each pair's stage runs, on a
-// Mate's envelope only (docs/spec-mate.md §1.7). Each stage running deployed
-// code gets one read, and all reads run at once, beside the lease read. The
-// returned func waits for them. It answers the snapshots with each stage's
-// version set on a copy, so a preview already handed out keeps its own. A
-// stage whose read failed, or did not return its ACTIVE version, carries none.
+// nameStageVersions sets the version each pair's stage runs, on a Mate's
+// envelope only (docs/spec-mate.md §1.7), from the service list the envelope
+// was computed on: it holds the active version's name, so the version costs
+// the envelope no read. A stage running no deployed code carries none, nor one
+// whose active version the list does not name (platform.ActiveAppVersionDigest).
 // The version's commit is what topology.AppVersionCommit reads from its name.
-func readStageVersions(ctx context.Context, read VersionName, rt runtime.Info, services []platform.ServiceStack, snapshots []ServiceSnapshot) func() []ServiceSnapshot {
-	if !rt.MateEnabled || read == nil {
-		return func() []ServiceSnapshot { return snapshots }
-	}
+func nameStageVersions(services []platform.ServiceStack, snapshots []ServiceSnapshot) {
 	stages := map[string]bool{}
 	for _, snap := range snapshots {
 		for _, host := range snap.PairStageHostnames() {
 			stages[host] = true
 		}
 	}
-	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		versions = map[string]*StageVersion{}
-	)
+	versions := map[string]*StageVersion{}
 	for _, svc := range services {
-		if !stages[svc.Name] || !svc.HasDeployedCode() {
+		if !stages[svc.Name] || !svc.HasDeployedCode() || svc.ActiveAppVersion.Name == nil {
 			continue
 		}
 		active := svc.ActiveAppVersion
-		wg.Go(func() {
-			name, named, err := read(ctx, svc.ID, active.ID)
-			if err != nil || !named {
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			versions[svc.Name] = &StageVersion{ID: active.ID, Commit: topology.AppVersionCommit(name), At: active.Created}
-		})
+		versions[svc.Name] = &StageVersion{ID: active.ID, Commit: topology.AppVersionCommit(*active.Name), At: active.Created}
 	}
-	return func() []ServiceSnapshot {
-		wg.Wait()
-		if len(versions) == 0 {
-			return snapshots
-		}
-		out := slices.Clone(snapshots)
-		for i := range out {
-			out[i].Version = versions[out[i].Hostname]
-		}
-		return out
+	for i := range snapshots {
+		snapshots[i].Version = versions[snapshots[i].Hostname]
 	}
 }
 

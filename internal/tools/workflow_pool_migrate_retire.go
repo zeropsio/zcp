@@ -519,7 +519,7 @@ func poolRetireNameRetaken(ctx context.Context, d poolMigrateDeps, rec *poolReti
 	if d.client == nil {
 		return false
 	}
-	live, err := d.client.ListServicesDirect(ctx, d.projectID)
+	live, err := ops.ListProjectServicesDirect(ctx, d.client, d.projectID)
 	if err != nil {
 		return false
 	}

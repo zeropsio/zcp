@@ -382,7 +382,7 @@ func waitForServiceActive(ctx context.Context, client platform.Client, projectID
 			return ctx.Err()
 		default:
 		}
-		services, err := client.ListServices(ctx, projectID)
+		services, err := client.ListServicesDirect(ctx, projectID)
 		if err != nil {
 			return fmt.Errorf("list services: %w", err)
 		}

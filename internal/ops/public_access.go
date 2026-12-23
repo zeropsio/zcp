@@ -85,8 +85,7 @@ func (a PublicAccessObservation) Address() string {
 //
 // Subdomain state: svc.SubdomainAccess (REST-authoritative GetService field)
 // ⇒ on; else a live (non-terminal) "stack.enableSubdomainAccess" process
-// referencing svc.ID — read via ops.ProjectActivity, the direct lag-free
-// process read, never the ES-backed search — ⇒ enabling; else off.
+// referencing svc.ID — read via ops.ProjectActivity ⇒ enabling; else off.
 func ObservePublicAccess(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack) (PublicAccessObservation, error) {
 	subdomain, err := observeSubdomainState(ctx, client, projectID, svc)
 	if err != nil {
@@ -272,7 +271,7 @@ func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serv
 
 // hasLiveSubdomainEnable reports whether a live process is currently enabling
 // svc's subdomain access — the transitional state between off and on. Reads
-// via ops.ProjectActivity (the direct, lag-free process read) rather than
+// via ops.ProjectActivity rather than
 // duplicating the live-process query here.
 func hasLiveSubdomainEnable(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack) (bool, error) {
 	activity, err := ProjectActivity(ctx, client, projectID, map[string]string{svc.ID: svc.Name})

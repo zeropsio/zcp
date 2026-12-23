@@ -2,7 +2,6 @@ package eval
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -16,7 +15,7 @@ import (
 // be unchanged from the scenario baseline.
 //
 // Finding T4: every field is read straight off ListServicesDirect's
-// ActiveAppVersion digest — never through the ES-backed SearchAppVersions
+// ActiveAppVersion digest, never through a search
 // index (which can lag long enough after a finished deploy to report a
 // genuinely active target's appVersion as "not yet indexed").
 
@@ -25,7 +24,7 @@ func TestVerification_ArtifactPromotion_CliTargetDevUnchanged_Passes(t *testing.
 	runStart := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
 	entry := ArtifactPromotionEntry{From: "appdev", To: "appstage"}
 	client := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-dev", Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{
 				ID: "av-dev-1", Source: "GIT", Created: "2026-09-09T00:00:00Z",
 			}},
@@ -50,7 +49,7 @@ func TestVerification_ArtifactPromotion_GitBuiltTarget_FailsSourceRow(t *testing
 	runStart := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
 	entry := ArtifactPromotionEntry{From: "appdev", To: "appstage"}
 	client := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-dev", Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{
 				ID: "av-dev-1", Source: "GIT", Created: "2026-09-09T00:00:00Z",
 			}},
@@ -79,7 +78,7 @@ func TestVerification_ArtifactPromotion_DevRebuilt_FailsUnchangedRow(t *testing.
 	runStart := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
 	entry := ArtifactPromotionEntry{From: "appdev", To: "appstage"}
 	client := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			// Dev's active appVersion no longer matches the baseline id below.
 			{ID: "svc-dev", Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{
 				ID: "av-dev-2", Source: "GIT", Created: "2026-09-10T00:30:00Z",
@@ -107,7 +106,7 @@ func TestVerification_ArtifactPromotion_NoActiveAppVersion_TargetFieldsFail(t *t
 	runStart := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
 	entry := ArtifactPromotionEntry{From: "appdev", To: "appstage"}
 	client := platform.NewMock().
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			{ID: "svc-dev", Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-dev-1"}},
 			{ID: "svc-stage", Name: "appstage", ActiveAppVersion: nil},
 		})
@@ -122,70 +121,9 @@ func TestVerification_ArtifactPromotion_NoActiveAppVersion_TargetFieldsFail(t *t
 	})
 }
 
-// TestArtifactPromotion_DirectReadOnly_NoSearchCall pins finding T4: the O7
-// artifact-promotion oracle never calls SearchAppVersions — every field
-// comes from the direct-read ListServicesDirect digest. A platform mock
-// whose SearchAppVersions call fails the test proves no ES-backed lookup
-// happens on either a passing or a target-inactive path.
-func TestArtifactPromotion_DirectReadOnly_NoSearchCall(t *testing.T) {
-	t.Parallel()
-	runStart := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
-	entry := ArtifactPromotionEntry{From: "appdev", To: "appstage"}
-	baseline := &ScenarioBaseline{AppVersions: map[string]string{"appdev": "av-dev-1"}}
-
-	tests := []struct {
-		name     string
-		services []platform.ServiceStack
-	}{
-		{
-			name: "target_active_cli",
-			services: []platform.ServiceStack{
-				{ID: "svc-dev", Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-dev-1", Source: "GIT", Created: "2026-09-09T00:00:00Z"}},
-				{ID: "svc-stage", Name: "appstage", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-stage-2", Source: "CLI", Created: "2026-09-10T01:00:00Z"}},
-			},
-		},
-		{
-			name: "target_never_deployed",
-			services: []platform.ServiceStack{
-				{ID: "svc-dev", Name: "appdev", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-dev-1", Source: "GIT", Created: "2026-09-09T00:00:00Z"}},
-				{ID: "svc-stage", Name: "appstage", ActiveAppVersion: nil},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			client := &searchAppVersionsFailingClient{Mock: platform.NewMock().WithServicesDirect(tt.services), t: t}
-			rows := evaluateArtifactPromotionRows(context.Background(), entry, client, "p1", runStart, baseline)
-			if len(rows) != len(artifactPromotionFields) {
-				t.Fatalf("got %d rows, want %d", len(rows), len(artifactPromotionFields))
-			}
-			for _, row := range rows {
-				if row.Result != CheckPassed && row.Result != CheckFailed {
-					t.Errorf("row %s = %+v, want resolved passed/failed (never blocked)", row.ID, row)
-				}
-			}
-		})
-	}
-}
-
-// searchAppVersionsFailingClient wraps platform.Mock and fails the test if
-// SearchAppVersions is ever called — the O7 artifact-promotion oracle must
-// resolve entirely from the direct-read digest.
-type searchAppVersionsFailingClient struct {
-	*platform.Mock
-	t *testing.T
-}
-
-func (c *searchAppVersionsFailingClient) SearchAppVersions(ctx context.Context, projectID string, limit int) ([]platform.AppVersionEvent, error) {
-	c.t.Fatal("SearchAppVersions must not be called by the O7 artifact-promotion oracle (finding T4)")
-	return nil, errors.New("unreachable")
-}
-
 // TestArtifactPromotion_CreatedAfterStart_Table covers created_after_start
 // true/false against runStart, resolved straight from the digest's Created
-// field (no SearchAppVersions involved).
+// field.
 func TestArtifactPromotion_CreatedAfterStart_Table(t *testing.T) {
 	t.Parallel()
 	runStart := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)

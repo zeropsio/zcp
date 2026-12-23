@@ -367,7 +367,7 @@ func verifyLease(ctx context.Context, client platform.Client, previewHTTP ops.HT
 // fails is the verify's failure: verifying the push source instead would
 // answer for a service the agent did not mean.
 func runsDeploy(ctx context.Context, client platform.Client, projectID, hostname string) (bool, error) {
-	services, err := client.ListServicesDirect(ctx, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return false, err
 	}
@@ -512,7 +512,7 @@ func servedByDevServer(meta *workflow.ServiceMeta, host string) bool {
 // DeferredStart is left at its default (false) here rather than paying one
 // ops.LookupService per service (VerifyAllWithMeta already reads every service once
 // internally; duplicating that N times in the tool layer would defeat the
-// "single ListServices call" property VerifyAllWithMeta is pinned on). A deferred-
+// "single ListServicesDirect call" property VerifyAllWithMeta is pinned on). A deferred-
 // start dev runtime scanned via the all-services path therefore reads
 // http_internal as a real probe (not skipped) until it's verified by
 // hostname directly, where the DeferredStart classification is exact.

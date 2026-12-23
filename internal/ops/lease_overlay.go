@@ -313,7 +313,7 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 		return draftTableOf(group, f)
 	}
 	if o.client != nil {
-		if services, err := o.client.ListServices(ctx, o.projectID); err == nil {
+		if services, err := o.client.ListServicesDirect(ctx, o.projectID); err == nil {
 			for _, svc := range services {
 				for _, port := range svc.Ports {
 					if IsHTTPPort(port) {

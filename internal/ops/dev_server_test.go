@@ -1173,14 +1173,12 @@ func TestDevServer_ADefaultAutoscaledService_IsJudgedAgainstItsAutoscalingMaxNot
 	// GiB is left, against the 6 GiB the service can grow to 4.4 GiB.
 	c := memoryContainer(2, 0, map[string]float64{"web": 0.5})
 	c.MemCurrentB = gib64 * 16 / 10
-	// The project's service list carries no currentAutoscaling; only the
-	// service's own detail does, and a default-autoscaled service has no
-	// customAutoscaling.
+	// A default-autoscaled service has no customAutoscaling, only
+	// currentAutoscaling.
 	client := platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "test"}).
-		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")}}).
-		WithService(&platform.ServiceStack{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
-			CurrentAutoscaling: &platform.CustomAutoscaling{MinRAM: 0.5, MaxRAM: 6}})
+		WithServices([]platform.ServiceStack{{ID: "svc-appdev", Name: "appdev", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
+			CurrentAutoscaling: &platform.CustomAutoscaling{MinRAM: 0.5, MaxRAM: 6}}})
 	if _, err := ExecuteDevServer(context.Background(), c, client, "p1",
 		DevServerParams{Action: "start", Hostname: "appdev", Name: "api"}); err != nil {
 		t.Fatalf("6 GiB autoscaling max with 1.6 GiB used leaves 4.4 GiB, enough for another 0.5 GiB server: %v", err)

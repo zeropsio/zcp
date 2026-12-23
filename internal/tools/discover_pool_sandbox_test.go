@@ -78,7 +78,7 @@ func TestDiscover_Box_NoEmptyRuntimeNote(t *testing.T) {
 	}
 	mock := platform.NewMock().
 		WithProject(&platform.Project{ID: "proj-1", Name: "p", Status: "ACTIVE"}).
-		WithServicesDirect([]platform.ServiceStack{
+		WithServices([]platform.ServiceStack{
 			stack("s1", "box", "ubuntu/zbox@1", "STANDARD"),
 			stack("s2", "swarm", "swarm@1", "USER"),
 			stack("s3", "appdev", "alpine/nodejs@24", "USER"),

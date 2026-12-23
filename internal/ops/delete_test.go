@@ -106,7 +106,7 @@ func TestDelete_ByID_NeverResolvesTheName(t *testing.T) {
 	if n := mock.CallCounts["DeleteService"]; n != 1 {
 		t.Errorf("DeleteService calls = %d, want 1", n)
 	}
-	for _, read := range []string{"ListServices", "ListServicesDirect", "GetService"} {
+	for _, read := range []string{"ListServicesDirect", "GetService"} {
 		if n := mock.CallCounts[read]; n > 0 {
 			t.Errorf("%s called %d times: a delete by id resolves nothing", read, n)
 		}

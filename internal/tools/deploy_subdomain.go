@@ -378,7 +378,7 @@ func modeAllowsSubdomain(mode topology.Mode) bool {
 //     intent is signaled by import yaml's enableSubdomainAccess: true and
 //     verified by the Enable response (success or serviceStackIsNotHttp).
 //
-//  2. IsSystem() defensive guard via ops.LookupService (one ListServices
+//  2. IsSystem() defensive guard via ops.LookupService (one ListServicesDirect
 //     RT). Five upstream filters already keep system stacks off this code-
 //     path (discover.go:101, route.go:210/238/276, compute_envelope.go:186,
 //     adopt_local.go:75, workflow_adopt_local.go:91), but explicit-hostname

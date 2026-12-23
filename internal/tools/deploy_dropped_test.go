@@ -34,7 +34,7 @@ type dropClient struct {
 	enableOne sync.Once
 }
 
-func (c *dropClient) SearchAppVersions(ctx context.Context, projectID string, limit int) ([]platform.AppVersionEvent, error) {
+func (c *dropClient) ListServiceAppVersions(ctx context.Context, serviceID string) ([]platform.AppVersionEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (c *dropClient) SearchAppVersions(ctx context.Context, projectID string, li
 		<-c.dropped
 		return []platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "BUILDING", Sequence: 1}}, nil
 	}
-	return c.Mock.SearchAppVersions(ctx, projectID, limit)
+	return c.Mock.ListServiceAppVersions(ctx, serviceID)
 }
 
 func (c *dropClient) EnableSubdomainAccess(ctx context.Context, serviceID string) (*platform.Process, error) {

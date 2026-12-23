@@ -38,7 +38,7 @@ type deleteResponse struct {
 // takenOut, when non-nil, says what production runs of a part main took out
 // of the app once a dev copy of it is deleted (TakenOutPart).
 func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, stateDir string, mounter ops.Mounter, rtInfo runtime.Info, takenOut TakenOutPart) {
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name: "zerops_delete",
 		Description: "Delete a service. This is destructive and permanent. " +
 			"IMPORTANT: You MUST have explicit user approval in the current conversation to delete " +

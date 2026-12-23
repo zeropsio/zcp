@@ -93,7 +93,7 @@ platform operation, it names the action and its caller runs it through `ops/`.
 #### `internal/ops/` — discrete platform operations
 
 A flat catalog of operations that touch the platform: `Deploy`,
-`Discover`, `Subdomain`, `Verify`, `LookupService`, `ListProjectServices`,
+`Discover`, `Subdomain`, `Verify`, `LookupService`, `ListProjectServicesDirect`,
 log fetchers, etc. Each operation is a plain function or small struct
 that takes `platform.Client` + inputs and returns typed results or
 errors.

@@ -234,8 +234,7 @@ func checkedLeaseOf(ctx context.Context, stateDir string, vouch leaseVouch, host
 	return checked, true, err
 }
 
-// deployListing is a deploy call's one listing of the project's services
-// (an ES-backed search, docs/spec-workflows.md §3.5): its pool checks read
+// deployListing is a deploy call's one listing of the project's services: its pool checks read
 // service types from it, and the deploy resolves its source and target from
 // it, so the call lists no more than it did before pools. A listing that
 // fails reads nil: the pool checks keep every hostname (the gate or the
@@ -244,7 +243,7 @@ func deployListing(ctx context.Context, client platform.Client, projectID string
 	if client == nil {
 		return nil
 	}
-	services, err := ops.ListProjectServices(ctx, client, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil
 	}

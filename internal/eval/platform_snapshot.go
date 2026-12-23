@@ -60,7 +60,7 @@ type platformObservation struct {
 func collectPlatformObservation(ctx context.Context, client platform.Client, projectID string, readServices, readProcesses bool) platformObservation {
 	observation := platformObservation{}
 	if readServices {
-		observation.services, observation.servicesErr = client.ListServicesDirect(ctx, projectID)
+		observation.services, observation.servicesErr = ops.ListProjectServicesDirect(ctx, client, projectID)
 	}
 	if readProcesses {
 		observation.processes, observation.processesErr = client.GetProjectProcessesDirect(ctx, projectID)

@@ -55,8 +55,7 @@ type ProjectProcessReader interface {
 //   - no operation-type heuristic decides what to surface, so an unknown future
 //     action is reported identically to a known one.
 //
-// The source is the DIRECT GET /project/{id}/process (lag-free, unlike the
-// ES-backed /process/search which trails the DB after an import). Within each
+// The source is GET /project/{id}/process. Within each
 // service the ops are ordered newest-first — presentation only; the list is
 // lossless, so the order hides nothing. The ephemeral build container ref (a
 // distinct serviceStackId never in idToHost) is skipped.

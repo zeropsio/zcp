@@ -40,7 +40,7 @@ type AdoptionResult struct {
 //     forced). Multiple runtimes → local-only with enumeration in
 //     UnlinkedRuntimes for the note.
 //
-// Fail-fast on API errors: if GetProject or ListServices fails, the
+// Fail-fast on API errors: if GetProject or ListServicesDirect fails, the
 // caller (typically server.New) should surface the error and refuse to
 // start. A partial adoption is worse than no adoption.
 //

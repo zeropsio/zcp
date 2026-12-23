@@ -93,7 +93,7 @@ func kioskRecipeClient(searchRAM float64) *platform.Mock {
 		{ID: "svc-storage", Name: "storage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "object-storage", ServiceStackTypeCategoryName: "USER"}},
 		{ID: "svc-search", Name: "search", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "meilisearch:single@1.44", ServiceStackTypeCategoryName: "USER"}, CustomAutoscaling: &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: searchRAM, MaxRAM: 48, MinFreeRAMGB: 1}},
 	}
-	return platform.NewMock().WithProject(&platform.Project{ID: labMate, Name: "kiosk.example", Status: "ACTIVE"}).WithServicesDirect(services).WithServices(services).
+	return platform.NewMock().WithProject(&platform.Project{ID: labMate, Name: "kiosk.example", Status: "ACTIVE"}).WithServices(services).
 		WithServiceEnv("svc-storage", []platform.ServiceEnvVar{{Key: "quotaGBytes", Content: "1"}}).
 		WithServiceExportYAML("services:\n  - hostname: storage\n    type: object-storage\n    objectStorageSize: 1\n")
 }

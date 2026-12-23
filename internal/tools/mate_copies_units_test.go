@@ -481,7 +481,7 @@ type replacingClient struct {
 	changed chan<- struct{}
 }
 
-func (c *replacingClient) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
+func (c *replacingClient) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
 	select {
 	case c.changed <- struct{}{}:
 	default:
@@ -491,7 +491,7 @@ func (c *replacingClient) ListServices(ctx context.Context, projectID string) ([
 		return nil, fmt.Errorf("list services: %w", ctx.Err())
 	case <-time.After(time.Second):
 	}
-	return c.Mock.ListServices(ctx, projectID)
+	return c.Mock.ListServicesDirect(ctx, projectID)
 }
 
 // advertFailingClient is the platform answering a service's variables once,
@@ -1072,7 +1072,7 @@ func TestMateCopies_MCUnsupervised_AListenerOnItsHTTPPortRunsIt(t *testing.T) {
 			t.Parallel()
 			dir, path, client := unsupervisedApp(t)
 			if tc.servicesFail {
-				client.WithError("ListServices", platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""))
+				client.WithError("ListServicesDirect", platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""))
 			}
 			ssh := &downSSH{Container: tc.container()}
 			ssh.down.Store(tc.sshDown)

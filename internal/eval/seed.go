@@ -33,7 +33,7 @@ func EvaluateSeedExpect(ctx context.Context, expect *SeedExpect, client platform
 		return "", nil
 	}
 	if len(expect.Services) > 0 {
-		services, listErr := client.ListServicesDirect(ctx, projectID)
+		services, listErr := ops.ListProjectServicesDirect(ctx, client, projectID)
 		if listErr != nil {
 			return "", fmt.Errorf("seed.expect: ListServicesDirect: %w", listErr)
 		}
@@ -211,7 +211,7 @@ func SeedDeployed(ctx context.Context, client platform.Client, projectID, fixtur
 	return waitAllActive(ctx, client, projectID, 15*time.Minute)
 }
 
-// SeedSettled imports the fixture, then polls ListServices until every
+// SeedSettled imports the fixture, then polls ListServicesDirect until every
 // non-system service reaches a terminal status (ACTIVE/FAILED/READY_TO_DEPLOY/
 // STOPPED). Unlike SeedDeployed, FAILED is treated as a valid settled
 // state — used by recovery scenarios that intentionally seed a broken runtime
@@ -219,7 +219,7 @@ func SeedDeployed(ctx context.Context, client platform.Client, projectID, fixtur
 //
 // Differs from SeedImported in two ways: import-side processes ending in
 // FAILED are tolerated (a runtime crashing on init is exactly the seed goal),
-// and ListServices is polled afterwards because buildFromGit fixtures keep
+// and ListServicesDirect is polled afterwards because buildFromGit fixtures keep
 // transitioning past the import-process FINISHED boundary.
 func SeedSettled(ctx context.Context, client platform.Client, projectID, fixturePath, workDir, suiteID string) error {
 	yamlBytes, err := os.ReadFile(fixturePath)
@@ -246,7 +246,7 @@ func SeedSettled(ctx context.Context, client platform.Client, projectID, fixture
 
 // pollProcessSettled mirrors pollProcess but treats every terminal process
 // status (FINISHED / FAILED / CANCELED) as success. SeedSettled relies on
-// waitAllSettled to verify the actual end state via ListServices, so this
+// waitAllSettled to verify the actual end state via ListServicesDirect, so this
 // helper only blocks until the import-side process stops transitioning.
 //
 // Empirically buildFromGit + missing managed dep can land on either FAILED
@@ -272,7 +272,7 @@ func pollProcessSettled(ctx context.Context, client platform.Client, processID s
 	}
 }
 
-// waitAllSettled polls ListServices until every non-system service reports
+// waitAllSettled polls ListServicesDirect until every non-system service reports
 // a terminal (non-transitional) status. Differs from waitAllActive by NOT
 // aborting on FAILED. Set lifted from cleanup.go::terminalDeletableStatuses
 // so the predicate stays in sync with what cleanup considers safe to operate on.
@@ -281,7 +281,7 @@ func waitAllSettled(ctx context.Context, client platform.Client, projectID strin
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
-		services, err := ops.ListProjectServices(ctx, client, projectID)
+		services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 		if err != nil {
 			return fmt.Errorf("list services: %w", err)
 		}
@@ -321,7 +321,7 @@ func isTerminalServiceStatus(s platform.ServiceStatus) bool {
 	return false
 }
 
-// waitAllActive polls ListServices until every non-system service reports ACTIVE.
+// waitAllActive polls ListServicesDirect until every non-system service reports ACTIVE.
 // Returns early if any service enters a terminal failure status.
 func waitAllActive(ctx context.Context, client platform.Client, projectID string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
@@ -329,7 +329,7 @@ func waitAllActive(ctx context.Context, client platform.Client, projectID string
 	defer ticker.Stop()
 
 	for {
-		services, err := ops.ListProjectServices(ctx, client, projectID)
+		services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 		if err != nil {
 			return fmt.Errorf("list services: %w", err)
 		}
