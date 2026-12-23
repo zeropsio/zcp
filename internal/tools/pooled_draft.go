@@ -455,6 +455,29 @@ type draftTiers struct {
 	note    string
 }
 
+// recipeStands reports whether main of the application's recipe repository
+// holds a tier.
+func recipeStands(ctx context.Context, repos partRepositories, appID string) (bool, error) {
+	full := appID + "/" + hq.RecipeRepo
+	gs, err := repos.OpenScratch(ctx, appID, hq.RecipeRepo)
+	if err != nil {
+		return false, pooledHQError("Could not open "+full+" in HQ", err)
+	}
+	defer gs.Close()
+	main, found, err := gs.FetchTip(ctx, hqBase)
+	if err != nil || !found {
+		if err != nil {
+			err = pooledHQError("Could not read "+full+"'s "+hqBase, err)
+		}
+		return false, err
+	}
+	paths, err := gs.Paths(ctx, main)
+	if err != nil {
+		return false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
+	}
+	return slices.ContainsFunc(paths, func(path string) bool { return slices.Contains(recipeTierPathList(), path) }), nil
+}
+
 // draftTierEdits composes the parts' tier entries: the recipe composed with
 // the parts beside the Mate's own runtimes, the parts' entries added to each
 // tier file as a part's proposal adds them (recipeTiers.plan). The Draft

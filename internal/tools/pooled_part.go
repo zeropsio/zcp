@@ -654,10 +654,10 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 // there is closed unless main holds it — and, when it lacks a part's setups,
 // the agent's current Draft carries the parts (carryOnDraft), whose head
 // the parts' pools are born from, as it does on HQ's empty first commit of
-// a repository kept on GitHub or one an address outside GitHub was asked
-// for (SeedMainEmpty); a repository with no `main` is refused
-// before any change is opened, for HQ lands a first change only onto its own
-// empty first commit.
+// a repository kept on GitHub, one an address outside GitHub was asked
+// for, or any in an app whose recipe stands (recipeStands); a repository
+// with no `main` is refused before any change is opened, for HQ lands a
+// first change only onto its own empty first commit.
 func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositories, appID, repository string, parts []pooledPlanPart, schemas *schema.Schemas) error {
 	full := appID + "/" + repository
 	if err := awaitOriginAnswer(b.d.batch.stateDir, repos, full, repository); err != nil {
@@ -722,7 +722,22 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 				return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 			}
 			// An address holding no commit has no history to bring in:
-			// main takes the seed, as with no address.
+			// main takes what it does with no address.
+		}
+		// In an app whose recipe stands, a new part is a Draft's until it
+		// merges: a seed on main would stand it up in every other Mate, and
+		// its tier entries in Stage and Production, ahead of its code. Only
+		// the app's first parts are seeded: there is nobody else yet.
+		stands, err := recipeStands(ctx, repos, appID)
+		if err != nil {
+			return err
+		}
+		if stands {
+			b.main = birthMain{empty: true, firstSetup: true}
+			if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
+				return err
+			}
+			return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, setupFiles{}, parts, schemas)
 		}
 	}
 
@@ -1159,7 +1174,8 @@ func keptOutsideGitHub(stateDir, full, repository string) (*workflow.HQOriginLet
 // emptyMainOnGitHub is what main, still HQ's empty first commit, takes:
 // kept on GitHub (true), the Draft carrying the parts, for HQ's Core lands
 // no first change of its own into a repository GitHub mirrors; with no
-// origin (false), the seed. A repository whose code is kept in Mate,
+// origin (false), the seed, or in an app whose recipe stands the Draft too
+// (recipeStands). A repository whose code is kept in Mate,
 // following its origin, is refused: HQ brings the followed code in as main
 // itself (the asked branch, else the origin's default), and a first commit
 // of Mate's own would give main a history the followed code never shares,

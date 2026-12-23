@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -568,6 +569,13 @@ func handleGroupRecipeService(
 	var title string
 	var tiers []recipeServiceTier
 	if recipeManagedService(comp, host) {
+		if err := managedOnDraft(ctx, comp, host); err != nil {
+			var said *platform.PlatformError
+			if errors.As(err, &said) {
+				return convertError(said, WithRecoveryStatus()), nil, nil
+			}
+			return serviceProposalFailed(err), nil, nil
+		}
 		planned, err := planRecipeManaged(ctx, comp, host)
 		if err != nil {
 			return serviceProposalFailed(err), nil, nil

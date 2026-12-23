@@ -3,11 +3,14 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // A managed service the Mate adds to its project — a database, a cache, a
@@ -15,8 +18,9 @@ import (
 // app, and a tier on main that lacks it makes environments whose app does
 // not start. The additive reconcile never proposes over a tier on main
 // (reconcileGroupRecipe), and a person cannot write main of the recipe
-// repository, so it takes the part proposal's way (hq_recipe_parts.go) for
-// any app, one part or several: the reconcile names the call, and
+// repository. One a Draft reads travels with that Draft (draftValues); one
+// main reads, or a person asked for by itself, takes the part proposal's way
+// (hq_recipe_parts.go) for any app, one part or several: the reconcile names the call, and
 // `group-recipe service=<host>` proposes that ONE service added to each tier
 // file on main lacking it — the composer's entry, each tier's policy applied
 // (the Small Production tier's highly available variant, the AI Agent and
@@ -172,12 +176,26 @@ func recipeCarriedByMain(ctx context.Context, scratch *hq.Scratch, main, rev str
 // or production environment made from those tiers, so it waits for a person
 // unless none is. A service a person declined (recipeDeclined) is not said
 // again. "" when every tier on main lists every managed service.
+//
+// Only a service main's code reads is the app's already. One an open Draft
+// reads travels with that Draft (draftValues) and is not said here; of one
+// nobody reads yet, the line says that it will.
 func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (string, error) {
-	var calls, byHand []string
+	var calls, byHand, unread []string
+	names, mains, err := managedReads(ctx, comp)
+	if err != nil {
+		return "", err
+	}
 	for _, m := range comp.inputs.ManagedServices {
 		tiers, err := planRecipeManaged(ctx, comp, m.Hostname)
 		if err != nil {
 			return "", err
+		}
+		if !names.mainReadsService(m.Hostname, mains...) {
+			if len(serviceTierEdits(tiers)) > 0 && !names.atAll[serviceRead(m.Hostname)] && !recipeProposes(openRecipeChange(comp.state), m.Hostname) {
+				unread = append(unread, m.Hostname)
+			}
+			continue
 		}
 		var refused []string
 		for _, tier := range tiers {
@@ -194,8 +212,12 @@ func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (strin
 		}
 		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", m.Hostname, strings.Join(edits, "; ")))
 	}
+	var waits string
+	if len(unread) > 0 {
+		waits = fmt.Sprintf("no code reads %s yet, so the app's environments stay without: a service a Draft's zerops.yaml reads, as ${<service>_hostname}, travels with that Draft when it is handed over. Only when the person asks for one there by itself, call zerops_workflow action=\"group-recipe\" service=<hostname>", strings.Join(unread, ", "))
+	}
 	if len(calls)+len(byHand) == 0 {
-		return "", nil
+		return waits, nil
 	}
 	line := fmt.Sprintf("the tiers on %q of the recipe repository %q lack managed services this Mate's project runs, so the environments made from them would come up without them", hqBase, hq.RecipeRepo)
 	if len(calls) > 0 {
@@ -213,5 +235,104 @@ func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (strin
 	if len(calls)+len(byHand) > 1 {
 		merging = "Merging each change imports its service"
 	}
-	return line + ". " + merging + " into every stage or production environment made from those tiers, so it waits for a person to merge it unless none is made from them", nil
+	line += ". " + merging + " into every stage or production environment made from those tiers, so it waits for a person to merge it unless none is made from them"
+	if waits != "" {
+		line += "; " + waits
+	}
+	return line, nil
+}
+
+// managedReads is where the managed services main's tiers lack are read, in
+// the app's code (namesInCode), and main's tiers.
+func managedReads(ctx context.Context, comp groupRecipeComposition) (draftNames, []string, error) {
+	t, err := readRecipeTiers(ctx, comp)
+	if err != nil {
+		return draftNames{}, nil, err
+	}
+	lacked := map[string]bool{}
+	for _, file := range t.composed {
+		if body, onMain := t.main[file.Path]; onMain {
+			for _, host := range lackedServices(comp, body, file.Body) {
+				lacked[serviceRead(host)] = true
+			}
+		}
+	}
+	names, err := namesInCode(ctx, comp, slices.Sorted(maps.Keys(lacked)))
+	return names, slices.Collect(maps.Values(t.main)), err
+}
+
+// withoutDraftServices is missing, the tiers main lacks, without the managed
+// services no tier main holds lists and main's code does not read: those are a
+// Draft's or nobody's (draftValues). An app whose main holds no tier yet takes
+// its first recipe whole.
+func withoutDraftServices(ctx context.Context, comp groupRecipeComposition, missing []recipe.File) ([]recipe.File, error) {
+	t, err := readRecipeTiers(ctx, comp)
+	if err != nil || len(t.main) == 0 {
+		return missing, err
+	}
+	mains := slices.Collect(maps.Values(t.main))
+	lacked := map[string]bool{}
+	for _, file := range missing {
+		for _, host := range lackedServices(comp, "", file.Body) {
+			if !slices.ContainsFunc(mains, func(body string) bool { return bundle.TierListsService(body, host) }) {
+				lacked[host] = true
+			}
+		}
+	}
+	keys := make([]string, 0, len(lacked))
+	for host := range lacked {
+		keys = append(keys, serviceRead(host))
+	}
+	slices.Sort(keys)
+	names, err := namesInCode(ctx, comp, keys)
+	if err != nil {
+		return nil, err
+	}
+	kept := make([]recipe.File, 0, len(missing))
+	for _, file := range missing {
+		body := file.Body
+		for _, host := range slices.Sorted(maps.Keys(lacked)) {
+			if !bundle.TierListsService(body, host) || names.mainReadsService(host, append(slices.Clone(mains), withoutTierService(body, host))...) {
+				continue
+			}
+			if body, err = bundle.RemoveTierService(body, host); err != nil {
+				return nil, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
+			}
+		}
+		if mate, _, stamped := bundle.TierStamp(file.Body); stamped && body != file.Body {
+			body = bundle.StampTier(body, mate)
+		}
+		file.Body = body
+		kept = append(kept, file)
+	}
+	return kept, nil
+}
+
+// managedOnDraft refuses the proposal of the managed service host by itself
+// while an open Draft of this Mate reads it and main does not: it travels with
+// that Draft. nil for any other.
+func managedOnDraft(ctx context.Context, comp groupRecipeComposition, host string) error {
+	names, mains, err := managedReads(ctx, comp)
+	if err != nil {
+		return err
+	}
+	branch := names.on[serviceRead(host)]
+	if branch == "" || names.mainReadsService(host, mains...) {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("The service proposal was not made: %s reads %s and main does not, so %s travels with it (refused): a second change would add it to Stage and Production without the code that uses it.", comp.state.draftOn(branch), host, host),
+		"Hand that Draft over: zcp writes the service on its branch, its description names it, and the merge creates it in every environment before the code runs there.")
+}
+
+// draftOn names the Mate's open Draft on branch.
+func (s recipeState) draftOn(branch string) string {
+	if changes, err := s.Changes(""); err == nil {
+		for _, c := range changes {
+			if c.State == hq.ChangeOpen && c.Branch == branch {
+				return fmt.Sprintf("this Mate's Draft #%d", c.Number)
+			}
+		}
+	}
+	return "this Mate's Draft on " + branch
 }

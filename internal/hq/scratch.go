@@ -265,19 +265,36 @@ func (s *Scratch) MessagesSince(ctx context.Context, main, rev string) ([]string
 // Naming is which of words the files rev holds name as a whole word: each
 // word's files, a binary one left out.
 func (s *Scratch) Naming(ctx context.Context, rev string, words []string) (map[string]map[string]bool, error) {
+	return s.grepped(ctx, rev, words, []string{"-w"})
+}
+
+// Reading is which of texts the zerops.yaml files rev holds, at any depth,
+// contain as written: each text's files.
+func (s *Scratch) Reading(ctx context.Context, rev string, texts []string) (map[string]map[string]bool, error) {
+	return s.grepped(ctx, rev, texts, nil, ":(glob)**/zerops.yaml", ":(glob)**/zerops.yml")
+}
+
+// grepped is which of texts the files rev holds under paths, all when none is
+// given, contain, matched as flags say: each text's files.
+func (s *Scratch) grepped(ctx context.Context, rev string, texts, flags []string, paths ...string) (map[string]map[string]bool, error) {
 	naming := map[string]map[string]bool{}
-	if len(words) == 0 {
+	if len(texts) == 0 {
 		return naming, nil
 	}
 	rev, err := s.treeish(ctx, rev)
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"grep", "-o", "-w", "-F", "-I", "-z"}
-	for _, word := range words {
-		args = append(args, "-e", word)
+	args := append([]string{"grep", "-o"}, flags...)
+	args = append(args, "-F", "-I", "-z")
+	for _, text := range texts {
+		args = append(args, "-e", text)
 	}
-	out, err := s.gitRaw(ctx, s.env, nil, append(args, rev)...)
+	args = append(args, rev)
+	if len(paths) > 0 {
+		args = append(append(args, "--"), paths...)
+	}
+	out, err := s.gitRaw(ctx, s.env, nil, args...)
 	if code, exited := GitExitCode(err); exited && code == 1 {
 		return naming, nil
 	}

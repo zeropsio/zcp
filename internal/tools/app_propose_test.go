@@ -39,6 +39,10 @@ func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func(
 			_, _ = w.Write([]byte(`{"state":"present","mainHead":"4444444444444444444444444444444444444444","importYaml":"services:\n  - hostname: api\n    type: nodejs@22\n  - hostname: db\n    type: postgresql@18\n"}`))
 			return
 		}
+		if r.URL.Path == "/api/mate/state" { // no Draft: what an open one refuses is TestAppPropose_DVSecret's
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/mate/observe" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)

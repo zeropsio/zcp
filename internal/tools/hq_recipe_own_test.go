@@ -345,6 +345,7 @@ func TestGroupRecipe_ATierProposedAnew_IsRewrittenOnlyForItsShape(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			lab := newRecipeLab(t)
+			lab.landReading("cache")
 			lab.hq.landRecipeAsSquash(labMate, hq.RecipeProposalTitle, 1, recipeBeforePools(t, lab, labMate))
 			first := lab.proposeRecipe(recipeShapedClient(1, "blue"))
 			if !first.Created || !slices.Contains(first.Replaced, "3 — Stage") {

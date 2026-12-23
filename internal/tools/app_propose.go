@@ -119,6 +119,9 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		Description: "Propose a variable in stage or production, for every app or one service. Plain: once approved, their client sets it and restarts the running services in restart (a service's own: that service). Secret (secret=true, no value): the card asks the person, saves it hidden, restarts likewise; a message says how it ended. Never ask for it in the chat.",
 		Annotations: orgPropose("Propose a variable"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeEnvInput) (*mcp.CallToolResult, any, error) {
+		if err := src.ofDraft(ctx, strings.TrimSpace(in.Service), strings.TrimSpace(in.Key)); err != nil {
+			return convertError(err), nil, nil
+		}
 		if in.Secret {
 			ask, err := ops.ProposeSecretAsk(ctx, src, ops.SecretAskInput{
 				Project: in.Project, Scope: in.Scope, Service: in.Service, Key: in.Key,
@@ -161,7 +164,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_create_service",
-		Description: "When a change you merge or are about to hand over needs a service production lacks — a database or cache its production tier declares — propose creating it, before you propose a release. Creates nothing: the person creates it on a card, with their own access.",
+		Description: "When merged code needs a service production lacks — a database or cache its production tier declares — propose creating it, before you propose a release. Creates nothing: the person creates it on a card, with their own access.",
 		Annotations: orgPropose("Propose creating a service"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeCreateServiceInput) (*mcp.CallToolResult, any, error) {
 		return appAnswer(ops.ProposeCreateService(ctx, src, src, uuid.NewString, ops.CreateServiceInput{Services: in.Services, Reason: in.Reason}))

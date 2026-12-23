@@ -163,6 +163,7 @@ func TestGroupRecipe_DVAnew_ATierProposedAnewLeavesADraftsVariablesToIt(t *testi
 	}
 	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": labZeropsYAMLReading("cache_hostname") + "  - setup: worker\n    run:\n      base: nodejs@22\n      start: node worker.js\n"})
 	outcome := lab.proposeRecipe(recipeReconcileClient(workerStage, cache).WithProjectEnv([]platform.ProjectEnvVar{
 		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
 	}).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{

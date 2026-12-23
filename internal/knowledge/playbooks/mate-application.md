@@ -50,7 +50,7 @@ An app with several parts people could open — a storefront beside its API — 
 
 ## 9. Changing the setup of Stage and production
 
-Stage and production are made from the setup repository `group`: one directory per environment, each with its `import.yaml` (`3 — Stage/import.yaml`, `4 — Small Production/import.yaml`). zcp composes them from this project, and its proposals carry only what it composes: a part or a managed service this project gained (`zerops_workflow action="group-recipe" service="<hostname>"`) and a service's scale (`scaling="<hostname>"`).
+Stage and production are made from the setup repository `group`: one directory per environment, each with its `import.yaml` (`3 — Stage/import.yaml`, `4 — Small Production/import.yaml`). zcp composes them from this project, and its proposals carry only what it composes: a part this project gained (`zerops_workflow action="group-recipe" service="<hostname>"`) and a service's scale (`scaling="<hostname>"`). A managed service a Draft's zerops.yaml reads (`${<hostname>_hostname}`) travels with that Draft: hand it over, and its description names the service. Call `service="<hostname>"` for one only when the person asks for it there by itself.
 
 Anything else in an environment — a service's settings, its profile and `profileOverrides`, production leaner than zcp's floors, an address of its own — you edit by hand in your own setup change: call `zerops_workflow action="group-recipe" branch="<your branch>" title="<what it does>"`, clone `group` as its answer says, edit each environment's `import.yaml`, commit and push. For a Valkey `cache` that keeps every key, each of those files gets, on the `cache` entry:
 

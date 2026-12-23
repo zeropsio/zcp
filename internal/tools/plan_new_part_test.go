@@ -253,6 +253,38 @@ func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnT
 	}
 }
 
+// NP-EMPTY-APP — A new empty repository of an app whose recipe stands gets no
+// seed: the parts ride on the Draft, whose recipe branch carries their tier
+// entries, and neither main moves.
+// witness: internal/tools/pooled_part.go | 		if stands { → 		if false {
+func TestPlanNewPart_NPEmptyApp_ANewRepositoryOfAStandingAppRidesOnTheDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLabOn(t, true, nil)
+	root, recipeMain := lab.refHead("app", "refs/heads/main"), lab.refHead(hq.RecipeRepo, "refs/heads/main")
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan onto a new repository of an app that stands: %v", err)
+	}
+
+	d := lab.birth.draft
+	if d == nil {
+		t.Fatal("no Draft carries the parts")
+	}
+	if zerops := lab.fileAt("app", "refs/heads/"+d.branch, "zerops.yaml"); !strings.Contains(zerops, "setup: sitepool") {
+		t.Errorf("the Draft's zerops.yaml lacks the part's pool:\n%s", zerops)
+	}
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	if tier := lab.fileAt(hq.RecipeRepo, "refs/heads/"+d.branch, stage); !strings.Contains(tier, "hostname: sitestage") {
+		t.Errorf("the Draft's Stage tier lacks the part:\n%s", tier)
+	}
+	if got := lab.refHead("app", "refs/heads/main"); got != root {
+		t.Errorf("the repository's main moved from %s to %s", root, got)
+	}
+	if got := lab.refHead(hq.RecipeRepo, "refs/heads/main"); got != recipeMain {
+		t.Errorf("the recipe's main moved from %s to %s", recipeMain, got)
+	}
+}
+
 // witness: internal/tools/pooled_part.go | 		case kept != nil: → 		case false:
 // witness: internal/tools/pooled_part.go | 	_, landErr := repos.SeedChange(ctx, change.Number) → 	landErr := error(nil)
 // witness: internal/tools/pooled_part.go | 	if url == "" { → 	if true {

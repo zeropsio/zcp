@@ -17,6 +17,17 @@ import (
 // recipe landed on main.
 var cacheService = platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7.2", ServiceStackTypeCategoryName: "USER"}}
 
+// landReading makes main's code read each of hosts, as merged code that uses
+// them does.
+func (l *hqLab) landReading(hosts ...string) {
+	l.t.Helper()
+	reads := make([]string, 0, len(hosts))
+	for _, host := range hosts {
+		reads = append(reads, host+"_hostname")
+	}
+	l.hq.landOnMain("appdev", map[string]string{"zerops.yaml": labZeropsYAMLReading(strings.Join(reads, "}${"))})
+}
+
 // tierEntryType is the type a tier's entry for host writes, "" when the
 // tier names no host.
 func tierEntryType(body, host string) string {
@@ -47,6 +58,7 @@ func tierEntryType(body, host string) string {
 func TestGroupRecipeService_ManagedAdded_ProposedIntoEveryTierLackingIt(t *testing.T) {
 	t.Parallel()
 	lab, main := newPartsLab(t)
+	lab.landReading("cache")
 	client := recipeReconcileClient(cacheService)
 
 	outcome := lab.proposeRecipe(client)
@@ -143,6 +155,7 @@ func TestGroupRecipeService_ManagedAlreadyInATier_LeavesThatTier(t *testing.T) {
 func TestGroupRecipeService_DatabaseAndCache_EachProposedInTurn(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)
+	lab.landReading("db", "cache")
 	runtimeOnly := map[string]string{}
 	main := lab.hq.recipeFiles("main")
 	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
@@ -192,6 +205,7 @@ var searchService = platform.ServiceStack{ID: "svc-search", Name: "search", Stat
 func TestGroupRecipeService_ManagedDeclined_ReminderStopsUntilALaterMerge(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)
+	lab.landReading("cache", "search")
 	client := recipeReconcileClient(cacheService)
 	if answer, text := lab.proposeService(client, "cache"); answer == nil || answer.Change != 2 {
 		t.Fatalf("service=cache = %s", text)
@@ -221,6 +235,7 @@ func TestGroupRecipeService_ManagedDeclined_ReminderStopsUntilALaterMerge(t *tes
 func TestGroupRecipeService_ManagedNoTierCanTakeIt_SaysToAddByHand(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)
+	lab.landReading("cache")
 	flow := map[string]string{}
 	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
 		flow[hq.RecipeTierPaths[tier]] = "project:\n  name: acme\nservices: [{hostname: db, type: postgresql@18, priority: 10}, {hostname: app, type: nodejs@22, priority: 1}]\n"

@@ -663,6 +663,15 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 		variablesTried bool
 		variablesErr   error
 	)
+	// What the new part reads may be a managed service that came into the tier
+	// with it.
+	bringServices := func() error {
+		added, err := addTierServices(ctx, d.batch.client, d.batch.projectID, d.batch.stateDir, bearerService(d.batch.rtInfo), src.tierYAML)
+		if len(added) > 0 {
+			progress.say("created " + strings.Join(added, ", ") + " from the tier: this project lacked them")
+		}
+		return err
+	}
 	for _, sp := range pairs {
 		absent := pooledServicesToImport(sp.pair, live)
 		if len(absent) == 0 {
@@ -676,13 +685,15 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 		if !variablesTried {
 			variablesTried = true
 			var keys []string
-			keys, variablesErr = ops.AddTierProjectVariables(ctx, d.batch.client, d.batch.projectID, src.tierYAML)
+			if variablesErr = bringServices(); variablesErr == nil {
+				keys, variablesErr = ops.AddTierProjectVariables(ctx, d.batch.client, d.batch.projectID, src.tierYAML)
+			}
 			if len(keys) > 0 {
 				progress.say("added the tier's project variables " + strings.Join(keys, ", ") + ": this project lacked them")
 			}
 		}
 		if variablesErr != nil {
-			refuse(platform.ClassOf(variablesErr), fmt.Sprintf("could not add the tier's project variables before importing %s: %s", strings.Join(absent, ", "), platform.WordsOf(variablesErr)))
+			refuse(platform.ClassOf(variablesErr), fmt.Sprintf("could not add the tier's services and project variables before importing %s: %s", strings.Join(absent, ", "), platform.WordsOf(variablesErr)))
 			continue
 		}
 		content, err := ops.TierServicesImport(src.tierYAML, absent)

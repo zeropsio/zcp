@@ -410,7 +410,7 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 	}
 	gained, added, err := values.bring(ctx, d, read, services)
 	if err != nil {
-		return append(added, fmt.Sprintf("main is not deployed to its previews yet: could not add the variables the application's recipe declares: %v", err)), false
+		return append(added, fmt.Sprintf("main is not deployed to its previews yet: could not add the services and variables the application's recipe declares: %v", err)), false
 	}
 	lines, deployed := keepMainsOnMain(ctx, d, read, *app, services, gained)
 	return append(added, lines...), deployed

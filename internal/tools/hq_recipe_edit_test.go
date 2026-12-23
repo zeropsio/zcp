@@ -175,6 +175,7 @@ func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlon
 			CustomAutoscaling:    &platform.CustomAutoscaling{CPUMode: "SHARED", MinCPU: 1, MaxCPU: 8, MinRAM: 1, MaxRAM: 48, MinFreeRAMGB: 0.25}},
 		platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}})
+	lab.landReading("cache")
 	outcome := lab.proposeRecipe(grown)
 	if !slices.Contains(outcome.Replaced, "3 — Stage") {
 		t.Fatalf("the grown project proposed none of zcp's own tiers anew: %+v", outcome)

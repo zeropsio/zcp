@@ -300,7 +300,10 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	written, err := writeRecipeChange(ctx, comp, open, hq.RecipeProposalTitle,
 		"recipe: the tiers "+hq.RecipeRepo+" lacks, or zcp wrote from this Mate before its project changed shape, from "+comp.inputs.MateProjectName,
 		func(ctx context.Context, _ *hq.Scratch, _ string, paths []string) (map[string]string, error) {
-			missing = recipe.Missing(comp.files, paths)
+			var err error
+			if missing, err = withoutDraftServices(ctx, comp, recipe.Missing(comp.files, paths)); err != nil {
+				return nil, err
+			}
 			// What main lacks goes first and alone: a tier HQ sees for the
 			// first time imports nothing, so a change that only adds tiers
 			// changes no environment and Core lands it by itself, never held
@@ -309,7 +312,6 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 			// unless a person closed such a proposal unmerged and no recipe
 			// change of this Mate's merged since.
 			if len(missing) == 0 && !recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitled(hq.RecipeProposalTitle)) {
-				var err error
 				if replaced, err = recipeReplacements(ctx, comp); err != nil {
 					return nil, err
 				}
@@ -742,7 +744,12 @@ func composeGroupRecipePass(
 	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
 	keysRead.Wait()
-	outcome.Required = append(outcome.Required, recipeToSetSteps(layout, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
+	asked, err := recipeToSetOnMain(ctx, comp, layout)
+	if err != nil {
+		outcome.Line = fmt.Sprintf("could not read which values main's code needs (%v) — retrying on the next pass.", err)
+		return groupRecipeComposition{}, outcome, false
+	}
+	outcome.Required = append(outcome.Required, recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
 	unset, err := recipeUnsetHere(ctx, main, inputs.ProjectEnvs)
 	if err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."

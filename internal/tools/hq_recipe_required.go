@@ -132,6 +132,53 @@ func recipeToSetSteps(layout recipe.Layout, mate string, held func(recipe.Tier) 
 	return steps
 }
 
+// recipeToSetOnMain is layout with the values its tiers leave for a person to
+// set, less those that are not main's yet: a Draft's reach Stage and
+// Production with its merge, and are asked for then (docs/spec-mate.md §2.8b,
+// B-11). Main's tier writes a project's empty; a service's own it never
+// lists, so an open Draft that names one main does not is whose it is. A tier
+// main lacks keeps all of its own: it comes with them.
+func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout recipe.Layout) (recipe.Layout, error) {
+	mains := map[string]string{}
+	var own []string
+	for _, tier := range layout.Tiers {
+		if len(tier.ToSet) == 0 || !slices.Contains(comp.paths, tier.ImportPath()) {
+			continue
+		}
+		body, found, err := comp.scratch.File(ctx, comp.main, tier.ImportPath())
+		if err != nil {
+			return layout, err
+		}
+		if !found {
+			continue
+		}
+		mains[tier.ImportPath()] = body
+		for _, u := range tier.ToSet {
+			if u.Host != "" && !slices.Contains(own, u.Key) {
+				own = append(own, u.Key)
+			}
+		}
+	}
+	names, err := namesInCode(ctx, comp, own)
+	if err != nil {
+		return layout, err
+	}
+	layout.Tiers = slices.Clone(layout.Tiers)
+	for i, tier := range layout.Tiers {
+		body, onMain := mains[tier.ImportPath()]
+		if !onMain {
+			continue
+		}
+		layout.Tiers[i].ToSet = slices.DeleteFunc(slices.Clone(tier.ToSet), func(u recipe.Unset) bool {
+			if u.Host == "" {
+				return !bundle.TierHoldsValue(body, "", u.Key)
+			}
+			return !bundle.TierListsService(body, u.Host) || names.onlyDraft(u.Key)
+		})
+	}
+	return layout, nil
+}
+
 // recipeEnvironmentKeys reads the variable keys of the environment each tier
 // made — Stage's stage, Small Production's production, side by side —
 // through HQ's observation; nil for a tier that made no environment, for an

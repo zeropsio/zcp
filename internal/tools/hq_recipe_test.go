@@ -431,6 +431,7 @@ func TestGroupRecipeAtStart_RacedDuplicateClosed_IsNoDecline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			lab := newRecipeLab(t)
+			lab.landReading("cache")
 			lab.hq.unbornRecipe()
 			if first := lab.proposeRecipe(lab.mock); !first.Created || first.Change != 1 {
 				t.Fatalf("first pass: %+v", first)

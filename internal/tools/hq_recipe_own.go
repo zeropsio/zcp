@@ -109,20 +109,28 @@ func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]rec
 		if file.Body, err = withoutDraftValues(ctx, comp, mainBody, file.Body); err != nil {
 			return nil, fmt.Errorf("%s of the recipe repository %q: %w", file.Path, hq.RecipeRepo, err)
 		}
+		// What is left out may be all that differed.
+		if slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
+			continue
+		}
 		replaced = append(replaced, file)
 	}
 	return replaced, nil
 }
 
 // withoutDraftValues is composed, this Mate's composition of a tier main
-// holds, without the values main's lacks and main's code does not need: those
-// are a Draft's or nobody's, and a Draft's reach the tier with it
-// (draftValues).
+// holds, without the values and the managed services main's lacks and main's
+// code does not need: those are a Draft's or nobody's, and a Draft's reach the
+// tier with it (draftValues).
 func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, mainBody, composed string) (string, error) {
 	lacks := valueTier{main: mainBody, bare: mainBody, composed: composed}.lacks()
-	keys := make([]string, 0, len(lacks))
+	services := lackedServices(comp, mainBody, composed)
+	keys := make([]string, 0, len(lacks)+len(services))
 	for _, lacked := range lacks {
 		keys = append(keys, lacked...)
+	}
+	for _, host := range services {
+		keys = append(keys, serviceRead(host))
 	}
 	slices.Sort(keys)
 	names, err := namesInCode(ctx, comp, slices.Compact(keys))
@@ -133,6 +141,14 @@ func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, mainBo
 	for _, host := range slices.Sorted(maps.Keys(lacks)) {
 		held := slices.DeleteFunc(lacks[host], func(key string) bool { return names.mainNeeds(host, key) })
 		if body, err = bundle.RemoveTierVaultValues(body, host, held); err != nil {
+			return "", err
+		}
+	}
+	for _, host := range services {
+		if names.mainReadsService(host, withoutTierService(body, host)) {
+			continue
+		}
+		if body, err = bundle.RemoveTierService(body, host); err != nil {
 			return "", err
 		}
 	}
