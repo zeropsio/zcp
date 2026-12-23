@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"sort"
@@ -612,12 +613,16 @@ func buildPooledTransitionMessage(plan *ServicePlan) string {
 	for _, t := range plan.Targets {
 		pools = append(pools, fmt.Sprintf("%q", t.Runtime.DevHostname))
 	}
-	from, stage, branch := "main", "running main", "<your branch>"
+	trunk := defaultTrunk
+	if plan.Birth != nil {
+		trunk = cmp.Or(plan.Birth.Trunk, defaultTrunk)
+	}
+	from, stage, branch := trunk, "running "+trunk, "<your branch>"
 	if plan.Draft == "" {
-		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of its main: nothing was adopted as it stood and nothing waits for a first deploy.", bootstrapCompleteMsg, plan.Repository)
+		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of its %s: nothing was adopted as it stood and nothing waits for a first deploy.", bootstrapCompleteMsg, plan.Repository, trunk)
 	} else {
 		from, stage, branch = "the Draft's branch", "imported once the Draft merges", plan.Draft
-		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of the Draft's branch %q, which carries their setups while main lacks them: nothing was adopted as it stood.", bootstrapCompleteMsg, plan.Repository, plan.Draft)
+		fmt.Fprintf(&sb, "%s The plan's parts were built from repository %q at the head of the Draft's branch %q, which carries their setups while %s lacks them: nothing was adopted as it stood.", bootstrapCompleteMsg, plan.Repository, plan.Draft, trunk)
 	}
 	sb.WriteString("\n\n## What runs where (for you, not the person)\n\n")
 	for _, t := range plan.Targets {

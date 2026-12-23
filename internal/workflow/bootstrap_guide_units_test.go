@@ -89,14 +89,15 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 
 // witness: internal/workflow/bootstrap_guide_assembly.go | if state.Bootstrap.Plan.Repository != "" { → if false {
 // witness: internal/workflow/bootstrap_guide_assembly.go | from, stage, branch = "the Draft's branch", → from, stage, branch = "main",
+// witness: internal/workflow/bootstrap_guide_assembly.go | cmp.Or(plan.Birth.Trunk, defaultTrunk) → cmp.Or(defaultTrunk, plan.Birth.Trunk)
 func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 	t.Parallel()
 	targets := []BootstrapTarget{{Runtime: RuntimeTarget{
 		DevHostname: "apppool", ExplicitStage: "appstage", Type: "nodejs@22", BootstrapMode: "standard", IsExisting: true,
 	}}}
 	for _, tc := range []struct {
-		name, draft string
-		want        []string
+		name, draft, trunk string
+		want               []string
 	}{
 		{name: "built from main", want: []string{
 			"built from repository \"app\" at the head of its main",
@@ -111,10 +112,12 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 			"**appstage** (nodejs@22): the part's main's preview, imported once the Draft merges.",
 			"branch=\"mate/p1/3\"",
 		}},
+		{name: "built from another trunk", trunk: "trunk", want: []string{"at the head of its trunk", "built from trunk; a lease", "running trunk."}},
+		{name: "riding on a Draft of another trunk", draft: "mate/p1/3", trunk: "trunk", want: []string{"while trunk lacks them"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			state := &WorkflowState{Bootstrap: &BootstrapState{Plan: &ServicePlan{Targets: targets, Repository: "app", Draft: tc.draft}}}
+			state := &WorkflowState{Bootstrap: &BootstrapState{Plan: &ServicePlan{Targets: targets, Repository: "app", Draft: tc.draft, Birth: &PooledBirth{Trunk: tc.trunk}}}}
 			got := BuildTransitionMessage(state)
 			for _, want := range tc.want {
 				if !strings.Contains(got, want) {
