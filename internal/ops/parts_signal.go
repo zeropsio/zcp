@@ -186,7 +186,7 @@ func readYAMLSetups(data []byte, isDev func(string) bool, sig *PartsSignal) {
 	}
 	extended := map[string]bool{}
 	for _, e := range doc.Zerops {
-		for _, base := range extendsNames(e.Extends) {
+		for _, base := range ExtendsNames(e.Extends) {
 			extended[base] = true
 		}
 	}

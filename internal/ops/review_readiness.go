@@ -42,7 +42,7 @@ func ReviewStageSetup(body, setup string, platformPort int, public, dynamic bool
 	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
 		return ReviewStage{}, fmt.Errorf("read stage setup: %w", err)
 	}
-	resolved := resolveExtends(raw.Zerops)
+	resolved := ResolveExtends(raw.Zerops)
 	for i, entry := range resolved {
 		if entry["setup"] != setup {
 			continue
@@ -149,7 +149,7 @@ func ReviewReadinessOf(body, setup string) ReviewReadiness {
 	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
 		return ReviewReadiness{}
 	}
-	for _, entry := range resolveExtends(raw.Zerops) {
+	for _, entry := range ResolveExtends(raw.Zerops) {
 		if entry["setup"] != setup {
 			continue
 		}

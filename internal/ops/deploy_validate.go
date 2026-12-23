@@ -405,7 +405,7 @@ func ParseZeropsYml(workingDir string) (*ZeropsYmlDoc, error) {
 // file. Used by the git-push pre-flight (deploy-decomp P4): yaml content is
 // fetched from the container via SSH cat, parsed here, then env-var refs are
 // validated against live API state. Each setup is read as the platform
-// resolves it: `extends` merged in (resolveExtends).
+// resolves it: `extends` merged in (ResolveExtends).
 func ParseZeropsYmlContent(data []byte, source string) (*ZeropsYmlDoc, error) {
 	file := source
 	if file == "" {

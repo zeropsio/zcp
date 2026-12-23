@@ -441,7 +441,7 @@ func poolMigrateSetupContent(config, setup string) (string, bool) {
 	if err := yaml.Unmarshal([]byte(config), &raw); err != nil {
 		return "", false
 	}
-	for _, s := range resolveExtends(raw.Zerops) {
+	for _, s := range ResolveExtends(raw.Zerops) {
 		if name, _ := s["setup"].(string); name != setup {
 			continue
 		}

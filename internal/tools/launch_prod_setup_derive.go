@@ -2,10 +2,12 @@ package tools
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 )
 
@@ -29,7 +31,7 @@ const (
 //     shouldn't happen because the caller already checked hasSetupNamed),
 //     return ErrNoSourceSetup.
 //  3. Marshal a new block with `setup: <setupName>` + the source's build, deploy and run
-//     blocks verbatim, except that Mate's frame sources leave the run
+//     blocks, `extends` merged in, except that Mate's frame sources leave the run
 //     block (bundle.WithoutMateFraming): production keeps the app's own
 //     framing. framed reports whether any did, so the guidance says so
 //     only then (prodSetupGuidanceWithBlock).
@@ -39,16 +41,17 @@ const (
 // Returns the yaml fragment (with leading 2-space indent matching the
 // list-entry shape) ready to be appended to the source `zerops:` list.
 func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, framed bool, err error) {
-	var doc map[string]any
+	var doc struct {
+		Zerops []map[string]any `yaml:"zerops"`
+	}
 	if err := yaml.Unmarshal([]byte(sourceYAMLBody), &doc); err != nil {
 		return "", false, fmt.Errorf("derive prod setup: parse source yaml: %w", err)
 	}
-	setupsRaw, ok := doc["zerops"].([]any)
-	if !ok || len(setupsRaw) == 0 {
+	if len(doc.Zerops) == 0 {
 		return "", false, fmt.Errorf("derive prod setup: source yaml has no top-level `zerops:` list")
 	}
 
-	template := pickProdSetupTemplate(setupsRaw)
+	template := pickProdSetupTemplate(doc.Zerops)
 	if template == nil {
 		return "", false, fmt.Errorf("derive prod setup: no non-prod source setup block found to template from")
 	}
@@ -95,8 +98,9 @@ func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, frame
 //     Zerops; closest to what production will execute.
 //  2. `setup: dev` — fallback for dev/simple runtimes with no stage
 //     half.
-//  3. First non-prod block — last-resort heuristic when neither stage
-//     nor dev exists by canonical name.
+//  3. First non-prod block that no other setup extends — last-resort
+//     heuristic when neither stage nor dev exists by canonical name. A base
+//     alone can lack what the setups that extend it add, such as its start.
 //
 // Stage-first inverts the pre-P3 dev-first priority. Dev's setup
 // encodes iteration patterns (hot-reload watchers, debug logging,
@@ -105,21 +109,26 @@ func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, frame
 // shape closer to production. Tests pin both priorities to catch
 // regressions in either direction.
 //
+// The setup is returned as the platform resolves it (ops.ResolveExtends).
+//
 // Returns nil when no non-prod block is found (caller surfaces the
 // generic prod-setup-missing guidance).
-func pickProdSetupTemplate(setups []any) map[string]any {
-	var dev, stage, firstNonProd map[string]any
-	for _, item := range setups {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+func pickProdSetupTemplate(setups []map[string]any) map[string]any {
+	extended := make([]string, 0, len(setups))
+	for _, m := range setups {
+		extended = append(extended, ops.ExtendsNames(m["extends"])...)
+	}
+	var dev, stage, firstNonProd, firstWhole map[string]any
+	for _, m := range ops.ResolveExtends(setups) {
 		name, _ := m["setup"].(string)
 		if name == setupNameProd {
 			continue
 		}
 		if firstNonProd == nil {
 			firstNonProd = m
+		}
+		if firstWhole == nil && !slices.Contains(extended, name) {
+			firstWhole = m
 		}
 		if name == setupNameDev {
 			dev = m
@@ -133,6 +142,8 @@ func pickProdSetupTemplate(setups []any) map[string]any {
 		return stage
 	case dev != nil:
 		return dev
+	case firstWhole != nil:
+		return firstWhole
 	default:
 		return firstNonProd
 	}

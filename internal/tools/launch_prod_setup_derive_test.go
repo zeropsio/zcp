@@ -314,6 +314,52 @@ func yamlStringValues(v any) []string {
 	}
 }
 
+// TestDeriveProdSetupBlock_ExtendsBase_CarriesTheInheritedBuildAndRun pins
+// that the proposed setup stands on its own: the source setup's bases are
+// merged in, and a base is never the template while a setup that extends it is.
+//
+// witness: internal/tools/launch_prod_setup_derive.go | range ops.ResolveExtends(setups) → range setups
+func TestDeriveProdSetupBlock_ExtendsBase_CarriesTheInheritedBuildAndRun(t *testing.T) {
+	t.Parallel()
+	const base = `zerops:
+  - setup: base
+    build:
+      base: nodejs@22
+      buildCommands:
+        - npm ci
+      deployFiles: ./
+    run:
+      base: nodejs@22
+      envVariables:
+        LOG: info
+`
+	for _, stage := range []string{"stage", "webstage"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			got, _, err := deriveProdSetupBlock(base+"  - setup: "+stage+`
+    extends: base
+    run:
+      envVariables:
+        MODE: live
+      start: node server.js
+`, setupNameProd)
+			if err != nil {
+				t.Fatalf("derive: %v", err)
+			}
+			var setups []any
+			if err := yaml.Unmarshal([]byte(got), &setups); err != nil {
+				t.Fatalf("derived setup does not parse: %v\n%s", err, got)
+			}
+			values := yamlStringValues(setups)
+			for _, want := range []string{"npm ci", "./", "nodejs@22", "info", "live", "node server.js"} {
+				if !slices.Contains(values, want) {
+					t.Errorf("derived setup has no value %q:\n%s", want, got)
+				}
+			}
+		})
+	}
+}
+
 // TestDeriveProdSetupBlock_OnlyProdReturnsError pins the edge case
 // where source has only setup:prod (defensive — caller checks
 // hasSetupNamed(prod) first so this shouldn't fire in practice).

@@ -11,14 +11,14 @@ import (
 // maxExtendsDepth is how deep the platform follows an extends chain.
 const maxExtendsDepth = 25
 
-// resolveExtends returns zerops.yaml's setups as the platform resolves
+// ResolveExtends returns zerops.yaml's setups as the platform resolves
 // `extends` before it builds (zerops-docs zerops-yaml/specification.mdx
 // "extends"): a setup is a copy of its resolved parents — a list of them
 // applied in order, later ones over earlier — with its own keys merged on top,
 // recursively key by key; lists are replaced whole and a key set to null is
 // removed. A parent that is unknown, already on the chain (a cycle) or past
 // maxExtendsDepth is skipped: the platform's own validation names that error.
-func resolveExtends(setups []map[string]any) []map[string]any {
+func ResolveExtends(setups []map[string]any) []map[string]any {
 	byName := map[string]map[string]any{}
 	for _, s := range setups {
 		if name, ok := s["setup"].(string); ok && name != "" {
@@ -32,7 +32,7 @@ func resolveExtends(setups []map[string]any) []map[string]any {
 		name, _ := s["setup"].(string)
 		path = append(path, name)
 		if len(path) <= maxExtendsDepth {
-			for _, parent := range extendsNames(s["extends"]) {
+			for _, parent := range ExtendsNames(s["extends"]) {
 				if p, ok := byName[parent]; ok && !slices.Contains(path, parent) {
 					out = mergeYAML(out, resolve(p, path))
 				}
@@ -52,8 +52,8 @@ func resolveExtends(setups []map[string]any) []map[string]any {
 	return resolved
 }
 
-// extendsNames names the setups an extends value names: a scalar or a list.
-func extendsNames(v any) []string {
+// ExtendsNames names the setups an extends value names: a scalar or a list.
+func ExtendsNames(v any) []string {
 	switch v := v.(type) {
 	case string:
 		return []string{v}
@@ -99,7 +99,7 @@ func decodeResolved(data []byte, doc *ZeropsYmlDoc) error {
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("read setups: %w", err)
 	}
-	b, err := yaml.Marshal(map[string]any{"zerops": resolveExtends(raw.Zerops)})
+	b, err := yaml.Marshal(map[string]any{"zerops": ResolveExtends(raw.Zerops)})
 	if err != nil {
 		return fmt.Errorf("resolve extends: %w", err)
 	}

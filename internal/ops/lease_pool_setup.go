@@ -275,7 +275,7 @@ func setupRunVariables(body, setup string) (vars map[string]string, found bool, 
 			setups = append(setups, s)
 		}
 	}
-	for _, s := range resolveExtends(setups) {
+	for _, s := range ResolveExtends(setups) {
 		if name, _ := s["setup"].(string); name != setup {
 			continue
 		}
@@ -293,7 +293,7 @@ func setupRunVariables(body, setup string) (vars map[string]string, found bool, 
 }
 
 // writtenYAML is n as maps, lists and the text of each scalar as written; a
-// null is nil, as resolveExtends reads a removed key.
+// null is nil, as ResolveExtends reads a removed key.
 func writtenYAML(n *yaml.Node) any {
 	switch n.Kind {
 	case yaml.DocumentNode:
