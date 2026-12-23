@@ -18,6 +18,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -27,9 +28,9 @@ import (
 // zcp): main's head as HQ holds it goes into every pool and stage of the part
 // that has no build yet, all at once, through ops.CommitDeploy. No container
 // holds a checkout for it and no lease is taken: a pool's first image needs
-// none, and a stage's first build comes from the same commit. A stage that
-// has a build is never written — the stage is the agent's test bench, and
-// nothing returns it to main.
+// none, and a stage's first build comes from the same commit. A service
+// that has a build is never written, but for a stage left on older code by a
+// failed deploy, which the agent's call builds again (stageDeployFailed).
 //
 // What happened is the verdict (mate.StandupVerdict): a row per pooled
 // service, derived by ops.StandupRowOf from the service's app version named
@@ -279,8 +280,8 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 // buildPooledPair builds one pooled part: reads main's head once, checks the
 // zerops.yaml and the dev-server declaration at it hold the part's pool setup
 // (ops.CheckPoolSetups, F4), commit-deploys it to
-// every service of the part with no build, waits for each build, and reads
-// main again (F13). Answers the commit built and main's head when it moved,
+// every service of the part with no build, and to a stage left on older code
+// (stageDeployFailed), waits for each build, and reads main again (F13). Answers the commit built and main's head when it moved,
 // and the Draft's branch when a Draft's new part was built from its head.
 func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *standupPair, services []pooledService, live map[string]*platform.ServiceStack, rows *standupVerdictRows, progress *standupProgress) (commit string, built bool, ahead string, draft string) {
 	var mine []pooledService
@@ -289,24 +290,30 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 			mine = append(mine, s)
 		}
 	}
+	var toBuild []pooledService
 	failAll := func(class platform.ErrorClass, cause string) {
 		if class == "" {
 			class = platform.ClassFailed
 		}
-		for _, s := range mine {
-			if !hasBuild(live, s.host) {
-				rows.set(s.host, func(in *ops.StandupRowInput) { in.Class, in.Cause = class, cause })
-			}
+		for _, s := range toBuild {
+			rows.set(s.host, func(in *ops.StandupRowInput) { in.Class, in.Cause = class, cause })
 		}
 	}
-	var toBuild []pooledService
+	var stageRepo *hq.MateRepo
+	var repos []hq.MateRepo
+	if slices.ContainsFunc(mine, func(s pooledService) bool { return s.kind == mate.RowStage }) {
+		repos, _ = hqc.ReadMate(hq.MatePartRepos).Repos()
+		if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
+			stageRepo = &repos[i]
+		}
+	}
 	for _, s := range mine {
 		switch svc := live[s.host]; {
 		case svc == nil:
 			rows.set(s.host, func(in *ops.StandupRowInput) {
 				in.Class, in.Cause = platform.ClassFailed, "nothing to adopt: "+s.host+" is not in this project"
 			})
-		case svc.HasDeployedCode():
+		case svc.HasDeployedCode() && (s.kind != mate.RowStage || !d.stageDeployFailed(ctx, svc, stageRepo)):
 			d.keepBuilt(ctx, s, svc, rows)
 		default:
 			toBuild = append(toBuild, s)
@@ -357,17 +364,13 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		return "", false, "", ""
 	}
 
-	var stageRepo *hq.MateRepo
-	var repos []hq.MateRepo
-	if draft == "" && slices.ContainsFunc(toBuild, func(s pooledService) bool { return s.kind == mate.RowStage }) {
-		repos, _ = hqc.ReadMate(hq.MatePartRepos).Repos()
-		if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
-			stageRepo = &repos[i]
-		}
-	}
 	var wg sync.WaitGroup
 	var started atomic.Bool
 	for _, s := range toBuild {
+		if draft != "" && hasBuild(live, s.host) {
+			d.keepBuilt(ctx, s, live[s.host], rows) // a stage with code never runs a Draft
+			continue
+		}
 		target := rowTargetOf(s, draft, stageRepo, commit)
 		if target == "" {
 			rows.set(s.host, func(in *ops.StandupRowInput) {
@@ -393,6 +396,20 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		ahead = head
 	}
 	return commit, true, ahead, draft
+}
+
+// stageDeployFailed reports a stage that runs older code because the deploy of
+// the commit HQ names for it failed there. The pass over main's previews
+// leaves it so until that commit moves; the agent's stand-up, called once what
+// the deploy lacked is in place (a secret the person has now set), builds it
+// again. The service's own runs never do: they would repeat the failure.
+func (d standupDeps) stageDeployFailed(ctx context.Context, svc *platform.ServiceStack, repo *hq.MateRepo) bool {
+	if d.runBound > 0 || repo == nil || repo.Stage() == "" {
+		return false
+	}
+	reads := devGitDeps{client: d.batch.client, rt: runtime.Info{ProjectID: d.batch.projectID}}
+	_, found, err := reviewReadStageVersion(ctx, reads, svc.ID, repo.Stage())
+	return err == nil && found.seen == seenFailed
 }
 
 // rowTargetOf is the commit row s is built at: a pool's, and a Draft's new

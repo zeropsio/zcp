@@ -67,7 +67,7 @@ func TestStandupReport_SRTerms_SeparatesPreviewAndStage(t *testing.T) {
 	}{
 		{"classic ready", buildStandupResponse(standupSource{}, []*standupPair{pair}, nil, pooledOutcome{}).Next, []string{"each part's stage run main", "Once the draft is ready"}},
 		{"stages queued", standupDevelopmentNext, []string{"each part's stage from main", "Once the draft is ready"}},
-		{"pooled built", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineDone}}), []string{"Every pooled part's pool and stages run main", "draft in Mate"}},
+		{"pooled built", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineDone}}), []string{"each verdict row names the commit it runs", "draft in Mate"}},
 		{"pooled stage not built", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineReady}}), []string{"a stage is not built", "draft in Mate"}},
 		{"pooled failed", standupPooledNext(pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineFailed}}), []string{"verdict row names its state"}},
 		{"stage service", standupStageService(pair, pair.stages[0]).Next, []string{"part's stage running main", "https://stage.example"}},

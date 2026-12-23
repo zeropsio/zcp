@@ -4,9 +4,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -325,6 +327,42 @@ func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing
 		repos := []hq.MateRepo{*held, {Name: hq.RecipeRepo, MainHead: &main, StageHead: w.group}}
 		if got := stageWithoutCommit("appstage", repos); !strings.Contains(got, w.want) {
 			t.Errorf("%s: said %q, want %q in it", w.name, got, w.want)
+		}
+	}
+}
+
+// witness: internal/tools/standup_pooled.go | if d.runBound > 0 || repo == nil → if repo == nil
+// witness: internal/tools/standup_pooled.go | found.seen == seenFailed → found.seen != seenAbsent
+func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T) {
+	t.Parallel()
+	main, older := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	following := &hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true, Commit: &main}}
+	svc := platform.ServiceStack{ID: "s1", Name: "appstage", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
+		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "v1", Source: "GIT", Built: true}}
+	version := func(id, commit, status string) platform.AppVersionEvent {
+		return platform.AppVersionEvent{ID: id, ServiceStackID: "s1", Name: ops.AppVersionName(commit), Status: status}
+	}
+	old := version("v1", older, platform.AppVersionStatusActive)
+	for _, c := range []struct {
+		name     string
+		versions []platform.AppVersionEvent
+		repo     *hq.MateRepo
+		bound    time.Duration
+		want     bool
+	}{
+		{"main failed, older code runs", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old}, following, 0, true},
+		{"the service's own run", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old}, following, time.Minute, false},
+		{"main never deployed here", []platform.AppVersionEvent{old}, following, 0, false},
+		{"main still builds", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusBuilding), old}, following, 0, false},
+		{"held with nothing pinned", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old},
+			&hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true}}, 0, false},
+		{"HQ unread", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old}, nil, 0, false},
+	} {
+		mock := platform.NewMock().WithServices([]platform.ServiceStack{svc}).WithService(&svc).
+			WithServiceAppVersions("s1", c.versions).WithAppVersionEvents(c.versions)
+		d := standupDeps{batch: batchDeployer{client: mock, projectID: "p1"}, runBound: c.bound}
+		if got := d.stageDeployFailed(t.Context(), &svc, c.repo); got != c.want {
+			t.Errorf("%s: builds again %t, want %t", c.name, got, c.want)
 		}
 	}
 }

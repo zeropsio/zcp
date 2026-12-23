@@ -32,5 +32,5 @@ func recipeUnsetHere(ctx context.Context, main recipeMain, own []bundle.ProjectE
 	if err != nil || len(unset) == 0 {
 		return "", err
 	}
-	return fmt.Sprintf("The application has Shared secrets this project lacks: %s. Each was set by hand in another Mate and is never copied, so the app's code that reads one breaks here once main carries it. Ask the person for each now with zerops_env action=\"request\" project=true key=\"<KEY>\", and leave out one they declined.", strings.Join(unset, ", ")), nil
+	return fmt.Sprintf("The application has Shared secrets this project lacks: %s. Each was set by hand in another Mate and is never copied, so the app's code that reads one breaks here once main carries it. Ask the person for each now with zerops_env action=\"request\" project=true key=\"<KEY>\", and leave out one they declined. If the stage's deploy of main failed without it, zerops_standup builds main there again once it is saved.", strings.Join(unset, ", ")), nil
 }
