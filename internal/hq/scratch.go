@@ -252,14 +252,22 @@ func (s *Scratch) History(ctx context.Context, rev, path string) ([]Commit, erro
 	return commits, nil
 }
 
-// MessagesSince is the whole message of each commit of rev's history that
-// main's does not hold, newest first. Both are whole histories (Fetch).
-func (s *Scratch) MessagesSince(ctx context.Context, main, rev string) ([]string, error) {
-	out, err := s.git(ctx, nil, "log", "-z", "--format=%B", main+".."+rev)
+// BranchCommit is one commit of a branch: its name and its whole message.
+type BranchCommit struct{ SHA, Message string }
+
+// CommitsSince is each commit of rev's history that main's does not hold,
+// newest first. Both are whole histories (Fetch).
+func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchCommit, error) {
+	out, err := s.git(ctx, nil, "log", "-z", "--topo-order", "--format=%H%n%B", main+".."+rev)
 	if err != nil || out == "" {
 		return nil, err
 	}
-	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+	var commits []BranchCommit
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		sha, message, _ := strings.Cut(entry, "\n")
+		commits = append(commits, BranchCommit{SHA: sha, Message: message})
+	}
+	return commits, nil
 }
 
 // Naming is which of words the files rev holds name as a whole word: each

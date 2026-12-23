@@ -117,6 +117,9 @@ func importTierServices(ctx context.Context, client platform.Client, projectID, 
 	if err != nil {
 		return err
 	}
+	if waited.TimedOut {
+		return errors.New(waited.Message)
+	}
 	for _, p := range waited.Processes {
 		if ops.ProcessOutcomeOf(p.Status) == ops.ProcessFailed {
 			return fmt.Errorf("process %s ended %s", p.ProcessID, p.Status)

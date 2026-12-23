@@ -190,6 +190,9 @@ type valueTier struct {
 	// services are the managed services main's body lacks of the composition;
 	// brought those of them an earlier hand-over added to the branch.
 	services, brought []string
+	// kept is the values zcp brought that a person changed on the branch
+	// since, by service: theirs stay.
+	kept map[string][]string
 }
 
 // valueTiers are the tiers of the recipe repository a Draft's variables go
@@ -212,13 +215,13 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 	}
 	var brought map[string][]string
 	var services []string
+	var commits []hq.BranchCommit
 	if onBranch {
 		out.base = head
-		messages, err := comp.scratch.MessagesSince(ctx, comp.main, head)
-		if err != nil {
+		if commits, err = comp.scratch.CommitsSince(ctx, comp.main, head); err != nil {
 			return valueTiers{}, err
 		}
-		brought, services = draftBrought(messages)
+		brought, services = draftBrought(commits)
 	}
 	for _, file := range read.composed {
 		main, onMain := read.main[file.Path]
@@ -238,6 +241,9 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			if tier.bare, err = bundle.RemoveTierVaultValues(tier.bare, host, keys); err != nil {
 				return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 			}
+		}
+		if tier.kept, err = keptValues(ctx, comp.scratch, commits, file.Path, brought); err != nil {
+			return valueTiers{}, err
 		}
 		tier.services = lackedServices(comp, main, file.Body)
 		for _, host := range services {
@@ -268,10 +274,10 @@ func serviceRead(host string) string { return "${" + host + "_" }
 
 // draftBrought is what the commits' trailers say zcp brought onto a Draft's
 // branch: keys by service, the project's under "", and the services it added.
-func draftBrought(messages []string) (brought map[string][]string, services []string) {
+func draftBrought(commits []hq.BranchCommit) (brought map[string][]string, services []string) {
 	brought = map[string][]string{}
-	for _, message := range messages {
-		for line := range strings.SplitSeq(message, "\n") {
+	for _, commit := range commits {
+		for line := range strings.SplitSeq(commit.Message, "\n") {
 			list, ok := strings.CutPrefix(line, draftCarriesTrailer)
 			if !ok {
 				continue
@@ -294,6 +300,46 @@ func draftBrought(messages []string) (brought map[string][]string, services []st
 		}
 	}
 	return brought, services
+}
+
+// keptValues is which of the values zcp brought to the tier at path a person
+// changed since: the last of commits, a Draft's branch newest first, that
+// changed the value is not zcp's.
+func keptValues(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit, path string, brought map[string][]string) (map[string][]string, error) {
+	type entry struct{ host, key string }
+	values, theirs, kept := map[entry]string{}, map[entry]bool{}, map[string][]string{}
+	if len(brought) == 0 {
+		return kept, nil
+	}
+	for _, commit := range slices.Backward(commits) {
+		body, _, err := scratch.File(ctx, commit.SHA, path)
+		if err != nil {
+			return nil, err
+		}
+		byZcp := strings.Contains(commit.Message, "\n"+draftCarriesTrailer)
+		for host, keys := range brought {
+			for _, key := range keys {
+				at := entry{host, key}
+				value, held := bundle.TierVaultValue(body, host, key), bundle.TierHoldsValue(body, host, key)
+				before, was := values[at]
+				switch {
+				case !held:
+					delete(values, at)
+					delete(theirs, at)
+					continue
+				case was && value != before:
+					theirs[at] = !byZcp
+				}
+				values[at] = value
+			}
+		}
+	}
+	for at, person := range theirs {
+		if person {
+			kept[at.host] = append(kept[at.host], at.key)
+		}
+	}
+	return kept, nil
 }
 
 // lacks is what the tier, without what zcp brought, lacks of this Mate's
@@ -493,7 +539,18 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 	}
 	maps.DeleteFunc(values, func(_ string, keys []string) bool { return len(keys) == 0 })
 	edited := recipeServiceTier{path: t.path, body: t.bare}
-	edited.wire(t.composed, values)
+	kept, composed := map[string][]string{}, map[string][]string{}
+	for host, keys := range values {
+		for _, key := range keys {
+			from := composed
+			if slices.Contains(t.kept[host], key) {
+				from = kept
+			}
+			from[host] = append(from[host], key)
+		}
+	}
+	edited.wire(t.composed, composed)
+	edited.wire(t.held, kept)
 	if err := w.managed(t, &edited, names); err != nil {
 		return err
 	}
@@ -507,7 +564,7 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 	if len(edited.unwired) > 0 {
 		w.unwired = append(w.unwired, "in "+tierTitle(t.path)+", "+strings.Join(edited.unwired, "; "))
 	}
-	byHand, err := ops.TierProjectVariablesToSet(t.composed, func(string) bool { return false })
+	byHand, err := ops.TierProjectVariablesToSet(edited.body, func(string) bool { return false })
 	if err != nil {
 		return err
 	}
@@ -518,7 +575,7 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			}
 			w.brought[cmp.Or(host, draftProject)+"/"+key] = true
 			w.byHand[key] = w.byHand[key] || host == "" && slices.Contains(byHand, key)
-			w.drawn = w.drawn || strings.Contains(bundle.TierVaultValue(t.composed, host, key), "<@")
+			w.drawn = w.drawn || strings.Contains(bundle.TierVaultValue(edited.body, host, key), "<@")
 		}
 	}
 	body := edited.body
@@ -643,7 +700,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 			line += " A secret drawn at random is drawn anew in each."
 		}
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !w.byHand[key] }); len(byHand) > 0 {
-			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either.", namedKeys(byHand))
+			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either. One you asked the person for here, they declined, and the app runs without: zerops_env action=\"delete\" project=true with its name, then hand over again, and it is asked for nowhere.", namedKeys(byHand))
 		}
 		said = append(said, line)
 	}

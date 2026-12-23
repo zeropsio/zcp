@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,6 +113,37 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 		answer.NextActions = alreadyAskedWords(req, answer.AlreadyAsked, restart)
 	}
 	return jsonResult(answer)
+}
+
+// withdrawAsks forgets the asks recorded for the Shared keys input deletes, so
+// a hand-over brings none of them empty (askedValues), and answers the keys
+// left to delete: an asked one the project does not hold is done.
+func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateDir string, input EnvInput) []string {
+	if stateDir == "" || !input.Project.Bool() {
+		return input.Variables
+	}
+	asked, _ := ops.SharedAsks(stateDir)
+	if !slices.ContainsFunc(input.Variables, func(key string) bool { return slices.Contains(asked, key) }) {
+		return input.Variables
+	}
+	held, err := client.GetProjectEnv(ctx, projectID)
+	if err != nil {
+		return input.Variables // the delete reads it again and says why
+	}
+	var left []string
+	for _, key := range input.Variables {
+		isAsked := slices.Contains(asked, key) &&
+			ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}) == nil
+		if !isAsked || slices.ContainsFunc(held, func(env platform.ProjectEnvVar) bool { return env.Key == key }) {
+			left = append(left, key)
+		}
+	}
+	return left
+}
+
+// withdrawnAskWords answers a delete of keys that were only asked for.
+func withdrawnAskWords(keys []string) string {
+	return fmt.Sprintf("%s was asked for and never saved, so there was nothing to delete. The request is forgotten: no Draft brings it to another environment. If you handed a Draft over since you asked, hand it over again.", namedKeys(keys))
 }
 
 // vaultPlace is where a requested value goes, as the answer message names it:

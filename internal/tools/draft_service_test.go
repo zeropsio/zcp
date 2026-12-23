@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -116,6 +118,40 @@ func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.
 	}
 	if !strings.Contains(answer.Message, "The value of `MAIL_API_KEY` is set by hand") || strings.Contains(answer.Message, "WORKER_KEY") {
 		t.Errorf("answer = %q, want the person's own value named and no other ask", answer.Message)
+	}
+}
+
+// witness: internal/tools/env_request.go | ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}) == nil → true
+func TestDraftValues_DVDeclined_AValueAPersonDeclinedLeavesTheDraftOnceDeleted(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	main := lab.hq.recipeFiles("main")
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
+	opened, text, isError := lab.openChangeFrom("words", "Mail the words")
+	if isError {
+		t.Fatal(text)
+	}
+	req := &ops.EnvRequestResult{Key: "MAIL_API_KEY", Scope: ops.EnvRequestScopeShared}
+	if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if answer := lab.handOverWith(client); !strings.Contains(answer.Message, "action=\"delete\" project=true") {
+		t.Errorf("answer = %q, want the call that takes a declined value back", answer.Message)
+	}
+
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(srv, client, "proj-1", "", WithVaultAsks(lab.stateDir))
+	deleted := callTool(t, srv, "zerops_env", map[string]any{"action": "delete", "project": true, "variables": []string{"MAIL_API_KEY"}})
+
+	if got := resultText(t, deleted); deleted.IsError || !strings.Contains(got, "`MAIL_API_KEY` was asked for and never saved") {
+		t.Fatalf("delete = %s, want the request forgotten", got)
+	}
+	lab.handOverWith(client)
+	if got := lab.hq.recipeFiles("words"); !maps.Equal(got, main) {
+		t.Error("the Draft still brings a value the person declined")
+	}
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Brings ") {
+		t.Errorf("description = %q, want nothing brought", got)
 	}
 }
 

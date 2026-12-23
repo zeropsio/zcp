@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -121,6 +123,71 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Brings ") {
 		t.Errorf("description = %q, want no variables named", got)
 	}
+}
+
+// A person writes their own value into a tier on the Draft's branch: every
+// hand-over after that leaves it, also one that changes the rest.
+//
+// witness: internal/tools/draft_values.go | theirs[at] = !byZcp → theirs[at] = false
+func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
+		t.Fatal(text)
+	}
+	lab.handOverWith(client)
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	lab.editRecipeBranch("words", stage, "http://worker:8080", "http://worker:9090")
+	holds := func(when, secret string) {
+		t.Helper()
+		body := lab.hq.recipeFiles("words")[stage]
+		if got := bundle.TierVaultValue(body, "app", "WORKER_URL"); got != "http://worker:9090" {
+			t.Errorf("%s WORKER_URL = %q, want the person's:\n%s", when, got, body)
+		}
+		if got := bundle.TierHoldsValue(body, "", "API_SHARED_SECRET"); got != (secret == "held") {
+			t.Errorf("%s API_SHARED_SECRET held = %t, want it %s", when, got, secret)
+		}
+	}
+
+	lab.handOverWith(client)
+	holds("after a hand-over", "held")
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("OTHER")})
+	lab.handOverWith(client)
+	holds("after one that takes the secret out", "gone")
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
+	lab.handOverWith(client)
+	holds("after one that brings it back", "held")
+
+	lab.pushBranch("words", map[string]string{"worker.js": "\n"})
+	lab.handOverWith(client)
+	if body := lab.hq.recipeFiles("words")[stage]; bundle.TierHoldsValue(body, "app", "WORKER_URL") {
+		t.Errorf("the Draft names WORKER_URL no more, its branch holds:\n%s", body)
+	}
+}
+
+// editRecipeBranch is a person's commit on branch of the recipe repository.
+func (l *hqLab) editRecipeBranch(branch, path, from, to string) {
+	l.t.Helper()
+	ctx, clone := l.t.Context(), filepath.Join(l.t.TempDir(), "group")
+	l.hq.git(ctx, "", "clone", "-q", "-b", branch, l.hq.repoDir(labApp, hq.RecipeRepo), clone)
+	body := l.hq.recipeFiles(branch)[path]
+	edited := strings.Replace(body, from, to, 1)
+	if edited == body {
+		l.t.Fatalf("%s holds no %q", path, from)
+	}
+	// The clone is not on disk while the lab replays its recording.
+	file := filepath.Join(clone, path)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		l.t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(edited), 0o600); err != nil {
+		l.t.Fatal(err)
+	}
+	l.hq.git(ctx, clone, "-c", "user.name=Person", "-c", "user.email=person@example.invalid", "commit", "-qam", "The worker's own port")
+	l.hq.git(ctx, clone, "push", "-q", "origin", branch)
 }
 
 // The pass by itself proposes nothing a waiting Draft reads, and brings a

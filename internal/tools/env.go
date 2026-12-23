@@ -365,6 +365,10 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
+			asked := input.Variables
+			if input.Variables = withdrawAsks(ctx, client, projectID, options.stateDir, input); len(input.Variables) == 0 && len(asked) > 0 {
+				return textResult(withdrawnAskWords(asked)), nil, nil
+			}
 			delResult, err := ops.EnvDelete(ctx, client, projectID, input.ServiceHostname, input.Project.Bool(), input.Variables)
 			if err != nil {
 				return convertError(err), nil, nil

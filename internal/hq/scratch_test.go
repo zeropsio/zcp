@@ -483,7 +483,7 @@ func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 
 // A branch's commits are read apart from main's, and a name counts only as a
 // whole word of a text file.
-// witness: internal/hq/scratch.go | "--format=%B", main+".."+rev) → "--format=%B", rev)
+// witness: internal/hq/scratch.go | "--format=%H%n%B", main+".."+rev) → "--format=%H%n%B", rev)
 // witness: internal/hq/scratch.go | words, []string{"-w"}) → words, nil)
 func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	t.Parallel()
@@ -517,12 +517,13 @@ func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	branch := commit("first\n\nZcp-Carries: web/API_URL", map[string]string{"src/a b.ts": "use(API_URL, API_URL)\nAPI_URL\n", "ř.yaml": "x: ${TOKEN}\n", "logo.png": "TOKEN\x00\x01"}, main)
 	head := commit("second", nil, branch)
 
-	messages, err := scratch.MessagesSince(ctx, main, head)
-	if err != nil || len(messages) != 2 || strings.TrimSpace(messages[0]) != "second" || !strings.Contains(messages[1], "\nZcp-Carries: web/API_URL") {
-		t.Errorf("MessagesSince = %q, %v", messages, err)
+	commits, err := scratch.CommitsSince(ctx, main, head)
+	if err != nil || len(commits) != 2 || commits[0].SHA != head || strings.TrimSpace(commits[0].Message) != "second" ||
+		commits[1].SHA != branch || !strings.Contains(commits[1].Message, "\nZcp-Carries: web/API_URL") {
+		t.Errorf("CommitsSince = %q, %v", commits, err)
 	}
-	if none, err := scratch.MessagesSince(ctx, head, head); err != nil || len(none) != 0 {
-		t.Errorf("MessagesSince of itself = %q, %v", none, err)
+	if none, err := scratch.CommitsSince(ctx, head, head); err != nil || len(none) != 0 {
+		t.Errorf("CommitsSince of itself = %q, %v", none, err)
 	}
 	naming, err := scratch.Naming(ctx, head, []string{"API_URL", "TOKEN", "NOBODY"})
 	if err != nil || len(naming) != 2 || !maps.Equal(naming["API_URL"], map[string]bool{"src/a b.ts": true}) || !maps.Equal(naming["TOKEN"], map[string]bool{"ř.yaml": true}) {
