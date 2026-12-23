@@ -109,6 +109,23 @@ func TestListMates_PersonsChiefAmongThem_IsNamedTheChief(t *testing.T) {
 	}
 }
 
+// HQ's on-sign-in says only that no login of the owner is there; the Mate may
+// still run on its project's token.
+// witness: internal/tools/mate_messages.go | Where its project holds a token for Claude Code it can answer now, else it gets → It gets
+// witness: internal/tools/mate_messages.go | return "its owner not signed in" → return "not signed in"
+func TestSentWords_MMToken_AMateWithoutItsOwnersLoginMayAnswerNow(t *testing.T) {
+	t.Parallel()
+	said := sentWords(hq.SentMessage{To: hq.MessageTo{ProjectID: "p-api", MateName: "Finn"}, Delivery: hq.DeliveryOnSignIn})
+	for _, want := range []string{"holds a token for Claude Code it can answer now", "once its owner signs in"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("sentWords = %q, want it to say %q", said, want)
+		}
+	}
+	if state := peerState(hq.Peer{Receives: true, Awake: true}); state != "its owner not signed in" {
+		t.Errorf("peerState = %q, want its owner's sign-in named", state)
+	}
+}
+
 // waitingPeers are Mates of Dana's colleague Jana that the asking Mate,
 // owned by u-dana, reaches as HQ answers it: Finn at once, Kai once a
 // person sends the ask, Lea never, as Jana keeps her to her own Mates.

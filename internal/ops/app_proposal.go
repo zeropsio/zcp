@@ -375,7 +375,7 @@ func appProduction(ctx context.Context, src AppSource) (AppEnvironment, error) {
 	}
 	return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		"Your application has no production yet, so there is nothing to create a service in",
-		"The person's first release makes production with every service its tier declares.")
+		"Production is made when the person puts the application live, with every service its tier declares.")
 }
 
 // ProposalReleaseOffer asks the person to release what waits
@@ -426,17 +426,17 @@ type ReleaseOfferParams struct {
 
 // FirstRelease is how an application without a production gets one: no
 // release waits there, and HQ refuses the first one while main holds no code,
-// or not the project's setup. Every answer that names the first
-// release says it in these words: what it takes, who makes it, where, what it
-// costs, and no button's name.
-const FirstRelease = "the first release makes it, out of what main already holds; it merges nothing itself, so the work and the project's setup have to be on main first. A person makes it on the project's card in Mate, one who works on this project, whose Zerops role allows creating projects and who may merge where the application limits who does: production is a new Zerops project, paid for from then on"
+// or not the project's setup. Every answer about that first time says it in
+// these words, the app's own ("put it live"): what it takes, who does it,
+// where and what it costs.
+const FirstRelease = "putting it live makes one, out of what main already holds; it merges nothing itself, so the work and the project's setup have to be on main first. A person puts it live on the project's card in Mate, one who works on this project, whose Zerops role allows creating projects and who may merge where the application limits who does: production is a new Zerops project, paid for from then on"
 
 // ProposeRelease returns the release that waits (offer, as HQ's Mate state
 // names it; nil when nothing waits) as a release.offer proposal from the
 // Mate's own project. It releases nothing: the person reviews what goes out
 // and releases with their own access. While the application has no
 // production (noProduction) no release offer exists, and the refusal says how
-// the first release goes instead of saying nothing waits.
+// it is put live instead of saying nothing waits.
 func ProposeRelease(projectID, projectName string, newID func() string, offer *ReleaseOfferParams, noProduction bool, reason string) (*OrgProposalResult, error) {
 	reason, err := proposalReason(reason)
 	if err != nil {
