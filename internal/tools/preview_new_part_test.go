@@ -191,7 +191,7 @@ func newNewPartPreviewLabWith(t *testing.T, sitePoolEnv []platform.ServiceEnvVar
 // its caller, and another Draft of the repository leaves the part out.
 // witness: internal/tools/review_build_take.go | if standIn := added[part.Part]; err != nil && standIn != nil { → if standIn := added[part.Part]; false && err != nil && standIn != nil {
 // witness: internal/tools/review_build_take.go | return nil, err == nil, err → return nil, false, err
-// witness: internal/tools/review_build_take.go | declared.Scheme = "http" → declared.Scheme = "tcp"
+// witness: internal/ops/preview_service.go | declared.Scheme = httpScheme → declared.Scheme = "tcp"
 func TestPreviewTake_NPNewPart_AcceptBuildsTheNewPartsPreviewAndItsCallers(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartPreviewLab(t, nil, bunSiteRun)
@@ -277,9 +277,9 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 }
 
 // TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts: the
-// Draft's build of a part it adds carries the ports newPartPreviewPorts
+// Draft's build of a part it adds carries the ports ops.SetupPorts
 // names for the setup the change adds (the runtimes: NP-IMPLICIT-PORT).
-// witness: internal/tools/review_build_take.go | ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: newPartPreviewPorts(setup)} → ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
+// witness: internal/tools/review_build_take.go | ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup)} → ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
 func TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartPreviewLab(t, nil, "      base: static\n")
@@ -293,9 +293,9 @@ func TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts(t *testing.
 	}
 }
 
-// witness: internal/tools/review_build_take.go | implicit := ops.IsImplicitWebServerType(setup.Run.Base) → implicit := false
-// witness: internal/tools/review_build_take.go | implicit := ops.IsImplicitWebServerType(setup.Run.Base) → implicit := true
-// witness: internal/tools/review_build_take.go | if implicit && port.Port == 80 { → if false {
+// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(setup.Run.Base) → implicit := false
+// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(setup.Run.Base) → implicit := true
+// witness: internal/ops/preview_service.go | if implicit && port.Port == 80 { → if false {
 func TestNewPartPreviewPorts_NPImplicitPort_TheRuntimeDecidesThePlatformsPort(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -318,7 +318,7 @@ func TestNewPartPreviewPorts_NPImplicitPort_TheRuntimeDecidesThePlatformsPort(t 
 		if err != nil {
 			t.Fatalf("%q: %v", c.run, err)
 		}
-		ports := newPartPreviewPorts(*doc.FindEntry("site"))
+		ports := ops.SetupPorts(*doc.FindEntry("site"))
 		port, _ := ops.PreferredHTTPPort(ports)
 		if served := port.Port == 80 && ops.IsHTTPPort(port); served != c.port80 {
 			t.Errorf("%q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, ports, c.port80)

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -122,6 +123,83 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, 
 			setup, file, strings.Join(named, "; ")),
 		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"]. zcp carries it into the application's recipe, and a Stage or Production made from it gets it with its own name for the part; one that runs already needs it set there. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
 			at.Hostname, at.Hostname, setup))
+}
+
+// callerRefusal refuses a changed part whose dev pool's setup (dev), in body
+// kept as file, calls another part of the application (names) that nothing its
+// stage reads names: neither its setup nor given, the variables of the stage's
+// service and of the project. The Draft works, since zcp moves the pool's value
+// to the branch's own copy, and the change's Preview, Stage and Production have
+// no address of that part. What the pool's setup called before the branch is no
+// work of this change's; a read that failed refuses nothing.
+func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string, at topology.StageRef, names wiring.Names, given func(context.Context) ([]string, error)) error {
+	if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) || c.before == nil {
+		return nil
+	}
+	calls := setupCalls(body, dev, names)
+	delete(calls, at.Hostname)
+	drop := func(called map[string]setupCall) {
+		for part := range called {
+			delete(calls, part)
+		}
+	}
+	drop(setupCalls(body, at.SetupName, names))
+	if len(calls) == 0 {
+		return nil
+	}
+	before, err := c.before(ctx, file)
+	if err != nil {
+		return nil //nolint:nilerr // the Preview itself shows it
+	}
+	drop(setupCalls(before, dev, names))
+	values, err := given(ctx)
+	if err != nil {
+		return nil //nolint:nilerr // the Preview itself shows it
+	}
+	for _, value := range values {
+		for _, part := range names.PointsAt(value) {
+			delete(calls, part)
+		}
+	}
+	if len(calls) == 0 {
+		return nil
+	}
+	var said, set []string
+	for _, part := range slices.Sorted(maps.Keys(calls)) {
+		call := calls[part]
+		said = append(said, fmt.Sprintf("%s by %s", part, call.name))
+		if line := fmt.Sprintf("%q", call.name+"="+call.value); !slices.Contains(set, line) {
+			set = append(set, line)
+		}
+	}
+	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
+		fmt.Sprintf("Not handed over: setup %s in %s calls %s, and nothing gives %s, which the Preview, Stage and Production run as, that address. The Draft works, and the Preview could not reach the part.",
+			dev, file, strings.Join(said, ", "), at.Hostname),
+		fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s]. zcp writes each Preview, Stage and Production its own address there. A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
+			at.Hostname, strings.Join(set, ", "), at.SetupName))
+}
+
+// setupCall is a variable of a setup whose value points at a part.
+type setupCall struct{ name, value string }
+
+// setupCalls is each part of names setup calls in body, by the first of its
+// variables that does; none for a body that does not hold setup.
+func setupCalls(body, setup string, names wiring.Names) map[string]setupCall {
+	run, build, err := ops.SetupLists(body, setup)
+	if err != nil {
+		return nil
+	}
+	calls := map[string]setupCall{}
+	for _, list := range []map[string]string{run, build} {
+		for _, name := range slices.Sorted(maps.Keys(list)) {
+			for _, part := range names.PointsAt(list[name]) {
+				if _, ok := calls[part]; !ok {
+					calls[part] = setupCall{name, list[name]}
+				}
+			}
+		}
+	}
+	return calls
 }
 
 // serversOf are the declared dev servers of pool that listen.

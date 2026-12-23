@@ -1,0 +1,92 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// HC-CALLER — a hand-over whose dev pool calls a part its stage has no address
+// of is refused before HQ hears it, with the variable to set on the stage.
+// witness: internal/tools/handover_preview.go | delete(calls, at.Hostname) → delete(calls, "")
+// witness: internal/tools/handover_preview.go | drop(setupCalls(body, at.SetupName, names)) → drop(nil)
+// witness: internal/tools/handover_preview.go | drop(setupCalls(before, dev, names)) → drop(nil)
+// witness: internal/tools/handover_preview.go | for _, part := range names.PointsAt(value) { → for _, part := range names.PointsAt("") {
+// witness: internal/tools/hq_change_description.go | for _, row := range shared { → for _, row := range shared[:0] {
+func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
+	t.Parallel()
+	const public = "https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app"
+	for _, tt := range []struct {
+		name, pool, stage, before string // API_URL of setup webpool, of setup web, and of webpool before the branch
+		service, project          string // a variable of webstage's service, of the project
+		unread, refused           bool
+	}{
+		{name: "nothing gives the stage the address", pool: public, refused: true},
+		{name: "a call from a server", pool: "http://apistage:3000", refused: true},
+		{name: "a variable of the stage's service names the part", pool: public, service: "https://apistage-2280-3000.prg1.zerops.app"},
+		{name: "a variable of the project names it", pool: public, project: public},
+		{name: "a variable of the stage names another part", pool: public, service: "http://auth:3000", refused: true},
+		{name: "the stage's setup names it", pool: "http://auth:3000", stage: "http://auth:3000"},
+		{name: "the pool calls its own part", pool: "http://webstage:3000"},
+		{name: "the pool calls no part", pool: "http://db:5432"},
+		{name: "a call the pool had before the branch", pool: public, before: "http://apistage:3000"},
+		{name: "a setup before the branch that did not read", pool: public, unread: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			for pool, stage := range map[string]string{"webpool": "webstage", "apipool": "apistage", "authpool": "auth"} {
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+					Hostname: pool, DevPool: &workflow.DevPoolRef{}, Mode: topology.PlanModeStandard, BootstrappedAt: "2026-12-01T00:00:00Z",
+					Stages: []topology.StageRef{{Hostname: stage, SetupName: strings.TrimSuffix(stage, "stage")}},
+					HQ:     &workflow.HQRepoRef{AppID: "app-1", Repo: "app"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			yaml := func(pool, stage string) string {
+				vars := func(api string) string {
+					if api == "" {
+						return ""
+					}
+					return "      envVariables:\n        API_URL: " + api + "\n"
+				}
+				return "zerops:\n  - setup: webpool\n    run:\n      base: nodejs@22\n" + vars(pool) +
+					"      start: zcp-devsup run\n  - setup: web\n    build:\n      base: nodejs@22\n      deployFiles: ./\n    run:\n      base: nodejs@22\n" + vars(stage) +
+					"      ports:\n        - port: 3000\n          httpSupport: true\n      start: node server.js\n"
+			}
+			client := platform.NewMock().
+				WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "2280.prg1.zerops.app"}).
+				WithServices([]platform.ServiceStack{{ID: "svc-webstage", Name: "webstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}}).
+				WithServiceEnv("svc-webstage", []platform.ServiceEnvVar{{Key: "OTHER", Content: tt.service, Type: platform.ServiceEnvUser}}).
+				WithProjectEnv([]platform.ProjectEnvVar{{Key: "SHARED", Content: tt.project}})
+			held := handoverCopy{pool: "webpool", repo: "app", asked: ops.Affecting{Touched: []string{"app"}, Stated: []hq.PartRef{{Repo: "app", Part: "webstage"}}},
+				status: func(context.Context, int, string) int { return 200 },
+				before: func(context.Context, string) (string, error) {
+					if tt.unread {
+						return "", errors.New("ssh: no answer")
+					}
+					return yaml(tt.before, tt.stage), nil
+				}}
+			_, err := handoverDeployChecks(t.Context(), ops.LeaseDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir}, "app-1", "app", "zerops.yaml", yaml(tt.pool, tt.stage), held)
+			if !tt.refused {
+				if err != nil {
+					t.Fatalf("want a hand-over, got %v", err)
+				}
+				return
+			}
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "calls apistage by API_URL") ||
+				!strings.Contains(pe.Suggestion, "serviceHostname=\"webstage\" variables=[\"API_URL="+tt.pool+"\"]") {
+				t.Fatalf("got %v, want a refusal naming the part, its variable and what sets it on the stage", err)
+			}
+		})
+	}
+}

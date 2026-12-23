@@ -222,3 +222,34 @@ const overlayYAML = `zerops:
       envVariables:
         WEB_HOST: webstage
 `
+
+// WR-FIRSTDRAFT — Before a part's first merge its main's preview is a
+// placeholder with no port, and a value written with the port the branch's own
+// setup declares still moves to the lease; one that names another port is left,
+// saying the port the part answers on.
+// witness: internal/ops/lease_overlay.go | r.ports = SetupHTTPPorts(body, setup) → r.ports = nil
+// witness: internal/ops/lease_overlay.go | why = cmpOr(t.why[still[0]], t.unmoved(still[0])) → why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
+func TestLeaseOverlay_WRFirstDraft_TheBranchsOwnSetupSaysThePorts(t *testing.T) {
+	t.Parallel()
+	client := platform.NewMock().
+		WithProject(&platform.Project{ID: "p1", SubdomainHost: "abc1.prg1.zerops.app"}).
+		WithServices([]platform.ServiceStack{
+			{ID: "svc-api", Name: "apipool", Ports: []platform.Port{{Port: 8002, Protocol: "tcp", HTTPSupport: true}}, SubdomainAccess: true},
+			{ID: "stage-api", Name: "apistage"},
+		})
+	o := overlayReads{client: client, projectID: "p1", ssh: zeropsYamlSSH{body: "zerops:\n  - setup: api\n    run:\n      base: nodejs@24\n      ports:\n        - port: 3000\n          httpSupport: true\n"},
+		poolParts: func() map[string]PoolServes {
+			return map[string]PoolServes{"webpool": {Part: "webstage", StageSetup: "web"}, "apipool": {Part: "apistage", StageSetup: "api"}}
+		}}
+	r := o.readDraftTable(t.Context(), overlayGroup()[1:], map[string]*devsup.Declaration{"apipool-2": overlayFacts().declarations["apipool-2"]}).
+		reach(leaseValues{all: map[string]string{
+			"API_URL":  "https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app",
+			"PORTLESS": "https://apistage-${zeropsSubdomainHost}.prg1.zerops.app",
+		}}, "feat")
+	if want := map[string]string{"API_URL": "https://apipool-abc1-8002.prg1.zerops.app"}; !maps.Equal(r.overlay, want) {
+		t.Errorf("overlay = %v (left: %v), want %v", r.overlay, r.why, want)
+	}
+	if why := r.why["PORTLESS"]; !strings.Contains(why, "apistage answers on port 3000") {
+		t.Errorf("PORTLESS is left because %q, want the port the part answers on", why)
+	}
+}

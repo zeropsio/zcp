@@ -388,7 +388,7 @@ func poolParts(stateDir string) ops.PoolPartsFunc {
 		parts := map[string]ops.PoolServes{}
 		for _, meta := range metas {
 			if meta != nil && meta.DevIsPool() && len(meta.Stages) > 0 && meta.Stages[0].Hostname != "" {
-				parts[meta.Hostname] = ops.PoolServes{Part: meta.Stages[0].Hostname, Setup: meta.PrimarySetupName}
+				parts[meta.Hostname] = ops.PoolServes{Part: meta.Stages[0].Hostname, Setup: meta.PrimarySetupName, StageSetup: meta.Stages[0].SetupName}
 			}
 		}
 		return parts

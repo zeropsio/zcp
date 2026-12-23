@@ -228,6 +228,49 @@ func waitPreviewImport(ctx context.Context, client platform.Client, hostname str
 	return nil
 }
 
+// SetupPorts are the ports a copy of a part serves on, from the setup it runs.
+// A static, nginx or PHP runtime keeps the platform's HTTP port 80, whether or
+// not its setup declares a port (§2.8a.6): it comes first, and a declared 80
+// is not listed again. Any other runtime serves on what it declares, HTTP where it says so.
+func SetupPorts(setup ZeropsYmlEntry) []platform.Port {
+	var ports []platform.Port
+	implicit := IsImplicitWebServerType(setup.Run.Base)
+	if implicit {
+		ports = append(ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: httpScheme})
+	}
+	for _, port := range setup.Run.Ports {
+		if implicit && port.Port == 80 {
+			continue
+		}
+		declared := platform.Port{Port: port.Port, Protocol: "tcp"}
+		if port.HTTPSupport {
+			declared.Scheme = httpScheme
+		}
+		ports = append(ports, declared)
+	}
+	return ports
+}
+
+// SetupHTTPPorts are the HTTP ports setup serves on in body, a zerops.yaml
+// (SetupPorts); none for a file that does not parse or does not hold it.
+func SetupHTTPPorts(body, setup string) []int {
+	doc, err := ParseZeropsYmlContent([]byte(body), "")
+	if err != nil || doc == nil {
+		return nil
+	}
+	entry := doc.FindEntry(setup)
+	if entry == nil {
+		return nil
+	}
+	var ports []int
+	for _, port := range SetupPorts(*entry) {
+		if IsHTTPPort(port) {
+			ports = append(ports, port.Port)
+		}
+	}
+	return ports
+}
+
 // SetupLists is setup's run.envVariables and build.envVariables in body, a
 // zerops.yaml, its extends resolved: each list by name, string values only. A
 // setup the file does not hold is an error.

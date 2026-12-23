@@ -31,10 +31,10 @@ import (
 type PoolPartsFunc func() map[string]PoolServes
 
 // PoolServes is what a dev pool serves: its part, by the hostname of the
-// part's main's preview, and the zerops.yaml setup the pool deploys — its
+// part's main's preview, the zerops.yaml setup the pool deploys — its
 // pair's PrimarySetupName, the pool's hostname where none is recorded, as a
-// build reads a pool's values.
-type PoolServes struct{ Part, Setup string }
+// build reads a pool's values — and the setup the part's stage deploys.
+type PoolServes struct{ Part, Setup, StageSetup string }
 
 // parts is each pool's part; none for a nil f.
 func (f PoolPartsFunc) parts() map[string]string {
@@ -46,6 +46,15 @@ func (f PoolPartsFunc) parts() map[string]string {
 		parts[pool] = serves.Part
 	}
 	return parts
+}
+
+// stageSetup is the setup the stage of pool's part deploys, "" where f records
+// none.
+func (f PoolPartsFunc) stageSetup(pool string) string {
+	if f == nil {
+		return ""
+	}
+	return f()[pool].StageSetup
 }
 
 // setup is the setup pool deploys: the pool's hostname where f records none.
@@ -174,8 +183,10 @@ func poolSetupLists(body, setup string) (run, build map[string]string, err error
 }
 
 // draftFacts is what the Draft's table is built from beside the group's
-// records: the part each pool serves, the HTTP ports of each part's stage, the
-// project's subdomain host its addresses are written with, each member's
+// records: the part each pool serves, the HTTP ports of each part's stage — those
+// main's preview serves and those its setup declares in the branch's checkout,
+// since before a part's first merge main's preview is a placeholder that serves
+// none — the project's subdomain host its addresses are written with, each member's
 // checked-out declaration by alias (absent: unread) and its preview URL.
 type draftFacts struct {
 	parts         map[string]string
@@ -300,7 +311,7 @@ func (t draftTable) reach(values leaseValues, branch string) LeaseReach {
 			r.unleased[name] = true
 			why = fmt.Sprintf("branch %s holds no lease of %s", branch, strings.Join(parts, ", "))
 		case len(still) > 0:
-			why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
+			why = cmpOr(t.why[still[0]], t.unmoved(still[0]))
 		case ofBranch:
 			wired, why = values.resolve(wired)
 		case len(topology.FindEnvRefs(wired)) > 0:
@@ -327,6 +338,17 @@ func (t draftTable) reach(values leaseValues, branch string) LeaseReach {
 	return r
 }
 
+// unmoved says why a value still points at part, which the group leases with an
+// address: what the value names is no HTTP port of the part.
+func (t draftTable) unmoved(part string) string {
+	ports := slices.Sorted(maps.Keys(t.place.Rows[part].Addresses))
+	if len(ports) == 0 {
+		return fmt.Sprintf("%s has no HTTP port: its setup in zerops.yaml declares none in run.ports with httpSupport: true", part)
+	}
+	return fmt.Sprintf("%s answers on port %d, and the value names another: write https://%s-${%s}-%d.<domain>, or http://%s:%d for a call from a server",
+		part, ports[0], part, subdomainHostRef, ports[0], part, ports[0])
+}
+
 func cmpOr(a, b string) string {
 	if a != "" {
 		return a
@@ -336,9 +358,9 @@ func cmpOr(a, b string) string {
 
 // readDraftTable builds the Draft's table of group, reading what zcp's records
 // do not hold: the parts each pool serves, the project's services (each
-// part's stage HTTP ports) and subdomain host, each member's preview URL and
-// the declaration of each member's checkout not in known (by alias), all
-// members at once. Reads that fail leave what they would give out, named in
+// part's stage HTTP ports) and subdomain host, each member's preview URL, the
+// stage setup's HTTP ports in each member's checkout and the declaration of
+// each not in known (by alias), all members at once. Reads that fail leave what they would give out, named in
 // the table's unread.
 func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInfo, known map[string]*devsup.Declaration) draftTable {
 	f := draftFacts{stagePorts: map[string][]int{}, declarations: map[string]*devsup.Declaration{}}
@@ -366,31 +388,55 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 		}
 		f.previewURL = leasePreviewURLs(ctx, o.client, o.projectID)
 	}
-	var unread []LeaseTargetInfo
+	var members []LeaseTargetInfo
 	for _, m := range group {
 		if decl, ok := known[m.Alias]; ok {
 			f.declarations[m.Alias] = decl
-		} else if _, leased := f.parts[m.Pool]; leased && o.ssh != nil {
-			unread = append(unread, m)
+		}
+		if _, leased := f.parts[m.Pool]; leased && o.ssh != nil {
+			members = append(members, m)
 		}
 	}
-	read, notes := make([]*devsup.Declaration, len(unread)), make([]string, len(unread))
-	idx := make([]int, len(unread))
+	type memberRead struct {
+		declaration *devsup.Declaration
+		ports       []int
+		failed      []string
+	}
+	reads, idx := make([]memberRead, len(members)), make([]int, len(members))
 	for i := range idx {
 		idx[i] = i
 	}
 	runMembers(idx, func(i int) {
-		var r leaseCheckoutRead
-		r, notes[i] = readLeaseCheckout(ctx, o.ssh, unread[i].Alias, "")
-		read[i] = r.declaration
+		m, r := members[i], &reads[i]
+		if _, ok := known[m.Alias]; !ok {
+			checkout, note := readLeaseCheckout(ctx, o.ssh, m.Alias, "")
+			r.declaration = checkout.declaration
+			if note != "" {
+				r.failed = append(r.failed, devsup.DeclarationPath+" in "+m.Alias)
+			}
+		}
+		setup := o.poolParts.stageSetup(m.Pool)
+		if setup == "" {
+			return
+		}
+		_, body, err := ReadRepoConfigFile(ctx, o.ssh, m.Alias, LeaseWorkDir)
+		if err != nil {
+			r.failed = append(r.failed, "zerops.yaml in "+m.Alias)
+			return
+		}
+		r.ports = SetupHTTPPorts(body, setup)
 	})
-	for i, m := range unread {
-		if read[i] != nil {
-			f.declarations[m.Alias] = read[i]
+	for i, m := range members {
+		if reads[i].declaration != nil {
+			f.declarations[m.Alias] = reads[i].declaration
 		}
-		if notes[i] != "" {
-			failed = append(failed, devsup.DeclarationPath+" in "+m.Alias)
+		part := f.parts[m.Pool]
+		for _, port := range reads[i].ports {
+			if !slices.Contains(f.stagePorts[part], port) {
+				f.stagePorts[part] = append(f.stagePorts[part], port)
+			}
 		}
+		failed = append(failed, reads[i].failed...)
 	}
 	t := draftTableOf(group, f)
 	t.unread = failed
