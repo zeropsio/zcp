@@ -351,6 +351,7 @@ func TestProdSetupGuidanceWithBlock_EmbedsBlockAndChecklist(t *testing.T) {
 		"npm install",
 		"healthCheck",
 		"deploy.readinessCheck",
+		"A worker without an HTTP port needs neither check",
 		"build.cache: true",
 		"NODE_ENV=production",
 		"```yaml",

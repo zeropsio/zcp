@@ -58,7 +58,8 @@ run:
 
 ## Health and readiness checks
 
-- Give every setup that runs the application in stage or production a `deploy.readinessCheck`. Without it, Zerops sends visitors to the new container before the application listens, and they get a 502 until it does.
+- Give every setup that answers HTTP in stage or production a `deploy.readinessCheck` with `httpGet`. Without it, Zerops sends visitors to the new container before the application listens, and they get a 502 until it does.
+- A worker without an HTTP port gets no visitors, so it needs no `readinessCheck`. Never give it an `httpGet` check: nothing answers, so the deploy fails. If its deploy must wait until the worker is ready, use `exec.command` with a command that exits with 0 only then.
 - Add `run.healthCheck` and `deploy.readinessCheck` only to a setup whose `start` runs the application. In a dev setup nothing answers, so a health check would restart the container while you work.
 - Point the `readinessCheck` at a path that answers without a signed-in user and without another service. It runs on every start of a container, so a check that needs the database also fails a restart while the database is down.
 - When a deploy fails and the runtime log is empty, the framework may be showing the error only in its response. Remove both checks, deploy, and request the path in the container: `ssh {host} "curl -s http://localhost:{port}{path}"`. Put the checks back after the fix.

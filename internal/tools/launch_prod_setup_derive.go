@@ -33,8 +33,8 @@ const (
 //     block (bundle.WithoutMateFraming): production keeps the app's own
 //     framing. framed reports whether any did, so the guidance says so
 //     only then (prodSetupGuidanceWithBlock).
-//  4. Append a guidance comment about adding healthCheck (production
-//     readiness rubric requires it).
+//  4. Append a guidance comment about the checks a setup that answers
+//     HTTP needs.
 //
 // Returns the yaml fragment (with leading 2-space indent matching the
 // list-entry shape) ready to be appended to the source `zerops:` list.
@@ -80,8 +80,8 @@ func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, frame
 	// match the list-entry continuation shape.
 	indented := indentYAMLFragment(rendered, "  ")
 
-	// Append healthCheck guidance comment — the production readiness
-	// rubric requires run.healthCheck. Comments survive yaml.Marshal
+	// The checks a setup that answers HTTP needs are guidance, not part
+	// of the block. Comments survive yaml.Marshal
 	// only via Node API; simpler to append as a separate guidance
 	// string the response surfaces alongside the block.
 	return indented, framed, nil
@@ -179,8 +179,9 @@ func prodSetupGuidanceWithBlock(wantName string, availableNames []string, propos
 	}
 	b.WriteString("```\n\n")
 	b.WriteString("Production readiness checklist before commit:\n")
-	b.WriteString("- Add `run.healthCheck` (httpGet path on the runtime port) — prod-readiness rubric requires it.\n")
-	b.WriteString("- Add `deploy.readinessCheck` on the same path if the block has none — without it visitors get a 502 from the new container until the app listens.\n")
+	b.WriteString("- If the setup answers HTTP, add `run.healthCheck` (httpGet path on the runtime port), so Zerops notices when the app stops answering.\n")
+	b.WriteString("- If the setup answers HTTP and has no `deploy.readinessCheck`, add one on the same path — without it visitors get a 502 from the new container until the app listens.\n")
+	b.WriteString("- A worker without an HTTP port needs neither check: an `httpGet` there never passes, so the deploy fails.\n")
 	b.WriteString("- Add `build.cache: true` if the block's build has no `cache` — without it a release can cut off the whole production project for a few seconds.\n")
 	b.WriteString("- Verify build commands install only prod deps where possible (e.g. `npm ci --omit=dev`).\n")
 	b.WriteString("- Verify start command uses production env (`NODE_ENV=production`, `APP_ENV=production`, etc.) — set in the run block, or in the project vault referenced from it.\n")
