@@ -3539,45 +3539,55 @@ never repeatedly restarts on an uncertain response. No manually paired fallback 
 | MU-3 | The descriptor's `update` field is absent, never fabricated, when `zcp` cannot be run; the card then shows the installed version alone. |
 | MU-4 | The loader is the update (step 7). In a container the release loader owns, `zcp mate status --json` prints `state.json` whole under `loader` (an unreadable one is its `error`, never an empty install) and `latest` from what the loader names available; `zcp mate update` writes an `update` request to the loader and `zcp self restart` does not exist. `TestLoaderMateStatus_LcmdLatest_FromAvailable`, `TestLoaderMateUpdate_LcmdArgv_WhatZ3Sends`, `TestRunMateUpdate_LcmdCrossedTarball_ReachesLoader`, `TestCLIDispatch_SelfIsAVerb`. |
 
-### 2.10 A paired Mac — Mate's mechanism, zcp's guidance
+### 2.10 A person's computers — Mate's mechanism, zcp's guidance
 
-A Mate can pair the user's Mac to build, run and drive macOS and iOS apps on it over the project VPN.
-**Mate owns the mechanism**: the `mac` command on the agents' PATH (`~/.local/bin/mac`), the script a
-Mac runs to pair, and what `mac status --json` prints. **zcp owns the guidance**: `zerops_workflow
-action="mac-pair"` runs `mac status --json` on every call (bounded, 90 s — it reaches the Mac over ssh
-and asks macOS for permissions) and answers with the one next step for the user, keeping no state.
+A Mate can run commands on the person's own computers, each a Mac, a Windows PC or a Linux machine,
+for work that needs their hardware or their system. **Mate owns the mechanism**: the `computer` command
+on the agents' PATH, the one line a computer runs to connect, the program that line starts there (it
+dials out to the Mate over the project VPN), and what `computer status --json` prints. **zcp owns the
+guidance**: `zerops_workflow action="connect-computer"` runs `computer status --json` on every call
+(bounded, 30 s) and answers with the next step for the person, keeping no state.
 
-`mac status --json` exits 0 with one object whenever it could tell the state:
+`computer status --json` exits 0 with one object:
 
 ```json
 {
-  "stage": "not-paired | unreachable | needs-permissions | ready",
-  "busy": true?,
-  "pairCommands": ["zcli vpn up <projectId>", "ssh zcp mac host | sh"],
-  "removeCommand": "ssh zcp mac host --remove | sh",
-  "mac": null | {"name", "user", "address", "port", "macos"?, "agentDevice"?, "node"?},
-  "missing": [] | ["Accessibility", "Screen Recording"]
+  "connect": {"mac": "<line>", "windows": "<line>", "linux": "<line>"},
+  "computers": [{"name": "<name>", "system": "mac | windows | linux", "version": "<version>",
+                 "here": true | false, "confined": true | false,
+                 "apps": "none | off | asking | blocked | on",
+                 "missing": ["Accessibility", "Screen Recording"]}]
 }
 ```
 
-`not-paired` carries no `mac`; `unreachable` is a paired Mac that does not answer over ssh,
-and with `busy` one that took the connection and did not finish its answer in time: it is awake and on the
-VPN, so zcp says to try again in a minute, and only after several tries to have the user look at it (a Mate
-before `busy` never sends it);
-`needs-permissions` is a Mac that answers while macOS has not given the agent-device daemon (`node`)
-the permissions in `missing`; `ready` is everything working. zcp repeats `pairCommands` and
-`removeCommand` verbatim and never composes one — the project and the host in them are Mate's.
-A non-zero exit, output that is not this object, or an unknown stage is `mac` failing, reported with
-its stderr and never guessed into a stage.
+- `computers` holds every computer that is this Mate's, and is empty when none is. To connect one, the
+  first or another, the person pastes the line for its system there: it installs zcli and WireGuard
+  where they are missing, signs in through the browser, connects the project VPN and starts the program.
+- `here` false: the computer does not answer now: it is asleep, off or signed out, or its VPN is off or
+  on another project. It comes back by itself when it is awake and on the VPN; pasting the same line
+  again reconnects the VPN.
+- `here` true: the computer answers. With `confined` true, what the Mate runs there cannot open the
+  person's files outside its own folder; with false (always on Windows), it can. `apps` says whether
+  the Mate may see and click apps there: `none` when the system has no such thing, `off` when the
+  person has not allowed it, `asking` while the computer asks them, `blocked` when they allowed it and
+  the system withholds the permissions in `missing`, and `on` when it works. `apps` other than `on`
+  never stops running commands there.
+- With more than one computer, every `computer` command names the one it is for right after its first
+  word, `--on "<name>"`; without it the command is refused, never sent to one of them.
 
-Presence of `mac` on PATH is the capability: a Mate that ships it answers `--json`, and a Mate without
-it predates Mac pairing (zcp says it arrives with a Mate update). It is a capability probe, not a fact
-of the contract (`docs/mate-contract.md`) — no contract bump either way. The action is a Mate's: with `ZCP_MATE_ENABLED`
-off it refuses and never runs `mac` (§2.0).
+zcp repeats the `connect` lines verbatim and never composes one: the project and the Mate in them are
+Mate's. A non-zero exit, output that is not this object, an unknown system or `apps` value, a missing
+`connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
+guessed into an answer.
+
+Presence of `computer` on PATH is the capability: a Mate that ships it answers `--json`, and a Mate
+without it predates it (zcp says it arrives with a Mate update). It is a capability probe, not a fact
+of the contract (`docs/mate-contract.md`), so it needs no contract bump. The action is a Mate's: with
+`ZCP_MATE_ENABLED` off it refuses and never runs `computer` (§2.0).
 
 | ID | Invariant |
 |---|---|
-| MC-1 | mac-pair's answer is derived from `mac status --json` alone, per stage, with the Mate's commands repeated verbatim; a failing, unreadable or hanging `mac` is an error naming it, a missing `mac` is "arrives with a Mate update", and outside a Mate `mac` never runs. `TestMacPair_GuidesEachStage_FromMateStatus`, `TestWorkflowTool_MacPairReachesItsHandler`. |
+| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with the Mate's `connect` lines repeated verbatim; a failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
 
 ### 2.11 Org mode — the Chief
 
