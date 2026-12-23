@@ -138,6 +138,7 @@ func TestKeptCall_PFKeptCut_ACallersLeavingCutsNoStep(t *testing.T) {
 		client := aiKeyMock().WithPushes(make(chan struct{})).
 			WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusRunning})
 		ctx, leave := context.WithCancel(t.Context())
+		began := time.Now()
 		time.AfterFunc(2*time.Second, leave)
 		time.AfterFunc(5*time.Second, func() {
 			client.WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
@@ -145,8 +146,8 @@ func TestKeptCall_PFKeptCut_ACallersLeavingCutsNoStep(t *testing.T) {
 		finishEnvChange(ctx, client, "proj-1", "zcp", envSteps{
 			Input: EnvInput{Action: "set", Project: true}, Keys: []string{"NEBIUS_API_KEY"},
 			Process: &platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusRunning}}, nil)
-		if got := client.CallCounts["RestartService"]; got != 1 {
-			t.Errorf("%d restarts after the caller left, want the reader's one", got)
+		if waited := time.Since(began); waited < 5*time.Second || client.CallCounts["RestartService"] != 1 {
+			t.Errorf("%d restarts after %s, want the reader's one, after the change ended at 5s", client.CallCounts["RestartService"], waited)
 		}
 	})
 }
