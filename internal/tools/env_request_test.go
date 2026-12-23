@@ -277,7 +277,7 @@ func TestEnvTool_Request_NamesTheRestartAfterTheSave(t *testing.T) {
 			args:        map[string]any{"action": "request", "project": true, "key": "STRIPE_SECRET_KEY", "label": "Stripe secret key", "why": "for checkout"},
 			wantReaders: []string{"web"},
 			wantRestart: []string{"web"},
-			wantNext:    []string{"the person's card restarts web", "Restart none of these yourself"},
+			wantNext:    []string{"the person's card restarts web", "Restart none of these yourself", "call zerops_standup once it says saved"},
 		},
 		{
 			name:        "a replaced Shared key this session's service reads too",

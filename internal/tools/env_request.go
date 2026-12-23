@@ -175,7 +175,9 @@ func ownVaultAskWords(key string) string {
 
 // restartAfterSaveWords names the running readers the card restarts on save.
 // The service running this session and services that have the key only by
-// name are never restarted by the card.
+// name are never restarted by the card. A Shared value may be what main's
+// deploy on a stage failed without: the restart runs the older code, so the
+// agent is told what builds main there again.
 func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHostname string) string {
 	switch {
 	case plan.ownVault:
@@ -209,6 +211,9 @@ func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHos
 	}
 	if len(plan.byName) > 0 {
 		parts = append(parts, fmt.Sprintf("Saving never restarts what has it only by its own name (%s), since that stops its dev server: when it says saved, restart the ones that need it (zerops_manage action=\"restart\").", strings.Join(plan.byName, ", ")))
+	}
+	if input.Project.Bool() {
+		parts = append(parts, "If main's deploy to a stage failed without it, a restart runs the older code: call zerops_standup once it says saved, which builds main there again.")
 	}
 	return joinSentences(parts...)
 }
