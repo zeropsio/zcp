@@ -34,7 +34,9 @@ const standupBootBound = 20 * time.Minute
 // and returns the rest of the run: import what the project lacks, adopt,
 // ensure each pool's bearer,
 // commit-deploy main to every pool and stage without a build, the verdict
-// written as it goes. Otherwise — a classic tier, nothing to build, a stand-up
+// written as it goes. Where every pooled part has a build, the run adds the
+// variables the tier declares and the project lacks (addTierValues), and
+// writes no verdict. Otherwise — a classic tier, a stand-up
 // already running, or a read that failed or ran out — it writes nothing,
 // says why in one line, and returns nil, and today's path applies. env is the container's live env
 // store as it is at each call (as KeepMateDevGit takes it); each line said
@@ -84,9 +86,9 @@ func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPa
 	return d.bootRun(ctx, readCtx, progress)
 }
 
-// bootRun is the boot's first look under readCtx and, where a pooled part
-// has no build, the rest of the run under ctx; nil where there is nothing
-// for it. The section is begun only then: a classic Mate's is never touched.
+// bootRun is the boot's first look under readCtx and, on a pooled tier, the
+// rest of the run under ctx; nil where there is nothing for it. The section is
+// begun only where a pooled part has no build: a classic Mate's is never touched.
 func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProgress) func() {
 	live, err := d.liveServices(readCtx)
 	if err != nil {
@@ -110,10 +112,6 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		}
 	}
 	tier := src.tier
-	if !pooledPartToBuild(tier, live) {
-		progress.say("did not run: every pooled service has a build")
-		return nil
-	}
 	release, held, err := holdStandup(d.batch.stateDir)
 	switch {
 	case err != nil:
@@ -122,6 +120,16 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 	case !held:
 		progress.say(runningStandupLine(d.statusPath))
 		return nil
+	}
+	if !pooledPartToBuild(tier, live) {
+		// Nothing to build and no verdict: only the tier's variables, beside the server's launch.
+		return func() {
+			defer release()
+			ctx, cancel := context.WithTimeout(ctx, d.runBound)
+			defer cancel()
+			d.addTierValues(ctx, src, live, progress)
+			progress.say("every pooled service has a build")
+		}
 	}
 	progress.st().begin()
 	rows := d.startPooledRows(readCtx, standupSource{tier: tier})

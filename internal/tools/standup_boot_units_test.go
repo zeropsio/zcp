@@ -312,3 +312,44 @@ func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing
 		}
 	}
 }
+
+// witness: internal/tools/standup_values.go | isStage := i > 0 → isStage := i >= 0
+// witness: internal/tools/standup_values.go | if !isStage || len(keys)+len(projectKeys) == 0 || !svc.IsLive() || !svc.HasDeployedCode() { → if !isStage || len(keys) == 0 || !svc.IsLive() || !svc.HasDeployedCode() {
+func TestStandupBoot_SBValues_AMateMadeBeforeGetsWhatTheTierBroughtIn(t *testing.T) {
+	t.Parallel()
+	tier := func(project, stage string) string {
+		return "#zeropsPreprocessor=on\nproject:\n  name: shop\n" + project + "services:\n  - hostname: apipool\n    type: swarm@1\n  - hostname: apistage\n    type: nodejs@22\n" + stage
+	}
+	const secret = "  vault:\n    SHARED: {value: <@generateRandomString(<24>)>, sensitive: true}\n"
+	const link = "    vault:\n      API_URL: http://apistage:8080\n"
+	pooled := workflow.MateTier{Pairs: bootTier.Pairs[:1]}
+	for _, tc := range []struct {
+		name         string
+		yaml         string
+		stage        string
+		wantSet      int
+		wantRestarts int
+	}{
+		{"a secret on the project and a link on the stage", tier(secret, link), "ACTIVE", 2, 1},
+		{"a secret on the project alone", tier(secret, ""), "ACTIVE", 1, 1},
+		{"a link on a stage not running", tier("", link), "STOPPED", 1, 0},
+		{"nothing lacking", tier("", ""), "ACTIVE", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pool, stage := builtService("apipool"), builtService("apistage")
+			pool.ID, stage.ID, stage.Status = "svc-pool", "svc-stage", platform.ReadServiceStatus(tc.stage)
+			mock := platform.NewMock().WithServices([]platform.ServiceStack{pool, stage}).
+				WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+				WithProcess(&platform.Process{ID: "proc-envset-svc-stage", Status: platform.ProcessStatusFinished})
+			d := standupDeps{batch: batchDeployer{client: mock, projectID: "proj-1"}}
+			d.addTierValues(t.Context(), standupSource{tier: pooled, tierYAML: tc.yaml}, bootLive(pool, stage), nil)
+			if got := mock.CallCount("CreateProjectEnv") + mock.CallCount("CreateServiceEnvVar"); got != tc.wantSet {
+				t.Errorf("%d writes, want %d", got, tc.wantSet)
+			}
+			if got := mock.CallCount("RestartService"); got != tc.wantRestarts {
+				t.Errorf("%d restarts, want %d", got, tc.wantRestarts)
+			}
+		})
+	}
+}
