@@ -1,0 +1,67 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+)
+
+// HC-CODEADDRESS — a hand-over whose code holds an address only this Mate's
+// project has is refused, with the value every place can be given instead.
+// witness: internal/tools/handover_preview.go | err != nil || strings.Contains(before, address) → err != nil
+// witness: internal/tools/handover_preview.go | called = served[0] → _ = served
+// witness: internal/tools/handover_preview.go | if stage.Hostname != called { → if stage.Hostname == "" {
+func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *testing.T) {
+	t.Parallel()
+	const body = "zerops:\n  - setup: api\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n" +
+		"  - setup: web\n    run:\n      base: static@1.0\n"
+	const value = "https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app"
+	for _, tt := range []struct {
+		name, address, before string
+		unread, refused       bool
+	}{
+		{name: "the stage's address", address: "https://apistage-3ca5.prg1.zerops.app", refused: true},
+		{name: "the pool's address", address: "https://apipool-3ca5-4001.prg1.zerops.app", refused: true},
+		{name: "a service that is no part", address: "https://mailer-3ca5.prg1.zerops.app"},
+		{name: "main held it already", address: "https://apistage-3ca5.prg1.zerops.app", before: "x = 'https://apistage-3ca5.prg1.zerops.app'"},
+		{name: "a file before the branch that did not read", address: "https://apistage-3ca5.prg1.zerops.app", unread: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			held := handoverCopy{
+				addresses: func(_ context.Context, label string) (map[string][]string, error) {
+					if label != "3ca5" {
+						return nil, errors.New("asked for label " + label)
+					}
+					return map[string][]string{"web/config.js": {tt.address}}, nil
+				},
+				before: func(context.Context, string) (string, error) {
+					if tt.unread {
+						return "", errors.New("ssh: no answer")
+					}
+					return tt.before, nil
+				},
+			}
+			err := held.codeAddressRefusal(t.Context(), body,
+				[]topology.StageRef{{Hostname: "apistage", SetupName: "api"}, {Hostname: "webstage", SetupName: "web"}},
+				wiring.Names{Parts: []string{"apistage", "webstage"}, SubdomainHost: "3ca5.prg1.zerops.app"},
+				map[string][]string{"apipool": {"apistage"}, "webpool": {"webstage"}})
+			if !tt.refused {
+				if err != nil {
+					t.Fatalf("want a hand-over, got %v", err)
+				}
+				return
+			}
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "web/config.js holds "+tt.address) ||
+				!strings.Contains(pe.Suggestion, "serviceHostname=\"webstage\" variables=[\"API_URL="+value+"\"]") {
+				t.Fatalf("got %v, want a refusal naming the file, the address and the variable for webstage", err)
+			}
+		})
+	}
+}

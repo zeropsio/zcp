@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/devsup"
@@ -216,6 +217,30 @@ func ReadConfigFileBeforeBranch(ctx context.Context, d LeaseDeps, hostname, dir,
 		return "", fmt.Errorf("read %s before the branch on %s: %w", file, hostname, err)
 	}
 	return string(out), nil
+}
+
+// PublicAddressesInCode are the public addresses under label, a project's
+// subdomain label, that the files committed in hostname's dir hold: file by
+// file, each once. The zerops.yaml, the .zcp folder and Markdown are no code.
+func PublicAddressesInCode(ctx context.Context, d LeaseDeps, hostname, dir, label string) (map[string][]string, error) {
+	found := map[string][]string{}
+	if label == "" {
+		return found, nil
+	}
+	out, err := d.gitSSH(true).ExecSSH(ctx, hostname, leaseGitRead+shellQuote(cmp.Or(dir, LeaseWorkDir))+
+		" grep -IozE --no-color --no-line-number --threads=1 -e "+shellQuote("https://[A-Za-z0-9-]+-"+label+`(-[0-9]+)?\.[A-Za-z0-9.-]+`)+
+		" HEAD -- . ':(exclude)*.md' ':(exclude,glob)**/.zcp/**' ':(exclude)*zerops.yaml' ':(exclude)*zerops.yml' | tr '\\000' ' '")
+	if err != nil {
+		return nil, fmt.Errorf("read the addresses in the code on %s: %w", hostname, err)
+	}
+	for line := range strings.Lines(string(out)) {
+		held, address, ok := strings.Cut(strings.TrimRight(line, "\n"), " https://")
+		file, isHead := strings.CutPrefix(held, "HEAD:")
+		if address = "https://" + address; ok && isHead && !slices.Contains(found[file], address) {
+			found[file] = append(found[file], address)
+		}
+	}
+	return found, nil
 }
 
 // ReadDevServerDeclaration reads .zcp/dev-servers.json in hostname's dir, ""

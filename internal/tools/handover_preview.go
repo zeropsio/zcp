@@ -33,6 +33,9 @@ type handoverCopy struct {
 	before func(ctx context.Context, file string) (string, error)
 	// status is the HTTP status a dev server of the copy answers, 0 for none.
 	status func(ctx context.Context, port int, path string) int
+	// addresses are the public addresses under a subdomain label the copy's
+	// committed code holds, by file.
+	addresses func(ctx context.Context, label string) (map[string][]string, error)
 }
 
 func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting) handoverCopy {
@@ -47,6 +50,9 @@ func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, numb
 		},
 		status: func(ctx context.Context, port int, path string) int {
 			return ops.LocalHTTPStatus(ctx, deps.SSH, held.name, port, path)
+		},
+		addresses: func(ctx context.Context, label string) (map[string][]string, error) {
+			return ops.PublicAddressesInCode(ctx, deps, held.name, held.root, label)
 		},
 	}
 }
@@ -177,6 +183,69 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 			dev, file, strings.Join(said, ", "), at.Hostname),
 		fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s]. zcp writes each Preview, Stage and Production its own address there. A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
 			at.Hostname, strings.Join(set, ", "), at.SetupName))
+}
+
+// codeAddressRefusal refuses a branch whose code holds the public address of a
+// part of the application in this Mate's project: the change's Preview, every
+// Stage and Production run the part at another address, so a page there calls
+// this project's copy or nothing. pools maps each dev pool to its stages, and
+// body is the zerops.yaml that says a stage's port. An address the file held
+// where the branch left main is no work of this change's, and a read that
+// failed refuses nothing.
+func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stages []topology.StageRef, names wiring.Names, pools map[string][]string) error {
+	if c.addresses == nil || c.before == nil {
+		return nil
+	}
+	label, _, _ := strings.Cut(names.SubdomainHost, ".")
+	held, err := c.addresses(ctx, label)
+	if err != nil {
+		return nil //nolint:nilerr // the Preview itself shows it
+	}
+	names.Parts = slices.Concat(names.Parts, slices.Collect(maps.Keys(pools)))
+	for _, file := range slices.Sorted(maps.Keys(held)) {
+		for _, address := range held[file] {
+			parts := names.PointsAt(address)
+			if len(parts) == 0 {
+				continue
+			}
+			before, err := c.before(ctx, file)
+			if err != nil || strings.Contains(before, address) {
+				continue
+			}
+			called := parts[0]
+			if served := pools[called]; len(served) > 0 {
+				called = served[0]
+			}
+			return codeAddressError(file, address, called, body, stages)
+		}
+	}
+	return nil
+}
+
+// codeAddressError says a file's address of the part called and the way out: a
+// variable every place gets with its own address of the part.
+func codeAddressError(file, address, called, body string, stages []topology.StageRef) error {
+	caller, port := "<the stage of the part that calls>", ""
+	var others []string
+	for _, stage := range stages {
+		if stage.Hostname != called {
+			others = append(others, stage.Hostname)
+			continue
+		}
+		if ports := ops.SetupHTTPPorts(body, stage.SetupName); len(ports) > 0 && ports[0] != 80 {
+			port = fmt.Sprintf("-%d", ports[0])
+		}
+	}
+	if len(others) == 1 {
+		caller = others[0]
+	}
+	_, domain, _ := strings.Cut(address, ".")
+	value := fmt.Sprintf("https://%s-${zeropsSubdomainHost}%s.%s", called, port, domain)
+	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
+		fmt.Sprintf("Not handed over: %s holds %s, an address only this Mate's project has. The change's Preview, every Stage and Production run %s at another address, so the app there would call this copy or nothing. The Draft does not show it.",
+			file, address, called),
+		fmt.Sprintf("Take the address out of the code, and never work it out from the page's own host. Give it as a variable, for example API_URL, with the value %s, in two places: run.envVariables of the calling part's dev pool setup, and zerops_env action=\"set\" serviceHostname=%q variables=[%q]. zcp writes each Draft, Preview, Stage and Production its own address there. A server reads the variable from its environment. A page without a server gets it from a file written by a command, for example `echo \"window.API_URL='$API_URL'\" > config.js` in the page's folder: in buildCommands of the stage's setup, with build.envVariables API_URL: ${RUNTIME_API_URL}, and in front of the dev server's command in .zcp/dev-servers.json, joined with &&. Take that file out of git and add it to .gitignore. Then commit, push and hand over again.",
+			value, caller, "API_URL="+value))
 }
 
 // setupCall is a variable of a setup whose value points at a part.

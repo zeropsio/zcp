@@ -981,7 +981,8 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 // part as for any other; a call only this Mate's project answers refuses for a
 // part that runs, whose stage can hold the variable instead (stageNamesRefusal),
 // and so does one its dev pool calls and its stage has no address of
-// (callerRefusal).
+// (callerRefusal). An address of this project in the code refuses for every part
+// (codeAddressRefusal).
 func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string, held handoverCopy) (string, error) {
 	if deps.Client == nil {
 		return "", nil
@@ -1020,6 +1021,15 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 	}
 	if project, err := deps.Client.GetProject(ctx, deps.ProjectID); err == nil && project != nil {
 		names.SubdomainHost = ops.ProjectSubdomainHost(ctx, deps.Client, project.SubdomainHost, services)
+	}
+	served := map[string][]string{}
+	for _, meta := range metas {
+		if meta.HQ != nil && meta.HQ.AppID == appID && meta.DevIsPool() {
+			served[meta.Hostname] = meta.StageHostnames()
+		}
+	}
+	if err := held.codeAddressRefusal(ctx, body, stages, names, served); err != nil {
+		return "", err
 	}
 	var said []string
 	pools := poolParts(deps.StateDir)()

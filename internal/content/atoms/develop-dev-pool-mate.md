@@ -142,8 +142,10 @@ variables, which stay with this project's pool (another Mate of the
 application can build its pool without them), and never in its stage
 setup: production builds that setup too, and runs no stage hostname. zcp
 wires each such value in the branch's leases to the called part's version
-of the change; a call written only in code reaches `main`'s
-version of that part, so a change to it is tried without its callers. A
+of the change. Never write such an address in the code or work it out
+from the page's own host: a hand-over refuses the first, and the second
+fails in the Preview. A page without a server reads it from a file its
+build and its dev server's `command` write from the variable. A
 reference to any other key of the called part (a secret, a port) keeps
 reading its main's preview's value. A value you add to
 the pool setup in a lease's checkout reaches that lease at its next
