@@ -579,7 +579,7 @@ func fitWhereLines(lines []string, named []WhereCopy) string {
 	if original > len(lines) || minimum > budget {
 		budget -= 1 + len(whereMoreLines(original-1))
 	}
-	for minimum > budget {
+	for minimum > budget && len(named) > 0 {
 		minimum -= 1 + headings[len(named)-1]
 		named = named[:len(named)-1]
 	}

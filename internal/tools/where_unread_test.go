@@ -90,6 +90,9 @@ func TestWhere_WGUnread_AnswersWithWhatIsKnown(t *testing.T) {
 				if strings.Contains(got, tc.not) {
 					t.Errorf("answer %q says %q", got, tc.not)
 				}
+				if len(got) > workflow.WhereBudgetBytes {
+					t.Errorf("answer of %d bytes, want %d at most: %q", len(got), workflow.WhereBudgetBytes, got)
+				}
 				if tc.reads != 0 && client.reads.Load() != tc.reads {
 					t.Errorf("services read %d times, want %d", client.reads.Load(), tc.reads)
 				}
