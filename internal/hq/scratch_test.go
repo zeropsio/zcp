@@ -485,7 +485,7 @@ func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 // whole word of a text file.
 // witness: internal/hq/scratch.go | "--format=%B", main+".."+rev) → "--format=%B", rev)
 // witness: internal/hq/scratch.go | args := []string{"grep", "-o", "-w", "-F", "-I", "-z"} → args := []string{"grep", "-o", "-F", "-I", "-z"}
-func TestScratch_BranchReads_MessagesAndNames(t *testing.T) {
+func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
