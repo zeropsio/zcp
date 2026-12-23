@@ -419,7 +419,7 @@ func NewOrg(_ context.Context, org ops.OrgSource, store knowledge.Provider, rtIn
 	schemaCache := schema.NewCache(schema.DefaultCacheTTL, "", nil)
 	tools.RegisterKnowledge(srv, store, nil, schemaCache, ops.NewKnowledgeTracker(), nil)
 	if rtInfo.InContainer && rtInfo.MateEnabled && stateDir != "" {
-		tools.RegisterPublishPage(srv, stateDir, filepath.Dir(filepath.Dir(stateDir)), false)
+		tools.RegisterPublishPage(srv, stateDir, filepath.Dir(filepath.Dir(stateDir)), false, false)
 	}
 	// The Chief is one of its person's Mates too: it lists and asks the
 	// others as a project's Mate does. Where it cannot, its person approves a
@@ -657,8 +657,9 @@ func (s *Server) registerTools() map[string]tools.Finisher {
 	// the Mate server from the state dir (docs/spec-mate.md §5.9): Mate-gated
 	// like every mate-shaped effect (§2.0).
 	if s.rtInfo.InContainer && s.rtInfo.MateEnabled && stateDir != "" {
-		tools.RegisterPublishPage(s.server, stateDir, filepath.Dir(filepath.Dir(stateDir)), canBrowse)
-		tools.RegisterArtifact(s.server, httpc.Within(tools.ArtifactCallTimeout), s.rtInfo, filepath.Dir(filepath.Dir(stateDir)))
+		project := filepath.Dir(filepath.Dir(stateDir))
+		canLink := tools.RegisterArtifact(s.server, httpc.Within(tools.ArtifactCallTimeout), s.rtInfo, project)
+		tools.RegisterPublishPage(s.server, stateDir, project, canBrowse, canLink)
 	}
 	return tools.KeptCallFinishers(tools.KeptCallDeps{
 		Client: s.client, HTTPClient: httpClient, SSH: s.sshDeployer, LogFetcher: s.logFetcher,

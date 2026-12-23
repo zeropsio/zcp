@@ -23,7 +23,7 @@ func TestPublishPageResult_NamesTheFileTheMateTakes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			tr := jsonResult(publishPageResult(page, tt.canCheck))
+			tr := jsonResult(publishPageResult(page, tt.canCheck, false))
 			if tr.IsError || tr.StructuredContent != nil || len(tr.Content) != 1 {
 				t.Fatalf("result = %+v, want one text block", tr)
 			}

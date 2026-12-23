@@ -958,7 +958,7 @@ func TestBuildAgentsMD_Container_PagesAreAMates(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildAgentsMD: %v", err)
 			}
-			for _, want := range []string{"`zerops_publish_page`", "above your final reply", "chart"} {
+			for _, want := range []string{"`zerops_publish_page`", "above your final reply", "chart", "`zerops_artifact`, never another host"} {
 				if strings.Contains(out, want) != tc.want {
 					t.Errorf("AGENTS.md says %q = %v, want %v", want, !tc.want, tc.want)
 				}

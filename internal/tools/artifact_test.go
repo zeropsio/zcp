@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 )
 
 // witness: internal/tools/artifact.go | return "The artifact service did not take it: " + refused.Said + → return "The artifact service did not take it: " +
@@ -24,5 +25,17 @@ func TestArtifactRefusalWords_ARWords_EachRefusalSaysWhatToDo(t *testing.T) {
 		if !strings.Contains(got, tt.want) || !strings.Contains(got, "nothing was published") {
 			t.Errorf("%s/%s: %q does not say %q and that nothing was published", tt.refused.Code, tt.refused.Reason, got, tt.want)
 		}
+	}
+}
+
+// witness: internal/tools/page.go | if canLink { → if !canLink {
+func TestPublishPageResult_ARNext_ALinkGoesThroughOurOwnTool(t *testing.T) {
+	t.Parallel()
+	page := &ops.Page{File: "/var/www/.zcp/state/pages/page-1.html"}
+	if got := publishPageResult(page, false, true).Link; !strings.Contains(got, "zerops_artifact") || !strings.Contains(got, page.File) || !strings.Contains(got, "no other host") {
+		t.Errorf("with the tool: %q", got)
+	}
+	if got := publishPageResult(page, false, false).Link; got != "" {
+		t.Errorf("without the tool: %q", got)
 	}
 }

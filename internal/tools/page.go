@@ -21,6 +21,7 @@ type PublishPageInput struct {
 type publishedPage struct {
 	Page    *ops.Page `json:"page"`
 	Check   string    `json:"check,omitempty"`
+	Link    string    `json:"link,omitempty"`
 	Message string    `json:"message"`
 }
 
@@ -31,8 +32,8 @@ const publishedPageMessage = "Published: the person sees the page above your fin
 // server: only a Mate's conversation draws a page. Pages are kept under
 // stateDir; a relative path resolves in cwd, and every file read is in it.
 // canCheck says the container's browser is there to look at a page before
-// the person does.
-func RegisterPublishPage(srv *mcp.Server, stateDir, cwd string, canCheck bool) {
+// the person does, and canLink that zerops_artifact is there to link to it.
+func RegisterPublishPage(srv *mcp.Server, stateDir, cwd string, canCheck, canLink bool) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_publish_page",
 		Description: "Show the person a self-contained HTML page — a chart, comparison, plan or gallery — inline " +
@@ -51,14 +52,18 @@ func RegisterPublishPage(srv *mcp.Server, stateDir, cwd string, canCheck bool) {
 		if err != nil {
 			return convertError(err), nil, nil
 		}
-		return jsonResult(publishPageResult(page, canCheck)), nil, nil
+		return jsonResult(publishPageResult(page, canCheck, canLink)), nil, nil
 	})
 }
 
 // publishPageResult is the result for page; with canCheck it says how to
-// look at the page as the person will.
-func publishPageResult(page *ops.Page, canCheck bool) publishedPage {
+// look at the page as the person will, and with canLink how to give out a
+// link to it: agents with a host of their own used that one instead.
+func publishPageResult(page *ops.Page, canCheck, canLink bool) publishedPage {
 	result := publishedPage{Page: page, Message: publishedPageMessage}
+	if canLink {
+		result.Link = `If the person asked for a link to it: zerops_artifact action="publish" with path="` + page.File + `". Use no other host.`
+	}
 	if canCheck {
 		file := url.URL{Scheme: "file", Path: page.File}
 		result.Check = `To look at it first: zerops_browser url="` + file.String() + `" screenshot=true.`

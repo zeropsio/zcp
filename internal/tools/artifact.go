@@ -33,20 +33,21 @@ type publishedArtifact struct {
 // it at the artifact service before it answers.
 const ArtifactCallTimeout = 2 * time.Minute
 
-// RegisterArtifact registers zerops_artifact in a Mate that has an HQ. cwd is
-// the project a path resolves in; httpClient allows a call ArtifactCallTimeout.
-func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd string) {
+// RegisterArtifact registers zerops_artifact in a Mate that has an HQ, and
+// answers whether it did. cwd is the project a path resolves in; httpClient
+// allows a call ArtifactCallTimeout.
+func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd string) bool {
 	if !rt.InContainer || !rt.MateEnabled {
-		return
+		return false
 	}
 	if _, ok := openHQ(httpClient, rt); !ok {
-		return
+		return false
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_artifact",
-		Description: "Publish a static file or folder at a public link, update it there, or withdraw it. Only when the person asks for a link " +
-			"or wants to send something out: anyone with the link opens it without signing in, so never include secrets or " +
-			"personal data. It loads only its own files and lasts 90 days. To show a page in the conversation, use zerops_publish_page.",
+		Description: "Share a page, report, PDF or static website: host a file or folder at a public link, update it there, or withdraw it. " +
+			"The one place to publish, never another host. Only when the person asks for a link or wants to send something out: " +
+			"anyone with the link opens it without signing in, so never include secrets or personal data. It loads only its own files and lasts 90 days. To show a page in the conversation, use zerops_publish_page.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Publish at a public link",
 			DestructiveHint: boolPtr(true),
@@ -95,6 +96,7 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 		}
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "action is publish, update or withdraw", "")), nil, nil
 	})
+	return true
 }
 
 // artifactRefusalWords is HQ's no in words that say what to do; undone is
