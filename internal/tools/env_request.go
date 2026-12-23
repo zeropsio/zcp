@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -126,7 +127,7 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 	if !slices.ContainsFunc(input.Variables, func(key string) bool { return slices.Contains(asked, key) }) {
 		return input.Variables
 	}
-	held, err := client.GetProjectEnv(ctx, projectID)
+	held, err := inventory.FetchProjectEnvs(ctx, client, projectID)
 	if err != nil {
 		return input.Variables // the delete reads it again and says why
 	}
@@ -144,6 +145,17 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 // withdrawnAskWords answers a delete of keys that were only asked for.
 func withdrawnAskWords(keys []string) string {
 	return fmt.Sprintf("%s was asked for and never saved, so there was nothing to delete. The request is forgotten: no Draft brings it to another environment. If you handed a Draft over since you asked, hand it over again.", namedKeys(keys))
+}
+
+// declinedWords is what the agent does once the person declines a Shared value
+// its app then runs without: zcp hears nothing of the answer, so until this
+// call a hand-over still brings the value, empty (askedValues). "" for any
+// other ask.
+func declinedWords(req *ops.EnvRequestResult) string {
+	if req.Scope != ops.EnvRequestScopeShared || req.Replace {
+		return ""
+	}
+	return fmt.Sprintf("If they decline and the app runs without it, call zerops_env action=\"delete\" project=true variables=[%q] at once, so no Draft asks for it in another environment, and hand over again a Draft handed over since you asked. ", req.Key)
 }
 
 // vaultPlace is where a requested value goes, as the answer message names it:
@@ -183,8 +195,8 @@ func requestedWords(req *ops.EnvRequestResult, restart string) string {
 		waiting = fmt.Sprintf("Now waiting on the person for a new %s (%s) to replace the saved one; the saved value stays until they save.", req.Label, req.Key)
 	}
 	return fmt.Sprintf("%s Tell them in one sentence why you need it, and nothing about how they give it. Never ask for the value in the chat. "+
-		"A message of its own tells you how it ended: saved to %s, or declined. %s Continue with what does not need it, or end your turn.",
-		waiting, vaultPlace(req), restart)
+		"A message of its own tells you how it ended: saved to %s, or declined. %s%s Continue with what does not need it, or end your turn.",
+		waiting, vaultPlace(req), declinedWords(req), restart)
 }
 
 // alreadyAskedWords is the agent's next step on a repeat while the ask is
@@ -193,8 +205,8 @@ func alreadyAskedWords(req *ops.EnvRequestResult, askedAt, restart string) strin
 	return fmt.Sprintf("The person's prompt for the %s (%s) is already open, asked %s: do not ask again. "+
 		"Tell them in one sentence that it waits for them, never how they give it. Never ask for the value in the chat. "+
 		"A message of its own tells you how it ended: saved to %s, or declined; if one already said declined and they now want to give it, ask again with again=true. "+
-		"%s Continue with what does not need it, or end your turn.",
-		req.Label, req.Key, askedAt, vaultPlace(req), restart)
+		"%s%s Continue with what does not need it, or end your turn.",
+		req.Label, req.Key, askedAt, vaultPlace(req), declinedWords(req), restart)
 }
 
 // ownVaultAskWords stand where a request names what restarts once the

@@ -270,7 +270,7 @@ func groupRecipePass(
 			return outcome
 		}
 	}
-	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, nil)
+	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, false, nil)
 	if !ok {
 		if early.decided {
 			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required})
@@ -597,7 +597,7 @@ func composeGroupRecipe(
 	stateDir string,
 	schemas *schema.Cache,
 ) (groupRecipeComposition, recipeOutcome, bool) {
-	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false, nil)
+	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false, false, nil)
 }
 
 // recipeWiredPairs are the pairs with a repository in the recipe's application,
@@ -616,6 +616,9 @@ func recipeWiredPairs(metas []*workflow.ServiceMeta, appID string) []*workflow.S
 // composeGroupRecipePass is composeGroupRecipe; for an unasked pass the same
 // read of the Mate's state first says whether a person declined the proposal
 // (recipeDeclinedAtStart), and then nothing composes and the outcome is empty.
+// withAsked composes the Shared variables a person was asked for and has not
+// saved beside those the project holds, for a hand-over (askedValues); a pass
+// by itself proposes none, since the person may have declined it.
 // draft are a plan's new parts the Mate's project does not run yet, composed
 // beside its own runtimes for their tier entries on the Draft that adds them
 // (pooled_draft.go); none for a pass.
@@ -626,7 +629,7 @@ func composeGroupRecipePass(
 	rt runtime.Info,
 	stateDir string,
 	schemas *schema.Cache,
-	unasked bool,
+	unasked, withAsked bool,
 	draft []bundle.GroupRuntime,
 ) (composed groupRecipeComposition, result recipeOutcome, ok bool) {
 	hqc, metas, blocked, ready := recipePassReady(client, httpClient, rt, stateDir)
@@ -730,7 +733,9 @@ func composeGroupRecipePass(
 	// one itself: config as written, a secret as a generator — never its value.
 	inputs.ImportServiceTypes = recipeImportServiceTypes(ctx, schemas)
 	held := inputs.ProjectEnvs
-	inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
+	if withAsked {
+		inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
+	}
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
 	// Mate's setup is not done without: required, until a pass proposes it.

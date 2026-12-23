@@ -13,6 +13,7 @@ import (
 )
 
 // witness: internal/tools/tier_services.go | return slices.Contains(taken, host) || slices.ContainsFunc( → return slices.ContainsFunc(
+// witness: internal/tools/tier_services.go | && svc.Status.Settling() → && false
 func TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach(t *testing.T) {
 	t.Parallel()
 	tier := func(hosts ...string) string {
@@ -23,11 +24,11 @@ func TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach(t *testing.
 		}
 		return b.String()
 	}
-	service := func(id, name string) platform.ServiceStack {
-		return platform.ServiceStack{ID: id, Name: name, ProjectID: "project", Status: platform.ReadServiceStatus("ACTIVE"),
+	service := func(id, name, status string) platform.ServiceStack {
+		return platform.ServiceStack{ID: id, Name: name, ProjectID: "project", Status: platform.ReadServiceStatus(status),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
 	}
-	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{service("svc-db", "db")}).
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{service("svc-db", "db", "ACTIVE")}).
 		WithProcess(&platform.Process{ID: "proc-cache", Status: platform.ProcessStatusFinished}).
 		WithImportResult(&platform.ImportResult{ProjectID: "project", ServiceStacks: []platform.ImportedServiceStack{
 			{ID: "svc-cache", Name: "cache", Processes: []platform.Process{{ID: "proc-cache", Status: platform.ProcessStatusPending}}}}})
@@ -55,5 +56,15 @@ func TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach(t *testing.
 	imports := mock.CallCount("ImportServices")
 	if got, err := take(tier("db", "gone", "cache")); err != nil || len(got) != 0 || mock.CallCount("ImportServices") != imports {
 		t.Errorf("the same tier again = %v, %v, want nothing", got, err)
+	}
+
+	// A queue an earlier try created, whose wait ended before it ran.
+	mock.WithServices([]platform.ServiceStack{service("svc-db", "db", "ACTIVE"), service("svc-queue", "queue", "CREATING")})
+	if _, err := take(tier("db", "gone", "cache", "queue")); err == nil {
+		t.Error("a queue still being created passed as taken: main would deploy without it")
+	}
+	mock.WithServices([]platform.ServiceStack{service("svc-db", "db", "ACTIVE"), service("svc-queue", "queue", "ACTIVE")})
+	if got, err := take(tier("db", "gone", "cache", "queue")); err != nil || len(got) != 0 {
+		t.Errorf("the queue runs = %v, %v, want the tier taken", got, err)
 	}
 }

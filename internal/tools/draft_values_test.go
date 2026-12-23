@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -128,7 +129,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 // A person writes their own value into a tier on the Draft's branch: every
 // hand-over after that leaves it, also one that changes the rest.
 //
-// witness: internal/tools/draft_values.go | theirs[at] = !byZcp → theirs[at] = false
+// witness: internal/tools/draft_values.go | last[entry], theirs[entry] = now, !byZcp → last[entry], theirs[entry] = now, !byZcp && held && !placed
 func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -138,7 +139,9 @@ func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
 	}
 	lab.handOverWith(client)
 	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
-	lab.editRecipeBranch("words", stage, "http://worker:8080", "http://worker:9090")
+	lab.editRecipeBranch(stage, func(body string) (string, error) {
+		return strings.Replace(body, "http://worker:8080", "http://worker:9090", 1), nil
+	})
 	holds := func(when, secret string) {
 		t.Helper()
 		body := lab.hq.recipeFiles("words")[stage]
@@ -168,15 +171,56 @@ func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
 	}
 }
 
-// editRecipeBranch is a person's commit on branch of the recipe repository.
-func (l *hqLab) editRecipeBranch(branch, path, from, to string) {
+// A value a person wrote into one tier before zcp brought its key stays as they
+// wrote it, and one they took out of a tier stays out, at every hand-over
+// after; the other tiers get both.
+//
+// witness: internal/tools/draft_values.go | || w.leaves(t, branchEntry{host, key}) → || false
+// witness: internal/tools/draft_values.go | byZcp := strings.Contains(commit.Message, "\n"+draftCarriesTrailer) → byZcp := strings.Contains(commit.Message, "\n"+draftCarriesTrailer) || commit.SHA != commits[0].SHA
+func TestDraftValues_DVTheirs_ATierAPersonWroteOrTookOutOfStaysTheirs(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	worker := map[string]string{"zerops.yaml": labZeropsYAMLReading("OTHER"), "worker.js": "fetch(process.env.WORKER_URL)\n"}
+	lab.pushBranch("words", worker)
+	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
+		t.Fatal(text)
+	}
+	lab.handOverWith(client)
+	stage, production := hq.RecipeTierPaths[hq.RecipeTierStage], hq.RecipeTierPaths[hq.RecipeTierProduction]
+	lab.editRecipeBranch(production, func(body string) (string, error) {
+		return strings.Replace(body, "project:\n", "project:\n  vault:\n    API_SHARED_SECRET: {value: theirs, sensitive: true}\n", 1), nil
+	})
+	lab.editRecipeBranch(stage, func(body string) (string, error) {
+		return bundle.RemoveTierVaultValues(body, "app", []string{"WORKER_URL"})
+	})
+	worker["zerops.yaml"] = labZeropsYAMLReading("API_SHARED_SECRET")
+	lab.pushBranch("words", worker)
+
+	for _, when := range []string{"the first hand-over", "the second"} {
+		answer := lab.handOverWith(client)
+		files := lab.hq.recipeFiles("words")
+		if got := bundle.TierVaultValue(files[production], "", "API_SHARED_SECRET"); !strings.Contains(got, "theirs") {
+			t.Errorf("%s: Production's API_SHARED_SECRET = %q, want the person's (said %q)", when, got, answer.Message)
+		}
+		if bundle.TierHoldsValue(files[stage], "app", "WORKER_URL") || !strings.Contains(answer.Message, "`WORKER_URL` in "+tierTitle(stage)) {
+			t.Errorf("%s: Stage's WORKER_URL came back or is not named (said %q)", when, answer.Message)
+		}
+		if !bundle.TierHoldsValue(files[stage], "", "API_SHARED_SECRET") || !bundle.TierHoldsValue(files[production], "app", "WORKER_URL") {
+			t.Errorf("%s: a tier nobody edited lacks what the Draft brings (said %q)", when, answer.Message)
+		}
+	}
+}
+
+// editRecipeBranch is a person's commit on "words" of the recipe repository.
+func (l *hqLab) editRecipeBranch(path string, edit func(body string) (string, error)) {
 	l.t.Helper()
+	const branch = "words"
 	ctx, clone := l.t.Context(), filepath.Join(l.t.TempDir(), "group")
 	l.hq.git(ctx, "", "clone", "-q", "-b", branch, l.hq.repoDir(labApp, hq.RecipeRepo), clone)
 	body := l.hq.recipeFiles(branch)[path]
-	edited := strings.Replace(body, from, to, 1)
-	if edited == body {
-		l.t.Fatalf("%s holds no %q", path, from)
+	edited, err := edit(body)
+	if err != nil || edited == body {
+		l.t.Fatalf("no edit of %s (%v):\n%s", path, err, body)
 	}
 	// The clone is not on disk while the lab replays its recording.
 	file := filepath.Join(clone, path)
@@ -186,7 +230,7 @@ func (l *hqLab) editRecipeBranch(branch, path, from, to string) {
 	if err := os.WriteFile(file, []byte(edited), 0o600); err != nil {
 		l.t.Fatal(err)
 	}
-	l.hq.git(ctx, clone, "-c", "user.name=Person", "-c", "user.email=person@example.invalid", "commit", "-qam", "The worker's own port")
+	l.hq.git(ctx, clone, "-c", "user.name=Person", "-c", "user.email=person@example.invalid", "commit", "-qam", "An edit of a person's")
 	l.hq.git(ctx, clone, "push", "-q", "origin", branch)
 }
 
@@ -195,6 +239,7 @@ func (l *hqLab) editRecipeBranch(branch, path, from, to string) {
 // it.
 //
 // witness: internal/tools/draft_values.go | return n.onMain[key] && (host == "" || !n.newly[key]) → return true
+// witness: internal/tools/hq_recipe.go | 	if withAsked { → 	if true {
 func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -210,10 +255,18 @@ func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *tes
 		t.Fatalf("the pass proposed a waiting Draft's variables (said %q)", said)
 	}
 	lab.hq.mergeChange("appdev", opened.PullRequest)
-	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": code["zerops.yaml"] + "  - setup: worker\n    run:\n      base: nodejs@22\n      start: node worker.js\n"})
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": code["zerops.yaml"] + "  - setup: worker\n    run:\n      base: nodejs@22\n      envVariables:\n        MAIL: ${MAIL_API_KEY}\n      start: node worker.js\n"})
+	// Asked for and not saved: the person may have declined it.
+	req := &ops.EnvRequestResult{Key: "MAIL_API_KEY", Scope: ops.EnvRequestScopeShared}
+	if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+		t.Fatal(err)
+	}
 	said := lab.followRecipe(client, "zerops_env", set)
 	if len(lab.hq.changes) != before+1 {
 		t.Fatalf("main names variables its tiers lack, and the pass proposed nothing (said %q)", said)
+	}
+	if title := lab.hq.changes[before].Title; strings.Contains(title, "MAIL_API_KEY") || slices.ContainsFunc(said, func(line string) bool { return strings.Contains(line, "MAIL_API_KEY") }) {
+		t.Errorf("the pass proposed %q (said %q), a value a person was only asked for", title, said)
 	}
 }
 

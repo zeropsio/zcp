@@ -539,7 +539,7 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 		return draftTierMerge{}, err
 	}
 	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
-		Message: fmt.Sprintf("Merge %s into %s, keeping the Draft's tier edits\n", hqBase, branch),
+		Message: zcpTierMessage(fmt.Sprintf("Merge %s into %s, keeping the Draft's tier edits", hqBase, branch)),
 		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
 	if err != nil {
 		return draftTierMerge{}, err

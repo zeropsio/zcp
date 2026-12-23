@@ -42,12 +42,24 @@ const draftValuesBound = time.Minute
 
 // draftCarriesTrailer names, on the commit that brings them, the values zcp
 // wrote for the Draft as <service>/<KEY>, the project's under draftProject,
-// and the managed services it added by hostname alone. It is how a later
-// hand-over tells its own from what a person wrote there.
+// and the managed services it added by hostname alone, carriesNone where it
+// brings none. Every commit zcp writes to a Draft's tiers bears it: it is how a
+// later hand-over tells zcp's commits from a person's or the agent's, whose
+// author is the same.
 const (
 	draftCarriesTrailer = "Zcp-Carries: "
 	draftProject        = "project"
+	carriesNone         = "-"
 )
+
+// zcpTierMessage is message on a commit of zcp's own to a Draft's tiers,
+// carrying carries.
+func zcpTierMessage(message string, carries ...string) string {
+	if len(carries) == 0 {
+		carries = []string{carriesNone}
+	}
+	return strings.TrimRight(message, "\n") + "\n\n" + draftCarriesTrailer + strings.Join(carries, ", ") + "\n"
+}
 
 // draftValuesLine is the line of the change's description naming the services
 // and the variables the Draft brings (draftCarry.brings).
@@ -125,7 +137,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	}
 	ctx, cancel := context.WithTimeout(ctx, draftValuesBound)
 	defer cancel()
-	comp, outcome, ok := composeGroupRecipe(ctx, deps.Client, httpClient, rt, deps.StateDir, work.schemas)
+	comp, outcome, ok := composeGroupRecipePass(ctx, deps.Client, httpClient, rt, deps.StateDir, work.schemas, false, true, nil)
 	switch {
 	case !ok && outcome.Blocked != "":
 		return draftCarry{}, nil // a Mate with no recipe yet has no tier to bring a variable to
@@ -190,9 +202,32 @@ type valueTier struct {
 	// services are the managed services main's body lacks of the composition;
 	// brought those of them an earlier hand-over added to the branch.
 	services, brought []string
-	// kept is the values zcp brought that a person changed on the branch
-	// since, by service: theirs stay.
-	kept map[string][]string
+	// theirs are the entries a person or the agent changed last on the
+	// branch (peoples): one they hold stays as it is, one they took out
+	// stays out.
+	theirs map[branchEntry]bool
+}
+
+// branchEntry is one entry of a tier: the variable key of the service host, of
+// the project for "", or for no key the service itself.
+type branchEntry struct{ host, key string }
+
+// in is the entry as body holds it; placed is false where body does not list
+// the service the variable is of.
+func (e branchEntry) in(body string) (value string, held, placed bool) {
+	switch {
+	case e.key == "":
+		return "", bundle.TierListsService(body, e.host), true
+	case e.host != "" && !bundle.TierListsService(body, e.host):
+		return "", false, false
+	}
+	return bundle.TierVaultValue(body, e.host, e.key), bundle.TierHoldsValue(body, e.host, e.key), true
+}
+
+// tookOut reports whether a person or the agent took e out of the tier.
+func (t valueTier) tookOut(e branchEntry) bool {
+	_, held, _ := e.in(t.held)
+	return t.theirs[e] && !held
 }
 
 // valueTiers are the tiers of the recipe repository a Draft's variables go
@@ -242,18 +277,35 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 				return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 			}
 		}
-		if tier.kept, err = keptValues(ctx, comp.scratch, commits, file.Path, brought); err != nil {
-			return valueTiers{}, err
-		}
 		tier.services = lackedServices(comp, main, file.Body)
 		for _, host := range services {
 			if bundle.TierListsService(held, host) && !bundle.TierListsService(main, host) {
 				tier.brought = append(tier.brought, host)
 			}
 		}
+		if tier.theirs, err = peoples(ctx, comp.scratch, commits, file.Path, tier.entries(brought)); err != nil {
+			return valueTiers{}, err
+		}
 		out.of = append(out.of, tier)
 	}
 	return out, nil
+}
+
+// entries are the entries a hand-over may write to the tier: the variables
+// brought names, and each variable and service the tier lacks.
+func (t valueTier) entries(brought map[string][]string) []branchEntry {
+	entries := map[branchEntry]bool{}
+	for _, keys := range []map[string][]string{brought, t.lacks()} {
+		for host := range keys {
+			for _, key := range keys[host] {
+				entries[branchEntry{host, key}] = true
+			}
+		}
+	}
+	for _, lacked := range t.services {
+		entries[branchEntry{host: lacked}] = true
+	}
+	return slices.Collect(maps.Keys(entries))
 }
 
 // lackedServices are the managed services this Mate's project runs that
@@ -285,7 +337,7 @@ func draftBrought(commits []hq.BranchCommit) (brought map[string][]string, servi
 			for entry := range strings.SplitSeq(list, ", ") {
 				host, key, ok := strings.Cut(strings.TrimSpace(entry), "/")
 				if !ok {
-					if host != "" && !slices.Contains(services, host) {
+					if host != "" && host != carriesNone && !slices.Contains(services, host) {
 						services = append(services, host)
 					}
 					continue
@@ -302,14 +354,17 @@ func draftBrought(commits []hq.BranchCommit) (brought map[string][]string, servi
 	return brought, services
 }
 
-// keptValues is which of the values zcp brought to the tier at path a person
-// changed since: the last of commits, a Draft's branch newest first, that
-// changed the value is not zcp's.
-func keptValues(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit, path string, brought map[string][]string) (map[string][]string, error) {
-	type entry struct{ host, key string }
-	values, theirs, kept := map[entry]string{}, map[entry]bool{}, map[string][]string{}
-	if len(brought) == 0 {
-		return kept, nil
+// peoples is which of entries in the tier at path the last of commits to
+// change it, a Draft's branch newest first, is not zcp's: taking one out is a
+// change as writing one is.
+func peoples(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit, path string, entries []branchEntry) (map[branchEntry]bool, error) {
+	type state struct {
+		value string
+		held  bool
+	}
+	last, theirs := map[branchEntry]state{}, map[branchEntry]bool{}
+	if len(entries) == 0 {
+		return theirs, nil
 	}
 	for _, commit := range slices.Backward(commits) {
 		body, _, err := scratch.File(ctx, commit.SHA, path)
@@ -317,29 +372,20 @@ func keptValues(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCom
 			return nil, err
 		}
 		byZcp := strings.Contains(commit.Message, "\n"+draftCarriesTrailer)
-		for host, keys := range brought {
-			for _, key := range keys {
-				at := entry{host, key}
-				value, held := bundle.TierVaultValue(body, host, key), bundle.TierHoldsValue(body, host, key)
-				before, was := values[at]
-				switch {
-				case !held:
-					delete(values, at)
-					delete(theirs, at)
-					continue
-				case was && value != before:
-					theirs[at] = !byZcp
-				}
-				values[at] = value
+		for _, entry := range entries {
+			value, held, placed := entry.in(body)
+			now := state{value, held}
+			switch {
+			case !placed:
+				// A service that left took its variables with it.
+				delete(last, entry)
+				delete(theirs, entry)
+			case now != last[entry]:
+				last[entry], theirs[entry] = now, !byZcp
 			}
 		}
 	}
-	for at, person := range theirs {
-		if person {
-			kept[at.host] = append(kept[at.host], at.key)
-		}
-	}
-	return kept, nil
+	return theirs, nil
 }
 
 // lacks is what the tier, without what zcp brought, lacks of this Mate's
@@ -529,13 +575,18 @@ type draftWrite struct {
 	byHand         map[string]bool
 	services       map[string]bool
 	drawn          bool
+	// left is each entry the Draft would bring that someone took out of its
+	// tier on the branch, as the answer names it.
+	left []string
 }
 
 // tier writes the services and the variables the Draft brings to t.
 func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftNames) error {
 	values := t.lacks()
 	for host := range values {
-		values[host] = slices.DeleteFunc(values[host], func(key string) bool { return !names.carries(t, host, key) })
+		values[host] = slices.DeleteFunc(values[host], func(key string) bool {
+			return !names.carries(t, host, key) || w.leaves(t, branchEntry{host, key})
+		})
 	}
 	maps.DeleteFunc(values, func(_ string, keys []string) bool { return len(keys) == 0 })
 	edited := recipeServiceTier{path: t.path, body: t.bare}
@@ -543,7 +594,7 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 	for host, keys := range values {
 		for _, key := range keys {
 			from := composed
-			if slices.Contains(t.kept[host], key) {
+			if t.theirs[branchEntry{host, key}] {
 				from = kept
 			}
 			from[host] = append(from[host], key)
@@ -590,6 +641,8 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 	switch {
 	case sameYAML(body, t.main):
 		body = t.main
+	case sameYAML(body, t.held):
+		body = t.held
 	case t.owned && body != t.held:
 		body = bundle.StampTier(body, comp.mateID)
 	}
@@ -621,7 +674,7 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 		edited.body = body
 	}
 	for _, host := range t.services {
-		if bundle.TierListsService(edited.body, host) || !names.carriesService(t, edited.body, host) {
+		if bundle.TierListsService(edited.body, host) || !names.carriesService(t, edited.body, host) || w.leaves(t, branchEntry{host: host}) {
 			continue
 		}
 		body, err := bundle.AddTierServiceInRank(edited.body, t.composed, host)
@@ -634,6 +687,16 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 		w.brought[host] = true
 	}
 	return nil
+}
+
+// leaves reports whether e, which the Draft would bring to t, stays out of it
+// because someone took it out there, and keeps it for the answer.
+func (w *draftWrite) leaves(t valueTier, e branchEntry) bool {
+	if !t.tookOut(e) {
+		return false
+	}
+	w.left = append(w.left, namedKeys([]string{cmp.Or(e.key, e.host)})+" in "+tierTitle(t.path))
+	return true
 }
 
 // withoutTierService is body without host's own entry, body itself where the
@@ -683,10 +746,10 @@ func (w *draftWrite) carried() []string {
 // reviews the Draft, and the trailer.
 func (w *draftWrite) message() string {
 	if len(w.brought) == 0 {
-		return "Take what the Draft brought out of the app's environments\n\nThe Draft's code no longer names it.\n"
+		return zcpTierMessage("Take what the Draft brought out of the app's environments\n\nThe Draft's code no longer names it.")
 	}
-	return "Bring what the Draft needs to the app's environments\n\n" + strings.Join(w.edits, "\n") + "\n\n" +
-		draftCarriesTrailer + strings.Join(slices.Sorted(maps.Keys(w.brought)), ", ") + "\n"
+	return zcpTierMessage("Bring what the Draft needs to the app's environments\n\n"+strings.Join(w.edits, "\n"),
+		slices.Sorted(maps.Keys(w.brought))...)
 }
 
 // words is what the hand-over's answer says of what the Draft brings (brings),
@@ -706,6 +769,9 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 	}
 	if len(w.unwired) > 0 {
 		said = append(said, "zcp could not write these into the tiers, so a person adds them, or an environment runs the merged code without them: "+strings.Join(w.unwired, "; ")+".")
+	}
+	if len(w.left) > 0 {
+		said = append(said, "A commit on the Draft's branch took these out, so this hand-over leaves them out: "+strings.Join(slices.Sorted(slices.Values(w.left)), ", ")+". Write one there again if that environment needs it.")
 	}
 	if unnamed := names.unnamed(tiers); len(unnamed) > 0 {
 		said = append(said, fmt.Sprintf("Set or asked for here and named nowhere in this Draft's code or main's: %s. If this change needs one, such as a value a framework reads by its name alone, write that name in a comment in zerops.yaml, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unnamed)))

@@ -321,7 +321,7 @@ func TestGroupRecipe_RPDraftRuns_ADraftPartTheProjectRunsComposesOnce(t *testing
 	lab, _ := newPartsLab(t)
 	lab.snapshotMate(t.Context())
 	again := bundle.GroupRuntime{DevHostname: "appdev", ServiceType: "nodejs@22", RepoURL: "https://example.invalid/acme/app", SetupName: "appdev"}
-	comp, outcome, ok := composeGroupRecipePass(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas, false, []bundle.GroupRuntime{again})
+	comp, outcome, ok := composeGroupRecipePass(t.Context(), lab.mock, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas, false, false, []bundle.GroupRuntime{again})
 	if !ok {
 		t.Fatalf("compose with the Draft's part the project runs: %+v", outcome)
 	}

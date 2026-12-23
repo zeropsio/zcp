@@ -140,8 +140,12 @@ func TestEnvTool_Request_OpenAsk_AnswersAlreadyAsked(t *testing.T) {
 	RegisterEnv(srv, mock, "proj-1", "", WithVaultAsks(t.TempDir()))
 
 	before := time.Now().UTC().Truncate(time.Second)
-	if got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(nil))); got.Requested == nil || got.AlreadyAsked != "" {
+	got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(nil)))
+	if got.Requested == nil || got.AlreadyAsked != "" {
 		t.Fatalf("the first request: want requested and no alreadyAsked, got %+v", got)
+	}
+	if !strings.Contains(got.NextActions, `If they decline and the app runs without it, call zerops_env action="delete" project=true`) {
+		t.Errorf("the first request does not say what takes a declined key back: %s", got.NextActions)
 	}
 	after := time.Now().UTC()
 	for _, again := range []map[string]any{nil, {"replace": true, "replaceWhy": "it is not in Google's format"}} {

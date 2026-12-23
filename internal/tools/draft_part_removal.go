@@ -108,7 +108,7 @@ func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID strin
 		return removalUnread("the recipe repository's join", err), nil
 	}
 	commit, err := pushDraftCommit(ctx, gs, base, branch, files,
-		fmt.Sprintf("Remove what the Draft takes out from the app's environments\n\nThe Draft drops the setups %s, which these services build.\n", strings.Join(named, "; ")))
+		zcpTierMessage(fmt.Sprintf("Remove what the Draft takes out from the app's environments\n\nThe Draft drops the setups %s, which these services build.", strings.Join(named, "; "))))
 	if err != nil {
 		return removalUnread("the push of the tiers' edit to "+branch+" of the recipe repository", err), nil
 	}

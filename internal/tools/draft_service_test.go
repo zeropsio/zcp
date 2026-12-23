@@ -39,6 +39,7 @@ func draftServiceLab(t *testing.T) (*hqLab, platform.Client, int) {
 }
 
 // witness: internal/tools/draft_values.go | 	for _, host := range t.services { → 	for _, host := range t.services[:0] {
+// witness: internal/tools/draft_values.go | || w.leaves(t, branchEntry{host: host}) { → || false {
 // witness: internal/tools/draft_values.go | 	for _, host := range t.brought { → 	for _, host := range t.brought[:0] {
 func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *testing.T) {
 	t.Parallel()
@@ -62,6 +63,14 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 	lab.handOverWith(client)
 	if got := lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "rev-parse", "refs/heads/words"); got != head {
 		t.Error("a hand-over that brings the same wrote the branch again")
+	}
+
+	// A person takes it out of Production, which has one elsewhere.
+	production := hq.RecipeTierPaths[hq.RecipeTierProduction]
+	lab.editRecipeBranch(production, func(body string) (string, error) { return bundle.RemoveTierService(body, "cache") })
+	answer = lab.handOverWith(client)
+	if files := lab.hq.recipeFiles("words"); bundle.TierListsService(files[production], "cache") || !bundle.TierListsService(files[hq.RecipeTierPaths[hq.RecipeTierStage]], "cache") {
+		t.Errorf("the cache came back to Production or left Stage (said %q)", answer.Message)
 	}
 
 	// Another Draft brought the same cache first: it is main's, not this one's.

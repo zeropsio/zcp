@@ -88,6 +88,13 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 			return nil, fmt.Errorf("create %s: %w", strings.Join(gained, ", "), err)
 		}
 	}
+	// One an earlier try created may not run yet: until it does the tier is
+	// not taken, so main's code that reads it waits.
+	for _, svc := range live {
+		if slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && svc.Status.Settling() {
+			return nil, fmt.Errorf("%s does not run yet (%s)", svc.Name, svc.Status)
+		}
+	}
 	return gained, writeTierServices(path, listed)
 }
 
@@ -102,10 +109,6 @@ func importTierServices(ctx context.Context, client platform.Client, projectID, 
 	if err != nil {
 		return err
 	}
-	if len(result.ServiceErrors) > 0 {
-		e := result.ServiceErrors[0]
-		return fmt.Errorf("%s: %s (%s)", e.Service, e.Message, e.Code)
-	}
 	processes := make([]string, 0, len(result.Processes))
 	for _, p := range result.Processes {
 		processes = append(processes, p.ProcessID)
@@ -118,7 +121,7 @@ func importTierServices(ctx context.Context, client platform.Client, projectID, 
 		return err
 	}
 	if waited.TimedOut {
-		return errors.New(waited.Message)
+		return errors.New("still being created when the wait ended")
 	}
 	for _, p := range waited.Processes {
 		if ops.ProcessOutcomeOf(p.Status) == ops.ProcessFailed {

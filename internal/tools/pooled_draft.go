@@ -72,7 +72,7 @@ func (b *pooledBirth) composeRecipe(ctx context.Context, draft []bundle.GroupRun
 		return b.composeDraft(ctx, draft)
 	}
 	d := b.d.batch
-	comp, outcome, ok := composeGroupRecipePass(ctx, d.client, d.httpClient, d.rtInfo, d.stateDir, b.schemaCache, false, draft)
+	comp, outcome, ok := composeGroupRecipePass(ctx, d.client, d.httpClient, d.rtInfo, d.stateDir, b.schemaCache, false, false, draft)
 	if !ok {
 		return draftComposition{}, errors.New(strings.TrimSuffix(cmp.Or(outcome.Line, outcome.Blocked, "the recipe did not compose"), "."))
 	}
@@ -207,7 +207,7 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	if tiered {
 		b.progress.say(fmt.Sprintf("writing the parts' tier entries on the Draft's branch %s of %s/%s", draft.branch, appID, hq.RecipeRepo))
 		if _, err := pushDraftCommit(ctx, group.scratch, group.base, draft.branch, recipeTierFileBodies(group.tiers),
-			recipeServiceTitle(group.tiers, group.hosts...)+"\n"); err != nil {
+			zcpTierMessage(recipeServiceTitle(group.tiers, group.hosts...))); err != nil {
 			return pooledHQError(fmt.Sprintf("Could not write the parts' tier entries on the branch %s of %s/%s", draft.branch, appID, hq.RecipeRepo), err)
 		}
 		draft.tiers = serviceTierEdits(group.tiers)
