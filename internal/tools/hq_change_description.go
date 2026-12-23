@@ -1476,7 +1476,7 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 	case held == "":
 		return wordsOver{}, platform.NewPlatformError(
 			platform.ErrInvalidParameter,
-			fmt.Sprintf(`The change on %q has no description yet, so describe-change needs one: pass description="…" in markdown.`, target.Branch),
+			fmt.Sprintf(`HQ shows no description for the change on %q: none was written, or it was pushed to or got a working note since. Pass description="…" in markdown.`, target.Branch),
 			"Say what the change does and why, and how you checked it.",
 		)
 	}

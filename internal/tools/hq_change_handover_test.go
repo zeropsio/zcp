@@ -126,7 +126,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 	}{
 		{name: "none given keeps the change's own", held: held, wantBody: held, wantTry: 1},
 		{name: "none given and newer words HQ did not take", held: held, unsent: "Sorted, too.", wantBody: "Sorted, too."},
-		{name: "none given and none held", wantRefusal: platform.ErrInvalidParameter, wantMessage: "no description yet"},
+		{name: "none given and none held", wantRefusal: platform.ErrInvalidParameter, wantMessage: "pushed to or got a working note since"},
 		{name: "none given and an unreadable change", unread: true, wantRefusal: platform.ErrUnknown, wantMessage: "was not read"},
 		{name: "a new one names what it leaves out", held: held, description: "Adds the item count.\nSorted.",
 			wantBody: "Adds the item count.\nSorted.", wantReplaced: "The Pay button makes a real write."},
