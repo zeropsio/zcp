@@ -2684,9 +2684,9 @@ judged by its active version and running service, with no HTTP probe and no subd
 its main's preview served HTTP; a dynamic setup with no HTTP port whose pool's dev server listens
 on one fails in build, naming both. zcp's own static server is no such dev server: it stays
 declared after a change turns a static site into a worker. A run reads the setup before it imports
-the part's preview, so its subdomain and its row in the previews' table follow the same kind
-(`TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup`). A candidate that serves HTTP is probed on its private hostname and port (custom domains and a
-disabled subdomain do not change the probe), passes on 2xx and 3xx and fails in health on 4xx and
+the part's preview, so its subdomain and its row in the previews' table follow the same kind. A
+candidate that serves HTTP is probed on its private hostname and port (custom domains and a disabled
+subdomain do not change the probe), passes on 2xx and 3xx and fails in health on 4xx and
 5xx, and gets its subdomain after it passes the readiness check
 (`TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares`,
 `TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
@@ -2921,10 +2921,10 @@ HTTP port, with no switch in that history, is never switched on again: a person 
 the subdomain off when a version with no HTTP port goes live. zcp then drops the record and keeps the
 intent, so the next `main` with a port gets its address (MR-FIRSTPORT). A person's switch-off runs a
 `stack.disableSubdomainAccess` process and Zerops's own does not, so the newest request to
-switch the subdomain, however it ended, decides in both directions: a request to switch it off
-closes it, and a request to switch it on opens it again, also after `zerops_subdomain disable` or a
-plan that kept it private. zcp also records what it observes before each deploy, since that history
-is short: a person's close stays closed through a `main` without a port, and an address a person
+switch the subdomain, however it ended, says whether a person closed it. A person who switches a closed or planned-private subdomain on
+opens it again: zcp reads it on, with no newer request to switch it off. A request alone never opens
+it, since closing a subdomain that is already off starts no process. zcp also records what it
+observes before each deploy, since that history is short: a person's close stays closed through a `main` without a port, and an address a person
 opened again comes back after one. A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the

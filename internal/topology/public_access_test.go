@@ -3,8 +3,9 @@ package topology
 import "testing"
 
 // witness: internal/topology/public_access.go | off && (open || rec.Intent == PublicAccessDomain): → off && open:
-// witness: internal/topology/public_access.go | (obs.Asked == SubdomainOn || (obs.Asked == "" && running)): → false:
-// witness: internal/topology/public_access.go | (obs.Asked == "" && running) → running
+// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → running:
+// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → obs.Asked != SubdomainOff:
+// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → false:
 // witness: internal/topology/public_access.go | case open && off && obs.Asked == SubdomainOff: → case false:
 func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 	t.Parallel()
@@ -114,11 +115,11 @@ func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 			wantChange: true,
 		},
 		{
-			name:       "none, off, asked on => subdomain",
+			name:       "none, off, asked on before the close => none, unchanged",
 			rec:        PublicAccessRecord{Intent: PublicAccessNone},
 			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Asked: SubdomainOn},
-			wantIntent: PublicAccessSubdomain,
-			wantChange: true,
+			wantIntent: PublicAccessNone,
+			wantChange: false,
 		},
 		{
 			name:       "none+domains => domain",

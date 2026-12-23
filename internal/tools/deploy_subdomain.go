@@ -127,12 +127,19 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 		return false, nil
 	}
 	portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
+	// A closed subdomain that is off, and one zcp never switched on under a main
+	// without a port, are as recorded.
+	rec := meta.PublicAccessFor(hostname)
+	if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess ||
+		rec.Intent != topology.PublicAccessNone && rec.SubdomainEnabledByZcpAt == "" && portless {
+		return portless, nil
+	}
 	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
 	if err != nil {
 		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
 	}
 	obs.Observed.Portless = portless
-	if obs.Observed.Subdomain == topology.SubdomainOff || meta.PublicAccessFor(hostname).Intent == topology.PublicAccessNone {
+	if obs.Observed.Subdomain == topology.SubdomainOff || rec.Intent == topology.PublicAccessNone {
 		if obs.Observed.Asked, err = ops.AskedSubdomain(ctx, client, projectID, svc.ID); err != nil {
 			return false, fmt.Errorf("read who switched the subdomain of %s: %w", hostname, err)
 		}

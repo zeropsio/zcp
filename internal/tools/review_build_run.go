@@ -1237,8 +1237,6 @@ func (r *previewRun) place() (wiring.Names, wiring.Place) {
 		var ports []platform.Port
 		if stage := r.stages[mark.Part]; stage != nil {
 			ports = stage.Ports
-		} else if i := slices.IndexFunc(r.view.services, func(svc platform.ServiceStack) bool { return svc.Name == mark.Part }); i >= 0 {
-			ports = r.view.services[i].Ports
 		}
 		for _, port := range ports {
 			if !ops.IsHTTPPort(port) {
@@ -1662,7 +1660,7 @@ func reviewDeclaredListener(body, pool string) (devsup.Server, bool) {
 		return devsup.Server{}, false
 	}
 	for _, server := range declaration.Servers {
-		if server.Service == pool && server.Port > 0 && !staticServer(server) {
+		if server.Service == pool && server.Port > 0 && !ops.IsStaticPreviewServer(server) {
 			return server, true
 		}
 	}

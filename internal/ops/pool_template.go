@@ -268,13 +268,22 @@ func (e *ZeropsYmlEntry) deploysPlaceholder() bool {
 	})
 }
 
+// staticPreviewCommand starts a static part's preview server, up to its version.
+const staticPreviewCommand = "npx --yes node-http-server@"
+
 // staticPreviewServer is a static part's preview server on port: it serves
 // the checkout, scoped to the part's pool.
 func staticPreviewServer(p PoolPart, port int) devsup.Server {
 	return devsup.Server{
 		Name: p.Pool, Service: p.Pool, Port: port, Preview: true,
-		Command: "npx --yes node-http-server@9.0.2 --port " + strconv.Itoa(port),
+		Command: staticPreviewCommand + "9.0.2 --port " + strconv.Itoa(port),
 	}
+}
+
+// IsStaticPreviewServer says server is the one zcp declares for a static part
+// (staticPreviewServer), of any version.
+func IsStaticPreviewServer(server devsup.Server) bool {
+	return strings.HasPrefix(server.Command, staticPreviewCommand)
 }
 
 // encodeSetups is doc as a zerops.yaml, two spaces an indent.

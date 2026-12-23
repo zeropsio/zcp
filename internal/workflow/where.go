@@ -385,6 +385,10 @@ type WhereStage struct {
 	MainRun, MainFailed, MainAddress string
 }
 
+// whereNoAddress says, once for every main that serves without an address,
+// that no person has to switch one on.
+const whereNoAddress = "A main without an address gets one from zcp once a merge gives it an HTTP port, unless the part is kept private."
+
 // mainRunWords is a stage line's words for its main run: what serves and
 // where, never a bare "running", which an agent read as a build still
 // running and told the person main had no address yet.
@@ -396,8 +400,7 @@ func mainRunWords(stage WhereStage) string {
 	switch stage.MainRun {
 	case "running":
 		if at == "" {
-			return "; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover. " +
-				"Without one, zcp switches it on itself once a merge gives main an HTTP port, unless a person switched it off"
+			return "; main is built and serves: its address, when it has one, is its stage service's subdomainUrl in zerops_discover"
 		}
 		return "; main is built and serves" + at + ": that is its address"
 	case "asleep":
@@ -498,6 +501,9 @@ func RenderWhere(facts WhereFacts) string {
 			version += mainRunWords(stage)
 		}
 		lines = append(lines, fmt.Sprintf("stage %s (part %s) %s", stage.Hostname, stage.Part, version))
+	}
+	if slices.ContainsFunc(stages, func(s WhereStage) bool { return s.MainRun == "running" && s.MainAddress == "" }) {
+		lines = append(lines, whereNoAddress)
 	}
 	if facts.EditSteps && len(facts.Uncopied) > 0 {
 		lines = append(lines, WhereNoCopy(facts.Uncopied))

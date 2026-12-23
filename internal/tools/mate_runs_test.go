@@ -1158,7 +1158,8 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // subdomain off while the main before had a port, also during the deploy.
 // A person who switches a closed subdomain on again opens it for good.
 // witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = portless → _ = portless
-// witness: internal/tools/deploy_subdomain.go | if obs.Observed.Subdomain == topology.SubdomainOff || meta.PublicAccessFor(hostname).Intent == topology.PublicAccessNone { → if false {
+// witness: internal/tools/deploy_subdomain.go | if obs.Observed.Subdomain == topology.SubdomainOff || rec.Intent == topology.PublicAccessNone { → if false {
+// witness: internal/tools/deploy_subdomain.go | rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess || → rec.Intent == topology.PublicAccessNone ||
 // witness: internal/ops/public_access.go | if !created.After(newest) { → if false && !created.After(newest) {
 // witness: internal/ops/public_access.go | (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) → action != liveOpActionSubdomainDisable
 // witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil { → if err := error(nil); err != nil {
@@ -1182,7 +1183,7 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 	}{
 		{"closed, then switched on again in Zerops", closed, true, nil, 1},
 		{"planned private, then switched on in Zerops", planned, true, nil, 1},
-		{"closed, then switched on while main had no port", closed, false, []platform.Process{switched("enable", "21", platform.ProcessStatusFailed), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
+		{"closed once Zerops had switched it off, which starts no process", closed, false, []platform.Process{switched("enable", "20", platform.ProcessStatusFinished)}, 0},
 		{"closed, on and closed again", closed, true, []platform.Process{switched("disable", "22", platform.ProcessStatusFinished), switched("enable", "21", platform.ProcessStatusFinished)}, 0},
 		{"closed", closed, false, nil, 0},
 		{"planned private", planned, false, nil, 0},

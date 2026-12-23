@@ -2476,7 +2476,7 @@ func TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder(t *tes
 // witness: internal/tools/review_build_take.go | b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base) → _ = entry.Run.Base
 // witness: internal/tools/review_build_take.go | b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort) → b.http = b.http || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
 // witness: internal/tools/review_build_run.go | own, setup := s.binding.own(opened.ZeropsYaml), s.binding.part.Setup → own, setup := s.binding, s.binding.part.Setup
-// witness: internal/tools/review_build_run.go | server.Service == pool && server.Port > 0 && !staticServer(server) { → server.Service == pool && server.Port > 0 {
+// witness: internal/tools/review_build_run.go | server.Service == pool && server.Port > 0 && !ops.IsStaticPreviewServer(server) { → server.Service == pool && server.Port > 0 {
 func TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup(t *testing.T) {
 	t.Parallel()
 	const (
@@ -3866,6 +3866,10 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	}
 	run.set = []hq.PreviewPart{in("apistage", topology.PreviewChanged), in("webstage", topology.PreviewChanged),
 		in("adminstage", topology.PreviewCaller), in("authstage", topology.PreviewChanged), in("docsstage", topology.PreviewChanged)}
+	run.stages = map[string]*platform.ServiceStack{}
+	for i := range services[:6] {
+		run.stages[services[i].Name] = &services[i]
+	}
 	for value, want := range map[string]string{
 		"http://oldstage/":                           "http://oldstage/",
 		"http://docsstage/":                          "http://docsstage/",

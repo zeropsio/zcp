@@ -90,9 +90,9 @@ type PublicAccessRecord struct {
 //
 // Rules, in order:
 //  1. Domains ≠ ∅ ⇒ Intent = domain (PA-3) — domains win over everything.
-//  2. Intent = none ∧ Asked on, or on/enabling with Asked unknown ⇒ Intent =
-//     subdomain (PA-2 — a person switched it on again). While it is off, the
-//     stamp is cleared too.
+//  2. Intent = none ∧ observed on or enabling ∧ Asked ≠ off ⇒ Intent =
+//     subdomain (PA-2 — a person switched it on again). A request alone never
+//     opens it: a close of a subdomain already off leaves no request behind.
 //  3. Observed off ∧ Asked off ∧ Intent ∈ {auto, subdomain} ⇒ Intent = none
 //     (PA-2 — a person switched it off, stamped or not).
 //  4. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain} ∧ (Asked on ∨
@@ -110,11 +110,8 @@ func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (Pu
 	switch {
 	case len(obs.Domains) > 0:
 		out.Intent = PublicAccessDomain
-	case rec.Intent == PublicAccessNone && (obs.Asked == SubdomainOn || (obs.Asked == "" && running)):
+	case rec.Intent == PublicAccessNone && running && obs.Asked != SubdomainOff:
 		out.Intent = PublicAccessSubdomain
-		if off {
-			out.SubdomainEnabledByZcpAt = ""
-		}
 	case open && off && obs.Asked == SubdomainOff:
 		out.Intent = PublicAccessNone
 	case rec.SubdomainEnabledByZcpAt != "" && open && off && (obs.Asked == SubdomainOn || obs.Portless):

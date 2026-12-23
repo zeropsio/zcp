@@ -296,18 +296,12 @@ func explainLeasePreview(resp *devServerToolResult, states []topology.DevServerS
 			return
 		}
 		result.Message += fmt.Sprintf(" %s has no public address. This lease answers only on preview port %d, which reaches %s at %s.", name, previewPort, state.Name, state.URL)
-		if preview, ok := result.Read.Server(state.Name); ok && staticServer(preview) {
+		if preview, ok := result.Read.Server(state.Name); ok && ops.IsStaticPreviewServer(preview) {
 			result.Message += " That preview server already serves this checkout: edit the files and reload " + state.URL + "; start no other server to view a static part."
 		}
 		result.Message += fmt.Sprintf(" To preview %s instead, make it the one server marked `\"preview\": true` in .zcp/dev-servers.json.", name)
 		return
 	}
-}
-
-// staticServer says server is the one zcp declares for a static part
-// (ops' staticPreviewServer).
-func staticServer(server devsup.Server) bool {
-	return strings.Contains(server.Command, "node-http-server")
 }
 
 func (r *devServerToolResult) nameBrowserAddress(action string, inMate bool, states []topology.DevServerState) {
