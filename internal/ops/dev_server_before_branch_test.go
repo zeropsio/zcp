@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestReadConfigFileBeforeBranch: the file as main held it where the branch
+// TestReadConfigFileBeforeBranch_HCStageName: the file as main held it where the branch
 // left main, never as main holds it since, and a read that failed is no empty
 // file.
 //
@@ -15,7 +15,7 @@ import (
 //
 // witness: internal/ops/dev_server_migrate.go | merge-base HEAD refs/remotes/origin/main → rev-parse refs/remotes/origin/main
 // witness: internal/ops/dev_server_migrate.go | *) exit 3;; esac → *) exit 0;; esac
-func TestReadConfigFileBeforeBranch(t *testing.T) {
+func TestReadConfigFileBeforeBranch_HCStageName(t *testing.T) {
 	t.Parallel()
 	const commit = "git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m c; "
 	const main = "git update-ref refs/remotes/origin/main HEAD; "

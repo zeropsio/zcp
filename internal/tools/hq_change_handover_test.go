@@ -776,6 +776,10 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 		if strings.Contains(command, "checkout-head:") {
 			return draftCheckout{}.checkout(command)
 		}
+		// The setup called the web app before the branch.
+		if strings.Contains(command, "merge-base HEAD") {
+			return []byte(c.YAML), nil
+		}
 		return c.ExecSSH(t.Context(), "apipool-3", command)
 	}
 	stub.mu.Unlock()
