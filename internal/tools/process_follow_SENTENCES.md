@@ -10,7 +10,7 @@
 - BW-REFUSED — A wait whose read Zerops refuses answers the refusal in Zerops' words with the process id, never a timeout. Breaks: a key without the right, or a process Zerops no longer knows, reads as work that is only slow, and the agent waits for it again.
 - PF-KEPT — A call zcp keeps (a deploy, an env change that restarts its readers, a delete, an import of a Box) whose zcp ended before its last steps is gone on with by another zcp of that Mate: it follows the same process by its id, does the steps after it, and a wait on that id brings the call's own result. Breaks: a deployed stage stays without its public address, or a service runs with its old env, because zcp was replaced during the build.
 - PF-KEPTONE — One zcp at a time goes on with a kept call: none takes up a call whose zcp lives, and an ended one is not run again. Breaks: two zcp restart the same service.
-- PF-KEPTCUT — A call cut before its end (its caller gone, its zcp stopping) stays kept; one that ended does not. Breaks: a zcp stopped in good order loses what a killed one keeps.
+- PF-KEPTCUT — A caller that leaves cuts no step of a kept call: the zcp that runs it goes on to the end. Breaks: a person stops the agent's turn and a service keeps running with its old env.
 - PF-KEPTSECRET — The record of an env change names its keys and holds no value. Breaks: a secret lies on the Mate's disk.
 - PF-KEPTRESTART — A taken-up env change restarts only the readers that have not started again since it ended. Breaks: a service is restarted twice for one change.
 - PF-KEPTNAME — A taken-up delete forgets nothing of a service that has the deleted one's name since. Breaks: a living service loses its record.

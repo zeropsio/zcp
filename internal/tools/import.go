@@ -158,7 +158,12 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		steps := importSteps{Result: result, Override: input.Override.Bool()}
 		steps.Boxes, _ = ops.ImportedBoxServices(input.Content, input.FilePath) // the import read it
 		if boxDeps != nil && len(steps.Boxes) > 0 {
-			defer keepCall(ctx, keptImport, steps).over(ctx)
+			ctx = context.WithoutCancel(ctx) // a caller gone leaves no step undone
+			ids := make([]string, 0, len(result.Processes))
+			for _, p := range result.Processes {
+				ids = append(ids, p.ProcessID)
+			}
+			defer keepCall(ctx, keptImport, steps, ids...).done()
 		}
 		return finishImport(ctx, client, projectID, stateDir, rt, steer, boxDeps, steps, buildProgressCallback(ctx, req)), nil, nil
 	})

@@ -595,7 +595,7 @@ func runDeploySSHZCLIPush(
 		kept.noteSteps(steps)
 	})
 	kept = keepCall(ctx, keptDeploySSH, steps)
-	defer kept.over(ctx)
+	defer kept.done()
 	return finishDeploySSH(ctx, client, httpClient, sshDeployer, logFetcher, rtInfo, projectID, stateDir, steps, false, onProgress)
 }
 

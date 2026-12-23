@@ -131,21 +131,24 @@ func TestKeptCall_PFKeptOne_OneZcpAtATimeGoesOnWithIt(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/kept_call.go | if k != nil && ctx.Err() != nil { → if k != nil && ctx == nil {
-func TestKeptCall_PFKeptCut_ACallCutBeforeItsEndStaysKept(t *testing.T) {
+// witness: internal/tools/env_finish.go | ctx = context.WithoutCancel(ctx) // a caller → _ = ctx // a caller
+func TestKeptCall_PFKeptCut_ACallersLeavingCutsNoStep(t *testing.T) {
 	t.Parallel()
-	calls := &HandedCalls{StateDir: t.TempDir(), ProjectID: "proj-1"}
-	ctx, cut := context.WithCancel(context.WithValue(t.Context(), handedCallsKey{}, calls))
-	keepCall(ctx, "t", "ended").over(ctx)
-	if left := keptRecords(t, calls.StateDir); len(left) != 0 {
-		t.Errorf("an ended call is still kept: %v", left)
-	}
-	kept := keepCall(ctx, "t", "cut")
-	cut()
-	kept.over(ctx)
-	if left := keptRecords(t, calls.StateDir); len(left) != 1 {
-		t.Errorf("records %v, want the cut call's", left)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		client := aiKeyMock().WithPushes(make(chan struct{})).
+			WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusRunning})
+		ctx, leave := context.WithCancel(t.Context())
+		time.AfterFunc(2*time.Second, leave)
+		time.AfterFunc(5*time.Second, func() {
+			client.WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
+		})
+		finishEnvChange(ctx, client, "proj-1", "zcp", envSteps{
+			Input: EnvInput{Action: "set", Project: true}, Keys: []string{"NEBIUS_API_KEY"},
+			Process: &platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusRunning}}, nil)
+		if got := client.CallCounts["RestartService"]; got != 1 {
+			t.Errorf("%d restarts after the caller left, want the reader's one", got)
+		}
+	})
 }
 
 // witness: internal/tools/env_finish.go | steps.Input.Variables = nil // → _ = steps //
@@ -182,6 +185,7 @@ func TestKeptCall_PFKeptRestart_AReaderStartedAgainSinceIsNotRestartedTwice(t *t
 		restarts              int
 	}{
 		{"restarted by the zcp that ended", "stack.restart", "2026-01-01T10:00:06Z", 0},
+		{"deployed since", "stack.build", "2026-01-01T10:00:06Z", 0},
 		{"last started before the change", "stack.restart", "2026-01-01T10:00:04Z", 1},
 		{"only scaled since", "stack.updateAutoscaling", "2026-01-01T10:00:06Z", 1},
 	} {

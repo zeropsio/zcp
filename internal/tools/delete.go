@@ -113,7 +113,8 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		}
 		steps := deleteSteps{Hostname: input.ServiceHostname, Process: proc, UnmountWarning: unmountWarning, Production: production}
 		if stateDir != "" {
-			defer keepCall(ctx, keptDelete, steps).over(ctx)
+			ctx = context.WithoutCancel(ctx) // a caller gone leaves no step undone
+			defer keepCall(ctx, keptDelete, steps, proc.ID).done()
 		}
 		return finishDelete(ctx, client, projectID, stateDir, steps, false, buildProgressCallback(ctx, req)), nil, nil
 	})
@@ -169,7 +170,7 @@ func finishDelete(ctx context.Context, client platform.Client, projectID, stateD
 // so the records under that name are the other's. Not known is taken: a record
 // too many is told as gone elsewhere, a live service's is not to be lost.
 func nameTakenAgain(ctx context.Context, client platform.Client, projectID, hostname string, deleted *platform.Process) bool {
-	services, err := client.ListServicesDirect(ctx, projectID)
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return true
 	}

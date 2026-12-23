@@ -233,7 +233,7 @@ func RegisterDeployLocal(
 			kept.noteSteps(steps)
 		})
 		kept = keepCall(ctx, keptDeployLocal, steps)
-		defer kept.over(ctx)
+		defer kept.done()
 		return finishDeployLocal(ctx, client, httpClient, logFetcher, projectID, stateDir, steps, false, onProgress), nil, nil
 	})
 }

@@ -49,7 +49,8 @@ func storedKeys(stored []ops.StoredEnv) []string {
 func finishEnvChange(ctx context.Context, client platform.Client, projectID, selfHostname string, steps envSteps, onProgress ops.ProgressCallback) *mcp.CallToolResult {
 	steps.Input.Variables = nil // KEY=VALUE pairs: the values stay out of the record
 	if steps.Process != nil && !steps.Input.SkipRestart.Bool() && !steps.Input.Mate.Bool() {
-		defer keepCall(ctx, keptEnv, steps).over(ctx)
+		ctx = context.WithoutCancel(ctx) // a caller gone leaves no reader on the old env
+		defer keepCall(ctx, keptEnv, steps, steps.Process.ID).done()
 	}
 	return settleEnvChange(ctx, client, projectID, selfHostname, steps, false, onProgress)
 }
@@ -117,6 +118,6 @@ func startedAgainSince(ctx context.Context, client platform.Client, projectID, s
 // startsAgain is whether p starts the service's containers with its env as it
 // then is.
 func startsAgain(p platform.Process, serviceID string) bool {
-	return slices.Contains([]string{"stack.restart", "stack.start", "stack.deploy"}, p.ActionName) &&
+	return slices.Contains([]string{"stack.restart", "stack.start", "stack.deploy", "stack.build"}, p.ActionName) &&
 		slices.ContainsFunc(p.ServiceStacks, func(s platform.ServiceStackRef) bool { return s.ID == serviceID })
 }

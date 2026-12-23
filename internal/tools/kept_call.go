@@ -22,8 +22,9 @@ const (
 	// keptCallWithin is how old a record may be for its steps still to be the
 	// ones its caller asked for.
 	keptCallWithin = 24 * time.Hour
-	// keptCallTries bounds a call whose steps end every zcp that takes it up.
-	keptCallTries = 3
+	// keptCallTries bounds a call whose steps end every zcp that takes it up. A
+	// zcp that ends for another reason during a long build counts too.
+	keptCallTries = 10
 	// takeUpEvery is how often a running zcp looks for calls whose zcp ended.
 	takeUpEvery = time.Minute
 )
@@ -57,8 +58,9 @@ type Finisher func(ctx context.Context, kept *keptCall) *mcp.CallToolResult
 // keepCall writes down a call whose process runs, before anything is answered,
 // so its last steps are done even when this zcp ends first
 // (docs/spec-workflows.md §3.6). Without a state directory, or when the record
-// cannot be written, the call goes on unkept.
-func keepCall(ctx context.Context, tool string, steps any) *keptCall {
+// cannot be written, the call goes on unkept. processIDs are the call's, when
+// it knows them already.
+func keepCall(ctx context.Context, tool string, steps any, processIDs ...string) *keptCall {
 	h := handedCallsOf(ctx)
 	if h.StateDir == "" {
 		return nil
@@ -67,7 +69,7 @@ func keepCall(ctx context.Context, tool string, steps any) *keptCall {
 	id := fmt.Sprintf("%s-%d-%d", tool, os.Getpid(), time.Now().UnixNano())
 	kept, err := holdKeptCall(filepath.Join(dir, id+".json"))
 	if err == nil && kept != nil {
-		kept.record = keptRecord{Tool: tool, ProjectID: h.ProjectID, KeptAt: time.Now().UTC()}
+		kept.record = keptRecord{Tool: tool, ProjectID: h.ProjectID, ProcessIDs: processIDs, KeptAt: time.Now().UTC()}
 		err = kept.setSteps(steps)
 	}
 	if err != nil {
@@ -162,25 +164,14 @@ func (k *keptCall) steps(v any) error {
 	return nil
 }
 
-// over ends the call in this zcp: its record goes, unless ctx ended first —
-// a caller gone, or this zcp stopping — and cut the steps short. Then the
-// next look, here or in another zcp, goes on with it.
-func (k *keptCall) over(ctx context.Context) {
-	if k != nil && ctx.Err() != nil {
-		k.release()
-		return
-	}
-	k.done()
-}
-
 // done drops the record: the call's last steps are over.
 func (k *keptCall) done() {
 	if k == nil {
 		return
 	}
 	_ = os.Remove(k.path)
+	k.release() // Windows removes no open file; whoever locks it now finds no record
 	_ = os.Remove(k.path + ".lock")
-	k.release()
 }
 
 // release lets another zcp take the call up.
@@ -275,5 +266,7 @@ func (h *HandedCalls) takeUp(ctx context.Context, path string) {
 		defer close(handed.done)
 		defer kept.done()
 		handed.answer = finish(context.WithoutCancel(ctx), kept)
+		fmt.Fprintf(os.Stderr, "zcp: the %s call of %s is over, failed: %t; its processes: %s\n", record.Tool,
+			record.KeptAt.Format(time.RFC3339), handed.answer != nil && handed.answer.IsError, strings.Join(record.ProcessIDs, ", "))
 	})
 }
