@@ -86,8 +86,8 @@ disk. Take the simplest way that does it, with no part or service more than this
   in `dependencies`;
 - sign-ins, counters, who is online, what may happen only once: rows in the
   database;
-- what appears at once on everybody's screen: PostgreSQL's LISTEN/NOTIFY
-  (another database: `valkey:single@9.0`).
+- what appears at once on everybody's screen: PostgreSQL's LISTEN/NOTIFY, on
+  port `5432`, never `6432` (another database: `valkey:single@9.0`).
 
 A part two of which cannot run at once, or that the person wants in one, gets
 one: the line above its setup in zerops.yaml says why.

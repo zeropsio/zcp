@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -76,8 +77,8 @@ func TestHandover_SCHandover_TheContainersNote_IsKeptAndATurnedOneIsSaid(t *test
 	}
 }
 
-// witness: internal/tools/setup_containers.go | if slices.Contains(ops.PlaceholderSetups(*base), setup) { → if !slices.Contains(ops.PlaceholderSetups(*base), setup) {
-// witness: internal/tools/setup_containers.go | if !asked.Changed(hq.PartRef{Repo: repo, Part: stage.Hostname}) { → if asked.Changed(hq.PartRef{Repo: repo, Part: stage.Hostname}) {
+// witness: internal/tools/setup_containers.go | firstBuild := !seeded && slices.Contains( → firstBuild := !seeded && !slices.Contains(
+// witness: internal/tools/setup_containers.go | if firstBuild && !asked.Changed( → if firstBuild && several && !asked.Changed(
 func TestHandover_SCFirstBuild_TheSeededSeveralIsAskedAbout(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -88,6 +89,7 @@ func TestHandover_SCFirstBuild_TheSeededSeveralIsAskedAbout(t *testing.T) {
 		{name: "the first build", base: seededYAML, body: builtYAML, asked: true},
 		{name: "the first build named", base: seededYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "webstage"}}, asked: true},
 		{name: "the first build left out of parts", base: seededYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}, refused: true},
+		{name: "a first build in one container left out of parts", base: seededYAML, body: strings.Replace(builtYAML, "several", "one, because the bot connects once.", 1), stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}, refused: true},
 		{name: "a later change that leaves it out", base: builtYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}},
 		{name: "a later change", base: builtYAML, body: builtYAML},
 		{name: "a part not built yet", base: seededYAML, body: seededYAML},
@@ -138,26 +140,59 @@ func TestHandover_SCDescription_ATurnedPartsLine_StandsOnceAboveThePictures(t *t
 }
 
 // witness: internal/tools/setup_containers.go | if v.Caller { → if !v.Caller {
+// witness: internal/tools/setup_containers.go | deps.SSH == nil || !inMate { → deps.SSH == nil {
 func TestAcquireLease_SCAsk_APartWithoutTheNote_IsAskedForIt(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, body string
 		caller     bool
+		outside    bool
 		want       bool
 	}{
 		{name: "nothing said", body: unsaidYAML, want: true},
 		{name: "said", body: severalYAML},
 		{name: "a caller's copy, whose code this work does not change", body: unsaidYAML, caller: true},
+		{name: "outside a Mate", body: unsaidYAML, outside: true},
 		{name: "a file without the part's setup", body: "zerops:\n  - setup: other\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			next := leaseContainersNext(context.Background(), ops.LeaseDeps{StateDir: webPart(t), SSH: catSSH{"@@zcp-file zerops.yaml\n" + tt.body}},
+			next := leaseContainersNext(context.Background(), ops.LeaseDeps{StateDir: webPart(t), SSH: catSSH{"@@zcp-file zerops.yaml\n" + tt.body}}, !tt.outside,
 				[]ops.LeaseView{{Pool: "webpool", Alias: "web-1", Caller: tt.caller}})
 			if asked := strings.Contains(next, "right above `- setup: web`"); asked != tt.want {
 				t.Errorf("asked %v, want %v: %q", asked, tt.want, next)
 			}
 		})
+	}
+}
+
+// shellIn runs a command in a checkout of its own in place of /var/www.
+type shellIn struct {
+	catSSH
+	root string
+}
+
+func (s shellIn) ExecSSH(ctx context.Context, _, command string) ([]byte, error) {
+	return exec.CommandContext(ctx, "sh", "-c", strings.ReplaceAll(command, "/var/www", s.root)).Output() //nolint:gosec,wrapcheck // the hand-over's own git reads, in a temp checkout
+}
+
+// TestHandover_SCHandoverUnread_ABaseThatDoesNotReadComparesNothing: a blobless
+// checkout can lack the file of the commit the branch left, and that is no main
+// without a note.
+//
+// witness: internal/tools/setup_containers.go | held.name, held.root, file) → held.name, held.root, file+".none")
+func TestHandover_SCHandoverUnread_ABaseThatDoesNotReadComparesNothing(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if out, err := exec.CommandContext(t.Context(), "sh", "-ec", "cd \"$0\"; git init -q; printf '%s' \"$1\" > zerops.yaml; git add .; "+
+		"git -c user.name=t -c user.email=t@example.com commit -qm c; git update-ref refs/remotes/origin/main HEAD; "+
+		"b=$(git rev-parse HEAD:zerops.yaml); rm -f \".git/objects/$(echo \"$b\" | cut -c1-2)/$(echo \"$b\" | cut -c3-)\"", root, oneYAML).CombinedOutput(); err != nil {
+		t.Fatalf("setup: %v: %s", err, out)
+	}
+	said, err := handoverContainers(t.Context(), ops.LeaseDeps{StateDir: webPart(t), SSH: shellIn{root: root}}, "app-1", "web",
+		descriptionCopy{name: "web-1", root: "/var/www"}, ops.Affecting{Touched: []string{"web"}}, "zerops.yaml", oneYAML)
+	if err != nil || said.reply != "" || said.compared {
+		t.Errorf("a part main holds in one container already: got %+v, %v; want nothing said and nothing compared", said, err)
 	}
 }
 

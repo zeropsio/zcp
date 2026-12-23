@@ -21,8 +21,8 @@ const containersSeveral = "`# containers: several` when sign-ins, counters, live
 // containersAsk asks for the containers note where a lease of a part whose
 // zerops.yaml has none is taken: what to look for, and what each answer does.
 const containersAsk = "%s does not say in how many containers %s may run. Zerops goes by that line, so it belongs in this change though nobody asked for it: " +
-	"look in the code and write one comment line right above `- setup: %s`: " + containersSeveral + ": its Previews and production then run two or more. " +
-	"Else `# containers: one, because <what people would notice with two>`: they then run one, also where production runs more today. " +
+	"look in the code and write one comment line right above `- setup: %s`: " + containersSeveral + ": its Previews then run two. " +
+	"Else `# containers: one, because <what people would notice with two>`: they then run one. " +
 	"The line sets the number: scale nothing for it, and do not rework the app for it."
 
 // containersFirstBuild asks, once a setup's real build takes the template's
@@ -30,7 +30,7 @@ const containersAsk = "%s does not say in how many containers %s may run. Zerops
 const containersFirstBuild = " This is the first build of %s, and its line in %s said several before there was code. Before you reply, look in the code " +
 	"for what one running copy keeps to itself: who is online or in a room, sign-ins, counters, uploads, timers, a live connection that starts by polling " +
 	"(Socket.IO does). In code the person brought, write `# containers: one, because <what people would notice with two>` there instead; in code you wrote, " +
-	"move it to the database, Valkey or Object Storage. Then commit, push and hand over again. Found nothing: the line stays."
+	"move it to the database, Valkey or Object Storage. Then commit, push and hand over again. Found nothing, or looked already for this Draft: the line stays and nothing is left to do."
 
 // oneContainerLine is the line a hand-over writes into the description for a
 // setup the change turns to one container.
@@ -60,9 +60,8 @@ func (s handoverSaid) described(text string) string {
 // refused, so an app born with one keeps it, and so is one container without a
 // reason; a setup the change turns to one container is said in the reply and in
 // the description. The first build in place of the template's asks whether its
-// several is true, and is refused where the hand-over's parts leave it out.
-// A setup main says nothing of is asked about
-// again, and hands over.
+// several is true; any first build is refused where the hand-over's parts leave
+// it out. A setup main says nothing of is asked about again, and hands over.
 func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo string, held descriptionCopy, asked ops.Affecting, file, body string) (said handoverSaid, refusal error) {
 	metas, err := workflow.ListServiceMetas(deps.StateDir)
 	if err != nil {
@@ -79,27 +78,27 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 			continue
 		}
 		note := ops.SetupContainers(body, setup)
-		several := note.Said && !note.One
-		if several && slices.Contains(ops.PlaceholderSetups(body), setup) {
+		several, seeded := note.Said && !note.One, slices.Contains(ops.PlaceholderSetups(body), setup)
+		if several && seeded {
 			continue
 		}
 		if base == nil {
-			out, err := deps.SSH.ExecSSH(ctx, held.name, baseFileCommand(held.root, file))
+			read, err := ops.ReadConfigFileBeforeBranch(ctx, deps, held.name, held.root, file)
 			if err != nil {
 				return handoverSaid{}, nil //nolint:nilerr // a base not read compares nothing; the lease asks for the note
 			}
-			read := string(out)
 			base = &read
 		}
 		before := ops.SetupContainers(*base, setup)
+		firstBuild := !seeded && slices.Contains(ops.PlaceholderSetups(*base), setup)
+		if firstBuild && !asked.Changed(hq.PartRef{Repo: repo, Part: stage.Hostname}) {
+			return handoverSaid{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("Not handed over: this change writes the first build of %s and parts leaves it out, so its Preview would show main's \"Not built yet\" page.", stage.Hostname),
+				fmt.Sprintf("Name every part the change changes since main, an earlier hand-over's too: add %s to parts and hand over again.", stage.Hostname))
+		}
 		switch {
 		case several:
-			if slices.Contains(ops.PlaceholderSetups(*base), setup) {
-				if !asked.Changed(hq.PartRef{Repo: repo, Part: stage.Hostname}) {
-					return handoverSaid{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-						fmt.Sprintf("Not handed over: this change writes the first build of %s and parts leaves it out, so its Preview would show main's \"Not built yet\" page.", stage.Hostname),
-						fmt.Sprintf("Name every part the change changes since main, an earlier hand-over's too: add %s to parts and hand over again.", stage.Hostname))
-				}
+			if firstBuild {
 				said.reply += fmt.Sprintf(containersFirstBuild, setup, file)
 			}
 		case !note.Said && before.Said:
@@ -123,13 +122,6 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 	}
 	said.compared = true
 	return said, nil
-}
-
-// baseFileCommand prints file as the commit the checked-out branch was cut
-// from main at holds it, nothing where that commit has none.
-func baseFileCommand(root, file string) string {
-	git := "git -C " + ops.ShellQuote(root)
-	return "base=$(" + git + " merge-base HEAD origin/main) || exit 1; " + git + " show \"$base:./\"" + ops.ShellQuote(file) + " 2>/dev/null || true"
 }
 
 // plainMarkdown is text as a description shows it letter for letter.
@@ -181,10 +173,10 @@ func hasContainerLine(text string) bool {
 
 // leaseContainersNext asks for the containers note of each part a lease of this
 // acquire holds whose zerops.yaml has none: an app from before the note, or code
-// a person brought.
-func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, views []ops.LeaseView) string {
+// a person brought. Outside a Mate nothing reads the note, so nothing asks.
+func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, inMate bool, views []ops.LeaseView) string {
 	metas, err := workflow.ListServiceMetas(deps.StateDir)
-	if err != nil || deps.SSH == nil {
+	if err != nil || deps.SSH == nil || !inMate {
 		return ""
 	}
 	var said []string

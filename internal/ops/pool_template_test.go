@@ -230,7 +230,7 @@ func TestPoolTemplate_PTSeedStage_StageSetupDeploysAPlaceholderNotTheCheckout(t 
 		t.Fatalf("SeedFiles: %v", err)
 	}
 	setups := seedSetupsOf(t, files)
-	if !strings.Contains(files["zerops.yaml"], "\n  # Keep cache: true in the build: ") {
+	if !strings.Contains(files["zerops.yaml"], "cache: true # Keep: ") {
 		t.Errorf("no stage setup says why it keeps its build container:\n%s", files["zerops.yaml"])
 	}
 	const deployed, page = ".zcp/stage-placeholder/~", "> .zcp/stage-placeholder/index.html"

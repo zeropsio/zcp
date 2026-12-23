@@ -90,7 +90,7 @@ Before physical services, name only the **logical components** the story really 
 | Search | in-proc DB query / FTS | DB FTS, or a dedicated search service `:single` if core | dedicated search `:ha` |
 | Async | `run.crontab` | `run.crontab`, or a message service `:single` + worker if heavy | message service `:ha` + dedicated worker runtime |
 | Cache / sessions | none | cache service `:single` if hot reads / multi-container | cache `:ha` (**required once minContainers ≥ 2 holds sessions**) |
-| Real-time | the database's own messages (PostgreSQL LISTEN/NOTIFY) or cache pub-sub | cache/message pub-sub | message service `:ha` pub-sub + connection runtime |
+| Real-time | the database's own messages (PostgreSQL LISTEN/NOTIFY on port 5432, never 6432) or cache pub-sub | cache/message pub-sub | message service `:ha` pub-sub + connection runtime |
 | Vector (AI) | pgvector in the database | dedicated vector service `:single` | vector `:ha` |
 | Analytics | in the database | dedicated analytics DB `:single` if real analytics | analytics `:ha` |
 

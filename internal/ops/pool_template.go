@@ -67,10 +67,21 @@ type seedSetup struct {
 }
 
 type seedBuild struct {
-	Base          string   `yaml:"base"`
-	BuildCommands []string `yaml:"buildCommands,omitempty"`
-	DeployFiles   string   `yaml:"deployFiles,omitempty"`
-	Cache         bool     `yaml:"cache,omitempty"`
+	Base          string    `yaml:"base"`
+	BuildCommands []string  `yaml:"buildCommands,omitempty"`
+	DeployFiles   string    `yaml:"deployFiles,omitempty"`
+	Cache         keptBuild `yaml:"cache,omitempty"`
+}
+
+// keptBuild is a build.cache of true, written with its reason beside it: whoever
+// replaces the seeded build reads there why the line stays.
+type keptBuild bool
+
+func (k keptBuild) MarshalYAML() (any, error) {
+	return &yaml.Node{
+		Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(bool(k)),
+		LineComment: "# Keep: without it Zerops deletes the build container after each build, which can cut off the whole project for seconds.",
+	}, nil
 }
 
 type seedRun struct {
@@ -309,13 +320,10 @@ func encodeSetups(doc any) (string, error) {
 }
 
 // ContainersComment is what the seed writes above the setup production builds:
-// what several containers ask of the code, why the build keeps its cache, and
-// last the note (SetupContainers).
+// what several containers ask of the code, and last the note (SetupContainers).
 const ContainersComment = `# Keep the last line: it sets how many containers run, two or more from the first Preview on. Every deploy replaces
 # them, so what must last or be shared lives in the database, Valkey or Object Storage, never in the app's memory or on
 # its disk. Where two cannot run at once, write there instead: one, because <what people would notice>.
-# Keep cache: true in the build: without it Zerops deletes the build container after each build, which can cut off the
-# whole project for seconds.
 # containers: several`
 
 // commentSetups writes comment above each of names' items in body, a
