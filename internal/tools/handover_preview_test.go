@@ -16,7 +16,7 @@ import (
 // HC-PREVIEWCHECK — a hand-over the Accept's build would refuse, or whose
 // Preview would show the template's page, is refused before HQ hears it.
 // witness: internal/tools/hq_change_description.go | target); refused != "" { → target); refused == "refused" {
-// witness: internal/tools/handover_preview.go | if (c.broughtIn || changed && runsApp) && → if false &&
+// witness: internal/tools/handover_preview.go | if (c.broughtIn || changed && runsApp) && → if !runsApp && false &&
 // witness: internal/tools/handover_preview.go | return s.Port == stage.HTTPPort → return s.Port == 0
 // witness: internal/tools/handover_preview.go | asked.Added = append(slices.Clone(asked.Added), ref) → asked.Added = slices.Clone(asked.Added)
 // witness: internal/tools/handover_preview.go | if !changed { → if false {
