@@ -318,12 +318,30 @@ type browserPageSession struct {
 	module     string
 	moduleAt   time.Time
 	lostScript string
+
+	// scripts counts, by scriptFolder, the scripts that a new browser requests
+	// from origin for the document the page shows.
+	origin  string
+	scripts map[string]int
 }
 
 // browserModuleFault is Chrome's error for a module script that did not load
 // when the page's code imported it: nothing asks for that module again until
 // the page is opened again.
 const browserModuleFault = "Failed to fetch dynamically imported module"
+
+// browserScriptsMany is how many scripts a page may load without a note. The
+// balancer ends a connection at its 1,000th request, and Chrome can lose the
+// files it requests at that moment.
+const browserScriptsMany = 300
+
+const (
+	browserLibraries = "/node_modules/"
+	// browserScript is the type DevTools gives a script's request.
+	browserScript = "Script"
+)
+
+const browserManyScripts = "the page loaded %d scripts one by one, %d of them from %s. Chrome sometimes leaves such a page blank at its zerops.app address. To load fewer: zerops_knowledge uri=\"zerops://themes/dev-servers\", section \"A page of hundreds of files\""
 
 func openBrowserPage(ctx context.Context, run browserStepExec, target string) (*browserPageSession, error) {
 	if target == "" {
@@ -372,12 +390,13 @@ func (p *browserPageSession) observe(msg browserCDPMessage) {
 	var fault string
 	switch msg.Method {
 	case "Runtime.executionContextsCleared":
-		p.newDocument(0)
+		p.newDocument(0, "")
 	case "Runtime.executionContextCreated":
 		var event struct {
 			Context struct {
-				ID  int64 `json:"id"`
-				Aux struct {
+				ID     int64  `json:"id"`
+				Origin string `json:"origin"`
+				Aux    struct {
 					IsDefault bool   `json:"isDefault"`
 					FrameID   string `json:"frameId"`
 				} `json:"auxData"`
@@ -385,14 +404,14 @@ func (p *browserPageSession) observe(msg browserCDPMessage) {
 		}
 		// A page target's own frame carries the target's id.
 		if json.Unmarshal(msg.Params, &event) == nil && event.Context.Aux.IsDefault && event.Context.Aux.FrameID == p.target {
-			p.newDocument(event.Context.ID)
+			p.newDocument(event.Context.ID, event.Context.Origin)
 		}
 	case "Network.loadingFailed":
 		var event struct {
 			Type string `json:"type"`
 			Text string `json:"errorText"`
 		}
-		if json.Unmarshal(msg.Params, &event) == nil && event.Type == "Script" && event.Text != "" {
+		if json.Unmarshal(msg.Params, &event) == nil && event.Type == browserScript && event.Text != "" {
 			p.mu.Lock()
 			if p.lostScript == "" {
 				p.lostScript = event.Text
@@ -428,11 +447,18 @@ func (p *browserPageSession) observe(msg browserCDPMessage) {
 				Status  int               `json:"status"`
 				URL     string            `json:"url"`
 				Headers map[string]string `json:"headers"`
+				Cached  bool              `json:"fromDiskCache"`
 			} `json:"response"`
 		}
-		if json.Unmarshal(msg.Params, &event) == nil && (event.Type == "Document" || event.Type == "Script") && event.Response.Status >= 500 && event.Response.Status < 600 &&
+		if json.Unmarshal(msg.Params, &event) != nil {
+			break
+		}
+		if (event.Type == "Document" || event.Type == browserScript) && event.Response.Status >= 500 && event.Response.Status < 600 &&
 			!devsupAnswered(event.Response.Headers) {
 			fault = fmt.Sprintf("%s answered HTTP %d: %s", strings.ToLower(event.Type), event.Response.Status, event.Response.URL)
+		}
+		if event.Type == browserScript && (!event.Response.Cached || keptForGood(event.Response.Headers)) {
+			p.scriptCame(event.Response.URL)
 		}
 	}
 	if fault != "" {
@@ -457,12 +483,79 @@ func devsupAnswered(headers map[string]string) bool {
 	return false
 }
 
-// newDocument forgets the module fault of the document before: a reload asks
-// for every module again.
-func (p *browserPageSession) newDocument(world int64) {
+// keptForGood reports whether the browser keeps the file for good, as it keeps
+// a library's file from Vite. Another person's browser still requests it.
+func keptForGood(headers map[string]string) bool {
+	for name, value := range headers {
+		if strings.EqualFold(name, "Cache-Control") && strings.Contains(value, "immutable") {
+			return true
+		}
+	}
+	return false
+}
+
+// newDocument forgets the module fault and the scripts of the previous
+// document: a reload requests every module again.
+func (p *browserPageSession) newDocument(world int64, origin string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.world, p.module, p.lostScript = world, "", ""
+	p.origin, p.scripts = origin, nil
+}
+
+// scriptCame counts a script that the page's own server sent. It leaves out a
+// tool's folder in node_modules (.vite), whose pre-bundled files are few.
+func (p *browserPageSession) scriptCame(address string) {
+	script, err := url.Parse(address)
+	if err != nil {
+		return
+	}
+	folder := scriptFolder(script.Path)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if script.Scheme+"://"+script.Host != p.origin || strings.HasPrefix(folder, browserLibraries+".") {
+		return
+	}
+	if p.scripts == nil {
+		p.scripts = map[string]int{}
+	}
+	p.scripts[folder]++
+}
+
+// scriptFolder returns the library a script belongs to, else its src folder,
+// else its first folder.
+func scriptFolder(path string) string {
+	if at := strings.LastIndex(path, browserLibraries); at >= 0 {
+		name, rest, _ := strings.Cut(path[at+len(browserLibraries):], "/")
+		if strings.HasPrefix(name, "@") {
+			inScope, _, _ := strings.Cut(rest, "/")
+			name += "/" + inScope
+		}
+		return browserLibraries + name
+	}
+	if before, _, ok := strings.Cut(path, "/src/"); ok {
+		return before + "/src"
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	return "/" + first
+}
+
+// manyScripts returns the note of a page that loaded over browserScriptsMany
+// scripts, else "".
+func (p *browserPageSession) manyScripts() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	total, most := 0, ""
+	for folder, n := range p.scripts {
+		total += n
+		if n > p.scripts[most] || n == p.scripts[most] && folder < most {
+			most = folder
+		}
+	}
+	if total <= browserScriptsMany {
+		return ""
+	}
+	return fmt.Sprintf(browserManyScripts, total, p.scripts[most], most)
 }
 
 // moduleFailed keeps the module fault a page's own document threw, with why

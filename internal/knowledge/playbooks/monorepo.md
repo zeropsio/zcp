@@ -128,14 +128,11 @@ name. A repo whose `appstage` deploys `setup: prod` gains a `worker` part as
 - Vite rejects unknown hosts: use the repo's own allowed-hosts setting when it has one;
   in an app you write, set `server.allowedHosts` in `vite.config` to accept the
   service subdomain.
-- Watch, ignore and heavy servers that do not autostart:
-  `zerops_knowledge uri="zerops://themes/dev-servers"`.
+- Watch, ignore, heavy servers that do not autostart, and a page of hundreds of files
+  that opens only sometimes: `zerops_knowledge uri="zerops://themes/dev-servers"`.
 - Stop a dev server by its process group, never by a name match — `pkill -f <name>`
   kills sibling parts.
 - A static service cannot proxy requests to the API.
-- A dev server serving very many unbundled modules (a large Vite app) can stall
-  in a browser over the subdomain while curl loads every module: open it in the
-  repo's bundled or preview mode.
 
 ## 5. Cross-part URLs
 

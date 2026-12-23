@@ -526,6 +526,12 @@ walk:
 			break
 		}
 	}
+	if w.page.session != nil {
+		opened := slices.IndexFunc(results, func(r BrowserStepResult) bool { return isCommand(r.Command, browserCmdOpen) })
+		if many := w.page.session.manyScripts(); many != "" && opened >= 0 {
+			results[opened].Note = joinBrowserNote(results[opened].Note, many)
+		}
+	}
 	out, err := json.Marshal(results)
 	if err != nil {
 		return "", w.stderr.String(), w.truncated, fmt.Errorf("marshal steps: %w", err)
@@ -620,7 +626,7 @@ const (
 
 // browserModuleLost is the error of a wait ended on a blank page whose code
 // did not load; the step's note names the module.
-const browserModuleLost = "wait ended after %d s of its %d s: the page is blank and a module of it did not load (its fault is in the note), and the page asks for it no more until it is opened again. Open it again in a new call: a dev server that was still starting often serves it then. If it fails again, read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
+const browserModuleLost = "wait ended after %d s of its %d s: the page is blank and a module of it did not load (its fault is in the note), and the page asks for it no more until it is opened again. Open it again in a new call: a dev server that was still starting, or a balancer that ended the connection, often serves it then. If it fails again, read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
 
 // askOrWait asks step. While the call's own page is blank, a wait that polls
 // it is asked turn by turn, and ends when the page lost a module of its code

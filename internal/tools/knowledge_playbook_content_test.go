@@ -306,7 +306,7 @@ func TestPlaybookMonorepo_ContentPins_PartRules(t *testing.T) {
 		{"heavy build scaling", "`zsc scale cpu max 10m`"},
 		{"a build killed out of memory scales its RAM for the build", "`zsc scale ram max 10m`"},
 		{"the Node run image's own pnpm is used as it stands", "never `npm i -g pnpm` in `run.prepareCommands`"},
-		{"a dev server with very many unbundled modules is opened in its bundled or preview mode", "the repo's bundled or preview mode"},
+		{"a page that opens only sometimes is the dev-servers theme's", "a page of hundreds of files that opens only sometimes: `zerops_knowledge uri=\"zerops://themes/dev-servers\"`"},
 	} {
 		if !strings.Contains(body, tt.needle) {
 			t.Errorf("%s: monorepo playbook missing %q", tt.name, tt.needle)
@@ -389,6 +389,8 @@ func TestThemeDevServers_ContentPins_WatchAndHeavyServers(t *testing.T) {
 		{"never a runtime's own watcher", "Never add a runtime's own watcher"},
 		{"heavy servers not being worked on do not autostart", "declares the ones not being worked on `\"autostart\": false`"},
 		{"watch ignore entries are repo-root paths matched folder by folder, with ** across folders", "`apps/api/dist`, `**/*.egg-info`"},
+		{"a page of hundreds of files loads its routes one by one", "load each route's page, and what a page does not show at once, with `import()`"},
+		{"a library in a page's files is pre-bundled again", "Take it out of `optimizeDeps.exclude`, or name it in `optimizeDeps.include`"},
 	} {
 		if !strings.Contains(body, tt.needle) {
 			t.Errorf("%s: dev-servers theme missing %q", tt.name, tt.needle)

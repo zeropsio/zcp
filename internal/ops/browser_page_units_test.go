@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -664,6 +665,89 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 					if waited.Error == nil || *waited.Error != "Wait timed out after 60000ms" || took != 60*time.Second {
 						t.Errorf("error = %v after %v, want the wait's own whole time", waited.Error, took)
 					}
+				}
+			})
+		})
+	}
+}
+
+// BP-FILES — a dev server sends every module as a request of its own, and a
+// page of hundreds opens only sometimes at its public address: a design page of
+// Mate's web opened 3 times of 11 and no error named why.
+// non-parallel: the existing fake DevTools connection replaces browserCDPDial.
+// witness: internal/ops/browser_cdp.go | 	if total <= browserScriptsMany { → 	if total < browserScriptsMany {
+// witness: internal/ops/browser_cdp.go | event.Type == browserScript && (!event.Response.Cached || → event.Type == browserScript && (true ||
+// witness: internal/ops/browser_cdp.go | strings.EqualFold(name, "Cache-Control") && strings.Contains(value, "immutable") → strings.EqualFold(name, "Cache-Control") && strings.Contains(value, "no-store")
+// witness: internal/ops/browser_cdp.go | != p.origin || strings.HasPrefix(folder, browserLibraries+".") { → != p.origin {
+// witness: internal/ops/browser_cdp.go | 	if script.Scheme+"://"+script.Host != p.origin || → 	if p.origin == "" ||
+// witness: internal/ops/browser_cdp.go | 	p.origin, p.scripts = origin, nil → 	p.origin = origin
+// witness: internal/ops/browser_cdp.go | 	if at := strings.LastIndex(path, browserLibraries); at >= 0 { → 	if at := strings.Index(path, browserLibraries); at >= 0 {
+func TestBrowserPage_BPFiles_APageOfHundredsOfScriptsSaysHowManyAndWhere(t *testing.T) {
+	type scripts struct {
+		of     int
+		from   string
+		path   string
+		cached bool
+		kept   string
+	}
+	const reload, server = -1, "https://web-1-5173.prg1.zerops.app"
+	const library = "/@fs/var/www/node_modules/.pnpm/lucide-react@1.95.0/node_modules/lucide-react/dist/icon"
+	for _, tc := range []struct {
+		name string
+		came []scripts
+		want string
+	}{
+		{"a library as its source", []scripts{{of: 299, path: library}, {of: 2, path: "/src/App.tsx"}}, "301 scripts one by one, 299 of them from /node_modules/lucide-react."},
+		{"a library in a scope", []scripts{{of: 301, path: "/node_modules/@acme/ui/dist/index.js"}}, "301 scripts one by one, 301 of them from /node_modules/@acme/ui."},
+		{"a workspace package", []scripts{{of: 200, path: "/@fs/var/www/packages/ui/src/a.tsx"}, {of: 101, path: "/src/a.tsx"}}, "301 scripts one by one, 200 of them from /@fs/var/www/packages/ui/src."},
+		{"300 scripts", []scripts{{of: 300, path: "/src/a.tsx"}}, ""},
+		{"a library the browser kept", []scripts{{of: 301, path: library, cached: true, kept: "max-age=31536000,immutable"}}, "301 scripts one by one, 301 of them from /node_modules/lucide-react."},
+		{"scripts out of a web bundle", []scripts{{of: 1000, path: "/src/a.tsx", cached: true}, {of: 30, path: "/src/b.tsx"}}, ""},
+		{"pre-bundled dependencies", []scripts{{of: 301, path: "/node_modules/.vite/deps/a.js", kept: "max-age=31536000,immutable"}, {of: 100, path: "/src/a.tsx", kept: "no-cache"}}, ""},
+		{"a page that carries its modules", []scripts{{of: 1800, from: "blob:" + server, path: "/0b1ff1ab-5b2c-4f1e-9d51-7f7c1b1f3c0a"}, {of: 30, path: "/src/a.tsx"}}, ""},
+		{"another server's modules", []scripts{{of: 301, from: "https://esm.example", path: "/react/index.mjs"}, {of: 30, path: "/src/a.tsx"}}, ""},
+		{"a page opened twice", []scripts{{of: 200, path: "/src/a.tsx"}, {of: reload}, {of: 200, path: "/src/a.tsx"}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				chrome := newFakeChrome().dialedBy(t)
+				chrome.pages["t2"] = "about:blank"
+				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2"}
+				run := func(ctx context.Context, args []string) (string, string, error) {
+					if slices.Equal(args, []string{"get", "cdp-url"}) {
+						return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
+					}
+					if slices.Equal(args, browserPaintWait) {
+						for i, s := range tc.came {
+							if i == 0 || s.of == reload {
+								chrome.send(map[string]any{"method": "Runtime.executionContextsCleared", "sessionId": "S1-t2", "params": map[string]any{}})
+								chrome.send(map[string]any{"method": "Runtime.executionContextCreated", "sessionId": "S1-t2", "params": map[string]any{
+									"context": map[string]any{"id": i + 1, "origin": server, "auxData": map[string]any{"isDefault": true, "frameId": "t2"}}}})
+							}
+							for range s.of {
+								chrome.send(map[string]any{"method": "Network.responseReceived", "sessionId": "S1-t2", "params": map[string]any{"type": "Script",
+									"response": map[string]any{"status": 200, "url": cmp.Or(s.from, server) + s.path + "?t=1", "fromDiskCache": s.cached, "headers": map[string]any{"cache-control": s.kept}}}})
+							}
+							synctest.Wait()
+						}
+					}
+					return b.run(ctx, args)
+				}
+				steps, caller, _ := buildCanonicalBatch(server+"/", nil, "", false)
+				out, _, _, err := runCallSteps(t.Context(), steps, run, caller)
+				if err != nil {
+					t.Fatalf("walk: %v", err)
+				}
+				var got []BrowserStepResult
+				if err := json.Unmarshal([]byte(out), &got); err != nil {
+					t.Fatalf("steps = %s (%v)", out, err)
+				}
+				note := got[slices.IndexFunc(got, func(s BrowserStepResult) bool { return isCommand(s.Command, browserCmdOpen) })].Note
+				if tc.want == "" && note != "" {
+					t.Errorf("note = %q, want none", note)
+				}
+				if !strings.Contains(note, tc.want) || tc.want != "" && !strings.Contains(note, "zerops://themes/dev-servers") {
+					t.Errorf("note = %q, want %q and where its mend is", note, tc.want)
 				}
 			})
 		})

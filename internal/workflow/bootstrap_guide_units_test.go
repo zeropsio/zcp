@@ -194,7 +194,7 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 		{name: "none runs", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("app", "", "it lacks a database.")}}},
 			want: []string{"does not run yet: `app` (it lacks a database)", "Give them no address"}, never: []string{"Done, it runs", app}},
 		{name: "the placeholder alone", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("app", StageShowsPlaceholder, "")}}},
-			want: []string{"Give them no address and never say it runs", "When they asked for an app, go on in this turn", "> The place for your app is ready, and there is nothing in it yet.", "Then end your turn."}, never: []string{"Done, it runs", app}},
+			want: []string{"Give them no address and never say it runs", "When they asked for an app, go on in this turn", "write each route's page as an `import()`", "> The place for your app is ready, and there is nothing in it yet.", "Then end your turn."}, never: []string{"Done, it runs", app}},
 		{name: "the address did not read", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("web", StageShowsMain, "")}}}, unresolved: []string{"webstage"},
 			want: []string{"Read the address of webstage first", "[this address](<the address of webstage>)"}, never: []string{"no page"}},
 		{name: "recorded by an older zcp", want: []string{"No stage is known to run the person's code"}, never: []string{"Done, it runs", app}},

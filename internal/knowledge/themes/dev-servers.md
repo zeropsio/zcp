@@ -74,3 +74,14 @@ The supervisor ignores keys it does not know.
 - A server that crashed, or could not start, because the limit was reached is started again after a backoff, one server at a time, up to 6 times; that is not its one more start. Servers started together start 1 s apart. Status names the limit and how many tasks run now.
 - Tools that size thread pools by CPU count can reach it alone. Cap them in the server's `command`: `RAYON_NUM_THREADS=4` (uv, ruff and other Rust tools), `UV_CONCURRENT_BUILDS=2 UV_CONCURRENT_INSTALLS=2` (uv), `--child-concurrency=2` (pnpm install). The supervisor sets none of these for you.
 - Stop servers you are not using: each one's processes and threads count against the same limit.
+
+## A page of hundreds of files
+
+A Vite dev server sends every module as a request of its own. The balancer in front of `zerops.app` ends a connection at its 1,000th request, and Chrome can lose the files it requests at that moment: the page stays blank until it is opened again, while curl gets every file. The more files a page requests, the more often that happens. A build sends only a few.
+
+When a page loads over 300 scripts, `zerops_browser` names the folder that holds most of them:
+
+- `/node_modules/<library>`: Vite does not pre-bundle it. Take it out of `optimizeDeps.exclude`, or name it in `optimizeDeps.include`. Solid's Vite plugin leaves Solid libraries out by itself: there import an icon by its path (`lucide-solid/icons/house`).
+- The app's own folder, or a workspace package's: load each route's page, and what a page does not show at once, with `import()`. In an existing app propose this first, unless the person asked about the blank page. Do not pre-bundle a package you edit: its edits never show.
+
+If a page stays over 300, keep Vite's plain dev server: a blank page mostly opens on the next try. With `vite build --watch` every edit waits for a whole build and the page loses its state. With `experimental.bundledDev` some edits never show.
