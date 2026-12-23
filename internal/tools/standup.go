@@ -162,7 +162,7 @@ func registerStandup(srv *mcp.Server, d standupDeps) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_standup",
 		Description: "Stands up development from the recipe's AI Agent tier: adopts each dev/stage or pool/stage pair, " +
-			"checks main into each dev half, deploys dev halves, stages on a second call; builds main into every unbuilt pool and stage, and where main failed on a stage. " +
+			"checks main into each dev half, deploys dev halves, stages on a second call; builds main into every unbuilt pool and stage, or failed stage. " +
 			"Call it first when the person says \"Stand up development of the project.\" Idempotent: rerun after a fix.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Stand up development from the recipe",
