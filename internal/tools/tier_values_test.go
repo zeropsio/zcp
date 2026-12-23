@@ -20,7 +20,7 @@ import (
 
 // witness: internal/tools/preview_pass.go | gained: gained[stage.Hostname]}) → })
 // witness: internal/tools/tier_values.go | *repo.MainHead == v.head { → *repo.MainHead == "" {
-// witness: internal/tools/preview_pass.go | could not add the variables the application's recipe declares: %v", err)), false → could not add the variables the application's recipe declares: %v", err)), false }; if false { return nil, false
+// witness: internal/tools/preview_pass.go | gained, added, err := values.bring( → gained, added, _ := values.bring(
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
 	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)

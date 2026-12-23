@@ -386,8 +386,8 @@ func TestKeepTierEdits_GSChosen_TheChosenSideIsWritten(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/bundle/group_parts.go | if !kept && !shared { → if !kept {
-// witness: internal/ops/bundle/group_parts.go | slices.Sorted(maps.Keys(composedVaults[host])) { → slices.Sorted(maps.Keys(mainVaults[host])) {
+// witness: internal/ops/bundle/group_parts.go | if !kept && !shared { → if !kept && (!shared || shared) {
+// witness: internal/ops/bundle/group_parts.go | slices.Sorted(maps.Keys(composedVaults[host])) { → slices.Sorted(maps.Keys(composedVaults["web"])) {
 func TestTierOwnValues_DVOwn_WhatAServiceOfMainLacks(t *testing.T) {
 	t.Parallel()
 	const main = "project:\n  name: shop\n  vault:\n    REGION: eu\nservices:\n  - hostname: webdev\n    type: swarm@1\n\n  - hostname: web\n    type: nodejs@22\n    vault:\n      A: main\n"
