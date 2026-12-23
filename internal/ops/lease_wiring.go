@@ -428,6 +428,9 @@ func overlayRefusedNote(alias string, env LeaseReach, err error) string {
 type LeaseChange struct {
 	Leases  []LeaseView
 	Rewired []LeaseRewire
+	// Ended says which leases of a released branch had ended before, where
+	// another lease holds the alias now.
+	Ended []string
 }
 
 // LeaseRewire is what handing one lease the overlay recomputed for a change of

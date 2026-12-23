@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -25,14 +25,17 @@ type endedLease struct {
 	Repo   string    `json:"repo"`
 	State  string    `json:"state"`
 	At     time.Time `json:"at"`
+	// AcquiredAt tells the lease from a later one under its alias, which the
+	// pool gives out again.
+	AcquiredAt string `json:"acquiredAt"`
 	// Why is what ended it when no call of the agent did: "#12's Accept passed".
 	Why string `json:"why,omitempty"`
 }
 
 func endedLeaseDir(stateDir string) string { return filepath.Join(stateDir, "leases-ended") }
 
-func endedLeasePath(stateDir, alias string) string {
-	return filepath.Join(endedLeaseDir(stateDir), alias+".json")
+func (e endedLease) path(stateDir string) string {
+	return filepath.Join(endedLeaseDir(stateDir), fmt.Sprintf("%s.%d.json", e.Alias, e.At.UnixNano()))
 }
 
 // keepEndedLease remembers rec as ended in state, under the record lock its
@@ -43,47 +46,50 @@ func keepEndedLease(stateDir string, rec leaseRecord, state string) {
 	}
 	writeEndedLease(stateDir, endedLease{
 		Alias: rec.alias(), Pool: rec.PoolHostname, Branch: recordBranch(rec), Repo: topology.RepoIdentity(recordRepo(rec)),
-		State: state, At: time.Now().UTC(),
+		State: state, At: time.Now().UTC(), AcquiredAt: rec.AcquiredAt,
 	})
 	for _, old := range readEndedLeases(stateDir) {
 		if time.Since(old.At) > endedLeaseKept {
-			_ = os.Remove(endedLeasePath(stateDir, old.Alias))
+			_ = os.Remove(old.path(stateDir))
 		}
 	}
 }
 
 func writeEndedLease(stateDir string, ended endedLease) {
 	if data, err := json.Marshal(ended); err == nil {
-		_ = atomicWriteFile(endedLeasePath(stateDir, ended.Alias), data)
+		_ = atomicWriteFile(ended.path(stateDir), data)
 	}
 }
 
-// readEndedLeases is every ended lease zcp remembers, by alias.
+// readEndedLeases is every ended lease zcp remembers, the latest first.
 func readEndedLeases(stateDir string) []endedLease {
 	entries, err := os.ReadDir(endedLeaseDir(stateDir))
 	if err != nil {
 		return nil
 	}
-	var ended []endedLease
+	var leases []endedLease
 	for _, entry := range entries {
-		alias, isJSON := strings.CutSuffix(entry.Name(), ".json")
-		if e, ok := readEndedLease(stateDir, alias); isJSON && ok {
-			ended = append(ended, e)
+		var ended endedLease
+		raw, err := os.ReadFile(filepath.Join(endedLeaseDir(stateDir), entry.Name()))
+		if err == nil && json.Unmarshal(raw, &ended) == nil && isLeaseAliasShape(ended.Alias) {
+			leases = append(leases, ended)
 		}
 	}
-	return ended
+	slices.SortFunc(leases, func(a, b endedLease) int { return b.At.Compare(a.At) })
+	return leases
 }
 
+// readEndedLease is the lease that ended last under alias.
 func readEndedLease(stateDir, alias string) (endedLease, bool) {
 	if !isLeaseAliasShape(alias) {
 		return endedLease{}, false
 	}
-	raw, err := os.ReadFile(endedLeasePath(stateDir, alias))
-	if err != nil {
+	leases := readEndedLeases(stateDir)
+	i := slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias })
+	if i < 0 {
 		return endedLease{}, false
 	}
-	var ended endedLease
-	return ended, json.Unmarshal(raw, &ended) == nil && ended.Alias == alias
+	return leases[i], true
 }
 
 // NameLeaseEnd records why zcp itself ended the leases in views, which it
@@ -97,7 +103,7 @@ func NameLeaseEnd(stateDir string, views []LeaseView, why string) {
 		if err != nil {
 			continue
 		}
-		if ended, ok := readEndedLease(stateDir, v.Alias); ok {
+		if ended, ok := readEndedLease(stateDir, v.Alias); ok && ended.AcquiredAt == v.AcquiredAt {
 			ended.Why = why
 			writeEndedLease(stateDir, ended)
 		}
@@ -136,28 +142,37 @@ func noLeaseRecord(stateDir, alias string) error {
 // releasedAlready answers a release of a lease that ended already: there is
 // nothing left to do.
 func releasedAlready(stateDir, alias string) (LeaseChange, bool) {
-	if _, held, err := readLeaseRecord(stateDir, alias); held || err != nil {
-		return LeaseChange{}, false
-	}
 	ended, ok := readEndedLease(stateDir, alias)
 	if !ok {
+		return LeaseChange{}, false
+	}
+	if _, held, err := readLeaseRecord(stateDir, alias); held || err != nil {
 		return LeaseChange{}, false
 	}
 	return LeaseChange{Leases: []LeaseView{ended.view()}}, true
 }
 
 // branchReleasedAlready answers a release of a branch zcp holds no lease of,
-// refused with err, when its leases ended already.
+// refused with err, when its leases ended already. An alias another lease
+// holds now is no lease of the answer, only named in Ended: whoever reads a
+// lease as released lets go of what runs under its alias.
 func branchReleasedAlready(stateDir, repo, branch string, err error) (LeaseChange, bool) {
 	var refusal *platform.PlatformError
 	if !errors.Is(err, ErrNoLeaseOfBranch) || !errors.As(err, &refusal) || refusal.Code != platform.ErrInvalidParameter {
 		return LeaseChange{}, false
 	}
 	var change LeaseChange
+	var told []string
 	for _, ended := range readEndedLeases(stateDir) {
-		if ended.Branch == branch && (repo == "" || topology.SameRepoURL(ended.Repo, repo)) {
-			change.Leases = append(change.Leases, ended.view())
+		if ended.Branch != branch || repo != "" && !topology.SameRepoURL(ended.Repo, repo) || slices.Contains(told, ended.Alias) {
+			continue
 		}
+		told = append(told, ended.Alias)
+		if _, held, err := readLeaseRecord(stateDir, ended.Alias); held || err != nil {
+			change.Ended = append(change.Ended, ended.words()+"; the alias is another lease's now")
+			continue
+		}
+		change.Leases = append(change.Leases, ended.view())
 	}
-	return change, len(change.Leases) > 0
+	return change, len(told) > 0
 }

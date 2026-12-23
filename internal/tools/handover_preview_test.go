@@ -16,6 +16,9 @@ import (
 // Preview would show the template's page, is refused before HQ hears it.
 // witness: internal/tools/hq_change_description.go | target); refused != "" { → target); refused == "refused" {
 // witness: internal/tools/handover_preview.go | if (c.broughtIn || runsApp) && → if runsApp && false &&
+// witness: internal/tools/handover_preview.go | return s.Port == stage.HTTPPort → return s.Port == 0
+// witness: internal/tools/handover_preview.go | strings.TrimSpace(part) == host → strings.TrimSpace(part) == ""
+// witness: internal/tools/handover_preview.go | if !c.changes(at.Hostname) { → if false {
 // witness: internal/tools/handover_preview.go | c.status(ctx, server.Port, stage.Path) != 404 → c.status(ctx, server.Port, stage.Path) != 0
 func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testing.T) {
 	t.Parallel()
@@ -25,6 +28,7 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 		health      = "    deploy:\n      readinessCheck:\n        httpGet:\n          port: 3000\n          path: /health\n"
 		placeholder = "    build:\n      base: nodejs@22\n      deployFiles: .zcp/stage-placeholder/~\n    run:\n      base: nodejs@22\n      start: zsc noop --silent\n"
 		vite        = `{"version":1,"servers":[{"name":"web","port":5173,"command":"npm run dev","service":"webpool"}]}`
+		pair        = `{"version":1,"servers":[{"name":"api","port":3000,"command":"npm run api","service":"webpool"},{"name":"web","port":5173,"command":"npm run dev","service":"webpool","preview":true}]}`
 		worker      = `{"version":1,"servers":[{"name":"jobs","command":"npm run jobs","service":"webpool"}]}`
 		template    = `{"version":1,"servers":[{"name":"webpool","port":3999,"command":"npx --yes node-http-server@9.0.2 --port 3999","service":"webpool","preview":true}]}`
 	)
@@ -32,7 +36,8 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 	for _, tt := range []struct {
 		name, body, declaration string
 		broughtIn, notRunning   bool
-		status                  int
+		status, elsewhere       int // elsewhere: a port that answers 404 whatever status is
+		parts                   string
 		want                    string // "" hands over
 	}{
 		{name: "an app with its port", body: run + port, declaration: vite, status: 200},
@@ -43,6 +48,9 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 		{name: "the same in a part the change adds", body: run, declaration: vite, notRunning: true, want: "declares no HTTP port in run.ports"},
 		{name: "a worker without a port", body: run, declaration: worker},
 		{name: "a readiness path the copy answers 404", body: run + port + health, declaration: vite, status: 404, want: "/health"},
+		{name: "a readiness path the setup's own server answers", body: run + port + health, declaration: pair, status: 200, elsewhere: 5173},
+		{name: "a placeholder setup of a part the hand-over leaves out", body: placeholder, declaration: vite, parts: "apistage"},
+		{name: "a placeholder setup of a part it names", body: placeholder, declaration: vite, parts: "apistage, webstage", want: "Not built yet"},
 		{name: "a copy that does not answer", body: run + port + health, declaration: vite},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -63,8 +71,13 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 			if tt.notRunning {
 				services = nil
 			}
-			copied := handoverCopy{pool: "webpool", declaration: tt.declaration, broughtIn: tt.broughtIn,
-				status: func(context.Context, int, string) int { return tt.status }}
+			copied := handoverCopy{pool: "webpool", declaration: tt.declaration, broughtIn: tt.broughtIn, parts: tt.parts,
+				status: func(_ context.Context, port int, _ string) int {
+					if port == tt.elsewhere {
+						return 404
+					}
+					return tt.status
+				}}
 			deps := ops.LeaseDeps{Client: platform.NewMock().WithServices(services), ProjectID: "proj-1", StateDir: stateDir}
 			_, err := handoverDeployChecks(t.Context(), deps, "app-1", "web", "zerops.yaml", setup+tt.body, copied)
 			if tt.want == "" {

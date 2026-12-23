@@ -20,25 +20,33 @@ type handoverCopy struct {
 	declaration string // .zcp/dev-servers.json, "" when it was not read
 	// broughtIn: the change is the Draft the person's code was brought in on.
 	broughtIn bool
+	// parts are the main's previews of the parts the hand-over says it changes,
+	// comma-separated; "" for every part.
+	parts string
 	// status is the HTTP status a dev server of the copy answers, 0 for none.
 	status func(ctx context.Context, port int, path string) int
 }
 
-func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, number int, held descriptionCopy) handoverCopy {
+func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, number int, held descriptionCopy, parts string) handoverCopy {
 	return handoverCopy{
 		pool:        held.pool,
 		declaration: ops.ReadDevServerDeclaration(ctx, deps.SSH, held.name, held.root),
 		broughtIn:   workflow.BornOnDraft(deps.StateDir, number) != nil,
+		parts:       parts,
 		status: func(ctx context.Context, port int, path string) int {
 			return ops.LocalHTTPStatus(ctx, deps.SSH, held.name, port, path)
 		},
 	}
 }
 
-// previewRefusal says why the Preview of a part, whose setup body declares and
-// whose dev half is pool, would fail or show no app; "" when nothing says it
-// would. main is the part's main's preview, nil for a part the change adds.
-func (c handoverCopy) previewRefusal(ctx context.Context, body, setup, pool string, main *platform.ServiceStack) string {
+// previewRefusal says why the Preview of the part whose main's preview is at,
+// its setup declared in body and its dev half pool, would fail or show no app;
+// "" when nothing says it would, or the hand-over leaves the part out. main is the part's main's preview, nil for a part the change adds.
+func (c handoverCopy) previewRefusal(ctx context.Context, body string, at topology.StageRef, pool string, main *platform.ServiceStack) string {
+	if !c.changes(at.Hostname) {
+		return ""
+	}
+	setup := at.SetupName
 	servers := c.serversOf(pool)
 	runsApp := slices.ContainsFunc(servers, func(s devsup.Server) bool { return !ops.TemplateServer(s) })
 	if (c.broughtIn || runsApp) && slices.Contains(ops.PlaceholderSetups(body), setup) {
@@ -59,6 +67,9 @@ func (c handoverCopy) previewRefusal(ctx context.Context, body, setup, pool stri
 		return err.Error() + "."
 	}
 	server, ok := devsup.PreviewServer(servers)
+	if i := slices.IndexFunc(servers, func(s devsup.Server) bool { return s.Port == stage.HTTPPort }); i >= 0 {
+		server, ok = servers[i], true
+	}
 	if stage.HTTPPort == 0 || !ok || pool == "" || pool != c.pool {
 		return ""
 	}
@@ -67,6 +78,12 @@ func (c handoverCopy) previewRefusal(ctx context.Context, body, setup, pool stri
 	}
 	return fmt.Sprintf("its readiness check asks setup %s for %s, and dev server %s in this copy answers 404 there. Serve that path, or name one the app answers in deploy.readinessCheck.httpGet.path.",
 		setup, stage.Path, server.Name)
+}
+
+// changes: the hand-over names no part, or the one at host.
+func (c handoverCopy) changes(host string) bool {
+	return strings.TrimSpace(c.parts) == "" ||
+		slices.ContainsFunc(strings.Split(c.parts, ","), func(part string) bool { return strings.TrimSpace(part) == host })
 }
 
 // serversOf are the declared dev servers of pool that listen.

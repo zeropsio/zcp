@@ -656,8 +656,8 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				}
 				forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
 				return jsonResult(leaseToolResult{
-					Action: input.Action, Leases: change.Leases, Rewired: change.Rewired,
-					NextActions: joinNext(leaseReleaseBranchNext(change.Leases, input.Branch, input.Repo, force), leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
+					Action: input.Action, Leases: slices.Concat([]ops.LeaseView{}, change.Leases), Rewired: change.Rewired,
+					NextActions: joinNext(leaseEndedNext(change.Ended), leaseReleaseBranchNext(change.Leases, input.Branch, input.Repo, force), leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
 				}), nil, nil
 			case input.Lease == "":
 				return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -918,6 +918,14 @@ func leaseReleaseBranchNext(views []ops.LeaseView, branch, repo string, force bo
 		next += " Every other lease of the branch was released."
 	}
 	return next + " " + ops.LeaseReleaseBranchCall(branch, repo, force) + " again releases what is left of the branch."
+}
+
+// leaseEndedNext says that a released branch's leases had ended before.
+func leaseEndedNext(ended []string) string {
+	if len(ended) == 0 {
+		return ""
+	}
+	return "Nothing is left to release: " + strings.Join(ended, "; ") + "."
 }
 
 // leaseRewireNext is what the rewire of a branch's other leases tells the

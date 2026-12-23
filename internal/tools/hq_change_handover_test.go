@@ -109,17 +109,21 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 // witness: internal/tools/hq_change_description.go | held = strings.TrimSpace(change.Body) → held = ""
 // witness: internal/tools/hq_change_description.go | Replaced:       replaced, → Replaced:       strings.ToUpper(replaced),
 // witness: internal/tools/hq_change_description.go | return text, linesWithout(held, text), nil → return text, linesWithout(held, text), err
-// witness: internal/tools/hq_change_description.go | && !strings.HasPrefix(line, "<img ") && → &&
+// witness: internal/tools/hq_change_description.go | && !isPictureLine(line) && → &&
+// witness: internal/tools/hq_change_description.go | held = c.Description.Text → _ = c.Description.Text
+// witness: internal/tools/hq_change_description.go | || isPictureLine(lines[len(lines)-1])) { → ) {
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
 	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
 	for _, tc := range []struct {
 		name, held, description  string
+		unsent                   string // words this Mate kept because HQ did not take them
 		unread                   bool
 		wantBody, wantReplaced   string
 		wantRefusal, wantMessage string
 	}{
 		{name: "none given keeps the change's own", held: held, wantBody: held},
+		{name: "none given and newer words HQ did not take", held: held, unsent: "Sorted, too.", wantBody: "Sorted, too."},
 		{name: "none given and none held", wantRefusal: platform.ErrInvalidParameter, wantMessage: "no description yet"},
 		{name: "none given and an unreadable change", unread: true, wantRefusal: platform.ErrUnknown, wantMessage: "was not read"},
 		{name: "a new one names what it leaves out", held: held, description: "Adds the item count.\nSorted.",
@@ -136,6 +140,15 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				t.Fatal(err)
 			}
 			change["body"] = tc.held
+			if tc.unsent != "" {
+				number := int(change["number"].(float64))
+				if err := workflow.UpsertHQChange(rig.d.stateDir, "app", number, func(c *workflow.HQChange, _ bool) error {
+					c.Repos, c.Branch, c.Description = []string{"code"}, "feature", &workflow.ChangeDescription{Text: tc.unsent, Change: number}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			raw, err := json.Marshal(change)
 			if err != nil {
 				t.Fatal(err)
@@ -164,6 +177,32 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				t.Errorf("wrote %+v and replaced %q, want %q and %q", edits[0], answer.Replaced, tc.wantBody, tc.wantReplaced)
 			}
 		})
+	}
+}
+
+// A call that takes new pictures and gives no words drops the ones the kept
+// words end with.
+// witness: internal/tools/hq_change_description.go | if shoots { → if !shoots {
+func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing.T) {
+	t.Parallel()
+	rig := newHandoverRig(t, nil)
+	var change map[string]any
+	if err := json.Unmarshal([]byte(recordedOpenChange(t, "draft.ready")), &change); err != nil {
+		t.Fatal(err)
+	}
+	change["body"] = "Adds the count.\n\n![the list](shot-1)\n\nIt sorts.\n\n<img alt=\"a\" src=\"/a/1\">\n\n![b](shot-2)\n"
+	raw, err := json.Marshal(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.open = string(raw)
+	hqc, linked := openHQ(rig.d.httpClient, rig.d.rt)
+	if !linked {
+		t.Fatal("the rig's Mate is not linked")
+	}
+	text, _, err := wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, "", true)
+	if want := "Adds the count.\n\n![the list](shot-1)\n\nIt sorts."; err != nil || text != want {
+		t.Errorf("kept words = %q, %v, want %q", text, err, want)
 	}
 }
 
