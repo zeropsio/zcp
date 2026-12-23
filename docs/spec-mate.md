@@ -759,7 +759,7 @@ interrupting live work. It runs, in order:
    it. For a zcp release the container restart's existing grace holds the request open.
 
 Its cost: a conversation whose native session cannot resume starts a fresh provider session on its
-next turn. Its known residue: the Mate gives no receipt that intake closed, so a turn accepted
+next turn, and a turn that stopped answering is cut and continued after the restart. Its known residue: the Mate gives no receipt that intake closed, so a turn accepted
 between the second readiness read and the drain's close is interrupted, as `systemctl restart`
 interrupts it. The forced update is an operator's verb only: the Mate server never passes `--force`
 (MA-6). Steps 1 and "not there" of the keep job are unchanged.

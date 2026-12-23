@@ -452,8 +452,10 @@ line on what it waits on or why it refuses, optional (zcp never requires it), at
 the wire: zcp decodes at most 4096 bytes of either answer; a drain answer it cannot decode is no
 answer and records nothing, a readiness answer it cannot decode leaves `why` empty. zcp reads one
 word of them: a blocker whose text, after an optional leading `<id>: `, starts with `native resume `
-is overridable, the Mate's words for "a restart would not resume this conversation's native
-session", and the Mate keeps that prefix for such blockers only. Every other blocker, an unknown
+or is exactly `unresponsive run` is overridable. The first is the Mate's words for "a restart would
+not resume this conversation's native session", the second for a turn that stopped answering with no
+call open, which the restart cuts and continues (since Mate 0.16.900); the Mate keeps both for such
+blockers only. Every other blocker, an unknown
 one included, is live work. Only an operator's forced update (`docs/spec-mate.md` §2.1d) reads the word; every other question
 leaves both answers opaque.
 An automatic question leaves the server open and waits up to 10 minutes for it to be idle and quiet,
@@ -471,8 +473,8 @@ zcp accepts 1 or 2 in each. Every Mate zcp starts is at least
 admission, so zcp never probes for them.
 
 - **`POST drain` gains `force: true`** (optional, absent means false). With it the server passes the
-  overridable blockers (one that starts with `native resume `, or whose text after the first `: ` does,
-  protocol 1) and only those: `drained: true` once the
+  overridable blockers (one that starts with `native resume ` or is `unresponsive run`, or whose text
+  after the first `: ` does or is, protocol 1) and only those: `drained: true` once the
   other blockers are clear, otherwise `drained: false` naming the rest in `why`. A running turn is
   never overridable, and the Mate seals its engine on that same forced view. This replaces zcp's readiness-then-attended-drain sequence of the forced update.
 - **`POST exit` `{protocol: 2, bootId}`** is the fenced exit. In one synchronous step of its event
