@@ -89,6 +89,23 @@ func TestWhere_WGMainRun_ReadsTheStoredMainRunsOfAMate(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/where.go | && run.Commit != nil && run.AppVersionID == services[i].ActiveAppVersion.ID: → && run.Commit != nil:
+// witness: internal/tools/where.go | return ops.AppVersionName(*run.Commit), "" → return "", "Zerops did not name its version"
+func TestWhere_WGRunning_SaysWhatAStageRunsWhileANewerVersionIsItsLast(t *testing.T) {
+	t.Parallel()
+	commit := strings.Repeat("a", 40)
+	services := []platform.ServiceStack{runsTestService("apistage", 3000, "v-old")}
+	for _, tc := range []struct{ runs, version, unread string }{
+		{"v-old", "zcp " + commit, ""},
+		{"v-older", "", "Zerops did not name its version"},
+	} {
+		version, unread := stageVersionRead(services, "apistage", mate.Run{AppVersionID: tc.runs, Commit: &commit})
+		if version != tc.version || unread != tc.unread {
+			t.Errorf("the stored run of %s: version %q, unread %q, want %q, %q", tc.runs, version, unread, tc.version, tc.unread)
+		}
+	}
+}
+
 // witness: internal/tools/where.go | Task: lease.Task → Task: ""
 func TestWhere_WGTask_UsesEachBoundLeasesTask(t *testing.T) {
 	t.Parallel()
