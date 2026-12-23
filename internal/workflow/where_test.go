@@ -515,7 +515,7 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 }
 
 // witness: internal/workflow/where.go | call := `zerops_workflow action="describe-change" handover=true` → call := `zerops_workflow action="describe-change"`
-// witness: internal/workflow/where.go | expectedHead=<the commit you pushed> ` + handoverTry + ` → expectedHead=<the commit you pushed> `
+// witness: internal/workflow/where.go | const handoverTry = `try=[ → const handoverTry = `pages=[
 // witness: internal/workflow/change_step.go | case c.Next.Mates(hq.NextMergeMain) && !c.Elsewhere.Clash: → case !c.Elsewhere.Clash:
 // witness: internal/workflow/change_step.go | ". It builds again under the person's kept acceptance" → ""
 // witness: internal/workflow/change_step.go | case c.RecipeClashOnly && side.ClashTold(): → case false:
