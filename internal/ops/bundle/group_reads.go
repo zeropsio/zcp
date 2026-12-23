@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 )
 
 // What a tier's runtimes read of the project's services.
@@ -88,7 +90,27 @@ func newServiceReader(hosts []string) *serviceReader {
 // those of the setups it extends — by variable, then hostname. A body that
 // does not parse, or a setup it does not declare, reads nothing.
 func (sr *serviceReader) reads(body, setup string) []serviceRead {
-	if len(sr.addresses) == 0 || strings.TrimSpace(body) == "" || strings.TrimSpace(setup) == "" {
+	if len(sr.addresses) == 0 {
+		return nil
+	}
+	var out []serviceRead
+	for _, v := range setupVariables(body, setup) {
+		for _, host := range sr.hostsIn(v.value) {
+			out = append(out, serviceRead{variable: v.name, host: host})
+		}
+	}
+	return out
+}
+
+// setupVariable is one text variable of a setup: its block and key
+// (`run.envVariables.BOX_API_URL`) and its value.
+type setupVariable struct{ name, value string }
+
+// setupVariables is setup's build.envVariables, then its run.envVariables,
+// each with those of the setups it extends, by key. None for a body that does
+// not parse or a setup it does not declare.
+func setupVariables(body, setup string) []setupVariable {
+	if strings.TrimSpace(body) == "" || strings.TrimSpace(setup) == "" {
 		return nil
 	}
 	var doc struct {
@@ -111,15 +133,11 @@ func (sr *serviceReader) reads(body, setup string) []serviceRead {
 		{"build.envVariables", inheritedVars(bySetup, setup, func(x buildReadSetup) map[string]any { return x.Build.EnvVariables }, map[string]bool{})},
 		{"run.envVariables", inheritedVars(bySetup, setup, func(x buildReadSetup) map[string]any { return x.Run.EnvVariables }, map[string]bool{})},
 	}
-	var out []serviceRead
+	var out []setupVariable
 	for _, block := range blocks {
 		for _, key := range slices.Sorted(maps.Keys(block.vars)) {
-			value, ok := block.vars[key].(string)
-			if !ok {
-				continue
-			}
-			for _, host := range sr.hostsIn(value) {
-				out = append(out, serviceRead{variable: block.name + "." + key, host: host})
+			if value, ok := block.vars[key].(string); ok {
+				out = append(out, setupVariable{name: block.name + "." + key, value: value})
 			}
 		}
 	}
@@ -199,28 +217,24 @@ func (e *TierClosureError) Error() string {
 }
 
 // StageNamesInSetup is each variable of setup, in body, that reaches one of
-// stages — the application's stages in the Mate's project — by a name every
-// group environment gives another (GroupPromotedHostname): a service read
-// (serviceReader) or its public address. Said as `<variable> names "<stage>"`
-// from the setup such an environment builds (GroupEnvironmentSetup), by
-// variable. A tier refuses the service reads once the setup is on main
-// (groupTierClosure).
-func StageNamesInSetup(body, setup string, stages []string) []string {
-	renamed := slices.DeleteFunc(slices.Clone(stages), func(host string) bool { return GroupPromotedHostname(host) == host })
-	if len(renamed) == 0 {
-		return nil
+// names' parts — the application's stages in the Mate's project — by a name
+// every group environment gives another (GroupPromotedHostname): a service read
+// a tier's closure refuses once it is on main (serviceReader), or a value a
+// tier's variable is rewritten by (wiring.Names). Each is said as `<variable>
+// names "<stage>"`, read in the setup such an environment builds, which it
+// returns too (GroupEnvironmentSetup).
+func StageNamesInSetup(body, setup string, names wiring.Names) (built string, reads []string) {
+	built = GroupEnvironmentSetup(GroupRuntime{ZeropsYAMLBody: body}, setup)
+	names.Parts = slices.DeleteFunc(slices.Clone(names.Parts), func(host string) bool { return GroupPromotedHostname(host) == host })
+	sr := newServiceReader(names.Parts)
+	for _, v := range setupVariables(body, built) {
+		hosts := slices.Concat(sr.hostsIn(v.value), names.PointsAt(v.value))
+		slices.Sort(hosts)
+		for _, host := range slices.Compact(hosts) {
+			reads = append(reads, fmt.Sprintf("%s names %q", v.name, host))
+		}
 	}
-	built := GroupEnvironmentSetup(GroupRuntime{ZeropsYAMLBody: body}, setup)
-	sr := newServiceReader(renamed)
-	for host, address := range sr.addresses {
-		q := regexp.QuoteMeta(host)
-		sr.addresses[host] = regexp.MustCompile(address.String() + `|(?:^|[^A-Za-z0-9_.\-])` + q + `-(?:\$\{zeropsSubdomainHost\}|[a-z0-9.\-]+\.zerops\.app)`)
-	}
-	var out []string
-	for _, read := range sr.reads(body, built) {
-		out = append(out, fmt.Sprintf("%s names %q", read.variable, read.host))
-	}
-	return out
+	return built, reads
 }
 
 // closureGap is a read by a reader, through the setup it builds, of a service

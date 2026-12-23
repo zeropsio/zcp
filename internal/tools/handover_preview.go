@@ -10,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -26,8 +27,9 @@ type handoverCopy struct {
 	// changes, as its build reads it.
 	repo  string
 	asked ops.Affecting
-	// onMain reads the copy's zerops.yaml as main holds it.
-	onMain func(ctx context.Context, file string) (string, error)
+	// before reads the copy's zerops.yaml as main held it where the branch left
+	// main.
+	before func(ctx context.Context, file string) (string, error)
 	// status is the HTTP status a dev server of the copy answers, 0 for none.
 	status func(ctx context.Context, port int, path string) int
 }
@@ -39,8 +41,8 @@ func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, numb
 		broughtIn:   workflow.BornOnDraft(deps.StateDir, number) != nil,
 		repo:        repo,
 		asked:       asked,
-		onMain: func(ctx context.Context, file string) (string, error) {
-			return ops.ReadMainConfigFile(ctx, deps.SSH, held.name, held.root, file)
+		before: func(ctx context.Context, file string) (string, error) {
+			return ops.ReadConfigFileBeforeBranch(ctx, deps, held.name, held.root, file)
 		},
 		status: func(ctx context.Context, port int, path string) int {
 			return ops.LocalHTTPStatus(ctx, deps.SSH, held.name, port, path)
@@ -93,33 +95,33 @@ func (c handoverCopy) previewRefusal(ctx context.Context, body string, at topolo
 }
 
 // stageNamesRefusal refuses a changed part whose setup, in body kept as file,
-// reaches a part of the application (stages) by its name in this Mate's
+// reaches a part of the application (names) by its name in this Mate's
 // project: every Stage and Production runs the part under another name, so its
 // caller would not reach it there, while the Draft and its Preview show nothing
-// wrong. What main's setup already holds is no work of this change's, and a main
-// that did not read refuses nothing.
-func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, at topology.StageRef, stages []string) error {
+// wrong. What the setup held before the branch is no work of this change's, and
+// a read of it that failed refuses nothing.
+func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, at topology.StageRef, names wiring.Names) error {
 	if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) {
 		return nil
 	}
-	named := bundle.StageNamesInSetup(body, at.SetupName, stages)
-	if len(named) == 0 || c.onMain == nil {
+	setup, named := bundle.StageNamesInSetup(body, at.SetupName, names)
+	if len(named) == 0 || c.before == nil {
 		return nil
 	}
-	main, err := c.onMain(ctx, file)
+	before, err := c.before(ctx, file)
 	if err != nil {
 		return nil //nolint:nilerr // the recipe pass says it once the change is merged
 	}
-	held := bundle.StageNamesInSetup(main, at.SetupName, stages)
+	_, held := bundle.StageNamesInSetup(before, at.SetupName, names)
 	named = slices.DeleteFunc(named, func(line string) bool { return slices.Contains(held, line) })
 	if len(named) == 0 {
 		return nil
 	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s on this branch calls a part by the name it has only in this Mate's project: %s. A Stage and a Production made from this application run every part under another name, so the call would fail there, and trying this Draft does not show it.",
-			at.SetupName, file, strings.Join(named, "; ")),
-		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"]. Each environment then gets it with its own name for the part. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables; a part's own public address is ${zeropsSubdomain}. The dev pool's setup keeps its line. Then commit, push and hand over again.",
-			at.Hostname, at.Hostname, at.SetupName))
+			setup, file, strings.Join(named, "; ")),
+		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"]. zcp carries it into the application's recipe, and a Stage or Production made from it gets it with its own name for the part; one that runs already needs it set there. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
+			at.Hostname, at.Hostname, setup))
 }
 
 // serversOf are the declared dev servers of pool that listen.

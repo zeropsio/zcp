@@ -202,12 +202,18 @@ func ReadRepoConfigFile(ctx context.Context, ssh SSHDeployer, hostname, dir stri
 	return file, body, nil
 }
 
-// ReadMainConfigFile reads file of hostname's dir as origin's main holds it, ""
-// when main holds none.
-func ReadMainConfigFile(ctx context.Context, ssh SSHDeployer, hostname, dir, file string) (string, error) {
-	out, err := ssh.ExecSSH(ctx, hostname, "git -C "+shellQuote(cmp.Or(dir, LeaseWorkDir))+" show "+shellQuote("refs/remotes/origin/main:./"+file)+" 2>/dev/null || true")
+// ReadConfigFileBeforeBranch reads file of the HQ repository checked out in
+// hostname's dir as it stood on main where the branch checked out there left
+// it, "" when main held none; a read that did not run is an error, never "".
+// A blobless checkout fetches the old content from HQ (LeaseDeps.gitSSH).
+func ReadConfigFileBeforeBranch(ctx context.Context, d LeaseDeps, hostname, dir, file string) (string, error) {
+	g := leaseGitRead + shellQuote(cmp.Or(dir, LeaseWorkDir))
+	out, err := d.gitSSH(true).ExecSSH(ctx, hostname,
+		"base=$("+g+" merge-base HEAD refs/remotes/origin/main); case $? in 0) ;; 1) exit 0;; *) exit 3;; esac; "+
+			"held=$("+g+" ls-tree --name-only \"$base\" -- "+shellQuote(file)+") || exit 3; "+
+			"[ -n \"$held\" ] || exit 0; "+g+" show \"$base:\"./"+shellQuote(file))
 	if err != nil {
-		return "", fmt.Errorf("read main's %s on %s: %w", file, hostname, err)
+		return "", fmt.Errorf("read %s before the branch on %s: %w", file, hostname, err)
 	}
 	return string(out), nil
 }

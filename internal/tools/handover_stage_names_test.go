@@ -15,17 +15,18 @@ import (
 
 // HC-STAGENAME — a hand-over whose stage setup calls a part by the name it has
 // only in the Mate's project is refused before HQ hears it.
-// witness: internal/tools/handover_preview.go | main, err := c.onMain(ctx, file) → main, err := body, error(nil)
+// witness: internal/tools/handover_preview.go | setup, named := bundle.StageNamesInSetup(body, at.SetupName, names) → setup, named := at.SetupName, []string(nil)
 // witness: internal/tools/handover_preview.go | return slices.Contains(held, line) → return false && slices.Contains(held, line)
 // witness: internal/tools/handover_preview.go | if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) { → if false {
+// witness: internal/ops/bundle/group_reads.go | names.PointsAt(v.value)) → names.PointsAt(""))
 // witness: internal/ops/bundle/group_reads.go | return GroupPromotedHostname(host) == host → return false && GroupPromotedHostname(host) == host
 func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T) {
 	t.Parallel()
 	const own = "http://apistage:3000"
 	for _, tt := range []struct {
-		name, web, main, stated string // web, main: API_URL of setup web on the branch and on main
-		mainUnread, notRunning  bool
-		refused                 bool
+		name, web, before, stated string // web, before: API_URL of setup web on the branch and before it
+		unread, notRunning        bool
+		refused                   bool
 	}{
 		{name: "the part's address on the project network", web: own, refused: true},
 		{name: "a reference to the part", web: "http://${apistage_hostname}:3000", refused: true},
@@ -33,8 +34,9 @@ func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T)
 		{name: "its public address written out", web: "https://apistage-2280-3000.prg1.zerops.app", refused: true},
 		{name: "a variable of the stage", web: "${PART_API_URL}"},
 		{name: "a part every environment runs under the same name", web: "http://auth:3000"},
-		{name: "a line main already holds", web: own, main: own},
-		{name: "a main that did not read", web: own, mainUnread: true},
+		{name: "the part's bare hostname", web: "apistage", refused: true},
+		{name: "a line the setup held before the branch", web: own, before: own},
+		{name: "a setup before the branch that did not read", web: own, unread: true},
 		{name: "a part the hand-over leaves out", web: own, stated: "apistage"},
 		{name: "a part with no stage to hold a variable yet", web: own, notRunning: true},
 	} {
@@ -52,7 +54,7 @@ func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T)
 			}
 			yaml := func(api string) string {
 				return "zerops:\n  - setup: web\n    build:\n      base: nodejs@22\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      envVariables:\n        API_URL: " + api +
-					"\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: node server.js\n"
+					"\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: node server.js\n  - setup: webpreview\n    extends: web\n    run:\n      envVariables:\n        FRAME_ANCESTORS: https://mate.zerops.app\n"
 			}
 			var services []platform.ServiceStack
 			if !tt.notRunning {
@@ -64,13 +66,13 @@ func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T)
 			}
 			held := handoverCopy{pool: "webpool", repo: "app", asked: asked,
 				status: func(context.Context, int, string) int { return 200 },
-				onMain: func(context.Context, string) (string, error) {
-					if tt.mainUnread {
+				before: func(context.Context, string) (string, error) {
+					if tt.unread {
 						return "", errors.New("ssh: no answer")
 					}
-					return yaml(tt.main), nil
+					return yaml(tt.before), nil
 				}}
-			deps := ops.LeaseDeps{Client: platform.NewMock().WithServices(services), ProjectID: "proj-1", StateDir: stateDir}
+			deps := ops.LeaseDeps{Client: platform.NewMock().WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "2280.prg1.zerops.app"}).WithServices(services), ProjectID: "proj-1", StateDir: stateDir}
 			_, err := handoverDeployChecks(t.Context(), deps, "app-1", "app", "zerops.yaml", yaml(tt.web), held)
 			if !tt.refused {
 				if err != nil {

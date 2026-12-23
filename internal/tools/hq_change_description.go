@@ -22,6 +22,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -976,15 +977,18 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the build that takes it in meets it.",
 			what, maskReviewLogCredentials(platform.WordsOf(err)), file)
 	}
-	var appStages []string
+	var names wiring.Names
 	for _, meta := range metas {
 		if meta.HQ != nil && meta.HQ.AppID == appID {
-			appStages = append(appStages, meta.StageHostnames()...)
+			names.Parts = append(names.Parts, meta.StageHostnames()...)
 		}
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, deps.Client, deps.ProjectID)
 	if err != nil {
 		return unchecked("which services the project runs", err), nil
+	}
+	if project, err := deps.Client.GetProject(ctx, deps.ProjectID); err == nil && project != nil {
+		names.SubdomainHost = ops.ProjectSubdomainHost(ctx, deps.Client, project.SubdomainHost, services)
 	}
 	var said []string
 	answering := true // after one unanswered Zerops check, the later setups get zcp's own check only
@@ -999,7 +1003,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		if err != nil {
 			continue
 		}
-		if err := held.stageNamesRefusal(ctx, file, body, stage, appStages); err != nil {
+		if err := held.stageNamesRefusal(ctx, file, body, stage, names); err != nil {
 			return "", err
 		}
 		warnings, err := ops.ValidateZeropsYmlContent([]byte(body), file, stage.SetupName, target.ServiceStackTypeInfo.ServiceStackTypeVersionName, ops.DeployClassCross)
