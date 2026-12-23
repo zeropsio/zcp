@@ -141,20 +141,23 @@ func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *
 			"    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n    REGION: eu\n    SCRATCH: x\n" + services}},
 	}
 	reads := func(key string) bool { return key != "SCRATCH" }
-	tests := []struct{ name, main, want string }{
+	tests := []struct {
+		name, main, want string
+		carried          []string
+	}{
 		{"no vault yet", "project:\n  name: shop\n\n# The services.\n" + services,
-			"#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n    REGION: eu\n\n# The services.\n" + services},
+			"#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n    REGION: eu\n\n# The services.\n" + services, []string{"API_SECRET", "REGION"}},
 		{"a vault with one of them in another case", "project:\n  name: shop\n  vault:\n    region: us\n" + services,
-			"#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    region: us\n    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n" + services},
+			"#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    region: us\n    API_SECRET:\n      value: " + generator + "\n      sensitive: true\n" + services, []string{"API_SECRET"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			own := tiers
 			own.main = map[string]string{path: tt.main}
-			planned, carries := own.links(true, reads)
-			if !carries || len(planned) != 1 || planned[0].body != tt.want {
-				t.Errorf("carries = %v, tiers = %+v, want\n%s", carries, planned, tt.want)
+			planned, carried := own.links(true, reads)
+			if !slices.Equal(carried, tt.carried) || len(planned) != 1 || planned[0].body != tt.want {
+				t.Errorf("carried = %v, tiers = %+v, want\n%s", carried, planned, tt.want)
 			}
 		})
 	}
@@ -166,7 +169,8 @@ func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *
 // person who closes the proposal is not asked again.
 // witness: internal/tools/hq_recipe_follow.go | peek.Action == actionRetire || peek.Action == actionDescribeChange, records → peek.Action == actionRetire, records
 // witness: internal/tools/hq_recipe_links.go | body, err := recipeDraftSetup(ctx, comp, in.Repo, change.Branch) → body, err := "", error(nil)
-// witness: internal/tools/hq_recipe_links.go | if t.lacksShared() && !declined(recipeTitled(recipeVariablesTitle)) { → if t.lacksShared() {
+// witness: internal/tools/hq_recipe_links.go | if t.lacksShared() && !declined(recipeSharedTitled) { → if t.lacksShared() {
+// witness: internal/tools/hq_recipe_links.go | if title != under && written.other == nil && !written.edited { → if false {
 func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeItMerges(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
@@ -190,8 +194,8 @@ func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeI
 	said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
 
 	change := lab.hq.changeIn(hq.RecipeRepo, 3)
-	if change == nil || change.Title != recipeVariablesTitle {
-		t.Fatalf("change #3 = %+v, want the variable proposed as %q (said %q)", change, recipeVariablesTitle, said)
+	if want := "Add API_SHARED_SECRET to the app's environments"; change == nil || change.Title != want {
+		t.Fatalf("change #3 = %+v, want the variable proposed as %q (said %q)", change, want, said)
 	}
 	for _, tier := range hq.RecipeTierPaths {
 		body := lab.hq.recipeFiles(recipeBranch(3))[tier]
@@ -201,6 +205,16 @@ func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeI
 		if strings.Contains(body, own) {
 			t.Errorf("%s carries the Mate's own value", tier)
 		}
+	}
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET} ${DIGEST_TOKEN")})
+	client = client.WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: own, Type: platform.ProjectEnvUser, Sensitive: true},
+		{Key: "DIGEST_TOKEN", Content: own, Type: platform.ProjectEnvUser, Sensitive: true},
+	})
+	said = lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
+	if change, want := lab.hq.changeIn(hq.RecipeRepo, 3), "Add API_SHARED_SECRET and DIGEST_TOKEN to the app's environments"; change.Title != want {
+		t.Errorf("change #3 with a second variable is titled %q, want %q (said %q)", change.Title, want, said)
 	}
 
 	lab.hq.closeChange(hq.RecipeRepo, 3)
