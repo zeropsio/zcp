@@ -6210,7 +6210,7 @@ keeping only a plain-word user: any random value serves it, and each environment
 any other name may be a third party's, and is set by hand. So is generated, whatever its name, a
 value zcp drew whole at random itself: `zerops_env action="set"` records the row it wrote under
 zcp's state (`generated-envs`, never the value), and a value written since is judged like any other
-(`TestGroupRecipeFollow_NPGenerated_ASecretZcpDrewIsDrawnAnewEverywhere`).
+(`TestGroupRecipeFollow_NPDrawnAnew_ASecretZcpDrewIsDrawnAnewEverywhere`).
 Every other secret a person set by hand — a vendor's key, an OAuth client's ID or secret, a
 password (a person signs in with it or another service checks it: `SMTP_PASS` is the mail
 provider's, and no name tells the one from the other), an opaque value — no random value serves,

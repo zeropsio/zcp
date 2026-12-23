@@ -962,11 +962,11 @@ func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T)
 	}
 }
 
-// HC-ZEROPSCHECK: a Draft over two repositories is checked in both copies,
+// HC-CHECKEDCOPIES: a Draft over two repositories is checked in both copies,
 // and what the other repository's copy fails names that copy.
 // witness: internal/tools/hq_change_description.go | 		copies[repo] = other → 		_ = other
 // witness: internal/tools/hq_change_description.go | 		if repo != target.Repo { → 		if repo == target.Repo {
-func TestDescribeChange_HCZeropsCheck_TheOtherRepositorysCopyIsCheckedToo(t *testing.T) {
+func TestDescribeChange_HCCheckedCopies_TheOtherRepositorysCopyIsCheckedToo(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
 		t.Errorf("a handover whose second zerops.yaml is refused sent %s %s", req.Method, req.URL.Path)

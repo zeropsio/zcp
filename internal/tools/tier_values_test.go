@@ -111,7 +111,7 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 // the code's first: the variable is there before that main is deployed.
 //
 // witness: internal/tools/tier_values.go | fmt.Fprintf(&mains, "%s %s\n", repo.Name, *repo.MainHead) → if repo.Name == hq.RecipeRepo { mains.WriteString(*repo.MainHead) }
-func TestPreviewPass_MRValues_TheCodesMainHeardBeforeTheRecipes(t *testing.T) {
+func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.T) {
 	t.Parallel()
 	older, main := strings.Repeat("b", 40), strings.Repeat("c", 40)
 	recipeOlder, recipeMain := strings.Repeat("3", 40), strings.Repeat("4", 40)
