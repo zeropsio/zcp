@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -22,6 +23,21 @@ func artifactRefusal(format string, args ...any) error {
 	return platform.NewPlatformError(platform.ErrInvalidParameter, fmt.Sprintf(format, args...),
 		"Publish one file, or a built folder with its index.html, such as dist: static files only.")
 }
+
+// keptPage is a page zerops_publish_page keeps (PublishPage).
+var keptPage = regexp.MustCompile(`/\.zcp/state/` + pagesDir + `/page-[0-9a-f]+\.html$`)
+
+// pageHead gives a kept page, at a link, the colours it takes from the
+// conversation it was made for (internal/content/templates/agents_pages.md):
+// the Mate app's own, light or dark as the reader's device is. The parser
+// folds the page's own doctype and head into this one.
+const pageHead = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>` +
+	`:root{color-scheme:light dark;--background:oklch(0.985 0.002 255);--foreground:oklch(0.218 0 0);--card:oklch(1 0 0);--card-foreground:oklch(0.218 0 0);` +
+	`--muted:oklch(0.968 0.004 236);--muted-foreground:oklch(0.518 0.018 239);--border:oklch(0.907 0 0);--primary:oklch(0.56 0.158 250);--primary-foreground:oklch(1 0 0);` +
+	`--accent:oklch(0.962 0.004 236);--accent-foreground:oklch(0.218 0 0);--destructive:oklch(0.58 0.2 27);--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,monospace}` +
+	`@media (prefers-color-scheme:dark){:root{--background:oklch(0.165 0.005 174);--foreground:oklch(0.945 0.006 170);--card:oklch(0.208 0.008 182);--card-foreground:oklch(0.945 0.006 170);` +
+	`--muted:oklch(0.216 0.009 184);--muted-foreground:oklch(0.738 0.018 174);--border:oklch(0.296 0.013 180);--accent:oklch(0.281 0.012 179);--accent-foreground:oklch(0.945 0.006 170);--destructive:oklch(0.7 0.18 25)}}` +
+	`html,body{background:var(--background);color:var(--foreground);font-family:var(--font-sans)}body{margin:0}</style>`
 
 // ArtifactFiles reads what path names in the project cwd: one file, or every
 // file of a folder at its path within it. Anyone with the link reads an
@@ -47,6 +63,9 @@ func ArtifactFiles(cwd, path string) (files []hq.ArtifactFile, leftOut []string,
 		data, err := reader.read(path, root)
 		if err != nil {
 			return nil, nil, err
+		}
+		if keptPage.MatchString(filepath.ToSlash(root)) {
+			return []hq.ArtifactFile{{Path: "index.html", Bytes: append([]byte(pageHead), data...)}}, nil, nil
 		}
 		return []hq.ArtifactFile{{Path: filepath.Base(root), Bytes: data}}, nil, nil
 	}

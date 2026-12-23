@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +56,36 @@ func TestArtifactFiles_AFInside_NothingOutsideTheProjectIsPublished(t *testing.T
 		if files, _, err := ArtifactFiles(cwd, path); err == nil {
 			t.Errorf("%s: published %d files, want a refusal", path, len(files))
 		}
+	}
+}
+
+// witness: internal/ops/artifact.go | if keptPage.MatchString(filepath.ToSlash(root)) { → if keptPage.MatchString(path) && path == "" {
+func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *testing.T) {
+	t.Parallel()
+	cwd := t.TempDir()
+	html := `<style>h1{color:var(--primary)}</style><h1>Plan</h1>`
+	page, err := PublishPage(filepath.Join(cwd, ".zcp", "state"), cwd, PageInput{Title: "Plan", HTML: html})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _, err := ArtifactFiles(cwd, page.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := string(files[0].Bytes)
+	if len(files) != 1 || files[0].Path != "index.html" || !strings.HasSuffix(sent, html) {
+		t.Fatalf("published %d files, %s: %s", len(files), files[0].Path, sent)
+	}
+	// What agents_pages.md tells an agent a page takes from the conversation.
+	for _, name := range []string{"--background", "--foreground", "--muted-foreground", "--border", "--primary", "--accent"} {
+		if !strings.Contains(sent, name+":") {
+			t.Errorf("%s has no value at the link", name)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "own.html"), []byte(html), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if own, _, err := ArtifactFiles(cwd, "own.html"); err != nil || string(own[0].Bytes) != html || own[0].Path != "own.html" {
+		t.Errorf("a person's own page: %+v, %v", own, err)
 	}
 }
