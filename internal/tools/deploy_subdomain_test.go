@@ -829,7 +829,7 @@ func (c personAt) GetService(ctx context.Context, serviceID string) (*platform.S
 }
 
 // witness: internal/tools/deploy_subdomain.go | if now != rec { → if false {
-// witness: internal/tools/deploy_subdomain.go | if rec.Intent != topology.PublicAccessNone { → if true {
+// witness: internal/tools/deploy_subdomain.go | if err != nil || rec.Intent != topology.PublicAccessNone { → if err != nil || true {
 // witness: internal/tools/deploy_subdomain.go | if rec.Intent == topology.PublicAccessNone && obs.Observed.Subdomain == topology.SubdomainOn { → if false {
 func TestEnsurePublicAccess_MRCloseWins_APersonsCloseOutlastsZcpsOwnSwitch(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.

@@ -62,23 +62,30 @@ type Finisher func(ctx context.Context, kept *keptCall) *mcp.CallToolResult
 // it knows them already.
 func keepCall(ctx context.Context, tool string, steps any, processIDs ...string) *keptCall {
 	h := handedCallsOf(ctx)
-	if h.StateDir == "" {
+	kept := keepSteps(h.StateDir, h.ProjectID, tool, steps, processIDs...)
+	if handed, ok := ctx.Value(handedCallKey{}).(*handedCall); ok && kept != nil {
+		handed.kept = kept
+	}
+	return kept
+}
+
+// keepSteps is keepCall for steps zcp takes inside a call or with no call at
+// all, as the Mate's service does: no wait of a caller finds them.
+func keepSteps(stateDir, projectID, tool string, steps any, processIDs ...string) *keptCall {
+	if stateDir == "" {
 		return nil
 	}
-	dir := filepath.Join(h.StateDir, keptCallsDir)
+	dir := filepath.Join(stateDir, keptCallsDir)
 	id := fmt.Sprintf("%s-%d-%d", tool, os.Getpid(), time.Now().UnixNano())
 	kept, err := holdKeptCall(filepath.Join(dir, id+".json"))
 	if err == nil && kept != nil {
-		kept.record = keptRecord{Tool: tool, ProjectID: h.ProjectID, ProcessIDs: processIDs, KeptAt: time.Now().UTC()}
+		kept.record = keptRecord{Tool: tool, ProjectID: projectID, ProcessIDs: processIDs, KeptAt: time.Now().UTC()}
 		err = kept.setSteps(steps)
 	}
 	if err != nil {
 		kept.done()
 		fmt.Fprintf(os.Stderr, "zcp: %s is not kept for another zcp: %v\n", tool, err)
 		return nil
-	}
-	if handed, ok := ctx.Value(handedCallKey{}).(*handedCall); ok {
-		handed.kept = kept
 	}
 	return kept
 }
@@ -176,6 +183,9 @@ func (k *keptCall) done() {
 
 // release lets another zcp take the call up.
 func (k *keptCall) release() {
+	if k == nil {
+		return
+	}
 	_ = unlockFile(k.lock)
 	_ = k.lock.Close()
 }

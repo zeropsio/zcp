@@ -132,6 +132,9 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 				return
 			}
 			if d, ok := deps(ctx); ok {
+				// No serve may run on the Mate for hours, and a closed address is public until its undo.
+				(&HandedCalls{StateDir: d.stateDir, ProjectID: d.rt.ProjectID, Finishers: map[string]Finisher{
+					keptSwitchOn: switchOnFinisher(d.client, d.rt.ProjectID, d.stateDir)}}).TakeUp(ctx)
 				published := func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }
 				worked := readWakesWorked(d.stateDir)
 				lines, done := previewPass(ctx, d, read, worked.due(read.Wakes()), published)

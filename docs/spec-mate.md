@@ -2926,7 +2926,7 @@ opens it again: zcp reads it on, with no newer request to switch it off. A reque
 it, since closing a subdomain that is already off starts no process. zcp also records what it
 observes before each deploy, since that history is short: a person's close stays closed through a `main` without a port, and an address a person
 opened again comes back after one. A person's close made while zcp switches the subdomain on wins: zcp
-switches it off again (MR-CLOSEWINS). A commit whose deploy failed on the stage is left failed until `main`
+switches it off again (MR-CLOSEWINS), also when the zcp that switched it on ended before that (MR-CLOSEKEPT). A commit whose deploy failed on the stage is left failed until `main`
 moves, and a part whose setups `main` does not hold yet stays as its birth left it. Nothing else
 deploys a stage half in a Mate: a Preview build writes only its change's own services, and the
 agent's tools refuse a stage half as a deploy target (`docs/spec-workflows.md` §8 DP-8).

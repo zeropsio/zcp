@@ -232,10 +232,10 @@ func IsPlatformSubdomain(domain string) bool {
 }
 
 // AskedSubdomain answers what the newest request to switch serviceID's
-// subdomain asked for (subdomainSwitches.asked).
-func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serviceID string) (topology.SubdomainState, error) {
+// subdomain asked for (subdomainSwitches.asked), and its process.
+func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serviceID string) (asked topology.SubdomainState, processID string, err error) {
 	switches, err := readSubdomainSwitches(ctx, client, projectID, serviceID)
-	return switches.asked, err
+	return switches.asked, switches.newest, err
 }
 
 // subdomainSwitches is what the project's process list says about one
@@ -245,6 +245,8 @@ type subdomainSwitches struct {
 	// ended, and "" when the list holds none. Zerops starts no process when it
 	// switches a subdomain off itself, as a version with no HTTP port goes live.
 	asked topology.SubdomainState
+	// newest is that request's process.
+	newest string
 	// enabling is the process that is switching the subdomain on now, or "".
 	enabling string
 }
@@ -272,7 +274,7 @@ func readSubdomainSwitches(ctx context.Context, client platform.Client, projectI
 		if !created.After(newest) {
 			continue
 		}
-		newest, out.asked = created, topology.SubdomainOff
+		newest, out.newest, out.asked = created, p.ID, topology.SubdomainOff
 		if action == liveOpActionSubdomainEnable {
 			out.asked = topology.SubdomainOn
 		}

@@ -28,6 +28,7 @@ type KeptCallDeps struct {
 // each through the same steps its own call takes.
 func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
 	return map[string]Finisher{
+		keptSwitchOn: switchOnFinisher(d.Client, d.ProjectID, d.StateDir),
 		keptDeploySSH: finisherOf(func(ctx context.Context, steps deploySSHSteps) *mcp.CallToolResult {
 			steps.Deploy.Resumed()
 			return finishDeploySSH(ctx, d.Client, d.HTTPClient, d.SSH, d.LogFetcher, d.RtInfo, d.ProjectID, d.StateDir, steps, true, nil)

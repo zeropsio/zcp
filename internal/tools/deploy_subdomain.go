@@ -153,7 +153,10 @@ func recordPublicAccess(ctx context.Context, client platform.Client, projectID, 
 	}
 	obs.Observed.Portless = portless
 	if rec.Intent == topology.PublicAccessNone && obs.Observed.Subdomain == topology.SubdomainOn {
-		if obs.Observed.Asked, err = ops.AskedSubdomain(ctx, client, projectID, svc.ID); err != nil {
+		if switchOnKept(stateDir, svc.Name) { // zcp opened it, and its undo is still to come
+			return obs, rec, nil
+		}
+		if obs.Observed.Asked, _, err = ops.AskedSubdomain(ctx, client, projectID, svc.ID); err != nil {
 			return obs, rec, fmt.Errorf("read who switched the subdomain of %s: %w", svc.Name, err)
 		}
 	}
@@ -240,12 +243,21 @@ func ensurePublicAccessAt(
 
 	enabledNow := false
 	if topology.ShouldAutoEnableSubdomain(rec, obs.Observed) {
-		subRes, enableErr := switchPublicSubdomain(ctx, client, projectID, hostname, actionEnable)
+		var kept *keptCall
+		if meta != nil {
+			kept = keepSteps(stateDir, projectID, keptSwitchOn, hostname)
+		}
+		subRes, enableErr := switchPublicSubdomain(ctx, client, projectID, hostname, actionEnable, kept)
 		var closed bool
 		if meta != nil {
 			var err error
 			rec, closed, err = settleSwitchedOn(ctx, client, projectID, stateDir, hostname, enableErr == nil)
 			enableErr = errors.Join(enableErr, err)
+			if err != nil {
+				kept.release()
+			} else {
+				kept.done()
+			}
 		}
 		switch {
 		case closed:
@@ -319,8 +331,9 @@ func ensurePublicAccessAt(
 	}
 }
 
-// switchPublicSubdomain switches the subdomain and waits for its process, by its id.
-func switchPublicSubdomain(ctx context.Context, client platform.Client, projectID, hostname, action string) (*ops.SubdomainResult, error) {
+// switchPublicSubdomain switches the subdomain and waits for its process, by
+// its id. kept, when there is one, names that process before the wait.
+func switchPublicSubdomain(ctx context.Context, client platform.Client, projectID, hostname, action string, kept *keptCall) (*ops.SubdomainResult, error) {
 	result, err := ops.Subdomain(ctx, client, projectID, hostname, action)
 	if err != nil {
 		return nil, fmt.Errorf("%s subdomain: %w", action, err)
@@ -329,6 +342,7 @@ func switchPublicSubdomain(ctx context.Context, client platform.Client, projectI
 	if process == nil { // The direct read in ops.Subdomain found the route already as asked.
 		return result, nil
 	}
+	kept.name([]string{process.ID})
 	if ops.IsProcessLive(process.Status) {
 		// The platform returns an accepted process before changing the route.
 		// A failed operation must leave the enable-once stamp unset, and one
@@ -350,22 +364,29 @@ func switchPublicSubdomain(ctx context.Context, client platform.Client, projectI
 // switches it off again, also after a switch-on whose end it could not see,
 // and answers closed.
 func settleSwitchedOn(ctx context.Context, client platform.Client, projectID, stateDir, hostname string, opened bool) (rec topology.PublicAccessRecord, closed bool, err error) {
-	rec, err = workflow.ChangePublicAccess(stateDir, hostname, func(now topology.PublicAccessRecord) topology.PublicAccessRecord {
+	rec, err = recordSwitchedOn(stateDir, hostname, opened)
+	if err != nil || rec.Intent != topology.PublicAccessNone {
+		return rec, false, err
+	}
+	if _, err := switchPublicSubdomain(ctx, client, projectID, hostname, actionDisable, nil); err != nil {
+		return rec, false, fmt.Errorf("the subdomain of %s was closed while zcp switched it on and may still be public, close it with zerops_subdomain action=disable: %w", hostname, err)
+	}
+	return rec, true, nil
+}
+
+// recordSwitchedOn stamps a switch-on of zcp's own that opened the subdomain,
+// and answers the record as it stands.
+func recordSwitchedOn(stateDir, hostname string, opened bool) (topology.PublicAccessRecord, error) {
+	rec, err := workflow.ChangePublicAccess(stateDir, hostname, func(now topology.PublicAccessRecord) topology.PublicAccessRecord {
 		if !opened {
 			return now
 		}
 		return stampedPublicAccess(now)
 	})
 	if err != nil {
-		return rec, false, fmt.Errorf("zcp's switch-on of the subdomain of %s is not recorded: %w", hostname, err)
+		return rec, fmt.Errorf("zcp's switch-on of the subdomain of %s is not recorded: %w", hostname, err)
 	}
-	if rec.Intent != topology.PublicAccessNone {
-		return rec, false, nil
-	}
-	if _, err := switchPublicSubdomain(ctx, client, projectID, hostname, actionDisable); err != nil {
-		return rec, false, fmt.Errorf("the subdomain of %s was closed while zcp switched it on and may still be public, close it with zerops_subdomain action=disable: %w", hostname, err)
-	}
-	return rec, true, nil
+	return rec, nil
 }
 
 // isDeferredStartTarget reports whether hostname is a deferred-start runtime
