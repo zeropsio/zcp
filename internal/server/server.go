@@ -224,7 +224,10 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	}
 
 	receive, send := keepAlive(keepAliveInterval, keepAliveGap)
-	srv.AddReceivingMiddleware(s.observe(), s.followRecipe(), s.followRepos(), receive, (&tools.HandedCalls{}).Middleware, decodeStringifiedArguments(), alwaysLoadTools())
+	// A call with follow=false answers from HandedCalls while the rest of it
+	// runs on: what watches calls stands inside, so it sees each call's end.
+	handed := &tools.HandedCalls{Go: s.background.Go}
+	srv.AddReceivingMiddleware(receive, handed.Middleware, s.observe(), s.followRecipe(), s.followRepos(), decodeStringifiedArguments(), alwaysLoadTools())
 	srv.AddSendingMiddleware(send)
 	s.registerTools() //nolint:contextcheck // registerTools wires a lazy background schema provider (schemaCache.Get(context.Background())); no request context applies at startup wiring time
 

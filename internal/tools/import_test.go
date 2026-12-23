@@ -138,6 +138,7 @@ func TestImportTool_PFHandBackAll_NamesEveryProcess(t *testing.T) {
 			WithProcess(&platform.Process{ID: "hb-import-1", Status: platform.ProcessStatusRunning}).
 			WithProcess(&platform.Process{ID: "hb-import-2", Status: platform.ProcessStatusRunning})
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		srv.AddReceivingMiddleware((&HandedCalls{}).Middleware)
 		RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
 		text := getTextContent(t, callTool(t, srv, "zerops_import", map[string]any{"follow": false,
 			"content": "services:\n  - hostname: api\n    type: nodejs@20\n  - hostname: db\n    type: postgresql@16\n"}))

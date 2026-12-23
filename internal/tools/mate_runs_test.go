@@ -260,6 +260,25 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	})
 }
 
+// witness: internal/tools/preview_pass.go | name, ok := names[versionID] → name, ok := "", names != nil
+// witness: internal/tools/mate_runs.go | read.failures[svc.ID], _ = versionName(ctx, p.client, p.projectID, svc.ID, failedID, read.processes) → _ = failedID
+func TestMateRuns_MRNameGone_NamesWhatRunsAndWhatFailedOnceTheirBuildsAreNotListed(t *testing.T) {
+	t.Parallel()
+	older, failed := strings.Repeat("a", 40), strings.Repeat("f", 40)
+	stage := runsTestService("apistage", 3000, "v-old")
+	versions := []platform.AppVersionEvent{
+		{ID: "v-fail", ServiceStackID: stage.ID, Status: platform.BuildStatusDeployFailed, Name: "zcp " + failed, Created: "2026-02-02T10:00:00Z"},
+		{ID: "v-old", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older, Created: "2026-02-01T10:00:00Z"},
+	}
+	mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+		WithServices([]platform.ServiceStack{stage}).WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
+	read := mateRunsRead{metas: []*workflow.ServiceMeta{runsTestPair("api", "", "apistage")}}
+	mateRuns{client: mock, projectID: "project"}.readZerops(t.Context(), &read)
+	if read.err != nil || read.names[stage.ID] != "zcp "+older || read.failures[stage.ID] != "zcp "+failed {
+		t.Errorf("what runs is named %q, what failed %q (%v), want %s and %s", read.names[stage.ID], read.failures[stage.ID], read.err, older, failed)
+	}
+}
+
 // witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil → runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, runs[i].Address, nil
 // witness: internal/tools/mate_runs.go | log: log, launch: true} → log: log, launch: false}
 // witness: internal/tools/mate_runs.go | runs[i].AppVersionID, runs[i].Listeners, runs[i].FailedCommit = "", nil, "" → runs[i].AppVersionID, runs[i].Listeners = "", nil
@@ -826,7 +845,8 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 
 // witness: internal/tools/preview_pass.go | if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() { → if main == "" || stage.SetupName == "" || i < 0 {
 // witness: internal/tools/preview_pass.go | case found.seen != seenAbsent: → case found.seen == seenActive:
-// witness: internal/tools/preview_pass.go | return topology.VersionBuiltFrom(*svc.ActiveAppVersion.Name, commit), true → return topology.AppVersionCommit(*svc.ActiveAppVersion.Name) == commit, true
+// witness: internal/tools/preview_pass.go | if topology.VersionBuiltFrom(running, s.main) { → if topology.AppVersionCommit(running) == s.main {
+// witness: internal/tools/preview_pass.go | return versionName(ctx, d.client, d.rt.ProjectID, svc.ID, svc.ActiveAppVersion.ID, processes) → return "", fmt.Errorf("%d builds name no version", len(processes))
 func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	t.Parallel()
 	main := strings.Repeat("c", 40)
@@ -854,6 +874,13 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		{built("barestage", "v-bare"), []platform.AppVersionEvent{{ID: "v-bare", Status: platform.AppVersionStatusActive, Name: main}}, false},
 		{built("dirtystage", "v-dirty"), []platform.AppVersionEvent{{ID: "v-dirty", Status: platform.AppVersionStatusActive, Name: "main " + main[:7] + "-dirty"}}, true},
 		{unborn, nil, false},
+		// Zerops names a service by its last deploy, here a failed one of another commit: what runs is still told.
+		{built("afterfailstage", "v-old4"), []platform.AppVersionEvent{
+			{ID: "v-fail4", Status: platform.BuildStatusDeployFailed, Name: "zcp " + strings.Repeat("d", 40)},
+			{ID: "v-old4", Status: platform.AppVersionStatusActive, Name: "zcp " + strings.Repeat("b", 40)}}, true},
+		{built("mainfailstage", "v-run5"), []platform.AppVersionEvent{
+			{ID: "v-fail5", Status: platform.BuildStatusDeployFailed, Name: "zcp " + strings.Repeat("d", 40)},
+			{ID: "v-run5", Status: platform.AppVersionStatusActive, Name: "zcp " + main}}, false},
 	}
 	meta := runsTestPair("api", "", "")
 	meta.Stages = nil

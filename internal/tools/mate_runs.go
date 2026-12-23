@@ -656,11 +656,15 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 				failedID = newest.ID
 			}
 		}
-		if svc.ActiveAppVersion != nil && svc.ActiveAppVersion.Name != nil {
-			read.names[svc.ID] = *svc.ActiveAppVersion.Name
+		// A name that could not be read is left out: the value says no
+		// commit then, and the next read brings it.
+		if active := svc.ActiveAppVersion; active != nil && active.Name != nil {
+			read.names[svc.ID] = *active.Name
+		} else if active != nil {
+			read.names[svc.ID], _ = versionName(ctx, p.client, p.projectID, svc.ID, active.ID, read.processes)
 		}
 		if failedID != "" {
-			read.failures[svc.ID] = ops.BuildVersionNames(read.processes)[failedID]
+			read.failures[svc.ID], _ = versionName(ctx, p.client, p.projectID, svc.ID, failedID, read.processes)
 		}
 	}
 }

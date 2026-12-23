@@ -191,7 +191,3 @@ func (z *ZeropsClient) GetProjectLog(ctx context.Context, projectID string) (*Lo
 
 	return &LogAccess{URL: urlStr}, nil
 }
-
-// ---------------------------------------------------------------------------
-// Activity search
-// ---------------------------------------------------------------------------

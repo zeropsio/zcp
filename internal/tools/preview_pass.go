@@ -474,11 +474,11 @@ type mainStage struct {
 // and the deploy, waited for the wait; and whether it started or followed one.
 func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string, deploys bool) {
 	hostname := s.svc.Name
-	runs, known := stageRunsCommit(s.svc, s.main)
-	if !known {
-		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is", hostname), "", false
+	running, err := runningVersionName(ctx, d, s.svc)
+	if err != nil {
+		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is: %v", hostname, err), "", false
 	}
-	if runs {
+	if topology.VersionBuiltFrom(running, s.main) {
 		// A stage the stand-up made without an address, already on main,
 		// gets it here rather than at main's next move.
 		if !s.svc.SubdomainAccess {
@@ -538,14 +538,38 @@ func (s mainStage) open(ctx context.Context, d devGitDeps) string {
 	return ""
 }
 
-// stageRunsCommit reports whether svc's active version was built from commit
-// (topology.VersionBuiltFrom), and whether svc's own read named that version.
-func stageRunsCommit(svc *platform.ServiceStack, commit string) (runs, known bool) {
-	if svc.ActiveAppVersion == nil {
-		return false, true
+// runningVersionName is the name of the version svc runs, "" when it runs none.
+// svc's own read names it unless a newer version builds or failed to deploy.
+func runningVersionName(ctx context.Context, d devGitDeps, svc *platform.ServiceStack) (string, error) {
+	switch active := svc.ActiveAppVersion; {
+	case active == nil:
+		return "", nil
+	case active.Name != nil:
+		return *active.Name, nil
 	}
-	if svc.ActiveAppVersion.Name == nil {
-		return false, false
+	processes, err := d.client.GetProjectProcessesDirect(ctx, d.rt.ProjectID)
+	if err != nil {
+		return "", fmt.Errorf("read builds: %w", err)
 	}
-	return topology.VersionBuiltFrom(*svc.ActiveAppVersion.Name, commit), true
+	return versionName(ctx, d.client, d.rt.ProjectID, svc.ID, svc.ActiveAppVersion.ID, processes)
+}
+
+// versionName is the name of a service's version its own read does not name:
+// from the build process, while Zerops still lists it, else from the name
+// search, the only read that has it then. The search's delay harms nobody: a
+// version whose build is no longer listed was named long before, and one the
+// search does not hold yet is an error, never a version without a name.
+func versionName(ctx context.Context, client platform.Client, projectID, serviceID, versionID string, processes []platform.Process) (string, error) {
+	if name := ops.BuildVersionNames(processes)[versionID]; name != "" {
+		return name, nil
+	}
+	names, err := client.ListServiceAppVersionNames(ctx, projectID, serviceID)
+	if err != nil {
+		return "", fmt.Errorf("read version names: %w", err)
+	}
+	name, ok := names[versionID]
+	if !ok {
+		return "", fmt.Errorf("version %s is not in the name search yet", versionID)
+	}
+	return name, nil
 }

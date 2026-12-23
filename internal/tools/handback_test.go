@@ -81,7 +81,7 @@ func TestHandBack_PFHandBack_AnswersTheIdsAndTheWaitBringsTheResult(t *testing.T
 	}
 }
 
-// witness: internal/tools/handback.go | return handed.answer, nil, err → return jsonResult("not ended"), nil, err
+// witness: internal/tools/handback.go | return result, err → return jsonResult("not ended"), err
 func TestHandBack_PFHandBackNone_ACallThatStartedNothingAnswersAsAnyOther(t *testing.T) {
 	t.Parallel()
 	srv := handBackServer(platform.NewMock().WithServices(nil))

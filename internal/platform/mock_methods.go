@@ -111,19 +111,30 @@ func (m *Mock) ListServicesDirect(_ context.Context, _ string) ([]ServiceStack, 
 
 // namedVersion is active with the name its version was seeded with through
 // WithAppVersionEvents, when the service row has none: one platform behind
-// both reads.
+// both reads. As at Zerops, the service names only its last deploy, so a
+// version is named only while no newer one builds or failed; of versions
+// created at one time the first seeded is the newest.
 func (m *Mock) namedVersion(active *ActiveAppVersionDigest) *ActiveAppVersionDigest {
 	if active == nil || active.Name != nil {
 		return active
 	}
-	for _, event := range m.appVersionEvents {
-		if event.ID == active.ID {
-			named := *active
-			named.Name = &event.Name
-			return &named
+	i := slices.IndexFunc(m.appVersionEvents, func(e AppVersionEvent) bool { return e.ID == active.ID })
+	if i < 0 {
+		return active
+	}
+	newest := m.appVersionEvents[i]
+	for j, e := range m.appVersionEvents {
+		if e.ServiceStackID == newest.ServiceStackID && e.Status != AppVersionStatusUploading &&
+			(e.Created > newest.Created || e.Created == newest.Created && j < i) {
+			newest = e
 		}
 	}
-	return active
+	if newest.ID != active.ID {
+		return active
+	}
+	named := *active
+	named.Name = &newest.Name
+	return &named
 }
 
 func (m *Mock) GetProjectProcessesDirect(_ context.Context, _ string) ([]Process, error) {

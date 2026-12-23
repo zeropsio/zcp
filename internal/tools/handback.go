@@ -19,42 +19,37 @@ const followArg = "follow"
 
 // addFollowedTool registers a tool whose action runs on in processes at
 // Zerops, in both modes of docs/spec-workflows.md §3.6: a call follows them to
-// their end, and one with follow=false hands their ids back (handBackCall).
+// their end, and one with follow=false hands their ids back (HandedCalls).
 func addFollowedTool[In any](srv *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, any]) {
 	schema, _ := tool.InputSchema.(*jsonschema.Schema)
 	if schema == nil {
 		inferred, err := jsonschema.For[In](nil)
 		if err != nil {
-			panic(fmt.Sprintf("%s: input schema: %v", tool.Name, err))
+			mcp.AddTool(srv, tool, handler) // infers the same schema, and refuses the tool as any other
+			return
 		}
 		schema = inferred
 	}
 	schema.Properties[followArg] = flexBoolSchema("false: answer at once with the process ids; zerops_process action=wait brings the end. Default true: hold until the end.")
 	tool.InputSchema = schema
-	mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, input In) (*mcp.CallToolResult, any, error) {
-		follow, err := followOf(req)
-		if err != nil {
-			return convertError(err), nil, nil
-		}
-		if follow {
-			return handler(ctx, req, input)
-		}
-		return handBackCall(ctx, func(ctx context.Context) (*mcp.CallToolResult, any, error) { return handler(ctx, req, input) })
-	})
+	mcp.AddTool(srv, tool, handler)
 }
 
 // followOf is the call's follow argument, true when it has none.
-func followOf(req *mcp.CallToolRequest) (bool, error) {
-	if req == nil || req.Params == nil || len(req.Params.Arguments) == 0 {
+func followOf(req mcp.Request) (bool, error) {
+	call, ok := req.(*mcp.CallToolRequest)
+	if !ok || call.Params == nil {
 		return true, nil
 	}
-	var args struct {
-		Follow *FlexBool `json:"follow"`
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(call.Params.Arguments, &args); err != nil || args[followArg] == nil {
+		return true, nil //nolint:nilerr // arguments that are no object are the tool's own to refuse
 	}
-	if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+	var follow FlexBool
+	if err := json.Unmarshal(args[followArg], &follow); err != nil {
 		return false, fmt.Errorf("follow: %w", err)
 	}
-	return args.Follow == nil || args.Follow.Bool(), nil
+	return follow.Bool(), nil
 }
 
 // handedCall is a call that handed its processes back and goes on without its
@@ -67,16 +62,31 @@ type handedCall struct {
 
 // HandedCalls are a server's handed calls by each of their process ids. They
 // end with zcp; the processes themselves are Zerops' and stay readable.
-type HandedCalls struct{ byProcess sync.Map }
+type HandedCalls struct {
+	// Go runs a call that hands its processes back, off its caller's path:
+	// the server's background work, so its exit waits for the call's last
+	// steps too. nil is a goroutine nothing waits for.
+	Go        func(func())
+	byProcess sync.Map
+}
 
 type handedCallsKey struct{}
 
-// Middleware gives each call the server's handed calls, so a later wait on
-// their processes brings their results. Without it a wait brings the
-// processes' ends alone.
+// Middleware answers a tool call with follow=false its processes and runs it
+// on (handBack), and gives every call the server's handed calls, so a later
+// wait on their processes brings their results. A middleware inside it sees
+// the whole call, its end included; one outside sees the hand-over.
 func (h *HandedCalls) Middleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		return next(context.WithValue(ctx, handedCallsKey{}, h), method, req)
+		ctx = context.WithValue(ctx, handedCallsKey{}, h)
+		follow, err := followOf(req)
+		if err != nil {
+			return convertError(err), nil
+		}
+		if follow {
+			return next(ctx, method, req)
+		}
+		return h.handBack(ctx, func(ctx context.Context) (mcp.Result, error) { return next(ctx, method, req) })
 	}
 }
 
@@ -95,14 +105,13 @@ type handedAnswer struct {
 	NextActions string               `json:"nextActions"`
 }
 
-// handBackCall runs call on and answers its processes as soon as they are
+// handBack runs call on and answers its processes as soon as they are
 // known. The rest of the call — the wait and what the change needs after it —
 // goes on in zcp, and its answer waits for zerops_process action=wait. A call
 // that ends before it names a process (refused, nothing to do) answers as any
 // other. A caller gone before a process is named ends the call with it.
-func handBackCall(ctx context.Context, call func(context.Context) (*mcp.CallToolResult, any, error)) (*mcp.CallToolResult, any, error) {
+func (h *HandedCalls) handBack(ctx context.Context, call func(context.Context) (mcp.Result, error)) (mcp.Result, error) {
 	handed := &handedCall{done: make(chan struct{})}
-	calls := handedCallsOf(ctx)
 	started := make(chan []ops.StartedProcess, 1)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	unlink := context.AfterFunc(ctx, cancel)
@@ -112,28 +121,35 @@ func handBackCall(ctx context.Context, call func(context.Context) (*mcp.CallTool
 			handed.processIDs = append(handed.processIDs, p.ProcessID)
 		}
 		for _, id := range handed.processIDs {
-			calls.byProcess.Store(id, handed)
+			h.byProcess.Store(id, handed)
 		}
 		started <- processes
 	})
+	run := h.Go
+	if run == nil {
+		run = func(f func()) { go f() }
+	}
+	var result mcp.Result
 	var err error
-	go func() {
+	run(func() {
 		defer cancel()
 		defer close(handed.done)
-		handed.answer, _, err = call(runCtx)
-		if err != nil {
+		result, err = call(runCtx)
+		if answer, ok := result.(*mcp.CallToolResult); ok && err == nil {
+			handed.answer = answer
+		} else if err != nil {
 			handed.answer = convertError(err)
 		}
-	}()
+	})
 	select {
 	case processes := <-started:
 		return jsonResult(handedAnswer{
 			Processes:   processes,
 			Message:     "Started, not ended. zcp follows it on and does what the change needs after it.",
 			NextActions: fmt.Sprintf("zerops_process action=\"wait\" processIds=[\"%s\"] answers its end and this call's result.", strings.Join(handed.processIDs, `","`)),
-		}), nil, nil
+		}), nil
 	case <-handed.done:
-		return handed.answer, nil, err
+		return result, err
 	}
 }
 
