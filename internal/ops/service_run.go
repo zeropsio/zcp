@@ -2,9 +2,12 @@ package ops
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/topology"
@@ -27,10 +30,15 @@ import (
 // sshd would report a signalled top process and ssh end with its own 255.
 // The script first moves its shell into a scope of its own (ownScopeStep):
 // over ssh it would run under the platform agent's task limit. Node gets heap
-// (NodeHeap.step).
-func BuildServiceRunCommand(dir string, argv []string, heap NodeHeap) string {
+// (NodeHeap.step), and the command the variables envFile exports, which the
+// script removes ("" for none).
+func BuildServiceRunCommand(dir string, argv []string, heap NodeHeap, envFile string) string {
 	var b strings.Builder
 	b.WriteString(ownScopeStep(ownScopeRun))
+	if envFile != "" {
+		file := ShellQuote(envFile)
+		b.WriteString("if [ -r " + file + " ]; then . " + file + "; rm -f " + file + "; fi; ")
+	}
 	b.WriteString(heap.step())
 	b.WriteString("cd ")
 	b.WriteString(ShellQuote(dir))
@@ -61,14 +69,35 @@ func ServiceRunDir(host, checkout, cwd string) string {
 }
 
 // RunInService runs argv in host at dir over ssh, Node given heap, the caller's
-// stdin, stdout and stderr passed through, and returns the command's exit code. When no
+// stdin, stdout and stderr passed through, and returns the command's exit code.
+// env reaches host as a file only its user reads: on the command line every
+// process list there would show its values. When no
 // answer of the command came back — ssh ended with its own 255, could not
 // run, or ctx stopped it — it returns an error saying so, with exit code 255
 // (or -1 when ssh did not end by itself). A stopped call's command may still
 // be running in host: nothing but its own end, or a limit it was started
 // under, stops it.
-func RunInService(ctx context.Context, ssh SSHStdioRunner, host, dir string, argv []string, heap NodeHeap, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	exit, err := ssh.ExecSSHStdio(ctx, host, BuildServiceRunCommand(dir, argv, heap), stdin, stdout, stderr)
+func RunInService(ctx context.Context, ssh SSHStdioRunner, host, dir string, argv []string, heap NodeHeap, env map[string]string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	envFile := ""
+	if len(env) > 0 {
+		envFile = "/tmp/.zcp-run-" + rand.Text()
+		exports := strings.Builder{}
+		for _, name := range slices.Sorted(maps.Keys(env)) {
+			exports.WriteString("export " + name + "=" + ShellQuote(env[name]) + "\n")
+		}
+		exit, err := ssh.ExecSSHStdio(ctx, host, "umask 077 && cat > "+ShellQuote(envFile), strings.NewReader(exports.String()), io.Discard, stderr)
+		if err != nil {
+			return exit, fmt.Errorf("hand the command its variables over ssh: %w", err)
+		}
+		if exit == sshTransportExit {
+			return exit, fmt.Errorf("ssh to %s failed (exit %d): the message above is ssh's own, not the command's answer", host, exit)
+		}
+		if exit != 0 {
+			fmt.Fprintf(stderr, "zcp run: could not hand the command the variables the zerops.yaml checked out in %s sets (exit %d), so it runs with the container's own\n", host, exit)
+			envFile = ""
+		}
+	}
+	exit, err := ssh.ExecSSHStdio(ctx, host, BuildServiceRunCommand(dir, argv, heap, envFile), stdin, stdout, stderr)
 	if err != nil {
 		return exit, fmt.Errorf("run the command over ssh: %w", err)
 	}

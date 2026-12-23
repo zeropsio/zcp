@@ -677,7 +677,7 @@ func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string,
 	// lock, so no release of a sibling drops it in between (DP-26); the wait
 	// for the restarts it sets off runs after the lock is let go.
 	o := d.overlayReads()
-	values, valuesErr := o.leaseValues(ctx, alias, pool, rec.PoolServiceID)
+	values, valuesErr := o.leaseValues(ctx, lease)
 	env, w, sent, err := func() (LeaseReach, leaseWiring, bool, error) {
 		if valuesErr != nil {
 			did = append(did, fmt.Sprintf("sent no overlay (its values cannot be read: %v)", valuesErr))
@@ -689,7 +689,7 @@ func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string,
 			return LeaseReach{}, leaseWiring{}, false, nil
 		}
 		defer unlock()
-		env, err := o.leaseReach(ctx, lease, values, &ds.Declared, nil)
+		env, err := o.leaseReach(ctx, lease, values, &ds.Declared)
 		switch {
 		case err != nil:
 			did = append(did, fmt.Sprintf("sent no overlay (%v)", err))

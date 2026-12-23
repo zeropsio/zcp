@@ -187,7 +187,9 @@ start, keeps each container's number, hostname, lease, `/var/www` and
 **Data.** Every lease of a part uses the part's dev database. The part
 reaches it through a value built from the database's own references (a
 `DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
-`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
+`${db_password}`, `${db_dbName}`), declared in its pool setup. A lease's
+dev servers and `zcp run` commands get what its own checkout declares there
+at their next start, before any deploy or merge. Its stage
 setup, which production builds too, carries the same value only where the
 database has the same hostname in every environment that setup builds. A
 migration one branch runs is

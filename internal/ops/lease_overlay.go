@@ -20,9 +20,10 @@ import (
 // leases rewritten by the one wiring function (wiring.Names.Wire) with the
 // Draft's table (docs/spec-mate.md §2.8e Wiring; docs/spec-workflows.md §8
 // DP-22, DP-31). A dev server is the supervisor's child, so the wired values
-// reach it as the supervisor's env overlay (`zcp-devsup ctl env`); a value
-// pointing at no part the group leases is left out of it and keeps the
-// container's own value, which reaches main's preview.
+// reach it as the supervisor's env overlay (`zcp-devsup ctl env`), with the
+// variables only the branch sets (DP-46); any other value pointing at no part
+// the group leases is left out of it and keeps the container's own value,
+// which reaches main's preview.
 
 // PoolPartsFunc answers which part each dev pool serves and the setup it
 // deploys, by pool hostname, for every pool zcp's pairs record. The Draft's
@@ -55,16 +56,20 @@ func (f PoolPartsFunc) setup(pool string) string {
 	return cmpOr(f()[pool].Setup, pool)
 }
 
-// LeaseReach is what a lease's dev servers reach through the overlay zcp hands
-// their supervisor: each variable set, with the parts it reaches and where,
-// and the variables pointing at a part that keep the container's own value.
+// LeaseReach is what a lease's dev servers get through the overlay zcp hands
+// their supervisor: each variable wired, with the parts it reaches and where,
+// the variables the branch's own zerops.yaml sets, and those of either kind
+// that keep the container's own value.
 // It never carries a value, which may hold a credential.
 type LeaseReach struct {
 	// Set is each variable the overlay sets → the parts it reaches and the
 	// container hostname or preview URL it reaches each at.
 	Set map[string][]PartReach `json:"set,omitempty"`
-	// LeftToContainerEnv are the variables pointing at a part that the
-	// overlay leaves to the container's own value, sorted.
+	// FromBranch are the variables the overlay sets because the checkout's
+	// zerops.yaml sets them otherwise than the container has them, sorted.
+	FromBranch []string `json:"fromBranch,omitempty"`
+	// LeftToContainerEnv are the variables pointing at a part, or set by the
+	// branch, that the overlay leaves to the container's own value, sorted.
 	LeftToContainerEnv []string `json:"leftToContainerEnv,omitempty"`
 	// overlay is what `ctl env` sets: variable → wired value; why says, for
 	// each variable left, why; branch is the lease's.
@@ -80,24 +85,27 @@ type PartReach struct {
 	At   string `json:"at"`
 }
 
-// reported says whether any of the lease's values points at a part, so its
-// reach belongs in a result.
-func (r LeaseReach) reported() bool { return len(r.Set)+len(r.LeftToContainerEnv) > 0 }
+// reported says whether any of the lease's values points at a part or is the
+// branch's, so its reach belongs in a result.
+func (r LeaseReach) reported() bool {
+	return len(r.Set)+len(r.FromBranch)+len(r.LeftToContainerEnv) > 0
+}
 
 // overlayReads is what computing a lease's overlay reads beyond zcp's
-// records: its checkout over ssh, its pool's variables, the project's services
-// and the parts each pool serves.
+// records: its checkout over ssh, its pool's variables, the project's services,
+// the parts each pool serves and zcp's own live env (nil: LiveContainerEnv).
 type overlayReads struct {
 	ssh       SSHDeployer
 	client    platform.Client
 	projectID string
 	stateDir  string
 	poolParts PoolPartsFunc
+	env       func(key string) (string, bool, error)
 }
 
 // overlayReads is d's.
 func (d LeaseDeps) overlayReads() overlayReads {
-	return overlayReads{ssh: d.SSH, client: d.Client, projectID: d.ProjectID, stateDir: d.StateDir, poolParts: d.PoolParts}
+	return overlayReads{ssh: d.SSH, client: d.Client, projectID: d.ProjectID, stateDir: d.StateDir, poolParts: d.PoolParts, env: d.env}
 }
 
 // leaseValues is a lease's own values (DP-22): the build and run lists of
@@ -105,32 +113,40 @@ func (d LeaseDeps) overlayReads() overlayReads {
 // holds now, and its pool's own service
 // variables, each name once as the container's servers read it — a run value
 // beats a service variable of the same name, and either beats a build value.
-// A masked, system or ZCP_ variable is none. A checkout whose zerops.yaml or
+// A masked, system or ZCP_ variable is none. Those the branch alone sets are
+// marked (addBranchValues). A checkout whose zerops.yaml or
 // pool whose variables cannot be read is an error.
-func (o overlayReads) leaseValues(ctx context.Context, alias, pool, poolServiceID string) (map[string]string, error) {
+func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (leaseValues, error) {
 	values := map[string]string{}
-	_, body, err := ReadRepoConfigFile(ctx, o.ssh, alias, LeaseWorkDir)
+	_, body, err := ReadRepoConfigFile(ctx, o.ssh, lease.Alias, LeaseWorkDir)
 	if err != nil {
-		return nil, err
+		return leaseValues{}, err
 	}
-	run, build, err := poolSetupLists(body, o.poolParts.setup(pool))
+	setup := o.poolParts.setup(lease.Pool)
+	run, build, err := poolSetupLists(body, setup)
 	if err != nil {
-		return nil, err
+		return leaseValues{}, err
 	}
 	maps.Copy(values, build)
-	if o.client != nil && poolServiceID != "" {
-		rows, err := FetchServiceUserEnvs(ctx, o.client, poolServiceID)
+	poolOwn := map[string]bool{}
+	if o.client != nil && lease.PoolServiceID != "" {
+		rows, err := FetchServiceUserEnvs(ctx, o.client, lease.PoolServiceID)
 		if err != nil {
-			return nil, fmt.Errorf("read the variables of pool %s: %w", pool, err)
+			return leaseValues{}, fmt.Errorf("read the variables of pool %s: %w", lease.Pool, err)
 		}
 		for _, row := range rows {
+			poolOwn[row.Key] = true
 			if !row.IsSystem() && !row.Masked && !strings.HasPrefix(row.Key, "ZCP_") {
 				values[row.Key] = row.Content
 			}
 		}
 	}
 	maps.Copy(values, run)
-	return values, nil
+	own := leaseValues{all: values}
+	if err := o.addBranchValues(ctx, lease, body, setup, poolOwn, &own); err != nil {
+		return leaseValues{}, err
+	}
+	return own, nil
 }
 
 // poolSetupLists is the run and build lists of setup in body, a zerops.yaml;
@@ -244,17 +260,19 @@ const subdomainHostRef = "zeropsSubdomainHost"
 // a part the group leases, wired (wiring.Names.Wire), with every reference
 // left in it resolved as the container would; a value pointing only at parts
 // the group does not lease, at one whose address zcp cannot build, or holding
-// a reference only the platform resolves keeps the container's own value.
-func (t draftTable) reach(values map[string]string, branch string) LeaseReach {
+// a reference only the platform resolves keeps the container's own value. A
+// value the branch sets is set whatever it points at — a part the group does
+// not lease as main's preview — with its references resolved.
+func (t draftTable) reach(values leaseValues, branch string) LeaseReach {
 	r := LeaseReach{Set: map[string][]PartReach{}, overlay: map[string]string{}, why: map[string]string{}, branch: branch}
 	prefix, _, _ := strings.Cut(t.names.SubdomainHost, ".")
-	for _, name := range slices.Sorted(maps.Keys(values)) {
+	for _, name := range slices.Sorted(maps.Keys(values.all)) {
 		if devsup.OverlayNameError(name) != nil {
 			continue
 		}
-		value := values[name]
+		value, ofBranch := values.all[name], values.branch[name]
 		parts := t.names.PointsAt(value)
-		if len(parts) == 0 {
+		if len(parts) == 0 && !ofBranch {
 			continue
 		}
 		var leased []string
@@ -269,10 +287,12 @@ func (t draftTable) reach(values map[string]string, branch string) LeaseReach {
 		}
 		var why string
 		switch still := slices.DeleteFunc(t.names.PointsAt(wired), func(part string) bool { return !t.leased[part] }); {
-		case len(leased) == 0:
+		case len(leased) == 0 && !ofBranch:
 			why = fmt.Sprintf("branch %s holds no lease of %s", branch, strings.Join(parts, ", "))
 		case len(still) > 0:
 			why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
+		case ofBranch:
+			wired, why = values.resolve(wired)
 		case len(topology.FindEnvRefs(wired)) > 0:
 			why = fmt.Sprintf("it also reads %s, which only the platform resolves", topology.FindEnvRefs(wired)[0].Raw)
 		}
@@ -282,6 +302,9 @@ func (t draftTable) reach(values map[string]string, branch string) LeaseReach {
 			continue
 		}
 		r.overlay[name] = wired
+		if ofBranch {
+			r.FromBranch = append(r.FromBranch, name)
+		}
 		for _, part := range leased {
 			row := t.place.Rows[part]
 			for _, at := range append([]string{row.Host}, slices.Sorted(maps.Values(row.Addresses))...) {

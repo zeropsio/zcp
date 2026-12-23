@@ -89,9 +89,11 @@ type gitCmdDeps struct {
 	// lease record; nil builds no orchestrator, so every lease is refused as
 	// one this zcp cannot ask about.
 	leaseDeps func(context.Context) (ops.LeaseDeps, error)
-	stdin     io.Reader
-	stdout    io.Writer
-	stderr    io.Writer
+	// leaseEnv is `zcp run`'s ops.LeaseBranchEnv; nil gives a lease nothing.
+	leaseEnv func(context.Context, ops.LeaseDeps, string) (map[string]string, []string, error)
+	stdin    io.Reader
+	stdout   io.Writer
+	stderr   io.Writer
 	// observe reads host's checkout into the Mate's copies after a call that
 	// moved it (a save among them); nil outside a Mate.
 	observe func(ctx context.Context, host string)

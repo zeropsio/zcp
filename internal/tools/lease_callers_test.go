@@ -161,7 +161,8 @@ func newCallersRig(t *testing.T) *callersRig {
 		c.YAML = map[string]string{"api": callersAPIYaml, "appdev": callersWebYaml, "docs": callersDocsYaml}[p.repo]
 		containers[fmt.Sprintf("%s-%d", pool, p.number)] = c
 	}
-	mock = mock.WithServices(services)
+	mock = mock.WithServices(services).WithAppVersionUserData("av", []platform.ServiceEnvVar{
+		{Key: "GREETING", Content: "hello"}, {Key: "QUEUE", Content: "jobs"}, {Key: "TITLE", Content: "Docs"}, {Key: "API_URL", Content: "http://apistage:3000/v1"}})
 	r.ssh = &callersSSH{rewireToolSSH: &rewireToolSSH{containers: containers}, sent: map[string][]string{}}
 	factory := func(baseURL, token string) ops.SwarmAPI {
 		return platform.NewSwarmClient(urls[baseURL], token, testhttp.Own(t))

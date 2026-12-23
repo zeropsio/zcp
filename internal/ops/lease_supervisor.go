@@ -402,6 +402,7 @@ func ensureSupervisorIn(ctx context.Context, ssh SSHDeployer, alias, workDir str
 	callCtx, cancel := context.WithTimeout(ctx, leaseSupervisorTimeout)
 	defer cancel()
 	out, err := ssh.ExecSSH(callCtx, alias, leaseSupervisorCommand(workDir, waitSeconds))
+	err = withoutAnswer(err)
 	if err != nil {
 		return leaseSupervisorResult{}, fmt.Errorf("start zcp-devsup on %s: %w", alias, err)
 	}
@@ -411,7 +412,7 @@ func ensureSupervisorIn(ctx context.Context, ssh SSHDeployer, alias, workDir str
 	}
 	check, ok := sections["check"]
 	if !ok {
-		return leaseSupervisorResult{}, fmt.Errorf("start zcp-devsup on %s: unreadable answer %q", alias, strings.TrimSpace(string(out)))
+		return leaseSupervisorResult{}, fmt.Errorf("start zcp-devsup on %s: unreadable answer %q", alias, withoutState(string(out)))
 	}
 	return ensureOutcome(alias, out, check, sections)
 }
@@ -432,7 +433,7 @@ func ensureOutcome(alias string, out []byte, check devsupAnswer, sections map[st
 	}
 	started, ok := sections["started"]
 	if !ok {
-		return leaseSupervisorResult{}, fmt.Errorf("start zcp-devsup on %s: unreadable answer %q", alias, strings.TrimSpace(string(out)))
+		return leaseSupervisorResult{}, fmt.Errorf("start zcp-devsup on %s: unreadable answer %q", alias, withoutState(string(out)))
 	}
 	switch started.code {
 	case devsupCodeOK:

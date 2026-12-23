@@ -516,6 +516,16 @@ func TestCtl_Env_RejectsReservedAndMalformedKeys(t *testing.T) {
 	}
 }
 
+// The text status names the overlay's variables and never prints a value.
+// witness: cmd/zcp-devsup/run_unix.go | maps.Keys(st.Env) → maps.Values(st.Env)
+func TestStatusText_NamesTheOverlaysVariablesWithoutTheirValues(t *testing.T) {
+	t.Parallel()
+	got := statusText(devsup.State{Env: map[string]string{"DATABASE_URL": "postgresql://s3cret"}})
+	if !strings.Contains(got, "DATABASE_URL") || strings.Contains(got, "s3cret") {
+		t.Fatalf("statusText = %q", got)
+	}
+}
+
 func TestStatusText_NamesThePreviewPort(t *testing.T) {
 	t.Parallel()
 	st := devsup.State{Servers: map[string]devsup.ServerState{

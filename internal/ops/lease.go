@@ -1030,20 +1030,23 @@ type leaseRecord struct {
 	// Only the reservation that created this record or the matching id release
 	// may remove it. A record loaded by park or unpark retains a platform loss.
 	canDrop           bool
-	PoolHostname      string               `json:"poolHostname"`
-	PoolServiceID     string               `json:"poolServiceId"`
-	ContainerID       string               `json:"containerId"`
-	ContainerNumber   int64                `json:"containerNumber"`
-	ContainerHostname string               `json:"containerHostname"`
-	Lease             string               `json:"lease"`
-	Branch            string               `json:"branch,omitempty"`
-	Repo              string               `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
-	HQ                *hq.RepoRef          `json:"hq,omitempty"`
-	Task              string               `json:"task,omitempty"`
-	Start             *topology.LeaseStart `json:"start,omitempty"`
-	StartHead         string               `json:"startHead,omitempty"`
-	StartRefused      bool                 `json:"startRefused,omitempty"`
-	Combine           []leaseStartHead     `json:"combine,omitempty"`
+	PoolHostname      string `json:"poolHostname"`
+	PoolServiceID     string `json:"poolServiceId"`
+	ContainerID       string `json:"containerId"`
+	ContainerNumber   int64  `json:"containerNumber"`
+	ContainerHostname string `json:"containerHostname"`
+	// AppVersionID is the pool version the container was created from, ""
+	// in an older record.
+	AppVersionID string               `json:"appVersionId,omitempty"`
+	Lease        string               `json:"lease"`
+	Branch       string               `json:"branch,omitempty"`
+	Repo         string               `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
+	HQ           *hq.RepoRef          `json:"hq,omitempty"`
+	Task         string               `json:"task,omitempty"`
+	Start        *topology.LeaseStart `json:"start,omitempty"`
+	StartHead    string               `json:"startHead,omitempty"`
+	StartRefused bool                 `json:"startRefused,omitempty"`
+	Combine      []leaseStartHead     `json:"combine,omitempty"`
 	// Base is the main commit the branch was cut from when it was new to
 	// origin, so a lease joining its group later is cut from it too (DP-17);
 	// "" when the branch was tracked from origin, or in an older record.

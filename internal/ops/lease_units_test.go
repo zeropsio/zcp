@@ -501,5 +501,5 @@ func groupOverlay(t *testing.T, stateDir string, lease LeaseTargetInfo, values m
 	if err != nil {
 		t.Fatalf("%s: %v", lease.Alias, err)
 	}
-	return draftTableOf(group, draftFacts{parts: map[string]string{"webpool": "webstage", "apipool": "apistage"}}).reach(values, "feat")
+	return draftTableOf(group, draftFacts{parts: map[string]string{"webpool": "webstage", "apipool": "apistage"}}).reach(leaseValues{all: values}, "feat")
 }

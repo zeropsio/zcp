@@ -56,7 +56,7 @@ func TestLeaseOverlay_WRValues_EachValuePointingAtALeasedPartIsWiredInItsForm(t 
 		"CORS":       "https://webstage-abc1.prg1.zerops.app,https://other.example.com",
 		"DB_URL":     "postgres://db:5432/app",
 	}
-	r := draftTableOf(overlayGroup(), overlayFacts()).reach(values, "feat")
+	r := draftTableOf(overlayGroup(), overlayFacts()).reach(leaseValues{all: values}, "feat")
 	want := map[string]string{
 		"API_HOST":   "node-id-2.runtime.apipool.zerops",
 		"API_URL":    "http://node-id-2.runtime.apipool.zerops:3001/v1",
@@ -88,7 +88,7 @@ func TestLeaseOverlay_WRLeftKey_AReferenceToAnyOtherKeyIsLeftToTheContainer(t *t
 		"API_URL":   "http://${apistage_hostname}:${apistage_PORT}",
 		"ADMIN":     "http://adminstage:80",
 	}
-	r := draftTableOf(overlayGroup(), overlayFacts()).reach(values, "feat")
+	r := draftTableOf(overlayGroup(), overlayFacts()).reach(leaseValues{all: values}, "feat")
 	if len(r.overlay) != 0 {
 		t.Errorf("overlay = %v, want nothing set", r.overlay)
 	}
@@ -115,7 +115,7 @@ func (s zeropsYamlSSH) ExecSSHBackground(ctx context.Context, host, command stri
 // WR-SETUP — A lease's own values are the lists of the setup its pool
 // deploys, its pair's PrimarySetupName, as a build reads a pool's values;
 // the pool's hostname names the setup only where none is recorded.
-// witness: internal/ops/lease_overlay.go | run, build, err := poolSetupLists(body, o.poolParts.setup(pool)) → run, build, err := poolSetupLists(body, pool)
+// witness: internal/ops/lease_overlay.go | setup := o.poolParts.setup(lease.Pool) → setup := lease.Pool
 func TestLeaseOverlay_WRSetup_ThePoolsDeployedSetupGivesItsValues(t *testing.T) {
 	t.Parallel()
 	// A pair migrated onto a pool keeps its dev setup's name, app.
@@ -132,11 +132,11 @@ func TestLeaseOverlay_WRSetup_ThePoolsDeployedSetupGivesItsValues(t *testing.T) 
 	o := overlayReads{ssh: zeropsYamlSSH{body: body}, poolParts: func() map[string]PoolServes {
 		return map[string]PoolServes{"webpool": {Part: "webstage", Setup: "app"}}
 	}}
-	values, err := o.leaseValues(t.Context(), "webpool-3", "webpool", "")
+	values, err := o.leaseValues(t.Context(), LeaseTargetInfo{Alias: "webpool-3", Pool: "webpool"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := values["API_URL"]; got != "http://apistage:8080" {
+	if got := values.all["API_URL"]; got != "http://apistage:8080" {
 		t.Errorf("API_URL = %q, want the app setup's", got)
 	}
 }

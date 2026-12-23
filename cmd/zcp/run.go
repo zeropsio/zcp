@@ -90,6 +90,7 @@ func runRun(args []string) int {
 		stateDir:  brokeredGitStateDir(),
 		ssh:       platform.NewSystemSSHDeployer(),
 		leaseDeps: resolveInitLeaseDeps,
+		leaseEnv:  ops.LeaseBranchEnv,
 		stdin:     os.Stdin,
 		stdout:    os.Stdout,
 		stderr:    os.Stderr,
@@ -138,14 +139,18 @@ func runRunCmd(ctx context.Context, args []string, cwd string, d gitCmdDeps) int
 	if stopped {
 		return stop
 	}
+	var env map[string]string
+	var wg sync.WaitGroup
+	wg.Go(func() { env = leaseBranchEnv(ctx, host, d) })
 	// Without a heap the command runs on Node's own.
 	heap, _ := serviceNodeHeap(ctx, host, d.leaseDeps)
+	wg.Wait()
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	var gone atomic.Bool
 	stdout := readerGone{w: d.stdout, stop: stopRun, gone: &gone}
 	stderr := readerGone{w: d.stderr, stop: stopRun, gone: &gone}
-	code, err := ops.RunInService(runCtx, d.ssh, host, ops.ServiceRunDir(host, target.dir, cwd), argv, heap, d.stdin, stdout, stderr)
+	code, err := ops.RunInService(runCtx, d.ssh, host, ops.ServiceRunDir(host, target.dir, cwd), argv, heap, env, d.stdin, stdout, stderr)
 	if gone.Load() {
 		return runExitReaderGone
 	}

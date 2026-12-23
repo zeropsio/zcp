@@ -129,7 +129,7 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 	} else if !found {
 		return nil // a Draft's new part, born from its branch (B-1): main sets nothing for it yet
 	}
-	deployed, err := versionVariables(ctx, d.Client, rp.svc, active.ID)
+	deployed, err := versionVariables(ctx, d.Client, active.ID)
 	if err != nil {
 		return unknown("the variables its version deployed: " + err.Error())
 	}
@@ -198,16 +198,16 @@ func rebuildPoolFromMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, rep
 // was created from the version known to run them, or from one whose
 // variables are the same. Unknown — no version known, or a read that fails —
 // counts as running them: the container is kept, as before DP-45.
-func (s *poolSetup) runsMain(ctx context.Context, client platform.Client, pool *platform.ServiceStack, c platform.SwarmContainer) bool {
+func (s *poolSetup) runsMain(ctx context.Context, client platform.Client, c platform.SwarmContainer) bool {
 	if s == nil || s.version == "" || c.AppVersionID == "" || c.AppVersionID == s.version {
 		return true
 	}
-	deployed, err := versionVariables(ctx, client, pool, c.AppVersionID)
+	deployed, err := versionVariables(ctx, client, c.AppVersionID)
 	if err != nil {
 		return true
 	}
 	if s.main == "" {
-		known, err := versionVariables(ctx, client, pool, s.version)
+		known, err := versionVariables(ctx, client, s.version)
 		if err != nil {
 			return true
 		}
@@ -217,12 +217,10 @@ func (s *poolSetup) runsMain(ctx context.Context, client platform.Client, pool *
 	return err != nil || len(lag) == 0
 }
 
-// versionVariables is the run.envVariables version id of pool deployed, as
-// the platform answers them (AppVersionEnvVars): name → value as written.
-func versionVariables(ctx context.Context, client platform.Client, pool *platform.ServiceStack, id string) (map[string]string, error) {
-	svc := *pool
-	svc.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: id}
-	rows, err := AppVersionEnvVars(ctx, client, svc)
+// versionVariables is the run.envVariables a pool's version id deployed:
+// name → value as written.
+func versionVariables(ctx context.Context, client platform.Client, id string) (map[string]string, error) {
+	rows, err := AppVersionEnvVars(ctx, client, platform.ServiceStack{ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: id}})
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +265,7 @@ func poolSetupLag(body, setup string, deployed map[string]string) ([]string, err
 func setupRunVariables(body, setup string) (vars map[string]string, found bool, err error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
-		return nil, false, fmt.Errorf("main's zerops file does not parse: %w", err)
+		return nil, false, fmt.Errorf("the zerops file does not parse: %w", err)
 	}
 	root, _ := writtenYAML(&doc).(map[string]any)
 	var setups []map[string]any

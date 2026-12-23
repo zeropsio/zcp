@@ -1370,7 +1370,7 @@ func reserveRunningMain(ctx context.Context, d LeaseDeps, m *groupMember, keyLoc
 	rp := m.rp
 	var back []string
 	for try := 0; ; try++ {
-		if m.setup.runsMain(ctx, d.Client, rp.svc, got.Container) {
+		if m.setup.runsMain(ctx, d.Client, got.Container) {
 			if len(back) == 0 {
 				return got, intent, "", nil
 			}
@@ -1410,6 +1410,7 @@ func receivedPlace(rp *resolvedPool, got platform.SwarmAcquired) leaseRecord {
 		PoolHostname: rp.svc.Name, PoolServiceID: rp.svc.ID,
 		ContainerID: got.Container.ID, ContainerNumber: got.Container.Number,
 		ContainerHostname: got.Container.Hostname, Lease: got.Lease.Secret(),
+		AppVersionID: got.Container.AppVersionID,
 	}
 }
 

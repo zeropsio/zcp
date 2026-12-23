@@ -294,7 +294,7 @@ func leasePreview(part string) (lastConnAt string, openConns *int, note string) 
 	}
 	var st devsup.State
 	if err := json.Unmarshal([]byte(status.body), &st); err != nil {
-		return "", nil, fmt.Sprintf(notObserved+"zcp-devsup ctl status answered %q", boundedText(status.body))
+		return "", nil, fmt.Sprintf(notObserved+"zcp-devsup ctl status answered %q", boundedText(withoutState(status.body)))
 	}
 	var last time.Time
 	open, found := 0, false

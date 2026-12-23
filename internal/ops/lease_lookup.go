@@ -33,6 +33,9 @@ type LeaseTargetInfo struct {
 	// StableNumber is the container's ZEROPS_StableNumber as the checkout
 	// read it, 0 when the record does not know it.
 	StableNumber int
+	// AppVersionID is the pool version the container was created from, "" when
+	// the record predates keeping it.
+	AppVersionID string
 	// AcquiredAt is when the acquire that took the lease answered (RFC 3339,
 	// UTC), as zcp's record keeps it.
 	AcquiredAt string
@@ -67,6 +70,7 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 		HQ:                r.HQ,
 		Task:              r.Task,
 		StableNumber:      r.StableNumber,
+		AppVersionID:      r.AppVersionID,
 		AcquiredAt:        r.AcquiredAt,
 		Caller:            r.Caller,
 		TakenOverAt:       r.TakenOverAt,

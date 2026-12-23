@@ -1819,8 +1819,9 @@ lost on a redeploy — which is exactly the start-up rule below.
   service's max RAM (`zerops_scale`) or stopping a server; a deploy reply says it once for all
   servers (`TestDevServer_StatusOfAServerSystemdRestartedWhenTheServiceRanOutOfMemoryPointsToItsRAM`,
   `TestDeployNextActions_DevServersSystemdRestartedWhenTheServiceRanOutOfMemorySayWhyOnce`).
-- `env` is the overlay `ctl env` last set, `{}` when none is: container hostnames and preview URLs, never a secret. It
-  lives in `$HOME` with the rest of the state, so a container restart starts every server under it
+- `env` is the overlay `ctl env` last set, `{}` when none is: container hostnames, preview URLs and
+  the variables a lease's branch sets (`docs/spec-workflows.md` §8 DP-46), which may hold a credential,
+  so `ctl status`'s text and the log print names only. It lives in `$HOME` with the rest of the state, so a container restart starts every server under it
   again, while a redeploy or a pool container's reset (a fresh `$HOME`) starts without it until it is
   set again (`TestSupervisor_EnvOverlay_SurvivesRestart`).
 - `source: runtime` entries are not in the declaration: crew apps. They carry their

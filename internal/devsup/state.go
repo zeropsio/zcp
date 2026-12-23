@@ -287,7 +287,7 @@ type State struct {
 	// Env is the lease-wide overlay `ctl env` last set, empty when none is:
 	// every server starts with the service's environment plus these, an
 	// overlay entry winning over the service's value of the same name. It
-	// holds container hostnames, never a secret.
+	// may hold a credential a lease's branch sets, so text prints its names.
 	Env     map[string]string      `json:"env"`
 	Servers map[string]ServerState `json:"servers"`
 }

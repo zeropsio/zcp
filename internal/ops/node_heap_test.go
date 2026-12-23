@@ -31,7 +31,7 @@ func TestNodeHeap_NhFollows_TheServiceUnlessASizeIsSet(t *testing.T) {
 		{"the command's own", two, []string{"/bin/sh", "-c", `NODE_OPTIONS=--max-old-space-size=9; echo "$NODE_OPTIONS"`}, "NODE_ENV=x", "--max-old-space-size=9"},
 		{"maximum unknown", NodeHeap{}, show, "NODE_ENV=x", ""},
 	} {
-		stdout, stderr, code := runScoped(t, BuildServiceRunCommand(t.TempDir(), tc.argv, tc.heap), bin, "", tc.env)
+		stdout, stderr, code := runScoped(t, BuildServiceRunCommand(t.TempDir(), tc.argv, tc.heap, ""), bin, "", tc.env)
 		if got := strings.TrimSpace(stdout); code != 0 || got != tc.want {
 			t.Errorf("%s: exit %d, NODE_OPTIONS %q, stderr %q; want %q", tc.name, code, got, stderr, tc.want)
 		}

@@ -199,6 +199,7 @@ func readDevServers(ctx context.Context, ssh SSHDeployer, hostname, root string,
 	readCtx, cancel := context.WithTimeout(ctx, devsupCtlTimeout)
 	defer cancel()
 	out, err := ssh.ExecSSH(readCtx, hostname, readDevServersCmd(root))
+	err = withoutAnswer(err)
 	if sshTimedOut(ctx, err) {
 		return nil, &SupervisorUnresponsiveError{Hostname: hostname, SSH: err}
 	}
@@ -208,7 +209,7 @@ func readDevServers(ctx context.Context, ssh SSHDeployer, hostname, root string,
 	sections, err := splitDevsupSections(string(out))
 	if err == nil {
 		if _, ok := sections["declaration"]; !ok {
-			err = fmt.Errorf("unreadable answer %q", strings.TrimSpace(string(out)))
+			err = fmt.Errorf("unreadable answer %q", withoutState(string(out)))
 		}
 	}
 	if err != nil {
@@ -500,9 +501,37 @@ func splitDevsupSections(out string) (map[string]devsupAnswer, error) {
 		body.Reset()
 	}
 	if len(sections) == 0 {
-		return nil, fmt.Errorf("unreadable answer %q", strings.TrimSpace(out))
+		return nil, fmt.Errorf("unreadable answer %q", withoutState(out))
 	}
 	return sections, nil
+}
+
+// withoutState is text without the state a ctl prints: its env holds the
+// overlay's values (docs/spec-workflows.md §8 DP-46).
+func withoutState(text string) string {
+	var kept []string
+	in := false
+	for line := range strings.SplitSeq(text, "\n") {
+		bare := strings.TrimRight(line, "\r")
+		in = in || bare == "{"
+		if !in {
+			kept = append(kept, line)
+		}
+		in = in && bare != "}"
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+// withoutAnswer is err, an ExecSSH's, whose output keeps ssh's own words and
+// not the supervisor's state.
+func withoutAnswer(err error) error {
+	var sshErr *platform.SSHExecError
+	if !errors.As(err, &sshErr) {
+		return err
+	}
+	cut := *sshErr
+	cut.Output = withoutState(cut.Output)
+	return &cut
 }
 
 // ctlFailure turns a failed ctl answer ({"code","error"} with --json) into an error.
@@ -510,7 +539,7 @@ func ctlFailure(a devsupAnswer) error {
 	var failure struct {
 		Error string `json:"error"`
 	}
-	msg := strings.TrimSpace(a.body)
+	msg := withoutState(a.body)
 	if json.Unmarshal([]byte(a.body), &failure) == nil && failure.Error != "" {
 		msg = failure.Error
 	}
@@ -553,11 +582,16 @@ func supervisorCtlWithin(ctx context.Context, ssh SSHDeployer, hostname string, 
 	ctlCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := ssh.ExecSSH(ctlCtx, hostname, cmd)
+	err = withoutAnswer(err)
 	if sshTimedOut(ctx, err) {
 		return devsup.State{}, &SupervisorUnresponsiveError{Hostname: hostname, SSH: err}
 	}
 	if err != nil {
-		return devsup.State{}, fmt.Errorf("zcp-devsup ctl %s on %s: %w", strings.Join(args, " "), hostname, err)
+		said := strings.Join(args, " ")
+		if args[0] == devsup.CapabilityEnv {
+			said = args[0]
+		}
+		return devsup.State{}, fmt.Errorf("zcp-devsup ctl %s on %s: %w", said, hostname, err)
 	}
 	sections, err := splitDevsupSections(string(out))
 	if err != nil {

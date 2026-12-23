@@ -144,9 +144,11 @@ wires each such value in the branch's leases to the called part's version
 of the change; a call written only in code reaches `main`'s
 version of that part, so a change to it is tried without its callers. A
 reference to any other key of the called part (a secret, a port) keeps
-reading its main's preview's value. A pool's containers hold its setup's
-values from the pool's last deploy: once the change declaring one is on
-`main`, the next acquire rebuilds the pool from `main` itself.
+reading its main's preview's value. A value you add to
+the pool setup in a lease's checkout reaches that lease at its next
+`zerops_dev_server` start or restart and in every `zcp run`, with
+no deploy or merge before it. Once the change is on `main`, the
+next acquire rebuilds the pool from `main` itself.
 
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname
@@ -227,7 +229,9 @@ failure; never start or restart the pool yourself.
 **Data.** Every lease of a part uses the part's dev database. The part
 reaches it through a value built from the database's own references (a
 `DATABASE_URL` from `${db_hostname}`, `${db_port}`, `${db_user}`,
-`${db_password}`, `${db_dbName}`), declared in its pool setup. Its stage
+`${db_password}`, `${db_dbName}`), declared in its pool setup. A lease's
+dev servers and `zcp run` commands get what its own checkout declares there
+at their next start, before any deploy or merge. Its stage
 setup, which production builds too, carries the same value only where the
 database has the same hostname in every environment that setup builds. A
 migration one branch runs is

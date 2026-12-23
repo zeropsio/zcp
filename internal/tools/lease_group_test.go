@@ -131,7 +131,8 @@ func groupLeaseServerWith(t *testing.T, ssh ops.SSHDeployer, rt runtime.Info, mu
 			{ID: "svc-webpool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
 		}).
 		WithServiceEnv("svc-hqpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: orchs["hqpool"].token, Sensitive: true}}).
-		WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: orchs["webpool"].token, Sensitive: true}})
+		WithServiceEnv("svc-webpool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: orchs["webpool"].token, Sensitive: true}}).
+		WithAppVersionUserData("av", []platform.ServiceEnvVar{{Key: "HQ_HOST", Content: "hqstage"}, {Key: "WEB_HOST", Content: "webstage"}})
 	if mutate != nil {
 		mutate(mock)
 	}

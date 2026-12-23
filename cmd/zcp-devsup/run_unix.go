@@ -9,8 +9,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -381,12 +383,7 @@ func statusText(st devsup.State) string {
 		fmt.Fprintf(&b, "\ndeclaration: %s", st.Declaration.Error)
 	}
 	if len(st.Env) > 0 {
-		pairs := make([]string, 0, len(st.Env))
-		for n, v := range st.Env {
-			pairs = append(pairs, n+"="+v)
-		}
-		sort.Strings(pairs)
-		fmt.Fprintf(&b, "\nenv: %s", strings.Join(pairs, " "))
+		fmt.Fprintf(&b, "\nenv: %s", strings.Join(slices.Sorted(maps.Keys(st.Env)), " "))
 	}
 	for _, n := range names {
 		sv := st.Servers[n]

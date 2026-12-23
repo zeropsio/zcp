@@ -1,7 +1,9 @@
 package ops
 
 import (
+	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +53,7 @@ func TestBuildServiceRunCommand_Arguments_ReachTheCommandAsData(t *testing.T) {
 	// … after the step that moves its shell into a scope of its own, and that
 	// script as the one -c argument of the login shell's command.
 	want := "/bin/sh -c '" + strings.ReplaceAll(ownScopeStep(ownScopeRun)+script, `'`, `'\''`) + "'"
-	got := BuildServiceRunCommand("/var/www/apps/web", []string{"printf", "%s", "a b", "it's", ";ls", "$HOME", "*"}, NodeHeap{})
+	got := BuildServiceRunCommand("/var/www/apps/web", []string{"printf", "%s", "a b", "it's", ";ls", "$HOME", "*"}, NodeHeap{}, "")
 	if got != want {
 		t.Errorf("remote command\n got: %s\nwant: %s", got, want)
 	}
@@ -75,6 +77,18 @@ func runScoped(t *testing.T, command, bin, stdin string, env ...string) (string,
 	return stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()
 }
 
+// runLocalShell runs command in this machine's shell.
+func runLocalShell(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		return -1, err
+	}
+	return cmd.ProcessState.ExitCode(), nil
+}
+
 // writeFakeSudo puts a sudo on bin that writes its arguments, one per line,
 // to argsFile and ends with exit, saying something on stdout and stderr.
 func writeFakeSudo(t *testing.T, bin, argsFile string, exit int) {
@@ -96,7 +110,7 @@ func TestBuildServiceRunCommand_MovesItsShellIntoAScopeOfItsOwn(t *testing.T) {
 	t.Parallel()
 	bin, args := t.TempDir(), filepath.Join(t.TempDir(), "sudo-args")
 	writeFakeSudo(t, bin, args, 0)
-	stdout, _, code := runScoped(t, BuildServiceRunCommand(t.TempDir(), []string{"/bin/sh", "-c", "echo $PPID"}, NodeHeap{}), bin, "")
+	stdout, _, code := runScoped(t, BuildServiceRunCommand(t.TempDir(), []string{"/bin/sh", "-c", "echo $PPID"}, NodeHeap{}, ""), bin, "")
 	shell := strings.TrimSpace(stdout)
 	if code != 0 || shell == "" {
 		t.Fatalf("exit %d, stdout %q; want the command's parent pid", code, stdout)
@@ -136,7 +150,7 @@ func TestBuildServiceRunCommand_NoScopeToBeHad_RunsAsBefore(t *testing.T) {
 				writeFakeSudo(t, bin, filepath.Join(t.TempDir(), "sudo-args"), 1)
 			}
 			line := `read -r l; printf '%s|%s|%s' "$l" "$(pwd -P)" "$ZCP_PROBE"; echo a warning >&2; exit 7`
-			stdout, stderr, code := runScoped(t, BuildServiceRunCommand(dir, []string{"/bin/sh", "-c", line}, NodeHeap{}), bin, "hi\n", "ZCP_PROBE=kept")
+			stdout, stderr, code := runScoped(t, BuildServiceRunCommand(dir, []string{"/bin/sh", "-c", line}, NodeHeap{}, ""), bin, "hi\n", "ZCP_PROBE=kept")
 			resolved, err := filepath.EvalSymlinks(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -159,7 +173,7 @@ func TestOwnScope_EveryScriptForTheRepositorysWork_StartsInItsOwnScope(t *testin
 	for _, tc := range []struct {
 		name, scope, script string
 	}{
-		{"zcp run", ownScopeRun, binShScript(t, BuildServiceRunCommand("/var/www", []string{"npm", "test"}, NodeHeap{}))},
+		{"zcp run", ownScopeRun, binShScript(t, BuildServiceRunCommand("/var/www", []string{"npm", "test"}, NodeHeap{}, ""))},
 		{"zcp git", ownScopeGit, binShScript(t, BuildBrokeredGitCommand("/var/www", git))},
 		{"zcp git, relayed", ownScopeGit, binShScript(t, buildRelayedGitCommand("/var/www", git, "n0nce", false, "https"))},
 		{"a lease's prepare", ownScopePrepare, leasePrepareCommand(LeaseWorkDir, "npm install")},
