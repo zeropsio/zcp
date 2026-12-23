@@ -8,13 +8,13 @@ import (
 	"testing"
 )
 
-// TestPublicAddressesInCode_HCCodeAddress_TheCommittedCodeIsRead: the project's
+// TestPublicAddressesInCode_HCCodeRead_TheCommittedCodeIsRead: the project's
 // own public addresses in the code of a real checkout, by file.
 //
-// witness: internal/ops/dev_server_migrate.go | ':(exclude)*.md'  → ""
-// witness: internal/ops/dev_server_migrate.go | ':(exclude,glob)**/.zcp/**'  → ""
-// witness: internal/ops/dev_server_migrate.go | !slices.Contains(found[file], address) → found != nil
-func TestPublicAddressesInCode_HCCodeAddress_TheCommittedCodeIsRead(t *testing.T) {
+// witness: internal/ops/dev_server_migrate.go | -- . ':(exclude)*.md' ':(exclude,glob) → -- . ':(exclude,glob)
+// witness: internal/ops/dev_server_migrate.go | ':(exclude,glob)**/.zcp/**' → ':(exclude,glob)**/.zcpx/**'
+// witness: internal/ops/dev_server_migrate.go | !slices.Contains(found[file], address) → (!slices.Contains(found[file], address) || found != nil)
+func TestPublicAddressesInCode_HCCodeRead_TheCommittedCodeIsRead(t *testing.T) {
 	t.Parallel()
 	const own, port = "https://apistage-3ca5.prg1.zerops.app", "https://apistage-3ca5-3000.prg1.zerops.app"
 	dir := filepath.Join(t.TempDir(), "www")

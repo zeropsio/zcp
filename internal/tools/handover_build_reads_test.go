@@ -15,11 +15,11 @@ import (
 
 // HC-BUILDREADS — a hand-over whose stage has the address of the part its pool
 // calls, but builds without it, is refused with the line that gives it.
-// witness: internal/ops/preview_service.go | return strings.HasPrefix(base[strings.LastIndex(base, "/")+1:], "static") → return false
-// witness: internal/ops/preview_service.go | if plain.MatchString(fmt.Sprint(value)) { → if false {
-// witness: internal/ops/preview_service.go | if plain.MatchString(strings.Join(commands, "\n")) { → if false {
-// witness: internal/ops/preview_service.go | if _, given := vars[name]; given { → if false {
-// witness: internal/tools/handover_preview.go | return err == nil && !named → return err == nil
+// witness: internal/ops/preview_service.go | return strings.HasPrefix(base[strings.LastIndex(base, "/")+1:], "static") → return strings.HasPrefix(base[strings.LastIndex(base, "/")+1:], "statics")
+// witness: internal/ops/preview_service.go | if plain.MatchString(fmt.Sprint(value)) { → if plain.MatchString(fmt.Sprint(value)[:0]) {
+// witness: internal/ops/preview_service.go | if plain.MatchString(strings.Join(commands, "\n")) { → if plain.MatchString(strings.Join(commands[:0], "\n")) {
+// witness: internal/ops/preview_service.go | if _, given := vars[name]; given { → if _, given := vars[name]; given && false {
+// witness: internal/tools/handover_preview.go | return err == nil && !named → return err == nil && (named || !named)
 func TestHandover_HCBuildReads_AnAddressTheBuildMissesIsRefused(t *testing.T) {
 	t.Parallel()
 	const address = "https://apistage-3ca5-3000.prg1.zerops.app"
@@ -34,6 +34,7 @@ func TestHandover_HCBuildReads_AnAddressTheBuildMissesIsRefused(t *testing.T) {
 		{name: "a server's build bakes the plain name in", base: "nodejs@22", build: "      buildCommands:\n        - VITE_API=${API_URL} npm run build\n", refused: true},
 		{name: "a server reads it from its environment", base: "nodejs@22", build: "      buildCommands:\n        - npm ci\n"},
 		{name: "the build's list has it", base: "static@1.0", build: "      envVariables:\n        API_URL: ${RUNTIME_API_URL}\n      buildCommands:\n        - sh config.sh\n"},
+		{name: "the build's list gives it a value of its own", base: "static@1.0", build: "      envVariables:\n        API_URL: /api\n      buildCommands:\n        - echo \"$API_URL\" > config.js\n"},
 		{name: "a script reads the build's name of it", base: "static@1.0", build: "      buildCommands:\n        - sh config.sh\n", inScript: true},
 		{name: "the code did not read", base: "static@1.0", build: "      buildCommands:\n        - sh config.sh\n", unread: true},
 	} {

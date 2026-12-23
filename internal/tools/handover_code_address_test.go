@@ -13,7 +13,7 @@ import (
 
 // HC-CODEADDRESS — a hand-over whose code holds an address only this Mate's
 // project has is refused, with the value every place can be given instead.
-// witness: internal/tools/handover_preview.go | err != nil || strings.Contains(before, address) → err != nil
+// witness: internal/tools/handover_preview.go | err != nil || strings.Contains(before, address) → err != nil || strings.Contains(before[:0], address)
 // witness: internal/tools/handover_preview.go | called = served[0] → _ = served
 // witness: internal/tools/handover_preview.go | if stage.Hostname != called { → if stage.Hostname == "" {
 func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *testing.T) {

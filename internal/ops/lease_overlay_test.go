@@ -227,7 +227,7 @@ const overlayYAML = `zerops:
 // placeholder with no port, and a value written with the port the branch's own
 // setup declares still moves to the lease; one that names another port is left,
 // saying the port the part answers on.
-// witness: internal/ops/lease_overlay.go | r.ports = SetupHTTPPorts(body, setup) → r.ports = nil
+// witness: internal/ops/lease_overlay.go | r.ports = SetupHTTPPorts(body, setup) → r.ports = SetupHTTPPorts(body[:0], setup)
 // witness: internal/ops/lease_overlay.go | why = cmpOr(t.why[still[0]], t.unmoved(still[0])) → why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
 func TestLeaseOverlay_WRFirstDraft_TheBranchsOwnSetupSaysThePorts(t *testing.T) {
 	t.Parallel()
