@@ -49,7 +49,7 @@ func recipeWithLinks(ctx context.Context, comp groupRecipeComposition, outcome r
 	}
 	line, err := recipeLinksTurn(ctx, comp)
 	if err != nil {
-		line = fmt.Sprintf("the links between this Mate's parts are not proposed yet (%v) — retrying on the next pass", err)
+		line, outcome.unfinished = fmt.Sprintf("the links between this Mate's parts are not proposed yet (%v) — retrying on the next pass", err), true
 	}
 	switch {
 	case line != "" && outcome.Line != "":

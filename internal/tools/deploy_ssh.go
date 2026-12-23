@@ -520,6 +520,7 @@ func runDeploySSHZCLIPush(
 	}
 
 	ctx = deployFollowUpContext(ctx)
+	input.RemoteURL = "" // it may carry a token, and nothing after the push needs it
 	steps := deploySSHSteps{Input: input, ConfigFile: configFile, Attempt: attempt,
 		Moved: move.sentence, MoveFailed: move.failedSentence, KeptServer: move.keptServer}
 	if superviseErr != nil {

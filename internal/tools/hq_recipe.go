@@ -91,6 +91,8 @@ type recipeOutcome struct {
 	// a tier reads a service it does not carry (recipeClosureStep). Empty when
 	// nothing is.
 	Required []string
+	// unfinished is a pass that composed and whose proposal failed.
+	unfinished bool
 	// decided is a pass whose verdict Required is, and recorded: one that
 	// composed against main — whether or not the recipe composed — or found
 	// no pair left to compose from, which requires nothing.
@@ -278,7 +280,9 @@ func groupRecipePass(
 	defer comp.close()
 	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Required: early.Required})
 	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts})
-	writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Required: outcome.Required})
+	if !outcome.unfinished {
+		writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Required: outcome.Required})
+	}
 	return outcome
 }
 
@@ -322,7 +326,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 			return written, nil
 		})
 	if err != nil {
-		outcome.Line = err.Error() + " — retrying on the next pass."
+		outcome.Line, outcome.unfinished = err.Error()+" — retrying on the next pass.", true
 		return outcome
 	}
 	if written.edited {
@@ -414,7 +418,7 @@ func recipeWithNewParts(ctx context.Context, comp groupRecipeComposition, outcom
 	line, parts, err := recipeNewPartsTurn(ctx, comp)
 	outcome.newParts = parts
 	if err != nil {
-		line = fmt.Sprintf("this Mate's new parts are not proposed yet (%v) — retrying on the next pass", err)
+		line, outcome.unfinished = fmt.Sprintf("this Mate's new parts are not proposed yet (%v) — retrying on the next pass", err), true
 	}
 	switch {
 	case line != "" && outcome.Line != "":

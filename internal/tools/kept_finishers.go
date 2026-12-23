@@ -40,9 +40,11 @@ func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
 		keptAppVersion: finisherOf(func(ctx context.Context, steps appVersionSteps) *mcp.CallToolResult {
 			return finishAppVersion(ctx, d, steps, true)
 		}),
-		keptGitPush: finisherOf(func(ctx context.Context, steps gitPushSteps) *mcp.CallToolResult {
-			return finishGitPush(ctx, d, steps, true, nil, nil)
-		}),
+		keptGitPush: func(ctx context.Context, kept *keptCall) *mcp.CallToolResult {
+			return finisherOf(func(ctx context.Context, steps gitPushSteps) *mcp.CallToolResult {
+				return finishGitPush(ctx, d, steps, true, kept, nil)
+			})(ctx, kept)
+		},
 		keptEnv: finisherOf(func(ctx context.Context, steps envSteps) *mcp.CallToolResult {
 			return settleEnvChange(ctx, d.Client, d.ProjectID, d.RtInfo.ServiceName, steps, true, nil)
 		}),

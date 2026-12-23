@@ -12,6 +12,7 @@ import (
 // TestGroupRecipePass_RPWaited_TakesTheResultItWaitedFor: an agent that opens
 // a session starts develop while zcp's start still runs its recipe pass.
 // witness: internal/tools/hq_recipe.go | if ask == recipePassBeside { → if ask == recipePassBeside && ctx == nil {
+// witness: internal/tools/hq_recipe.go | if !outcome.unfinished { → if true {
 func TestGroupRecipePass_RPWaited_TakesTheResultItWaitedFor(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -19,10 +20,12 @@ func TestGroupRecipePass_RPWaited_TakesTheResultItWaitedFor(t *testing.T) {
 		name  string
 		ask   recipePassAsk
 		moved bool // a pair's record moves while the first pass runs
+		cut   bool // HQ does not take the first pass's proposal
 		reads int32
 	}{
 		{name: "a develop start", ask: recipePassBeside, reads: 1},
 		{name: "a develop start whose pair moved", ask: recipePassBeside, moved: true, reads: 2},
+		{name: "a develop start after a pass that proposed nothing", ask: recipePassBeside, cut: true, reads: 2},
 		{name: "the agent's own ask", ask: recipePassAsked, reads: 2},
 	}
 	for _, tt := range tests {
@@ -44,6 +47,12 @@ func TestGroupRecipePass_RPWaited_TakesTheResultItWaitedFor(t *testing.T) {
 				}
 			}, func(*http.Request) {})
 
+			if tt.cut {
+				lab.hq.refuseWith(http.StatusConflict, "conflict", reasonBaseOneRepo, 1, func(r *http.Request) bool {
+					return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
+				})
+			}
+
 			var first, second recipeOutcome
 			var passes sync.WaitGroup
 			passes.Go(func() {
@@ -55,8 +64,8 @@ func TestGroupRecipePass_RPWaited_TakesTheResultItWaitedFor(t *testing.T) {
 			})
 			passes.Wait()
 
-			if !first.Created {
-				t.Fatalf("the first pass = %+v, want the recipe proposed", first)
+			if first.Created == tt.cut || tt.cut != second.Created {
+				t.Fatalf("the first pass = %+v, the waiting one = %+v, want the recipe proposed once", first, second)
 			}
 			if n := reads.Load(); n != tt.reads {
 				t.Errorf("the two passes read the Mate's state %d times, want %d", n, tt.reads)

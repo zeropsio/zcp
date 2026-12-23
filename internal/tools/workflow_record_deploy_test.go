@@ -12,11 +12,12 @@ import (
 )
 
 // witness: internal/tools/workflow_record_deploy.go | case createdErr == nil && created.Before(pushedAt): → case createdErr == nil && created.Before(time.Time{}):
+// witness: internal/tools/workflow_record_deploy.go | anticipatedBuilds(meta)) → anticipatedBuilds(meta)[:1])
 func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	dir := t.TempDir()
 	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeStandard, BootstrappedAt: "2026-11-25",
 		CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured, RemoteURL: "https://git.example.com/a/app",
-		Stages: []topology.StageRef{{Hostname: "app", SetupName: "app"}}}); err != nil {
+		Stages: []topology.StageRef{{Hostname: "app", SetupName: "app"}, {Hostname: "worker", SetupName: "worker"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := workflow.SaveWorkSession(dir, workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"appdev", "app"})); err != nil {
@@ -24,6 +25,9 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	}
 	if err := workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: "2026-12-23T04:00:10Z", Strategy: deployStrategyGitPush}); err != nil {
 		t.Fatal(err)
+	}
+	if lastPushTo(dir, "worker").IsZero() {
+		t.Error("the push is not known as one to the pair's second stage")
 	}
 	for created, lands := range map[string]bool{"2026-12-23T04:00:09.900Z": false, "2026-12-23T04:00:14.100Z": true} {
 		client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{

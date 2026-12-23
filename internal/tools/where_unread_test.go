@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -29,14 +30,24 @@ func (f *failingServices) ListServicesDirect(ctx context.Context, projectID stri
 	return f.Mock.ListServicesDirect(ctx, projectID)
 }
 
-// witness: internal/tools/where.go | for err != nil && platform.IsTransient(err) && → for false &&
+// witness: internal/tools/where.go | for err != nil && whereAsksAgain(err) && → for false &&
+// witness: internal/tools/where.go | errors.As(err, &pe) && pe.Code != platform.ErrAPIRateLimited → errors.As(err, &pe)
+// witness: internal/tools/where.go | (!workingCopy.HasHQ && change.Open) → false
+// witness: internal/workflow/where.go | whereClip(reason, 160) → reason
 // witness: internal/tools/where.go | g.projectUnread(whereReason(event.err.Error())) → _ = event.err
 // witness: internal/tools/where.go | workflow.RecordedEnvelope(g.deps.StateDir, → workflow.RecordedEnvelope("",
 // witness: internal/workflow/where.go | if facts.ProjectUnread != "" { → if facts.ProjectUnread == "never" {
 func TestWhere_WGUnread_AnswersWithWhatIsKnown(t *testing.T) {
 	t.Parallel()
 	unanswered := platform.NewPlatformError(platform.ErrNetworkError, "connection refused", "")
+	limited := platform.NewPlatformError(platform.ErrAPIRateLimited, "too many calls", "")
+	page := platform.NewPlatformError(platform.ErrPermissionDenied, strings.Repeat("a page of a gateway ", 60), "")
 	refused := platform.NewPlatformError(platform.ErrPermissionDenied, "no right to it", "")
+	held := workflow.StateEnvelope{Leases: &[]workflow.LeaseSnapshot{{Alias: "devpool-3", Pool: "devpool", Branch: "feat-x", State: "recorded", Unverified: true, HQ: &hq.RepoRef{Repo: "app"}}}}
+	open := []workflow.HQRepoChanges{{Repo: "app", Changes: []workflow.HQChangeLine{{Number: 7, Branch: "feat-x", Open: true}}}}
+	if got := workflow.RenderWhere(whereFacts(held, nil, nil, nil, nil, open, runtime.Info{MateEnabled: true}, []string{"devpool-3"}, time.Time{}, nil, nil, nil)); !strings.Contains(got, "change #7") {
+		t.Errorf("the copy's open change is left out: %q", got)
+	}
 	for _, tc := range []struct {
 		name  string
 		err   error
@@ -48,6 +59,8 @@ func TestWhere_WGUnread_AnswersWithWhatIsKnown(t *testing.T) {
 		{"one read unanswered", unanswered, 1, 0, []string{"stage appstage"}, "were not read"},
 		{"none answered", unanswered, 1 << 30, 0, []string{"services were not read", "devpool-3 (this conversation's)", "branch feat-x"}, workflow.WhereNoPart},
 		{"refused", refused, 1 << 30, 1, []string{"services were not read", "no right to it", "devpool-3"}, workflow.WhereNoPart},
+		{"a limit reached", limited, 1 << 30, 1, []string{"services were not read", "too many calls"}, workflow.WhereNoPart},
+		{"a long refusal", page, 1 << 30, 1, []string{"services were not read", "a page of a gateway"}, workflow.WhereNoPart},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

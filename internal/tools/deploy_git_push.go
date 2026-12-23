@@ -771,6 +771,7 @@ func handleGitPush(
 	}
 
 	// The dirty-tree warning (F1a) leads: it names work that did NOT ship.
+	input.RemoteURL = "" // it may carry a token, and nothing after the push needs it
 	steps := gitPushSteps{Result: result, Input: input, ConfigFile: configFile, PushedAt: pushedAt}
 	for _, warn := range []string{dirtyWarn, dirtyNotRun, validationNotRun} {
 		if warn != "" {

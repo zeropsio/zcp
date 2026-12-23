@@ -440,7 +440,7 @@ const WhereNoPart = "No part of the app exists in this project yet, so there is 
 // whereProjectUnread is where's line when Zerops did not name the project's
 // services: what is missing below is not known, never absent.
 func whereProjectUnread(reason string) string {
-	return "The project's services were not read (" + reason + "), so its parts, stages and dev copies may be missing below: " +
+	return "The project's services were not read (" + whereClip(reason, 160) + "), so its parts, stages and dev copies may be missing below: " +
 		"zerops_workflow action=\"status\" reads them."
 }
 

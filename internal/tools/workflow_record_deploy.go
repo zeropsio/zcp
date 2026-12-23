@@ -213,7 +213,8 @@ func lastPushTo(stateDir, buildHost string) time.Time {
 		return last
 	}
 	for source, attempts := range ws.Deploys {
-		if host, _ := resolveBuildTargetForHost(stateDir, source); source != buildHost && host != buildHost {
+		meta, _ := workflow.FindServiceMeta(stateDir, source)
+		if source != buildHost && !slices.Contains(deployBuildHosts(source, anticipatedBuilds(meta)), buildHost) {
 			continue
 		}
 		for _, attempt := range attempts {

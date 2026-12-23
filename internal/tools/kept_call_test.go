@@ -285,27 +285,35 @@ func TestKeptCall_PFKeptBack_AnAppVersionPutUpAgainIsFollowedNotAskedForAgain(t 
 }
 
 // witness: internal/tools/deploy_git_push.go | ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost], → ops.IntegrationPush{At: steps.PushedAt,
+// witness: internal/ops/build_watch.go | created.Before(firstAt) → created.After(firstAt)
 func TestKeptCall_PFKeptPush_ATakenUpGitPushFollowsItsOwnBuild(t *testing.T) {
 	t.Parallel()
-	stateDir := t.TempDir()
-	neverDeployed(t, stateDir, "app")
 	pushed := time.Now().Add(-time.Minute)
 	at := func(after time.Duration) string { return pushed.Add(after).Format(time.RFC3339Nano) }
 	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app"}}).WithAppVersionEvents([]platform.AppVersionEvent{
+		{ID: "before", ServiceStackID: "svc-app", Status: "BUILD_FAILED", Created: at(-time.Minute)},
 		{ID: "ours", ServiceStackID: "svc-app", Status: platform.BuildStatusBackup, Created: at(time.Second)},
 		{ID: "theirs", ServiceStackID: "svc-app", Status: "BUILD_FAILED", Created: at(2 * time.Second)},
 	})
-	calls := &HandedCalls{StateDir: stateDir, ProjectID: "proj-1"}
-	keepCall(context.WithValue(t.Context(), handedCallsKey{}, calls), keptGitPush, gitPushSteps{
-		Result: &ops.GitPushResult{Status: "PUSHED"}, Input: DeploySSHInput{TargetService: "app"},
-		PushedAt: pushed, Builds: map[string]string{"app": "ours"}}).release()
-	takenUpBy(t, client, stateDir)
-	if !markedDeployed(t, stateDir, "app") {
-		t.Error("the push's own build landed, and its service is not marked deployed")
+	for name, push := range map[string]gitPushSteps{
+		"the record names its build":              {PushedAt: pushed.Add(-time.Hour), Builds: map[string]string{"app": "ours"}},
+		"the push's zcp ended before it appeared": {PushedAt: pushed},
+	} {
+		stateDir := t.TempDir()
+		neverDeployed(t, stateDir, "app")
+		push.Result, push.Input = &ops.GitPushResult{Status: "PUSHED"}, DeploySSHInput{TargetService: "app"}
+		calls := &HandedCalls{StateDir: stateDir, ProjectID: "proj-1"}
+		keepCall(context.WithValue(t.Context(), handedCallsKey{}, calls), keptGitPush, push).release()
+		takenUpBy(t, client, stateDir)
+		if !markedDeployed(t, stateDir, "app") {
+			t.Errorf("%s: it landed, and its service is not marked deployed", name)
+		}
 	}
 }
 
 // witness: internal/tools/deploy_git_push.go | kept = keepCall(ctx, keptGitPush, steps) → _ = steps
+// witness: internal/tools/deploy_git_push.go | input.RemoteURL = "" // it → _ = input // it
+// witness: internal/tools/kept_finishers.go | return finishGitPush(ctx, d, steps, true, kept, nil) → return finishGitPush(ctx, d, steps, true, nil, nil)
 func TestKeptCall_PFKeptPushed_AGitPushIsKeptWithItsBuildOnceThatIsSeen(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -319,22 +327,40 @@ func TestKeptCall_PFKeptPushed_AGitPushIsKeptWithItsBuildOnceThatIsSeen(t *testi
 		go func() {
 			defer close(over)
 			handleGitPush(ctx, client, "proj-1", &stubSSH{output: []byte("1")}, nil, nil, DeploySSHInput{TargetService: "app",
-				RemoteURL: "https://example.test/app.git", Strategy: deployStrategyGitPush}, stateDir, runtime.Info{InContainer: true})
+				RemoteURL: "https://a-token@example.test/app.git", Strategy: deployStrategyGitPush}, stateDir, runtime.Info{InContainer: true})
 		}()
-		time.Sleep(3 * time.Second)
-		records := keptRecords(t, stateDir)
-		if len(records) != 1 {
-			t.Fatalf("records while the push's build runs: %v, want one", records)
+		namesItsBuild := func(whose string) {
+			t.Helper()
+			time.Sleep(3 * time.Second)
+			records := keptRecords(t, stateDir)
+			if len(records) != 1 {
+				t.Fatalf("%s: records while the build runs: %v, want one", whose, records)
+			}
+			raw, err := os.ReadFile(records[0])
+			if err != nil || !strings.Contains(string(raw), `"builds":{"app":"av-1"}`) || strings.Contains(string(raw), "a-token") {
+				t.Errorf("%s: record %s (%v), want the build named and no token", whose, raw, err)
+			}
 		}
-		if raw, err := os.ReadFile(records[0]); err != nil || !strings.Contains(string(raw), `"builds":{"app":"av-1"}`) {
-			t.Errorf("record %s (%v) does not name the build", raw, err)
-		}
-		building.Status = platform.AppVersionStatusActive
-		client.WithAppVersionEvents([]platform.AppVersionEvent{building})
+		namesItsBuild("the push")
+		landed := building
+		landed.Status = platform.AppVersionStatusActive
+		client.WithAppVersionEvents([]platform.AppVersionEvent{landed})
 		<-over
 		if left := keptRecords(t, stateDir); len(left) != 0 {
 			t.Errorf("the finished push is still kept: %v", left)
 		}
+
+		// A zcp that ended before the build appeared leaves a record without it.
+		client.WithAppVersionEvents([]platform.AppVersionEvent{building})
+		keepCall(ctx, keptGitPush, gitPushSteps{Result: &ops.GitPushResult{Status: "PUSHED"}, Input: DeploySSHInput{TargetService: "app"}, PushedAt: time.Now().Add(-time.Minute)}).release()
+		taken := make(chan struct{})
+		go func() {
+			defer close(taken)
+			takenUpBy(t, client, stateDir)
+		}()
+		namesItsBuild("the push taken up")
+		client.WithAppVersionEvents([]platform.AppVersionEvent{landed})
+		<-taken
 	})
 }
 

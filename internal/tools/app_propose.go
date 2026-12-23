@@ -202,8 +202,8 @@ func appAnswer(result *ops.OrgProposalResult, err error) (*mcp.CallToolResult, a
 	return orgAnswer(result, err)
 }
 
-// observedApp reads the Mate's application through HQ's observation, one
-// bounded request at a time (HQ limits a Mate's concurrent observations).
+// observedApp reads the Mate's application through HQ's observation, each
+// read a bounded request (HQ limits a Mate's concurrent observations).
 type observedApp struct {
 	doer      hq.Doer
 	projectID string

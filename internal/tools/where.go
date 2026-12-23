@@ -180,7 +180,7 @@ func (g *whereGatherer) start(ctx context.Context) {
 		workflow.WithLeaseHQ(read))
 	go func() {
 		env, err := workflow.ComputeEnvelope(ctx, deps.Client, deps.StateDir, deps.ProjectID, g.rt, g.now, options...)
-		for err != nil && platform.IsTransient(err) && pauseFor(ctx, whereReadAgain) {
+		for err != nil && whereAsksAgain(err) && pauseFor(ctx, whereReadAgain) {
 			env, err = workflow.ComputeEnvelope(ctx, deps.Client, deps.StateDir, deps.ProjectID, g.rt, g.now, options...)
 		}
 		g.send(ctx, whereEvent{kind: "envelope", envelope: env, err: err})
@@ -189,6 +189,14 @@ func (g *whereGatherer) start(ctx context.Context) {
 		changes, _, _, standing, state := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
 		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir), ownStage: whereOwnStage(state), repos: whereRepos(state), state: state})
 	}()
+}
+
+// whereAsksAgain is whether a failed read of the project is made again: one
+// Zerops did not answer is, a refusal is not, nor a limit reached, which the
+// next read at once meets again.
+func whereAsksAgain(err error) bool {
+	var pe *platform.PlatformError
+	return platform.IsTransient(err) && errors.As(err, &pe) && pe.Code != platform.ErrAPIRateLimited
 }
 
 func (g *whereGatherer) send(ctx context.Context, event whereEvent) {
@@ -208,7 +216,7 @@ func (g *whereGatherer) atDeadline(ctx context.Context) {
 	for len(g.events) > 0 {
 		g.process(ctx, <-g.events)
 	}
-	if !g.havePreview {
+	if !g.havePreview && g.unread == "" {
 		g.projectUnread(whereNoAnswer)
 	}
 }
@@ -667,8 +675,10 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 			for i := range facts.Copies {
 				workingCopy := &facts.Copies[i]
 				if repos[workingCopy.Name] == repo.Repo && workingCopy.Branch == change.Branch && change.Branch != "" {
-					if !rt.MateEnabled || repos[workingCopy.Name] == "" {
-						workingCopy.Change = &change
+					// In a Mate the copy's own read of its branch names its
+					// change; one that did not answer leaves HQ's state to.
+					if !rt.MateEnabled || repos[workingCopy.Name] == "" || (!workingCopy.HasHQ && change.Open) {
+						workingCopy.Change, workingCopy.HasHQ = &change, true
 					}
 					held = true
 				}

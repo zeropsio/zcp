@@ -80,7 +80,7 @@ func WatchIntegrationBuild(
 		if res.Event == nil {
 			ev := namedBuild(versions, push.BuildID)
 			if push.BuildID == "" {
-				ev = newestBuildSince(versions, serviceID, push.At)
+				ev = firstBuildSince(versions, serviceID, push.At)
 			}
 			if ev != nil && push.Seen != nil {
 				push.Seen(ev.ID)
@@ -134,11 +134,11 @@ func WatchIntegrationBuild(
 	return res, err
 }
 
-// newestBuildSince returns the newest appVersion event for serviceID whose
-// Created is at-or-after pushedAt (parse-compare).
-func newestBuildSince(events []platform.AppVersionEvent, serviceID string, pushedAt time.Time) *platform.AppVersionEvent {
-	var newest *platform.AppVersionEvent
-	var newestAt time.Time
+// firstBuildSince returns the appVersion event for serviceID created first
+// at-or-after pushedAt (parse-compare): a later one is another push's.
+func firstBuildSince(events []platform.AppVersionEvent, serviceID string, pushedAt time.Time) *platform.AppVersionEvent {
+	var first *platform.AppVersionEvent
+	var firstAt time.Time
 	for i := range events {
 		ev := &events[i]
 		if ev.ServiceStackID != serviceID {
@@ -153,10 +153,10 @@ func newestBuildSince(events []platform.AppVersionEvent, serviceID string, pushe
 		if created.Before(pushedAt) {
 			continue
 		}
-		if newest == nil || created.After(newestAt) {
-			newest = ev
-			newestAt = created
+		if first == nil || created.Before(firstAt) {
+			first = ev
+			firstAt = created
 		}
 	}
-	return newest
+	return first
 }
