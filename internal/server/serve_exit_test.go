@@ -69,7 +69,7 @@ func TestServeExit_SE1_TheSessionsEndWaitsForTheServersWork(t *testing.T) {
 	}
 }
 
-// witness: internal/server/server.go | handed := &tools.HandedCalls{Go: s.background.Go} → handed := &tools.HandedCalls{}
+// witness: internal/server/server.go | handed := &tools.HandedCalls{Go: s.background.Go, → handed := &tools.HandedCalls{
 // witness: internal/server/server.go | srv.AddReceivingMiddleware(receive, handed.Middleware, s.observe(), → srv.AddReceivingMiddleware(s.observe(), receive, handed.Middleware,
 func TestServeExit_SE2_AHandedCallIsTheServersWorkUntilItsEnd(t *testing.T) {
 	// Non-parallel: t.Chdir keeps New's state directory under TempDir.
@@ -93,7 +93,7 @@ func TestServeExit_SE2_AHandedCallIsTheServersWorkUntilItsEnd(t *testing.T) {
 		t.Fatalf("the restart answered %+v (%v), want its process handed back", result, err)
 	}
 	ended := make(chan struct{})
-	go func() { srv.WaitBackground(); close(ended) }()
+	go func() { srv.Stop(); close(ended) }()
 	select {
 	case <-ended:
 		t.Fatal("the server's work ended while the handed call ran")

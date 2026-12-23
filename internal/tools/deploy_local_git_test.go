@@ -83,7 +83,7 @@ func TestHandleLocalGitPush_HappyPath(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -93,9 +93,6 @@ func TestHandleLocalGitPush_HappyPath(t *testing.T) {
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("expected push to succeed; got: %s", getTextContent(t, result))
 	}
@@ -130,7 +127,7 @@ func TestHandleLocalGitPush_DirtyTree_Warns(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -140,9 +137,6 @@ func TestHandleLocalGitPush_DirtyTree_Warns(t *testing.T) {
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("dirty tree must not error; got: %s", getTextContent(t, result))
 	}
@@ -173,7 +167,7 @@ func TestHandleLocalGitPush_DoesNotStampDeployed(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -183,9 +177,6 @@ func TestHandleLocalGitPush_DoesNotStampDeployed(t *testing.T) {
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("expected push success; got: %s", getTextContent(t, result))
 	}
@@ -258,7 +249,7 @@ func TestHandleLocalGitPush_NoFutureBuild_NeverRecordsDanglingAttempt(t *testing
 	}
 	t.Cleanup(func() { _ = workflow.DeleteWorkSession(stateDir, os.Getpid()) })
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -268,9 +259,6 @@ func TestHandleLocalGitPush_NoFutureBuild_NeverRecordsDanglingAttempt(t *testing
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("expected push success; got: %s", getTextContent(t, result))
 	}
@@ -310,7 +298,7 @@ func TestHandleLocalGitPush_NoFutureBuild_FailureRecordsNoDanglingAttemptEither(
 
 	// Not a git repo at all — a genuine, early pre-flight failure.
 	notAGitRepo := t.TempDir()
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -319,9 +307,6 @@ func TestHandleLocalGitPush_NoFutureBuild_FailureRecordsNoDanglingAttemptEither(
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if !result.IsError {
 		t.Fatal("expected an error result on a non-git workingDir")
 	}
@@ -396,14 +381,11 @@ func TestHandleLocalGitPush_NothingToPush_DetectedFromStderr(t *testing.T) {
 		Strategy:      deployStrategyGitPush,
 		Branch:        "main",
 	}
-	if result, _, err := handleLocalGitPush(context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"}, input, stateDir); err != nil || result.IsError {
-		t.Fatalf("first push should transmit and succeed: err=%v result=%v", err, result)
+	if result := handleLocalGitPush(context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"}, input, stateDir); result.IsError {
+		t.Fatalf("first push should transmit and succeed: %v", result)
 	}
 
-	result, _, err := handleLocalGitPush(context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"}, input, stateDir)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
+	result := handleLocalGitPush(context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"}, input, stateDir)
 	if result.IsError {
 		t.Fatalf("expected NOTHING_TO_PUSH, not an error; got: %s", getTextContent(t, result))
 	}
@@ -445,7 +427,7 @@ func TestHandleLocalGitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *te
 	}
 	t.Cleanup(func() { _ = workflow.DeleteWorkSession(stateDir, os.Getpid()) })
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -455,9 +437,6 @@ func TestHandleLocalGitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *te
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("expected push success; got: %s", getTextContent(t, result))
 	}
@@ -512,7 +491,7 @@ func TestHandleLocalGitPush_RecordsServesHTTPFromSetup(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -523,9 +502,6 @@ func TestHandleLocalGitPush_RecordsServesHTTPFromSetup(t *testing.T) {
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("expected push success; got: %s", getTextContent(t, result))
 	}
@@ -563,7 +539,7 @@ func TestHandleLocalGitPush_NotAGitRepo_Refuses(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, _ := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -616,7 +592,7 @@ func TestHandleLocalGitPush_NoOriginNoRemoteURL_Refuses(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, _ := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -648,7 +624,7 @@ func TestHandleLocalGitPush_RemoteURLMismatch_Refuses(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, _ := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -689,7 +665,7 @@ func TestHandleLocalGitPush_RemoteURLDotGitOnlyDiffers_NoMismatch(t *testing.T) 
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	result, _, err := handleLocalGitPush(
+	result := handleLocalGitPush(
 		context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 		DeployLocalInput{
 			TargetService: "myproject",
@@ -700,9 +676,6 @@ func TestHandleLocalGitPush_RemoteURLDotGitOnlyDiffers_NoMismatch(t *testing.T) 
 		},
 		stateDir,
 	)
-	if err != nil {
-		t.Fatalf("handleLocalGitPush: %v", err)
-	}
 	if result.IsError {
 		t.Fatalf("a .git-only difference must NOT refuse as a mismatch; got: %s", getTextContent(t, result))
 	}

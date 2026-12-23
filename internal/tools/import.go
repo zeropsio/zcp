@@ -155,22 +155,44 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 
-		onProgress := buildProgressCallback(ctx, req)
-		pollImportProcesses(ctx, client, result, onProgress)
-		result.Warnings = append(result.Warnings, ops.BoxRegionWarnings(input.Content, input.FilePath, result.Processes)...)
-
-		resp := importResponse{ImportResult: result}
-		if boxDeps != nil {
-			// A Box starts with no base and no domain: finish its setup
-			// before the call returns (docs/spec-workflows.md §8 PS-11).
-			resp.BoxSetup = boxSetupAfterImport(ctx, *boxDeps, input, result)
+		steps := importSteps{Result: result, Override: input.Override.Bool()}
+		steps.Boxes, _ = ops.ImportedBoxServices(input.Content, input.FilePath) // the import read it
+		if boxDeps != nil && len(steps.Boxes) > 0 {
+			defer keepCall(ctx, keptImport, steps).over(ctx)
 		}
-		resp.Envelope = freshEnvelope(ctx, stateDir, client, projectID, rt)
-		if input.Override.Bool() && steer != nil {
-			resp.GroupRecipe = overrideRecipeSteer(ctx, steer, result)
-		}
-		return jsonResult(resp), nil, nil
+		return finishImport(ctx, client, projectID, stateDir, rt, steer, boxDeps, steps, buildProgressCallback(ctx, req)), nil, nil
 	})
+}
+
+// keptImport is the tool of a kept import's record.
+const keptImport = "zerops_import"
+
+// importSteps is an import once its processes run: what the setup of its Boxes
+// and the answer need. Its YAML may hold a value, so it is not among them.
+type importSteps struct {
+	Result   *ops.ImportResult `json:"result"`
+	Boxes    []string          `json:"boxes,omitempty"`
+	Override bool              `json:"override,omitempty"`
+}
+
+// finishImport follows an import's processes to their end and sets up the
+// Boxes it created; boxDeps nil sets up none.
+func finishImport(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, steer GroupRecipeSteer, boxDeps *ops.BoxDeps, steps importSteps, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+	result := steps.Result
+	pollImportProcesses(ctx, client, result, onProgress)
+	result.Warnings = append(result.Warnings, ops.BoxRegionWarnings(steps.Boxes, result.Processes)...)
+
+	resp := importResponse{ImportResult: result}
+	if boxDeps != nil {
+		// A Box starts with no base and no domain: finish its setup
+		// before the call returns (docs/spec-workflows.md §8 PS-11).
+		resp.BoxSetup = boxSetupAfterImport(ctx, *boxDeps, steps.Boxes, result)
+	}
+	resp.Envelope = freshEnvelope(ctx, stateDir, client, projectID, rt)
+	if steps.Override && steer != nil {
+		resp.GroupRecipe = overrideRecipeSteer(ctx, steer, result)
+	}
+	return jsonResult(resp)
 }
 
 // bearerService is the service an import writes the bearer reference of each

@@ -678,7 +678,7 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/progress.go | if versions[i].Sequence < buildFrom { → if versions[i].Sequence < 0 {
+// witness: internal/ops/progress.go | if versions[i].Sequence < deploy.buildFrom || → if versions[i].Sequence < 0 ||
 func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	t.Parallel()
 
@@ -859,5 +859,5 @@ func TestAwaitServiceSettled_BWSettle_NoAnswerIsNotAServiceStillSettling(t *test
 // pollBuild is pollBuildFollowing with no push to read, on svc-1, the one
 // service these tests name.
 func pollBuild(ctx context.Context, client platform.Client, _ string, buildFrom int, onProgress ProgressCallback, cfg waitConfig) (*platform.AppVersionEvent, error) {
-	return pollBuildFollowing(ctx, client, "svc-1", buildFrom, nil, onProgress, cfg)
+	return pollBuildFollowing(ctx, client, &DeployResult{TargetServiceID: "svc-1", buildFrom: buildFrom}, onProgress, cfg)
 }

@@ -125,20 +125,22 @@ func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHos
 	if err != nil {
 		return convertError(err)
 	}
-	resp := aiKeyResult{Provider: key.Provider, Vault: "Shared"}
-	keys := make([]string, 0, len(set.Stored))
-	for _, stored := range set.Stored {
+	return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
+		Input: EnvInput{Action: input.Action, Project: true, SkipRestart: input.SkipRestart},
+		Keys:  storedKeys(set.Stored), Stored: set.Stored, Process: set.Process,
+		AIKey: &aiKeySteps{Provider: key.Provider, KeyName: key.Env, BaseName: baseKey},
+	}, onProgress)
+}
+
+// aiKeySettled is the answer of action=ai-key once its change settled.
+func aiKeySettled(key aiKeySteps, change envChangeResult) *mcp.CallToolResult {
+	resp := aiKeyResult{Provider: key.Provider, Vault: "Shared", envChangeResult: change}
+	for _, stored := range change.Stored {
 		resp.Variables = append(resp.Variables, aiKeyVariable{Key: stored.Key, Sensitive: stored.Sensitive})
-		keys = append(keys, stored.Key)
 	}
-	if set.Process != nil {
-		resp.Process, resp.waitCut = pollManageProcess(ctx, client, set.Process, onProgress)
-	}
-	shared := EnvInput{Action: input.Action, Project: true, SkipRestart: input.SkipRestart}
-	resp.ShadowWarnings, resp.ShadowUnverified = detectSetShadows(ctx, client, projectID, shared, selfHostname, set.Stored)
-	applyAutoRestart(ctx, client, projectID, shared, selfHostname, keys, false, &resp.envChangeResult, onProgress)
+	resp.Stored = nil // Variables names them
 	resp.NextActions = joinSentences(
-		fmt.Sprintf("Set %s (sensitive) and %s in the Shared vault. A service calls the model once its run.envVariables reads them under other names — `OPENAI_API_KEY: ${%s}` and `OPENAI_BASE_URL: ${%s}` — and it deploys.", key.Env, baseKey, key.Env, baseKey),
+		fmt.Sprintf("Set %s (sensitive) and %s in the Shared vault. A service calls the model once its run.envVariables reads them under other names — `OPENAI_API_KEY: ${%s}` and `OPENAI_BASE_URL: ${%s}` — and it deploys.", key.KeyName, key.BaseName, key.KeyName, key.BaseName),
 		resp.NextActions)
 	return processResult(resp, resp.Process, resp.restartLines()...)
 }

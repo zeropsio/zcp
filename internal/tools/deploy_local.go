@@ -166,7 +166,7 @@ func RegisterDeployLocal(
 		// Route: git-push dispatches to the user's own local git; no Zerops
 		// build is triggered from our side.
 		if input.Strategy == deployStrategyGitPush {
-			return handleLocalGitPush(ctx, client, projectID, *authInfo, input, stateDir)
+			return handleLocalGitPush(ctx, client, projectID, *authInfo, input, stateDir), nil, nil
 		}
 
 		// Pre-flight validation (harness). v8.85 — pre-flight echoes the
@@ -226,15 +226,41 @@ func RegisterDeployLocal(
 
 		onProgress := buildProgressCallback(ctx, req)
 		ctx = deployFollowUpContext(ctx)
-		settleLocalDeploy(ctx, client, httpClient, logFetcher, onProgress, projectID, stateDir, input.TargetService, input.WorkingDir, attempt, result)
+		steps := deployLocalSteps{Target: input.TargetService, WorkingDir: input.WorkingDir, Attempt: attempt}
+		var kept *keptCall
+		steps.Deploy = result.Keep(func(deploy ops.KeptDeploy) {
+			steps.Deploy = deploy
+			kept.noteSteps(steps)
+		})
+		kept = keepCall(ctx, keptDeployLocal, steps)
+		defer kept.over(ctx)
+		return finishDeployLocal(ctx, client, httpClient, logFetcher, projectID, stateDir, steps, false, onProgress), nil, nil
+	})
+}
 
-		// deploy_local always runs on a developer box, so the envelope's
-		// environment derives from a zero-value runtime.Info.
-		return jsonResult(deployLocalResponse{
-			DeployResult:     result,
-			WorkSessionState: sessionAnnotations(stateDir),
-			Envelope:         freshEnvelope(ctx, stateDir, client, projectID, runtime.Info{}),
-		}), nil, nil
+// keptDeployLocal is the tool of a kept local deploy's record.
+const keptDeployLocal = "zerops_deploy-local"
+
+// deployLocalSteps is a local deploy once its push ran: what following its
+// build and the steps after it need.
+type deployLocalSteps struct {
+	Deploy     ops.KeptDeploy         `json:"deploy"`
+	Target     string                 `json:"target"`
+	WorkingDir string                 `json:"workingDir,omitempty"`
+	Attempt    workflow.DeployAttempt `json:"attempt"`
+}
+
+// finishDeployLocal is settleLocalDeploy and the call's answer; takenUp is a
+// deploy another zcp began.
+func finishDeployLocal(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, logFetcher platform.LogFetcher, projectID, stateDir string, steps deployLocalSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+	settleLocalDeploy(ctx, client, httpClient, logFetcher, onProgress, projectID, stateDir, steps, takenUp)
+
+	// deploy_local always runs on a developer box, so the envelope's
+	// environment derives from a zero-value runtime.Info.
+	return jsonResult(deployLocalResponse{
+		DeployResult:     steps.Deploy.Result,
+		WorkSessionState: sessionAnnotations(stateDir),
+		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, runtime.Info{}),
 	})
 }
 
@@ -250,10 +276,11 @@ func settleLocalDeploy(
 	httpClient ops.HTTPDoer,
 	logFetcher platform.LogFetcher,
 	onProgress ops.ProgressCallback,
-	projectID, stateDir, target, workingDir string,
-	attempt workflow.DeployAttempt,
-	result *ops.DeployResult,
+	projectID, stateDir string,
+	steps deployLocalSteps,
+	takenUp bool,
 ) {
+	result, target, workingDir, attempt := steps.Deploy.Result, steps.Target, steps.WorkingDir, steps.Attempt
 	pollDeployBuild(ctx, client, projectID, result, onProgress, logFetcher, nil, stateDir, "")
 	toPool := result.ReachesNewContainersOnly
 	if toPool {
@@ -284,10 +311,21 @@ func settleLocalDeploy(
 		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
 		attempt.FailureClass = classifyDeployStatus(result.Status)
 	}
+	recordEndedDeploy(stateDir, target, attempt, result, takenUp)
+}
+
+// recordEndedDeploy records what a followed deploy came to in the work
+// session. One another zcp began belongs to that zcp's session, which ended
+// with it: only the first-deploy mark, which outlives sessions, is kept.
+func recordEndedDeploy(stateDir, target string, attempt workflow.DeployAttempt, result *ops.DeployResult, takenUp bool) {
 	attempt.SHA = result.SHA
 	attempt.AppVersionID = result.AppVersionID
 	attempt.Dirty = result.Dirty
-	_ = workflow.RecordDeployAttempt(stateDir, target, attempt)
+	if !takenUp {
+		_ = workflow.RecordDeployAttempt(stateDir, target, attempt)
+	} else if attempt.SucceededAt != "" {
+		_, _, _ = workflow.RecordExternalDeploy(stateDir, target)
+	}
 }
 
 // deployLocalResponse wraps the local-mode deploy result with the

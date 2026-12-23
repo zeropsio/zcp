@@ -138,11 +138,7 @@ func withBoxSetupDeps(deps ops.BoxDeps) ImportOption {
 // and answers their blocks in import order. A Box whose create failed (a
 // capacity rollback) gets none: its process's FAILED reason says it. A setup
 // that fails is named in its block and never fails the import.
-func boxSetupAfterImport(ctx context.Context, deps ops.BoxDeps, input ImportInput, result *ops.ImportResult) []ops.BoxSetupResult {
-	boxes, err := ops.ImportedBoxServices(input.Content, input.FilePath)
-	if err != nil || len(boxes) == 0 {
-		return nil
-	}
+func boxSetupAfterImport(ctx context.Context, deps ops.BoxDeps, boxes []string, result *ops.ImportResult) []ops.BoxSetupResult {
 	type created struct{ hostname, serviceID string }
 	var targets []created
 	for _, p := range result.Processes {

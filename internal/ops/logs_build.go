@@ -32,7 +32,7 @@ func fetchServiceBuildLog(
 	limit int,
 	search string,
 ) (*LogsResult, error) {
-	event, found, err := newestServiceBuild(ctx, client, svc.ID)
+	event, found, err := NewestServiceBuild(ctx, client, svc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +82,10 @@ func fetchServiceBuildLog(
 	return result, nil
 }
 
-// newestServiceBuild uses the direct list to pick a build and read its facts.
-func newestServiceBuild(ctx context.Context, client platform.Client, serviceID string) (platform.AppVersionEvent, bool, error) {
+// NewestServiceBuild is the service's newest version that carries a build,
+// from its direct list: what else ran in the project never hides it. false
+// is none.
+func NewestServiceBuild(ctx context.Context, client platform.Client, serviceID string) (platform.AppVersionEvent, bool, error) {
 	versions, err := client.ListServiceAppVersions(ctx, serviceID)
 	if err != nil {
 		return platform.AppVersionEvent{}, false, fmt.Errorf("list app versions: %w", err)

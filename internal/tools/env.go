@@ -350,24 +350,10 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			var cut waitCut
-			if setResult.Process != nil {
-				setResult.Process, cut = pollManageProcess(ctx, client, setResult.Process, onProgress)
-			}
-			// `stored[]` names each key written, whether it is masked and
-			// whether it replaced one — never a value (ops.StoredEnv marshals
-			// none). A plain value echoed back put a secret written plain into
-			// the conversation (a person, 2026-10-28: a session secret set with
-			// sensitive=false beside a plain URL); an unredacted echo once put
-			// the raw PAT there (prod.txt T3).
-			resp := envChangeResult{Process: setResult.Process, Stored: setResult.Stored, Scope: setResult.Scope, ServiceHostname: setResult.ServiceHostname, waitCut: cut}
-			resp.ShadowWarnings, resp.ShadowUnverified = detectSetShadows(ctx, client, projectID, input, selfHostname, setResult.Stored)
-			setKeys := make([]string, 0, len(setResult.Stored))
-			for _, st := range setResult.Stored {
-				setKeys = append(setKeys, st.Key)
-			}
-			applyAutoRestart(ctx, client, projectID, input, selfHostname, setKeys, false, &resp, onProgress)
-			return processResult(resp, resp.Process, resp.restartLines()...), nil, nil
+			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
+				Input: input, Keys: storedKeys(setResult.Stored), Stored: setResult.Stored, Scope: setResult.Scope,
+				ServiceHostname: setResult.ServiceHostname, Process: setResult.Process,
+			}, onProgress), nil, nil
 		case envActionDelete:
 			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
 			if err != nil {
@@ -377,13 +363,9 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			var cut waitCut
-			if delResult.Process != nil {
-				delResult.Process, cut = pollManageProcess(ctx, client, delResult.Process, onProgress)
-			}
-			resp := envChangeResult{Process: delResult.Process, waitCut: cut}
-			applyAutoRestart(ctx, client, projectID, input, selfHostname, input.Variables, true, &resp, onProgress)
-			return processResult(resp, resp.Process, resp.restartLines()...), nil, nil
+			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
+				Input: input, Keys: input.Variables, Process: delResult.Process,
+			}, onProgress), nil, nil
 		case envActionRequest:
 			// A request writes nothing: Mate draws a field for the person,
 			// whose value goes straight to the vault — it never enters the
@@ -447,6 +429,7 @@ func (r envChangeResult) restartLines() []string {
 // A reader is a runtime whose deployed entries reference the key, also through a chain of entries (ops.ProjectEnvScopes).
 // A runtime that has the key only by its name (byNameReaders) is named and not restarted, since a restart stops its dev servers.
 // A restart that fails is a warning in resp: the env change itself has already succeeded.
+// since is when the change began, for a call taken up by this zcp ("" otherwise): a reader started again since has the value.
 func applyAutoRestart(
 	ctx context.Context,
 	client platform.Client,
@@ -455,6 +438,7 @@ func applyAutoRestart(
 	selfHostname string,
 	keys []string,
 	deleting bool,
+	since string,
 	resp *envChangeResult,
 	onProgress ops.ProgressCallback,
 ) {
@@ -495,7 +479,10 @@ func applyAutoRestart(
 	// they finished is unknown. Neither is counted as restarted.
 	failed, unfollowed := 0, 0
 	for _, t := range plan.targets {
-		proc, err := client.RestartService(ctx, t.id)
+		proc, err := startedAgainSince(ctx, client, projectID, t.id, since)
+		if err == nil && proc == nil {
+			proc, err = client.RestartService(ctx, t.id)
+		}
 		if err != nil {
 			failed++
 			resp.RestartWarnings = append(resp.RestartWarnings,

@@ -96,6 +96,7 @@ func (s *Server) CallCount() int64 { return s.calls.Load() }
 // for: zerops_lease's warm creates and clones (DP-27, DP-32), each bounded by
 // its own deadline, the recipe pass a call that changed what the recipe
 // reads asked for (tools.RecipeFollower), which Stop drops while it waits,
+// the look for calls whose zcp ended (tools.HandedCalls), which only Stop ends,
 // and a callers pass that outlived its handover (DP-44). Serve's exit waits
 // for it up to exitDrainBound (Run); a caller that tears down what that work
 // reads or writes (the state directory, the HTTP transport) waits first, or
@@ -226,10 +227,13 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	receive, send := keepAlive(keepAliveInterval, keepAliveGap)
 	// A call with follow=false answers from HandedCalls while the rest of it
 	// runs on: what watches calls stands inside, so it sees each call's end.
-	handed := &tools.HandedCalls{Go: s.background.Go}
+	handed := &tools.HandedCalls{Go: s.background.Go, StateDir: stateDir, ProjectID: authInfo.ProjectID}
 	srv.AddReceivingMiddleware(receive, handed.Middleware, s.observe(), s.followRecipe(), s.followRepos(), decodeStringifiedArguments(), alwaysLoadTools())
 	srv.AddSendingMiddleware(send)
-	s.registerTools() //nolint:contextcheck // registerTools wires a lazy background schema provider (schemaCache.Get(context.Background())); no request context applies at startup wiring time
+	handed.Finishers = s.registerTools() //nolint:contextcheck // registerTools wires a lazy background schema provider (schemaCache.Get(context.Background())); no request context applies at startup wiring time
+	// A call whose zcp ended before its last steps goes on in this one, off
+	// the startup path, as the server's background work (Stop).
+	s.background.Go(func() { handed.TakeUpUntil(background) })
 
 	// Dev servers run under each dev service's supervisor now; the keeper
 	// units an older zcp left on this container go (its record stays until
@@ -459,7 +463,7 @@ func (s *Server) newWorkflowEngine(stateDir string) *workflow.Engine {
 	return workflow.NewEngine(stateDir, env, s.store)
 }
 
-func (s *Server) registerTools() {
+func (s *Server) registerTools() map[string]tools.Finisher {
 	projectID := s.authInfo.ProjectID
 	// Host-derive the schema fetch from the resolved ZCP_API_HOST (authInfo is
 	// non-nil by construction — ProjectID is dereferenced just above), so recipe
@@ -655,6 +659,10 @@ func (s *Server) registerTools() {
 	if s.rtInfo.InContainer && s.rtInfo.MateEnabled && stateDir != "" {
 		tools.RegisterPublishPage(s.server, stateDir, filepath.Dir(filepath.Dir(stateDir)), canBrowse)
 	}
+	return tools.KeptCallFinishers(tools.KeptCallDeps{
+		Client: s.client, HTTPClient: httpClient, SSH: s.sshDeployer, LogFetcher: s.logFetcher,
+		ProjectID: projectID, StateDir: stateDir, RtInfo: s.rtInfo, RecipeSteer: recipeSteer, Box: boxFactory,
+	})
 }
 
 // Run starts the MCP server, framing JSON-RPC over the supplied writer

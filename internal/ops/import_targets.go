@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -154,32 +155,14 @@ const boxCapacityMessage = "not enough hardware capacity"
 // import whose create FAILED with the platform's capacity message: a Box can
 // be created only in a project in region prg1 (owner-stated platform fact,
 // 2026-10-24), and elsewhere the message reads like a passing shortage. The
-// failure reason itself stays as the platform gave it. Pure over the import
-// YAML and the polled processes — zcp reads no project region for it (spec-
-// workflows.md §8 PS-10). A document that does not read yields none.
-func BoxRegionWarnings(content, filePath string, procs []ImportProcessOutput) []string {
-	yamlContent, err := resolveInput(content, filePath)
-	if err != nil {
-		return nil
-	}
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(yamlContent), &doc); err != nil {
-		return nil
-	}
-	boxes := map[string]bool{}
-	servicesList, _ := doc["services"].([]any)
-	for _, svc := range servicesList {
-		svcMap, _ := svc.(map[string]any)
-		hostname, _ := svcMap["hostname"].(string)
-		serviceType, _ := svcMap["type"].(string)
-		if hostname != "" && topology.IsSandboxType(serviceType) {
-			boxes[hostname] = true
-		}
-	}
+// failure reason itself stays as the platform gave it. Pure over the import's
+// Boxes (ImportedBoxServices) and the polled processes — zcp reads no project
+// region for it (spec-workflows.md §8 PS-10).
+func BoxRegionWarnings(boxes []string, procs []ImportProcessOutput) []string {
 	var out []string
 	warned := map[string]bool{}
 	for _, p := range procs {
-		if !boxes[p.Service] || warned[p.Service] || ProcessOutcomeOf(p.Status) != ProcessFailed ||
+		if !slices.Contains(boxes, p.Service) || warned[p.Service] || ProcessOutcomeOf(p.Status) != ProcessFailed ||
 			p.FailReason == nil || !strings.Contains(*p.FailReason, boxCapacityMessage) {
 			continue
 		}

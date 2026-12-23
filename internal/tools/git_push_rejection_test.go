@@ -208,7 +208,7 @@ func TestGitPush_NonFastForward_Classified(t *testing.T) {
 		setupDeployedService(t, stateDir, "myproject", "")
 		markGitPushConfigured(t, stateDir, "myproject")
 
-		result, _, err := handleLocalGitPush(
+		result := handleLocalGitPush(
 			context.Background(), nil, "proj-test", auth.Info{Email: "t@t.com", FullName: "test"},
 			DeployLocalInput{
 				TargetService: "myproject",
@@ -218,9 +218,6 @@ func TestGitPush_NonFastForward_Classified(t *testing.T) {
 			},
 			stateDir,
 		)
-		if err != nil {
-			t.Fatalf("handleLocalGitPush: %v", err)
-		}
 		if !result.IsError {
 			t.Fatalf("expected non-fast-forward rejection, got success: %s", getTextContent(t, result))
 		}

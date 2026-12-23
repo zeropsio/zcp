@@ -105,7 +105,7 @@ func localGitRunner(ctx context.Context, workingDir string) ops.GitRunner {
 // Dirty-tree warning is non-blocking; the push still goes through.
 // GIT_TERMINAL_PROMPT=0 so a passphrase-protected key without an agent
 // fails fast instead of hanging the MCP channel.
-func handleLocalGitPush(ctx context.Context, client platform.Client, projectID string, authInfo auth.Info, input DeployLocalInput, stateDir string) (*mcp.CallToolResult, any, error) {
+func handleLocalGitPush(ctx context.Context, client platform.Client, projectID string, authInfo auth.Info, input DeployLocalInput, stateDir string) *mcp.CallToolResult {
 	hostname := input.TargetService
 	attempt := workflow.DeployAttempt{
 		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
@@ -140,7 +140,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
 	// Parity with handleGitPush — local + container reject identical shapes.
 	if blocked := gitPushMetaPreflight(stateDir, hostname, record, false); blocked != nil {
-		return blocked, nil, nil
+		return blocked
 	}
 
 	workingDir := input.WorkingDir
@@ -160,7 +160,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	resp, msg, class, skipped := localGitPushPreDeployValidate(ctx, client, projectID, stateDir, hostname, input.Setup, workingDir)
 	if resp != nil {
 		record(msg, class)
-		return resp, nil, nil
+		return resp
 	}
 	if skipped != "" {
 		warnings = append(warnings, skipped)
@@ -168,7 +168,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 
 	// 1–2. The working dir is a git repo with a commit on HEAD.
 	if blocked := localGitRepoPreflight(ctx, workingDir, record); blocked != nil {
-		return blocked, nil, nil
+		return blocked
 	}
 
 	// 3. Resolve effective remote URL via shared helper — see
@@ -187,7 +187,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("no origin remote configured (git said: %v), no remoteUrl provided, and no remote stamped in service meta", originErr),
 			"Either configure origin in your repo (git remote add origin <url>), pass remoteUrl=<url> on this call, or run zerops_workflow action=\"git-push-setup\" service=<hostname> remoteUrl=<url> first.",
-		), WithRecoveryStatus()), nil, nil
+		), WithRecoveryStatus())
 	case current == "" && effectiveRemote != "":
 		if _, err := runGit(ctx, workingDir, "remote", "add", "origin", effectiveRemote); err != nil {
 			record(fmt.Sprintf("git remote add origin failed: %v", err), topology.FailureClassConfig)
@@ -195,7 +195,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 				platform.ErrInvalidParameter,
 				fmt.Sprintf("git remote add origin %s failed: %v", effectiveRemote, err),
 				"",
-			), WithRecoveryStatus()), nil, nil
+			), WithRecoveryStatus())
 		}
 	case current != "" && input.RemoteURL != "" && topology.CanonicalRepoURL(current) != topology.CanonicalRepoURL(effectiveRemote):
 		record("remoteUrl mismatch with existing origin", topology.FailureClassConfig)
@@ -203,7 +203,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("origin is %q, you passed remoteUrl=%q — ZCP won't silently rewrite the remote", current, effectiveRemote),
 			"Reconcile manually (git remote set-url origin <url>) or re-run without remoteUrl to use the configured origin.",
-		), WithRecoveryStatus()), nil, nil
+		), WithRecoveryStatus())
 	}
 
 	// 4. Resolve branch.
@@ -216,7 +216,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 				platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("could not detect branch in %s: %v", workingDir, err),
 				"Pass branch=<name> explicitly, or check your repo state.",
-			), WithRecoveryStatus()), nil, nil
+			), WithRecoveryStatus())
 		}
 		branch = strings.TrimSpace(out)
 	}
@@ -238,7 +238,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		"push", "origin", branch,
 	)
 	if pushErr != nil {
-		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, pushErr, record), nil, nil
+		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, pushErr, record)
 	}
 
 	status2 := "PUSHED"
@@ -299,7 +299,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		Warnings:         warnings,
 		WorkSessionState: sessionAnnotations(stateDir),
 		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, runtime.Info{}),
-	}), nil, nil
+	})
 }
 
 // localGitRepoPreflight refuses a working dir that is no git repo or has no

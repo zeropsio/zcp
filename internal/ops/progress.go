@@ -246,7 +246,7 @@ func PollBuild(
 	result *DeployResult,
 	onProgress ProgressCallback,
 ) (*platform.AppVersionEvent, error) {
-	return pollBuildFollowing(ctx, client, result.TargetServiceID, result.buildFrom, result.pushEnd, onProgress, buildWait)
+	return pollBuildFollowing(ctx, client, result, onProgress, buildWait)
 }
 
 // pushEndJoin bounds how long a returning wait waits for its cancelled push
@@ -261,12 +261,11 @@ const pushEndJoin = 5 * time.Second
 func pollBuildFollowing(
 	ctx context.Context,
 	client platform.Client,
-	serviceStackID string,
-	buildFrom int,
-	pushEnd func(context.Context) pushWord,
+	deploy *DeployResult,
 	onProgress ProgressCallback,
 	cfg waitConfig,
 ) (*platform.AppVersionEvent, error) {
+	serviceStackID, pushEnd := deploy.TargetServiceID, deploy.pushEnd
 	var word atomic.Pointer[pushWord]
 	var pushEnded chan struct{}
 	stopEnd := func(string) {}
@@ -304,13 +303,18 @@ func pollBuildFollowing(
 			fmt.Fprintf(os.Stderr, "[zcp] push end on service %s after %d ms: %s\n", serviceStackID, time.Since(started).Milliseconds(), said)
 		}()
 	}
+	told := ""
 	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
 		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
 		if err != nil {
 			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
-		build := deployBuild(versions, buildFrom)
+		build := deployBuild(versions, deploy)
 		if buildAppeared(build) {
+			if deploy.buildSeen != nil && build.ID != told {
+				told = build.ID
+				deploy.buildSeen(told)
+			}
 			stopEnd(build.Status)
 			tellBuildStarted(ctx, client, build)
 		} else if w := word.Load(); w != nil && w.seen && w.rc != 0 {
@@ -363,12 +367,20 @@ func buildEndedAt(build *platform.AppVersionEvent) string {
 	return at
 }
 
-// deployBuild is the deploy's build among a service's versions: the newest
-// whose sequence is at least buildFrom, nil while none is.
-func deployBuild(versions []platform.AppVersionEvent, buildFrom int) *platform.AppVersionEvent {
+// deployBuild is the deploy's build among a service's versions: the one its
+// record names, else the newest whose sequence is at least buildFrom; nil
+// while none is.
+func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *platform.AppVersionEvent {
 	var latest *platform.AppVersionEvent
 	for i := range versions {
-		if versions[i].Sequence < buildFrom {
+		if versions[i].ID == deploy.buildID && deploy.buildID != "" {
+			build := versions[i]
+			if build.Status == platform.BuildStatusBackup {
+				build.Status = platform.AppVersionStatusActive // it landed, and a newer one replaced it since
+			}
+			return &build
+		}
+		if versions[i].Sequence < deploy.buildFrom || deploy.buildID != "" {
 			continue
 		}
 		if latest == nil || versions[i].Sequence > latest.Sequence {

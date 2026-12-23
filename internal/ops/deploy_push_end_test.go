@@ -37,7 +37,7 @@ func TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFail
 			time.Sleep(3 * time.Second)
 			return parsePushEnd("ZCP_PUSH_RC=1\nDeploying service\nError: the app version build could not be started: context deadline exceeded\n")
 		}
-		_, err := pollBuildFollowing(t.Context(), mock, "svc-1", 3, pushEnd, nil, waitConfig{timeout: buildWait.timeout})
+		_, err := pollBuildFollowing(t.Context(), mock, &DeployResult{TargetServiceID: "svc-1", buildFrom: 3, pushEnd: pushEnd}, nil, waitConfig{timeout: buildWait.timeout})
 		var ended *PushEndedError
 		if !errors.As(err, &ended) || ended.ExitCode != 1 || !strings.Contains(ended.Error(), "could not be started") {
 			t.Fatalf("err = %v, want the push's exit 1 with zcli's words", err)
@@ -77,7 +77,7 @@ func TestPollBuild_BWPushCancel_TheBuildAppearingStopsThePushWait(t *testing.T) 
 			mock.WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusActive))
 			pushes <- struct{}{}
 		}()
-		build, err := pollBuildFollowing(t.Context(), mock, "svc-1", 3, pushEnd, nil, waitConfig{timeout: buildWait.timeout})
+		build, err := pollBuildFollowing(t.Context(), mock, &DeployResult{TargetServiceID: "svc-1", buildFrom: 3, pushEnd: pushEnd}, nil, waitConfig{timeout: buildWait.timeout})
 		if err != nil || build == nil || build.Status != platform.AppVersionStatusActive {
 			t.Fatalf("build %+v, err %v; want av-3 ACTIVE", build, err)
 		}

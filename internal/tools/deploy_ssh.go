@@ -583,16 +583,66 @@ func runDeploySSHZCLIPush(
 		return convertError(err, WithRecoveryStatus(), WithFailureClassification(classification), WithSuggestion(suggestion), toldMove)
 	}
 
+	ctx = deployFollowUpContext(ctx)
+	steps := deploySSHSteps{Input: input, ConfigFile: configFile, Attempt: attempt,
+		Moved: move.sentence, MoveFailed: move.failedSentence, KeptServer: move.keptServer}
+	if superviseErr != nil {
+		steps.MoveError = superviseErr.Error()
+	}
+	var kept *keptCall
+	steps.Deploy = result.Keep(func(deploy ops.KeptDeploy) {
+		steps.Deploy = deploy
+		kept.noteSteps(steps)
+	})
+	kept = keepCall(ctx, keptDeploySSH, steps)
+	defer kept.over(ctx)
+	return finishDeploySSH(ctx, client, httpClient, sshDeployer, logFetcher, rtInfo, projectID, stateDir, steps, false, onProgress)
+}
+
+// keptDeploySSH is the tool of a kept deploy's record.
+const keptDeploySSH = "zerops_deploy"
+
+// deploySSHSteps is a deploy once its push ran: what following its build and
+// the steps after it need.
+type deploySSHSteps struct {
+	Deploy     ops.KeptDeploy         `json:"deploy"`
+	Input      DeploySSHInput         `json:"input"`
+	ConfigFile string                 `json:"configFile,omitempty"`
+	Attempt    workflow.DeployAttempt `json:"attempt"`
+	// Moved, MoveFailed and KeptServer are the deploy's devSetupMove;
+	// MoveError is why there was none.
+	Moved      string `json:"moved,omitempty"`
+	MoveFailed string `json:"moveFailed,omitempty"`
+	KeptServer bool   `json:"keptServer,omitempty"`
+	MoveError  string `json:"moveError,omitempty"`
+}
+
+// finishDeploySSH follows a pushed deploy's build to its end and does what a
+// deployed service needs after it; takenUp is a deploy another zcp began.
+func finishDeploySSH(
+	ctx context.Context,
+	client platform.Client,
+	httpClient ops.HTTPDoer,
+	sshDeployer ops.SSHDeployer,
+	logFetcher platform.LogFetcher,
+	rtInfo runtime.Info,
+	projectID, stateDir string,
+	steps deploySSHSteps,
+	takenUp bool,
+	onProgress ops.ProgressCallback,
+) *mcp.CallToolResult {
+	result, input, attempt := steps.Deploy.Result, steps.Input, steps.Attempt
+	move := devSetupMove{sentence: steps.Moved, failedSentence: steps.MoveFailed, keptServer: steps.KeptServer}
+
 	// A deploy to a pool, whatever its source, reaches only the containers
 	// the pool creates later (docs/spec-workflows.md §8 DP-7).
 	toPool := result.ReachesNewContainersOnly
-	ctx = deployFollowUpContext(ctx)
-	pollTriggeredDeploy(ctx, client, projectID, result, onProgress, logFetcher, sshDeployer, stateDir, configFile)
+	pollTriggeredDeploy(ctx, client, projectID, result, onProgress, logFetcher, sshDeployer, stateDir, steps.ConfigFile)
 	if told := move.told(result); told != "" {
 		result.Message = told + " " + result.Message
 	}
-	if superviseErr != nil {
-		result.Warnings = append(result.Warnings, superviseErr.Error())
+	if steps.MoveError != "" {
+		result.Warnings = append(result.Warnings, steps.MoveError)
 	}
 	if steer := codeVolumeSteerFor(stateDir, input.TargetService); steer != "" {
 		result.Warnings = append(result.Warnings, steer)
@@ -608,11 +658,11 @@ func runDeploySSHZCLIPush(
 	}
 
 	switch {
-	case result != nil && result.Status == platform.BuildStatusDeployed && toPool:
+	case result.Status == platform.BuildStatusDeployed && toPool:
 		// The pool is no app runtime (PS-1/PS-2): no public access is decided
 		// on it, no dev server asked for, no code volume filled.
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result != nil && result.Status == platform.BuildStatusDeployed:
+	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
 		// Plan 2: activate L7 subdomain for dev/stage/simple/standard/
 		// local-stage modes on first deploy (idempotent via ops.Subdomain's
@@ -624,21 +674,16 @@ func runDeploySSHZCLIPush(
 		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, input.TargetService, result, listening...)
 		move.settle(stateDir, input.TargetService, listening, result)
 		fillCodeVolumeAfterDeploy(ctx, sshDeployer, stateDir, input.TargetService, result)
-	case result != nil && result.EndUnknown():
+	case result.EndUnknown():
 		// In-flight (B23): the build is still running at poll timeout, not
 		// failed. Record without a FailureClass so the envelope doesn't
 		// say "last attempt failed" and direct a redeploy on top of it.
 		attempt.Error = deployBuildInFlightMsg
-	case result != nil:
+	default:
 		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
 		attempt.FailureClass = classifyDeployStatus(result.Status)
 	}
-	if result != nil {
-		attempt.SHA = result.SHA
-		attempt.AppVersionID = result.AppVersionID
-		attempt.Dirty = result.Dirty
-	}
-	_ = workflow.RecordDeployAttempt(stateDir, input.TargetService, attempt)
+	recordEndedDeploy(stateDir, input.TargetService, attempt, result, takenUp)
 
 	// F10 fix (round-3 audit): default container SSH zerops_deploy was
 	// the sole deploy path returning raw *ops.DeployResult — the F5

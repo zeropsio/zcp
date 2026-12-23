@@ -200,8 +200,8 @@ func handleRecordDeploy(
 	return jsonResult(resp), nil, nil
 }
 
-// recordDeployBuildStatusGate fetches the most recent appVersion event
-// for the target service and refuses the record-deploy when the build
+// recordDeployBuildStatusGate reads the target service's newest build from
+// its own version list and refuses the record-deploy when the build
 // has not landed (status != ACTIVE). Returns nil to let the caller
 // proceed with the stamp; returns a CallToolResult ready for verbatim
 // return otherwise.
@@ -210,39 +210,31 @@ func handleRecordDeploy(
 //   - `ACTIVE`                                 → proceed (build landed)
 //   - `BUILDING` / `DEPLOYING` / `PREPARING_*` → refuse, agent must wait
 //   - `BUILD_FAILED` / `DEPLOY_FAILED` / `*_FAILED` / `CANCELED` → refuse
-//   - no recent deploy/build event             → refuse (nothing to record)
+//   - no build of the service                  → refuse (nothing to record)
 //
-// Events fetch errors fail-closed (refuse with the error). Cheap (one API
-// round-trip per record-deploy), small (limit=10 because the most recent
-// deploy/build event is invariably in the top entries — events are
-// sorted descending by timestamp at `ops.Events`).
+// A read Zerops did not answer refuses with the error.
 func recordDeployBuildStatusGate(
 	ctx context.Context,
 	client platform.Client,
 	projectID, targetService string,
 ) *mcp.CallToolResult {
-	// fetcher=nil: this gate only needs status, not failure classification —
-	// keep the call lean (no log round-trip) on the happy path.
-	events, err := ops.Events(ctx, client, nil, projectID, targetService, 10)
+	var latest platform.AppVersionEvent
+	built := false
+	service, err := ops.LookupService(ctx, client, projectID, targetService)
+	if err == nil {
+		latest, built, err = ops.NewestServiceBuild(ctx, client, service.ID)
+	}
 	if err != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
-			"record-deploy: failed to fetch zerops_events to verify build status: "+err.Error(),
-			"Retry record-deploy after the events fetch recovers, or call zerops_events directly to inspect the latest appVersion status."),
+			"record-deploy: the build of "+targetService+" could not be read: "+err.Error(),
+			"Retry record-deploy, or call zerops_events to inspect the latest appVersion status."),
 			WithRecoveryStatus())
 	}
-	var latest *ops.TimelineEvent
-	for i := range events.Events {
-		ev := &events.Events[i]
-		if ev.Type == "deploy" || ev.Type == platformBuildToken {
-			latest = ev
-			break
-		}
-	}
-	if latest == nil {
+	if !built {
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("record-deploy: no recent deploy/build event found for service %q — there is nothing to record yet", targetService),
+			fmt.Sprintf("record-deploy: no build found for service %q — there is nothing to record yet", targetService),
 			"Push first via zerops_deploy strategy=\"git-push\" (or wait for the external deployer to run), then poll zerops_events until appVersion shows Status=ACTIVE before calling record-deploy."),
 			WithRecoveryStatus())
 	}

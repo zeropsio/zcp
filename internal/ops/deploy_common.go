@@ -127,6 +127,37 @@ type DeployResult struct {
 	// pushEnd waits for a detached push's exit, read until its build appears
 	// (BW-PUSH-END); nil for a push that is not detached.
 	pushEnd func(context.Context) pushWord
+	// buildID is the one version PollBuild follows, for a deploy taken up
+	// after its build was seen (KeptDeploy); "" follows by buildFrom.
+	buildID string
+	// buildSeen gets the version PollBuild follows once it appears, and again
+	// when a newer one replaces it; nil tells nobody.
+	buildSeen func(versionID string)
+}
+
+// KeptDeploy is a triggered deploy as a record can hold it: another zcp goes
+// on with its Resumed result (docs/spec-workflows.md §3.6).
+type KeptDeploy struct {
+	Result    *DeployResult `json:"result"`
+	BuildFrom int           `json:"buildFrom"`
+	BuildID   string        `json:"buildId,omitempty"`
+}
+
+// Keep is the deploy as a record holds it now; seen gets it again with its
+// build once that appears.
+func (r *DeployResult) Keep(seen func(KeptDeploy)) KeptDeploy {
+	kept := KeptDeploy{Result: r, BuildFrom: r.buildFrom, BuildID: r.buildID}
+	r.buildSeen = func(versionID string) {
+		kept.BuildID = versionID
+		seen(kept)
+	}
+	return kept
+}
+
+// Resumed is the kept deploy's result, following the build the record names.
+func (k KeptDeploy) Resumed() *DeployResult {
+	k.Result.buildFrom, k.Result.buildID = k.BuildFrom, k.BuildID
+	return k.Result
 }
 
 // EndUnknown reports a deploy whose build zcp did not see end: its wait ran

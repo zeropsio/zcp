@@ -58,11 +58,18 @@ type handedCall struct {
 	processIDs []string
 	done       chan struct{}
 	answer     *mcp.CallToolResult
+	kept       *keptCall
 }
 
-// HandedCalls are a server's handed calls by each of their process ids. They
-// end with zcp; the processes themselves are Zerops' and stay readable.
+type handedCallKey struct{}
+
+// HandedCalls are a server's handed calls by each of their process ids. One
+// whose zcp ends before its last steps goes on in another (TakeUp).
 type HandedCalls struct {
+	// StateDir and ProjectID are where calls are kept and whose they are
+	// (keepCall); Finishers go on with a kept call, by its tool.
+	StateDir, ProjectID string
+	Finishers           map[string]Finisher
 	// Go runs a call that hands its processes back, off its caller's path:
 	// the server's background work, so its exit waits for the call's last
 	// steps too. nil is a goroutine nothing waits for.
@@ -105,6 +112,15 @@ type handedAnswer struct {
 	NextActions string               `json:"nextActions"`
 }
 
+// run is Go, or a goroutine nothing waits for.
+func (h *HandedCalls) run(f func()) {
+	if h.Go == nil {
+		go f()
+		return
+	}
+	h.Go(f)
+}
+
 // handBack runs call on and answers its processes as soon as they are
 // known. The rest of the call — the wait and what the change needs after it —
 // goes on in zcp, and its answer waits for zerops_process action=wait. A call
@@ -115,23 +131,21 @@ func (h *HandedCalls) handBack(ctx context.Context, call func(context.Context) (
 	started := make(chan []ops.StartedProcess, 1)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	unlink := context.AfterFunc(ctx, cancel)
+	runCtx = context.WithValue(runCtx, handedCallKey{}, handed)
 	runCtx = ops.WithHandBack(runCtx, func(processes []ops.StartedProcess) {
 		unlink()
 		for _, p := range processes {
 			handed.processIDs = append(handed.processIDs, p.ProcessID)
 		}
+		handed.kept.name(handed.processIDs)
 		for _, id := range handed.processIDs {
 			h.byProcess.Store(id, handed)
 		}
 		started <- processes
 	})
-	run := h.Go
-	if run == nil {
-		run = func(f func()) { go f() }
-	}
 	var result mcp.Result
 	var err error
-	run(func() {
+	h.run(func() {
 		defer cancel()
 		defer close(handed.done)
 		result, err = call(runCtx)
@@ -173,6 +187,7 @@ func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolRe
 		ended = append(ended, p.ProcessID)
 	}
 	calls := handedCallsOf(ctx)
+	calls.TakeUp(ctx)
 	var seen []*handedCall
 	for _, id := range ended {
 		v, _ := calls.byProcess.Load(id)

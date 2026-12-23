@@ -111,35 +111,70 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		onProgress := buildProgressCallback(ctx, req)
-		finalProc, cut := pollManageProcess(ctx, client, proc, onProgress)
+		steps := deleteSteps{Hostname: input.ServiceHostname, Process: proc, UnmountWarning: unmountWarning, Production: production}
+		if stateDir != "" {
+			defer keepCall(ctx, keptDelete, steps).over(ctx)
+		}
+		return finishDelete(ctx, client, projectID, stateDir, steps, false, buildProgressCallback(ctx, req)), nil, nil
+	})
+}
 
-		// Best-effort: clean up service meta after successful delete+poll.
-		if stateDir != "" && ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
-			forgetStageOfSeveral(stateDir, input.ServiceHostname)
-			if delErr := workflow.DeleteServiceMeta(stateDir, input.ServiceHostname); delErr != nil {
-				fmt.Fprintf(os.Stderr, "zcp: delete service meta %s: %v\n", input.ServiceHostname, delErr)
-			}
-			if delErr := forgetHQPairState(stateDir, input.ServiceHostname); delErr != nil {
-				fmt.Fprintf(os.Stderr, "zcp: %v\n", delErr)
-			}
-		}
+// keptDelete is the tool of a kept delete's record.
+const keptDelete = "zerops_delete"
 
-		// Surface a poll timeout so the agent doesn't read a still-running
-		// delete as confirmed (the ServiceMeta cleanup above is also skipped
-		// on timeout, so the local state intentionally still references it).
-		resp := deleteResponse{Process: finalProc, waitCut: cut, Warning: unmountWarning}
-		if ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
-			resp.Production = production
+// deleteSteps is a delete once its process runs: what forgetting the service
+// and the answer need.
+type deleteSteps struct {
+	Hostname       string            `json:"hostname"`
+	Process        *platform.Process `json:"process"`
+	UnmountWarning string            `json:"unmountWarning,omitempty"`
+	Production     string            `json:"production,omitempty"`
+}
+
+// finishDelete follows a delete to its end and forgets the service; takenUp
+// is a delete another zcp began.
+func finishDelete(ctx context.Context, client platform.Client, projectID, stateDir string, steps deleteSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+	finalProc, cut := pollManageProcess(ctx, client, steps.Process, onProgress)
+
+	// Best-effort: clean up service meta after successful delete+poll.
+	if stateDir != "" && ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished &&
+		(!takenUp || !nameTakenAgain(ctx, client, projectID, steps.Hostname, finalProc)) {
+		forgetStageOfSeveral(stateDir, steps.Hostname)
+		if delErr := workflow.DeleteServiceMeta(stateDir, steps.Hostname); delErr != nil {
+			fmt.Fprintf(os.Stderr, "zcp: delete service meta %s: %v\n", steps.Hostname, delErr)
 		}
-		if cut.TimedOut {
-			resp.Warning = joinSentences("delete did not confirm within the poll window — verify with zerops_discover; the service may still be deleting.", unmountWarning)
+		if delErr := forgetHQPairState(stateDir, steps.Hostname); delErr != nil {
+			fmt.Fprintf(os.Stderr, "zcp: %v\n", delErr)
 		}
-		var also []string
-		if unmountWarning != "" {
-			also = append(also, unmountWarning)
-		}
-		return processResult(resp, finalProc, also...), nil, nil
+	}
+
+	// Surface a poll timeout so the agent doesn't read a still-running
+	// delete as confirmed (the ServiceMeta cleanup above is also skipped
+	// on timeout, so the local state intentionally still references it).
+	resp := deleteResponse{Process: finalProc, waitCut: cut, Warning: steps.UnmountWarning}
+	if ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished {
+		resp.Production = steps.Production
+	}
+	if cut.TimedOut {
+		resp.Warning = joinSentences("delete did not confirm within the poll window — verify with zerops_discover; the service may still be deleting.", steps.UnmountWarning)
+	}
+	var also []string
+	if steps.UnmountWarning != "" {
+		also = append(also, steps.UnmountWarning)
+	}
+	return processResult(resp, finalProc, also...)
+}
+
+// nameTakenAgain is whether another service has the deleted one's name by now,
+// so the records under that name are the other's. Not known is taken: a record
+// too many is told as gone elsewhere, a live service's is not to be lost.
+func nameTakenAgain(ctx context.Context, client platform.Client, projectID, hostname string, deleted *platform.Process) bool {
+	services, err := client.ListServicesDirect(ctx, projectID)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(services, func(s platform.ServiceStack) bool {
+		return s.Name == hostname && !slices.ContainsFunc(deleted.ServiceStacks, func(d platform.ServiceStackRef) bool { return d.ID == s.ID })
 	})
 }
 
