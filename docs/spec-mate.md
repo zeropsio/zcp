@@ -2581,8 +2581,11 @@ How zcp does it:
   a Shared secret the AI Agent tier writes empty is told so by its own pass, a required step naming
   the call that asks the person
   (`TestGroupRecipeFollow_NPUnsetHere_AMateLackingAHandSetSecretAsksForIt`). A hand-over asks for the
-  pass, so the proposal stands before the Draft merges. A change carrying one is titled
-  `Add the variables the app reads to its environments`; the two titles are one proposal
+  pass, so the proposal stands before the Draft merges. A change carrying one is titled by their
+  names, `Add DIGEST_TOKEN to the app's environments` (`Add DIGEST_TOKEN and 3 more …` where all
+  would make it long, `Add the variables the app reads to its environments` where every name could
+  be a hostname), and retitled when it brings another; with the links' it is one proposal
+  (`TestRecipeSharedTitle_NPSharedTitle_NamesTheVariablesAndNeverAService`)
   (`TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject`,
   `TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeItMerges`). Its merge changes only
   declarations, which HQ reports and Core lands (`zeropsio/mate-hq:spec/structure.md`, Core

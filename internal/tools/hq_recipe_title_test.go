@@ -48,6 +48,7 @@ func TestRecipeServiceTitle_NPTitle_SaysWhatTheProposalDoes(t *testing.T) {
 // witness: internal/tools/hq_recipe_own.go | |Remove \S+(?:(?:, | and )\S+)* from the app's environments →
 // witness: internal/tools/hq_recipe_own.go | |Update \S+(?:(?:, | and )\S+)* in the app's environments| → |
 // witness: internal/tools/hq_recipe_own.go | regexp.QuoteMeta(recipeLinksTitle) → regexp.QuoteMeta(recipeLinksTitle+"!")
+// witness: internal/tools/hq_recipe_own.go | |Add \w+ and \d+ more to the app's environments` → `
 // witness: internal/tools/hq_recipe_own.go | regexp.QuoteMeta(recipeVariablesTitle) → regexp.QuoteMeta(recipeVariablesTitle+"!")
 func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
 	t.Parallel()
@@ -64,6 +65,8 @@ func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
 		{"Update db's size in the app's environments (#8)", true},
 		{"Link the app's parts in its environments (#11)", true},
 		{"Add the variables the app reads to its environments (#12)", true},
+		{"Add DIGEST_TOKEN to the app's environments (#13)", true},
+		{"Add DIGEST_TOKEN and 3 more to the app's environments (#14)", true},
 		{"Add a lean production to the app's environments (#9)", false},
 		{"Remove cache from production (#10)", false},
 	}
@@ -71,6 +74,35 @@ func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
 		if got := recipeOwnSubject.MatchString(tc.subject); got != tc.own {
 			t.Errorf("%q read as zcp's own = %v, want %v", tc.subject, got, tc.own)
 		}
+	}
+}
+
+// witness: internal/tools/hq_recipe_links.go | len(all) <= recipeSharedTitleMax → true
+// witness: internal/tools/hq_recipe_links.go | 	if first < 0 { → 	if first = max(first, 0); false {
+// witness: internal/tools/hq_recipe_parts.go | 	if recipeSharedTitled(title) { → 	if false {
+func TestRecipeSharedTitle_NPSharedTitle_NamesTheVariablesAndNeverAService(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"DIGEST_TOKEN"}, "Add DIGEST_TOKEN to the app's environments"},
+		{[]string{"DIGEST_TOKEN", "REGION"}, "Add DIGEST_TOKEN and REGION to the app's environments"},
+		{[]string{"cache", "digest_token"}, "Add digest_token and cache to the app's environments"},
+		{[]string{"DIGEST_SIGNING_TOKEN", "GREETER_TOKEN", "PARTNER_TOKEN"}, "Add DIGEST_SIGNING_TOKEN and 2 more to the app's environments"},
+		{[]string{"cache"}, recipeVariablesTitle},
+	}
+	for _, tc := range tests {
+		got := recipeSharedTitle(tc.keys)
+		if got != tc.want || !recipeWiringTitled(got) {
+			t.Errorf("%v titled %q, want %q", tc.keys, got, tc.want)
+		}
+		if hosts := recipeTitleHosts(got); hosts != nil {
+			t.Errorf("%q reads as the proposal of the services %q", got, hosts)
+		}
+	}
+	if recipeWiringTitled("Add cache to the app's environments") {
+		t.Error("a service's proposal reads as the variables'")
 	}
 }
 
