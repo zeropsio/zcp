@@ -23,8 +23,10 @@ const (
 // SSHFSMountOptions are the sshfs options of a mount of a container's
 // /var/www: reconnect after a dropped connection, keepalives, and symlinks
 // rewritten to stay inside the mount. `zcp init` restores a lease mount with
-// the same options acquire used.
-const SSHFSMountOptions = "reconnect,StrictHostKeyChecking=no,ServerAliveInterval=15,ServerAliveCountMax=3,transform_symlinks,no_check_root"
+// the same options acquire used. ConnectTimeout: a new container's IPv6 address
+// is not reachable for its first seconds, and without the bound ssh waits on
+// it while the IPv4 one answers.
+const SSHFSMountOptions = "reconnect,ConnectTimeout=5,StrictHostKeyChecking=no,ServerAliveInterval=15,ServerAliveCountMax=3,transform_symlinks,no_check_root"
 
 // SystemMounter implements ops.Mounter using real system commands.
 // Only works on Zerops containers where sshfs, zsc, and /proc/mounts are available.

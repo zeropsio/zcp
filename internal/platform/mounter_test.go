@@ -394,3 +394,16 @@ func TestMount_MountKeep_AFailedMountKeepsADirectoryThatWasThere(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/platform/mounter.go | "reconnect,ConnectTimeout=5, → "reconnect,
+func TestMount_MountDial_GivesUpOnAnAddressThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	m, got := fakeExecMounter()
+	if err := m.Mount(t.Context(), "app", filepath.Join(t.TempDir(), "app")); err != nil {
+		t.Fatal(err)
+	}
+	argv := (*got)[0]
+	if cmd := argv[len(argv)-1]; !strings.Contains(cmd, ",ConnectTimeout=5,") {
+		t.Errorf("sshfs dials with no bound: %q", cmd)
+	}
+}
