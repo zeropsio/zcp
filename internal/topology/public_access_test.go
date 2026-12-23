@@ -4,8 +4,8 @@ import "testing"
 
 // witness: internal/topology/public_access.go | off && (open || rec.Intent == PublicAccessDomain): → off && open:
 // witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → running:
-// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → obs.Asked != SubdomainOff:
-// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → false:
+// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → (running || true) && obs.Asked != SubdomainOff:
+// witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → running && false:
 // witness: internal/topology/public_access.go | case open && off && obs.Asked == SubdomainOff: → case false:
 func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 	t.Parallel()

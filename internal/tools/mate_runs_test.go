@@ -1242,7 +1242,7 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 }
 
 // witness: internal/tools/deploy_subdomain.go | if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain && → if false && changed &&
-func TestReconcilePublicAccess_MRFirstPort_APersonsSwitchOnIsStamped(t *testing.T) {
+func TestReconcilePublicAccess_MRPersonOpen_APersonsSwitchOnIsStamped(t *testing.T) {
 	t.Parallel()
 	opened, _ := reconcilePublicAccess(topology.PublicAccessRecord{Intent: topology.PublicAccessNone}, topology.PublicAccessObserved{Subdomain: topology.SubdomainOn})
 	closed, _ := reconcilePublicAccess(opened, topology.PublicAccessObserved{Subdomain: topology.SubdomainOff})

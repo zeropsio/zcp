@@ -2530,7 +2530,8 @@ func TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup(t *testing.T) 
 			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
 			run := previewTestRun(t, d, &report, reviewTestSource{yaml: tc.yaml, devServers: tc.devServers})
 			run.subdomainHost = "test.prg1.zerops.app"
-			previewTestValues(&run, mock, nil, tc.yaml)
+			// The read before the import finds no setup, so the deploy reads it itself.
+			previewTestValues(&run, mock, nil, "zerops: []\n")
 			binding := previewTestBinding()
 			binding.pool, binding.dynamic, binding.http = "apipool", tc.main == "nodejs@22", tc.mainPorts != nil
 			binding.stage.Ports, binding.stage.SubdomainAccess = tc.mainPorts, tc.mainPorts != nil
@@ -2552,7 +2553,7 @@ func TestPreviewStage_RBOwnKind_AChangedKindIsJudgedByItsOwnSetup(t *testing.T) 
 
 // witness: internal/tools/review_build_run.go | parts[i].binding = binding.own(body) → _ = binding.own(body)
 // witness: internal/tools/review_build_run.go | r.stages[binding.part.Part] = parts[i].binding.stage → _ = parts[i].binding.stage
-func TestPreviewPlace_RBOwnKind_TheImportAndTheTableFollowTheCandidatesSetup(t *testing.T) {
+func TestPreviewPlace_RBKindPlace_TheImportAndTheTableFollowTheCandidatesSetup(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)
 	run := previewTestRun(t, d, &previewReport{}, reviewTestSource{})
