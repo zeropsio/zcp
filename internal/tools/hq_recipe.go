@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -150,7 +152,8 @@ type recipeOutcome struct {
 // and finds the change in the Mate's state. That read is good only until
 // another pass writes, so passes run one at a time on the Mate, across every
 // zcp it runs (holdRecipePass): the second waits for the first and then
-// reads the Mate's state from HQ.
+// reads the Mate's state from HQ, or, beside a develop start, bootstrap or
+// adopt, takes the first's result (recipePassWaitedFor).
 func reconcileGroupRecipe(
 	ctx context.Context,
 	client platform.Client,
@@ -177,20 +180,20 @@ func GroupRecipeAtStart(ctx context.Context, client platform.Client, httpClient 
 // one read of the Mate's state (composeGroupRecipePass): a pass with no pair
 // to compose from asks HQ nothing.
 func groupRecipeUnasked(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) string {
-	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line
+	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, recipePassUnasked).Line
 }
 
 // groupRecipeUnaskedOutcome is groupRecipeUnasked's whole outcome, for a
 // caller that tells a decline from a pass to try again.
 func groupRecipeUnaskedOutcome(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, rt runtime.Info, stateDir string, schemas *schema.Cache) recipeOutcome {
-	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true)
+	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, recipePassUnasked)
 }
 
 // recipeDeclinedAtStart is recipeDeclined before the start's pass composes
 // anything: main of the recipe repository is fetched only for a closed
 // proposal a merge came before, the one case git has to tell. A main that
 // cannot be read leaves the close a decline.
-func recipeDeclinedAtStart(ctx context.Context, hqc hq.Client, state recipeState) bool {
+func recipeDeclinedAtStart(ctx context.Context, state recipeState, open func(appID string) recipeMain) bool {
 	closed := recipeClosedProposal(state, recipeTitled(hq.RecipeProposalTitle))
 	switch {
 	case closed == nil:
@@ -198,12 +201,11 @@ func recipeDeclinedAtStart(ctx context.Context, hqc hq.Client, state recipeState
 	case state.app == nil || len(recipeEarlierMerges(state, *closed)) == 0:
 		return true
 	}
-	scratch, main, _, err := openRecipeMain(ctx, hqc, *state.app)
-	if err != nil {
+	main := open(*state.app)
+	if main.err != nil {
 		return true
 	}
-	defer scratch.Close()
-	return recipeDeclined(ctx, scratch, main, state, recipeTitled(hq.RecipeProposalTitle))
+	return recipeDeclined(ctx, main.scratch, main.head, state, recipeTitled(hq.RecipeProposalTitle))
 }
 
 // groupRecipeOutcome is the reconcile itself. Split from the reporter so the
@@ -216,11 +218,25 @@ func groupRecipeOutcome(
 	stateDir string,
 	schemas *schema.Cache,
 ) recipeOutcome {
-	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false)
+	return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, recipePassAsked)
 }
 
-// groupRecipePass is groupRecipeOutcome; an unasked pass (groupRecipeUnasked)
-// ends with nothing to say where a person declined the proposal.
+// recipePassAsk is who asked for a recipe pass.
+type recipePassAsk int
+
+const (
+	// recipePassAsked is the agent's own ask: always a pass of its own.
+	recipePassAsked recipePassAsk = iota
+	// recipePassUnasked is one nobody asked for (groupRecipeUnasked): it
+	// ends with nothing to say where a person declined the proposal.
+	recipePassUnasked
+	// recipePassBeside is a bootstrap's, adopt's or develop start's, run
+	// beside its real work: when it waited for another pass, that pass's
+	// result is its own (recipePassWaitedFor).
+	recipePassBeside
+)
+
+// groupRecipePass is the pass itself, for whoever asked.
 func groupRecipePass(
 	ctx context.Context,
 	client platform.Client,
@@ -228,7 +244,7 @@ func groupRecipePass(
 	rt runtime.Info,
 	stateDir string,
 	schemas *schema.Cache,
-	unasked bool,
+	ask recipePassAsk,
 ) recipeOutcome {
 	// A pass that stops before asking HQ anything takes no turn and writes
 	// nothing — every zcp start in a Mate is one — but one with no pair left
@@ -240,12 +256,19 @@ func groupRecipePass(
 		}
 		return blocked
 	}
+	asked := time.Now()
 	release, err := holdRecipePass(ctx, stateDir)
 	if err != nil {
 		return recipeOutcome{Line: recipePassHeldLine(err)}
 	}
 	defer release()
-	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, unasked, nil)
+	pairs := recipePairRecords(stateDir)
+	if ask == recipePassBeside {
+		if outcome, ok := recipePassWaitedFor(stateDir, asked, pairs); ok {
+			return outcome
+		}
+	}
+	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, nil)
 	if !ok {
 		if early.decided {
 			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required})
@@ -255,6 +278,7 @@ func groupRecipePass(
 	defer comp.close()
 	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Required: early.Required})
 	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts})
+	writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Required: outcome.Required})
 	return outcome
 }
 
@@ -449,27 +473,34 @@ func recipeImportServiceTypes(ctx context.Context, schemas *schema.Cache) []stri
 	return nil
 }
 
-// openRecipeMain fetches main of the recipe repository into a scratch: its
-// head and the paths it holds. A recipe repository HQ made with an
-// application has no main until its first recipe lands: its head is then ""
-// and it holds nothing, so the first recipe is proposed whole on a root
-// commit. An error reads as a line's cause.
-func openRecipeMain(ctx context.Context, hqc hq.Client, appID string) (*hq.Scratch, string, []string, error) {
+// recipeMain is main of the recipe repository in a scratch: its head and the
+// paths it holds, or why it could not be read, which reads as a line's cause.
+type recipeMain struct {
+	appID   string
+	scratch *hq.Scratch
+	head    string
+	paths   []string
+	err     error
+}
+
+// openRecipeMain fetches main of the recipe repository into a scratch. A
+// recipe repository HQ made with an application has no main until its first
+// recipe lands: its head is then "" and it holds nothing, so the first recipe
+// is proposed whole on a root commit.
+func openRecipeMain(ctx context.Context, hqc hq.Client, appID string) recipeMain {
 	scratch, err := hqc.OpenScratch(ctx, appID, hq.RecipeRepo)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("could not prepare the recipe's scratch repository (%w)", err)
+		return recipeMain{appID: appID, err: fmt.Errorf("could not prepare the recipe's scratch repository (%w)", err)}
 	}
-	main, _, err := scratch.Fetch(ctx, hqBase)
+	main := recipeMain{appID: appID, scratch: scratch}
+	main.head, _, err = scratch.Fetch(ctx, hqBase)
+	if err == nil {
+		main.paths, err = scratch.Paths(ctx, main.head)
+	}
 	if err != nil {
-		scratch.Close()
-		return nil, "", nil, fmt.Errorf("could not read %q of the recipe repository %q (%w)", hqBase, hq.RecipeRepo, err)
+		main.err = fmt.Errorf("could not read %q of the recipe repository %q (%w)", hqBase, hq.RecipeRepo, err)
 	}
-	paths, err := scratch.Paths(ctx, main)
-	if err != nil {
-		scratch.Close()
-		return nil, "", nil, fmt.Errorf("could not read %q of the recipe repository %q (%w)", hqBase, hq.RecipeRepo, err)
-	}
-	return scratch, main, paths, nil
+	return main
 }
 
 // recipeHeld is what the group tiers on main hold of the app's parts: the
@@ -578,15 +609,34 @@ func composeGroupRecipePass(
 	schemas *schema.Cache,
 	unasked bool,
 	draft []bundle.GroupRuntime,
-) (groupRecipeComposition, recipeOutcome, bool) {
+) (composed groupRecipeComposition, result recipeOutcome, ok bool) {
 	hqc, metas, blocked, ready := recipePassReady(client, httpClient, rt, stateDir)
 	if !ready {
 		return groupRecipeComposition{}, blocked, false
 	}
 
+	// Main of the recipe repository and the environments' variable keys wait
+	// for nothing the project's reads answer, so they are read beside them.
+	// Only a composition keeps main.
+	var mainRead, keysRead sync.WaitGroup
+	var main recipeMain
+	defer func() {
+		mainRead.Wait()
+		keysRead.Wait()
+		if !ok && main.scratch != nil {
+			main.scratch.Close()
+		}
+	}()
+	open := func(appID string) recipeMain {
+		if main.appID != appID {
+			main = openRecipeMain(ctx, hqc, appID)
+		}
+		return main
+	}
+
 	read := hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos, hq.MatePartChanges)
 	if unasked {
-		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(read); err == nil && recipeDeclinedAtStart(ctx, hqc, state) {
+		if state, err := (changeTarget{Repo: hq.RecipeRepo}).readRecipeState(read); err == nil && recipeDeclinedAtStart(ctx, state, open) {
 			return groupRecipeComposition{}, recipeOutcome{declined: true}, false
 		}
 	}
@@ -617,9 +667,12 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)}, false
 	}
 	var outcome recipeOutcome
+	app := observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt}
+	var environmentKeys func(recipe.Tier) map[string][]string
+	mainRead.Go(func() { open(repo.AppID) })
+	keysRead.Go(func() { environmentKeys = recipeEnvironmentKeys(ctx, app) })
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
-		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir),
-		observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt})
+		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), app)
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
 	if err != nil {
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
@@ -638,32 +691,18 @@ func composeGroupRecipePass(
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
-	scratch, main, paths, err := openRecipeMain(ctx, hqc, repo.AppID)
-	if err != nil {
-		outcome.Line = err.Error() + " — retrying on the next pass."
+	mainRead.Wait()
+	if main.err != nil {
+		outcome.Line = main.err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
-	comp := groupRecipeComposition{hqc: hqc, appID: repo.AppID, state: state, scratch: scratch, main: main, paths: paths, mateID: rt.ProjectID, stateDir: stateDir, retiredDevs: map[string]bool{}}
+	comp := groupRecipeComposition{hqc: hqc, appID: repo.AppID, state: state, scratch: main.scratch, main: main.head, paths: main.paths, mateID: rt.ProjectID, stateDir: stateDir, retiredDevs: map[string]bool{}}
 	for _, m := range wired {
 		if m.DevIsPool() && m.DevPool.MigratedFrom != nil {
 			comp.retiredDevs[m.DevPool.MigratedFrom.Hostname] = true
 		}
 	}
-	if comp.owned, err = recipeOwnedTiers(ctx, scratch, main, comp.mateID); err != nil {
-		comp.close()
-		outcome.Line = err.Error() + " — retrying on the next pass."
-		return groupRecipeComposition{}, outcome, false
-	}
-	if inputs.Held, err = recipeHeld(ctx, scratch, main, comp.owned, comp.tierRepo); err != nil {
-		comp.close()
-		outcome.Line = err.Error() + " — retrying on the next pass."
-		return groupRecipeComposition{}, outcome, false
-	}
-	// Small Production writes what a release can create: a utility built
-	// from one of the application's repositories as HQ serves it, and what
-	// production carries already as written.
-	if inputs.ReleasedHosts, err = recipeReleasedHosts(ctx, scratch, main); err != nil {
-		comp.close()
+	if err := main.tellWhatItHolds(ctx, &comp, &inputs); err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
@@ -672,7 +711,6 @@ func composeGroupRecipePass(
 		inputs.Utilities, err = recipeUtilityAppBuilds(ctx, inputs.Utilities, repos, hqc.Address(), hqc.OrgID(), repo.AppID, recipeMainSetupReader(hqc, repo.AppID, stateDir))
 	}
 	if err != nil {
-		comp.close()
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
@@ -684,9 +722,8 @@ func composeGroupRecipePass(
 	// A tier main lacks that the recipe cannot propose is a step the
 	// Mate's setup is not done without: required, until a pass proposes it.
 	outcome.decided = true
-	outcome.Required = recipeRequired(inputs, layout, paths)
+	outcome.Required = recipeRequired(inputs, layout, main.paths)
 	if err != nil {
-		comp.close()
 		// A tier that reads a service it does not carry refuses the whole
 		// recipe, so nothing is proposed while it stands: required too, in
 		// the composer's words, until a pass composes.
@@ -700,39 +737,59 @@ func composeGroupRecipePass(
 	outcome.Warnings = append(outcome.Warnings, warnings...)
 	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
-	outcome.Required = append(outcome.Required, recipeToSetSteps(layout, cmp.Or(inputs.MateProjectName, inputs.Name),
-		recipeEnvironmentKeys(ctx, observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt}))...)
+	keysRead.Wait()
+	outcome.Required = append(outcome.Required, recipeToSetSteps(layout, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
 	for _, line := range bundle.MateHostsInSetups(inputs.Runtimes, layout) {
 		outcome.Required = append(outcome.Required, line+". "+recipeRequiredAgain)
 	}
-	files, err := recipe.Build(layout)
-	if err != nil {
-		comp.close()
-		outcome.Line = fmt.Sprintf("the group recipe does not compose yet (%v).", err)
+	if err := comp.buildFiles(ctx, schemas, layout); err != nil {
+		outcome.Line = err.Error() + "."
 		return groupRecipeComposition{}, outcome, false
 	}
-	validator, err := schemas.ImportValidator(ctx)
-	if err != nil {
-		comp.close()
-		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v).", err)
-		return groupRecipeComposition{}, outcome, false
-	}
-	for _, file := range files {
-		if strings.HasSuffix(file.Path, "/import.yaml") {
-			if err := bundle.ValidateGroupTier(validator, file.Path, file.Body); err != nil {
-				comp.close()
-				outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v).", err)
-				return groupRecipeComposition{}, outcome, false
-			}
-		}
-	}
-	comp.validator = validator
-	comp.inputs, comp.files, comp.warnings = inputs, files, outcome.Warnings
+	comp.inputs, comp.warnings = inputs, outcome.Warnings
 	comp.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
 	for _, tier := range layout.Tiers {
 		comp.tierHosts[tier.ImportPath()] = tier.Hostnames
 	}
 	return comp, outcome, true
+}
+
+// tellWhatItHolds gives comp the tiers of main this Mate wrote, and inputs
+// what main holds of the others and what a release has created. Small
+// Production writes what a release can create: a utility built from one of the
+// application's repositories as HQ serves it, and what production carries
+// already as written.
+func (m recipeMain) tellWhatItHolds(ctx context.Context, comp *groupRecipeComposition, inputs *bundle.GroupRecipeInputs) (err error) {
+	if comp.owned, err = recipeOwnedTiers(ctx, m.scratch, m.head, comp.mateID); err != nil {
+		return err
+	}
+	if inputs.Held, err = recipeHeld(ctx, m.scratch, m.head, comp.owned, comp.tierRepo); err != nil {
+		return err
+	}
+	inputs.ReleasedHosts, err = recipeReleasedHosts(ctx, m.scratch, m.head)
+	return err
+}
+
+// buildFiles writes layout into comp's files, each import checked against the
+// platform's schema.
+func (c *groupRecipeComposition) buildFiles(ctx context.Context, schemas *schema.Cache, layout recipe.Layout) error {
+	files, err := recipe.Build(layout)
+	if err != nil {
+		return fmt.Errorf("the group recipe does not compose yet (%w)", err)
+	}
+	validator, err := schemas.ImportValidator(ctx)
+	if err != nil {
+		return fmt.Errorf("the group recipe is not proposed yet (%w)", err)
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file.Path, "/import.yaml") {
+			if err := bundle.ValidateGroupTier(validator, file.Path, file.Body); err != nil {
+				return fmt.Errorf("the group recipe is not proposed yet (%w)", err)
+			}
+		}
+	}
+	c.validator, c.files = validator, files
+	return nil
 }
 
 // recipeRequired is the required step for the tiers main (holding paths)

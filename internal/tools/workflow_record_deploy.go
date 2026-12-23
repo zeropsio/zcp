@@ -36,6 +36,7 @@ type recordDeployResult struct {
 	Hostname               string            `json:"hostname"`
 	Stamped                bool              `json:"stamped"`
 	FirstDeployedAt        string            `json:"firstDeployedAt"`
+	Build                  string            `json:"build,omitempty"` // the build recorded and when it was created
 	Note                   string            `json:"note,omitempty"`
 	SubdomainAccessEnabled bool              `json:"subdomainAccessEnabled,omitempty"`
 	SubdomainURL           string            `json:"subdomainUrl,omitempty"`
@@ -123,10 +124,12 @@ func handleRecordDeploy(
 	//
 	// Skipped when client is nil (test/mock setup with no platform reach)
 	// or when no meta exists yet (handled by the no-op response below).
+	judged := "" // the build this call judged
 	if client != nil {
 		meta, _ := workflow.FindServiceMeta(stateDir, input.TargetService)
 		if meta != nil {
-			if blocked := recordDeployBuildStatusGate(ctx, client, projectID, input.TargetService); blocked != nil {
+			var blocked *mcp.CallToolResult
+			if judged, blocked = recordDeployBuildStatusGate(ctx, client, projectID, input.TargetService, lastPushTo(stateDir, input.TargetService)); blocked != nil {
 				return blocked, nil, nil
 			}
 		}
@@ -145,6 +148,7 @@ func handleRecordDeploy(
 		Hostname:        input.TargetService,
 		Stamped:         stamped,
 		FirstDeployedAt: firstAt,
+		Build:           judged,
 	}
 	switch {
 	case firstAt == "" && !stamped:
@@ -200,11 +204,33 @@ func handleRecordDeploy(
 	return jsonResult(resp), nil, nil
 }
 
+// lastPushTo is when this session last pushed a repository whose build lands
+// on buildHost, zero when it did not.
+func lastPushTo(stateDir, buildHost string) time.Time {
+	var last time.Time
+	ws, err := workflow.CurrentWorkSession(stateDir)
+	if err != nil || ws == nil {
+		return last
+	}
+	for source, attempts := range ws.Deploys {
+		if host, _ := resolveBuildTargetForHost(stateDir, source); source != buildHost && host != buildHost {
+			continue
+		}
+		for _, attempt := range attempts {
+			at, err := time.Parse(time.RFC3339, attempt.AttemptedAt)
+			if err == nil && attempt.Strategy == deployStrategyGitPush && (attempt.Error == "" || attempt.InFlight()) && at.After(last) {
+				last = at
+			}
+		}
+	}
+	return last
+}
+
 // recordDeployBuildStatusGate reads the target service's newest build from
 // its own version list and refuses the record-deploy when the build
-// has not landed (status != ACTIVE). Returns nil to let the caller
-// proceed with the stamp; returns a CallToolResult ready for verbatim
-// return otherwise.
+// has not landed (status != ACTIVE), or is older than pushedAt: the push's
+// own build has not appeared yet. Returns the build it let pass, or a
+// CallToolResult ready for verbatim return.
 //
 // Status mapping:
 //   - `ACTIVE`                                 → proceed (build landed)
@@ -216,8 +242,8 @@ func handleRecordDeploy(
 func recordDeployBuildStatusGate(
 	ctx context.Context,
 	client platform.Client,
-	projectID, targetService string,
-) *mcp.CallToolResult {
+	projectID, targetService string, pushedAt time.Time,
+) (string, *mcp.CallToolResult) {
 	var latest platform.AppVersionEvent
 	built := false
 	service, err := ops.LookupService(ctx, client, projectID, targetService)
@@ -225,36 +251,45 @@ func recordDeployBuildStatusGate(
 		latest, built, err = ops.NewestServiceBuild(ctx, client, service.ID)
 	}
 	if err != nil {
-		return convertError(platform.NewPlatformError(
+		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			"record-deploy: the build of "+targetService+" could not be read: "+err.Error(),
 			"Retry record-deploy, or call zerops_events to inspect the latest appVersion status."),
 			WithRecoveryStatus())
 	}
 	if !built {
-		return convertError(platform.NewPlatformError(
+		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: no build found for service %q — there is nothing to record yet", targetService),
 			"Push first via zerops_deploy strategy=\"git-push\" (or wait for the external deployer to run), then poll zerops_events until appVersion shows Status=ACTIVE before calling record-deploy."),
 			WithRecoveryStatus())
 	}
+	judged := fmt.Sprintf("%s, created %s", latest.ID, latest.Created)
+	created, createdErr := time.Parse(time.RFC3339, latest.Created)
 	switch {
+	case createdErr == nil && created.Before(pushedAt):
+		return "", convertError(platform.NewPlatformError(
+			platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("record-deploy: the newest build of %s (%s, %s) is older than the push of %s: the build of that push has not appeared yet",
+				targetService, judged, latest.Status, pushedAt.UTC().Format(time.RFC3339)),
+			"Poll zerops_events serviceHostname=\""+targetService+"\" until a build created after the push reports Status=ACTIVE, then re-run record-deploy. If none appears, the push started no build: check the repository's integration."),
+			WithRecoveryStatus())
 	case latest.Status == platform.AppVersionStatusActive:
-		return nil
+		return judged, nil
 	case ops.BuildInProgress(latest.Status):
-		return convertError(platform.NewPlatformError(
+		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: latest appVersion is still in flight (status=%s) — wait for ACTIVE before recording the deploy", latest.Status),
 			"Poll zerops_events serviceHostname=\""+targetService+"\" until the topmost appVersion event reports Status=ACTIVE, then re-run record-deploy. Pushes transmit instantly; webhook/actions builds run for tens of seconds."),
 			WithRecoveryStatus())
 	case slices.Contains([]string{platform.BuildStatusBuildFailed, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail, platform.AppVersionStatusCanceled}, latest.Status):
-		return convertError(platform.NewPlatformError(
+		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: latest appVersion did not land successfully (status=%s) — there is no successful deploy to record", latest.Status),
 			"Read the failing build/deploy event's `failureClass` + `failureCause` via zerops_events serviceHostname=\""+targetService+"\" for the cause (a failed build started no runtime process, so zerops_logs is empty), fix the issue, push again, and call record-deploy after the next build reaches Status=ACTIVE. NOTE: this may also be a stale event from a previous failed attempt — if you've just pushed again, poll zerops_events again until the new build event appears at the top before retrying."),
 			WithRecoveryStatus())
 	default:
-		return convertError(platform.NewPlatformError(
+		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: unexpected appVersion status %q for service %q", latest.Status, targetService),
 			"Inspect via zerops_events serviceHostname=\""+targetService+"\" — record-deploy only proceeds when the latest appVersion shows Status=ACTIVE."),

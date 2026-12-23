@@ -28,7 +28,7 @@ func TestReactivateAppVersion_Backup_Reactivates(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})
 
-	result, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-old")
+	result, err := reactivated(client)(ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-old"))
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion: %v", err)
 	}
@@ -228,5 +228,15 @@ func TestAppVersionCandidates_PropagatesError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "boom") {
 		t.Errorf("err = %q, want it to wrap the underlying platform error", err.Error())
+	}
+}
+
+// reactivated follows what a started re-activation answered to its end.
+func reactivated(client platform.Client) func(*Reactivation, error) (*DeployResult, error) {
+	return func(put *Reactivation, err error) (*DeployResult, error) {
+		if err != nil {
+			return nil, err
+		}
+		return put.Follow(context.Background(), client)
 	}
 }

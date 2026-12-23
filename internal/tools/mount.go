@@ -54,6 +54,8 @@ func RegisterMount(srv *mcp.Server, client platform.Client, projectID string, mo
 			DestructiveHint: boolPtr(false),
 		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input MountInput) (*mcp.CallToolResult, any, error) {
+		// A mount changes no service: one read of the list serves the call.
+		client := ops.ServicesOnce(client)
 		if mounter == nil {
 			return convertError(platform.NewPlatformError(
 				platform.ErrNotImplemented,

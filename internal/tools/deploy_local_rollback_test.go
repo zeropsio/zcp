@@ -3,7 +3,7 @@
 // dispatch pinned by deploy_rollback_test.go. Closes the gap: local mode
 // shares validateAppVersionParam (which accepts any id, not just
 // "latest") but, before this, still routed EVERY non-empty appVersion to
-// runAppVersionRedeploy (ops.RedeployLastAppVersion, newest-only) — a
+// runAppVersion (ops.RedeployLastAppVersion, newest-only) — a
 // specific id would have been silently ignored in favor of the newest
 // appVersion.
 package tools
@@ -70,7 +70,7 @@ func TestDeployLocal_AppVersionID_ReactivatesBackup(t *testing.T) {
 }
 
 // TestDeployLocal_AppVersionLatest_Unchanged pins that "latest" keeps
-// dispatching to the R2 newest-only recovery (runAppVersionRedeploy /
+// dispatching to the R2 newest-only recovery (runAppVersion /
 // ops.RedeployLastAppVersion) in local mode, unaffected by the id-routing
 // branch added alongside it.
 func TestDeployLocal_AppVersionLatest_Unchanged(t *testing.T) {

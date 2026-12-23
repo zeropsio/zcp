@@ -46,11 +46,13 @@ import (
 // yaml (resolveRedeploySetup: the only setup, or the one named like the
 // hostname); ambiguity is an error listing the candidates because the
 // platform records no setup name for a GIT appVersion.
+//
+// It answers once Zerops took the request; Reactivation.Follow brings the end.
 func RedeployLastAppVersion(
 	ctx context.Context,
 	client platform.Client,
 	projectID, hostname, setup string,
-) (*DeployResult, error) {
+) (*Reactivation, error) {
 	svc, err := LookupService(ctx, client, projectID, hostname)
 	if err != nil {
 		return nil, fmt.Errorf("redeploy last app version: %w", err)
@@ -116,40 +118,11 @@ func RedeployLastAppVersion(
 		return nil, fmt.Errorf("redeploy last app version: %w", err)
 	}
 
-	result := &DeployResult{
-		Mode:            "appversion",
-		TargetService:   hostname,
-		TargetServiceID: svc.ID,
-	}
-
-	TellStarted(ctx, StartedProcess{ProcessID: proc.ID, Action: proc.ActionName})
-	final, err := FollowProcess(ctx, client, proc.ID, nil)
-	var running *StillRunningError
-	if errors.As(err, &running) {
-		result.TimedOut = true
-		result.Message = running.Error()
-		return result, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("redeploy last app version: follow process %s: %w", proc.ID, err)
-	}
-
-	if ProcessOutcomeOf(final.Status) == ProcessFinished {
-		result.Status = platform.BuildStatusDeployed
-		result.Message = fmt.Sprintf("Successfully redeployed the built artifact to %s.", hostname)
-		return result, nil
-	}
-
-	result.Status = platform.BuildStatusDeployFailed
-	result.FailedPhase = "init"
-	result.FailureClassification = ClassifyDeployFailure(FailureInput{
-		Phase:  PhaseInit,
-		Status: platform.BuildStatusDeployFailed,
-	})
-	if result.FailureClassification != nil && result.FailureClassification.SuggestedAction != "" {
-		result.Suggestion = result.FailureClassification.SuggestedAction
-	}
-	return result, nil
+	return &Reactivation{
+		Result:  &DeployResult{Mode: "appversion", TargetService: hostname, TargetServiceID: svc.ID},
+		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName},
+		Done:    fmt.Sprintf("Successfully redeployed the built artifact to %s.", hostname),
+	}, nil
 }
 
 // resolveRedeployYaml runs the yaml-source cascade described on

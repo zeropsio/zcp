@@ -28,7 +28,7 @@ func TestRedeployLastAppVersion_UserDataYaml_PollsToDeployed(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy"})
 
-	result, err := RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod")
+	result, err := reactivated(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod"))
 	if err != nil {
 		t.Fatalf("RedeployLastAppVersion: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestRedeployLastAppVersion_ArchiveFallback(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy"})
 
-	result, err := RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod")
+	result, err := reactivated(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod"))
 	if err != nil {
 		t.Fatalf("RedeployLastAppVersion: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestRedeployLastAppVersion_GitSourceFallback_SetupFromYaml(t *testing.T) {
 				WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
 				WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy"})
 
-			result, err := RedeployLastAppVersion(context.Background(), client, "p-1", "api", tt.setup)
+			result, err := reactivated(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", tt.setup))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "dev") || !strings.Contains(err.Error(), "prod") {
 					t.Fatalf("err = %v, want one naming the setups and %q", err, tt.wantErr)

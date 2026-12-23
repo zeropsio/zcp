@@ -770,8 +770,21 @@ func handleGitPush(
 		_ = workflow.RecordDeployAttempt(stateDir, input.TargetService, attempt)
 	}
 
-	switch result.Status {
-	case statusNothingToPush:
+	// The dirty-tree warning (F1a) leads: it names work that did NOT ship.
+	steps := gitPushSteps{Result: result, Input: input, ConfigFile: configFile, PushedAt: pushedAt}
+	for _, warn := range []string{dirtyWarn, dirtyNotRun, validationNotRun} {
+		if warn != "" {
+			steps.Warnings = append(steps.Warnings, warn)
+		}
+	}
+	var kept *keptCall
+	if trackable {
+		// A build follows the push: another zcp goes on with it when this one ends.
+		ctx = deployFollowUpContext(ctx)
+		kept = keepCall(ctx, keptGitPush, steps)
+		defer kept.done()
+	}
+	if result.Status == statusNothingToPush {
 		// Nothing was transmitted, so no integration build will fire — skip the
 		// build watch (it would emit a false "Push landed…" nextActions). A
 		// dirty tree is the usual cause: the dirtyWarn below already names the
@@ -784,7 +797,30 @@ func handleGitPush(
 		default:
 			result.NextActions = "Working tree is clean and the remote already has this HEAD — nothing to deploy."
 		}
-	default:
+	}
+	return finishGitPush(ctx, KeptCallDeps{Client: client, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rt}, steps, false, kept, onProgress)
+}
+
+// keptGitPush is the tool of a kept git-push deploy's record.
+const keptGitPush = "zerops_deploy_git_push"
+
+// gitPushSteps is a push that ran: what following the builds an integration
+// makes of it and answering the call need.
+type gitPushSteps struct {
+	Result     *ops.GitPushResult `json:"result"`
+	Input      DeploySSHInput     `json:"input"`
+	ConfigFile string             `json:"configFile,omitempty"`
+	PushedAt   time.Time          `json:"pushedAt"`
+	Warnings   []string           `json:"warnings,omitempty"`
+	// Builds are the push's builds seen so far, by the service they build.
+	Builds map[string]string `json:"builds,omitempty"`
+}
+
+// finishGitPush follows what an integration builds from the push to its end,
+// records it and answers the call; takenUp is a push another zcp made, and
+// kept (nil: none) the record that learns of each build.
+func finishGitPush(ctx context.Context, d KeptCallDeps, steps gitPushSteps, takenUp bool, kept *keptCall, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+	if steps.Result.Status != statusNothingToPush {
 		// L1 build watch (spec-git-delivery-target §6.1): the push IS the
 		// deploy, so follow the integration-triggered build to terminal the
 		// way ZCP's own deploys are followed — discovery (new appVersion on
@@ -792,7 +828,7 @@ func handleGitPush(
 		// logs + classification on FAILED → auto-record on ACTIVE. The manual
 		// zerops_events + record-deploy bridge survives as the RECOVERY path
 		// (watch timeout, compaction), never the happy path.
-		finishGitPushWithBuildWatch(ctx, client, projectID, logFetcher, onProgress, input, stateDir, configFile, pushedAt, result)
+		finishGitPushWithBuildWatch(ctx, d, &steps, takenUp, kept, onProgress)
 	}
 
 	// Container-side trackTriggerMissingWarning parity (deploy-decomp P4
@@ -800,26 +836,16 @@ func handleGitPush(
 	// ZCP-managed BuildIntegration is configured — same shape as the
 	// local-git path at deploy_local_git.go:212. UTILITY framing: the
 	// user may still have independent CI/CD that ZCP doesn't track.
-	// The dirty-tree warning (F1a) leads: it names work that did NOT ship.
-	var warnings []string
-	if dirtyWarn != "" {
-		warnings = append(warnings, dirtyWarn)
-	}
-	if dirtyNotRun != "" {
-		warnings = append(warnings, dirtyNotRun)
-	}
-	if validationNotRun != "" {
-		warnings = append(warnings, validationNotRun)
-	}
-	if warn := trackTriggerMissingWarning(stateDir, hostname); warn != "" {
+	warnings := steps.Warnings
+	if warn := trackTriggerMissingWarning(d.StateDir, steps.Input.TargetService); warn != "" {
 		warnings = append(warnings, warn)
 	}
 
 	return jsonResult(deployGitPushResponse{
-		GitPushResult:    result,
+		GitPushResult:    steps.Result,
 		Warnings:         warnings,
-		WorkSessionState: sessionAnnotationsForRuntime(stateDir, rt),
-		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rt),
+		WorkSessionState: sessionAnnotationsForRuntime(d.StateDir, d.RtInfo),
+		Envelope:         freshEnvelope(ctx, d.StateDir, d.Client, d.ProjectID, d.RtInfo),
 	})
 }
 
@@ -845,23 +871,14 @@ type deployGitPushResponse struct {
 // FAILED; honest push-landed-build-not-observed otherwise. The manual
 // zerops_events + record-deploy bridge survives only as the recovery
 // path (watch timeout, compaction).
-func finishGitPushWithBuildWatch(
-	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	logFetcher platform.LogFetcher,
-	onProgress ops.ProgressCallback,
-	input DeploySSHInput,
-	stateDir, configFile string,
-	pushedAt time.Time,
-	result *ops.GitPushResult,
-) {
+func finishGitPushWithBuildWatch(ctx context.Context, d KeptCallDeps, steps *gitPushSteps, takenUp bool, kept *keptCall, onProgress ops.ProgressCallback) {
+	input, result := steps.Input, steps.Result
 	manualBridge := fmt.Sprintf(
 		"Watch the build via zerops_events serviceHostname=%q until Status=ACTIVE, then ack with zerops_workflow action=\"record-deploy\" targetService=%q.",
 		input.TargetService, input.TargetService,
 	)
 
-	meta, _ := workflow.FindServiceMeta(stateDir, input.TargetService)
+	meta, _ := workflow.FindServiceMeta(d.StateDir, input.TargetService)
 	if meta == nil {
 		result.NextActions = manualBridge
 		return
@@ -889,12 +906,12 @@ func finishGitPushWithBuildWatch(
 		return
 	}
 
-	if client == nil || projectID == "" {
+	if d.Client == nil || d.ProjectID == "" {
 		result.NextActions = manualBridge
 		return
 	}
 	if len(builds) == 1 {
-		watchIntegrationBuildOn(ctx, client, projectID, logFetcher, onProgress, input, stateDir, configFile, pushedAt, meta, buildHost, manualBridge, result)
+		watchIntegrationBuildOn(ctx, d, steps, takenUp, kept, onProgress, meta, buildHost, manualBridge, result)
 		return
 	}
 	// One commit, all parts (spec-mate §2.8a): every stage builds from the
@@ -904,7 +921,7 @@ func finishGitPushWithBuildWatch(
 	var pending *ops.GitPushResult
 	for _, b := range builds {
 		one := &ops.GitPushResult{}
-		watchIntegrationBuildOn(ctx, client, projectID, logFetcher, onProgress, input, stateDir, configFile, pushedAt, meta, b.Hostname, manualBridge, one)
+		watchIntegrationBuildOn(ctx, d, steps, takenUp, kept, onProgress, meta, b.Hostname, manualBridge, one)
 		result.Warnings = append(result.Warnings, one.Warnings...)
 		if one.Status == gitPushStatusDelivered {
 			landed = append(landed, b)
@@ -944,24 +961,29 @@ const gitPushStatusDelivered = "DELIVERED"
 // honest push-landed-build-not-observed otherwise.
 func watchIntegrationBuildOn(
 	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	logFetcher platform.LogFetcher,
+	d KeptCallDeps,
+	steps *gitPushSteps,
+	takenUp bool,
+	kept *keptCall,
 	onProgress ops.ProgressCallback,
-	input DeploySSHInput,
-	stateDir, configFile string,
-	pushedAt time.Time,
 	meta *workflow.ServiceMeta,
 	buildHost, manualBridge string,
 	result *ops.GitPushResult,
 ) {
-	svc, lookupErr := ops.LookupService(ctx, client, projectID, buildHost)
+	svc, lookupErr := ops.LookupService(ctx, d.Client, d.ProjectID, buildHost)
 	if lookupErr != nil || svc == nil {
 		result.NextActions = manualBridge
 		return
 	}
 
-	watch, watchErr := ops.WatchIntegrationBuild(ctx, client, svc.ID, pushedAt, onProgress)
+	watch, watchErr := ops.WatchIntegrationBuild(ctx, d.Client, svc.ID, ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost],
+		Seen: func(versionID string) {
+			if steps.Builds == nil {
+				steps.Builds = map[string]string{}
+			}
+			steps.Builds[buildHost] = versionID
+			kept.noteSteps(*steps)
+		}}, onProgress)
 	if watchErr != nil {
 		// Read failure — the push itself landed; degrade to the bridge.
 		result.Warnings = append(result.Warnings, fmt.Sprintf("build watch read failed: %v", watchErr))
@@ -991,40 +1013,40 @@ func watchIntegrationBuildOn(
 		result.VerifyTarget = buildHost
 		result.Message = fmt.Sprintf(
 			"Code pushed from %s and the integration build landed on %s (ACTIVE). Deploy auto-recorded — no record-deploy ack needed.",
-			input.TargetService, buildHost,
+			steps.Input.TargetService, buildHost,
 		)
 		result.NextActions = fmt.Sprintf("Run zerops_verify serviceHostname=%q for runtime state.", buildHost)
 		// Auto-record: the platform observation IS the record-deploy
 		// bridge (derivation over agent memory). Recorded on the BUILD
 		// TARGET hostname — the same target the manual bridge names.
-		_ = workflow.RecordDeployAttempt(stateDir, buildHost, workflow.DeployAttempt{
-			AttemptedAt: pushedAt.Format(time.RFC3339),
+		recordEndedAttempt(d.StateDir, buildHost, workflow.DeployAttempt{
+			AttemptedAt: steps.PushedAt.Format(time.RFC3339),
 			SucceededAt: time.Now().UTC().Format(time.RFC3339),
 			Strategy:    deployStrategyGitPush,
-			Setup:       input.Setup,
-		})
+			Setup:       steps.Input.Setup,
+		}, takenUp)
 	default: // FAILED / CANCELED
 		result.BuildObserved = true
 		result.BuildStatus = watch.Event.Status
-		if logFetcher != nil {
-			result.BuildLogs = ops.FetchBuildLogs(ctx, client, logFetcher, projectID, watch.Event, 100)
+		if d.LogFetcher != nil {
+			result.BuildLogs = ops.FetchBuildLogs(ctx, d.Client, d.LogFetcher, d.ProjectID, watch.Event, 100)
 		}
 		result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
 			Phase:      ops.PhaseBuild,
 			Strategy:   deployStrategyGitPush,
 			BuildLogs:  result.BuildLogs,
-			ConfigFile: configFile,
+			ConfigFile: steps.ConfigFile,
 		})
 		result.NextActions = fmt.Sprintf(
 			"The integration build on %q finished %s. Read failureClassification first; buildLogs carry the diagnostic depth. Fix, commit, and push again.",
 			buildHost, watch.Event.Status,
 		)
-		_ = workflow.RecordDeployAttempt(stateDir, buildHost, workflow.DeployAttempt{
-			AttemptedAt:  pushedAt.Format(time.RFC3339),
+		recordEndedAttempt(d.StateDir, buildHost, workflow.DeployAttempt{
+			AttemptedAt:  steps.PushedAt.Format(time.RFC3339),
 			Strategy:     deployStrategyGitPush,
-			Setup:        input.Setup,
+			Setup:        steps.Input.Setup,
 			Error:        fmt.Sprintf("integration build %s", watch.Event.Status),
 			FailureClass: topology.FailureClassBuild,
-		})
+		}, takenUp)
 	}
 }

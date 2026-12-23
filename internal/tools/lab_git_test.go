@@ -80,7 +80,10 @@ type labProc struct {
 	Talk []labTalk `json:"talk,omitempty"`
 	// Calls are the git requests the process made to the fake HQ, in order.
 	Calls []*labCall `json:"calls,omitempty"`
-	id    int
+	// Of is the repository the process's scratch was fetched from, as its URL
+	// says it: scratches read side by side ask the same of git, each of its own.
+	Of string `json:"of,omitempty"`
+	id int
 }
 
 type labTalk struct {
@@ -124,6 +127,8 @@ type labGit struct {
 	procs   map[string][]*labProc
 	backend map[string][]*labExchange
 	live    map[int]*labProc
+	// scratches is the repository each scratch was fetched from.
+	scratches map[string]string
 	// paths are the real paths behind each normalised one this run met.
 	paths map[string]string
 	homes string
@@ -149,7 +154,7 @@ func newLabGit(t *testing.T) *labGit {
 	t.Helper()
 	g := &labGit{t: t, path: filepath.Join("testdata", "labgit", labGitFile(t.Name())), procs: map[string][]*labProc{},
 		backend: map[string][]*labExchange{}, live: map[int]*labProc{}, paths: map[string]string{},
-		seen: map[string]map[string]labFileStamp{}}
+		seen: map[string]map[string]labFileStamp{}, scratches: map[string]string{}}
 	switch os.Getenv(labGitEnv) {
 	case "record":
 		g.mode = labGitRecord
@@ -490,6 +495,24 @@ func (g *labGit) written(dirs []string) string {
 	return strings.Join(slices.Compact(out), "\x1f")
 }
 
+// scratchOf is the repository of HQ the scratch at dir was fetched from, ""
+// before its first request to HQ and for a directory that is no scratch.
+func (g *labGit) scratchOf(dir string, argv []string) string {
+	if !labScratchDir.MatchString(dir) {
+		return ""
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, arg := range argv {
+		for _, origin := range g.origins {
+			if repo, ok := strings.CutPrefix(arg, origin); ok {
+				g.scratches[dir] = repo
+			}
+		}
+	}
+	return g.scratches[dir]
+}
+
 // ran keeps what dirs hold after a process.
 func (g *labGit) ran(dirs []string) {
 	for _, dir := range dirs {
@@ -541,11 +564,12 @@ func (g *labGit) run(ctx context.Context, r labRun) (stdout, stderr []byte, err 
 		nonce = m[1]
 	}
 	key := g.key(r.kind, r.dir, r.argv, r.env, r.stdin, nonce)
+	of := g.scratchOf(r.dir, r.argv)
 	defer g.ran(labDirs(r.dir, r.argv))
 	if g.mode == labGitReplay {
-		return g.replay(ctx, key, r, nonce)
+		return g.replay(ctx, key, of, r, nonce)
 	}
-	p := &labProc{Key: key}
+	p := &labProc{Key: key, Of: of}
 	env := r.env
 	if g.mode == labGitRecord {
 		g.mu.Lock()
@@ -627,12 +651,12 @@ func (g *labGit) recordEnv(id int, env []string) []string {
 		"GIT_AUTHOR_DATE="+labDate, "GIT_COMMITTER_DATE="+labDate)
 }
 
-func (g *labGit) replay(ctx context.Context, key string, r labRun, nonce string) (stdout, stderr []byte, err error) {
+func (g *labGit) replay(ctx context.Context, key, of string, r labRun, nonce string) (stdout, stderr []byte, err error) {
 	g.mu.Lock()
 	queue := g.procs[key]
 	var p *labProc
-	if len(queue) > 0 {
-		p, g.procs[key] = queue[0], queue[1:]
+	if i := slices.IndexFunc(queue, func(p *labProc) bool { return p.Of == "" || p.Of == of }); i >= 0 {
+		p, g.procs[key] = queue[i], slices.Delete(slices.Clone(queue), i, i+1)
 	}
 	g.mu.Unlock()
 	if p == nil {

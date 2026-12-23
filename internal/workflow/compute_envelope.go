@@ -391,6 +391,13 @@ type leaseRecordFields struct {
 	StartRefused      bool                 `json:"startRefused"`
 }
 
+// RecordedEnvelope is what zcp's own records say of a project Zerops did not
+// describe: the leases, each unverified.
+func RecordedEnvelope(stateDir, projectID string, rt runtime.Info) StateEnvelope {
+	records := readLeaseRecordSnapshots(stateDir)
+	return StateEnvelope{Environment: DetectEnvironment(rt), Mate: rt.MateEnabled, Project: ProjectSummary{ID: projectID}, Leases: &records}
+}
+
 // readLeaseRecordSnapshots reads zcp's lease records as unverified "held"
 // snapshots. A record that cannot be read, or whose alias does not match its
 // file name, names no lease and is skipped.

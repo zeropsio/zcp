@@ -99,12 +99,13 @@ func versionCandidates(versions []platform.AppVersionEvent) []AppVersionCandidat
 // (live-verified: null / {} / wrong setup all flip cleanly), so this
 // sends an empty zerops.yaml + setup rather than resolving/resending real
 // content the way RedeployLastAppVersion must for its DEPLOY_FAILED case.
+// It answers once Zerops took the request; Reactivation.Follow brings the end.
 func ReactivateAppVersion(
 	ctx context.Context,
 	client platform.Client,
 	svc platform.ServiceStack,
 	appVersionID string,
-) (*DeployResult, error) {
+) (*Reactivation, error) {
 	hostname := svc.Name
 	candidates, err := AppVersionCandidates(ctx, client, svc.ID)
 	if err != nil {
@@ -147,15 +148,28 @@ func ReactivateAppVersion(
 	if err != nil {
 		return nil, fmt.Errorf("reactivate app version: %w", err)
 	}
+	return &Reactivation{
+		Result:  &DeployResult{TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: appVersionID},
+		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName},
+		Done:    fmt.Sprintf("re-activated appVersion %s on %s without a rebuild (stack.deploy.backup)", appVersionID, hostname),
+	}, nil
+}
 
-	result := &DeployResult{
-		TargetService:   hostname,
-		TargetServiceID: svc.ID,
-		AppVersionID:    appVersionID,
-	}
+// Reactivation is an app version Zerops was asked to put up without a build,
+// as a record can hold it: another zcp goes on with its Follow
+// (docs/spec-workflows.md §3.6).
+type Reactivation struct {
+	Result  *DeployResult  `json:"result"`
+	Process StartedProcess `json:"process"`
+	// Done is the result's message once the process finished.
+	Done string `json:"done"`
+}
 
-	TellStarted(ctx, StartedProcess{ProcessID: proc.ID, Action: proc.ActionName})
-	final, err := FollowProcess(ctx, client, proc.ID, nil)
+// Follow waits for the process and answers the result with its end.
+func (r *Reactivation) Follow(ctx context.Context, client platform.Client) (*DeployResult, error) {
+	result := r.Result
+	TellStarted(ctx, r.Process)
+	final, err := FollowProcess(ctx, client, r.Process.ProcessID, nil)
 	var running *StillRunningError
 	if errors.As(err, &running) {
 		result.TimedOut = true
@@ -163,12 +177,12 @@ func ReactivateAppVersion(
 		return result, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reactivate app version: follow process %s: %w", proc.ID, err)
+		return nil, fmt.Errorf("put an app version up on %s: follow process %s: %w", result.TargetService, r.Process.ProcessID, err)
 	}
 
 	if ProcessOutcomeOf(final.Status) == ProcessFinished {
 		result.Status = platform.BuildStatusDeployed
-		result.Message = fmt.Sprintf("re-activated appVersion %s on %s without a rebuild (stack.deploy.backup)", appVersionID, hostname)
+		result.Message = r.Done
 		return result, nil
 	}
 

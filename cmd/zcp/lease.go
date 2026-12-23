@@ -315,7 +315,12 @@ func resolveLiveLeaseDeps(ctx context.Context) (ops.LeaseDeps, error) {
 	if err != nil {
 		return ops.LeaseDeps{}, fmt.Errorf("build the platform client: %w", err)
 	}
-	stateDir := runtime.ContainerStateDir
+	return containerLeaseDeps(client, rt), nil
+}
+
+// containerLeaseDeps is what a lease call of this container works with over
+// client.
+func containerLeaseDeps(client platform.Client, rt runtime.Info) ops.LeaseDeps {
 	swarm := ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))
-	return tools.LeaseDepsFor(client, rt.ProjectID, stateDir, swarm, platform.NewSystemMounter(), platform.NewSystemSSHDeployer(), rt), nil
+	return tools.LeaseDepsFor(client, rt.ProjectID, runtime.ContainerStateDir, swarm, platform.NewSystemMounter(), platform.NewSystemSSHDeployer(), rt)
 }

@@ -12,7 +12,9 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/server"
 	"github.com/zeropsio/zcp/internal/tools"
 )
 
@@ -58,13 +60,18 @@ func runWhereCmd(args []string) int {
 	if rt.ProjectID == "" {
 		return whereError(jsonOutput, fmt.Errorf("where: no project in this container"))
 	}
-	if mate.LiveLookup(mate.LiveEnvStorePath)(hq.EnvKey) == "" {
+	key := getenv(hq.EnvKey)
+	if key == "" {
 		return whereError(jsonOutput, fmt.Errorf("where: no project key in this container"))
 	}
-	deps, err := resolveLiveLeaseDeps(ctx)
+	rt.ZCPVersion = server.Version
+	// The client is not bound to its organization first: no read of where asks
+	// for it, and one more request is one more that can fail.
+	client, err := platform.NewKeyedZeropsClient(func() string { return key }, mate.ResolveAPIHost(getenv("ZCP_API_HOST")))
 	if err != nil {
-		return whereError(jsonOutput, fmt.Errorf("where: platform did not provide the project"))
+		return whereError(jsonOutput, fmt.Errorf("where: %w", err))
 	}
+	deps := containerLeaseDeps(client, rt)
 	answer, repairDue, err := tools.WhereAnswerRepairDue(ctx, deps, rt, aliases, started)
 	if err != nil {
 		return whereError(jsonOutput, err)

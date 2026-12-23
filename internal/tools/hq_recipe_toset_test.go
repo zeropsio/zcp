@@ -46,7 +46,11 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	if got := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{held}}, "shop - Ana", recipeEnvironmentKeys(context.Background(), app)); len(got) != 0 {
 		t.Errorf("steps = %q, want none once production holds every value", got)
 	}
-	if got := asked(); !slices.Equal(got, []string{"environments", "variables P_STAGE", "variables P_PROD", "environments", "variables P_PROD"}) {
+	got := asked()
+	for pass := range slices.Chunk(got, 3) {
+		slices.Sort(pass) // the two environments' keys are read side by side
+	}
+	if once := []string{"environments", "variables P_PROD", "variables P_STAGE"}; !slices.Equal(got, slices.Concat(once, once)) {
 		t.Errorf("observations = %v, want the environments once and each environment's keys once per pass", got)
 	}
 }

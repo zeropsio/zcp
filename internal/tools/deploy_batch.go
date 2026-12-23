@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -100,7 +102,7 @@ func RegisterDeployBatch(
 		d := batchDeployer{
 			client: client, httpClient: httpClient, projectID: projectID, sshDeployer: sshDeployer,
 			authInfo: authInfo, logFetcher: logFetcher, rtInfo: rtInfo, stateDir: stateDir, recipeProbe: recipeProbe, devsup: devsup,
-			vouch: vouch,
+			vouch: vouch, keep: true,
 		}
 		services := deployListing(ctx, client, projectID)
 		if blocked := d.gate(services, input.Targets); blocked != nil {
@@ -147,6 +149,9 @@ type batchDeployer struct {
 	// vouch asks a lease source's orchestrator whose its container is
 	// before anything reads it (DP-2).
 	vouch leaseVouch
+	// keep has each entry kept once its push ran, as a single deploy is, so
+	// another zcp finishes it alone. A stand-up keeps its own state.
+	keep bool
 }
 
 // gate applies the adoption gate and the push-delivery redirect to every
@@ -258,15 +263,12 @@ func (d batchDeployer) preflight(ctx context.Context, t ops.DeployBatchTarget) (
 // listing the entries resolve from; nil: each entry lists them.
 func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallback, targets []ops.DeployBatchTarget, services []platform.ServiceStack) *ops.DeployBatchResult {
 	ctx = deployFollowUpContext(ctx)
-	configFiles := make(map[string]string, len(targets))
+	byTarget := make(map[string]ops.DeployBatchTarget, len(targets))
 	for i := range targets {
 		t := &targets[i]
 		t.Prepare = d.rtInfo.MateEnabled
 		t.Stage = t.Prepare && stageDeployTarget(d.stateDir, t.TargetService, isLease(d.stateDir, t.SourceService))
-		configFiles[t.TargetService] = t.ConfigFile
-	}
-	pollFn := func(c context.Context, r *ops.DeployResult, cb ops.ProgressCallback, lf platform.LogFetcher, s ops.SSHDeployer) {
-		pollTriggeredDeploy(c, d.client, d.projectID, r, cb, lf, s, d.stateDir, configFiles[r.TargetService])
+		byTarget[t.TargetService] = *t
 	}
 
 	authVal := auth.Info{}
@@ -288,6 +290,25 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 		if err != nil {
 			warnings[t.TargetService] = err.Error()
 		}
+	}
+
+	var keptMu sync.Mutex
+	kept := map[string]*keptCall{}
+	pollFn := func(c context.Context, r *ops.DeployResult, cb ops.ProgressCallback, lf platform.LogFetcher, s ops.SSHDeployer) {
+		t := byTarget[r.TargetService]
+		if d.keep {
+			move := moves[t.TargetService]
+			call := keepDeploySSH(c, r, &deploySSHSteps{
+				Input:      DeploySSHInput{SourceService: t.SourceService, TargetService: t.TargetService, Setup: t.Setup, WorkingDir: t.WorkingDir, SHA: t.SHA},
+				ConfigFile: t.ConfigFile,
+				Attempt:    workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Setup: t.Setup, Strategy: deployStrategyZCLILabel},
+				Moved:      move.sentence, MoveFailed: move.failedSentence, KeptServer: move.keptServer, MoveError: warnings[t.TargetService],
+			})
+			keptMu.Lock()
+			kept[t.TargetService] = call
+			keptMu.Unlock()
+		}
+		pollTriggeredDeploy(c, d.client, d.projectID, r, cb, lf, s, d.stateDir, t.ConfigFile)
 	}
 
 	result := ops.DeployBatchSSH(
@@ -348,6 +369,7 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 			attempt.Dirty = entry.Result.Dirty
 		}
 		_ = workflow.RecordDeployAttempt(d.stateDir, entry.Target.TargetService, attempt)
+		kept[entry.Target.TargetService].done()
 	}
 
 	return result

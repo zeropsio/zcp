@@ -10,7 +10,7 @@ import (
 
 // TestGroupRecipeAtStart_RPOneRead_OneStateReadPerPass: zcp's start in a Mate
 // reads the Mate's state once, whether it proposes or a person declined.
-// witness: internal/tools/hq_recipe.go | return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line → if hqc, linked := openHQ(httpClient, rt); linked { hqc.ReadMate(hq.MatePartChanges) }; return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, true).Line
+// witness: internal/tools/hq_recipe.go | return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, recipePassUnasked).Line → if hqc, linked := openHQ(httpClient, rt); linked { hqc.ReadMate(hq.MatePartChanges) }; return groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, recipePassUnasked).Line
 func TestGroupRecipeAtStart_RPOneRead_OneStateReadPerPass(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)

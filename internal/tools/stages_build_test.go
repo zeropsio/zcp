@@ -180,8 +180,8 @@ func TestGitPushBuildWatch_PairWithThreeStages_DeliveredOnlyWhenEveryStageLands(
 				events = append(events, platform.AppVersionEvent{ID: "av-" + id, ProjectID: "proj-1", ServiceStackID: id, Status: status, Created: built})
 			}
 			result := &ops.GitPushResult{Status: "PUSHED"}
-			finishGitPushWithBuildWatch(context.Background(), threeStageServices().WithAppVersionEvents(events), "proj-1", nil, nil,
-				DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, stateDir, "", pushedAt, result)
+			finishGitPushWithBuildWatch(context.Background(), KeptCallDeps{Client: threeStageServices().WithAppVersionEvents(events), ProjectID: "proj-1", StateDir: stateDir},
+				&gitPushSteps{Result: result, Input: DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, PushedAt: pushedAt}, false, nil, nil)
 			if result.Status != tt.wantStatus {
 				t.Errorf("status = %q, want %q", result.Status, tt.wantStatus)
 			}
@@ -214,8 +214,8 @@ func TestGitPushBuildWatch_OneStagePair_AsBefore(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev"}, {ID: "svc-stage", Name: "appstage"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Created: pushedAt.Add(time.Second).Format(time.RFC3339)}})
 	result := &ops.GitPushResult{Status: "PUSHED"}
-	finishGitPushWithBuildWatch(context.Background(), client, "proj-1", nil, nil,
-		DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, stateDir, "", pushedAt, result)
+	finishGitPushWithBuildWatch(context.Background(), KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir},
+		&gitPushSteps{Result: result, Input: DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, PushedAt: pushedAt}, false, nil, nil)
 	if result.Status != "DELIVERED" || result.BuildTarget != "appstage" || result.VerifyTarget != "appstage" || result.BuildTargets != nil {
 		t.Errorf("result = %+v, want DELIVERED on appstage alone", result)
 	}

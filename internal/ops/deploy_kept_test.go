@@ -7,7 +7,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/ops/progress.go | if versions[i].ID == deploy.buildID && → if versions[i].ID == "" &&
+// witness: internal/ops/progress.go | return namedBuild(versions, deploy.buildID) → _ = namedBuild
 // witness: internal/ops/progress.go | deploy.buildSeen(told) → _ = told
 func TestKeptDeploy_PFKeptBuild_GoesOnWithItsOwnBuildBesideANewerOne(t *testing.T) {
 	t.Parallel()

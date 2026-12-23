@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -131,51 +132,46 @@ func recipeToSetSteps(layout recipe.Layout, mate string, held func(recipe.Tier) 
 	return steps
 }
 
-// recipeEnvironmentKeys reads, once each, the variable keys of the
-// environment each tier made — Stage's stage, Small Production's production —
+// recipeEnvironmentKeys reads the variable keys of the environment each tier
+// made — Stage's stage, Small Production's production, side by side —
 // through HQ's observation; nil for a tier that made no environment, for an
 // application with more than one of that kind (which of them the step is
 // for is not the tier's to say) and for a read that fails, so no value a
 // person may still have to set goes unasked.
 func recipeEnvironmentKeys(ctx context.Context, app observedApp) func(recipe.Tier) map[string][]string {
-	var envs *ops.AppEnvironments
-	read := map[string]map[string][]string{}
-	return func(tier recipe.Tier) map[string][]string {
-		var kind string
-		switch tier.ImportPath() {
-		case hq.RecipeTierPaths[hq.RecipeTierStage]:
-			kind = ops.AppEnvironmentStage
-		case hq.RecipeTierPaths[hq.RecipeTierProduction]:
-			kind = ops.AppEnvironmentProduction
-		default:
-			return nil
-		}
-		if keys, done := read[kind]; done {
-			return keys
-		}
-		read[kind] = nil
-		if envs == nil {
-			listed, err := app.Environments(ctx)
-			if err != nil {
-				return nil
-			}
-			envs = &listed
-		}
+	envs, err := app.Environments(ctx)
+	if err != nil || envs.Truncated {
+		return func(recipe.Tier) map[string][]string { return nil }
+	}
+	keysOf := func(kind string) map[string][]string {
 		var made []string
 		for _, env := range envs.List {
 			if env.Kind == kind {
 				made = append(made, env.ProjectID)
 			}
 		}
-		if len(made) != 1 || envs.Truncated {
+		if len(made) != 1 {
 			return nil
 		}
 		keys, err := app.KeysByName(ctx, made[0])
 		if err != nil {
 			return nil
 		}
-		read[kind] = keys
 		return keys
+	}
+	var stage, production map[string][]string
+	var reads sync.WaitGroup
+	reads.Go(func() { stage = keysOf(ops.AppEnvironmentStage) })
+	reads.Go(func() { production = keysOf(ops.AppEnvironmentProduction) })
+	reads.Wait()
+	return func(tier recipe.Tier) map[string][]string {
+		switch tier.ImportPath() {
+		case hq.RecipeTierPaths[hq.RecipeTierStage]:
+			return stage
+		case hq.RecipeTierPaths[hq.RecipeTierProduction]:
+			return production
+		}
+		return nil
 	}
 }
 

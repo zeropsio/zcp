@@ -60,8 +60,8 @@ func TestGitPushBuildWatch_Decisions(t *testing.T) {
 				})
 				result := &ops.GitPushResult{Status: "PUSHED"}
 				progress := 0
-				finishGitPushWithBuildWatch(context.Background(), client, "proj-1", fetcher, func(string, float64, float64) { progress++ },
-					DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, stateDir, "zerops.yaml", pushedAt, result)
+				finishGitPushWithBuildWatch(context.Background(), KeptCallDeps{Client: client, LogFetcher: fetcher, ProjectID: "proj-1", StateDir: stateDir},
+					&gitPushSteps{Result: result, Input: DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, ConfigFile: "zerops.yaml", PushedAt: pushedAt}, false, nil, func(string, float64, float64) { progress++ })
 				loaded, err := workflow.LoadWorkSession(stateDir, os.Getpid())
 				if err != nil {
 					t.Fatal(err)

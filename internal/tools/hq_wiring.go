@@ -183,7 +183,7 @@ func reconcileMateRepositories(
 	}
 	report := mateRepositoryReport{lines: reconcileHQRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, pace,
 		withRecipeFollowing(), withRecipeSchemas(schemas))}
-	recipe := groupRecipeOutcome(ctx, client, httpClient, rt, stateDir, schemas)
+	recipe := groupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, recipePassBeside)
 	if recipe.Line != "" {
 		report.lines = append(report.lines, "the group's recipe: "+recipe.Line)
 	}

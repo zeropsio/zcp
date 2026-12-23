@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -81,16 +83,19 @@ func composeGroupRecipeInputs(
 	readMain recipeRepoSetup,
 	production ops.AppSource,
 ) (bundle.GroupRecipeInputs, []string, error) {
+	// Reads none of which waits for another's answer run side by side.
+	var project *platform.Project
+	var projectEnvs []inventory.ProjectEnvVar
+	var projectErr, projectEnvsErr error
+	var projectReads sync.WaitGroup
+	projectReads.Go(func() { project, projectErr = client.GetProject(ctx, projectID) })
+	projectReads.Go(func() { projectEnvs, projectEnvsErr = inventory.FetchProjectEnvs(ctx, client, projectID) })
 	discovered, err := discoverWithoutPreviews(ctx, client, projectID)
-	if err != nil {
+	projectReads.Wait()
+	if err = cmp.Or(err, projectErr); err != nil {
 		return bundle.GroupRecipeInputs{}, nil, fmt.Errorf("could not read this Mate's project: %w", err)
 	}
-	project, err := client.GetProject(ctx, projectID)
-	if err != nil {
-		return bundle.GroupRecipeInputs{}, nil, fmt.Errorf("could not read this Mate's project: %w", err)
-	}
-	projectEnvs, err := inventory.FetchProjectEnvs(ctx, client, projectID)
-	if err != nil {
+	if err = projectEnvsErr; err != nil {
 		return bundle.GroupRecipeInputs{}, nil, fmt.Errorf("could not read the project's variables: %w", err)
 	}
 	waits, names, leftOut := groupRecipeWaits(discovered.Services, metas, wired, address, appID)
@@ -129,24 +134,27 @@ func composeGroupRecipeInputs(
 			// nothing to contribute and must not stall the others.
 			continue
 		}
-		if offMain, err := groupRecipePartOffMain(ctx, mains, productionOfPass, m, dev, live); err != nil {
+		// What the project says of the pair is read beside what main says.
+		var shape ops.ServiceShape
+		var devEnvs []bundle.ProjectEnvVar
+		var stages []bundle.GroupStage
+		var devEnvsErr, stagesErr error
+		var pairReads sync.WaitGroup
+		// An unread scale is the composer's to warn about.
+		pairReads.Go(func() { shape, _ = ops.FetchServiceShape(ctx, client, dev.svc.ServiceID) })
+		pairReads.Go(func() { devEnvs, devEnvsErr = groupRecipeServiceEnvs(ctx, client, dev.svc) })
+		pairReads.Go(func() { stages, stagesErr = groupRecipeStages(ctx, client, m, live) })
+		offMain, err := groupRecipePartOffMain(ctx, mains, productionOfPass, m, dev, live)
+		pairReads.Wait()
+		if err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
-		} else if offMain != "" {
+		}
+		if offMain != "" {
 			warnings = append(warnings, offMain)
 			continue
 		}
-		// An unread scale is the composer's to warn about.
-		shape, _ := ops.FetchServiceShape(ctx, client, dev.svc.ServiceID)
-		devEnvs, err := groupRecipeServiceEnvs(ctx, client, dev.svc)
-		if err != nil {
-			return bundle.GroupRecipeInputs{}, nil, err
-		}
-		stages, err := groupRecipeStages(ctx, client, m, live)
-		if err != nil {
-			return bundle.GroupRecipeInputs{}, nil, err
-		}
 		yamlBody, err := groupRecipePairYAML(ctx, mains, mountRoot, m, dev.mounted)
-		if err != nil {
+		if err = cmp.Or(devEnvsErr, stagesErr, err); err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
 		}
 		repoURL, err := hq.RepoURLAt(address, orgID, appID, m.HQ.Repo)

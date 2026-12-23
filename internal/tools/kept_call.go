@@ -79,9 +79,13 @@ func keepSteps(stateDir, projectID, tool string, steps any, processIDs ...string
 		return nil
 	}
 	dir := filepath.Join(stateDir, keptCallsDir)
-	id := fmt.Sprintf("%s-%d-%d", tool, os.Getpid(), time.Now().UnixNano())
-	kept, err := holdKeptCall(filepath.Join(dir, id+".json"))
-	if err == nil && kept != nil {
+	var kept *keptCall
+	var err error
+	// Two services of a batch can be kept in one tick of the clock.
+	for at := time.Now().UnixNano(); kept == nil && err == nil; at++ {
+		kept, err = holdKeptCall(filepath.Join(dir, fmt.Sprintf("%s-%d-%d.json", tool, os.Getpid(), at)))
+	}
+	if err == nil {
 		kept.record = keptRecord{Tool: tool, ProjectID: projectID, ProcessIDs: processIDs, KeptAt: time.Now().UTC()}
 		err = kept.setSteps(steps)
 	}

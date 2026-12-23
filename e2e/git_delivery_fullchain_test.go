@@ -80,7 +80,7 @@ func TestE2E_GitDeliveryFullChain(t *testing.T) {
 	// 2. Build watch: the repo's real Actions workflow (legacy template,
 	//    no -g) runs zcli push against this service — the watch must
 	//    DISCOVER and follow it to terminal.
-	watch, err := ops.WatchIntegrationBuild(ctx, client, svc.ID, pushedAt, func(msg string, _, _ float64) {
+	watch, err := ops.WatchIntegrationBuild(ctx, client, svc.ID, ops.IntegrationPush{At: pushedAt}, func(msg string, _, _ float64) {
 		t.Logf("watch: %s", msg)
 	})
 	if err != nil {

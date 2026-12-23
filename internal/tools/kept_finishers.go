@@ -37,6 +37,12 @@ func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
 			steps.Deploy.Resumed()
 			return finishDeployLocal(ctx, d.Client, d.HTTPClient, d.LogFetcher, d.ProjectID, d.StateDir, steps, true, nil)
 		}),
+		keptAppVersion: finisherOf(func(ctx context.Context, steps appVersionSteps) *mcp.CallToolResult {
+			return finishAppVersion(ctx, d, steps, true)
+		}),
+		keptGitPush: finisherOf(func(ctx context.Context, steps gitPushSteps) *mcp.CallToolResult {
+			return finishGitPush(ctx, d, steps, true, nil, nil)
+		}),
 		keptEnv: finisherOf(func(ctx context.Context, steps envSteps) *mcp.CallToolResult {
 			return settleEnvChange(ctx, d.Client, d.ProjectID, d.RtInfo.ServiceName, steps, true, nil)
 		}),

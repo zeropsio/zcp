@@ -32,13 +32,16 @@ const EditAccepting = "accepting"
 
 // WhereFacts holds the facts read for a turn, including reasons for missed reads.
 type WhereFacts struct {
-	ReadAt       time.Time
-	LeaseAliases []string
-	EditSteps    bool
-	Copies       []WhereCopy
-	Stages       []WhereStage
-	Changes      []WhereChange // open changes without a working copy
-	Waiting      []HQWaitingLine
+	ReadAt time.Time
+	// ProjectUnread is why the project's services were not read, "" when they
+	// were. Copies then holds only what zcp's own records name.
+	ProjectUnread string
+	LeaseAliases  []string
+	EditSteps     bool
+	Copies        []WhereCopy
+	Stages        []WhereStage
+	Changes       []WhereChange // open changes without a working copy
+	Waiting       []HQWaitingLine
 	// Uncopied are the dev pools of which this conversation holds no copy.
 	Uncopied []WherePool
 	// StandupSince is when the Mate's pooled stand-up that still runs
@@ -424,6 +427,13 @@ func mainRunWords(stage WhereStage) string {
 const WhereNoPart = "No part of the app exists in this project yet, so there is no dev copy: what the person asks for is built on Zerops, " +
 	"and its part and dev copy come from zerops_workflow workflow=\"bootstrap\"."
 
+// whereProjectUnread is where's line when Zerops did not name the project's
+// services: what is missing below is not known, never absent.
+func whereProjectUnread(reason string) string {
+	return "The project's services were not read (" + reason + "), so its parts, stages and dev copies may be missing below: " +
+		"zerops_workflow action=\"status\" reads them."
+}
+
 // WhereStandingUp is where's line while the Mate's pooled stand-up runs: the
 // app's parts and dev pools are still being made, so a turn's work on the app
 // waits for it in zerops_lease, never beside it.
@@ -476,7 +486,9 @@ func RenderWhere(facts WhereFacts) string {
 		header += "\n" + facts.OwnStage.Words()
 	}
 	lines := []string{header}
-	if !facts.Chief && facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
+	if facts.ProjectUnread != "" {
+		lines[0] += "\n" + whereProjectUnread(facts.ProjectUnread)
+	} else if !facts.Chief && facts.StandupSince == "" && len(facts.Copies)+len(facts.Stages)+len(facts.Changes)+len(facts.Waiting) == 0 {
 		lines = append(lines, WhereNoPart)
 		if len(facts.Repos) > 0 {
 			lines = append(lines, WhereRepoCode(facts.Repos))

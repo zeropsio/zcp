@@ -371,16 +371,12 @@ func buildEndedAt(build *platform.AppVersionEvent) string {
 // record names, else the newest whose sequence is at least buildFrom; nil
 // while none is.
 func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *platform.AppVersionEvent {
+	if deploy.buildID != "" {
+		return namedBuild(versions, deploy.buildID)
+	}
 	var latest *platform.AppVersionEvent
 	for i := range versions {
-		if versions[i].ID == deploy.buildID && deploy.buildID != "" {
-			build := versions[i]
-			if build.Status == platform.BuildStatusBackup {
-				build.Status = platform.AppVersionStatusActive // it landed, and a newer one replaced it since
-			}
-			return &build
-		}
-		if versions[i].Sequence < deploy.buildFrom || deploy.buildID != "" {
+		if versions[i].Sequence < deploy.buildFrom {
 			continue
 		}
 		if latest == nil || versions[i].Sequence > latest.Sequence {
@@ -388,6 +384,21 @@ func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *pla
 		}
 	}
 	return latest
+}
+
+// namedBuild is the version id among a service's versions, nil while it is not
+// listed. One a newer version replaced since landed.
+func namedBuild(versions []platform.AppVersionEvent, id string) *platform.AppVersionEvent {
+	for _, build := range versions {
+		if id == "" || build.ID != id {
+			continue
+		}
+		if build.Status == platform.BuildStatusBackup {
+			build.Status = platform.AppVersionStatusActive
+		}
+		return &build
+	}
+	return nil
 }
 
 // readBuildFrom is the first sequence a build started now can have on

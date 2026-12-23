@@ -158,9 +158,13 @@ func TestE2E_DeployAppVersionRollback(t *testing.T) {
 	logStep(t, 3, "ReactivateAppVersion(%s) — roll %s back to appVersion A", appVersionA, hostname)
 	// T0 is the rollback's start: B's own build is older and must not count.
 	t0 := time.Now()
-	result, err := ops.ReactivateAppVersion(ctx, h.client, *svc, appVersionA)
+	put, err := ops.ReactivateAppVersion(ctx, h.client, *svc, appVersionA)
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion(A): %v", err)
+	}
+	result, err := put.Follow(ctx, h.client)
+	if err != nil {
+		t.Fatalf("follow the rollback: %v", err)
 	}
 	if result.Status != platform.BuildStatusDeployed {
 		t.Fatalf("rollback result.Status = %s, want %s", result.Status, platform.BuildStatusDeployed)

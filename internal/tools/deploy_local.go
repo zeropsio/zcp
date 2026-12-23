@@ -107,29 +107,8 @@ func RegisterDeployLocal(
 			if blocked := validateAppVersionParam(input.AppVersion); blocked != nil {
 				return blocked, nil, nil
 			}
-			// A non-"latest" value is an appVersion id: rollback
-			// (docs/spec-workflows.md §12.6 GF-8), not the R2 newest-only
-			// recovery below.
-			if input.AppVersion != appVersionLatest {
-				result, blocked := runAppVersionRollback(ctx, client, projectID, stateDir, input.TargetService, input.AppVersion, "local")
-				if blocked != nil {
-					return blocked, nil, nil
-				}
-				return jsonResult(deployLocalResponse{
-					DeployResult:     result,
-					WorkSessionState: sessionAnnotations(stateDir),
-					Envelope:         freshEnvelope(ctx, stateDir, client, projectID, runtime.Info{}),
-				}), nil, nil
-			}
-			result, blocked := runAppVersionRedeploy(ctx, client, httpClient, projectID, stateDir, input.TargetService, input.Setup, "local")
-			if blocked != nil {
-				return blocked, nil, nil
-			}
-			return jsonResult(deployLocalResponse{
-				DeployResult:     result,
-				WorkSessionState: sessionAnnotations(stateDir),
-				Envelope:         freshEnvelope(ctx, stateDir, client, projectID, runtime.Info{}),
-			}), nil, nil
+			return runAppVersion(ctx, KeptCallDeps{Client: client, HTTPClient: httpClient, ProjectID: projectID, StateDir: stateDir},
+				input.TargetService, input.Setup, input.AppVersion, "local"), nil, nil
 		}
 
 		// Strategy validation. "manual" is a ServiceMeta declaration only —
@@ -314,13 +293,18 @@ func settleLocalDeploy(
 	recordEndedDeploy(stateDir, target, attempt, result, takenUp)
 }
 
-// recordEndedDeploy records what a followed deploy came to in the work
-// session. One another zcp began belongs to that zcp's session, which ended
-// with it: only the first-deploy mark, which outlives sessions, is kept.
+// recordEndedDeploy is recordEndedAttempt for a deploy that made a build.
 func recordEndedDeploy(stateDir, target string, attempt workflow.DeployAttempt, result *ops.DeployResult, takenUp bool) {
 	attempt.SHA = result.SHA
 	attempt.AppVersionID = result.AppVersionID
 	attempt.Dirty = result.Dirty
+	recordEndedAttempt(stateDir, target, attempt, takenUp)
+}
+
+// recordEndedAttempt writes down how an attempt on target ended. The work
+// session of one taken up ended with the zcp that began it: only the target's
+// first deploy is marked.
+func recordEndedAttempt(stateDir, target string, attempt workflow.DeployAttempt, takenUp bool) {
 	if !takenUp {
 		_ = workflow.RecordDeployAttempt(stateDir, target, attempt)
 	} else if attempt.SucceededAt != "" {

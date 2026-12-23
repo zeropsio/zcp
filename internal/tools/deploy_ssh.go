@@ -85,9 +85,9 @@ const deployStrategyAppVersionLabel = "appversion"
 const appVersionLatest = "latest"
 
 // validateAppVersionParam accepts "latest" (R2 in-place recovery of the
-// newest appVersion, runAppVersionRedeploy) or a specific appVersion id —
+// newest appVersion) or a specific appVersion id —
 // any non-empty value with no whitespace (rollback to that recorded
-// appVersion, docs/spec-workflows.md §12.6 GF-8, runAppVersionRollback).
+// appVersion, docs/spec-workflows.md §12.6 GF-8); runAppVersion does both.
 // Everything else (whitespace, e.g. a hostname pasted by mistake) is
 // rejected before either op runs.
 func validateAppVersionParam(appVersion string) *mcp.CallToolResult {
@@ -102,54 +102,6 @@ func validateAppVersionParam(appVersion string) *mcp.CallToolResult {
 		fmt.Sprintf("appVersion=%q is not a valid appVersion id", appVersion),
 		"Pass appVersion=\"latest\" to re-deploy the target's already-built artifact in place, or an appVersion id (read candidates from zerops_events or the status envelope's rollback block — never a probed/fake id) to roll back to it",
 	), WithRecoveryStatus())
-}
-
-// runAppVersionRedeploy is the R2 in-place-recovery path for zerops_deploy
-// appVersion="latest" (docs/spec-workflows.md §8 R2): re-deploys the
-// target's already-built appVersion via ops.RedeployLastAppVersion — no
-// rebuild, no re-import, no source resolution. Shared by both SSH
-// (container) and local deploy handlers; the redeploy call is a pure
-// platform API operation, env-agnostic. Records the deploy attempt and
-// runs ensurePublicAccess on success (the import's own subdomain-enable
-// process is CANCELED on a never-activated service — live-verified — so
-// this is the first chance subdomain access gets switched on).
-//
-// Returns (result, nil) on a completed (success or classified-failure)
-// attempt for the caller to wrap into its own response envelope; (nil,
-// blocked) when RedeployLastAppVersion itself errored (the caller returns
-// blocked verbatim).
-func runAppVersionRedeploy(
-	ctx context.Context,
-	client platform.Client,
-	httpClient ops.HTTPDoer,
-	projectID, stateDir, targetService, setup, mode string,
-) (*ops.DeployResult, *mcp.CallToolResult) {
-	attempt := workflow.DeployAttempt{
-		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
-		Setup:       setup,
-		Strategy:    deployStrategyAppVersionLabel,
-	}
-
-	result, err := ops.RedeployLastAppVersion(ctx, client, projectID, targetService, setup)
-	if err != nil {
-		attempt.Error = err.Error()
-		_ = workflow.RecordDeployAttempt(stateDir, targetService, attempt)
-		return nil, convertError(err, WithRecoveryStatus())
-	}
-	result.Mode = mode
-
-	switch {
-	case result.Status == platform.BuildStatusDeployed:
-		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, targetService, result)
-	case result.EndUnknown():
-		attempt.Error = deployBuildInFlightMsg
-	default:
-		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
-		attempt.FailureClass = classifyDeployStatus(result.Status)
-	}
-	_ = workflow.RecordDeployAttempt(stateDir, targetService, attempt)
-	return result, nil
 }
 
 // appVersionRedeploySuggestion returns the R2 corrective (docs/spec-
@@ -317,24 +269,8 @@ func RegisterDeploySSH(
 			if err := PrepareMateDeploy(ctx, client, projectID, stateDir, input.TargetService, rtInfo.MateEnabled); err != nil {
 				return convertError(err, WithRecoveryStatus()), nil, nil
 			}
-			// A non-"latest" value is an appVersion id: rollback
-			// (docs/spec-workflows.md §12.6 GF-8), not the R2 newest-only
-			// recovery below.
-			var result *ops.DeployResult
-			var blocked *mcp.CallToolResult
-			if input.AppVersion != appVersionLatest {
-				result, blocked = runAppVersionRollback(ctx, client, projectID, stateDir, input.TargetService, input.AppVersion, "ssh")
-			} else {
-				result, blocked = runAppVersionRedeploy(ctx, client, httpClient, projectID, stateDir, input.TargetService, input.Setup, "ssh")
-			}
-			if blocked != nil {
-				return blocked, nil, nil
-			}
-			return jsonResult(deploySSHResponse{
-				DeployResult:     result,
-				WorkSessionState: sessionAnnotationsForRuntime(stateDir, rtInfo),
-				Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rtInfo),
-			}), nil, nil
+			return runAppVersion(ctx, KeptCallDeps{Client: client, HTTPClient: httpClient, ProjectID: projectID, StateDir: stateDir, RtInfo: rtInfo},
+				input.TargetService, input.Setup, input.AppVersion, "ssh"), nil, nil
 		}
 
 		// Strategy validation. "manual" is a ServiceMeta declaration only —
@@ -589,18 +525,25 @@ func runDeploySSHZCLIPush(
 	if superviseErr != nil {
 		steps.MoveError = superviseErr.Error()
 	}
-	var kept *keptCall
-	steps.Deploy = result.Keep(func(deploy ops.KeptDeploy) {
-		steps.Deploy = deploy
-		kept.noteSteps(steps)
-	})
-	kept = keepCall(ctx, keptDeploySSH, steps)
+	kept := keepDeploySSH(ctx, result, &steps)
 	defer kept.done()
 	return finishDeploySSH(ctx, client, httpClient, sshDeployer, logFetcher, rtInfo, projectID, stateDir, steps, false, onProgress)
 }
 
 // keptDeploySSH is the tool of a kept deploy's record.
 const keptDeploySSH = "zerops_deploy"
+
+// keepDeploySSH keeps the deploy whose push answered result, alone or in a
+// batch, and writes its build down once that is seen; it fills steps.Deploy.
+func keepDeploySSH(ctx context.Context, result *ops.DeployResult, steps *deploySSHSteps) *keptCall {
+	var kept *keptCall
+	steps.Deploy = result.Keep(func(deploy ops.KeptDeploy) {
+		steps.Deploy = deploy
+		kept.noteSteps(*steps)
+	})
+	kept = keepCall(ctx, keptDeploySSH, *steps)
+	return kept
+}
 
 // deploySSHSteps is a deploy once its push ran: what following its build and
 // the steps after it need.

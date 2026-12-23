@@ -135,6 +135,23 @@ func TestMountTool_Mount(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/mount.go | client := ops.ServicesOnce(client) → client := client
+func TestMountTool_DISvcOnceMount_ReadsTheProjectsServicesOnce(t *testing.T) {
+	t.Parallel()
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}})
+	srv := mountServerWithDevelop(t, mock, newStubMounter())
+	before := mock.CallCount("ListServicesDirect")
+
+	result := callTool(t, srv, "zerops_mount", map[string]any{"action": "mount", "serviceHostname": "app"})
+
+	if result.IsError {
+		t.Fatalf("mount: %s", getTextContent(t, result))
+	}
+	if n := mock.CallCount("ListServicesDirect") - before; n != 1 {
+		t.Errorf("one mount read the project's services %d times, want 1", n)
+	}
+}
+
 func TestMountTool_Unmount(t *testing.T) {
 	t.Parallel()
 

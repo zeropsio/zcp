@@ -5783,7 +5783,8 @@ Mate's state (§2.8), so passes run one at a time on the Mate, across every zcp 
 runs (an exclusive lock, `<stateDir>/hq/group-recipe.lock`, taken once a pass knows it has something
 to do — a Mate linked to its HQ with a pair whose repository is there — and waited for within the call
 and at most two minutes; a pass that does not get it changes nothing and says another pass is
-running; the start pass is the server's background work, which `Server.Stop` ends and waits for): two at
+running; a bootstrap's, adopt's or develop start's pass that waited takes the result of the one it waited for,
+`<stateDir>/hq/group-recipe-pass.json`, while the pairs' records are the same; the start pass is the server's background work, which `Server.Stop` ends and waits for): two at
 once both read `main` and the Mate's state from before either change existed, so the second
 proposed onto an empty `main` after Core had landed the first, a root commit on a change of its own
 that HQ judged `unrelated` and could never land

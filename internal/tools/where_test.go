@@ -206,8 +206,8 @@ func TestWhere_WGBaseRead_ReadsMainBesideTheClassicRef(t *testing.T) {
 					},
 				}
 				g.startHead(ctx, "checkout", tt.root, "app", tt.lease)
-				done := make(chan error, 1)
-				go func() { done <- g.receive(ctx) }()
+				done := make(chan struct{})
+				go func() { g.receive(ctx); close(done) }()
 				synctest.Wait()
 				if got := g.refs["checkout"]; tt.lease {
 					if got.baseUnpushed != nil {
@@ -217,9 +217,7 @@ func TestWhere_WGBaseRead_ReadsMainBesideTheClassicRef(t *testing.T) {
 					t.Error("classic copy did not read zero unpushed commits while the ref was pending")
 				}
 				close(releaseRef)
-				if err := <-done; err != nil {
-					t.Fatal(err)
-				}
+				<-done
 				got := g.refs["checkout"]
 				if got.ref == nil || !got.ref.Published || got.ref.Head != head {
 					t.Fatalf("ref = %+v, want the published head %s", got.ref, head)
@@ -636,13 +634,8 @@ func TestWhere_WGNoCopy_SelectsTheRepositorysDevHalf(t *testing.T) {
 				}
 				g := newWhereGatherer(ops.LeaseDeps{Client: platform.NewMock(), ProjectID: "proj-1", SSH: ssh}, runtime.Info{MateEnabled: true}, nil, time.Time{})
 				g.pending = 1
-				err := g.process(context.Background(), whereEvent{kind: "branch", host: "appdev", root: "/var/www", repo: "classic", value: tc.branch, head: head, dirty: tc.dirty})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := g.receive(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				g.process(context.Background(), whereEvent{kind: "branch", host: "appdev", root: "/var/www", repo: "classic", value: tc.branch, head: head, dirty: tc.dirty})
+				g.receive(context.Background())
 				branches, refs = g.branches, g.refs
 			}
 			answer := workflow.RenderWhere(whereFacts(env, nil, branches, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, time.Time{}, refs, reads, nil))

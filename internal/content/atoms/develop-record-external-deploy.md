@@ -11,7 +11,7 @@ A deploy that happens outside the synchronous ZCP push path — `zerops_deploy s
 
 `zerops_workflow action="record-deploy" targetService="{hostname}"` is the canonical bridge: it flips `deployState` from `never-deployed` to `deployed` so the next envelope render sees the service as deployed. The call is idempotent — re-running on an already-recorded service is a no-op. When the service's mode is in the auto-enable allow-list (dev/stage/simple/standard/local-stage), the call also attempts the ONE-TIME subdomain switch-on — it never repeats once it has landed once, and it never fires at all for a runtime whose plan intent is `publicAccess: "none"` (internal-only by design); non-HTTP-shaped stacks (workers, deferred dev-server starts) are detected by the `serviceStackIsNotHttp` response and skipped silently.
 
-Run it after `zerops_events serviceHostname="{hostname}"` confirms the appVersion landed (`Status: ACTIVE`). Skip it when you triggered the deploy through the synchronous `zerops_deploy` path (default zcli push) — that path records the deploy automatically because the operation completes synchronously.
+Run it after `zerops_events serviceHostname="{hostname}"` confirms the appVersion landed (`Status: ACTIVE`). It refuses a build older than your last `git-push` here and names the build it judged. Skip it when you triggered the deploy through the synchronous `zerops_deploy` path (default zcli push) — that path records the deploy automatically because the operation completes synchronously.
 
 ```
 zerops_workflow action="record-deploy" targetService="{hostname}"

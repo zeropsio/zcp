@@ -11,6 +11,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -26,6 +28,7 @@ func keptServer(client platform.Client, stateDir string) *mcp.Server {
 	RegisterDelete(srv, client, "proj-1", stateDir, nil, runtime.Info{}, nil)
 	RegisterEnv(srv, client, "proj-1", "zcp")
 	RegisterProcess(srv, client, "proj-1")
+	RegisterDeployLocal(srv, client, okHTTP, "proj-1", nil, nil, stateDir, nil, nil)
 	return srv
 }
 
@@ -208,4 +211,169 @@ func TestKeptCall_PFKeptRestart_AReaderStartedAgainSinceIsNotRestartedTwice(t *t
 			}
 		})
 	}
+}
+
+// takenUpBy has a zcp over stateDir, whose project client reads, finish every
+// call left there, one after another.
+func takenUpBy(t *testing.T, client platform.Client, stateDir string) {
+	t.Helper()
+	(&HandedCalls{StateDir: stateDir, ProjectID: "proj-1", Go: func(f func()) { f() }, Finishers: KeptCallFinishers(KeptCallDeps{
+		Client: client, HTTPClient: okHTTP, ProjectID: "proj-1", StateDir: stateDir})}).TakeUp(t.Context())
+	if left := keptRecords(t, stateDir); len(left) != 0 {
+		t.Errorf("the finished calls are still kept: %v", left)
+	}
+}
+
+// neverDeployed adopts each host in stateDir as a service no deploy landed on.
+func neverDeployed(t *testing.T, stateDir string, hosts ...string) {
+	t.Helper()
+	for _, host := range hosts {
+		if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: host, Mode: topology.PlanModeSimple,
+			GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationActions, BootstrappedAt: "2026-01-01"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func markedDeployed(t *testing.T, stateDir, host string) bool {
+	t.Helper()
+	meta, err := workflow.FindServiceMeta(stateDir, host)
+	if err != nil || meta == nil {
+		t.Fatalf("record of %s: %v, %v", host, meta, err)
+	}
+	return meta.FirstDeployedAt != ""
+}
+
+// witness: internal/tools/deploy_rollback.go | kept := keepCall(ctx, keptAppVersion, steps, steps.Put.Process.ProcessID) → var kept *keptCall
+func TestKeptCall_PFKeptBack_AnAppVersionPutUpAgainIsFollowedNotAskedForAgain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, version, running, from string }{
+		{"a rollback", "av-old", platform.AppVersionStatusActive, platform.BuildStatusBackup},
+		{"the newest again", appVersionLatest, "", platform.BuildStatusDeployFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				api := platform.ServiceStack{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}
+				put := platform.Process{ID: "proc-put", ActionName: "stack.deploy.backup", Status: platform.ProcessStatusRunning}
+				versions := []platform.AppVersionEvent{{ID: "av-old", ServiceStackID: "svc-api", Status: tc.from, Sequence: 1}}
+				if tc.running != "" {
+					versions = append(versions, platform.AppVersionEvent{ID: "av-new", ServiceStackID: "svc-api", Status: tc.running, Sequence: 2})
+				}
+				first := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{api}).
+					WithServiceAppVersions("svc-api", versions).WithAppVersionZeropsYaml("av-old", "run:\n  start: node .\n").
+					WithRedeployAppVersionProcess(&put).WithProcess(&put)
+				died := t.TempDir()
+				callTool(t, keptServer(first, died), "zerops_deploy", map[string]any{"targetService": "api", "setup": "prod", "appVersion": tc.version, "follow": false})
+
+				stateDir := diedWith(t, died)
+				neverDeployed(t, stateDir, "api")
+				put.Status = platform.ProcessStatusFinished
+				next := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{api}).WithProcess(&put)
+				first.WithProcess(&put) // the first call ends too, in its own directory
+				answer := getTextContent(t, callTool(t, keptServer(next, stateDir), "zerops_process", map[string]any{"action": "wait", "processIds": []string{put.ID}}))
+				if !strings.Contains(answer, platform.BuildStatusDeployed) {
+					t.Errorf("wait answered %s, want the deploy's own result", answer)
+				}
+				if !markedDeployed(t, stateDir, "api") || len(next.CapturedRedeployAppVersion) != 0 {
+					t.Errorf("marked deployed: %t, asked for again: %d times", markedDeployed(t, stateDir, "api"), len(next.CapturedRedeployAppVersion))
+				}
+				time.Sleep(time.Minute) // the first call ends in the bubble
+			})
+		})
+	}
+}
+
+// witness: internal/tools/deploy_git_push.go | ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost], → ops.IntegrationPush{At: steps.PushedAt,
+func TestKeptCall_PFKeptPush_ATakenUpGitPushFollowsItsOwnBuild(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	neverDeployed(t, stateDir, "app")
+	pushed := time.Now().Add(-time.Minute)
+	at := func(after time.Duration) string { return pushed.Add(after).Format(time.RFC3339Nano) }
+	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app"}}).WithAppVersionEvents([]platform.AppVersionEvent{
+		{ID: "ours", ServiceStackID: "svc-app", Status: platform.BuildStatusBackup, Created: at(time.Second)},
+		{ID: "theirs", ServiceStackID: "svc-app", Status: "BUILD_FAILED", Created: at(2 * time.Second)},
+	})
+	calls := &HandedCalls{StateDir: stateDir, ProjectID: "proj-1"}
+	keepCall(context.WithValue(t.Context(), handedCallsKey{}, calls), keptGitPush, gitPushSteps{
+		Result: &ops.GitPushResult{Status: "PUSHED"}, Input: DeploySSHInput{TargetService: "app"},
+		PushedAt: pushed, Builds: map[string]string{"app": "ours"}}).release()
+	takenUpBy(t, client, stateDir)
+	if !markedDeployed(t, stateDir, "app") {
+		t.Error("the push's own build landed, and its service is not marked deployed")
+	}
+}
+
+// witness: internal/tools/deploy_git_push.go | kept = keepCall(ctx, keptGitPush, steps) → _ = steps
+func TestKeptCall_PFKeptPushed_AGitPushIsKeptWithItsBuildOnceThatIsSeen(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		stateDir := t.TempDir()
+		neverDeployed(t, stateDir, "app")
+		building := platform.AppVersionEvent{ID: "av-1", ServiceStackID: "svc-app", Status: "BUILDING", Created: time.Now().Add(time.Second).Format(time.RFC3339Nano)}
+		client := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app"}}).
+			WithAppVersionEvents([]platform.AppVersionEvent{building})
+		ctx := context.WithValue(t.Context(), handedCallsKey{}, &HandedCalls{StateDir: stateDir, ProjectID: "proj-1"})
+		over := make(chan struct{})
+		go func() {
+			defer close(over)
+			handleGitPush(ctx, client, "proj-1", &stubSSH{output: []byte("1")}, nil, nil, DeploySSHInput{TargetService: "app",
+				RemoteURL: "https://example.test/app.git", Strategy: deployStrategyGitPush}, stateDir, runtime.Info{InContainer: true})
+		}()
+		time.Sleep(3 * time.Second)
+		records := keptRecords(t, stateDir)
+		if len(records) != 1 {
+			t.Fatalf("records while the push's build runs: %v, want one", records)
+		}
+		if raw, err := os.ReadFile(records[0]); err != nil || !strings.Contains(string(raw), `"builds":{"app":"av-1"}`) {
+			t.Errorf("record %s (%v) does not name the build", raw, err)
+		}
+		building.Status = platform.AppVersionStatusActive
+		client.WithAppVersionEvents([]platform.AppVersionEvent{building})
+		<-over
+		if left := keptRecords(t, stateDir); len(left) != 0 {
+			t.Errorf("the finished push is still kept: %v", left)
+		}
+	})
+}
+
+// witness: internal/tools/deploy_batch.go | if d.keep { → if !d.keep {
+func TestKeptCall_PFKeptBatch_EachServiceOfABatchGoesOnAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		builds := func(status string) *platform.Mock {
+			return platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{
+				{ID: "svc-src", Name: "appdev"}, {ID: "svc-api", Name: "api"}, {ID: "svc-web", Name: "web"},
+			}).WithAppVersionEvents([]platform.AppVersionEvent{
+				{ID: "av-api", ServiceStackID: "svc-api", Status: status, Sequence: 1}, {ID: "av-web", ServiceStackID: "svc-web", Status: status, Sequence: 1},
+			})
+		}
+		client, died := builds("BUILDING"), t.TempDir()
+		neverDeployed(t, died, "appdev", "api", "web")
+		over := make(chan struct{})
+		go func() {
+			defer close(over)
+			d := batchDeployer{client: client, httpClient: okHTTP, projectID: "proj-1", sshDeployer: &stubSSH{output: []byte("ok")}, stateDir: died, keep: true,
+				authInfo: &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}}
+			d.deploy(context.WithValue(t.Context(), handedCallsKey{}, &HandedCalls{StateDir: died, ProjectID: "proj-1"}), nil, []ops.DeployBatchTarget{
+				{SourceService: "appdev", TargetService: "api", Setup: "prod"}, {SourceService: "appdev", TargetService: "web", Setup: "prod"}}, nil)
+		}()
+		time.Sleep(3 * time.Second)
+		if records := keptRecords(t, died); len(records) != 2 {
+			t.Fatalf("records while the batch builds: %v, want one a service", records)
+		}
+		stateDir := diedWith(t, died)
+		neverDeployed(t, stateDir, "api", "web")
+		client.WithAppVersionEvents([]platform.AppVersionEvent{
+			{ID: "av-api", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 1}, {ID: "av-web", ServiceStackID: "svc-web", Status: "ACTIVE", Sequence: 1}})
+		takenUpBy(t, builds("ACTIVE"), stateDir)
+		if !markedDeployed(t, stateDir, "api") || !markedDeployed(t, stateDir, "web") {
+			t.Error("a service of the batch is not marked deployed after its zcp ended")
+		}
+		<-over
+		if left := keptRecords(t, died); len(left) != 0 {
+			t.Errorf("the finished batch is still kept: %v", left)
+		}
+	})
 }

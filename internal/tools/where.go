@@ -26,6 +26,9 @@ const (
 	// whereReadBound bounds a checkout's read outside a where call, as long
 	// as where waits (whereNoAnswer).
 	whereReadBound = 3 * time.Second
+	// whereReadAgain is the pause before a project read Zerops did not answer
+	// is made again.
+	whereReadAgain = 200 * time.Millisecond
 )
 
 type whereEvent struct {
@@ -59,6 +62,7 @@ type whereGatherer struct {
 	pending      int
 	env          workflow.StateEnvelope
 	havePreview  bool
+	unread       string // why the project was not read, "" when it was
 	haveEnvelope bool
 	services     []platform.ServiceStack
 	branches     map[string]whereEvent
@@ -117,7 +121,18 @@ func (g *whereGatherer) gather(ctx context.Context) error {
 		return fmt.Errorf("where: no project key or project")
 	}
 	g.start(ctx)
-	return g.receive(ctx)
+	g.receive(ctx)
+	return nil
+}
+
+// pauseFor waits d, false when ctx ended first.
+func pauseFor(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-time.After(d):
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // gatherEdit uses the caller's already-read project and leases, then reads
@@ -135,21 +150,20 @@ func (g *whereGatherer) gatherEdit(ctx context.Context, env workflow.StateEnvelo
 		}
 	}
 	g.startLeases(ctx)
-	return g.receive(ctx)
+	g.receive(ctx)
+	return nil
 }
 
-func (g *whereGatherer) receive(ctx context.Context) error {
+func (g *whereGatherer) receive(ctx context.Context) {
 	for g.pending > 0 {
 		select {
 		case event := <-g.events:
-			if err := g.process(ctx, event); err != nil {
-				return err
-			}
+			g.process(ctx, event)
 		case <-ctx.Done():
-			return g.atDeadline(ctx)
+			g.atDeadline(ctx)
+			return
 		}
 	}
-	return nil
 }
 
 func (g *whereGatherer) start(ctx context.Context) {
@@ -166,6 +180,9 @@ func (g *whereGatherer) start(ctx context.Context) {
 		workflow.WithLeaseHQ(read))
 	go func() {
 		env, err := workflow.ComputeEnvelope(ctx, deps.Client, deps.StateDir, deps.ProjectID, g.rt, g.now, options...)
+		for err != nil && platform.IsTransient(err) && pauseFor(ctx, whereReadAgain) {
+			env, err = workflow.ComputeEnvelope(ctx, deps.Client, deps.StateDir, deps.ProjectID, g.rt, g.now, options...)
+		}
 		g.send(ctx, whereEvent{kind: "envelope", envelope: env, err: err})
 	}()
 	go func() {
@@ -186,17 +203,20 @@ func (g *whereGatherer) send(ctx context.Context, event whereEvent) {
 	}
 }
 
-func (g *whereGatherer) atDeadline(ctx context.Context) error {
+func (g *whereGatherer) atDeadline(ctx context.Context) {
 	// Keep every receipt already delivered before the deadline.
 	for len(g.events) > 0 {
-		if err := g.process(ctx, <-g.events); err != nil {
-			return err
-		}
+		g.process(ctx, <-g.events)
 	}
 	if !g.havePreview {
-		return fmt.Errorf("where: project not read: %w", ctx.Err())
+		g.projectUnread(whereNoAnswer)
 	}
-	return nil
+}
+
+// projectUnread goes on with what zcp's own records say of the project.
+func (g *whereGatherer) projectUnread(reason string) {
+	g.unread = reason
+	g.env = workflow.RecordedEnvelope(g.deps.StateDir, g.deps.ProjectID, g.rt)
 }
 
 func (g *whereGatherer) render() string {
@@ -215,6 +235,13 @@ func (g *whereGatherer) facts() workflow.WhereFacts {
 	facts := whereFacts(g.env, g.services, g.branches, g.servers, g.work, g.changes, g.rt, g.aliases, g.now, g.refs, g.hqReads, g.mate)
 	facts.OwnStage = g.ownStage
 	facts.Repos = g.repos
+	if facts.ProjectUnread = g.unread; g.unread != "" {
+		// Which copy holds a change is not known without the services.
+		for i := range facts.Changes {
+			facts.Changes[i].Unread = "the project was not read"
+			facts.Changes[i].Step = workflow.EditStep{Action: workflow.EditUnknown, Reason: facts.Changes[i].Unread}
+		}
+	}
 	return facts
 }
 
@@ -252,7 +279,7 @@ func whereOwnStage(state *hq.MateState) *workflow.WhereOwnStage {
 	return &workflow.WhereOwnStage{Name: stage.Name, Source: stage.Source, AfterMerge: stage.AfterMerge}
 }
 
-func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
+func (g *whereGatherer) process(ctx context.Context, event whereEvent) {
 	switch event.kind {
 	case "preview":
 		g.havePreview, g.env, g.services = true, event.envelope, event.services
@@ -264,7 +291,8 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 	case "envelope":
 		g.pending--
 		if event.err != nil {
-			return fmt.Errorf("where: platform or local project state could not be read")
+			g.projectUnread(whereReason(event.err.Error()))
+			return
 		}
 		g.haveEnvelope, g.env = true, event.envelope
 		g.startLeases(ctx)
@@ -302,7 +330,6 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) error {
 		g.pending--
 		g.work[event.host] = event.read
 	}
-	return nil
 }
 
 func (g *whereGatherer) startLeases(ctx context.Context) {
@@ -352,7 +379,7 @@ func classicCopyRead(ctx context.Context, deps ops.LeaseDeps, rt runtime.Info) c
 			refs: map[string]whereEvent{}, hqReads: map[string]whereEvent{},
 		}
 		g.startHead(ctx, host, devCheckoutRoot(stateDir, host), repo, false)
-		_ = g.receive(ctx) // A read unanswered at the bound stays unread.
+		g.receive(ctx) // A read unanswered at the bound stays unread.
 		got, read := g.branches[host]
 		facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{classicWhereCopy(host, "", repo != "", got, read)}}
 		planWhereEdits(&facts, map[string]string{host: repo}, g.branches, g.refs, g.hqReads, g.mate)

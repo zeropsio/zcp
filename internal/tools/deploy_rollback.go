@@ -22,7 +22,7 @@ const deployStrategyRollbackLabel = "rollback"
 
 // reactivateOn re-activates appVersionID on the service named hostname, read
 // by a direct listing, and hands ops.ReactivateAppVersion that service.
-func reactivateOn(ctx context.Context, client platform.Client, projectID, hostname, appVersionID string) (*ops.DeployResult, error) {
+func reactivateOn(ctx context.Context, client platform.Client, projectID, hostname, appVersionID string) (*ops.Reactivation, error) {
 	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("reactivate app version: %w", err)
@@ -34,46 +34,83 @@ func reactivateOn(ctx context.Context, client platform.Client, projectID, hostna
 	return ops.ReactivateAppVersion(ctx, client, *svc, appVersionID)
 }
 
-// runAppVersionRollback is the GF-8 rollback dispatch for zerops_deploy
-// appVersion=<id> (any value other than "latest", which stays
-// runAppVersionRedeploy's R2 recovery in deploy_ssh.go): re-activates
-// that SPECIFIC recorded appVersion via ops.ReactivateAppVersion — no
-// rebuild and no source resolution. The platform's active appVersion
-// is the authority for what runs. Shared by both SSH and local deploy
-// handlers, mirroring runAppVersionRedeploy's shape.
+// runAppVersion is zerops_deploy appVersion=<...>, which puts up an app version
+// that is built already: no rebuild, no re-import, no source resolution. SSH
+// (container) and local calls share it; mode is what the result calls them.
 //
-// Returns (result, nil) on a completed (success or classified-failure)
-// attempt for the caller to wrap into its own response envelope; (nil,
-// blocked) when ReactivateAppVersion itself errored (the caller returns
-// blocked verbatim).
-func runAppVersionRollback(
-	ctx context.Context,
-	client platform.Client,
-	projectID, stateDir, targetService, appVersionID, mode string,
-) (*ops.DeployResult, *mcp.CallToolResult) {
-	attempt := workflow.DeployAttempt{
-		AttemptedAt:  time.Now().UTC().Format(time.RFC3339),
-		Strategy:     deployStrategyRollbackLabel,
-		AppVersionID: appVersionID,
+//   - "latest" is the R2 in-place recovery (docs/spec-workflows.md §8 R2): the
+//     target's newest app version (ops.RedeployLastAppVersion). Its public
+//     access is decided once it runs: the import's own subdomain-enable process
+//     is CANCELED on a never-activated service (live-verified), so this is the
+//     first chance to switch it on.
+//   - An app version's id is a rollback (§12.6 GF-8): that SPECIFIC recorded
+//     version is re-activated (ops.ReactivateAppVersion). The platform's active
+//     app version is the authority for what runs.
+//
+// Once Zerops took the request the call is kept, so another zcp finishes it.
+func runAppVersion(ctx context.Context, d KeptCallDeps, target, setup, appVersion, mode string) *mcp.CallToolResult {
+	steps := appVersionSteps{Target: target, Public: appVersion == appVersionLatest,
+		Attempt: workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Strategy: deployStrategyRollbackLabel, AppVersionID: appVersion}}
+	var err error
+	if steps.Public {
+		steps.Attempt.Strategy, steps.Attempt.AppVersionID, steps.Attempt.Setup = deployStrategyAppVersionLabel, "", setup
+		steps.Put, err = ops.RedeployLastAppVersion(ctx, d.Client, d.ProjectID, target, setup)
+	} else {
+		steps.Put, err = reactivateOn(ctx, d.Client, d.ProjectID, target, appVersion)
 	}
+	if err != nil {
+		steps.Attempt.Error = err.Error()
+		_ = workflow.RecordDeployAttempt(d.StateDir, target, steps.Attempt)
+		return convertError(err, WithRecoveryStatus())
+	}
+	steps.Put.Result.Mode = mode
 
-	result, err := reactivateOn(ctx, client, projectID, targetService, appVersionID)
+	ctx = deployFollowUpContext(ctx)
+	kept := keepCall(ctx, keptAppVersion, steps, steps.Put.Process.ProcessID)
+	defer kept.done()
+	return finishAppVersion(ctx, d, steps, false)
+}
+
+// keptAppVersion is the tool of the record a kept runAppVersion has.
+const keptAppVersion = "zerops_deploy_appversion"
+
+// appVersionSteps is an app version Zerops is putting up: what following its
+// process and the steps after it need.
+type appVersionSteps struct {
+	Put     *ops.Reactivation      `json:"put"`
+	Target  string                 `json:"target"`
+	Attempt workflow.DeployAttempt `json:"attempt"`
+	// Public has the target's public access decided once it runs.
+	Public bool `json:"public,omitempty"`
+}
+
+// finishAppVersion follows the process that puts the version up to its end and
+// does the steps after it; takenUp is a call another zcp began.
+func finishAppVersion(ctx context.Context, d KeptCallDeps, steps appVersionSteps, takenUp bool) *mcp.CallToolResult {
+	attempt := steps.Attempt
+	result, err := steps.Put.Follow(ctx, d.Client)
 	if err != nil {
 		attempt.Error = err.Error()
-		_ = workflow.RecordDeployAttempt(stateDir, targetService, attempt)
-		return nil, convertError(err, WithRecoveryStatus())
+		recordEndedAttempt(d.StateDir, steps.Target, attempt, takenUp)
+		return convertError(err, WithRecoveryStatus())
 	}
-	result.Mode = mode
 
 	switch {
 	case result.Status == platform.BuildStatusDeployed:
 		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
+		if steps.Public {
+			ensurePublicAccess(ctx, d.Client, d.HTTPClient, d.ProjectID, d.StateDir, steps.Target, result)
+		}
 	case result.EndUnknown():
 		attempt.Error = deployBuildInFlightMsg
 	default:
 		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
 		attempt.FailureClass = classifyDeployStatus(result.Status)
 	}
-	_ = workflow.RecordDeployAttempt(stateDir, targetService, attempt)
-	return result, nil
+	recordEndedAttempt(d.StateDir, steps.Target, attempt, takenUp)
+	return jsonResult(deploySSHResponse{
+		DeployResult:     result,
+		WorkSessionState: sessionAnnotationsForRuntime(d.StateDir, d.RtInfo),
+		Envelope:         freshEnvelope(ctx, d.StateDir, d.Client, d.ProjectID, d.RtInfo),
+	})
 }

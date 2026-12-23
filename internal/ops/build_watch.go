@@ -37,8 +37,17 @@ type IntegrationBuildResult struct {
 	TimedOut bool
 }
 
+// IntegrationPush is a push an integration builds from. BuildID is its build
+// when that was seen already (a push taken up by another zcp); Seen hears the
+// build's id once it appears, nil tells nobody.
+type IntegrationPush struct {
+	At      time.Time
+	BuildID string
+	Seen    func(versionID string)
+}
+
 // WatchIntegrationBuild discovers the integration-triggered build on the
-// build target (a new appVersion created at-or-after pushedAt) and follows
+// build target (a new appVersion created at-or-after push.At) and follows
 // it to a terminal status — the L1 monitoring primitive
 // (spec-git-delivery-target §6.1): in repo delivery the PUSH is the
 // deploy, so it gets the same synchronous treatment ZCP's own deploys
@@ -51,12 +60,15 @@ type IntegrationBuildResult struct {
 // Timestamp comparison is parse-compare, never lexicographic (the
 // logfetcher invariant — RFC3339 fractional precision varies).
 //
+// A push whose build is known already (push.BuildID) follows that one, also
+// when a newer one replaced it since.
+//
 // onProgress (nilable) hears each answer that is not final, after it.
 func WatchIntegrationBuild(
 	ctx context.Context,
 	client platform.Client,
 	serviceID string,
-	pushedAt time.Time,
+	push IntegrationPush,
 	onProgress ProgressCallback,
 ) (IntegrationBuildResult, error) {
 	res := IntegrationBuildResult{}
@@ -66,13 +78,23 @@ func WatchIntegrationBuild(
 			return res.Event, false, err
 		}
 		if res.Event == nil {
-			ev := newestBuildSince(versions, serviceID, pushedAt)
+			ev := namedBuild(versions, push.BuildID)
+			if push.BuildID == "" {
+				ev = newestBuildSince(versions, serviceID, push.At)
+			}
+			if ev != nil && push.Seen != nil {
+				push.Seen(ev.ID)
+			}
+			if ev != nil {
+				tellBuildStarted(ctx, client, ev)
+			}
 			return ev, ev != nil, nil
 		}
-		ev := refreshEvent(versions, res.Event.ID)
+		ev := namedBuild(versions, res.Event.ID)
 		if ev == nil {
 			ev = res.Event
 		}
+		tellBuildStarted(ctx, client, ev)
 		return ev, isBuildTerminal(ev), nil
 	}
 	var waiting func(*platform.AppVersionEvent, time.Duration, *silence)
@@ -137,14 +159,4 @@ func newestBuildSince(events []platform.AppVersionEvent, serviceID string, pushe
 		}
 	}
 	return newest
-}
-
-// refreshEvent re-reads the tracked build from a fresh list.
-func refreshEvent(events []platform.AppVersionEvent, id string) *platform.AppVersionEvent {
-	for i := range events {
-		if events[i].ID == id {
-			return &events[i]
-		}
-	}
-	return nil
 }
