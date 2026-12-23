@@ -249,6 +249,8 @@ type StoredEnv struct {
 	// else the default by name (topology.DefaultSensitive), on either scope.
 	// Always in the answer, so it says whether the key is masked.
 	Sensitive bool `json:"isSensitive"`
+	// Generated reports a value zcp drew at random (RecordGeneratedEnvs).
+	Generated bool `json:"-"`
 }
 
 // EnvDeleteResult contains the result of an env delete operation.
@@ -428,7 +430,7 @@ func envSet(
 			return nil, setErr
 		}
 		lastProc = proc
-		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag})
+		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag, Generated: p.generated})
 	}
 	return &EnvSetResult{Process: lastProc, Stored: stored, Scope: EnvRequestScopeService, ServiceHostname: svc.Name}, nil
 }
@@ -467,7 +469,7 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 			return nil, setErr
 		}
 		lastProc = proc
-		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag})
+		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag, Generated: p.generated})
 	}
 	return &EnvSetResult{Process: lastProc, Stored: stored}, nil
 }
@@ -785,6 +787,7 @@ func expandPairs(ctx context.Context, pairs []envPair) error {
 			"Check the <@...> syntax in "+name+", or omit it for a literal value")
 	}
 	for _, k := range keys {
+		pairs[at[k]].generated = generateString.MatchString(inputs[k])
 		pairs[at[k]].Value = expanded[k]
 	}
 	return nil

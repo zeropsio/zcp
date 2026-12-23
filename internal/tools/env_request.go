@@ -17,7 +17,7 @@ import (
 // shows the person no second prompt (docs/spec-mate.md §5.8). Only a Mate's
 // client draws an ask, so only a Mate's zcp records them.
 func WithVaultAsks(stateDir string) EnvOption {
-	return func(o *envOptions) { o.vaultAsks, o.asks = stateDir, true }
+	return func(o *envOptions) { o.stateDir, o.asks = stateDir, true }
 }
 
 // WithAskCard offers request: this zcp serves a Mate, whose client draws the
@@ -77,12 +77,12 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 		return convertError(err)
 	}
 	var open *ops.VaultAsk
-	if options.vaultAsks != "" {
-		if recorded, found, _ := ops.ReadVaultAsk(options.vaultAsks, req); found {
+	if options.stateDir != "" {
+		if recorded, found, _ := ops.ReadVaultAsk(options.stateDir, req); found {
 			if !recorded.AnsweredBy(req) && !input.Again.Bool() {
 				open = &recorded
 			} else {
-				_ = ops.ForgetVaultAsk(options.vaultAsks, req)
+				_ = ops.ForgetVaultAsk(options.stateDir, req)
 			}
 		}
 	}
@@ -94,8 +94,8 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 		return jsonResult(envRequestResult{AlreadySet: req, NextActions: alreadySetWords(req, input.Mate.Bool())})
 	}
 	plan := planRestart(ctx, client, projectID, input, selfHostname, []string{req.Key}, false)
-	if open == nil && options.vaultAsks != "" {
-		held, claimed, err := ops.ClaimVaultAsk(options.vaultAsks, req, ops.NewVaultAsk(req, time.Now()))
+	if open == nil && options.stateDir != "" {
+		held, claimed, err := ops.ClaimVaultAsk(options.stateDir, req, ops.NewVaultAsk(req, time.Now()))
 		if err == nil && !claimed {
 			open = &held
 		}

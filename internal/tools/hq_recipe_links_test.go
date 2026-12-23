@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -204,6 +206,72 @@ func TestGroupRecipeFollow_NPSharedFollow_ADraftsSharedVariableIsProposedBeforeI
 	lab.hq.closeChange(hq.RecipeRepo, 3)
 	if said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`)); lab.hq.changeIn(hq.RecipeRepo, 4) != nil {
 		t.Errorf("a proposal a person closed was made again (said %q)", said)
+	}
+}
+
+// witness: internal/tools/env.go | if options.stateDir != "" { → if false {
+// witness: internal/ops/bundle/group_env.go | return true, !env.Generated && !recipeAppSecret(env.Key, value) → return true, !recipeAppSecret(env.Key, value)
+func TestGroupRecipeFollow_NPGenerated_ASecretZcpDrewIsDrawnAnewEverywhere(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	lab.proposeRecipe(recipeReconcileClient())
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	client := recipeReconcileClient().WithProjectEnv([]platform.ProjectEnvVar{
+		{ID: "row-1", Key: "GREETER_TOKEN", Content: "Zk3vQ9xLr7TbN2mWc8JdHs5YgPfA1uEo", Type: platform.ProjectEnvUser, Sensitive: true},
+		{ID: "row-2", Key: "PARTNER_TOKEN", Content: "Hq7sD2kWm9ZxC4vBn6TrLp1YgJf8AeUo", Type: platform.ProjectEnvUser, Sensitive: true},
+	})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(srv, client, "p1", "zcp", WithVaultAsks(lab.stateDir))
+	for _, variable := range []string{"GREETER_TOKEN=<@generateRandomString(<48>)>", "PARTNER_TOKEN=given-by-a-partner"} {
+		if result := callTool(t, srv, "zerops_env", map[string]any{"action": "set", "project": true, "sensitive": true, "variables": []string{variable}}); result.IsError {
+			t.Fatal(getTextContent(t, result))
+		}
+	}
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("GREETER_TOKEN") + "        PARTNER: ${PARTNER_TOKEN}\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
+		t.Fatal(text)
+	}
+
+	said := lab.followRecipe(client, "zerops_workflow", json.RawMessage(`{"action":"describe-change"}`))
+
+	change := lab.hq.changeIn(hq.RecipeRepo, 3)
+	if change == nil {
+		t.Fatalf("no change brings the variables (said %q)", said)
+	}
+	for _, tier := range hq.RecipeTierPaths {
+		body := lab.hq.recipeFiles(recipeBranch(3))[tier]
+		if got := bundle.TierVaultValue(body, "", "GREETER_TOKEN"); !strings.Contains(got, "<@generateRandomString(") {
+			t.Errorf("%s gives the project GREETER_TOKEN %q, want it generated: zcp drew it", tier, got)
+		}
+		if got := bundle.TierVaultValue(body, "", "PARTNER_TOKEN"); strings.Contains(got, "<@") {
+			t.Errorf("%s gives the project PARTNER_TOKEN %q, want it left for a person", tier, got)
+		}
+	}
+}
+
+// witness: internal/tools/hq_recipe.go | if unset != "" { → if false {
+// witness: internal/tools/hq_recipe_unset.go | strings.EqualFold(env.Key, key) → false
+func TestGroupRecipeFollow_NPUnsetHere_AMateLackingAHandSetSecretAsksForIt(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	holding := recipeReconcileClient().WithProjectEnv([]platform.ProjectEnvVar{
+		{ID: "row-1", Key: "PARTNER_TOKEN", Content: "Hq7sD2kWm9ZxC4vBn6TrLp1YgJf8AeUo", Type: platform.ProjectEnvUser, Sensitive: true},
+	})
+	lab.proposeRecipe(holding)
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	asked := func(client platform.Client) bool {
+		lab.followRecipe(client, "zerops_env", json.RawMessage(`{"action":"set"}`))
+		return slices.ContainsFunc(readRecipeRecord(lab.stateDir).Required, func(step string) bool {
+			return strings.Contains(step, "this project lacks: PARTNER_TOKEN.") && strings.Contains(step, `action="request" project=true`)
+		})
+	}
+	if !asked(recipeReconcileClient()) {
+		t.Errorf("required = %q, want PARTNER_TOKEN asked of the person", readRecipeRecord(lab.stateDir).Required)
+	}
+	if asked(holding) {
+		t.Errorf("a Mate holding PARTNER_TOKEN asks for it: %q", readRecipeRecord(lab.stateDir).Required)
 	}
 }
 

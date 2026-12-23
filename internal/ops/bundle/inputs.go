@@ -15,6 +15,10 @@ type ProjectEnvVar struct {
 	// every variable, and a sensitive one never carries its value into the
 	// bundle whatever its bucket (composeProjectVault).
 	Sensitive bool
+	// Generated reports a value zcp drew at random for the app
+	// (ops.GeneratedEnv): any random value serves it, whatever its name, so
+	// the group recipe writes it generated. Only the group recipe reads it.
+	Generated bool
 }
 
 // ManagedServiceEntry describes a managed dep to re-import alongside
