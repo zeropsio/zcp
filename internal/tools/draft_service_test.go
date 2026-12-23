@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
@@ -79,6 +81,41 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 	lab.handOverWith(client)
 	if got := lab.hq.changeIn("appdev", number).Body; strings.Contains(got, "Brings ") {
 		t.Errorf("description = %q, want nothing brought: main lists the cache", got)
+	}
+}
+
+// witness: internal/tools/hq_recipe.go | append(slices.Clip(held), askedValues(stateDir, held)...) → held
+func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
+	opened, text, isError := lab.openChangeFrom("words", "Mail the words")
+	if isError {
+		t.Fatal(text)
+	}
+	for _, req := range []*ops.EnvRequestResult{
+		{Key: "MAIL_API_KEY", Scope: ops.EnvRequestScopeShared},
+		{Key: "API_SHARED_SECRET", Scope: ops.EnvRequestScopeShared},
+		{Key: "WORKER_KEY", Scope: ops.EnvRequestScopeService, ServiceHostname: "appstage"},
+	} {
+		if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	answer := lab.handOverWith(client)
+
+	for _, path := range hq.RecipeTierPaths {
+		body := lab.hq.recipeFiles("words")[path]
+		if !strings.Contains(body, "MAIL_API_KEY: {value: \"\", sensitive: true}") {
+			t.Errorf("%s of the Draft, want MAIL_API_KEY held empty for a person:\n%s", path, body)
+		}
+	}
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "Brings `MAIL_API_KEY` to") {
+		t.Errorf("description = %q (said %q), want the key named", got, answer.Message)
+	}
+	if !strings.Contains(answer.Message, "The value of `MAIL_API_KEY` is set by hand") || strings.Contains(answer.Message, "WORKER_KEY") {
+		t.Errorf("answer = %q, want the person's own value named and no other ask", answer.Message)
 	}
 }
 

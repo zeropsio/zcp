@@ -247,7 +247,7 @@ func TestGroupRecipeFollow_NPGenerated_ASecretZcpDrewIsDrawnAnewEverywhere(t *te
 
 	answer := lab.handOverWith(client)
 
-	if !strings.Contains(answer.Message, "drawn anew in each") || !strings.Contains(answer.Message, "The value of `PARTNER_TOKEN` was set by hand") {
+	if !strings.Contains(answer.Message, "drawn anew in each") || !strings.Contains(answer.Message, "The value of `PARTNER_TOKEN` is set by hand") {
 		t.Errorf("answer = %q, want each secret's way said", answer.Message)
 	}
 	for _, tier := range hq.RecipeTierPaths {

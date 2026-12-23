@@ -643,7 +643,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 			line += " A secret drawn at random is drawn anew in each."
 		}
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !w.byHand[key] }); len(byHand) > 0 {
-			line += fmt.Sprintf(" The value of %s was set by hand and is copied nowhere: tell the person that after the merge each environment needs its own.", namedKeys(byHand))
+			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere: tell the person that after the merge each environment needs its own.", namedKeys(byHand))
 		}
 		said = append(said, line)
 	}
@@ -651,7 +651,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 		said = append(said, "zcp could not write these into the tiers, so a person adds them, or an environment runs the merged code without them: "+strings.Join(w.unwired, "; ")+".")
 	}
 	if unnamed := names.unnamed(tiers); len(unnamed) > 0 {
-		said = append(said, fmt.Sprintf("Set here and named nowhere in this Draft's code or main's: %s. If this change needs one, such as a value a framework reads by its name alone, write that name in a comment in zerops.yaml, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unnamed)))
+		said = append(said, fmt.Sprintf("Set or asked for here and named nowhere in this Draft's code or main's: %s. If this change needs one, such as a value a framework reads by its name alone, write that name in a comment in zerops.yaml, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unnamed)))
 	}
 	if unread := names.unread(tiers); len(unread) > 0 {
 		said = append(said, fmt.Sprintf("Runs here and is read by no zerops.yaml of this Draft or of main: %s. If this change needs it, read its address there as ${<service>_hostname}, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unread)))

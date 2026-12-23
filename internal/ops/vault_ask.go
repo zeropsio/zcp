@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -77,6 +78,31 @@ func ReadVaultAsk(stateDir string, req *EnvRequestResult) (ask VaultAsk, found b
 		_ = os.Remove(path)
 	}
 	return ask, ok, nil
+}
+
+// SharedAsks are the keys of the project's vault an ask was recorded for,
+// sorted. One a person answered since stays recorded until the next request
+// for its key, so a reader drops those the project holds.
+func SharedAsks(stateDir string) ([]string, error) {
+	paths, err := filepath.Glob(filepath.Join(stateDir, vaultAsksDir, "shared.*.json"))
+	if err != nil {
+		return nil, fmt.Errorf("list the open asks: %w", err)
+	}
+	var keys []string
+	for _, path := range paths {
+		key := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "shared."), ".json")
+		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the open ask: %w", err)
+		}
+		if _, ok := parseVaultAsk(data, key); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
 }
 
 // parseVaultAsk decodes a record of the ask for key; ok is false for one

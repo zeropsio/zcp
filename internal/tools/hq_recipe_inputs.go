@@ -676,6 +676,21 @@ func groupRecipeProjectEnvs(envs []platform.ProjectEnvVar, stateDir string) ([]b
 	return out, nil
 }
 
+// askedValues are the project's variables a person was asked for and has not
+// saved, which held lacks: each a value the recipe leaves for a person to set,
+// so a Draft handed over before the save still brings it to the environments.
+// Asks that cannot be read bring none, and the next hand-over reads them again.
+func askedValues(stateDir string, held []bundle.ProjectEnvVar) []bundle.ProjectEnvVar {
+	keys, _ := ops.SharedAsks(stateDir)
+	var asked []bundle.ProjectEnvVar
+	for _, key := range keys {
+		if !isControlPlaneEnv(key) && !slices.ContainsFunc(held, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, key) }) {
+			asked = append(asked, bundle.ProjectEnvVar{Key: key, Sensitive: true})
+		}
+	}
+	return asked
+}
+
 // groupRecipeServiceEnvs reads a runtime's own user-set variables — the
 // layer its zerops.yaml does not rebuild — the control plane's left out, and
 // a pool's orchestrator tokens (ops.IsPoolOrBoxCredential), which the

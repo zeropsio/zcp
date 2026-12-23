@@ -600,6 +600,19 @@ func composeGroupRecipe(
 	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false, nil)
 }
 
+// recipeWiredPairs are the pairs with a repository in the recipe's application,
+// by hostname: a runtime with none has no buildFromGit to name.
+func recipeWiredPairs(metas []*workflow.ServiceMeta, appID string) []*workflow.ServiceMeta {
+	var wired []*workflow.ServiceMeta
+	for _, m := range metas {
+		if m.IsComplete() && hqPairWired(m) && m.HQ.AppID == appID {
+			wired = append(wired, m)
+		}
+	}
+	sort.Slice(wired, func(i, j int) bool { return wired[i].Hostname < wired[j].Hostname })
+	return wired
+}
+
 // composeGroupRecipePass is composeGroupRecipe; for an unasked pass the same
 // read of the Mate's state first says whether a person declined the proposal
 // (recipeDeclinedAtStart), and then nothing composes and the outcome is empty.
@@ -650,15 +663,7 @@ func composeGroupRecipePass(
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (could not reach the recipe repository %q in HQ: %v) — retrying on the next pass.", hq.RecipeRepo, err)}, false
 	}
-	// Only pairs the repository pass has given a repository in the recipe's
-	// application: a runtime with none has no buildFromGit to name.
-	var wired []*workflow.ServiceMeta
-	for _, m := range metas {
-		if m.IsComplete() && hqPairWired(m) && m.HQ.AppID == repo.AppID {
-			wired = append(wired, m)
-		}
-	}
-	sort.Slice(wired, func(i, j int) bool { return wired[i].Hostname < wired[j].Hostname })
+	wired := recipeWiredPairs(metas, repo.AppID)
 
 	// The Mate's state names the application, and its own change in the
 	// recipe repository when one is open: what a proposal moves forward
@@ -724,6 +729,8 @@ func composeGroupRecipePass(
 	// export and launch flows ask the agent to, so the composer decides each
 	// one itself: config as written, a secret as a generator — never its value.
 	inputs.ImportServiceTypes = recipeImportServiceTypes(ctx, schemas)
+	held := inputs.ProjectEnvs
+	inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
 	// Mate's setup is not done without: required, until a pass proposes it.
@@ -750,7 +757,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	outcome.Required = append(outcome.Required, recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
-	unset, err := recipeUnsetHere(ctx, main, inputs.ProjectEnvs)
+	unset, err := recipeUnsetHere(ctx, main, held)
 	if err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
