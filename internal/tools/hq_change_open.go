@@ -214,7 +214,7 @@ func handleOpenChange(
 	learnSettled()
 	result.Message = openChangeWords(target, origin, route, handed, opened, lostNote, read, workcopy != nil)
 	if workcopy != nil {
-		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state)}
+		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state), Created: opened.Created}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
 		return openDescriptionResult(result, described), nil, err
 	}

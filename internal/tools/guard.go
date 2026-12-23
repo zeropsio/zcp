@@ -121,6 +121,9 @@ func requireAdoption(stateDir string, rt runtime.Info, recipeProbe RecipeSession
 		if _, isLease := leaseOf(stateDir, h); isLease || leasePools[h] {
 			continue
 		}
+		if ended := ops.EndedLeaseRefusal(stateDir, h); ended != nil {
+			return convertError(ended, WithRecoveryStatus())
+		}
 		// Recipe-authoring exemption: an open recipe session whose Plan
 		// owns this hostname satisfies the gate. Pre-fix, run-24
 		// surfaced the failure mode — the recipe cross-deploy
@@ -220,12 +223,12 @@ func liveLeaseDeps(client platform.Client, projectID, stateDir string, swarm ops
 // orchestrator once (vouch) for a call that reaches its container over ssh or
 // sshfs: err refuses a lease that is no longer zcp's — maybe another holder's
 // — or that the orchestrator does not answer about, before anything reaches
-// it; ok is false when host names no lease (an unreadable record set names
-// none, as leaseOf reads it).
+// it, and a lease that ended (ops.EndedLeaseRefusal); ok is false when host
+// names no lease (an unreadable record set names none, as leaseOf reads it).
 func checkedLeaseOf(ctx context.Context, stateDir string, vouch leaseVouch, host, what string) (ops.LeaseTargetInfo, bool, error) {
 	lease, ok := leaseOf(stateDir, host)
 	if !ok {
-		return ops.LeaseTargetInfo{}, false, nil
+		return ops.LeaseTargetInfo{}, false, ops.EndedLeaseRefusal(stateDir, host)
 	}
 	if vouch == nil {
 		vouch = orchestratorVouch(nil, "", stateDir, nil)

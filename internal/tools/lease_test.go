@@ -1336,7 +1336,7 @@ func TestLeaseTool_ReleaseBranch_BadInput_TypedRefusal(t *testing.T) {
 		args     map[string]any
 		wantText string
 	}{
-		{"lease and branch", map[string]any{"action": "release", "lease": "hqpool-3", "branch": "feat-x"}, "lease or branch"},
+		{"lease and branch", map[string]any{"action": "release", "lease": "hqpool-3", "branch": "feat-y"}, "holds branch feat-x, not feat-y"},
 		{"neither lease nor branch", map[string]any{"action": "release", "repo": leaseTestRepo}, "needs lease or branch"},
 		{"a branch zcp holds no lease of", map[string]any{"action": "release", "branch": "nosuch"}, "nosuch"},
 		{"a repo that is no clone URL", map[string]any{"action": "release", "branch": "feat-x", "repo": "git@github.com:acme/app.git"}, "clone URL"},

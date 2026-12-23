@@ -229,7 +229,7 @@ func TestLeaseAcquire_SiblingPreviewEnv_FollowsTheSiblingsContainer(t *testing.T
 	}
 
 	before, _ := rf.web.Restarts("web")
-	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true)
+	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
 	if err != nil {
 		t.Fatalf("release: %v", err)
 	}
@@ -270,7 +270,7 @@ func TestLeaseRelease_SiblingDeclarationUnreadable_KeepsThePreviewURLsOfTheGroup
 	rf.acquire(t, groupHQPool, groupWebPool)
 	rf.web.YAML = "zerops: [ unclosed" // an edit broke it
 
-	if _, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true); err != nil {
+	if _, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true); err != nil {
 		t.Fatalf("release: %v", err)
 	}
 	want := map[string]string{"WEB_HOST": rewireWebHost, "WEB_URL": "https://webpool-abc1-8002.prg1.zerops.app"}

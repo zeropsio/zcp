@@ -290,7 +290,7 @@ func TestLeaseRelease_RewiresSiblingsBeforeRelease(t *testing.T) {
 				restartsAtRelease, _ = rf.web.Restarts("web")
 			})
 
-			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", force)
+			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, force)
 			if err != nil {
 				t.Fatalf("release: %v", err)
 			}
@@ -471,7 +471,7 @@ func TestLeaseRelease_RewireFails_NoteNotBlock(t *testing.T) {
 			rf.acquire(t, groupHQPool, groupWebPool)
 			tt.breakIt(t, rf)
 
-			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true)
+			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
 			if err != nil {
 				t.Fatalf("a sibling's failure blocked the release: %v", err)
 			}
@@ -512,7 +512,7 @@ func TestLeaseRelease_FailsAfterRewire_ResendsWithMemberBackIn(t *testing.T) {
 	var atRelease map[string]string
 	rf.onHQRelease(func() { atRelease = rf.web.Overlay() })
 
-	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true)
+	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
 
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) {
@@ -716,7 +716,7 @@ func TestLeaseRelease_SiblingDeclarationUnreadable_DropsOnlyTheLeavingContainer(
 	rf.acquire(t, groupHQPool, groupWebPool)
 	rf.web.YAML = "zerops: [ unclosed" // an edit broke it
 
-	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true)
+	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
 	if err != nil {
 		t.Fatalf("release: %v", err)
 	}
@@ -770,7 +770,7 @@ func TestLeaseRelease_ReleasedButRecordKept_NoHandBack(t *testing.T) {
 		}
 	})
 
-	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", true)
+	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
 
 	if err == nil {
 		t.Fatal("want the failure to remove the record")

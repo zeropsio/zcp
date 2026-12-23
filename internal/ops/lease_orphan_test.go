@@ -186,14 +186,17 @@ func orphanedReservation(t *testing.T, o *orphanOrchestrator, url string) (child
 	cmd.Env = append(os.Environ(), orphanChildEnv+"="+url, orphanChildEnv+"_STATE="+stateDir)
 	var childOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &childOut, &childOut
+	// The orchestrator answers under o.mu: held until kill is set, no request
+	// of the child is answered before, however late this goroutine runs again.
+	o.mu.Lock()
 	if err := cmd.Start(); err != nil {
+		o.mu.Unlock()
 		t.Fatal(err)
 	}
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
 	exited := make(chan struct{})
 	var err error
-	o.mu.Lock()
 	// The handler returns only once the child is gone: a handler that
 	// returned at once let net/http answer an empty 200 that a loaded child
 	// read before the signal landed.

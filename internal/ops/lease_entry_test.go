@@ -27,7 +27,7 @@ func LeaseAcquire(ctx context.Context, d LeaseDeps, pool, repo, branch string) (
 
 // LeaseRelease is LeaseReleaseChange's one lease.
 func LeaseRelease(ctx context.Context, d LeaseDeps, alias string, force bool) (LeaseView, error) {
-	change, err := LeaseReleaseChange(ctx, d, alias, force)
+	change, err := LeaseReleaseChange(ctx, d, alias, LeaseReleaseBy{}, force)
 	if err != nil {
 		return LeaseView{}, err
 	}

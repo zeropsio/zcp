@@ -436,7 +436,7 @@ func TestPreviewTake_LRAcceptObserverRead_TheObserversReadNamesTheBranchItReleas
 func TestPreviewTake_LREndNamed_AnAcceptedCopyReleasedAgainSaysWhy(t *testing.T) {
 	dir, deps := acceptCopies(t, nil, nil)
 	acceptTakeRigIn(t, hq.PreviewBuildAccept, dir, deps)
-	change, err := ops.LeaseReleaseChange(t.Context(), deps, "webpool-1", false)
+	change, err := ops.LeaseReleaseChange(t.Context(), deps, "webpool-1", ops.LeaseReleaseBy{}, false)
 	if err != nil || len(change.Leases) != 1 || !strings.Contains(change.Leases[0].Note, "zcp released it when the person accepted #") {
 		t.Fatalf("a release after the Accept = %+v, %v, want it done, with the Accept named", change, err)
 	}

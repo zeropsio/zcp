@@ -46,7 +46,7 @@ func (r *siblingReleaseRace) ExecSSH(ctx context.Context, host, command string) 
 			r.mu.Unlock()
 			go func() {
 				// The release outlives the command that set it off.
-				_, err := LeaseReleaseChange(context.WithoutCancel(ctx), r.rf.deps, ownHQAlias, true)
+				_, err := LeaseReleaseChange(context.WithoutCancel(ctx), r.rf.deps, ownHQAlias, LeaseReleaseBy{}, true)
 				r.done <- err
 			}()
 			synctest.Wait()

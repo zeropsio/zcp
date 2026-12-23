@@ -513,7 +513,7 @@ func leaseHandoverStep(ctx context.Context, deps ops.LeaseDeps, httpClient ops.H
 	return "Step: " + step.Words() + "."
 }
 
-func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, input LeaseInput, envelope func(context.Context, ...ops.LeaseView) *workflow.StateEnvelope) (*mcp.CallToolResult, any, error) {
+func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, taken *takenLeases, input LeaseInput, envelope func(context.Context, ...ops.LeaseView) *workflow.StateEnvelope) (*mcp.CallToolResult, any, error) {
 	pools := input.Pools
 	switch {
 	case input.Pool != "" && pools != nil:
@@ -561,6 +561,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		change.Offer.Branch = input.Branch
 		return leaseStartOffer(change.Offer), nil, nil
 	}
+	taken.take(change.Leases)
 	if rt.MateEnabled {
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
@@ -581,6 +582,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork) {
 	deps = leaseDepsIn(deps, rt)
 	client, projectID, stateDir, swarm := deps.Client, deps.ProjectID, deps.StateDir, deps.Swarm
+	taken := newTakenLeases()
 	// An acquire that starts a lease's dev servers runs the public-access
 	// step zerops_dev_server's start runs, on the lease's pool (§8 O3).
 	deps.PublicAccess = leasePublicAccess(client, projectID, stateDir)
@@ -622,7 +624,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 		}
 		switch input.Action {
 		case leaseActionAcquire:
-			return acquireLease(ctx, deps, httpClient, rt, work, input, envelope)
+			return acquireLease(ctx, deps, httpClient, rt, work, taken, input, envelope)
 		case leaseActionStatus:
 			status, err := ops.LeaseStatus(ctx, deps, input.Pool)
 			if err != nil {
@@ -646,10 +648,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				force = *f
 			}
 			switch {
-			case input.Lease != "" && input.Branch != "":
-				return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-					"release takes lease or branch, not both", "Pass one lease by its alias as lease, or every lease of a branch as branch")), nil, nil
-			case input.Branch != "":
+			case input.Lease == "" && input.Branch != "":
 				change, err := releaseLeaseBranch(ctx, deps, input.Repo, input.Branch, force)
 				if err != nil {
 					return convertError(err), nil, nil
@@ -663,7 +662,9 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 					"release needs lease or branch", "Pass the lease alias (<pool>-<number>) as lease, or a branch as branch to release every lease of it; zerops_lease action=status lists them")), nil, nil
 			}
-			change, err := ops.LeaseReleaseChange(ctx, deps, input.Lease, force)
+			// With lease, branch says which lease the alias must still name.
+			by := ops.LeaseReleaseBy{AcquiredAt: taken.acquiredAt(input.Lease), Branch: input.Branch}
+			change, err := ops.LeaseReleaseChange(ctx, deps, input.Lease, by, force)
 			if err != nil {
 				return convertError(withLeaseSSHStderr(err)), nil, nil
 			}

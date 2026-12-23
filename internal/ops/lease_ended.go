@@ -139,6 +139,61 @@ func noLeaseRecord(stateDir, alias string) error {
 		"zerops_lease action=status lists the leases this zcp holds")
 }
 
+// EndedLeaseRefusal refuses a call on host when it is the alias of a lease
+// that ended and that no lease holds now: an alias is never a service, so
+// "not found" or "not adopted" would send the caller looking for one.
+func EndedLeaseRefusal(stateDir, host string) error {
+	if _, ended := readEndedLease(stateDir, host); !ended {
+		return nil
+	}
+	if _, held, err := readLeaseRecord(stateDir, host); held || err != nil {
+		return nil //nolint:nilerr // an unreadable record: the call's own lookup answers
+	}
+	return noLeaseRecord(stateDir, host)
+}
+
+// LeaseReleaseBy is how the caller of a release by alias knows the lease it
+// means: a pool gives an alias out again, so the alias alone may name a later
+// lease of another conversation.
+type LeaseReleaseBy struct {
+	// AcquiredAt is the acquire time of the lease the caller itself took or
+	// got back under the alias, "" when it took none.
+	AcquiredAt string
+	// Branch is the branch the caller says the lease holds, "" when it says none.
+	Branch string
+}
+
+// refuse refuses the release of rec, the lease its alias names now, when by
+// says another branch, or when the alias had another lease before and by does
+// not show that the caller means this one. Force changes nothing: it discards
+// the work of the lease the caller means.
+func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) error {
+	alias, branch := rec.alias(), recordBranch(rec)
+	call := leaseReleaseCall(alias, force) + " branch=" + branch
+	if by.Branch != "" {
+		if by.Branch == branch {
+			return nil
+		}
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("%s holds branch %s, not %s: nothing was released", alias, branch, by.Branch),
+			fmt.Sprintf("%s releases it if you mean branch %s", call, branch))
+	}
+	if by.AcquiredAt == rec.AcquiredAt {
+		return nil
+	}
+	ended, was := readEndedLease(stateDir, alias)
+	if !was && by.AcquiredAt == "" {
+		return nil
+	}
+	before := "the lease you took under it ended"
+	if was {
+		before = ended.words()
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("Nothing was released. %s was given out again: %s. It names a newer lease now, of branch %s, which this zcp session did not take and another conversation may work in", alias, before, branch),
+		fmt.Sprintf("The ended lease needs no release. Only if you mean the newer one, of branch %s: %s", branch, call))
+}
+
 // releasedAlready answers a release of a lease that ended already: there is
 // nothing left to do.
 func releasedAlready(stateDir, alias string) (LeaseChange, bool) {

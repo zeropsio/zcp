@@ -1265,8 +1265,10 @@ func readLeaseRecords(stateDir string) ([]leaseRecord, error) {
 // stops it again, so it stays parked; a forced one is released as it stands,
 // stopped.
 //
-// A lease zcp released before is answered as released, with when and why.
-func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, force bool) (LeaseChange, error) {
+// A lease zcp released before is answered as released, with when and why. An
+// alias given out again since is released only for a caller by shows to mean
+// the lease it names now.
+func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, by LeaseReleaseBy, force bool) (LeaseChange, error) {
 	if change, done := releasedAlready(d.StateDir, alias); done {
 		return change, nil
 	}
@@ -1276,6 +1278,9 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, force bo
 	}
 	if rec.HolderID != "" {
 		return LeaseChange{}, mateHeldRefusal(alias)
+	}
+	if err := by.refuse(d.StateDir, rec, force); err != nil {
+		return LeaseChange{}, err
 	}
 	if err := wakeLeasePools(ctx, d, alias); err != nil {
 		return LeaseChange{}, err

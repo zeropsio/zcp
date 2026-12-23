@@ -185,6 +185,53 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 	}
 }
 
+// An open-change that finds the branch's change open and brings a description
+// names the lines that one leaves out, as describe-change does.
+// witness: internal/tools/hq_change_description.go | if openedPick == nil || !openedPick.Created { → if openedPick == nil {
+// witness: internal/tools/hq_change_open.go | , Created: opened.Created} → , Created: true}
+func TestOpenChange_HCWordsHeldOpen_AnOpenOverAnOpenChangeNamesTheWordsItReplaces(t *testing.T) {
+	t.Parallel()
+	for _, handed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("handed=%t", handed), func(t *testing.T) {
+			t.Parallel()
+			lab := newHQLab(t)
+			lab.wire()
+			lab.pushFromMain("fix-login", map[string]string{"login.js": "the fix\n"})
+			open := func(words string) (changeOpenResult, changeDescriptionResult) {
+				t.Helper()
+				res, _, err := handleOpenChange(t.Context(), lab.hq.client(), ops.LeaseDeps{SSH: lab.ssh, StateDir: lab.stateDir, GitRelay: lab.gitRelay}, lab.rt, serverWork{},
+					WorkflowInput{Service: "appdev", Branch: "fix-login", Title: "Fix the login", Description: words})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var answer struct {
+					changeOpenResult
+					Description changeDescriptionResult `json:"description"`
+				}
+				text := resultText(t, res)
+				if err := json.Unmarshal([]byte(text), &answer); err != nil || res.IsError || !answer.Description.Described {
+					t.Fatalf("open-change with a description = %s", text)
+				}
+				return answer.changeOpenResult, answer.Description
+			}
+			first, described := open("Fixes the login.\n\nThe reset mail goes to real people.")
+			if !first.Created || described.Replaced != "" {
+				t.Fatalf("the first open = %+v, %+v, want it created and nothing replaced", first, described)
+			}
+			if handed {
+				lab.hq.mu.Lock()
+				lab.hq.handed[fmt.Sprintf("appdev#%d", first.PullRequest)] = true
+				lab.hq.mu.Unlock()
+				lab.snapshotMate(t.Context())
+			}
+			again, described := open("Fixes the login.")
+			if again.Created || again.PullRequest != first.PullRequest || described.Replaced != "The reset mail goes to real people." {
+				t.Errorf("the open over it = %+v, replaced %q, want #%d and the line it leaves out", again, described.Replaced, first.PullRequest)
+			}
+		})
+	}
+}
+
 // A call that takes new pictures and gives no words drops the ones the kept
 // words end with.
 // witness: internal/tools/hq_change_description.go | if shoots { → if !shoots {

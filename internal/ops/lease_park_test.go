@@ -722,7 +722,7 @@ func TestLeaseRelease_ParkedSibling_NotRewiredNamed(t *testing.T) {
 		t.Fatalf("park webpool-7: %v", err)
 	}
 
-	change, err := LeaseReleaseChange(context.Background(), gf.deps, "hqpool-3", false)
+	change, err := LeaseReleaseChange(context.Background(), gf.deps, "hqpool-3", LeaseReleaseBy{}, false)
 	if err != nil {
 		t.Fatalf("release hqpool-3: %v", err)
 	}

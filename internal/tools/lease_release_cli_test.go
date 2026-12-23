@@ -274,7 +274,7 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 			_, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{"devpool"}, leaseReleaseHQRepo, branch)
 			denied(err)
 			for _, force := range []bool{false, true} {
-				_, err = ops.LeaseReleaseChange(t.Context(), deps, alias, force)
+				_, err = ops.LeaseReleaseChange(t.Context(), deps, alias, ops.LeaseReleaseBy{}, force)
 				denied(err)
 				_, err = releaseLeaseBranch(t.Context(), deps, "", branch, force)
 				denied(err)

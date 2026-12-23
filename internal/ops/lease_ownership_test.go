@@ -467,7 +467,7 @@ func TestLeaseOwnership_StopStartOutsideZcp_StaysOurs(t *testing.T) {
 		return nil, nil
 	})
 
-	change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, false)
+	change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, false)
 	if err == nil {
 		t.Fatalf("release = %+v, want it refused: the stopped container could not be checked and is still zcp's", change.Leases)
 	}
@@ -532,7 +532,7 @@ func TestLeaseOwnership_ConcurrentParkDuringRelease_NeverDropsALiveLease(t *test
 		})
 		return nil, &platform.SSHExecError{Hostname: host, Output: "ssh: connect to host: No route to host", Err: exitError(t, 255)}
 	})
-	change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, false)
+	change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, false)
 	if of.rawRecord(t, ownHQAlias) == nil && of.hq.leaseOf(ownHQContainer) == lease {
 		t.Fatalf("release (%+v, %v) dropped the record while zcp's own lease still reserves the container", change.Leases, err)
 	}
@@ -794,7 +794,7 @@ func TestLeaseOwnership_HeldByOther_DropsTheRecord(t *testing.T) {
 
 		var err error
 		synctest.Test(t, func(t *testing.T) {
-			_, err = LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, false)
+			_, err = LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, false)
 		})
 		var pe *platform.PlatformError
 		if !errors.As(err, &pe) || !strings.Contains(pe.Message, "notes.txt") {
@@ -889,7 +889,7 @@ func TestLeaseOwnership_Release_NotOurs_DropsTheRecordAndTouchesNothing(t *testi
 				}
 				tt.end(of.hq)
 
-				change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, force)
+				change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, force)
 				if err != nil {
 					t.Fatalf("LeaseReleaseChange: %v", err)
 				}
@@ -932,7 +932,7 @@ func TestLeaseOwnership_Release_Unverified_Refused(t *testing.T) {
 			of.acquire(t, groupHQPool)
 			of.hqRenewFails(orchFailure())
 
-			_, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, force)
+			_, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, force)
 			var pe *platform.PlatformError
 			if !errors.As(err, &pe) || !strings.Contains(pe.Message, ownHQAlias) || !strings.Contains(pe.Message, "could not read its reservations") {
 				t.Fatalf("err = %v, want a refusal naming the lease and the orchestrator's answer", err)
@@ -1051,7 +1051,7 @@ func TestLeaseOwnership_WarmLockBusy_NeverResetsAContainerFreedMeanwhile(t *test
 		}
 		defer unlock()
 
-		change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, true)
+		change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, true)
 		if err != nil {
 			t.Fatalf("LeaseReleaseChange: %v", err)
 		}
@@ -1268,7 +1268,7 @@ func TestLeaseOwnership_Rewire_SiblingNoLongerOursIsNeverReached(t *testing.T) {
 	of.web.put(platform.SwarmContainer{ID: ownWebContainer, Number: 7, Hostname: nodeHostnameOf(groupWebPool, 7), Status: platform.SwarmContainerActive, LockState: leaseLockReserved, LockSince: ownSoonSince}, ownOtherLease)
 	of.forgetSSH()
 
-	change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, true)
+	change, err := LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, true)
 	if err != nil {
 		t.Fatalf("LeaseReleaseChange: %v", err)
 	}
@@ -1822,7 +1822,7 @@ func TestLeaseOwnership_DroppedOutsideARelease_NamesTheSiblingsStillWired(t *tes
 			}},
 		{name: "the stop that re-parks a refused release's lease", on: "stop", unsaved: ownHQAlias, file: "notes.txt",
 			run: func(ctx context.Context, d LeaseDeps) error {
-				_, err := LeaseReleaseChange(ctx, d, ownHQAlias, false)
+				_, err := LeaseReleaseChange(ctx, d, ownHQAlias, LeaseReleaseBy{}, false)
 				return err
 			}},
 	} {
@@ -1925,7 +1925,7 @@ func TestLeaseOwnership_StopHeldByOther_RenewUnanswered_NothingMountedOrWritten(
 
 		var err error
 		synctest.Test(t, func(t *testing.T) {
-			_, err = LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, false)
+			_, err = LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, false)
 		})
 		var pe *platform.PlatformError
 		if !errors.As(err, &pe) || !strings.Contains(pe.Message, "notes.txt") {
@@ -2070,7 +2070,7 @@ func TestLeaseOwnership_ParkedWake_RenewUnanswered_RefusalSaysItStartedIt(t *tes
 
 	var err error
 	synctest.Test(t, func(t *testing.T) {
-		_, err = LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, false)
+		_, err = LeaseReleaseChange(context.Background(), of.deps, ownHQAlias, LeaseReleaseBy{}, false)
 	})
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) {

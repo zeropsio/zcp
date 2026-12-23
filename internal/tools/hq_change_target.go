@@ -322,6 +322,8 @@ type changePick struct {
 	InState bool
 	// Handed: a person handed it to this Mate from a Mate that is gone.
 	Handed bool
+	// Created: this call's open created it, so it holds no words yet.
+	Created bool
 }
 
 // pick is the open change the call means in t's repository: the one on t's

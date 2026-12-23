@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -40,6 +41,34 @@ type leaseSession struct {
 	At string `json:"at"`
 	// Reused: the session's acquire returned the lease another acquire took.
 	Reused bool `json:"reused"`
+}
+
+// takenLeases is what this zcp process — one conversation — took or got back,
+// by alias: the acquire time of the lease its acquire answered. A release by
+// alias is checked against it (ops.LeaseReleaseBy), since the pool gives an
+// alias out again. It ends with the process: a resumed conversation names the
+// branch instead.
+type takenLeases struct {
+	mu sync.Mutex
+	at map[string]string
+}
+
+func newTakenLeases() *takenLeases { return &takenLeases{at: map[string]string{}} }
+
+func (l *takenLeases) take(views []ops.LeaseView) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range views {
+		if v.Alias != "" && v.AcquiredAt != "" {
+			l.at[v.Alias] = v.AcquiredAt
+		}
+	}
+}
+
+func (l *takenLeases) acquiredAt(alias string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.at[alias]
 }
 
 // recordLeaseSessions records this zcp session against each lease an acquire

@@ -698,7 +698,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	target.Branch = workcopy.branch
 	over := wordsOver{text: text}
-	if openedPick == nil {
+	if openedPick == nil || !openedPick.Created {
 		over, err = wordsOverHeld(ctx, hqc, stateDir, target, text, len(input.Shoot) > 0)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil

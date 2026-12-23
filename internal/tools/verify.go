@@ -119,10 +119,10 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 		// It is asked of its orchestrator first (DP-2): one that is no longer
 		// the lease's — maybe another holder's — or that the orchestrator does
 		// not answer about is never probed, and never called healthy.
-		if lease, ok, err := checkedLeaseOf(ctx, stateDir, vouch, input.ServiceHostname, "verified"); ok {
-			if err != nil {
-				return convertError(err, WithRecoveryStatus()), nil, nil
-			}
+		switch lease, ok, err := checkedLeaseOf(ctx, stateDir, vouch, input.ServiceHostname, "verified"); {
+		case err != nil:
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		case ok:
 			return verifyLease(ctx, client, probeHTTP, ssh, projectID, stateDir, rt, lease), nil, nil
 		}
 		// Phase 4: if the input hostname is a push source whose builds land

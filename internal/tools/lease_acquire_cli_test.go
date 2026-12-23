@@ -119,7 +119,7 @@ func TestAcquireLeaseAnswer_AgentHeldKey_RefusesTakeover(t *testing.T) {
 		if code != 3 || answer.Refused == nil || answer.Refused.Code != platform.ErrPermissionDenied {
 			t.Fatalf("unexpected takeover answer, exit %d", code)
 		}
-		change, err := ops.LeaseReleaseChange(t.Context(), deps, "devpool-3", true)
+		change, err := ops.LeaseReleaseChange(t.Context(), deps, "devpool-3", ops.LeaseReleaseBy{Branch: branch}, true)
 		if err != nil || len(change.Leases) != 1 {
 			t.Fatalf("agent lost its lease: %v", err)
 		}
