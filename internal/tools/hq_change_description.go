@@ -948,7 +948,8 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 // the change adds has no main's preview yet and an unrecorded setup is no
 // hostname-shaped guess: the Accept build checks both. What the Accept build
 // itself would refuse of held refuses here too (previewRefusal), for an added
-// part as for any other.
+// part as for any other; a call only this Mate's project answers refuses for a
+// part that runs, whose stage can hold the variable instead (stageNamesRefusal).
 func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string, held handoverCopy) (string, error) {
 	if deps.Client == nil {
 		return "", nil
@@ -975,6 +976,12 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		return fmt.Sprintf(" Zerops did not answer %s (%s), so %s was handed over without Zerops's check; the build that takes it in meets it.",
 			what, maskReviewLogCredentials(platform.WordsOf(err)), file)
 	}
+	var appStages []string
+	for _, meta := range metas {
+		if meta.HQ != nil && meta.HQ.AppID == appID {
+			appStages = append(appStages, meta.StageHostnames()...)
+		}
+	}
 	services, err := ops.ListProjectServicesDirect(ctx, deps.Client, deps.ProjectID)
 	if err != nil {
 		return unchecked("which services the project runs", err), nil
@@ -991,6 +998,9 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		}
 		if err != nil {
 			continue
+		}
+		if err := held.stageNamesRefusal(ctx, file, body, stage, appStages); err != nil {
+			return "", err
 		}
 		warnings, err := ops.ValidateZeropsYmlContent([]byte(body), file, stage.SetupName, target.ServiceStackTypeInfo.ServiceStackTypeVersionName, ops.DeployClassCross)
 		if err == nil && answering {

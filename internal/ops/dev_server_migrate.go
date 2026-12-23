@@ -202,6 +202,16 @@ func ReadRepoConfigFile(ctx context.Context, ssh SSHDeployer, hostname, dir stri
 	return file, body, nil
 }
 
+// ReadMainConfigFile reads file of hostname's dir as origin's main holds it, ""
+// when main holds none.
+func ReadMainConfigFile(ctx context.Context, ssh SSHDeployer, hostname, dir, file string) (string, error) {
+	out, err := ssh.ExecSSH(ctx, hostname, "git -C "+shellQuote(cmp.Or(dir, LeaseWorkDir))+" show "+shellQuote("refs/remotes/origin/main:./"+file)+" 2>/dev/null || true")
+	if err != nil {
+		return "", fmt.Errorf("read main's %s on %s: %w", file, hostname, err)
+	}
+	return string(out), nil
+}
+
 // ReadDevServerDeclaration reads .zcp/dev-servers.json in hostname's dir, ""
 // when it holds none or did not read.
 func ReadDevServerDeclaration(ctx context.Context, ssh SSHDeployer, hostname, dir string) string {

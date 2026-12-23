@@ -198,6 +198,31 @@ func (e *TierClosureError) Error() string {
 		e.Recipe, strings.Join(e.Reads, "; "), way)
 }
 
+// StageNamesInSetup is each variable of setup, in body, that reaches one of
+// stages — the application's stages in the Mate's project — by a name every
+// group environment gives another (GroupPromotedHostname): a service read
+// (serviceReader) or its public address. Said as `<variable> names "<stage>"`
+// from the setup such an environment builds (GroupEnvironmentSetup), by
+// variable. A tier refuses the service reads once the setup is on main
+// (groupTierClosure).
+func StageNamesInSetup(body, setup string, stages []string) []string {
+	renamed := slices.DeleteFunc(slices.Clone(stages), func(host string) bool { return GroupPromotedHostname(host) == host })
+	if len(renamed) == 0 {
+		return nil
+	}
+	built := GroupEnvironmentSetup(GroupRuntime{ZeropsYAMLBody: body}, setup)
+	sr := newServiceReader(renamed)
+	for host, address := range sr.addresses {
+		q := regexp.QuoteMeta(host)
+		sr.addresses[host] = regexp.MustCompile(address.String() + `|(?:^|[^A-Za-z0-9_.\-])` + q + `-(?:\$\{zeropsSubdomainHost\}|[a-z0-9.\-]+\.zerops\.app)`)
+	}
+	var out []string
+	for _, read := range sr.reads(body, built) {
+		out = append(out, fmt.Sprintf("%s names %q", read.variable, read.host))
+	}
+	return out
+}
+
 // closureGap is a read by a reader, through the setup it builds, of a service
 // the project runs that what carries the reader does not carry.
 type closureGap struct {
