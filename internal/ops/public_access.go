@@ -14,7 +14,7 @@ import (
 // liveOpActionSubdomainEnable is the normalized LiveOp.Action for an
 // in-flight "stack.enableSubdomainAccess" process (see events.go's
 // actionNameMap, the single source of the normalization) — checked by both
-// hasLiveSubdomainEnable and ObservePublicAccessAll's batched fan-out.
+// readSubdomainSwitches and ObservePublicAccessAll's batched fan-out.
 const liveOpActionSubdomainEnable = "subdomain-enable"
 
 // liveOpActionSubdomainDisable is the normalized action of a

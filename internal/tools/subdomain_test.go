@@ -837,22 +837,36 @@ func TestSubdomainTool_EnableDisable_RecordsIntent_Table(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/subdomain.go | case !ended: → case !ended && false:
+// witness: internal/tools/subdomain.go | case failed: → case failed && false:
 // witness: internal/tools/subdomain.go | subdomainIsOn(ctx, client, result.ServiceID) { → true {
+// witness: internal/tools/subdomain.go | failed = outcome == ops.ProcessFailed || outcome == ops.ProcessCanceled → failed = outcome != ops.ProcessFinished
 func TestSubdomainTool_MRWish_AFailedSwitchOnIsNoClose(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	writeMetaWithPublicAccess(t, dir, topology.PlanModeDev, topology.PublicAccessRecord{Intent: topology.PublicAccessNone, SubdomainEnabledByZcpAt: "2026-12-01T10:00:00Z"})
-	mock := autoEnableTestMock(t, false).WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + autoEnableTestServiceID, Status: platform.ProcessStatusFailed})
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, mock, okHTTP, "proj-1", dir, runtime.Info{})
-	callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": autoEnableTestHostname, "action": "enable"})
-	meta, err := workflow.FindServiceMeta(dir, autoEnableTestHostname)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := meta.PublicAccessFor(autoEnableTestHostname), (topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}); got != want {
-		t.Errorf("a switch-on that failed is recorded %+v, want the wish without a stamp %+v", got, want)
+	for _, tc := range []struct {
+		name    string
+		unseen  error
+		stamped bool
+	}{
+		{"failed", nil, false},
+		{"its end was not seen", platform.NewPlatformError(platform.ErrPermissionDenied, "no access", ""), true},
+	} {
+		dir := t.TempDir()
+		writeMetaWithPublicAccess(t, dir, topology.PlanModeDev, topology.PublicAccessRecord{Intent: topology.PublicAccessNone, SubdomainEnabledByZcpAt: "2026-12-01T10:00:00Z"})
+		mock := autoEnableTestMock(t, false).WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + autoEnableTestServiceID, Status: platform.ProcessStatusFailed})
+		if tc.unseen != nil {
+			mock.WithError("GetProcess", tc.unseen)
+		}
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterSubdomain(srv, mock, okHTTP, "proj-1", dir, runtime.Info{})
+		callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": autoEnableTestHostname, "action": "enable"})
+		meta, err := workflow.FindServiceMeta(dir, autoEnableTestHostname)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := meta.PublicAccessFor(autoEnableTestHostname)
+		if got.Intent != topology.PublicAccessSubdomain || (got.SubdomainEnabledByZcpAt != "") != tc.stamped {
+			t.Errorf("%s: the switch-on is recorded %+v, want subdomain, stamped %t", tc.name, got, tc.stamped)
+		}
 	}
 }
 

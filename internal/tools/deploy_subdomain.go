@@ -109,6 +109,14 @@ func openMainsPreview(ctx context.Context, client platform.Client, httpClient op
 	return result.Warnings
 }
 
+// mainNeedsNoAddress reports a main with no HTTP port and no stamp to clear.
+// The reads around its next deploy record a person's switch, so a pass skips it.
+func mainNeedsNoAddress(stateDir string, svc *platform.ServiceStack) bool {
+	meta, err := workflow.FindServiceMeta(stateDir, svc.Name)
+	return err == nil && meta != nil && meta.PublicAccessFor(svc.Name).SubdomainEnabledByZcpAt == "" &&
+		!slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
+}
+
 // recordMainsPublicAccess reconciles the public-access record of a main's
 // preview with the version it runs now (PA-2), and reports whether that version
 // has no HTTP port. It runs before and after each deploy of main: once a version

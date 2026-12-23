@@ -481,7 +481,7 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 	if topology.VersionBuiltFrom(running, s.main) {
 		// A stage the stand-up made without an address, already on main,
 		// gets it here rather than at main's next move.
-		if !s.svc.SubdomainAccess {
+		if !s.svc.SubdomainAccess && !mainNeedsNoAddress(d.stateDir, s.svc) {
 			return s.open(ctx, d), "", false
 		}
 		return "", "", false

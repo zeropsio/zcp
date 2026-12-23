@@ -203,7 +203,9 @@ func Subdomain(
 			}
 			if switches.enabling != "" {
 				if _, err := FollowProcess(ctx, client, switches.enabling, nil); err != nil {
-					return nil, fmt.Errorf("%s is not switched off: wait for its switch-on, then disable it again: %w", hostname, err)
+					return nil, platform.NewPlatformError(platform.ErrAPITimeout,
+						fmt.Sprintf("the subdomain of %s is not switched off: its switch-on %s was not seen to end: %v", hostname, switches.enabling, err),
+						"disable it again once that process ended")
 				}
 				if detail, err = client.GetService(ctx, svc.ID); err != nil {
 					return nil, err

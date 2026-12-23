@@ -1138,7 +1138,7 @@ func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn
 // A main's preview the stand-up made without an address, already running
 // main, gets its subdomain from the preview pass without waiting for main to
 // move; one zcp switched on before and someone switched off since stays off.
-// witness: internal/tools/preview_pass.go | 		if !s.svc.SubdomainAccess { → 		if false {
+// witness: internal/tools/preview_pass.go | if !s.svc.SubdomainAccess && !mainNeedsNoAddress( → if false && !mainNeedsNoAddress(
 func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
@@ -1189,6 +1189,7 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // witness: internal/tools/deploy_subdomain.go | if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess { → if rec.Intent == topology.PublicAccessNone {
 // witness: internal/ops/public_access.go | if !created.After(newest) { → if false && !created.After(newest) {
 // witness: internal/ops/public_access.go | (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) → action != liveOpActionSubdomainDisable
+// witness: internal/tools/preview_pass.go | && !mainNeedsNoAddress(d.stateDir, s.svc) { → {
 // witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
@@ -1257,7 +1258,12 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 		mock.WithProjectProcesses(tc.switches)
 		// Zerops took the port and the subdomain with it.
 		stage.Ports, stage.SubdomainAccess = nil, false
+		openMainsPreview(t.Context(), mock, okHTTP, "project", stateDir, "apistage") // the end of that deploy
+		reads := mock.CallCounts["ListPublicHTTPRoutings"]
 		pass("v-bare", bare, bare)
+		if got := mock.CallCounts["ListPublicHTTPRoutings"]; got != reads {
+			t.Errorf("%s: a pass over a main without a port, already recorded, read the project's routes %d times", tc.name, got-reads)
+		}
 		if got := mock.CallCounts["EnableSubdomainAccess"]; got != 0 {
 			t.Errorf("%s: a main without a port had its subdomain switched on %d times", tc.name, got)
 		}

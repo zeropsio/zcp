@@ -55,13 +55,13 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		// at the same moment sees it, and again after it, over what a pass read between.
 		var unrecorded error
 		if input.Action == actionDisable {
-			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, true)
+			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, false)
 		}
 		result, err := ops.Subdomain(ctx, client, projectID, input.ServiceHostname, input.Action)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
-		ended := result.Process == nil // it was as asked already
+		failed := false
 		if result.Process != nil && result.Process.ID != "" {
 			onProgress := buildProgressCallback(ctx, req)
 			finalProc, cut := pollManageProcess(ctx, client, result.Process, onProgress)
@@ -78,7 +78,8 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 					fmt.Sprintf("process poll timed out for action=%s; state may be stale — retry or check zerops_discover", input.Action))
 			}
 			result.Process = finalProc
-			ended = ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished
+			outcome := ops.ProcessOutcomeOf(finalProc.Status)
+			failed = outcome == ops.ProcessFailed || outcome == ops.ProcessCanceled
 		}
 		// Belt-and-suspenders TOCTOU race handling: check-before-enable in
 		// ops.Subdomain normally prevents this branch from firing (authoritative
@@ -99,7 +100,7 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 			result.Warnings = append(result.Warnings, reason)
 			result.Status = ops.SubdomainStatusAlreadyEnabled
 			result.Process = nil
-			ended = true
+			failed = false
 		}
 		// Plan 1 commit 5: L7 propagation window is 440ms-1.3s after enable.
 		// Wait for each SubdomainUrl to respond with <500 before returning,
@@ -130,7 +131,7 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		if input.Action == actionEnable {
 			result.NextActions = nextActionSubdomainEnable
 		}
-		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, ended)); err != nil {
+		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, failed)); err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the choice is not recorded, so a later deploy may switch the subdomain the other way; run it again: %v", err))
 		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
@@ -138,16 +139,17 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 }
 
 // recordExplicitPublicAccess records what a person asked of a subdomain (E9):
-// disable ⇒ none, enable ⇒ subdomain. An enable that ended is stamped as zcp's
-// one switch-on, so a later off is a person's close. One that did not is left
-// unstamped: the next version with an HTTP port gets the address asked for.
+// disable ⇒ none, enable ⇒ subdomain. An enable is stamped as zcp's one
+// switch-on, also when its end was not seen, so a later off is a person's close.
+// One that failed is left unstamped: the next version with an HTTP port gets the
+// address asked for.
 // A service with no record is a silent no-op.
-func recordExplicitPublicAccess(stateDir, hostname, action string, ended bool) error {
+func recordExplicitPublicAccess(stateDir, hostname, action string, failed bool) error {
 	_, err := workflow.ChangePublicAccess(stateDir, hostname, func(rec topology.PublicAccessRecord) topology.PublicAccessRecord {
 		switch {
 		case action == actionDisable:
 			rec.Intent = topology.PublicAccessNone
-		case !ended:
+		case failed:
 			rec = topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}
 		default:
 			rec.Intent = topology.PublicAccessSubdomain
