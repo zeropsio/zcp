@@ -2,9 +2,15 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -35,13 +41,13 @@ type tierValues struct{ mains, head string }
 // tier declares and they lack, once per main of the recipe repository. It asks
 // HQ for the tier at each move of any main: a Merge over several repositories
 // reaches the read one main at a time, the code's first, while HQ holds them
-// all. gained is each service that has a value it did not start with, all of them for a
-// project's. An error leaves them to the next read, whose deploys of main wait
-// for it.
-func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, services []platform.ServiceStack) (gained map[string]bool, lines []string, err error) {
+// all. It records each service that has a value it did not start with
+// (gainedStages), all of them for a project's. An error leaves them to the
+// next pass, whose deploys of main wait for it.
+func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, services []platform.ServiceStack) (lines []string, err error) {
 	repos, err := read.Repos()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var recipe bool
 	var mains strings.Builder
@@ -52,19 +58,18 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 		}
 	}
 	if !recipe {
-		return nil, nil, standsOnNoTier(d.stateDir)
+		return nil, standsOnNoTier(d.stateDir)
 	}
 	if mains.String() == v.mains {
-		return nil, nil, nil
+		return nil, nil
 	}
 	hqc, linked := openHQ(d.httpClient, d.rt)
 	if !linked {
-		return nil, nil, nil
+		return nil, nil
 	}
-	gained = map[string]bool{}
 	for try := 1; ; try++ {
 		var said []string
-		said, err = v.try(ctx, d, hqc, services, gained)
+		said, err = v.try(ctx, d, hqc, services)
 		lines = append(lines, said...)
 		if err == nil || try == tierValueTries || ctx.Err() != nil {
 			break
@@ -77,11 +82,11 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 	if err == nil {
 		v.mains = mains.String()
 	}
-	return gained, lines, err
+	return lines, err
 }
 
-// try is one try of bring, naming in gained the services that got a value.
-func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, services []platform.ServiceStack, gained map[string]bool) (lines []string, err error) {
+// try is one try of bring.
+func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, services []platform.ServiceStack) (lines []string, err error) {
 	tier, err := hqc.RecipeTier(ctx, hq.RecipeTierMate)
 	if err != nil {
 		return nil, fmt.Errorf("read the application's tier: %w", err)
@@ -98,17 +103,18 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	if len(added) > 0 {
 		lines = append(lines, "created "+strings.Join(added, ", ")+", which the application's recipe lists, in the project")
 	}
-	keys, failed := ops.AddTierProjectVariables(ctx, d.client, d.rt.ProjectID, tier.ImportYAML)
+	names := make([]string, 0, len(services))
+	for _, svc := range services {
+		names = append(names, svc.Name)
+	}
+	gained := gainedIn(d.stateDir)
+	keys, failed := ops.AddTierProjectVariables(ctx, gainingClient{d.client, gained, names}, d.rt.ProjectID, tier.ImportYAML)
 	if len(keys) > 0 {
 		lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to the project")
-		for _, svc := range services {
-			gained[svc.Name] = true
-		}
 	}
 	for _, svc := range services {
-		keys, err := ops.AddTierServiceVariables(ctx, d.client, d.rt.ProjectID, tier.ImportYAML, svc)
+		keys, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gained, []string{svc.Name}}, d.rt.ProjectID, tier.ImportYAML, svc)
 		if len(keys) > 0 {
-			gained[svc.Name] = true
 			lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to "+svc.Name)
 		}
 		failed = errors.Join(failed, err)
@@ -119,25 +125,93 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	return lines, failed
 }
 
-// restartGained restarts a stage that runs main already and gained a value: a
-// process keeps the variables it started with, and no deploy of main comes to
-// start it again.
-func (s mainStage) restartGained(ctx context.Context, d devGitDeps) string {
-	if !s.svc.IsLive() {
-		return ""
-	}
-	process, err := d.client.RestartService(ctx, s.svc.ID)
+// gainedStages is the record of the services that gained a value and have not
+// started since, in zcp's state directory: it stands before the value is
+// stored, so neither a lost answer nor zcp's end loses their restart.
+type gainedStages struct {
+	mu   sync.Mutex
+	path string
+}
+
+func gainedIn(stateDir string) *gainedStages {
+	return &gainedStages{path: filepath.Join(stateDir, "preview-gained.json")}
+}
+
+// names is the record, none when zcp cannot read it.
+func (g *gainedStages) names() []string {
+	raw, err := os.ReadFile(g.path)
 	if err != nil {
-		return fmt.Sprintf("could not restart %s for its new variables: %v", s.svc.Name, err)
+		return nil
 	}
-	if process == nil || process.ID == "" {
-		return ""
+	var names []string
+	if json.Unmarshal(raw, &names) != nil {
+		return nil
 	}
-	switch outcome, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); {
-	case err != nil:
-		return fmt.Sprintf("could not see %s's restart for its new variables end: %v", s.svc.Name, err)
-	case outcome != ops.ProcessFinished:
-		return fmt.Sprintf("%s's restart for its new variables %s", s.svc.Name, outcome)
+	return names
+}
+
+func (g *gainedStages) has(name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Contains(g.names(), name)
+}
+
+// add records names.
+func (g *gainedStages) add(names []string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	held := g.names()
+	all := slices.Clone(held)
+	for _, name := range names {
+		if !slices.Contains(all, name) {
+			all = append(all, name)
+		}
 	}
-	return ""
+	if len(all) == len(held) {
+		return nil
+	}
+	return writeHosts(g.path, all)
+}
+
+// drop takes name, started since, off the record.
+func (g *gainedStages) drop(name string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	held := g.names()
+	if !slices.Contains(held, name) {
+		return nil
+	}
+	return writeHosts(g.path, slices.DeleteFunc(held, func(other string) bool { return other == name }))
+}
+
+// clear ends the record.
+func (g *gainedStages) clear() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := os.Remove(g.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("end the record of the previews that gained a variable: %w", err)
+	}
+	return nil
+}
+
+// gainingClient records names, the services a value reaches, before Zerops is
+// asked to store it.
+type gainingClient struct {
+	platform.Client
+	gained *gainedStages
+	names  []string
+}
+
+func (c gainingClient) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
+	if err := c.gained.add(c.names); err != nil {
+		return nil, err
+	}
+	return c.Client.CreateProjectEnv(ctx, projectID, key, content, sensitive)
+}
+
+func (c gainingClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
+	if err := c.gained.add(c.names); err != nil {
+		return nil, err
+	}
+	return c.Client.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
 }

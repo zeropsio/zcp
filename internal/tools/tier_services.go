@@ -67,7 +67,7 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, writeTierServices(path, listed)
+		return nil, writeHosts(path, listed)
 	case err != nil:
 		return nil, fmt.Errorf("read the services this Mate took from the recipe: %w", err)
 	}
@@ -96,7 +96,7 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 			return nil, fmt.Errorf("%s does not run yet (%s)", svc.Name, svc.Status)
 		}
 	}
-	return gained, writeTierServices(path, listed)
+	return gained, writeHosts(path, listed)
 }
 
 // standsOnNoTier records that this Mate took no service of the recipe while its
@@ -107,7 +107,7 @@ func standsOnNoTier(stateDir string) error {
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return writeTierServices(path, []string{})
+	return writeHosts(path, []string{})
 }
 
 // importTierServices imports hosts as the tier writes them and waits until
@@ -143,22 +143,22 @@ func importTierServices(ctx context.Context, client platform.Client, projectID, 
 	return nil
 }
 
-// writeTierServices records hosts whole: written beside and renamed over, so
+// writeHosts records hosts whole: written beside and renamed over, so
 // a reader never sees half of it.
-func writeTierServices(path string, hosts []string) error {
+func writeHosts(path string, hosts []string) error {
 	data, err := json.Marshal(hosts)
 	if err != nil {
-		return fmt.Errorf("record the recipe's services: %w", err)
+		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("record the recipe's services: %w", err)
+		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("record the recipe's services: %w", err)
+		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("record the recipe's services: %w", err)
+		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }

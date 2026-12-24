@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -238,16 +239,14 @@ const (
 	fromGained    = "runs main and gains a variable"
 )
 
-// mainsOutside is what a pass that starts at from leaves with call meeting
-// end, and the calls it made: main brought to its preview or not, unawaited
-// when the pass was recorded as finished before, closed without a public
-// address, told when the Mate's log names what failed.
-func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string, order []string) {
+// newMainsWorld is a main's preview at from with zcp's pass over it begun, the
+// calls of ends ending as they say.
+func newMainsWorld(t *testing.T, from string, ends map[string]outsideEnd) *mainsWorld {
 	t.Helper()
 	stage := previewTestMain()
 	stage.ServiceStackTypeInfo.ServiceStackTypeCategoryName, stage.SubdomainAccess = "USER", false
 	stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-old", Source: "GIT", Built: true}
-	w := &mainsWorld{outside: newOutside(map[string]outsideEnd{call: end}), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
+	w := &mainsWorld{outside: newOutside(ends), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 			WithServices([]platform.ServiceStack{stage}).WithPushes(make(chan struct{}))}}
 	w.versions()
@@ -263,114 +262,123 @@ func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string,
 	dir := t.TempDir()
 	outsideStage(t, dir)
 	w.live(dir)
+	return w
+}
+
+// end is what the pass left an hour later: main brought to its preview or not,
+// unawaited when the pass was recorded as finished before, closed without a
+// public address, told when the Mate's log names what failed.
+func (w *mainsWorld) end() string {
 	time.Sleep(time.Hour)
 	synctest.Wait()
 	w.life.finish()
-	left = "brought"
+	left := "brought"
 	switch {
 	case w.brought.IsZero():
 		left = "not brought"
 	case w.settled.Before(w.brought):
 		left += " unawaited"
 	}
-	if services, _ := w.ListServicesDirect(t.Context(), "project"); !services[0].SubdomainAccess {
+	if services, _ := w.ListServicesDirect(w.t.Context(), "project"); !services[0].SubdomainAccess {
 		left += ", closed"
 	}
 	if len(w.lines) > 0 {
 		left += ", told"
 	}
-	return left, w.order
+	return left
 }
 
-// witness: internal/tools/preview_pass.go | return s.open(ctx, d) // the stage runs main: its address → return ""
+// witness: internal/tools/preview_pass.go | tries+1, time.After(delay) → tries+1, nil
+// witness: internal/tools/review_build_run.go | case ctx.Err() == nil && platform.ClassOf(err).WaitedOn(): → case false:
+// witness: internal/tools/tier_values.go | ops.AddTierProjectVariables(ctx, gainingClient{d.client, gained, names}, → ops.AddTierProjectVariables(ctx, gainingClient{d.client, gained, nil},
 func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 	t.Parallel()
 	// unwritten is the end of a lost answer; an act whose lost answer Zerops
-	// wrote down ends as written. zcp ending after a call leaves main brought,
-	// unless ends says otherwise.
-	type row struct{ call, refused, unwritten, written, ends string }
+	// wrote down ends as written. zcp ending after a call leaves main brought.
+	type row struct{ call, refused, unwritten, written string }
 	for _, tc := range []struct {
 		from  string
 		calls []row
 	}{
 		{fromOlderMain, []row{
-			{"services 1", "not brought, closed, told", "not brought, closed, told", "", ""},
-			{"tier 1", "brought", "brought", "", ""},
-			{"service 1", "not brought, closed", "not brought, closed", "", ""},
-			{"versions 1", "not brought, closed", "not brought, closed", "", ""},
-			{"processes 1", "not brought, closed", "not brought, closed", "", ""},
-			{"names 1", "not brought, closed", "not brought, closed", "", ""},
-			{"processes 2", "not brought, closed, told", "not brought, closed, told", "", ""},
-			{"service 2", "not brought, closed, told", "not brought, closed, told", "", ""},
-			{"services 2", "not brought, closed, told", "not brought, closed, told", "", ""},
-			{"service 3", "not brought, closed, told", "not brought, closed, told", "", ""},
-			{"processes 3", "not brought, closed, told", "not brought, closed, told", "", ""},
-			{"service 4", "not brought, closed, told", "brought", "", ""},
-			{"processes 4", "not brought, closed, told", "brought", "", ""},
-			{"uploads 1", "not brought, closed, told", "brought", "", ""},
-			{"create 1", "not brought, closed, told", "brought", "", ""},
-			{"upload 1", "not brought, closed, told", "brought", "", ""},
-			{"submit 1", "not brought, closed, told", "not brought, closed, told", "brought", ""},
-			{"uploads 2", "brought", "brought", "", ""},
-			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
-			{"process 2", "brought unawaited, closed, told", "brought", "", ""},
-			{"services 3", "brought, closed, told", "brought, closed, told", "", ""},
-			{"service 5", "brought, closed, told", "brought, closed, told", "", ""},
-			{"processes 5", "brought, closed, told", "brought, closed, told", "", ""},
-			{"services 4", "brought, closed, told", "brought, closed, told", "", ""},
-			{"service 6", "brought, closed, told", "brought, closed, told", "", ""},
-			{"processes 6", "brought, closed, told", "brought, closed, told", "", ""},
-			{"services 5", "brought, closed, told", "brought, closed, told", "", ""},
-			{"service 7", "brought, closed, told", "brought, closed, told", "", ""},
-			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told", ""},
-			{"project 1", "brought", "brought", "", ""},
-			{"service 8", "brought", "brought", "", ""},
-			{"service 9", "brought, told", "brought, told", "", ""},
-			{"project 2", "brought", "brought", "", ""},
+			{"services 1", "not brought, closed, told", "brought, told", ""},
+			{"tier 1", "brought", "brought", ""},
+			{"service 1", "not brought, closed, told", "brought, told", ""},
+			{"versions 1", "not brought, closed, told", "brought, told", ""},
+			{"processes 1", "not brought, closed, told", "brought, told", ""},
+			{"names 1", "not brought, closed, told", "brought, told", ""},
+			{"processes 2", "not brought, closed, told", "brought, told", ""},
+			{"service 2", "not brought, closed, told", "brought, told", ""},
+			{"services 2", "not brought, closed, told", "brought, told", ""},
+			{"service 3", "not brought, closed, told", "brought, told", ""},
+			{"processes 3", "not brought, closed, told", "brought, told", ""},
+			{"service 4", "not brought, closed, told", "brought", ""},
+			{"processes 4", "not brought, closed, told", "brought", ""},
+			{"uploads 1", "not brought, closed, told", "brought", ""},
+			{"create 1", "not brought, closed, told", "brought", ""},
+			{"upload 1", "not brought, closed, told", "brought", ""},
+			{"submit 1", "not brought, closed, told", "brought, told", "brought"},
+			{"uploads 2", "brought", "brought", ""},
+			{"process 1", "brought unawaited, closed, told", "brought", ""},
+			{"process 2", "brought unawaited, closed, told", "brought", ""},
+			{"services 3", "brought, closed, told", "brought, told", ""},
+			{"service 5", "brought, closed, told", "brought, told", ""},
+			{"processes 5", "brought, closed, told", "brought, told", ""},
+			{"services 4", "brought, closed, told", "brought, told", ""},
+			{"service 6", "brought, closed, told", "brought, told", ""},
+			{"processes 6", "brought, closed, told", "brought, told", ""},
+			{"services 5", "brought, closed, told", "brought, told", ""},
+			{"service 7", "brought, closed, told", "brought, told", ""},
+			{"switch-on 1", "brought, closed, told", "brought, told", ""},
+			{"project 1", "brought", "brought", ""},
+			{"service 8", "brought", "brought", ""},
+			{"service 9", "brought, told", "brought, told", ""},
+			{"project 2", "brought", "brought", ""},
 		}},
 		{fromBuilding, []row{
-			{"services 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
-			{"tier 1", "brought", "brought", "", ""},
-			{"processes 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
-			{"names 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
-			{"service 1", "brought unawaited, closed", "brought unawaited, closed", "", ""},
-			{"versions 1", "brought unawaited, closed", "brought unawaited, closed", "", ""},
-			{"processes 2", "brought unawaited, closed", "brought unawaited, closed", "", ""},
-			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
-			{"process 2", "brought unawaited, closed, told", "brought", "", ""},
-			{"services 2", "brought, closed, told", "brought, closed, told", "", ""},
-			{"service 2", "brought, closed, told", "brought, closed, told", "", ""},
-			{"processes 3", "brought, closed, told", "brought, closed, told", "", ""},
-			{"services 3", "brought, closed, told", "brought, closed, told", "", ""},
-			{"service 3", "brought, closed, told", "brought, closed, told", "", ""},
-			{"processes 4", "brought, closed, told", "brought, closed, told", "", ""},
-			{"services 4", "brought, closed, told", "brought, closed, told", "", ""},
-			{"service 4", "brought, closed, told", "brought, closed, told", "", ""},
-			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told", ""},
-			{"project 1", "brought", "brought", "", ""},
-			{"service 5", "brought", "brought", "", ""},
-			{"service 6", "brought, told", "brought, told", "", ""},
-			{"project 2", "brought", "brought", "", ""},
+			{"services 1", "brought unawaited, closed, told", "brought, told", ""},
+			{"tier 1", "brought", "brought", ""},
+			{"processes 1", "brought unawaited, closed, told", "brought, told", ""},
+			{"names 1", "brought unawaited, closed, told", "brought, told", ""},
+			{"service 1", "brought unawaited, closed, told", "brought, told", ""},
+			{"versions 1", "brought unawaited, closed, told", "brought, told", ""},
+			{"processes 2", "brought unawaited, closed, told", "brought, told", ""},
+			{"process 1", "brought unawaited, closed, told", "brought", ""},
+			{"process 2", "brought unawaited, closed, told", "brought", ""},
+			{"services 2", "brought, closed, told", "brought, told", ""},
+			{"service 2", "brought, closed, told", "brought, told", ""},
+			{"processes 3", "brought, closed, told", "brought, told", ""},
+			{"services 3", "brought, closed, told", "brought, told", ""},
+			{"service 3", "brought, closed, told", "brought, told", ""},
+			{"processes 4", "brought, closed, told", "brought, told", ""},
+			{"services 4", "brought, closed, told", "brought, told", ""},
+			{"service 4", "brought, closed, told", "brought, told", ""},
+			{"switch-on 1", "brought, closed, told", "brought, told", ""},
+			{"project 1", "brought", "brought", ""},
+			{"service 5", "brought", "brought", ""},
+			{"service 6", "brought, told", "brought, told", ""},
+			{"project 2", "brought", "brought", ""},
 		}},
 		{fromGained, []row{
-			{"services 1", "not brought, told", "not brought, told", "", ""},
-			{"tier 1", "brought", "brought", "", ""},
-			{"shared 1", "brought", "brought", "", ""},
-			{"shared 2", "brought", "brought", "", ""},
-			{"set 1", "brought", "brought", "not brought", "not brought"},
-			{"process 1", "brought", "brought", "", "not brought"},
-			{"restart 1", "not brought, told", "not brought, told", "brought, told", ""},
-			{"process 2", "brought, told", "brought, told", "", ""},
+			{"services 1", "not brought, told", "brought, told", ""},
+			{"tier 1", "brought", "brought", ""},
+			{"shared 1", "brought", "brought", ""},
+			{"shared 2", "brought", "brought", ""},
+			{"set 1", "brought", "brought", ""},
+			{"process 1", "brought", "brought", ""},
+			{"restart 1", "not brought, told", "brought, told", ""},
+			{"process 2", "brought, told", "brought", ""},
 		}},
 	} {
 		t.Run(tc.from, func(t *testing.T) {
 			t.Parallel()
 			check := func(call string, end outsideEnd, want string) (order []string) {
 				synctest.Test(t, func(t *testing.T) {
-					var got string
-					if got, order = mainsOutside(t, tc.from, call, end); got != want {
+					w := newMainsWorld(t, tc.from, map[string]outsideEnd{call: end})
+					if got := w.end(); got != want {
 						t.Errorf("%s %s: main's preview %s, want %s", call, end, got, want)
 					}
+					order = w.order
 				})
 				return order
 			}
@@ -380,7 +388,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 				check(row.call, endRefused, row.refused)
 				check(row.call, endUnwritten, row.unwritten)
 				check(row.call, endWritten, cmp.Or(row.written, row.unwritten))
-				check(row.call, endZCP, cmp.Or(row.ends, "brought"))
+				check(row.call, endZCP, "brought")
 			}
 			order := slices.DeleteFunc(check("", endAnswered, "brought"), func(call string) bool {
 				poll, isPoll := strings.CutPrefix(call, "process ")
@@ -390,5 +398,69 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 				t.Errorf("the pass calls %q, the table holds %q", order, calls)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/preview_pass.go | maps.Equal(wanted, asked) { → !maps.Equal(wanted, asked) {
+// witness: internal/tools/preview_pass.go | log(fmt.Sprintf("preview pass: %s; zcp asked %d times, so Preview builds no longer wait for main's previews", unread, tries+1)) → continue
+func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testing.T) {
+	t.Parallel()
+	main, moved := strings.Repeat("c", 40), strings.Repeat("d", 40)
+	for _, tc := range []struct {
+		name    string
+		unread  int    // how many reads of the preview's versions go unanswered
+		heard   string // the main of a read that comes five seconds in, "" for none
+		settled time.Duration
+		left    string
+	}{
+		{"asked again", 1, "", 70 * time.Second, "brought, told"},
+		{"asked again twice", 2, "", 130 * time.Second, "brought, told"},
+		{"the same main heard before the next try", 1, main, 70 * time.Second, "brought, told"},
+		{"main moved before the next try", 1, moved, 65 * time.Second, "brought, told"},
+		{"every try unanswered", 4, "", 370 * time.Second, "not brought, closed, told"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			ends := map[string]outsideEnd{}
+			for n := range tc.unread {
+				ends[fmt.Sprintf("versions %d", n+1)] = endUnwritten
+			}
+			w := newMainsWorld(t, fromOlderMain, ends)
+			if tc.heard != "" {
+				time.Sleep(5 * time.Second)
+				synctest.Wait()
+				w.main = tc.heard
+				w.life.reads <- w.read()
+			}
+			left := w.end()
+			if settled := w.settled.Sub(start).Truncate(time.Second); left != tc.left || settled != tc.settled {
+				t.Errorf("%s: main's preview %s, settled after %s, want %s after %s (said %q)", tc.name, left, settled, tc.left, tc.settled, w.lines)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/preview_pass.go | 		case !addressed: → 		case addressed:
+// witness: internal/tools/preview_pass.go | 		return mainFollow → 		return mainDeploy
+func TestNextMainStep_MRStep_EachThingSeenHasOneNextStep(t *testing.T) {
+	t.Parallel()
+	type state struct{ gained, addressed bool }
+	states := []state{{false, true}, {false, false}, {true, true}, {true, false}}
+	for _, tc := range []struct {
+		seen mainSeen
+		want [4]mainStep // by states
+	}{
+		{mainUnread, [4]mainStep{mainAskAgain, mainAskAgain, mainAskAgain, mainAskAgain}},
+		{mainRuns, [4]mainStep{mainKeep, mainOpen, mainRestart, mainRestart}},
+		{mainBuilds, [4]mainStep{mainFollow, mainFollow, mainFollow, mainFollow}},
+		{mainEnded, [4]mainStep{mainLeave, mainLeave, mainLeave, mainLeave}},
+		{mainOther, [4]mainStep{mainDeploy, mainDeploy, mainDeploy, mainDeploy}},
+		{mainNone, [4]mainStep{mainKeep, mainKeep, mainKeep, mainKeep}},
+	} {
+		for n, at := range states {
+			if got := nextMainStep(tc.seen, at.gained, at.addressed); got != tc.want[n] {
+				t.Errorf("seen %d, %+v: step %d, want %d", tc.seen, at, got, tc.want[n])
+			}
+		}
 	}
 }

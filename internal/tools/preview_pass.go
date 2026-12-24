@@ -1,12 +1,14 @@
 package tools
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -89,11 +91,12 @@ func mainsSettled(wanted, finished map[string]string) bool {
 // KeepMatePreviews runs the preview pass (docs/spec-mate.md §2.8e) on each
 // read of the Mate's state ShareMateState hands it: the service's start, each
 // link opening and each delivery the state file names. The pass runs on no
-// clock. It works each wake a read carries that its record in the state
-// directory does not name worked (wakesWorked). Beside it, never at the
-// same time, the sweep looks at every :00 and :30 UTC (sweepTicks) while the
-// state file carries `wake` or `turn`, and puts unused previews and dev pools
-// to sleep (Sleep and wake, §2.8f). The dev
+// clock but one: what Zerops or HQ left unanswered about main's previews is
+// asked again (keepMainsBeside). It works each wake a read carries that its
+// record in the state directory does not name worked (wakesWorked). Beside it,
+// never at the same time, the sweep looks at every :00 and :30 UTC (sweepTicks)
+// while the state file carries `wake` or `turn`, and puts unused previews and
+// dev pools to sleep (Sleep and wake, §2.8f). The dev
 // copies of an ended change are released by the dev git observer on the same
 // read (KeepMateDevGit, DP-34). Each pass's end, whatever it could do, is
 // recorded in mains.
@@ -373,67 +376,136 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 // deploys it started or found running ended: a Preview build after a merge
 // is taken only then (B1). It runs beside the preview pass, so a merged
 // change's previews are deleted at its end while the stage still builds.
-// It publishes the runs only after a read whose deploys it started or
-// followed: a read that finds each on main changed nothing.
+// What Zerops or HQ did not answer is asked again (reviewRetryDelay), and the
+// read's end waits for it; a read that names other mains takes its place at
+// once. After the last try the read ends all the same, and the log says so.
+// It publishes the runs only after a pass that started or followed a deploy:
+// one that finds each on main changed nothing.
 func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps, bool), reads <-chan hq.MateRead,
 	mains *PreviewMains, log func(string)) {
-	var values tierValues
-	for read := range reads {
-		if d, ok := deps(ctx); ok {
-			lines, deployed := previewMainsPass(ctx, d, read, &values)
-			for _, line := range lines {
-				log("preview pass: " + line)
+	var (
+		values tierValues
+		read   hq.MateRead
+		done   []string
+		tries  int
+		again  <-chan time.Time
+	)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case next, open := <-reads:
+			if !open {
+				return
 			}
+			if again != nil {
+				wanted, err := readMains(next)
+				if err != nil {
+					continue
+				}
+				if asked, _ := readMains(read); maps.Equal(wanted, asked) {
+					read = next
+					continue
+				}
+			}
+			read, done, tries = next, nil, 0
+		case <-again:
+		}
+		again = nil
+		end := mainsEnd{unread: []string{"zcp has no platform client for the Mate yet"}}
+		if d, ok := deps(ctx); ok {
+			end = previewMainsPass(ctx, d, read, &values, done)
 			// What its deploys left: the keeper publishes on Zerops's pushes, but it runs only
 			// where Zerops answered at boot.
-			if deployed {
+			if end.followed {
 				publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt)
 			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		for _, line := range end.lines {
+			log("preview pass: " + line)
+		}
+		if unread := strings.Join(end.unread, "; "); unread != "" {
+			if delay := reviewRetryDelay(tries); delay > 0 {
+				log(fmt.Sprintf("preview pass: %s; zcp asks again in %s", unread, delay))
+				done, tries, again = append(done, end.done...), tries+1, time.After(delay)
+				continue
+			}
+			log(fmt.Sprintf("preview pass: %s; zcp asked %d times, so Preview builds no longer wait for main's previews", unread, tries+1))
 		}
 		mains.finish(read)
 	}
 }
 
+// mainsEnd is how one pass over main's previews ended: lines is what it did
+// beside its deploys and what it left with the reason, unread what Zerops or
+// HQ did not answer, done the stages that run main or were left, and followed
+// whether it started or followed a deploy.
+type mainsEnd struct {
+	lines, unread, done []string
+	followed            bool
+}
+
+// failed is the end with what the pass could not do: asked again when err
+// is no answer, left otherwise.
+func (e mainsEnd) failed(err error) mainsEnd {
+	if unanswered(err) {
+		e.unread = append(e.unread, err.Error())
+	} else {
+		e.lines = append(e.lines, err.Error())
+	}
+	return e
+}
+
+// errNotNamed is a version Zerops's name search, which lags, does not hold.
+var errNotNamed = errors.New("not yet in the name search")
+
+// unanswered is whether err leaves open what stands at Zerops or HQ, so only
+// asking again tells: no answer, a write whose answer was lost, a version
+// without its name, or zcp's own end. A refusal is an answer.
+func unanswered(err error) bool {
+	if platform.ClassOf(err).WaitedOn() || platform.IsUncertain(err) || errors.Is(err, errNotNamed) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var joined interface{ Unwrap() []error }
+	return errors.As(err, &joined) && slices.ContainsFunc(joined.Unwrap(), unanswered)
+}
+
 // previewMainsPass brings each main's preview to the main read names
-// (keepMainsOnMain), and says whether it started or followed a deploy; a read
-// without the application or the project's services brings none. The variables
-// the recipe's main declares come first (values): while one could not be
-// added, main's code is deployed nowhere here.
-func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, values *tierValues) ([]string, bool) {
+// (keepMainsOnMain), the stages of done passed by; a read without the
+// application brings none. The variables the recipe's main declares come first
+// (values): while one could not be added, main's code is deployed nowhere here.
+func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, values *tierValues, done []string) mainsEnd {
 	app, err := read.App()
 	if err != nil || app == nil {
-		return nil, false
+		return mainsEnd{}
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if err != nil {
-		return []string{fmt.Sprintf("could not read the project's services for main's previews: %v", err)}, false
+		return mainsEnd{}.failed(fmt.Errorf("could not read the project's services for main's previews: %w", err))
 	}
-	gained, added, err := values.bring(ctx, d, read, services)
+	added, err := values.bring(ctx, d, read, services)
 	if err != nil {
-		return append(added, fmt.Sprintf("main is not deployed to its previews yet: could not add the services and variables the application's recipe declares: %v", err)), false
+		return mainsEnd{lines: added}.failed(fmt.Errorf("main is not deployed to its previews yet: could not add the services and variables the application's recipe declares: %w", err))
 	}
-	lines, deployed := keepMainsOnMain(ctx, d, read, *app, services, gained)
-	return append(added, lines...), deployed
+	end := keepMainsOnMain(ctx, d, read, *app, services, done)
+	end.lines = append(added, end.lines...)
+	return end
 }
 
-// keepMainsOnMain commit-deploys each born main's preview whose active version
-// was not built from its repository's main, whatever deploy named it, and
-// that builds or failed on no version of it (B-1's deploy, never built twice),
-// and waits for those deploys to end, and for each build of main it finds
-// running (one a stopped zcp started), so the pass ends with main running.
-// The stages are worked at once, at most buildsAtOnce of them from their
-// checks to their deploy's end; what it could not do is answered in the
-// stages' order, every deploy's own answer before any wait's.
-// A stage with no build yet is the stand-up's to birth, and one whose active
-// version's name zcp cannot read is left as it is. It says whether it started
-// or followed a deploy. One that runs main already and gained a variable is
-// restarted for it.
-func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, gained map[string]bool) ([]string, bool) {
+// keepMainsOnMain brings each main's preview not in done to its repository's
+// main (keepOnMain). The stages are worked at once, at most buildsAtOnce of
+// them, and answered in their order. A pass that ends with no stage unread
+// owes none a restart (gainedStages).
+func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, done []string) mainsEnd {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
-		return []string{fmt.Sprintf("could not read the stage records: %v", err)}, false
+		return mainsEnd{}.failed(fmt.Errorf("could not read the stage records: %w", err))
 	}
 	source := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
+	gained := gainedIn(d.stateDir)
 	var stages []mainStage
 	for _, meta := range metas {
 		if meta == nil || meta.HQ == nil || meta.HQ.AppID != app || !hasPreviewBuilds(meta.HQ.Repo) {
@@ -442,119 +514,243 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		main := previewStage(read, meta.HQ.Repo)
 		for _, stage := range meta.Stages {
 			i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == stage.Hostname })
-			if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() {
+			if main == "" || stage.SetupName == "" || i < 0 || slices.Contains(done, stage.Hostname) {
 				continue
 			}
-			stages = append(stages, mainStage{svc: &services[i], setup: stage.SetupName, repo: meta.HQ.Repo, main: main, gained: gained[stage.Hostname]})
+			stages = append(stages, mainStage{svc: &services[i], setup: stage.SetupName, repo: meta.HQ.Repo, main: main, gained: gained})
 		}
 	}
-	deployed, waited := make([]string, len(stages)), make([]string, len(stages))
-	var followed atomic.Bool
+	ends := make([]stageEnd, len(stages))
 	slots := make(chan struct{}, buildsAtOnce)
 	var group sync.WaitGroup
 	for n, stage := range stages {
 		group.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			var deploys bool
-			deployed[n], waited[n], deploys = stage.keepOnMain(ctx, d, source, app)
-			if deploys {
-				followed.Store(true)
-			}
+			ends[n] = stage.keepOnMain(ctx, d, source, app)
 		})
 	}
 	group.Wait()
-	var lines []string
-	for _, line := range slices.Concat(deployed, waited) {
-		if line != "" {
-			lines = append(lines, line)
+	var end mainsEnd
+	for n, stage := range ends {
+		end.followed = end.followed || stage.followed
+		if stage.step != mainAskAgain {
+			end.done = append(end.done, stages[n].svc.Name)
+		}
+		if stage.why != nil {
+			end = end.failed(stage.why)
 		}
 	}
-	return lines, followed.Load()
+	if len(end.unread) == 0 {
+		if err := gained.clear(); err != nil {
+			end = end.failed(err)
+		}
+	}
+	return end
 }
 
-// mainStage is a born main's preview the pass checks against its
-// repository's main.
+// mainSeen is what the pass saw of a main's preview.
+type mainSeen uint8
+
+const (
+	mainUnread mainSeen = iota // no answer, or a version without its name
+	mainRuns
+	mainBuilds
+	mainEnded // main's version on it failed, was stopped or gave way to another
+	mainOther // another commit runs, and no version of main is there
+	mainNone  // no code yet: the stand-up births it
+)
+
+// mainStep is what the pass does next with a main's preview.
+type mainStep uint8
+
+const (
+	mainAskAgain mainStep = iota
+	mainKeep
+	mainRestart
+	mainOpen
+	mainFollow
+	mainDeploy
+	mainLeave
+)
+
+// nextMainStep is the one answer to what the pass saw of a main's preview:
+// gained is a variable it runs without, addressed an address it has or needs
+// not. Main is never built twice: a build of it is followed, and one that
+// ended without going active is left.
+func nextMainStep(seen mainSeen, gained, addressed bool) mainStep {
+	switch seen {
+	case mainRuns:
+		switch {
+		case gained:
+			return mainRestart
+		case !addressed:
+			return mainOpen
+		}
+		return mainKeep
+	case mainBuilds:
+		return mainFollow
+	case mainEnded:
+		return mainLeave
+	case mainOther:
+		return mainDeploy
+	case mainNone:
+		return mainKeep
+	case mainUnread:
+	}
+	return mainAskAgain
+}
+
+// mainStage is a main's preview the pass checks against its repository's main.
 type mainStage struct {
 	svc               *platform.ServiceStack
 	setup, repo, main string
-	// gained is whether it has a variable since this pass began.
-	gained bool
+	gained            *gainedStages
 }
 
-// keepOnMain commit-deploys main to the stage when it runs and builds no
-// version of it, and waits for that deploy to end, or for the build of main
-// it finds running. It answers what it could not do: deployed for the check
-// and the deploy, waited for the wait; and whether it started or followed one.
-func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (deployed, waited string, deploys bool) {
-	hostname := s.svc.Name
+// mainLook is one look at a main's preview: what nextMainStep asks, with the
+// process that builds main or the version of main that ended.
+type mainLook struct {
+	seen              mainSeen
+	gained, addressed bool
+	build             string
+	ended             error
+}
+
+// stageEnd is how the pass ended with one stage: mainKeep, or mainLeave or
+// mainAskAgain with why, and whether it followed a build of main, its own or
+// one a stopped zcp started.
+type stageEnd struct {
+	step     mainStep
+	why      error
+	followed bool
+}
+
+// keepOnMain looks at the stage once and takes each next step (nextMainStep)
+// until it runs main, a step is refused or one goes unanswered.
+func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (end stageEnd) {
+	at, err := s.look(ctx, d)
+	for {
+		switch {
+		case unanswered(err):
+			at.seen = mainUnread
+		case err != nil:
+			end.step, end.why = mainLeave, err
+			return end
+		}
+		switch step := nextMainStep(at.seen, at.gained, at.addressed); step {
+		case mainKeep, mainLeave, mainAskAgain:
+			end.step, end.why = step, cmp.Or(err, at.ended)
+			return end
+		case mainRestart:
+			at.gained, err = false, s.restart(ctx, d)
+		case mainOpen:
+			at.addressed, err = true, s.open(ctx, d)
+		case mainFollow:
+			end.followed = true
+			at, err = mainLook{seen: mainRuns}, s.follow(ctx, d, at.build)
+		case mainDeploy:
+			at.seen = mainBuilds
+			at.build, err = s.deploy(ctx, d, source, app)
+		}
+	}
+}
+
+// look reads what the stage runs and, when that is not main, what became of
+// main's version on it. A stopped stage starts with every variable it gained.
+func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
+	at := mainLook{gained: s.svc.IsLive() && s.gained.has(s.svc.Name),
+		addressed: s.svc.SubdomainAccess || mainNeedsNoAddress(d.stateDir, s.svc)}
+	if !s.svc.HasDeployedCode() {
+		at.seen = mainNone
+		return at, nil
+	}
 	running, err := runningVersionName(ctx, d, s.svc)
 	if err != nil {
-		return fmt.Sprintf("could not tell which commit %s runs; it is left as it is: %v", hostname, err), "", false
+		return at, fmt.Errorf("could not tell which commit %s runs: %w", s.svc.Name, err)
 	}
 	if topology.VersionBuiltFrom(running, s.main) {
-		if s.gained {
-			if line := s.restartGained(ctx, d); line != "" {
-				return line, "", false
-			}
-		}
-		// A stage the stand-up made without an address, already on main,
-		// gets it here rather than at main's next move.
-		if !s.svc.SubdomainAccess && !mainNeedsNoAddress(d.stateDir, s.svc) {
-			return s.open(ctx, d), "", false
-		}
-		return "", "", false
+		at.seen = mainRuns
+		return at, nil
 	}
 	_, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
 	switch {
 	case err != nil:
-		return "", "", false
+		return at, fmt.Errorf("could not tell whether %s has a version of main: %w", s.svc.Name, err)
 	case found.seen == seenLive:
-		// A build of main this pass did not start, one a stopped zcp left running, is followed to its
-		// end as its own: never built again, and the pass still ends with main running.
-		return "", s.waitMain(ctx, d, found.process), true
-	case found.seen != seenAbsent:
-		return "", "", false
+		at.seen, at.build = mainBuilds, found.process
+	case found.seen == seenActive:
+		at.seen = mainRuns
+	case found.seen == seenAbsent:
+		at.seen = mainOther
+	default:
+		at.seen = mainEnded
+		at.ended = fmt.Errorf("main's version %s does not run on %s (%s), which keeps the commit it runs until main moves",
+			found.id, s.svc.Name, cmp.Or(found.status.String(), "its build ended"))
 	}
+	return at, nil
+}
+
+// deploy commit-deploys main to the stage and answers the build's process.
+func (s mainStage) deploy(ctx context.Context, d devGitDeps, source ops.DeploySource, app string) (process string, err error) {
 	if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, s.svc, true); err != nil {
-		return fmt.Sprintf("could not prepare %s for main: %v", hostname, err), "", false
+		return "", fmt.Errorf("could not prepare %s for main: %w", s.svc.Name, err)
 	}
-	if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil {
-		return fmt.Sprintf("did not deploy main to %s: %v", hostname, err), "", false
+	if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil {
+		return "", fmt.Errorf("did not deploy main to %s: %w", s.svc.Name, err)
 	}
 	result, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
-		ServiceID: s.svc.ID, Hostname: hostname, Setup: s.setup,
+		ServiceID: s.svc.ID, Hostname: s.svc.Name, Setup: s.setup,
 		Repository: app + "/" + s.repo, Commit: s.main,
 	})
 	if err != nil {
-		return fmt.Sprintf("could not deploy main to %s: %v", hostname, err), "", false
+		return "", fmt.Errorf("could not deploy main to %s: %w", s.svc.Name, err)
 	}
-	if result.ProcessID == "" {
-		return "", "", true
-	}
-	return "", s.waitMain(ctx, d, result.ProcessID), true
+	return result.ProcessID, nil
 }
 
-// waitMain waits for main's deploy process to the stage to end; it answers what it could not see.
-func (s mainStage) waitMain(ctx context.Context, d devGitDeps, process string) string {
+// follow waits for main's build on the stage to end active. The stage then
+// runs with every variable it gained.
+func (s mainStage) follow(ctx context.Context, d devGitDeps, process string) error {
 	outcome, err := waitPreviewProcess(ctx, d.client, process, processUntil, nil)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("could not see main's deploy %s end: %v", process, err)
+		return fmt.Errorf("could not see main's deploy %s end: %w", process, err)
 	case outcome != ops.ProcessFinished:
-		return fmt.Sprintf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
+		return fmt.Errorf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}
-	return s.open(ctx, d) // the stage runs main: its address
+	return s.gained.drop(s.svc.Name)
 }
 
-// open is PA-1's hook on the stage once it runs main (openMainsPreview):
-// its subdomain switched on once where its public-access intent allows,
-// answering what it could not do.
-func (s mainStage) open(ctx context.Context, d devGitDeps) string {
-	if warnings := openMainsPreview(ctx, d.client, d.httpClient, d.rt.ProjectID, d.stateDir, s.svc.Name); len(warnings) > 0 {
-		return fmt.Sprintf("%s runs main; its public address: %s", s.svc.Name, strings.Join(warnings, "; "))
+// restart starts the stage again with the variables it gained: it runs main
+// already, so no deploy of main comes to start it.
+func (s mainStage) restart(ctx context.Context, d devGitDeps) error {
+	process, err := d.client.RestartService(ctx, s.svc.ID)
+	if err != nil {
+		return fmt.Errorf("could not restart %s for its new variables: %w", s.svc.Name, err)
 	}
-	return ""
+	if process != nil && process.ID != "" {
+		switch outcome, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); {
+		case err != nil:
+			return fmt.Errorf("could not see %s's restart for its new variables end: %w", s.svc.Name, err)
+		case outcome != ops.ProcessFinished:
+			return fmt.Errorf("%s's restart for its new variables %s", s.svc.Name, outcome)
+		}
+	}
+	return s.gained.drop(s.svc.Name)
+}
+
+// open is PA-1's hook on the stage once it runs main (openMainsAddress): its
+// subdomain switched on once where its public-access intent allows.
+func (s mainStage) open(ctx context.Context, d devGitDeps) error {
+	warnings, err := openMainsAddress(ctx, d.client, d.httpClient, d.rt.ProjectID, d.stateDir, s.svc.Name)
+	switch {
+	case unanswered(err):
+		return fmt.Errorf("%s runs main; its public address: %w", s.svc.Name, err)
+	case len(warnings) > 0:
+		return fmt.Errorf("%s runs main; its public address: %s", s.svc.Name, strings.Join(warnings, "; "))
+	}
+	return nil
 }
 
 // runningVersionName is the name of the version svc runs, "" when it runs none.
@@ -588,7 +784,7 @@ func versionName(ctx context.Context, client platform.Client, projectID, service
 	}
 	name, ok := names[versionID]
 	if !ok {
-		return "", fmt.Errorf("version %s is not in the name search yet", versionID)
+		return "", fmt.Errorf("version %s is %w", versionID, errNotNamed)
 	}
 	return name, nil
 }

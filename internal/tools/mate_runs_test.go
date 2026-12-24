@@ -843,8 +843,9 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 	}
 }
 
-// witness: internal/tools/preview_pass.go | if main == "" || stage.SetupName == "" || i < 0 || !services[i].HasDeployedCode() { → if main == "" || stage.SetupName == "" || i < 0 {
-// witness: internal/tools/preview_pass.go | case found.seen != seenAbsent: → case found.seen == seenActive:
+// witness: internal/tools/preview_pass.go | if !s.svc.HasDeployedCode() { → if false {
+// witness: internal/tools/preview_pass.go | at.seen = mainEnded → at.seen = mainOther
+// witness: internal/tools/preview_pass.go | || slices.Contains(done, stage.Hostname) { → {
 // witness: internal/tools/preview_pass.go | if topology.VersionBuiltFrom(running, s.main) { → if topology.AppVersionCommit(running) == s.main {
 // witness: internal/tools/preview_pass.go | return versionName(ctx, d.client, d.rt.ProjectID, svc.ID, svc.ActiveAppVersion.ID, processes) → return "", fmt.Errorf("%d builds name no version", len(processes))
 func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
@@ -915,18 +916,28 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 	app := "app"
 	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-	lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+	end := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+	lines := end.lines
 	deployed := make([]string, 0, len(lines))
+	var left []string
 	for _, line := range lines {
 		stage, ok := strings.CutPrefix(line, "could not deploy main to ")
 		if !ok {
-			t.Fatalf("the pass answered %q", line)
+			left = append(left, line)
+			continue
 		}
 		stage, _, _ = strings.Cut(stage, ":")
 		deployed = append(deployed, stage)
 	}
 	if !slices.Equal(deployed, want) {
 		t.Fatalf("main was deployed to %v, want %v", deployed, want)
+	}
+	if len(left) != 1 || !strings.HasPrefix(left[0], "main's version v-fail does not run on failstage (DEPLOY_FAILED)") {
+		t.Fatalf("the pass said %q, want why failstage alone is left", left)
+	}
+	// While another main's preview is asked again, those the pass ended with are passed by.
+	if again := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), end.done); len(again.lines) != 0 {
+		t.Errorf("asked again, the pass said %q of previews it had ended with", again.lines)
 	}
 }
 
@@ -961,7 +972,7 @@ func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) 
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main, StageHead: tc.stage}}})
-		lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+		lines := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil).lines
 		if deployed := len(lines) == 1 && strings.HasPrefix(lines[0], "could not deploy main to apistage"); deployed != tc.deploy || len(lines) > 1 {
 			t.Errorf("%s: the pass answered %q, want a deploy %t", tc.name, lines, tc.deploy)
 		}
@@ -971,9 +982,9 @@ func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/preview_pass.go | 		return "", s.waitMain(ctx, d, found.process) → 		return "", ""
+// witness: internal/tools/preview_pass.go | at, err = mainLook{seen: mainRuns}, s.follow(ctx, d, at.build) → at, err = mainLook{seen: mainRuns}, nil
 // witness: internal/tools/preview_pass.go | 	case found.seen == seenLive: → 	case found.seen == seenFailed:
-// witness: internal/tools/preview_pass.go | return s.open(ctx, d) // the stage runs main → return "" // the stage runs main
+// witness: internal/tools/preview_pass.go | at.addressed, err = true, s.open(ctx, d) → at.addressed, err = true, nil
 func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
@@ -1012,7 +1023,7 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string, 1)
 		go func() {
-			lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+			lines := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil).lines
 			done <- lines
 		}()
 		synctest.Wait()
@@ -1034,7 +1045,7 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 	})
 }
 
-// witness: internal/tools/preview_pass.go | 	return lines, done → 	return append(lines, func() []string { l, _ := previewMainsPass(ctx, d, read, new(tierValues)); return l }()...), done
+// witness: internal/tools/preview_pass.go | 	return lines, done → 	return append(lines, previewMainsPass(ctx, d, read, new(tierValues), nil).lines...), done
 func TestPreviewPass_MRBeside_AMergedChangesPreviewsGoWhileTheStageStillBuilds(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -1138,7 +1149,7 @@ func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn
 // A main's preview the stand-up made without an address, already running
 // main, gets its subdomain from the preview pass without waiting for main to
 // move; one zcp switched on before and someone switched off since stays off.
-// witness: internal/tools/preview_pass.go | if !s.svc.SubdomainAccess && !mainNeedsNoAddress( → if false && !mainNeedsNoAddress(
+// witness: internal/tools/preview_pass.go | addressed: s.svc.SubdomainAccess || mainNeedsNoAddress( → addressed: true || mainNeedsNoAddress(
 func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
@@ -1173,7 +1184,7 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 		app := "app"
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-		lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+		lines := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil).lines
 		if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.want {
 			t.Errorf("%s: apistage's subdomain was switched on %d times, want %d (lines %q)", tc.name, got, tc.want, lines)
 		}
@@ -1189,8 +1200,8 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // witness: internal/tools/deploy_subdomain.go | if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess { → if rec.Intent == topology.PublicAccessNone {
 // witness: internal/ops/public_access.go | if !created.After(newest) { → if false && !created.After(newest) {
 // witness: internal/ops/public_access.go | (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) → action != liveOpActionSubdomainDisable
-// witness: internal/tools/preview_pass.go | && !mainNeedsNoAddress(d.stateDir, s.svc) { → {
-// witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, hostname); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/preview_pass.go | || mainNeedsNoAddress(d.stateDir, s.svc)} → }
+// witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
@@ -1335,7 +1346,7 @@ func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
 		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
 		done := make(chan []string)
 		go func() {
-			lines, _ := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+			lines := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil).lines
 			done <- lines
 		}()
 		synctest.Wait()
@@ -1490,7 +1501,7 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		}
 		// HQ's identity names no organisation, so the deploy main's previews
 		// then start ends in its answer.
-		if lines, _ := previewMainsPass(t.Context(), d, read, new(tierValues)); !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
+		if lines := previewMainsPass(t.Context(), d, read, new(tierValues), nil).lines; !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "could not deploy main to apistage") }) {
 			t.Fatalf("main's preview was not brought to main after the runs were written: %v", lines)
 		}
 	})

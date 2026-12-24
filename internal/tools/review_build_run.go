@@ -1449,9 +1449,10 @@ func processUntil(p platform.Process) time.Time {
 }
 
 // waitPreviewProcess waits for process id to end, at most until the time
-// until names for it, and answers how it ended; the process is read once more
-// before the wait says it still runs, so an end whose push came late is not
-// taken for a stuck one.
+// until names for it, and answers how it ended. A read that goes unanswered is
+// asked again within that time. The process is read once more before the wait
+// says it still runs, so an end whose push came late is not taken for a stuck
+// one.
 func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string, until func(platform.Process) time.Time, deploy func()) (ops.ProcessOutcome, error) {
 	if id == "" {
 		return "", fmt.Errorf("the candidate has no process id")
@@ -1468,7 +1469,10 @@ func waitPreviewProcess(ctx context.Context, client ops.ProcessGetter, id string
 		return process, nil
 	}
 	process, err := read(ctx)
-	if err != nil {
+	switch {
+	case ctx.Err() == nil && platform.ClassOf(err).WaitedOn():
+		process = &platform.Process{ID: id}
+	case err != nil:
 		return "", err
 	}
 	if outcome := ops.ProcessOutcomeOf(process.Status); outcome.Ended() {
@@ -1585,7 +1589,7 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 		}
 		for i := range versions {
 			if _, ok := names[versions[i].ID]; !ok {
-				return nil, reviewVersion{}, fmt.Errorf("stage version %s is not yet in the name search", versions[i].ID)
+				return nil, reviewVersion{}, fmt.Errorf("stage version %s is %w", versions[i].ID, errNotNamed)
 			}
 		}
 	}

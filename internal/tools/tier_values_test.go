@@ -18,9 +18,9 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/preview_pass.go | gained: gained[stage.Hostname]}) → })
+// witness: internal/tools/preview_pass.go | gained: s.svc.IsLive() && s.gained.has(s.svc.Name), → gained: false,
 // witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
-// witness: internal/tools/preview_pass.go | gained, added, err := values.bring( → gained, added, _ := values.bring(
+// witness: internal/tools/preview_pass.go | added, err := values.bring( → added, _ := values.bring(
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
 	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
@@ -80,7 +80,7 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 				app := "app"
 				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
 				var values tierValues
-				lines, _ := previewMainsPass(t.Context(), d, read, &values)
+				lines := previewMainsPass(t.Context(), d, read, &values, nil).lines
 
 				if tc.refused == nil {
 					if got := mock.CallCount("CreateProjectEnv") + mock.CallCount("CreateServiceEnvVar"); got != tc.wantSet {
@@ -98,7 +98,7 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 				if tc.refused != nil {
 					return
 				}
-				_, _ = previewMainsPass(t.Context(), d, read, &values)
+				previewMainsPass(t.Context(), d, read, &values, nil)
 				if got := mock.CallCount("RestartService"); reads != 1 || got != tc.wantRestarts {
 					t.Errorf("the next read of the same main read the tier %d times and restarted %d times, want once and %d", reads, got, tc.wantRestarts)
 				}
@@ -142,14 +142,14 @@ func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.
 			return hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &code}, {Name: hq.RecipeRepo, MainHead: &recipe}}})
 		}
 		var values tierValues
-		_, _ = previewMainsPass(t.Context(), d, heard(older, recipeOlder), &values)
+		previewMainsPass(t.Context(), d, heard(older, recipeOlder), &values, nil)
 
 		held, vault = recipeMain, "  vault:\n    GREETING: hello\n"
-		_, _ = previewMainsPass(t.Context(), d, heard(main, recipeOlder), &values)
+		previewMainsPass(t.Context(), d, heard(main, recipeOlder), &values, nil)
 		if got := mock.CallCount("CreateProjectEnv"); got != 1 {
 			t.Errorf("%d variables written before main's code, want 1", got)
 		}
-		_, _ = previewMainsPass(t.Context(), d, heard(main, recipeMain), &values)
+		previewMainsPass(t.Context(), d, heard(main, recipeMain), &values, nil)
 		if set, restarts := mock.CallCount("CreateProjectEnv"), mock.CallCount("RestartService"); set != 1 || restarts != 0 {
 			t.Errorf("the recipe's main heard after wrote %d variables and restarted %d times, want 1 and none", set, restarts)
 		}

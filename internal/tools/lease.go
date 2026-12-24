@@ -745,7 +745,7 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 			return false, ""
 		}
 		result := &ops.DeployResult{}
-		ensurePublicAccessAt(ctx, client, nil, projectID, stateDir, alias, result, nil, func() string { return "" })
+		_ = ensurePublicAccessAt(ctx, client, nil, projectID, stateDir, alias, result, nil, func() string { return "" })
 		var note string
 		if len(result.Warnings) > 0 {
 			note = "the pool's public access: " + strings.Join(result.Warnings, "; ")

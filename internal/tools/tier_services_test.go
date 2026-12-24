@@ -94,11 +94,11 @@ func TestTierValues_MRServicesFirst_TheFirstMainsServicesComeToAMateOlderThanIt(
 		stateDir := t.TempDir()
 		path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
 		if tt.taken != nil {
-			if err := writeTierServices(path, tt.taken); err != nil {
+			if err := writeHosts(path, tt.taken); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, _, err := (&tierValues{}).bring(t.Context(), devGitDeps{stateDir: stateDir}, code, nil); err != nil {
+		if _, err := (&tierValues{}).bring(t.Context(), devGitDeps{stateDir: stateDir}, code, nil); err != nil {
 			t.Fatal(err)
 		}
 		data, err := os.ReadFile(path)

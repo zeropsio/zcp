@@ -59,7 +59,7 @@ func ensurePublicAccess(
 	if len(listenerOverride) > 0 {
 		listener = &listenerOverride[0]
 	}
-	ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, listener, nil)
+	_ = ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, listener, nil)
 }
 
 // ensureDevServerPublicAccess is PA-1's second hook (docs/spec-workflows.md
@@ -79,7 +79,7 @@ func ensureDevServerPublicAccess(
 ) *ops.DeployResult {
 	result := &ops.DeployResult{}
 	listener := true
-	ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, &listener, func() string {
+	_ = ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, &listener, func() string {
 		url, err := ops.DevServerSubdomainURL(ctx, client, projectID, server)
 		if err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("zcp could not read %s's public address: %v", hostname, err))
@@ -97,16 +97,23 @@ func ensureDevServerPublicAccess(
 // would, at most once and only as its public-access intent allows. A main with
 // no HTTP port has nothing to switch on. Answers what it could not do.
 func openMainsPreview(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir, hostname string) []string {
+	warnings, _ := openMainsAddress(ctx, client, httpClient, projectID, stateDir, hostname)
+	return warnings
+}
+
+// openMainsAddress is openMainsPreview with the error that left the subdomain
+// unchecked or closed, whose words are among the warnings.
+func openMainsAddress(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir, hostname string) (warnings []string, err error) {
 	portless, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, hostname)
 	if err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, err
 	}
 	if portless {
-		return nil
+		return nil, nil
 	}
 	result := &ops.DeployResult{}
-	ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, hostname, result)
-	return result.Warnings
+	err = ensurePublicAccessAt(ctx, client, httpClient, projectID, stateDir, hostname, result, nil, nil)
+	return result.Warnings, err
 }
 
 // mainNeedsNoAddress reports a main with no HTTP port and no stamp to clear.
@@ -204,7 +211,9 @@ func stampedPublicAccess(rec topology.PublicAccessRecord) topology.PublicAccessR
 // ensurePublicAccessAt is ensurePublicAccess's body. listener nil derives
 // "is a listener up now" from the runtime's deferred-start classification.
 // address nil makes the reported (and probed) address the service's preferred
-// HTTP port's; otherwise address names it, read once the route is on.
+// HTTP port's; otherwise address names it, read once the route is on. It
+// answers the error that left the subdomain unchecked or closed, whose words
+// are among the result's warnings.
 func ensurePublicAccessAt(
 	ctx context.Context,
 	client platform.Client,
@@ -213,7 +222,7 @@ func ensurePublicAccessAt(
 	result *ops.DeployResult,
 	listenerOverride *bool,
 	address func() string,
-) {
+) error {
 	// A dev-pool lease is a container of its pool: the pool is the service
 	// that has a subdomain, an intent and a stamp (PA-1/PA-2 act on it, never
 	// on the alias).
@@ -224,16 +233,16 @@ func ensurePublicAccessAt(
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("the subdomain of %s was left as it is: its public-access record could not be read: %v", hostname, err))
-		return
+		return err
 	}
 	svc, eligible, err := serviceEligibleForSubdomain(ctx, client, meta, projectID, hostname)
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("public access was not checked: %s could not be read%s: %v (subdomain state unknown)", hostname, platform.ClassOf(err).Note(), err))
-		return
+		return err
 	}
 	if !eligible {
-		return
+		return nil
 	}
 
 	deferredStart := isDeferredStartTarget(meta, svc, hostname)
@@ -246,10 +255,11 @@ func ensurePublicAccessAt(
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("observe public access failed%s: %v (subdomain state unknown)", platform.ClassOf(err).Note(), err))
-		return
+		return err
 	}
 	obs.Observed.Listener = listener
 
+	var left error
 	enabledNow := false
 	if topology.ShouldAutoEnableSubdomain(rec, obs.Observed) {
 		var kept *keptCall
@@ -298,6 +308,7 @@ func ensurePublicAccessAt(
 		default:
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("auto-enable subdomain failed%s: %v", platform.ClassOf(enableErr).Note(), enableErr))
+			left = enableErr
 		}
 	} else if obs.Observed.Subdomain == topology.SubdomainOn {
 		// Not eligible for a fresh auto-enable (already stamped, custom
@@ -338,6 +349,7 @@ func ensurePublicAccessAt(
 				fmt.Sprintf("subdomain %s not HTTP-ready: %v (next zerops_verify may need to retry)", result.SubdomainURL, waitErr))
 		}
 	}
+	return left
 }
 
 // switchPublicSubdomain switches the subdomain and waits for its process, by

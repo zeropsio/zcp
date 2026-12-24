@@ -2971,7 +2971,8 @@ sets is asked for): a merged Draft's variables (B-11) are here before its code r
 tier gained since this Mate last took it come first, imported as the tier writes them and waited for; zcp keeps the
 list it took, so one deleted here since is not brought back
 (`TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach`). While Zerops or HQ refuses that, `main` is
-deployed nowhere here and the next read tries again. A running stage that gained one and has no deploy coming is restarted once; a
+deployed nowhere here and the next read tries again. A running stage that gained one and has no deploy coming is restarted once, also
+when zcp ended before that (`preview-gained.json` in its state directory); a
 pool never is (`TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode`). The deploy is B-1's: a version named `zcp <full
 commit>`, never built twice. Each such deploy that goes active runs PA-1's deploy hook on the
 stage (`docs/spec-workflows.md` §8 O3), so its subdomain is switched on once where its public-access
@@ -3205,13 +3206,16 @@ pass deletes, stops and wakes nothing on a read HQ did not answer, and deletes n
 repository's changes could not be read whole. Its stops, deletes and wakes come first, then what runs is written.
 Main's previews are brought to `main` beside the passes, for the newest read not yet brought, so no
 read's stops, deletes and wakes wait for a stage's deploy: a merged change's previews go at its
-`change-ended` while the stage still builds the merge. It runs on no clock: only the service's start, a link's
-opening and a delivery trigger it (§0 rule 4). A preview
+`change-ended` while the stage still builds the merge. It runs on no clock but one: only the service's start, a
+link's opening and a delivery trigger it (§0 rule 4), and what Zerops or HQ did not answer about main's previews is
+asked again after 10 seconds, a minute and five minutes
+(`TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds`). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
 A zcp restart never builds `main` twice: a pass that finds a build of `main` running on a main's
 preview (one a stopped zcp started) starts no deploy and waits for that build as for its own, and an
 upload a stop cut before its build request is deleted and sent again.
-A read's main's previews are settled once the deploys started or found running for it ended, and a
+A read's main's previews are settled once the deploys started or found running for it ended and nothing about them is
+unanswered, or the last ask was not answered either, which zcp says in its log. A
 Preview build is taken only after main's previews settled for a read naming the same stage commit of every
 repository (§2.8a.6 B1): after a `merged`, main's previews run the moved `main` before any build,
 rechecks included, reaches them, and the build waits queued at HQ until then.
