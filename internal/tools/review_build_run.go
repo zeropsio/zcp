@@ -1102,6 +1102,9 @@ func (r *previewRun) fetchFailure(ctx context.Context, part string, err error) s
 // phase. A version that failed to deploy was built: its container's runtime
 // log and the readiness check it did not pass say why, not its build log.
 func (r *previewRun) failureReason(ctx context.Context, part *previewPart, status platform.VersionStatus) string {
+	if status.Cancelled() {
+		return previewReason("the build was cancelled")
+	}
 	versionID := part.result.AppVersionID
 	var line string
 	if !status.Is(platform.BuildStatusDeployFailed) {

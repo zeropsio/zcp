@@ -85,7 +85,7 @@
     "BUILDING": "build: error: the build's",
     "BUILD_FAILED": "build: error: the build's",
     "BUILD_VALIDATION_FAILED": "build: error: the build's",
-    "CANCELED": "build: error: the build's",
+    "CANCELED": "build: the build was cancelled",
     "DEPLOYING": "build: error: the build's",
     "DEPLOY_FAILED": "deploy: error: the container's",
     "PREPARING_RUNTIME": "build: error: the build's",

@@ -2756,7 +2756,7 @@ A part's service is the change's preview service of that part, found by its mark
 | P3 | unread | the service has no candidate of this build | to submit |
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version (an unread part's service started first where it was stopped) | probing |
-| P6 | unread, submitted | the candidate failed | failed in that phase, the reason from the phase's owner |
+| P6 | unread, submitted | the candidate failed or was cancelled | failed in that phase, the reason from the phase's owner |
 | P7 | to submit | the service's live processes ended, the service, read again and started first where it was stopped, accepted the submit; one of those processes, or the start, is past its limit | building; failed in build |
 | P8 | to submit | the submit was asked and its answer is lost | submitted |
 | P9 | to submit | the source cannot be built (conflict, a history that shares no commit with a `main` holding files, setup, HQ refused its fetch) | failed in build, the history's own reason (`ops.UnrelatedHistoryError`) never a wait |
@@ -3181,7 +3181,7 @@ observes it.
 | L6 | `running`, `failed` | the preview pass reads `previews: "stop"` for its change | `asleep`: stopped | the preview pass |
 | L7 | any but `building` | the preview pass reads its change merged or closed, or not among the Mate's changes | gone: deleted | the preview pass |
 | L8 | `running`, `waking`, `asleep`, `failed` | a build of its change passed without taking its part | gone: deleted | the build run |
-| L9 | any but `building` | a read of Zerops shows it stopped, being started (a start process runs on it), active, its newest version failed, or missing, or cannot read it | `asleep`, `waking`, `running`, `failed`, gone, or `unknown` | the read |
+| L9 | any but `building` | a read of Zerops shows it stopped, being started (a start process runs on it), active, its newest version failed or cancelled, or missing, or cannot read it | `asleep`, `waking`, `running`, `failed`, gone, or `unknown` | the read |
 | L10 | `running`, `failed` | the sweep finds its change unused for an hour (*Sleep and wake*) | `asleep`: stopped, with every service of its change | the sweep |
 | L11 | `asleep` | the preview pass works a `wake` of its change while HQ's state lists the change open with `previews: "run"` | `waking`: started, with every service of its change | the preview pass |
 
@@ -3349,7 +3349,7 @@ A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `par
 are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep` and one whose
 pool a start runs on `waking`, whatever its copy state (§2.8f). A preview's follows its lifecycle;
 gone and none leave the value. A main's preview is `building` while a deploy of it runs, `waking`
-while a start of it runs, `asleep` while it is stopped, `failed` while its newest deploy failed,
+while a start of it runs, `asleep` while it is stopped, `failed` while its newest deploy failed or was cancelled,
 `unknown` while its versions are unread and `running` otherwise. A read that fails takes back no
 fact the value holds: when Zerops does not answer (asked again once after 10 s when its answer is
 transient), each preview and main's preview keeps its run as the value holds it, and a copy it holds
