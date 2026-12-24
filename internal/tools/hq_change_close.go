@@ -147,8 +147,8 @@ func handleCloseChange(
 		landedMainWords(stateDir, target, closed.Repos) +
 		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
 	if held := leasesOnBranch(stateDir, target.AppID, closedRepos(closed, target.Repo), target.Branch); len(held) > 0 {
-		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (`%s`).",
-			strings.Join(held, ", "), ops.LeaseReleaseBranchCall(target.Branch, "", false))
+		result.Message += fmt.Sprintf(" The leases %s still hold the branch: release them when you are done with it (%s).",
+			strings.Join(aliasesOf(held), ", "), releaseCalls(held))
 	}
 	result.Message, result.Opened = openWaiting(ctx, httpClient, deps, rt, work, target, result.Message)
 	return jsonResult(result), nil, nil

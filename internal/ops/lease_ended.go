@@ -180,7 +180,8 @@ func EndedCopyPage(stateDir, page string) *platform.PlatformError {
 	ended := leases[i]
 	held, err := readLeaseRecords(stateDir)
 	if err != nil || slices.ContainsFunc(held, func(rec leaseRecord) bool {
-		return rec.PoolHostname == ended.Pool && (rec.StableNumber == ended.StableNumber || rec.StableNumber == 0)
+		return rec.PoolHostname == ended.Pool &&
+			(rec.StableNumber == ended.StableNumber || rec.StableNumber == 0 || ended.StableNumber == 0)
 	}) {
 		return nil //nolint:nilerr // an unreadable record may hold the slot: the page opens as before
 	}

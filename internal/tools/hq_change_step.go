@@ -155,7 +155,7 @@ func openChangeStep(state hq.MateState, s hq.MateChange, repo, branch string) wo
 // caller reads one; copies are the copies the caller did read.
 func placedOpenStep(stateDir, appID string, step workflow.EditStep, copies []workflow.WhereCopy, routeOf func(repo string) repoRoute) workflow.EditStep {
 	route := routeOf(step.Repo)
-	return placedStep(step, route, leasesOnBranch(stateDir, appID, []string{step.Repo}, step.Branch), func() bool {
+	return placedStep(step, route, aliasesOf(leasesOnBranch(stateDir, appID, []string{step.Repo}, step.Branch)), func() bool {
 		if route.copy != nil {
 			return route.copy.plan().Branch == step.Branch
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -66,6 +67,16 @@ func reposList(repos []string) string {
 // repository and branch it holds.
 type hqLeaseBranch struct {
 	alias, appID, repo, branch string
+	// named is the repository a release of the branch names, set only while
+	// zcp holds the branch in several.
+	named string
+	// backing: the branch only backs a crew's own, so HQ is not told of it.
+	backing bool
+}
+
+// releaseCall is the call that releases the lease's branch in its repository.
+func (l hqLeaseBranch) releaseCall() string {
+	return ops.LeaseReleaseBranchCall(l.branch, l.named, false)
 }
 
 // hqLeaseBranches lists held leases with a recorded HQ repository, by alias.
@@ -73,11 +84,31 @@ func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 	leases, _ := ops.LeaseBranches(stateDir)
 	var out []hqLeaseBranch
 	for _, l := range leases {
-		if ref, placed := copyRepo(nil, &l); placed {
-			out = append(out, hqLeaseBranch{alias: l.Alias, appID: ref.AppID, repo: ref.Repo, branch: l.Branch})
+		ref, placed := copyRepo(nil, &l)
+		if !placed {
+			continue
 		}
+		held := hqLeaseBranch{alias: l.Alias, appID: ref.AppID, repo: ref.Repo, branch: l.Branch,
+			backing: l.MateHeld && strings.HasPrefix(l.Branch, "crewtree/")}
+		if slices.ContainsFunc(leases, func(other ops.LeaseTargetInfo) bool {
+			return !other.MateHeld && other.Branch == l.Branch && !topology.SameRepoURL(other.Repo, l.Repo)
+		}) {
+			held.named = l.Repo
+		}
+		out = append(out, held)
 	}
 	return out
+}
+
+// releaseCalls is the calls that release held, one for each repository.
+func releaseCalls(held []hqLeaseBranch) string {
+	var calls []string
+	for _, l := range held {
+		if call := l.releaseCall(); !slices.Contains(calls, call) {
+			calls = append(calls, call)
+		}
+	}
+	return "`" + strings.Join(calls, "` and `") + "`"
 }
 
 // mateChangesRead is one call's read of the Mate's changes in HQ, asked at
@@ -395,7 +426,10 @@ func settledBranchWords(state *hq.MateState, l hqLeaseBranch, held bool) string 
 		last = answer.State
 	}
 	if held {
-		release = fmt.Sprintf("release its leases (`%s`), or ", ops.LeaseReleaseBranchCall(l.branch, "", false))
+		release = fmt.Sprintf("release its leases (`%s`), or ", l.releaseCall())
+	}
+	if last == "" && l.backing {
+		last = hq.InventoryBranchUnknown
 	}
 	switch last {
 	case hq.InventoryBranchUnknown:
@@ -566,7 +600,7 @@ func groupChangeWords(changes []workflow.HQChange, leases []hqLeaseBranch, state
 	if len(groupAliases(leases, g)) > 1 {
 		which = "these leases"
 	}
-	return fmt.Sprintf("change #%d %s — release %s (`%s`), or start new work from %s", landed.Number, landedSaid(*landed), which, ops.LeaseReleaseBranchCall(g.branch, "", false), hqBase)
+	return fmt.Sprintf("change #%d %s — release %s (`%s`), or start new work from %s", landed.Number, landedSaid(*landed), which, g.releaseCall(), hqBase)
 }
 
 // landedSaid is what a sentence says became of a change whose work is on
@@ -677,13 +711,16 @@ func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() 
 	changes, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
 	named := make([]string, 0, len(groups))
 	for _, g := range groups {
+		if i := slices.IndexFunc(leases, func(l hqLeaseBranch) bool { return l.appID == g.appID && l.repo == g.repo && l.branch == g.branch }); i >= 0 {
+			g = leases[i]
+		}
 		words, landed, _ := groupChange(changes, state, g, len(groupAliases(leases, g)) > 0)
 		if landed != nil {
 			words = fmt.Sprintf("change #%d %s", landed.Number, landedSaid(*landed))
 			if held := groupAliases(leases, g); len(held) > 0 {
 				// Merged work either way: its own squash, or the other change's.
 				words += fmt.Sprintf(" — the branch's leases still held (%s) hold merged work: release them (`%s`), or start new work from %s",
-					strings.Join(held, ", "), ops.LeaseReleaseBranchCall(g.branch, "", false), hqBase)
+					strings.Join(held, ", "), g.releaseCall(), hqBase)
 			}
 		}
 		named = append(named, "group "+g.repo+"@"+g.branch+": "+words)

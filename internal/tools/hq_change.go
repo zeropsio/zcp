@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -365,23 +364,24 @@ func heldChangeLeases(stateDir string, c workflow.HQChange) string {
 	if len(held) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; the leases %s still hold its branch %q", strings.Join(held, ", "), c.Branch)
+	return fmt.Sprintf("; the leases %s still hold its branch %q", strings.Join(aliasesOf(held), ", "), c.Branch)
 }
 
 // leasesOnBranch lists held leases on branch whose recorded HQ application
 // is appID and whose repository is one of repos, in alias order.
-func leasesOnBranch(stateDir, appID string, repos []string, branch string) []string {
-	if branch == "" {
-		return nil
-	}
-	leases, _ := ops.LeaseBranches(stateDir)
-	var held []string
+func leasesOnBranch(stateDir, appID string, repos []string, branch string) []hqLeaseBranch {
+	return slices.DeleteFunc(hqLeaseBranches(stateDir), func(l hqLeaseBranch) bool {
+		return branch == "" || l.appID != appID || !slices.Contains(repos, l.repo) || l.branch != branch
+	})
+}
+
+// aliasesOf is the leases' aliases.
+func aliasesOf(leases []hqLeaseBranch) []string {
+	out := make([]string, 0, len(leases))
 	for _, l := range leases {
-		if ref, placed := copyRepo(nil, &l); placed && ref.AppID == appID && slices.Contains(repos, ref.Repo) && l.Branch == branch {
-			held = append(held, l.Alias)
-		}
+		out = append(out, l.alias)
 	}
-	return held
+	return out
 }
 
 // standingOf is an open change's standing as the Mate's state names it now
@@ -585,7 +585,7 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 			return repoDevHost(stateDir, c.AppID, in).readingCopy(read, in)
 		})
 	}
-	words, now := hqChangeStanding(c, *s, step, route, leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch))
+	words, now := hqChangeStanding(c, *s, step, route, aliasesOf(leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch)))
 	if c.Told == nil || *c.Told != now {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed {
