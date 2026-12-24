@@ -174,6 +174,9 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 		if held := got.AlreadySet != nil; held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
 			t.Errorf("%s: %+v, want held %t", tt.name, got, tt.held)
 		}
+		if ofService := tt.held && tt.in.Service != ""; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
+			t.Errorf("%s: %q, want a service's key said to be maybe a declared line", tt.name, got.NextActions)
+		}
 	}
 }
 

@@ -101,8 +101,12 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 	}
 	if declined {
 		at := open.DeclinedAt.UTC().Format(time.RFC3339)
+		goOn := "Go on without it. If the app cannot run without it"
+		if req.Replace {
+			goOn = "Go on with the saved one, which stays. If the app cannot run with it"
+		}
 		return jsonResult(envRequestResult{Declined: at, NextActions: fmt.Sprintf("The person declined the %s (%s) at %s, so nothing was asked. "+
-			"Go on without it. If the app cannot run without it, or they now want to give it, ask with again=true and say in the why what fails without it.", req.Label, req.Key, at)})
+			"%s, or they now want to give a value, ask with again=true and say in the why what fails.", req.Label, req.Key, at, goOn)})
 	}
 	plan := planRestart(ctx, client, projectID, input, selfHostname, []string{req.Key}, false)
 	if open == nil && options.stateDir != "" {
@@ -127,16 +131,18 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 
 // withdrawAsks forgets the asks recorded for the Shared keys input deletes, so
 // a hand-over brings none of them empty (askedValues), and answers the keys
-// left to delete: an asked one the project does not hold is done.
+// left to delete: an asked one the project does not hold is done. One the
+// person declined stays recorded: the decline outlives the agent's delete.
 func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateDir string, input EnvInput) []string {
 	if stateDir == "" || !input.Project.Bool() {
 		return input.Variables
 	}
 	asks, _ := ops.SharedAsks(stateDir)
-	asked := func(key string) bool {
-		return slices.ContainsFunc(asks, func(ask ops.VaultAsk) bool { return ask.Key == key })
+	recorded := map[string]ops.VaultAsk{}
+	for _, ask := range asks {
+		recorded[ask.Key] = ask
 	}
-	if !slices.ContainsFunc(input.Variables, asked) {
+	if !slices.ContainsFunc(input.Variables, func(key string) bool { _, asked := recorded[key]; return asked }) {
 		return input.Variables
 	}
 	held, err := inventory.FetchProjectEnvs(ctx, client, projectID)
@@ -145,9 +151,12 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 	}
 	var left []string
 	for _, key := range input.Variables {
-		isAsked := asked(key) &&
-			ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}) == nil
-		if !isAsked || slices.ContainsFunc(held, func(env platform.ProjectEnvVar) bool { return env.Key == key }) {
+		ask, done := recorded[key]
+		isHeld := slices.ContainsFunc(held, func(env platform.ProjectEnvVar) bool { return env.Key == key })
+		if done && (isHeld || ask.DeclinedAt.IsZero()) {
+			done = ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}) == nil
+		}
+		if !done || isHeld {
 			left = append(left, key)
 		}
 	}
@@ -156,7 +165,7 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 
 // withdrawnAskWords answers a delete of keys that were only asked for.
 func withdrawnAskWords(keys []string) string {
-	return fmt.Sprintf("%s was asked for and never saved, so there was nothing to delete. The request is forgotten: no Draft brings it to another environment. If you handed a Draft over since you asked, hand it over again.", namedKeys(keys))
+	return fmt.Sprintf("%s was asked for and never saved, so there was nothing to delete. The request is closed: no Draft brings it to another environment. If you handed a Draft over since you asked, hand it over again.", namedKeys(keys))
 }
 
 // declinedWords is what the agent does once the person declines a Shared value

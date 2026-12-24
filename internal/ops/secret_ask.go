@@ -183,9 +183,13 @@ func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, k
 
 // secretHeldWords: nothing was asked, since the environment holds the key.
 func secretHeldWords(ask SecretAsk) string {
+	declared := ""
+	if ask.Scope == EnvRequestScopeService {
+		declared = fmt.Sprintf("HQ says only the name, which may be a line of %s's zerops.yaml: check that the line reads a value that is set. ", ask.ServiceHostname)
+	}
 	return fmt.Sprintf("%s is already set in %s, so nobody was asked: an answer would replace a value in use. "+
-		"If that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. "+
-		"A service reads a value set since it started only after a restart or its next deploy.", ask.Key, ask.Environment.Name, ask.Environment.Name)
+		"%sIf that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. "+
+		"A service reads a value set since it started only after a restart or its next deploy.", ask.Key, ask.Environment.Name, declared, ask.Environment.Name)
 }
 
 // The preprocessor directives a person's browser expands exactly as zParser

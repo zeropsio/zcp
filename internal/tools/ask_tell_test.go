@@ -45,6 +45,7 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		{"an environment's", AskedValue{Key: "log_level", Environment: "P_PROD"}, true, false},
 		{"an environment service's", AskedValue{Key: "DATABASE_PASSWORD", Service: "api", Environment: "P_PROD"}, true, false},
 		{"not the service's", AskedValue{Key: "LOG_LEVEL", Service: "api", Environment: "P_PROD"}, false, false},
+		{"a key too long for its own label", AskedValue{Key: "OTHER_" + strings.Repeat("LONG_", 13) + "KEY"}, false, false},
 		{"a service not listed", AskedValue{Key: "LOG_LEVEL", Service: "web", Environment: "P_PROD"}, false, true},
 	} {
 		got, err := AskHeld(t.Context(), deps, tt.asked)
@@ -56,6 +57,7 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 
 // witness: internal/ops/vault_ask.go | || ask.AskedAt.After(at) { → {
 // witness: internal/tools/env_request.go | if declined { → if false {
+// witness: internal/tools/env_request.go | if done && (isHeld || ask.DeclinedAt.IsZero()) { → if done && (isHeld || ask.DeclinedAt.IsZero() || done) {
 func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -82,6 +84,10 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 	if answer.Requested != nil || answer.Declined == "" || !strings.Contains(answer.NextActions, "again=true") {
 		t.Errorf("a repeat after the decline = %+v, want nobody asked", answer)
 	}
+	callTool(t, srv, "zerops_env", map[string]any{"action": "delete", "project": true, "variables": []string{asked.Key}})
+	if ask, found, err := ops.ReadVaultAsk(stateDir, asked.request()); err != nil || !found || ask.DeclinedAt.IsZero() {
+		t.Errorf("after the agent's delete the ask = %+v, %t, %v, want it still declined", ask, found, err)
+	}
 	if got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(map[string]any{"again": true}))); got.Requested == nil || got.AlreadyAsked != "" {
 		t.Errorf("again=true = %+v, want a fresh ask", got)
 	}
@@ -91,7 +97,7 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 }
 
 // witness: internal/tools/hq_recipe_inputs.go | if ask.DeclinedAt.IsZero() { → if true {
-// witness: internal/tools/draft_values.go | return !n.newly[key] }); len(named) > 0 { → return true }); len(named) > 0 {
+// witness: internal/tools/draft_values.go | return !n.newly[key] || tiers.hold(key) }) → return !n.newly[key] || !tiers.hold(key) })
 func TestDraftValues_DVDeclinedTold_ATellAloneTakesTheValueFromTheDraft(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -121,6 +127,7 @@ func TestDraftValues_DVDeclinedTold_ATellAloneTakesTheValueFromTheDraft(t *testi
 
 // witness: internal/tools/draft_values.go | if n.onMain[key] && !n.newly[key] → if false && !n.newly[key]
 // witness: internal/tools/draft_values.go | if unset.Host != "" && n.carries( → if false && n.carries(
+// witness: internal/tools/draft_values.go | case onStage: → case onStage && onProduction:
 func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
 	t.Parallel()
 	lab, _ := draftValuesLab(t)
@@ -154,6 +161,13 @@ func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
 	}
 	if body := lab.hq.recipeFiles("main")[hq.RecipeTierPaths[hq.RecipeTierStage]]; !strings.Contains(body, "hostname: app\n") {
 		t.Errorf("the Stage tier names the service otherwise:\n%s", body)
+	}
+
+	password := branchEntry{"app", "SMTP_PASSWORD"}
+	comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{hq.RecipeTierPaths[hq.RecipeTierStage]: {"app": {"smtp_password"}}}}
+	set := ownValueWords(password, comp.environmentHolds(hq.RecipeTierStage, password), comp.environmentHolds(hq.RecipeTierProduction, password))
+	if strings.Contains(set, "Stage") || !strings.Contains(set, "ask for Production's") {
+		t.Errorf("set on Stage since = %q, want only Production's asked for", set)
 	}
 }
 

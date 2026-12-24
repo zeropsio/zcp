@@ -457,7 +457,9 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 			}
 		}
 		for _, unset := range comp.tierToSet[tier.path] {
-			lacking[unset.Key] = true
+			if unset.Host != "" {
+				lacking[unset.Key] = true
+			}
 		}
 		for _, host := range tier.services {
 			lacking[serviceRead(host)] = true
@@ -815,12 +817,42 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, decl
 	for _, entry := range slices.SortedFunc(maps.Keys(own), func(a, b branchEntry) int {
 		return cmp.Or(cmp.Compare(a.host, b.host), cmp.Compare(a.key, b.key))
 	}) {
-		said = append(said, fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so Stage, Production and every other Mate run the merged code without it until a person sets it there. Tell the person that. After the merge ask for Stage's, and once Production has the service for Production's, with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", namedKeys([]string{entry.key}), entry.host, entry.host, entry.key))
+		said = append(said, ownValueWords(entry, comp.environmentHolds(hq.RecipeTierStage, entry), comp.environmentHolds(hq.RecipeTierProduction, entry)))
 	}
-	if named := slices.DeleteFunc(slices.Clone(declined), func(key string) bool { return !n.newly[key] }); len(named) > 0 {
+	if named := slices.DeleteFunc(slices.Clone(declined), func(key string) bool { return !n.newly[key] || tiers.hold(key) }); len(named) > 0 {
 		said = append(said, fmt.Sprintf("The person declined %s, which this Draft's code still names: no environment gets it and nobody is asked for it. Make sure the code runs without it; if it cannot, ask again with again=true and say what fails.", namedKeys(named)))
 	}
 	return strings.Join(said, " ")
+}
+
+// ownValueWords says that entry, set by hand on a service of its own, reaches
+// no other environment, and how the person is asked for it where it is not set.
+func ownValueWords(entry branchEntry, onStage, onProduction bool) string {
+	without, ask := "Stage, Production and every other Mate run", "After the merge ask for Stage's, and once Production has the service for Production's, with"
+	switch {
+	case onStage && onProduction:
+		without, ask = "every other Mate runs", ""
+	case onStage:
+		without, ask = "Production and every other Mate run", "Once Production has the service after the merge, ask for Production's with"
+	case onProduction:
+		without, ask = "Stage and every other Mate run", "After the merge ask for Stage's with"
+	}
+	words := fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so %s the merged code without it until a person sets it there. Tell the person that.", namedKeys([]string{entry.key}), entry.host, without)
+	if ask != "" {
+		words += fmt.Sprintf(" %s zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", ask, entry.host, entry.key)
+	}
+	return words
+}
+
+// environmentHolds reports whether the environment made from tier holds entry
+// already; one that could not be read does not.
+func (c groupRecipeComposition) environmentHolds(tier string, entry branchEntry) bool {
+	return slices.ContainsFunc(c.environmentKeys[hq.RecipeTierPaths[tier]][entry.host], func(key string) bool { return strings.EqualFold(key, entry.key) })
+}
+
+// hold reports whether a tier on main holds the Shared value key.
+func (t valueTiers) hold(key string) bool {
+	return slices.ContainsFunc(t.of, func(tier valueTier) bool { return bundle.TierHoldsValue(tier.main, "", key) })
 }
 
 // unread is the managed services the tiers lack that neither the Draft nor
