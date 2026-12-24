@@ -126,7 +126,7 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 // witness: internal/tools/origin.go | 		if err := workflow.RecordHQOriginKept( → 		if err := workflow.RecordHQOriginAsk(
 // witness: internal/tools/origin.go | 		if !k.Unasked { → 		if true {
 // witness: internal/tools/origin.go | k.Repo == req.Repo || !k.Unasked && → k.Repo == req.Repo || !k.Unasked ||
-// witness: internal/tools/origin.go | if open && other.URL != "" && → if false &&
+// witness: internal/tools/origin.go | if open && other.URL != "" && → if open && other.URL == "" &&
 // witness: internal/workflow/hq_origin_ask.go | if l.URL != ask.URL && !topology.SameRepoURL(l.URL, ask.URL) { → if l.URL != ask.URL {
 // witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil
 // witness: internal/workflow/hq_origin_ask.go | if l.Answered && topology.SameRepoURL(l.URL, url) { → if false {
