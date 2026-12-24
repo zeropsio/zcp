@@ -38,34 +38,39 @@ type VerifiedSetupEvidence struct {
 	Summary string `json:"summary,omitempty"`
 }
 
+// verifiedEvidenceSuffix ends the name of a pair's sidecar, which lies beside
+// the pair records and is none (serviceMetaFiles).
+const verifiedEvidenceSuffix = ".verified.json"
+
 // verifiedEvidencePath returns the sidecar path for a pair's canonical
 // hostname. Lives next to the meta file under services/.
 func verifiedEvidencePath(stateDir, pairHostname string) string {
-	return filepath.Join(stateDir, "services", pairHostname+".verified.json")
+	return filepath.Join(stateDir, "services", pairHostname+verifiedEvidenceSuffix)
 }
 
 // RecordVerifiedSetup persists the latest evidence for (pair, setup).
 // hostname may be either half — resolved pair-keyed via FindServiceMeta;
 // unknown hostnames no-op (no meta = nothing to anchor the record to).
 // Write is atomic (temp + rename) and idempotent per setup (latest wins).
+// It runs under the records' lock, so a verify running beside it, a re-key or
+// a delete never loses an entry or leaves a sidecar without its record.
 func RecordVerifiedSetup(stateDir, hostname string, ev VerifiedSetupEvidence) error {
 	if ev.SetupName == "" {
 		return nil // no setup identity — nothing durable to record
 	}
-	meta, err := FindServiceMeta(stateDir, hostname)
-	if err != nil || meta == nil {
-		return err
-	}
-	path := verifiedEvidencePath(stateDir, meta.Hostname)
-	evidence, err := readVerifiedEvidenceFile(path)
-	if err != nil {
-		return err
-	}
-	if evidence == nil {
-		evidence = map[string]VerifiedSetupEvidence{}
-	}
-	evidence[ev.SetupName] = ev
-	return writeVerifiedEvidenceFile(path, evidence)
+	return withFileLock(filepath.Join(stateDir, serviceMetaLockName), func() error {
+		meta, err := FindServiceMeta(stateDir, hostname)
+		if err != nil || meta == nil {
+			return err
+		}
+		path := verifiedEvidencePath(stateDir, meta.Hostname)
+		evidence, err := readVerifiedEvidenceFile(path)
+		if err != nil {
+			return err
+		}
+		evidence[ev.SetupName] = ev
+		return writeVerifiedEvidenceFile(path, evidence)
+	})
 }
 
 // writeVerifiedEvidenceFile writes evidence to path atomically (temp +
@@ -146,14 +151,7 @@ func ReadVerifiedSetups(stateDir, hostname string) (map[string]VerifiedSetupEvid
 	if err != nil || meta == nil {
 		return map[string]VerifiedSetupEvidence{}, err
 	}
-	evidence, err := readVerifiedEvidenceFile(verifiedEvidencePath(stateDir, meta.Hostname))
-	if err != nil {
-		return nil, err
-	}
-	if evidence == nil {
-		return map[string]VerifiedSetupEvidence{}, nil
-	}
-	return evidence, nil
+	return readVerifiedEvidenceFile(verifiedEvidencePath(stateDir, meta.Hostname))
 }
 
 func readVerifiedEvidenceFile(path string) (map[string]VerifiedSetupEvidence, error) {
@@ -170,5 +168,8 @@ func readVerifiedEvidenceFile(path string) (map[string]VerifiedSetupEvidence, er
 	// propagated, so it is not bound to a checked variable.
 	out := map[string]VerifiedSetupEvidence{}
 	_ = json.Unmarshal(data, &out)
+	if out == nil {
+		return empty, nil // the file holds null
+	}
 	return out, nil
 }

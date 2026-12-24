@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -1126,7 +1127,8 @@ func ListServiceMetas(baseDir string) ([]*ServiceMeta, error) {
 }
 
 // serviceMetaFiles is the services directory and the name of every pair
-// record in it; none when the directory does not exist yet.
+// record in it; none when the directory does not exist yet. The sidecars
+// beside the records are no pairs (verifiedEvidenceSuffix).
 func serviceMetaFiles(baseDir string) (string, []string, error) {
 	dir := filepath.Join(baseDir, "services")
 	entries, err := os.ReadDir(dir)
@@ -1138,8 +1140,9 @@ func serviceMetaFiles(baseDir string) (string, []string, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".json" {
-			names = append(names, entry.Name())
+		name := entry.Name()
+		if !entry.IsDir() && filepath.Ext(name) == ".json" && !strings.HasSuffix(name, verifiedEvidenceSuffix) {
+			names = append(names, name)
 		}
 	}
 	return dir, names, nil
