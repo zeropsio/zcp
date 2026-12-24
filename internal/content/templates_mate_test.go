@@ -66,7 +66,7 @@ func TestTemplates_TPSplit_AsksOnceHowToSplitSeveralPieces(t *testing.T) {
 }
 
 // witness: internal/content/templates/agents_shared.md | Share a Preview only knowing its version and access. → Share a Preview as soon as the draft is described.
-// witness: internal/content/templates/agents_shared.md | work in progress anyone with the link can open → the app
+// witness: internal/content/templates/agents_shared.md | work in progress anyone with it can open → the app
 // witness: internal/content/templates/agents_application.md | zerops://atoms/develop-mate-accept → zerops://playbooks/mate-application
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()
@@ -237,7 +237,7 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		"Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them.",
 		"Files, configuration, ports and checks go in its description, never in the reply.",
 		"Unasked, write no host; build none; record pages as \"Pages\" says.",
-		"Asked for a link before Merge, give the Draft's `draftUrl` (`zerops_dev_server` status), work in progress anyone with the link can open; without one \"#N\", its card.",
+		"Asked for a link before Merge, give the Draft's `draftUrl` (`zerops_dev_server` status), work in progress anyone with it can open; without one \"#N\", its card.",
 		"Share a Preview only knowing its version and access.",
 		"After Merge link your merged app in words, at its stage service's address from `zerops_discover`.",
 		"\"stage\" means only Stage.",
