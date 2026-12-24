@@ -35,10 +35,9 @@ const (
 var errOutsideLost = fmt.Errorf("no answer: %w", io.ErrUnexpectedEOF)
 
 // outside is the calls zcp sends outside, each named by its place among the
-// calls of its kind ("take 1"); the one named call meets end.
+// calls of its kind ("take 1"); a call with no end of its own is answered.
 type outside struct {
-	call string
-	end  outsideEnd
+	ends map[string]outsideEnd
 
 	lock sync.Mutex
 	sent map[string]int
@@ -63,8 +62,9 @@ func ask[T any](l *outsideLife, kind string, refused, act func() (T, error)) (T,
 	if !over {
 		l.at.sent[kind]++
 		name := fmt.Sprintf("%s %d", kind, l.at.sent[kind])
-		if l.at.order = append(l.at.order, name); name == l.at.call {
-			end = l.at.end
+		l.at.order = append(l.at.order, name)
+		if own, ok := l.at.ends[name]; ok {
+			end = own
 		}
 	}
 	l.at.lock.Unlock()
@@ -94,8 +94,8 @@ func (l *outsideLife) finish() {
 	l.stop()
 }
 
-func newOutside(call string, end outsideEnd) *outside {
-	return &outside{call: call, end: end, sent: make(map[string]int)}
+func newOutside(ends map[string]outsideEnd) *outside {
+	return &outside{ends: ends, sent: make(map[string]int)}
 }
 
 // askZerops is one send of a call of the kind to Zerops.
@@ -112,7 +112,7 @@ type previewWorld struct {
 	*outside
 	*previewProject
 	t *testing.T
-	// refusal is the reason of HQ's 409 for a refused send.
+	// refusal is the reason of HQ's 409 for a refused send, or its 503.
 	refusal string
 	start   time.Time
 
@@ -259,7 +259,9 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 	}
 	return ask(l.outsideLife, call, func() (*http.Response, error) {
 		switch l.refusal {
-		case "build_taken":
+		case "unavailable":
+			return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
+		case "build_taken", takenBefore:
 			return l.take(req, true)
 		case "revision_moved", "mate_gone":
 			l.keep(hq.PreviewBuildVoid, l.refusal, 0)
@@ -297,11 +299,17 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 	})
 }
 
+// takenBefore is build_taken for a Take an earlier run of zcp sent at an older main.
+const takenBefore = "build_taken before"
+
 // take is HQ's one Take of a queued build; repeated is the second send of one HQ recorded.
 func (l *previewLife) take(req *http.Request, repeated bool) (*http.Response, error) {
 	var take hq.PreviewBuildTake
 	if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
 		return nil, err
+	}
+	if l.refusal == takenBefore {
+		take.Repos[0].Main = strings.Repeat("9", 40)
 	}
 	l.lock.Lock()
 	state := l.build.State
@@ -402,7 +410,7 @@ func saysKept(outcome hq.PreviewBuildState) string {
 }
 
 // HQ keeps one Take per build, so its refusal take_moved cannot come.
-// witness: internal/tools/review_build_take.go | if platform.ClassOf(err) != platform.ClassUnreachable { → if true {
+// witness: internal/tools/review_build_take.go | if previewTakeRefusal(err) != takeBuildTaken { → if true {
 func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -414,11 +422,11 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 	}{
 		{"take", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"take", endRefused, "build_ended", "stopped after 0s, sent 1, copies stay", saysTake + "(build_ended)"},
-		{"take", endRefused, "build_taken", "unavailable no_report after 45m0s, sent 1, copies stay", saysTake + "(build_taken)"},
+		{"take", endRefused, "build_taken", "passed after 1m1s, sent 1, copies stay", saysTake + "(build_taken)"},
 		{"take", endRefused, "main_moved", "passed after 1m11s, sent 2, copies end", saysEnded},
 		{"take", endRefused, "mate_gone", "void mate_gone after 0s, sent 1, copies stay", saysTake + "(mate_gone)"},
 		{"take", endRefused, "revision_moved", "void revision_moved after 0s, sent 1, copies stay", saysTake + "(revision_moved)"},
-		{"take", endUnwritten, "", "unavailable not_taken after 2h0m0s, sent 1, copies stay", ""},
+		{"take", endUnwritten, "", "passed after 1m11s, sent 2, copies end", saysEnded},
 		{"take", endWritten, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"take", endZCP, "", "passed after 1m1s, sent 1, copies stay", ""},
 		{"import", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
@@ -455,7 +463,7 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		t.Run(strings.TrimSpace(fmt.Sprintf("%s %s %s", tc.call, tc.end, tc.refusal)), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				if got, says := previewOutside(t, tc.call+" 1", tc.end, tc.refusal); got != tc.want || says != tc.says {
+				if got, says := previewOutside(t, tc.call, tc.refusal, tc.end); got != tc.want || says != tc.says {
 					t.Errorf("the build %s\nsaying %q\nwant %s\nsaying %q", got, says, tc.want, tc.says)
 				}
 			})
@@ -463,14 +471,19 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 	}
 }
 
-// previewOutside is how the Accept ended with call's first send meeting end, and what zcp said.
-func previewOutside(t *testing.T, call string, end outsideEnd, refusal string) (ended, says string) {
+// previewOutside is how the Accept ended with the kind's first sends meeting
+// ends in turn, and what zcp said.
+func previewOutside(t *testing.T, kind, refusal string, ends ...outsideEnd) (ended, says string) {
 	t.Helper()
 	dir := t.TempDir()
 	outsideStage(t, dir)
 	time.Sleep(time.Until(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)))
 	writeHQLeaseRecord(t, dir, "codepool", 1, "https://hq.example/git/org/app/code", "feature")
-	w := &previewWorld{outside: newOutside(call, end), t: t, refusal: refusal, start: time.Now(), deadline: time.Now().Add(2 * time.Hour),
+	calls := make(map[string]outsideEnd)
+	for i, end := range ends {
+		calls[fmt.Sprintf("%s %d", kind, i+1)] = end
+	}
+	w := &previewWorld{outside: newOutside(calls), t: t, refusal: refusal, start: time.Now(), deadline: time.Now().Add(2 * time.Hour),
 		versions: make(map[string]string), build: previewTestState(t, hqtest.Change(t, "state.previewBuild.queued")).Mate.PreviewBuilds[0],
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}).
 			WithServices([]platform.ServiceStack{previewTestMain()}).WithPushes(make(chan struct{}))}}
@@ -488,7 +501,6 @@ func previewOutside(t *testing.T, call string, end outsideEnd, refusal string) (
 	if len(leaseRecordsLeft(t, w.life.dir)) > 0 {
 		copies = "copies stay"
 	}
-	kind, _, _ := strings.Cut(call, " ")
 	outcome := strings.TrimSpace(fmt.Sprintf("%s %s", w.build.State, w.build.Reason))
 	return fmt.Sprintf("%s after %s, sent %d, %s", outcome, w.ended.Sub(w.start).Round(time.Second), w.sent[kind], copies), strings.Join(w.lines, "\n")
 }

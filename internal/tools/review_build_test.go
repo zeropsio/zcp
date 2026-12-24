@@ -879,6 +879,13 @@ func previewTestDeps(t *testing.T) devGitDeps {
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 }
 
+// rung is a retry clock's alarm whose time came.
+func rung() <-chan struct{} {
+	ready := make(chan struct{}, 1)
+	ready <- struct{}{}
+	return ready
+}
+
 func previewTestWork(state previewStateFixture, build hq.PreviewBuild) *previewWork {
 	return &previewWork{app: *state.Mate.AppID, build: build, read: state.read}
 }
@@ -956,53 +963,45 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_take.go | current != nil && slices.Equal(current.Repos, take.Repos) → current != nil && !slices.Equal(current.Repos, take.Repos)
+// witness: internal/tools/review_build_take.go | return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent) → return none, sent
+// witness: internal/tools/review_build_take.go | if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 { → if false {
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
-	for _, reply := range []string{"lost answer", "gateway error", "HQ refused"} {
-		t.Run(reply, func(t *testing.T) {
+	const unrecorded = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: HQ did not record this Preview take"
+	for _, tc := range []struct {
+		// takes is how each send of the Take comes back, the later ones answered.
+		takes   []outsideEnd
+		refusal string
+		want    string
+		says    string
+	}{
+		{[]outsideEnd{endWritten}, "", "passed after 1m1s, sent 1, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endAnswered}, "", "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endWritten}, "", "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endZCP}, "", "passed after 1m11s, sent 2, copies stay", ""},
+		{[]outsideEnd{endUnwritten, endUnwritten}, "", "passed after 2m11s, sent 3, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", "unavailable not_taken after 2h0m0s, sent 4, copies stay",
+			"Preview build build-1: HQ answered none of 4 Takes, so the build waits until HQ's state shows it taken or ended: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"},
+		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", "passed after 2m11s, sent 3, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, "passed after 1m11s, sent 2, copies stay", unrecorded},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_ended", "stopped after 10s, sent 2, copies stay", ""},
+		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", "passed after 1m11s, sent 3, copies end", unrecorded + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "mate_gone", "void mate_gone after 10s, sent 2, copies stay", saysTake + "(mate_gone)"},
+		{[]outsideEnd{endUnwritten, endRefused}, "revision_moved", "void revision_moved after 10s, sent 2, copies stay", saysTake + "(revision_moved)"},
+	} {
+		t.Run(strings.TrimSpace(fmt.Sprint(tc.takes, tc.refusal)), func(t *testing.T) {
 			t.Parallel()
-			state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
-			build := state.Mate.PreviewBuilds[0]
-			take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
-			calls := 0
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			client := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-				calls++
-				if req.URL.Path != "/api/mate/preview-builds/build-1/take" {
-					t.Errorf("unexpected request %s", req.URL.Path)
+			synctest.Test(t, func(t *testing.T) {
+				if got, says := previewOutside(t, "take", tc.refusal, tc.takes...); got != tc.want || says != tc.says {
+					t.Errorf("the build %s\nsaying %q\nwant %s\nsaying %q", got, says, tc.want, tc.says)
 				}
-				if reply == "HQ refused" {
-					refused := previewTestAnswer(hqtest.Change(t, "take.build-ended"))
-					refused.StatusCode = http.StatusConflict
-					return refused, nil
-				}
-				state = previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
-				if reply == "gateway error" {
-					lost := previewTestAnswer(`{}`)
-					lost.StatusCode = http.StatusBadGateway
-					return lost, nil
-				}
-				return nil, errors.New("lost response")
 			})
-			ended := make(chan struct{})
-			close(ended)
-			work := previewTestWork(state, build)
-			work.read = state.read
-			work.changed = ended
-			receipt, err := previewTakeReceipt(ctx, client, work, &take, nil)
-			if calls != 1 || (err != nil) != (reply == "HQ refused") {
-				t.Fatalf("Take calls %d, receipt %+v, error %v", calls, receipt, err)
-			}
-			if err == nil && (receipt.BuildID != build.ID || receipt.TakeID != "take-1" || receipt.State != hq.PreviewBuildBuilding) {
-				t.Fatalf("take receipt = %+v", receipt)
-			}
 		})
 	}
 }
 
-// witness: internal/tools/review_build_take.go | refused.Reason == "main_moved" → refused.Reason == "build_taken"
+// witness: internal/tools/review_build_take.go | previewTakeRefusal(err) == takeMainMoved → previewTakeRefusal(err) == takeBuildTaken
 func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testing.T) {
 	t.Parallel()
 	const newMain = "cccccccccccccccccccccccccccccccccccccccc"
@@ -1047,9 +1046,9 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 				})
 				start := time.Now()
 				var waits []time.Duration
-				work.waits.retryAt = func(_ context.Context, at time.Time) error {
+				work.waits.retryAt = func(_ context.Context, at time.Time) (<-chan struct{}, error) {
 					waits = append(waits, at.Sub(start))
-					return nil
+					return rung(), nil
 				}
 				take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
 				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, nil)
@@ -2303,7 +2302,7 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 			})
 			report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, waits: &previewWaits{}}
 			if tc.retry {
-				report.waits.retryAt = func(context.Context, time.Time) error { return nil }
+				report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }
 			}
 			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      healthCheck:\n        httpGet:\n          path: /ready\n"}
 			run := previewTestRun(t, d, &report, source)
@@ -2887,7 +2886,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 				})
 				var journal []string
 				report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
-					waits: &previewWaits{retryAt: func(context.Context, time.Time) error { return nil }},
+					waits: &previewWaits{retryAt: func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }},
 					log:   func(line string) { journal = append(journal, line) }}
 				run := previewTestRun(t, d, &report, source)
 				binding := previewTestBinding()
@@ -2981,9 +2980,9 @@ func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
 			return reply, nil
 		})
 		report := previewReport{hq: client, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
-			waits: &previewWaits{retryAt: func(_ context.Context, at time.Time) error {
+			waits: &previewWaits{retryAt: func(_ context.Context, at time.Time) (<-chan struct{}, error) {
 				waits = append(waits, at.Sub(start))
-				return nil
+				return rung(), nil
 			}}}
 		for range 3 {
 			if again, err := report.unavailableWait(t.Context()); err != nil || !again {
@@ -3220,9 +3219,9 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 				})
 				start := time.Now()
 				var waits []time.Duration
-				report := previewReport{hq: client, buildID: "build-1", waits: &previewWaits{retryAt: func(_ context.Context, at time.Time) error {
+				report := previewReport{hq: client, buildID: "build-1", waits: &previewWaits{retryAt: func(_ context.Context, at time.Time) (<-chan struct{}, error) {
 					waits = append(waits, at.Sub(start))
-					return nil
+					return rung(), nil
 				}}}
 				finished, err := report.complete(t.Context(), result, nil)
 				want := hq.PreviewBuildPassed

@@ -221,7 +221,7 @@ func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string,
 	stage := previewTestMain()
 	stage.ServiceStackTypeInfo.ServiceStackTypeCategoryName, stage.SubdomainAccess = "USER", false
 	stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-old", Source: "GIT", Built: true}
-	w := &mainsWorld{outside: newOutside(call, end), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
+	w := &mainsWorld{outside: newOutside(map[string]outsideEnd{call: end}), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 			WithServices([]platform.ServiceStack{stage}).WithPushes(make(chan struct{}))}}
 	w.versions()

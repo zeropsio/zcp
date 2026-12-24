@@ -589,14 +589,14 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
 			}
 		case platform.ClassOf(err) == platform.ClassRefused:
-			work.tookOnce()
+			if previewTakeRefusal(err) != takeBuildTaken { // an earlier run's Take: the next wake resumes it
+				work.tookOnce()
+			}
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		default:
-			// The request was sent. Later builds can take their turn while
-			// this build waits for its own receipt in HQ's answer to the
-			// Mate's state.
+			// HQ may have recorded the Take, so later builds can take their turn.
 			work.tookOnce()
-			return reconcilePreviewTake(ctx, work, *take)
+			return previewTakeAgain(ctx, hqc, work, *take, err)
 		}
 	}
 }
@@ -644,23 +644,88 @@ func previewTakeCanRetry(err error) bool {
 	if errors.As(err, &unavailable) {
 		return unavailable.Err == nil
 	}
-	var refused *hq.RefusedError
-	return errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "main_moved"
+	return previewTakeRefusal(err) == takeMainMoved
 }
 
-func reconcilePreviewTake(ctx context.Context, work *previewWork, take hq.PreviewBuildTake) (hq.PreviewBuildReceipt, error) {
-	for {
-		read := work.read()
-		if builds, err := read.PreviewBuilds(); err == nil {
+// HQ's reasons for refusing a Take (zeropsio/mate-hq:spec/changes.md).
+const (
+	takeBuildTaken    = "build_taken"
+	takeMainMoved     = "main_moved"
+	takeRevisionMoved = "revision_moved"
+	takeMateGone      = "mate_gone"
+)
+
+// previewTakeRefusal is the reason of HQ's 409 to a Take, "" for any other answer.
+func previewTakeRefusal(err error) string {
+	var refused *hq.RefusedError
+	if errors.As(err, &refused) && refused.Status == http.StatusConflict {
+		return refused.Reason
+	}
+	return ""
+}
+
+// errTakeUnrecorded ends an attempt whose Take HQ did not record after all.
+var errTakeUnrecorded = errors.New("HQ did not record this Preview take")
+
+// previewTakeAgain follows a sent Take that HQ did not answer. It sends the
+// same Take again until HQ's state shows the build taken: HQ keeps one Take
+// of a build, so its refusal of the second tells what became of the first.
+func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, take hq.PreviewBuildTake, lost error) (hq.PreviewBuildReceipt, error) {
+	var none hq.PreviewBuildReceipt
+	again, err := work.takeAlarm(ctx, lost)
+	for err == nil {
+		if builds, unread := work.read().PreviewBuilds(); unread == nil {
 			current := previewBuildOn(builds, work.build.ID)
-			if current != nil && slices.Equal(current.Repos, take.Repos) && current.State == hq.PreviewBuildBuilding && current.TakeID != "" && len(take.Parts) > 0 {
+			if current != nil && current.State == hq.PreviewBuildBuilding && current.TakeID != "" {
+				if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 {
+					return none, errTakeUnrecorded
+				}
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
 			}
 		}
-		if err := previewChanged(ctx, work.changed); err != nil {
-			return hq.PreviewBuildReceipt{}, fmt.Errorf("reconcile unanswered Preview take: %w", err)
+		select {
+		case <-ctx.Done():
+			return none, fmt.Errorf("follow the unanswered Preview take: %w", ctx.Err())
+		case _, open := <-work.changed:
+			if !open {
+				return none, errors.New("follow the unanswered Preview take: the Preview state watch ended")
+			}
+			continue
+		case <-again:
+		}
+		receipt, sent := hqc.TakePreviewBuild(ctx, work.build.ID, take)
+		if sent == nil && previewTakeMatches(work.build.ID, take, receipt) {
+			return receipt, nil
+		}
+		switch previewTakeRefusal(sent) {
+		case takeBuildTaken: // HQ recorded the first one: its state brings the take's ID
+			again = nil
+		case previewBuildEndedReason:
+			return none, nil
+		case takeMainMoved:
+			return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent)
+		case takeRevisionMoved, takeMateGone:
+			return none, fmt.Errorf("take Preview build: %w", sent)
+		default:
+			again, err = work.takeAlarm(ctx, sent)
 		}
 	}
+	return none, fmt.Errorf("follow the unanswered Preview take: %w", err)
+}
+
+// takeAlarm rings when an unanswered Take is to be sent again. Once its tries
+// are spent it says so and never rings.
+func (w *previewWork) takeAlarm(ctx context.Context, lost error) (<-chan struct{}, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	delay := reviewRetryDelay(w.waits.take)
+	w.waits.take++
+	if delay == 0 || w.waits.retryAt == nil {
+		w.logLines([]string{fmt.Sprintf("HQ answered none of %d Takes, so the build waits until HQ's state shows it taken or ended: %v", w.waits.take, lost)})
+		return make(chan struct{}), nil
+	}
+	return w.waits.retryAt(ctx, time.Now().Add(delay))
 }
 
 func previewBuildOn(builds []hq.PreviewBuild, id string) *hq.PreviewBuild {
@@ -689,13 +754,18 @@ var errPreviewRetriesSpent = errors.New("preview build unavailable after its ret
 // previewWaits are a build's waits for what does not answer. Each has its own
 // tries, so one outage never pays for the other.
 type previewWaits struct {
-	retryAt   func(context.Context, time.Time) error // nil on a run with no retry clock
-	stage, hq int
+	// retryAt rings at the time; nil on a run with no retry clock.
+	retryAt         func(context.Context, time.Time) (<-chan struct{}, error)
+	stage, hq, take int
 }
 
 // until sleeps to at.
 func (w *previewWaits) until(ctx context.Context, at time.Time) error {
-	return w.retryAt(ctx, at)
+	ready, err := w.retryAt(ctx, at)
+	if err != nil {
+		return err
+	}
+	return previewChanged(ctx, ready)
 }
 
 // hqWait waits out one try of an HQ that does not answer.

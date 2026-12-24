@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -48,9 +49,9 @@ type previewJobState uint8
 
 const (
 	jobTaking    previewJobState = iota // its Take may still be sent: it has the queue's one turn
-	jobTaken                            // HQ answered the Take or may have recorded it
+	jobTaken                            // HQ answered the Take, or may have recorded it
 	jobWithdrawn                        // cancelled, and gone when its worker ends
-	jobToTake                           // ended before HQ can have recorded a Take: the next wake starts it again
+	jobToTake                           // ended without a Take of its own: the next wake starts it again
 	jobEnded
 )
 
@@ -186,7 +187,7 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 			}
 			o.look(ctx, false, o.read())
 		case result := <-o.done:
-			o.end(result.id, result.job)
+			o.end(result.id, result.job, result.err)
 			if result.err != nil {
 				o.log(result.err.Error())
 			}
@@ -195,10 +196,10 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 	}
 }
 
-// end settles a job whose worker ended.
-func (o *previewObserver) end(id string, job *previewJob) {
+// end settles a job whose worker ended with err.
+func (o *previewObserver) end(id string, job *previewJob, err error) {
 	job.next = time.Time{}
-	if job.state == jobTaken {
+	if job.state == jobTaken && !errors.Is(err, errTakeUnrecorded) {
 		job.state = jobEnded
 		return
 	}
@@ -277,14 +278,14 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{build: build, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
 	o.jobs[build.ID] = job
-	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) error {
+	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) (<-chan struct{}, error) {
 		ready := make(chan struct{}, 1)
 		select {
 		case o.retry <- previewRetry{job: job, at: at, ready: ready}:
+			return ready, nil
 		case <-ctx.Done():
-			return fmt.Errorf("schedule Preview retry: %w", ctx.Err())
+			return nil, fmt.Errorf("schedule Preview retry: %w", ctx.Err())
 		}
-		return previewChanged(ctx, ready)
 	}}, published: func() { publishMateRuns(ctx, d.client, d.rt.ProjectID, d.stateDir, d.rt) }}
 	if build.State == hq.PreviewBuildQueued {
 		job.state = jobTaking

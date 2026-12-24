@@ -2737,14 +2737,14 @@ subdomain do not change the probe), passes on 2xx and 3xx and fails in health on
 (`TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares`,
 `TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
-The observer reconciles an ambiguous Take from the Mate's state HQ answers (§2.8). The tables below
-are the whole model of a run. A build is one of:
+HQ keeps one Take of a build, so a run sends a Take that HQ did not answer again, unchanged, until
+the Mate's state (§2.8) shows the build taken. The tables below are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
 | B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same stage commit of every repository (§2.8e Main's preview) | taking |
-| B2 | taking | HQ answered the Take, or may have recorded it | taken |
-| B3 | taking | the attempt ended and HQ cannot have recorded the Take | to take, on the next wake |
+| B2 | taking | HQ recorded the Take or refused it for good, or the Take's answer is lost | taken; a lost answer waits (W4) |
+| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; HQ answered the repeated Take `main_moved`, or its state names an earlier run's Take | to take, on the next wake; at once |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
 | B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |
@@ -2774,14 +2774,15 @@ zcp submits all ready parts before following their candidate processes together.
 part's progress as observed. A part is imported at most once and submitted at most once in one run:
 an import or submit whose answer is lost is read for until it shows, never asked again. A part with
 no HTTP port passes on its active candidate and a running service, with no probe. A run waits for
-two causes and for nothing else:
+three causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer | 10 s, 1 min and 5 min | unavailable |
 | W3 | HQ does not answer | its own 10 s, 1 min and 5 min | unavailable |
+| W4 | HQ did not answer a sent Take | its own 10 s, 1 min and 5 min | the run says so and waits for HQ's state to show the build taken or ended |
 
-A wait spends no try of the other. Every part a run did not see failed is read again when its wait
+A wait spends no try of another. Every part a run did not see failed is read again when its wait
 ends.
 
 A Zerops process a part waits on (the candidate's build, the service's start, a stop or build already

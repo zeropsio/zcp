@@ -5,8 +5,8 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-ADMISSION — The observer takes a queued Accept or Rebuild with HQ’s build ID and head and resumes a building entry under its recorded take. A description alone starts nothing. (B1, B4)
 - RB-ACCEPTONLY — Only an Accept or a Rebuild builds a change's previews: a build of any other origin, queued or building, is never taken, so nothing builds a Draft before its Accept. Breaks: a handed-over revision is built before anyone accepts it, and its Accept builds it again. (B1)
 - RB-EMPTY — A Take supplies the queued head, current main, and complete part set; an empty set supplies the snapshot and ends in the Take. (B1)
-- RB-RECEIPT — An unanswered Take is sent once and can be recovered only from the matching building entry in HQ's answer to the Mate's state. (B2)
-- RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt. (B3, W3)
+- RB-RECEIPT — A Take that HQ did not answer is sent again unchanged after 10 s, 1 min and 5 min, until HQ's state shows the build taken. HQ's answer to a repeated Take decides the build: HQ has the Take, so its state names it; `main` moved, so the build is taken anew; the build ended, so nothing is left to do. Breaks: one lost answer leaves an Accept standing for two hours. (B2, B3, W4)
+- RB-TAKERETRY — An Accept queued after a pre-write failure retries at most three times with current main. An already-taken refusal ends the attempt, and the next wake resumes the build with the Take HQ has. (B3, B4, W3)
 - RB-PROGRESS — Each part’s observed phases advance in order. An older or repeated step cannot replace a later one. (P4 to P12)
 - RB-RESUMEPROGRESS — A resumed Preview build carries the take’s recorded steps into its next report and continues above HQ’s recorded sequence. (B4)
 - RB-PROGRESSRECEIPT — Only the first progress report of a run can be resent above a higher receipt sequence, and at a resumed take above an equal one. Every other receipt must match the report. Breaks: HQ keeps the report of the run before a restart and drops this run’s. (B4)
@@ -36,7 +36,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-WATCH — The Preview observer looks at each read of the Mate's state the shared watch hands it, its reopened watch's included, and uses its stand-up wake once the watch cannot reopen. (B1)
 - RB-STATEREAD — A Mate's state HQ did not answer or answered undecodably is journaled so an observer blocked from taking or resuming a Preview build can be diagnosed. A heard state logs nothing. (B1)
 - RB-RELINK — When HQ answers the Mate's state again, the Preview observer takes builds left in its queue once each, oldest first. A later return does not take those builds again. (B1)
-- RB-QUEUE — A fresh observer wake can resume a queued build whose Take could not have been recorded, even if the wake arrives as the job exits. A refused or possibly recorded Take is kept until HQ retires the build. (B3)
+- RB-QUEUE — A fresh observer wake can resume a queued build whose Take HQ did not record, even if the wake arrives as the job exits. A build whose Take HQ refused for good is left until HQ retires it. (B3)
 - RB-OUTSIDE — Each call an Accept makes outside zcp (Take, import, submission, progress, finish, release of the copies, switch-on) has one stored end for each way it can come back: answered, refused, its answer lost with or without the write, zcp ending right after it. Breaks: an Accept stands for hours because one answer was lost, and nobody knows which call it was.
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
 - RB-PART — A part's state changes only by the rows of its table. (P1 to P14)
