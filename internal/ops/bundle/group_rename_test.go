@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"maps"
+	"slices"
 	"testing"
 )
 
@@ -60,6 +61,52 @@ func TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart(t *testing.
 		project := mappingValue(tierMapping(t, tierBody(t, layout.Tiers, tier)), "project")
 		if got := scalarMap(mappingValue(project, "vault")); !maps.Equal(got, want) {
 			t.Errorf("%s vault = %v, want %v", tier, got, want)
+		}
+	}
+}
+
+// GS-DRAFTPART — A part a Draft adds is in no tier, and a project variable
+// naming it is written in Stage and Small Production under the name the part
+// gets there once its Draft merges; a name another service of theirs has is
+// not given, and the AI Agent tier keeps the value as the Mate runs it.
+// witness: internal/ops/bundle/group.go | addDraftRenames(renames, inputs.DraftParts, → addDraftRenames(renames, nil,
+// witness: internal/ops/bundle/group_rename.go | if taken[name] || platform → if platform
+// witness: internal/ops/bundle/group_rename.go | if half != name && (half == stage || i == 0) { → if half != name && (half == stage || i >= 0) {
+func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightInEveryTier(t *testing.T) {
+	t.Parallel()
+	in := groupInputsFixture()
+	in.DraftParts = []DraftPart{{DevHostname: "sitepool", Stages: []string{"sitestage", "sitejobsstage"}}, {DevHostname: "clashpool", Stages: []string{"apistage"}}, {DevHostname: "dbpool", Stages: []string{"dbstage"}}}
+	written := map[string]string{
+		"SITE_URL":  "https://sitestage-${zeropsSubdomainHost}-3000.prg1.zerops.app",
+		"SITE_HOST": "sitepool",
+		"JOBS_URL":  "http://sitejobsstage:8080",
+		"DB_PAGE":   "http://dbstage:8080",
+	}
+	for key, value := range written {
+		in.ProjectEnvs = append(in.ProjectEnvs, ProjectEnvVar{Key: key, Value: value})
+	}
+	layout, _, err := BuildGroupRecipe(in)
+	if err != nil {
+		t.Fatalf("BuildGroupRecipe: %v", err)
+	}
+	merged := map[string]string{
+		"SITE_URL":  "https://site-${zeropsSubdomainHost}-3000.prg1.zerops.app",
+		"SITE_HOST": "site",
+		"JOBS_URL":  "http://sitejobs:8080",
+		"DB_PAGE":   "http://dbstage:8080",
+	}
+	for tier, want := range map[string]map[string]string{"AI Agent": written, "Stage": merged, "Small Production": merged} {
+		body := tierBody(t, layout.Tiers, tier)
+		vault := scalarMap(mappingValue(mappingValue(tierMapping(t, body), "project"), "vault"))
+		for key, value := range want {
+			if vault[key] != value {
+				t.Errorf("%s %s = %q, want %q", tier, key, vault[key], value)
+			}
+		}
+		for _, host := range []string{"site", "sitestage", "sitepool"} {
+			if slices.Contains(TierHostnames(body), host) {
+				t.Errorf("%s carries %s, a part main does not know yet", tier, host)
+			}
 		}
 	}
 }

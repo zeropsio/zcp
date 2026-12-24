@@ -14,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/preprocess"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -23,12 +24,19 @@ import (
 // pool setups in the zerops.yaml of the commit its copy runs — a repository
 // the build covers at its head merged onto its main, any other at its main —
 // and its own vault values, the service variables of its main's preview and
-// of its pool. Each zerops.yaml is read once per repository and commits, each
-// service's variables once.
+// of its pool. A part whose main's preview comes with the merge (standsIn)
+// has the variables its entry in the recipe repository gives that service
+// (bornTier). Each zerops.yaml is read once per repository and commits, each service's
+// variables once.
 type previewValues struct {
-	d    devGitDeps
-	app  string
-	yaml map[hq.BuildRepo]string
+	d   devGitDeps
+	app string
+	// recipe is the recipe repository at its main, with the change's head of
+	// it where the change covers it; standsIn are the parts the project runs
+	// no main's preview of, which the build stands one in for.
+	recipe   hq.BuildRepo
+	standsIn map[string]bool
+	yaml     map[hq.BuildRepo]string
 	// vault is each service's own variables by hostname, read through
 	// services, the project's list read once.
 	vault    map[string][]platform.ServiceEnvVar
@@ -52,7 +60,7 @@ func newPreviewValues(d devGitDeps, app string, metas []*workflow.ServiceMeta) *
 		}
 	}
 	return &previewValues{d: d, app: app, yaml: map[hq.BuildRepo]string{}, vault: map[string][]platform.ServiceEnvVar{},
-		tiers: map[string]string{}, pools: pools, poolSetups: setups}
+		tiers: map[string]string{}, standsIn: map[string]bool{}, pools: pools, poolSetups: setups}
 }
 
 // zeropsYaml is the zerops.yaml of r's repository at r.Main, with r.Head
@@ -125,6 +133,55 @@ func (p *previewValues) serviceVault(ctx context.Context, hostname string) ([]pl
 	return rows, nil
 }
 
+// bornTier is the AI Agent tier whose entry a main's preview the project does
+// not run yet is born by: the one at a change's head of the recipe repository
+// (recipe), else at its main, read giving a commit's; "" where neither has an
+// entry for hostname. Stage's and Production's tiers are never read: their
+// values are no other environment's.
+func bornTier(ctx context.Context, recipe hq.BuildRepo, hostname string, read func(ctx context.Context, commit string) (string, error)) (string, error) {
+	for _, commit := range []string{recipe.Head, recipe.Main} {
+		if commit == "" {
+			continue
+		}
+		if body, err := read(ctx, commit); err != nil || bundle.TierListsService(body, hostname) {
+			return body, err
+		}
+	}
+	return "", nil
+}
+
+// bornVariables are the variables hostname is born with (bornTier), a secret
+// each environment draws as its tier writes it; lists is false where no entry
+// names it.
+func bornVariables(ctx context.Context, hqc hq.Client, app string, recipe hq.BuildRepo, hostname string) (rows []platform.ServiceEnvVar, lists bool, err error) {
+	tier, err := bornTier(ctx, recipe, hostname, func(ctx context.Context, commit string) (string, error) { return agentTierAt(ctx, hqc, app, commit) })
+	if err != nil || tier == "" {
+		return nil, false, err
+	}
+	pairs, sensitive, err := ops.TierServiceVariablesToAdd(tier, hostname, nil, nil)
+	if err != nil {
+		return nil, true, err
+	}
+	for _, pair := range pairs {
+		key, value, _ := strings.Cut(pair, "=")
+		rows = append(rows, platform.ServiceEnvVar{Key: key, Content: value, Sensitive: sensitive[key]})
+	}
+	return rows, true, nil
+}
+
+// mergeTier is the AI Agent tier by which the change's merge gives part's
+// stage its variables: the change's own at head, its head in the recipe
+// repository, "" for none; of a part that stands in the one it is born by.
+func (p *previewValues) mergeTier(ctx context.Context, part, head string) (string, error) {
+	switch {
+	case p.standsIn[part]:
+		return bornTier(ctx, p.recipe, part, p.agentTier)
+	case head == "":
+		return "", nil
+	}
+	return p.agentTier(ctx, head)
+}
+
 // of is part's values read at from, each list's names kept apart.
 func (p *previewValues) of(ctx context.Context, part hq.PreviewPart, from hq.BuildRepo) (ops.PartValues, error) {
 	body, err := p.zeropsYaml(ctx, from)
@@ -164,7 +221,16 @@ func (p *previewValues) ofBody(ctx context.Context, part hq.PreviewPart, body st
 			}
 		}
 	}
-	return values, nil
+	born, err := p.mergeTier(ctx, part.Part, "")
+	if err != nil {
+		return values, err
+	}
+	pairs, _, err := ops.TierServiceVariablesToAdd(born, part.Part, nil, nil)
+	for _, pair := range pairs {
+		key, value, _ := strings.Cut(pair, "=")
+		values.Values[part.Part+" vault "+key] = value
+	}
+	return values, err
 }
 
 // affected is the build's part set out of every part of the application
@@ -234,16 +300,12 @@ func (p *previewValues) read(ctx context.Context, part hq.PreviewPart, repos []h
 }
 
 // brought is what the change's merge brings part's stage, wired: the
-// variables the AI Agent tier writes on it at group, the change's head in the
-// recipe repository, and it lacks (ops.TierServiceVariablesToAdd, the rule by
-// which the merge gives them out), own its own and setupKeys its setup's. A
-// secret each environment draws anew is shared from the part's pool, where the
-// agent set it.
-func (p *previewValues) brought(ctx context.Context, part, group string, own []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) ([]ops.PreviewVaultValue, error) {
-	tier, err := p.agentTier(ctx, group)
-	if err != nil {
-		return nil, err
-	}
+// variables tier (mergeTier) writes on it and it lacks
+// (ops.TierServiceVariablesToAdd, the rule by which the merge gives them out),
+// own its own and setupKeys its setup's. A secret each environment draws anew
+// is shared from the part's pool, where the agent set it; a part that stands
+// in draws one its pool does not hold, as its birth does.
+func (p *previewValues) brought(ctx context.Context, part, tier string, own []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) ([]ops.PreviewVaultValue, error) {
 	project, err := inventory.FetchProjectEnvs(ctx, p.d.client, p.d.rt.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("read the project's variables: %w", err)
@@ -273,34 +335,52 @@ func (p *previewValues) brought(ctx context.Context, part, group string, own []p
 		}
 		if slices.ContainsFunc(poolRows, func(row platform.ServiceEnvVar) bool { return row.Key == key }) {
 			out = append(out, ops.PreviewVaultValue{Key: key, Value: "${" + pool + "_" + key + "}", Sensitive: true, Shared: true})
+			continue
+		}
+		if p.standsIn[part] {
+			drawn, err := preprocess.Batch(ctx, []string{key}, map[string]string{key: value})
+			if err != nil {
+				return nil, fmt.Errorf("draw %s of %s: %w", key, part, err)
+			}
+			out = append(out, ops.PreviewVaultValue{Key: key, Value: drawn[key], Sensitive: true})
 		}
 	}
 	return out, nil
 }
 
-// agentTier is the AI Agent tier the recipe repository holds at head, "" for
-// none.
-func (p *previewValues) agentTier(ctx context.Context, head string) (string, error) {
-	if body, ok := p.tiers[head]; ok {
+// agentTier is the AI Agent tier the recipe repository holds at commit, ""
+// for none, read once a commit.
+func (p *previewValues) agentTier(ctx context.Context, commit string) (string, error) {
+	if body, ok := p.tiers[commit]; ok {
 		return body, nil
 	}
 	hqc, ok := openHQ(p.d.httpClient, p.d.rt)
 	if !ok {
 		return "", errors.New("read the change's environments: this Mate has no HQ to ask")
 	}
-	scratch, err := hqc.OpenScratch(ctx, p.app, hq.RecipeRepo)
+	body, err := agentTierAt(ctx, hqc, p.app, commit)
+	if err != nil {
+		return "", err
+	}
+	p.tiers[commit] = body
+	return body, nil
+}
+
+// agentTierAt is the AI Agent tier app's recipe repository holds at commit,
+// "" for none.
+func agentTierAt(ctx context.Context, hqc hq.Client, app, commit string) (string, error) {
+	scratch, err := hqc.OpenScratch(ctx, app, hq.RecipeRepo)
 	if err != nil {
 		return "", fmt.Errorf("read the change's environments: %w", err)
 	}
 	defer scratch.Close()
-	if err := scratch.FetchCommits(ctx, head); err != nil {
+	if err := scratch.FetchCommits(ctx, commit); err != nil {
 		return "", fmt.Errorf("read the change's environments: %w", err)
 	}
-	body, _, err := scratch.File(ctx, head, hq.RecipeTierPaths[hq.RecipeTierMate])
+	body, _, err := scratch.File(ctx, commit, hq.RecipeTierPaths[hq.RecipeTierMate])
 	if err != nil {
 		return "", fmt.Errorf("read the change's environments: %w", err)
 	}
-	p.tiers[head] = body
 	return body, nil
 }
 

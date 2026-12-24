@@ -158,7 +158,10 @@ neither you nor the acquire waits for it.
 
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname
-(`zerops_env action=set serviceHostname="<stage>"`). The change's previews
+(`zerops_env action=set serviceHostname="<stage>"`). A stage your Draft adds
+is created by its merge, so its variables go under `vault:` of its entry in
+the `import.yaml` files on the Draft's branch of `group`, each file with the
+hostnames it has: a Preview without them starts with no address. The change's previews
 get the stage's variables wired to the change's version of each part. The
 Draft whose code names it carries it, as it does a Shared variable:
 `describe-change` writes it for the app's environments on the Draft's

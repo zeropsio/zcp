@@ -349,7 +349,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			}
 			setResult, err := ops.EnvSet(ctx, client, projectID, input.ServiceHostname, input.Project.Bool(), input.Variables, input.Sensitive.Ptr())
 			if err != nil {
-				return convertError(err), nil, nil
+				return convertError(unbornStageError(err, options.stateDir, input.ServiceHostname)), nil, nil
 			}
 			if options.stateDir != "" {
 				if err := ops.RecordGeneratedEnvs(ctx, client, projectID, options.stateDir, setResult); err != nil {

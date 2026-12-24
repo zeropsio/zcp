@@ -1325,11 +1325,12 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 		return nil, err
 	}
 	vault := ops.PreviewVault(b.part.Part, rows, keys, r.wire)
-	group, covered := repoOf(r.repos, hq.RecipeRepo)
-	if !covered || group.Head == "" {
-		return vault, nil
+	group, _ := repoOf(r.repos, hq.RecipeRepo)
+	tier, err := r.values.mergeTier(ctx, b.part.Part, group.Head)
+	if err != nil || tier == "" {
+		return vault, err
 	}
-	brought, err := r.values.brought(ctx, b.part.Part, group.Head, rows, keys, r.wire)
+	brought, err := r.values.brought(ctx, b.part.Part, tier, rows, keys, r.wire)
 	return append(vault, brought...), err
 }
 

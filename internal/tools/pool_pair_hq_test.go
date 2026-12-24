@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -563,6 +564,56 @@ func TestGroupRecipeInputs_SplitPoolPairs_EveryPartItsPoolAndStage(t *testing.T)
 	want := []string{"apipool(apipool) apistage:api:nodejs@22", "webpool(webpool) webstage:web:static"}
 	if !slices.Equal(got, want) {
 		t.Errorf("runtimes = %v, want %v", got, want)
+	}
+}
+
+// RP-DRAFTNAMED — A part a Draft adds is handed to the composer by its names
+// alone, so the values of the project that name it are written for the
+// environments it will run in; a part main carries, and one taken out of the
+// app, is no part a Draft adds.
+// witness: internal/tools/hq_recipe_inputs.go | 		if draft { → 		if draft && m == nil {
+// witness: internal/tools/hq_recipe_inputs.go | 		return mains, true, fmt.Sprintf( → 		return mains, false, fmt.Sprintf(
+func TestGroupRecipeInputs_RPDraftNamed_APartADraftAddsIsNamedToTheComposer(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		runs []platform.ServiceStack
+		want []bundle.DraftPart
+	}{
+		{name: "a Draft adds the api, its pool alone running", want: []bundle.DraftPart{{DevHostname: "apipool", Stages: []string{"apistage"}}}},
+		{name: "a merged change took the api out, its stage still running", runs: []platform.ServiceStack{liveRuntime("svc-apistage", "apistage", "nodejs@22")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			for _, part := range []string{"web", "api"} {
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+					Hostname: part + "pool", DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part + "pool"}, Mode: topology.PlanModeStandard, BootstrappedAt: "2026-12-24",
+					Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part}}, PrimarySetupName: part + "pool",
+					GitPushState: topology.GitPushConfigured, RemoteURL: testHQAddress + "/git/" + testHQOrg + "/" + labApp + "/app.git",
+					HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			metas, err := workflow.ListServiceMetas(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			readMain := func(context.Context, string) (recipeMainSetup, error) {
+				return recipeMainSetup{ZeropsYAML: "zerops:\n  - setup: webpool\n    run:\n      start: zcp-devsup run\n  - setup: web\n    run:\n      base: nodejs@22\n      start: node .\n"}, nil
+			}
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).
+				WithServices(append([]platform.ServiceStack{liveRuntime("svc-webpool", "webpool", "swarm@1"), liveRuntime("svc-webstage", "webstage", "nodejs@22"),
+					liveRuntime("svc-apipool", "apipool", "swarm@1"), liveRuntime("svc-zcp", "zcp", "zcp@1")}, tt.runs...))
+			inputs, warnings, err := composeGroupRecipeInputs(t.Context(), mock, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas, readMain, nil, productionApp{})
+			if err != nil || len(inputs.Runtimes) != 1 || inputs.Runtimes[0].DevHostname != "webpool" {
+				t.Fatalf("runtimes = %+v, %v (warnings %v); want the web alone", inputs.Runtimes, err, warnings)
+			}
+			if !reflect.DeepEqual(inputs.DraftParts, tt.want) {
+				t.Errorf("parts a Draft adds = %+v, want %+v", inputs.DraftParts, tt.want)
+			}
+		})
 	}
 }
 

@@ -141,6 +141,9 @@ type newPartPreviewLab struct {
 	// land and push put files on app's main and on a branch cut from it.
 	land func(files map[string]string) string
 	push func(branch string, files map[string]string) string
+	// pushTier puts the site's entry, holding vault, into the recipe's Mate
+	// tier on a branch cut from its main.
+	pushTier func(branch, vault string) string
 	// resume prepares a build HQ already took, as a restarted zcp does.
 	resume  func(build hq.PreviewBuild) (previewPrepared, error)
 	prepare func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared
@@ -160,12 +163,13 @@ func newNewPartPreviewLabAt(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, 
 	if heldStage {
 		mainYAML = "zerops:\n  - setup: site\n    run:\n" + siteRun
 	}
-	return newNewPartPreviewLabWith(t, sitePoolEnv, siteRun, mainYAML)
+	return newNewPartPreviewLabWith(t, sitePoolEnv, siteRun, mainYAML, "")
 }
 
 // newNewPartPreviewLabWith is newNewPartPreviewLabAt whose app main holds
-// mainYAML as its zerops file ("" none).
-func newNewPartPreviewLabWith(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun, mainYAML string) newPartPreviewLab {
+// mainYAML as its zerops file ("" none), and whose recipe's Mate tier carries
+// the site with mainVault as its variables ("" no entry of it).
+func newNewPartPreviewLabWith(t *testing.T, sitePoolEnv []platform.ServiceEnvVar, siteRun, mainYAML, mainVault string) newPartPreviewLab {
 	t.Helper()
 	f := newFakeHQ(t)
 	lab := newHQLabWithHQ(t, f)
@@ -182,9 +186,23 @@ func newNewPartPreviewLabWith(t *testing.T, sitePoolEnv []platform.ServiceEnvVar
 	// The recipe's Mate tier carries web alone: the Draft carries the new
 	// part's setups, and no tier entry of it.
 	mateTier := hq.RecipeTierPaths[hq.RecipeTierMate]
-	f.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The recipe", map[string]string{mateTier: "services:\n" +
-		"  - hostname: webpool\n    type: swarm@1\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: webpool\n" +
-		"  - hostname: webstage\n    type: nodejs@22\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: web\n"})
+	tier := func(siteVault string) string {
+		body := "services:\n" +
+			"  - hostname: webpool\n    type: swarm@1\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: webpool\n" +
+			"  - hostname: webstage\n    type: nodejs@22\n    buildFromGit: " + repoURL("web") + "\n    zeropsSetup: web\n"
+		if siteVault != "" {
+			body += "  - hostname: sitestage\n    type: bun@1.2\n    buildFromGit: " + repoURL("app") + "\n    zeropsSetup: site\n    vault:\n" + siteVault
+		}
+		return body
+	}
+	// Stage and Production give the part values of their own, which no
+	// Preview may read.
+	recipeFiles := func(siteVault string) map[string]string {
+		return map[string]string{mateTier: tier(siteVault),
+			hq.RecipeTierPaths[hq.RecipeTierStage]:      tier("      ONLY_ON_STAGE: stage-value\n"),
+			hq.RecipeTierPaths[hq.RecipeTierProduction]: tier("      ONLY_ON_PRODUCTION: production-value\n")}
+	}
+	f.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "The recipe", recipeFiles(mainVault))
 	appHead := f.pushAppBranch("add-site", map[string]string{
 		"zerops.yaml":           sitePairYAML(siteRun),
 		".zcp/dev-servers.json": `{"version":1,"previewPortBase":4000}` + "\n",
@@ -228,6 +246,9 @@ func newNewPartPreviewLabWith(t *testing.T, sitePoolEnv []platform.ServiceEnvVar
 			f.landAs("app", "Ada", "ada@example.invalid", "Another change", files)
 			return *head("app")
 		}, push: f.pushAppBranch,
+		pushTier: func(branch, vault string) string {
+			return f.pushBranch(hq.RecipeRepo, hqBase, branch, recipeFiles(vault))
+		},
 		resume: func(build hq.PreviewBuild) (previewPrepared, error) {
 			return preparePreviewBuild(t.Context(), d, hqc, previewWork{app: labApp, build: build, read: func() hq.MateRead { return read }})
 		}, prepare: func(number int, repos []hq.BuildRepo, selection ...hq.PartRef) previewPrepared {
@@ -466,7 +487,7 @@ func TestPreviewTake_NPRepairedPair_ADraftRepairingMainsPairStandsInFromItsHead(
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lab := newNewPartPreviewLabWith(t, nil, bunSiteRun, tt.mainYAML)
+			lab := newNewPartPreviewLabWith(t, nil, bunSiteRun, tt.mainYAML, "")
 			bindings := lab.prepare(1, []hq.BuildRepo{{Repo: "app", Head: lab.appHead, Main: lab.appMain}}).bindings
 			i := slices.IndexFunc(bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
 			if i < 0 || bindings[i].stage.ServiceStackTypeInfo.ServiceStackTypeVersionName != "bun@1.2" || !bindings[i].http {
@@ -536,7 +557,66 @@ func TestPreviewTake_NPUnbornStage_ThePartIsBuiltFromTheSetupItsCopyRuns(t *test
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			tt.check(t, newNewPartPreviewLabWith(t, nil, bunSiteRun, tt.main))
+			tt.check(t, newNewPartPreviewLabWith(t, nil, bunSiteRun, tt.main, ""))
+		})
+	}
+}
+
+// NP-BORN-VALUES — A part standing in for a main's preview the project does
+// not run yet is built with the variables its merge gives that service: the
+// Mate tier's entry's at the change's head of the recipe repository, else at
+// its main, a secret drawn anew the pool's where the pool holds it and drawn
+// for it where not, one still to be set none; a value among them that points
+// at another part makes it a call. Stage's and Production's tiers are never
+// read.
+// witness: internal/tools/review_build_values.go | case p.standsIn[part]: → case false && p.standsIn[part]:
+// witness: internal/tools/review_build_values.go | range []string{recipe.Head, recipe.Main} { → range []string{recipe.Main} {
+// witness: internal/tools/review_build_values.go | range []string{recipe.Head, recipe.Main} { → range []string{recipe.Head} {
+// witness: internal/tools/review_build_values.go | hq.RecipeTierPaths[hq.RecipeTierMate] → hq.RecipeTierPaths[hq.RecipeTierStage]
+// witness: internal/tools/review_build_values.go | if p.standsIn[part] { → if false && p.standsIn[part] {
+// witness: internal/tools/review_build_values.go | values.Values[part.Part+" vault "+key] = value → _ = value
+func TestPreviewTake_NPBornValues_AStandInHasTheVariablesItsMergeGivesIt(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	const vault = "      API_URL: http://webstage:3000\n      SESSION_SECRET: <@generateRandomString(<32>)>\n      MAIL_KEY: {value: \"\", sensitive: true}\n"
+	poolSecret := []platform.ServiceEnvVar{{Key: "SESSION_SECRET", Content: platform.MaskedEnvValue, Sensitive: true}}
+	for _, tt := range []struct {
+		name, mainVault, headVault string
+		pool                       []platform.ServiceEnvVar
+	}{
+		{"the change's own entry", "", vault, poolSecret},
+		{"the change's entry over main's", "      API_URL: http://old:3000\n", vault, nil},
+		{"main's entry, the change's recipe older than it", vault, "", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newNewPartPreviewLabWith(t, tt.pool, bunSiteRun, "", tt.mainVault)
+			repos := []hq.BuildRepo{{Repo: "app", Head: lab.appHead}}
+			if tt.headVault != "" {
+				repos = append(repos, hq.BuildRepo{Repo: hq.RecipeRepo, Head: lab.pushTier("add-site", tt.headVault)})
+			}
+			prepared := lab.prepare(1, repos)
+			i := slices.IndexFunc(prepared.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+			if i < 0 || !slices.Contains(prepared.bindings[i].part.Calls, "webstage") {
+				t.Fatalf("bindings = %+v, want the site calling webstage, as its API_URL says", prepared.bindings)
+			}
+			repos[0].Main = lab.appMain
+			run := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 1}}, app: labApp, repos: repos, values: prepared.values}
+
+			got, err := run.vault(t.Context(), prepared.bindings[i])
+
+			held := map[string]ops.PreviewVaultValue{}
+			for _, value := range got {
+				held[value.Key] = value
+			}
+			secret := held["SESSION_SECRET"]
+			drawn := len(secret.Value) == 32 && !secret.Shared
+			if tt.pool != nil {
+				drawn = secret.Value == "${sitepool_SESSION_SECRET}" && secret.Shared
+			}
+			if err != nil || len(held) != 2 || held["API_URL"].Value != "http://webstage:3000" || !drawn || !secret.Sensitive {
+				t.Errorf("the site's variables = %+v, %v; want its entry's address and a hidden secret, and none still to be set", got, err)
+			}
 		})
 	}
 }

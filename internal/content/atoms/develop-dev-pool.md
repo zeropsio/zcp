@@ -133,7 +133,9 @@ stays unleased.
    hostname (`<stage>`, `http://<stage>:<port>`, `${<stage>_hostname}`),
    never its pool's, or the stage's public address for code that runs in
    the browser. Never in its stage setup, which production builds too: the
-   stage's own call is a service variable of the calling part's stage. Each server
+   stage's own call is a service variable of the calling part's stage, for a
+   stage your change adds a line under `vault:` of its entry in the
+   `import.yaml` files of `group` on the change's branch. Each server
    started in a lease runs with every such value pointing at a part the
    branch leases wired to that lease: a hostname to its container hostname,
    the stage's port beside it to the port of its Preview server, the public

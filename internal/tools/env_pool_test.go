@@ -10,6 +10,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // witness: internal/tools/env_pool.go | if l.Pool == pool { → if l.Pool != pool {
@@ -79,6 +81,37 @@ func TestEnvChange_EPDeleted_AHeldLeaseGetsMainsValueThroughItsBranch(t *testing
 		if !strings.Contains(text, want) {
 			t.Errorf("answer misses %q:\n%s", want, text)
 		}
+	}
+}
+
+// EP-UNBORN — A variable set on a main's preview a Draft adds, which the
+// project does not run yet, is refused with where the merge takes it from; a
+// name no pair has is refused with the services there are.
+// witness: internal/tools/env.go | convertError(unbornStageError(err, options.stateDir, input.ServiceHostname)) → convertError(err)
+// witness: internal/tools/unborn_stage.go | slices.Contains(meta.StageHostnames(), host) → !slices.Contains(meta.StageHostnames(), "")
+func TestEnvChange_EPUnborn_AStageADraftAddsTakesItsVariablesFromItsEntry(t *testing.T) {
+	t.Parallel()
+	for host, want := range map[string]string{
+		"webstage": "webstage does not run in this project yet",
+		"wbstage":  "Available services: ",
+	} {
+		t.Run(host, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+				Hostname: "webpool", DevPool: &workflow.DevPoolRef{ServiceID: "svc-web"}, Mode: topology.PlanModeStandard, BootstrappedAt: "2026-12-24",
+				Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}}, HQ: &workflow.HQRepoRef{AppID: "app-1", Repo: "web"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-web", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE")}})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterEnv(srv, mock, "proj-1", "zcp", WithVaultAsks(stateDir))
+			result := callTool(t, srv, "zerops_env", map[string]any{"action": "set", "serviceHostname": host, "variables": []any{"API_URL=http://apistage:3000"}})
+			if text := getTextContent(t, result); !result.IsError || !strings.Contains(text, want) {
+				t.Errorf("answer = %s, want a refusal saying %q", text, want)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,9 @@
 package bundle
 
-import "github.com/zeropsio/zcp/internal/ops/wiring"
+import (
+	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/platform"
+)
 
 // A group environment has one runtime per pair, under its promoted name
 // (`medusadev`/`medusastage` → `medusa`), so a value that names a pair's dev
@@ -26,6 +29,58 @@ type pairPromoter struct {
 	tier    wiring.Place
 }
 
+// DraftPart is a part a Draft adds and main does not know yet: a dev half and
+// its stages by the Mate's hostnames. The recipe carries none of it, but a
+// value of the project that names it is written for the environments the part
+// will run in once its Draft merges.
+type DraftPart struct {
+	DevHostname string
+	Stages      []string
+}
+
+// addDraftRenames gives each half of parts the name a group environment runs
+// it under once its Draft merges — its stage's stem, the dev half its first
+// stage's (nameGroupParts) — so a value naming the part reads right whichever
+// of the two Drafts merges first. A name another service of the group
+// environments has (taken) is no name of the part: the value stays as
+// written.
+func addDraftRenames(renames map[string]string, parts []DraftPart, taken map[string]bool) {
+	for _, part := range parts {
+		for i, stage := range part.Stages {
+			name := GroupPromotedHostname(stage)
+			if taken[name] || platform.ValidateHostname(name) != nil {
+				continue
+			}
+			for _, half := range []string{stage, part.DevHostname} {
+				if half != name && (half == stage || i == 0) {
+					renames[half] = name
+				}
+			}
+		}
+	}
+}
+
+// groupEnvironmentHosts is every hostname the group environments' services
+// may have.
+func groupEnvironmentHosts(parts map[string][]groupPart, managed []ManagedServiceEntry, utilities []GroupUtility, boxes []GroupBox) map[string]bool {
+	hosts := map[string]bool{}
+	for _, list := range parts {
+		for _, part := range list {
+			hosts[part.hostname] = true
+		}
+	}
+	for _, m := range managed {
+		hosts[m.Hostname] = true
+	}
+	for _, u := range utilities {
+		hosts[u.Hostname] = true
+	}
+	for _, b := range boxes {
+		hosts[b.Hostname] = true
+	}
+	return hosts
+}
+
 // newPairPromoter is the promoter of renames, each pair half's hostname to
 // its pair's promoted one.
 func newPairPromoter(renames map[string]string) *pairPromoter {
@@ -45,7 +100,7 @@ func (p *pairPromoter) promote(value string) string {
 // pairRenames maps every pair half's hostname that a group environment
 // renames to the runtime that runs its part there: a stage to its own part's,
 // the dev half to the first part's. A part the group environments leave out
-// renames nothing.
+// renames nothing; one a Draft adds is named by addDraftRenames.
 func pairRenames(runtimes []GroupRuntime, parts map[string][]groupPart) map[string]string {
 	renames := map[string]string{}
 	for _, r := range runtimes {

@@ -151,10 +151,13 @@ func composeGroupRecipeInputs(
 		pairReads.Go(func() { shape, _ = ops.FetchServiceShape(ctx, client, dev.svc.ServiceID) })
 		pairReads.Go(func() { devEnvs, devEnvsErr = groupRecipeServiceEnvs(ctx, client, dev.svc, stateDir) })
 		pairReads.Go(func() { stages, stagesErr = groupRecipeStages(ctx, client, m, live, stateDir) })
-		mains, offMain, err := groupRecipePartOffMain(ctx, pass, productionOfPass, m, dev, live)
+		mains, draft, offMain, err := groupRecipePartOffMain(ctx, pass, productionOfPass, m, dev, live)
 		pairReads.Wait()
 		if err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
+		}
+		if draft {
+			inputs.DraftParts = append(inputs.DraftParts, bundle.DraftPart{DevHostname: m.Hostname, Stages: m.StageHostnames()})
 		}
 		if offMain != "" {
 			warnings = append(warnings, offMain)
@@ -198,7 +201,6 @@ func composeGroupRecipeInputs(
 		// What was left out says why nothing is carried.
 		return bundle.GroupRecipeInputs{}, warnings, fmt.Errorf("no wired pair is still running in this project")
 	}
-
 	others, err := groupRecipeOtherServices(ctx, client, discovered.Services, metas, wired, stateDir, &inputs)
 	if err != nil {
 		return bundle.GroupRecipeInputs{}, nil, err
@@ -419,24 +421,24 @@ func (p recipeMainsOfPass) forPart(ctx context.Context, m *workflow.ServiceMeta,
 // so it is no part to propose back, and the Mate's own pool and stages are
 // what is left of it, said with what production runs of it as HQ read it
 // (takenOutProductionLine). A pair keyed by a dev service, or a pass reading
-// no main, is known.
+// no main, is known. draft: a Draft adds the part, and said says so.
 //
 // mains is what the pair is composed from (recipeMainsOfPass.forPart).
-func groupRecipePartOffMain(ctx context.Context, pass recipeMainsOfPass, production *recipeProductionOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (mains recipeMainsOfPass, said string, err error) {
+func groupRecipePartOffMain(ctx context.Context, pass recipeMainsOfPass, production *recipeProductionOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (mains recipeMainsOfPass, draft bool, said string, err error) {
 	mains, err = pass.forPart(ctx, m, dev, live)
 	if err != nil {
-		return mains, "", err
+		return mains, false, "", err
 	}
 	off, err := partOffMainOf(ctx, mains, m, dev, live)
 	switch {
 	case err != nil:
-		return mains, "", err
+		return mains, false, "", err
 	case off.draft:
-		return mains, fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup), nil
+		return mains, true, fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup), nil
 	case off.takenOut == nil:
-		return mains, "", nil
+		return mains, false, "", nil
 	}
-	return mains, fmt.Sprintf("%s is left out: main of %q no longer declares its stages' setups (%s), so its part was taken out of the app, and the change that took it out carried its tier entries' removal. Its dev pool %s and its stages %s are this Mate's own leftovers: ask the person, and with their consent delete each with zerops_delete, once no lease holds the pool — unless a Draft of yours adds the part back. %s",
+	return mains, false, fmt.Sprintf("%s is left out: main of %q no longer declares its stages' setups (%s), so its part was taken out of the app, and the change that took it out carried its tier entries' removal. Its dev pool %s and its stages %s are this Mate's own leftovers: ask the person, and with their consent delete each with zerops_delete, once no lease holds the pool — unless a Draft of yours adds the part back. %s",
 		m.Hostname, m.HQ.Repo, strings.Join(off.takenOut, ", "), m.Hostname, strings.Join(m.StageHostnames(), ", "), takenOutProductionLine(ctx, production, m.Stages)), nil
 }
 

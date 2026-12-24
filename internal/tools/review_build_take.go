@@ -76,6 +76,8 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) (previewPrepared, error) {
 	build, read := work.build, work.read()
 	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), asked: ops.Affecting{Stated: build.Selection}, mains: map[string]string{}}
+	recipe, _ := repoOf(build.Repos, hq.RecipeRepo)
+	prepared.values.recipe = hq.BuildRepo{Repo: hq.RecipeRepo, Head: recipe.Head, Main: cmp.Or(recipe.Main, previewMain(read, hq.RecipeRepo))}
 	var parts []hq.PreviewPart
 	mains := map[string]string{}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
@@ -308,6 +310,7 @@ func previewStandIns(ctx context.Context, values *previewValues, app string, par
 			return nil, err
 		}
 		standIns[part.Part] = standIn
+		values.standsIn[part.Part] = standIn.stage != nil
 	}
 	return standIns, nil
 }

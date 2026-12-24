@@ -899,8 +899,15 @@ func handedOverAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state
 	if err != nil {
 		return nil, handoverSaid{}, err
 	}
+	recipe := hq.BuildRepo{Repo: hq.RecipeRepo, Head: heads[hq.RecipeRepo]}
+	if row, err := state.Repo(hq.RecipeRepo); err == nil && row != nil && row.MainHead != nil {
+		recipe.Main = *row.MainHead
+	}
 	checked, err := handoverCopiesRefusal(ctx, deps, target, number, copies,
-		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts})
+		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts},
+		func(ctx context.Context, stage string) ([]platform.ServiceEnvVar, bool, error) {
+			return bornVariables(ctx, hqc, target.AppID, recipe, stage)
+		})
 	if err != nil {
 		return ask, checked, err
 	}
@@ -911,9 +918,9 @@ func handedOverAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state
 // handoverCopiesRefusal runs handoverConfigRefusal on the copy of each
 // repository the hand-over names, by repository; what it says of a copy other
 // than the addressed one, target's, names that copy first.
-func handoverCopiesRefusal(ctx context.Context, deps ops.LeaseDeps, target changeTarget, number int, copies map[string]descriptionCopy, asked ops.Affecting) (said handoverSaid, refusal error) {
+func handoverCopiesRefusal(ctx context.Context, deps ops.LeaseDeps, target changeTarget, number int, copies map[string]descriptionCopy, asked ops.Affecting, born bornReader) (said handoverSaid, refusal error) {
 	for _, repo := range slices.Sorted(maps.Keys(copies)) {
-		checked, err := handoverConfigRefusal(ctx, deps, target.AppID, repo, number, copies[repo], asked)
+		checked, err := handoverConfigRefusal(ctx, deps, target.AppID, repo, number, copies[repo], asked, born)
 		where := ""
 		if repo != target.Repo {
 			where = fmt.Sprintf("In %s, the copy of %s: ", copies[repo].name, repo)
@@ -1070,7 +1077,7 @@ func recipeBranchHanded(hqc hq.Client, appID, branch string, heads map[string]st
 // (handoverContainers); said is what those checks say without refusing. A copy
 // holding another branch, or a file not read, refuses nothing: the Accept
 // build reads the file.
-func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy, asked ops.Affecting) (said handoverSaid, refusal error) {
+func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo string, number int, held descriptionCopy, asked ops.Affecting, born bornReader) (said handoverSaid, refusal error) {
 	if deps.SSH == nil || held.checkout != "" {
 		return handoverSaid{}, nil
 	}
@@ -1085,7 +1092,7 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 	if refusal != nil {
 		return handoverSaid{}, refusal
 	}
-	deploys, refusal := handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, repo, number, held, asked))
+	deploys, refusal := handoverDeployChecks(ctx, deps, appID, repo, file, body, readHandoverCopy(ctx, deps, repo, number, held, asked, born))
 	said.reply += deploys
 	return said, refusal
 }
@@ -1093,11 +1100,35 @@ func handoverConfigRefusal(ctx context.Context, deps ops.LeaseDeps, appID, repo 
 // stageGivenValues are the values a main's preview (serviceID) reads beside its
 // setup's.
 func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string) (stageGiven, error) {
-	given := stageGiven{own: map[string]string{}, shared: map[string]string{}}
 	own, err := ops.FetchServiceUserEnvs(ctx, deps.Client, serviceID)
 	if err != nil {
-		return given, err
+		return stageGiven{}, err
 	}
+	return givenBeside(ctx, deps, own)
+}
+
+// bornStageValues are the values a main's preview the project does not run yet
+// reads beside its setup's once the merge creates it from its tier entry. With
+// no entry read there is nothing to hold an address, which is an error.
+func bornStageValues(ctx context.Context, deps ops.LeaseDeps, stage string, born bornReader) (stageGiven, error) {
+	if born == nil {
+		return stageGiven{}, errors.New("no recipe to read")
+	}
+	own, lists, err := born(ctx, stage)
+	if err != nil {
+		return stageGiven{}, err
+	}
+	if !lists {
+		return stageGiven{}, fmt.Errorf("no tier has an entry for %s", stage)
+	}
+	given, err := givenBeside(ctx, deps, own)
+	given.unborn = true
+	return given, err
+}
+
+// givenBeside is own, a stage's variables, with the project's.
+func givenBeside(ctx context.Context, deps ops.LeaseDeps, own []platform.ServiceEnvVar) (stageGiven, error) {
+	given := stageGiven{own: map[string]string{}, shared: map[string]string{}}
 	shared, err := inventory.FetchProjectEnvs(ctx, deps.Client, deps.ProjectID)
 	if err != nil {
 		return given, fmt.Errorf("read the project's variables: %w", err)
@@ -1119,7 +1150,8 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 // the change adds has no main's preview yet and an unrecorded setup is no
 // hostname-shaped guess: the Accept build checks both. What the Accept build
 // itself would refuse of held refuses here too (previewRefusal), for an added
-// part as for any other; a call only this Mate's project answers refuses for a
+// part as for any other, and so does a call its dev pool makes and its tier
+// entry has no address for (bornStageValues); a call only this Mate's project answers refuses for a
 // part that runs, whose stage can hold the variable instead (stageNamesRefusal),
 // and so does one its dev pool calls and its stage has no address of, or has
 // one its build misses (callerRefusal). An address of this project in the code
@@ -1188,6 +1220,14 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 				"Fix it in this copy, then commit, push and hand over again in this turn.")
 		}
 		if err != nil {
+			added := held
+			added.asked.Added = append(slices.Clone(held.asked.Added), hq.PartRef{Repo: repo, Part: stage.Hostname})
+			given := func(ctx context.Context) (stageGiven, error) {
+				return bornStageValues(ctx, deps, stage.Hostname, held.born)
+			}
+			if err := added.callerRefusal(ctx, file, body, poolSetupOf(metas, pool), stage, names, given); err != nil {
+				return "", err
+			}
 			continue
 		}
 		if err := held.stageNamesRefusal(ctx, file, body, stage, names); err != nil {

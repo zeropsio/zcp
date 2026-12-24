@@ -49,7 +49,7 @@ func TestHandover_HCDeclUnread_AnUnreadDeclarationIsNotNone(t *testing.T) {
 			deps := ops.LeaseDeps{SSH: ssh, Client: platform.NewMock().WithServices(services), ProjectID: "proj-1", StateDir: stateDir}
 			asked := ops.Affecting{Touched: []string{"web"}, Stated: []hq.PartRef{{Repo: "web", Part: tt.stated}}}
 			_, err := handoverDeployChecks(t.Context(), deps, "app-1", "web", "zerops.yaml", body,
-				readHandoverCopy(t.Context(), deps, "web", 7, descriptionCopy{name: "webpool-1", pool: "webpool"}, asked))
+				readHandoverCopy(t.Context(), deps, "web", 7, descriptionCopy{name: "webpool-1", pool: "webpool"}, asked, nil))
 			if (err != nil) != tt.refused || tt.refused && (!strings.Contains(err.Error(), "webstage") || !strings.Contains(err.Error(), "did not read")) {
 				t.Fatalf("got %v, want refused %v", err, tt.refused)
 			}

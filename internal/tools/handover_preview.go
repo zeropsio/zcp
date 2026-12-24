@@ -25,10 +25,10 @@ type handoverCopy struct {
 	unread      error  // why it did not read
 	// broughtIn: the change is the Draft the person's code was brought in on.
 	broughtIn bool
-	// repo is the copy's repository, and asked what says which parts the change
-	// changes, as its build reads it.
-	repo  string
-	asked ops.Affecting
+	// repo is the copy's repository, branch the change's, and asked what says
+	// which parts the change changes, as its build reads it.
+	repo, branch string
+	asked        ops.Affecting
 	// before reads the copy's zerops.yaml as main held it where the branch left
 	// main.
 	before func(ctx context.Context, file string) (string, error)
@@ -39,15 +39,23 @@ type handoverCopy struct {
 	addresses func(ctx context.Context, label string) (map[string][]string, error)
 	// names says whether the copy's committed code holds word.
 	names func(ctx context.Context, word string) (bool, error)
+	// born are the variables the merge gives a main's preview the project does
+	// not run yet; lists is false where no tier has an entry for it
+	// (bornVariables).
+	born bornReader
 }
+
+type bornReader func(ctx context.Context, stage string) (rows []platform.ServiceEnvVar, lists bool, err error)
 
 // stageGiven is what a main's preview reads beside its setup's: its service's
-// own variables and the project's, each by name.
+// own variables and the project's, each by name. unborn: the project does not
+// run it yet, and own are the ones the merge gives it.
 type stageGiven struct {
 	own, shared map[string]string
+	unborn      bool
 }
 
-func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting) handoverCopy {
+func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting, born bornReader) handoverCopy {
 	declaration, unread := ops.ReadDevServerDeclaration(ctx, deps.SSH, held.name, held.root)
 	return handoverCopy{
 		pool:        held.pool,
@@ -55,7 +63,9 @@ func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, numb
 		unread:      unread,
 		broughtIn:   workflow.BornOnDraft(deps.StateDir, number) != nil,
 		repo:        repo,
+		branch:      held.branch,
 		asked:       asked,
+		born:        born,
 		before: func(ctx context.Context, file string) (string, error) {
 			return ops.ReadConfigFileBeforeBranch(ctx, deps, held.name, held.root, file)
 		},
@@ -232,11 +242,16 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 			set = append(set, line)
 		}
 	}
+	way := fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s] sensitive=false.%s zcp writes each Preview, Stage and Production its own address there, which it cannot do in a hidden value.",
+		at.Hostname, strings.Join(set, ", "), taken)
+	if values.unborn {
+		way = unbornStageWay(at.Hostname, c.branch, strings.Join(set, ", ")) + taken
+	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s calls %s, and nothing gives %s, which the Preview, Stage and Production run as, that address. The Draft works, and the Preview could not reach the part.",
 			dev, file, strings.Join(said, ", "), at.Hostname),
-		fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s] sensitive=false.%s zcp writes each Preview, Stage and Production its own address there, which it cannot do in a hidden value. A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
-			at.Hostname, strings.Join(set, ", "), taken, at.SetupName))
+		fmt.Sprintf("%s A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
+			way, at.SetupName))
 }
 
 // buildMisses says that the build of setup in body misses name, a variable of

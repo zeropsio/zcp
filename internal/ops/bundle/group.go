@@ -164,8 +164,12 @@ type GroupRecipeInputs struct {
 	// DevValues also gives each stage the values its pair's dev half holds
 	// and it lacks (carryDevValues): a hand-over's composition, whose Draft
 	// takes of them what its code names.
-	DevValues       bool
-	Runtimes        []GroupRuntime
+	DevValues bool
+	Runtimes  []GroupRuntime
+	// DraftParts are the parts a Draft adds and main does not know yet, which
+	// no tier carries: a value naming one is still written with the name it
+	// gets there.
+	DraftParts      []DraftPart
 	ManagedServices []ManagedServiceEntry
 	// ProjectEnvs is the project's user-set variables, the platform's own and
 	// the control plane's already left out: every tier carries them in the
@@ -437,10 +441,12 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 	for _, host := range inputs.HAIncapable {
 		haIncapable[host] = true
 	}
+	renames := pairRenames(runtimes, parts)
+	addDraftRenames(renames, inputs.DraftParts, groupEnvironmentHosts(parts, managed, utilities, boxes))
 	plan := groupPlan{
 		inputs: inputs, runtimes: runtimes, utilities: utilities, mateOnly: mateOnly,
 		managed: managed, haIncapable: haIncapable, parts: parts, ranking: ranking,
-		promoter: newPairPromoter(pairRenames(runtimes, parts)),
+		promoter: newPairPromoter(renames),
 		boxes:    boxes, reader: reader, projectServices: projectServices,
 		mate: mate, releasedHosts: hostSet(inputs.ReleasedHosts),
 	}
