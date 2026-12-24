@@ -28,7 +28,7 @@ func TestAttachRollbackInfo_NilClient_NoOp(t *testing.T) {
 
 // WIRE-ROLLBACK — After a rollback to 1 and a new deploy, the version that ran
 // before is 1, not the higher number that was rolled away from.
-// witness: internal/ops/deploy_rollback.go | id == "" || at.After(last) → id == ""
+// witness: internal/ops/deploy_rollback.go | id == "" || at.After(last) → id == "" || at.Before(last)
 // witness: internal/ops/deploy_rollback.go | KeptAt:   v.LastUpdate, → KeptAt:   v.Created,
 func TestAttachRollbackInfo_WIRERollback_RunningPreviousAndCount(t *testing.T) {
 	t.Parallel()
