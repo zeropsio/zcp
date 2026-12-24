@@ -208,7 +208,7 @@ func TestCloseChange_HCSlotOpen_OpensTheWaitingBranchInTheFreedSlot(t *testing.T
 // #5, which holds it, so HQ refuses the close change_held; a change on a
 // task HQ refuses change_on_task. Each answer closes nothing and says what
 // holds the change, with no retry advised.
-// witness: internal/tools/hq_change_close.go | cmp.Or(refused.HeldBy, changeHolder(state, pick.Number)) → changeHolder(state, pick.Number)
+// witness: internal/tools/hq_change_close.go | cmp.Or(refused.HeldBy, changeHolder(state, pick.Number)) → cmp.Or(0, changeHolder(state, pick.Number))
 // witness: internal/tools/hq_change_close.go | case *accepted: → case !*accepted:
 // witness: internal/tools/hq_change_close.go | if c.State == hq.ChangeOpen && slices.ContainsFunc(c.Holds, → if false && slices.ContainsFunc(c.Holds,
 func TestCloseChange_HCHeldClose_AHeldChangeIsAFinalAnswer(t *testing.T) {
