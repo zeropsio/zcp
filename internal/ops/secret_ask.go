@@ -152,39 +152,47 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	}
 	ask.NotRunning = notRunning
 	ask.Generate = generate
-	if held, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held {
-		return &SecretAskResult{AlreadySet: &ask, NextActions: secretHeldWords(ask)}, nil
+	if held, shared, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held {
+		return &SecretAskResult{AlreadySet: &ask, NextActions: secretHeldWords(ask, shared)}, nil
 	}
 	return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
 }
 
-// environmentHolds reports whether the environment projectID holds key: the
-// service hostname's own, the project's for "". Case aside, as the platform
-// compares keys.
-func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (bool, error) {
-	serviceID := ""
+// environmentHolds reports whether the environment projectID holds key for the
+// service hostname, or for the project with "": the service's own, or a Shared
+// one, which every service reads too (shared) and which one of the service's
+// own would replace for it. Case aside, as the platform compares keys.
+func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (held, shared bool, err error) {
+	in := func(serviceID string) (bool, error) {
+		keys, err := src.VariableKeys(ctx, projectID, serviceID)
+		return slices.ContainsFunc(keys, func(held string) bool { return strings.EqualFold(held, key) }), err
+	}
 	if hostname != "" {
 		services, err := src.Services(ctx, projectID)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		i := slices.IndexFunc(services, func(s platform.ServiceStack) bool { return s.Name == hostname })
 		if i < 0 {
-			return false, invalid(fmt.Sprintf("no service %q there", hostname), "")
+			return false, false, invalid(fmt.Sprintf("no service %q there", hostname), "")
 		}
-		serviceID = services[i].ID
+		if own, err := in(services[i].ID); err != nil || own {
+			return own, false, err
+		}
 	}
-	keys, err := src.VariableKeys(ctx, projectID, serviceID)
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(keys, func(held string) bool { return strings.EqualFold(held, key) }), nil
+	held, err = in("")
+	return held, held, err
 }
 
-// secretHeldWords: nothing was asked, since the environment holds the key.
-func secretHeldWords(ask SecretAsk) string {
+// secretHeldWords: nothing was asked, since the environment holds the key,
+// among its Shared variables with shared.
+func secretHeldWords(ask SecretAsk, shared bool) string {
 	declared := ""
-	if ask.Scope == EnvRequestScopeService {
+	switch {
+	case ask.Scope != EnvRequestScopeService:
+	case shared:
+		declared = fmt.Sprintf("It is a Shared variable there, which %s reads too. ", ask.ServiceHostname)
+	default:
 		declared = fmt.Sprintf("HQ says only the name, which may be a line of %s's zerops.yaml: check that the line reads a value that is set. ", ask.ServiceHostname)
 	}
 	return fmt.Sprintf("%s is already set in %s, so nobody was asked: an answer would replace a value in use. "+

@@ -22,6 +22,7 @@ import (
 
 // witness: internal/tools/ask_tell.go | return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil → return AskHeldResult{Held: found || ask.AnsweredBy(now)}, nil
 // witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
+// witness: internal/tools/ask_tell.go | slices.Concat(keys, places[""]) → keys
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	const key = "KIOSK_GOOGLE_CLIENT_ID"
 	fake, _ := appObserveHQ(t)
@@ -44,7 +45,8 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		{"a new value over the one it replaces", AskedValue{Key: key, Replace: true}, false, false},
 		{"an environment's", AskedValue{Key: "log_level", Environment: "P_PROD"}, true, false},
 		{"an environment service's", AskedValue{Key: "DATABASE_PASSWORD", Service: "api", Environment: "P_PROD"}, true, false},
-		{"not the service's", AskedValue{Key: "LOG_LEVEL", Service: "api", Environment: "P_PROD"}, false, false},
+		{"a Shared one the service reads too", AskedValue{Key: "LOG_LEVEL", Service: "api", Environment: "P_PROD"}, true, false},
+		{"neither the service's nor Shared", AskedValue{Key: "OTHER", Service: "api", Environment: "P_PROD"}, false, false},
 		{"a key too long for its own label", AskedValue{Key: "OTHER_" + strings.Repeat("LONG_", 13) + "KEY"}, false, false},
 		{"a service not listed", AskedValue{Key: "LOG_LEVEL", Service: "web", Environment: "P_PROD"}, false, true},
 	} {

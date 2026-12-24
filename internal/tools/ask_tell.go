@@ -58,7 +58,8 @@ func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult
 		if !listed {
 			return AskHeldResult{}, errVariablesUnlisted
 		}
-		return AskHeldResult{Held: slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, asked.Key) })}, nil
+		// A service reads the environment's Shared variables too.
+		return AskHeldResult{Held: slices.ContainsFunc(slices.Concat(keys, places[""]), func(key string) bool { return strings.EqualFold(key, asked.Key) })}, nil
 	}
 	now, err := ops.EnvRequest(ctx, deps.Client, deps.RT.ProjectID, ops.EnvRequestInput{
 		Hostname: asked.Service, Project: asked.Service == "", Key: asked.Key, Label: "Asked value", Why: "whether it is set",

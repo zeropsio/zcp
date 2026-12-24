@@ -241,7 +241,7 @@ asks and tells zcp two things about them. No value is in either.
 `zcp ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json` answers
 whether an open ask's value is there now, whoever set it: the service's own with `--service`, else the
 project's; in the stage or production `--environment` names, as HQ observes it, else in the Mate's
-own project. `--replace` marks an ask for a new value over a held one of the Mate's own: held is then a value
+own project. In a stage or production a Shared value meets a service's ask too, since the service reads it. `--replace` marks an ask for a new value over a held one of the Mate's own: held is then a value
 written since the ask. It writes nothing.
 
 - Exit 0 answers `{"held":true}` or `{"held":false}`.

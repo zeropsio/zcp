@@ -148,7 +148,8 @@ func TestProposeSecretAsk_RefusesWhatIsNotThere(t *testing.T) {
 // the value the environment runs on, so a key it holds opens none; names that
 // could not be read ask as if it were not held.
 // witness: internal/ops/secret_ask.go | err == nil && held { → err != nil && held {
-// witness: internal/ops/secret_ask.go | keys, err := src.VariableKeys(ctx, projectID, serviceID) → keys, err := src.VariableKeys(ctx, projectID, serviceID[:0])
+// witness: internal/ops/secret_ask.go | own, err := in(services[i].ID); → own, err := in("");
+// witness: internal/ops/secret_ask.go | held, err = in("") → held = hostname == ""
 func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 	t.Parallel()
 	project := SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}
@@ -162,7 +163,8 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 	}{
 		{"the project holds it", project, map[string][]string{"pProd": {"auth_secret"}}, nil, true},
 		{"the service holds it", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, true},
-		{"the project holds it, the service does not", service, map[string][]string{"pStage": {"AUTH_SECRET"}}, nil, false},
+		{"Shared holds it, which the service reads", service, map[string][]string{"pStage": {"AUTH_SECRET"}}, nil, true},
+		{"another service holds it", service, map[string][]string{"sStageWeb": {"AUTH_SECRET"}}, nil, false},
 		{"unread", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, errors.New("refused"), false},
 	} {
 		app := newTestApp()
@@ -174,8 +176,11 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 		if held := got.AlreadySet != nil; held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
 			t.Errorf("%s: %+v, want held %t", tt.name, got, tt.held)
 		}
-		if ofService := tt.held && tt.in.Service != ""; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
+		if ofService := tt.keys["sStageApi"] != nil; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
 			t.Errorf("%s: %q, want a service's key said to be maybe a declared line", tt.name, got.NextActions)
+		}
+		if ofShared := tt.held && tt.keys["pStage"] != nil; ofShared != strings.Contains(got.NextActions, "a Shared variable there, which api reads too") {
+			t.Errorf("%s: %q, want a Shared key said to be one the service reads", tt.name, got.NextActions)
 		}
 	}
 }
