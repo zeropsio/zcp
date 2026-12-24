@@ -50,6 +50,7 @@ named, never aligned: tell the person, and change a key only when they ask.
 |---|---|
 | `pool-credential` | `API_TOKEN` and `ADMIN_TOKEN` are the pool's own orchestrator tokens. An app value under one of those names cannot sit on the pool: give it another name there and reference that name in the pool setup |
 | `pool-ssh-isolation` | the pool's own `sshIsolation`, set when it was imported |
+| `pool-env-isolation` | the dev service's `envIsolation`: a `none` would give every service the pool's tokens |
 | `zcp-owned` | a credential or setting zcp or the Mate app keeps for itself |
 | `pool-zerops-yaml` | the pool's deployed `zerops.yaml` sets the key, so no service env sits under it |
 | `platform` | a name Zerops keeps for itself |

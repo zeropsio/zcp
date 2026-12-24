@@ -248,6 +248,7 @@ func TestPoolMigrateEnv_ReservedAndZcpOwnedKeysNeverWritten(t *testing.T) {
 		"API_TOKEN":        PoolEnvReasonPoolCredential,
 		"ADMIN_TOKEN":      PoolEnvReasonPoolCredential,
 		"sshIsolation":     PoolEnvReasonPoolSSHIsolation,
+		"envIsolation":     PoolEnvReasonPoolEnvIsolation,
 		"ZCP_API_KEY":      PoolEnvReasonZcpOwned,
 		"ZCP_LAUNCH_TOKEN": PoolEnvReasonZcpOwned,
 		"GITEA_TOKEN":      PoolEnvReasonZcpOwned,

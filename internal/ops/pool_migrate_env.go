@@ -132,6 +132,9 @@ const (
 	// PoolEnvReasonPoolSSHIsolation: sshIsolation is the pool's own, set when
 	// it was imported.
 	PoolEnvReasonPoolSSHIsolation = "pool-ssh-isolation"
+	// PoolEnvReasonPoolEnvIsolation: envIsolation says who reads a service's
+	// variables, and a dev service's `none` would open the pool's tokens.
+	PoolEnvReasonPoolEnvIsolation = "pool-env-isolation"
 	// PoolEnvReasonZcpOwned: a credential or setting zcp or Mate keeps for
 	// itself.
 	PoolEnvReasonZcpOwned = "zcp-owned"
@@ -197,6 +200,8 @@ func poolEnvNeverCopied(key string) string {
 		return PoolEnvReasonPoolCredential
 	case key == poolSSHIsolationKey:
 		return PoolEnvReasonPoolSSHIsolation
+	case key == envIsolationKey:
+		return PoolEnvReasonPoolEnvIsolation
 	case key == GitTokenEnvKey:
 		return ""
 	case zcpOwnedEnvKeys[key] || IsVaultHidden(key):
