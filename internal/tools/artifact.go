@@ -47,7 +47,7 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 		Name: "zerops_artifact",
 		Description: "Share a page, report, PDF or static website: host a file or folder at a public link, update it there, or withdraw it. " +
 			"The one place to publish, never another host. Only when the person asks for a link or wants to send something out: " +
-			"anyone with the link opens it without signing in, so never include secrets or personal data. It loads only its own files and lasts 90 days. To show a page in the conversation, use zerops_publish_page.",
+			"anyone with the link opens it without signing in, so never include secrets, personal data or a repository of the person's code. It loads only its own files and lasts 90 days. To show a page in the conversation, use zerops_publish_page.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Publish at a public link",
 			DestructiveHint: boolPtr(true),

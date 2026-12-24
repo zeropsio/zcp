@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -68,8 +69,8 @@ type pooledBirth struct {
 	// draft is the Draft the parts ride on, once the birth wrote them onto
 	// it; nil while main holds their setups.
 	draft *planDraft
-	// history is the address outside GitHub whose history this birth
-	// brought in as main (landHistory); "" for none.
+	// history is the address outside GitHub, or the file, whose history this
+	// birth brought in as main (landHistory); "" for none.
 	history string
 	// main is what the birth read of the repository's main, which the
 	// person's first message is said from (birthOf).
@@ -77,6 +78,8 @@ type pooledBirth struct {
 	// named is the repository addresses the bootstrap's task names: their
 	// code comes in before anything is built (originNamedFirst).
 	named []namedAddress
+	// fromFile: this call says the code comes from a history file.
+	fromFile bool
 	// namedSince is when the bootstrap started: an address let go of
 	// before it holds nothing back.
 	namedSince time.Time
@@ -342,6 +345,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 		return convertError(err, WithRecoveryStatus())
 	}
 	birth.named = codeAddresses(state.Intent, input.Code)
+	birth.fromFile = namesFile(input.Code)
 	birth.namedSince, _ = time.Parse(time.RFC3339, state.CreatedAt)
 
 	begun := time.Now()
@@ -732,6 +736,9 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	}
 	switch state {
 	case ops.SeedMainWritten:
+		if err := b.fileHistoryIn(ctx, scratch, full, repository); err != nil {
+			return err
+		}
 		return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 	case ops.SeedMainUnborn:
 		return unbornMainRefusal(repos, full, repository)
@@ -743,6 +750,13 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		kept, err := keptOutsideGitHub(b.d.batch.stateDir, full, repository)
 		if err != nil {
 			return err
+		}
+		if kept != nil && onGitHub {
+			if path, file := kept.HistoryFile(); file {
+				return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+					fmt.Sprintf("%s is kept on GitHub, where Mate lands no first history: the one in %s cannot become its %s.", full, filepath.Base(path), hqBase),
+					"Nothing was opened, written or imported. Send the same call with a repository name of its own, whose code stays in Mate; the person can move it to GitHub later in the project's Code.")
+			}
 		}
 		switch {
 		case onGitHub:
@@ -914,7 +928,11 @@ func historyLandedLine(repository, url string) string {
 	if url == "" {
 		return ""
 	}
-	return fmt.Sprintf(" The main of %q already holds the history of %s, brought in at this birth before anything of Mate's own: that code is in, so never bring it in again (no remote, fetch, branch or Draft of it); a change to it is made on a lease's branch like any other.", repository, url)
+	line := fmt.Sprintf(" The main of %q already holds the history of %s, brought in at this birth before anything of Mate's own: that code is in, so never bring it in again (no remote, fetch, branch or Draft of it); a change to it is made on a lease's branch like any other.", repository, url)
+	if strings.HasSuffix(strings.ToLower(url), ".zip") {
+		line += " The zip's own files may be newer than its last commit: compare them with main, and bring what differs in on your Draft."
+	}
+	return line
 }
 
 // historyTitle is the title of the change that brings the history of an
@@ -927,8 +945,47 @@ func historyTitle(url string) string {
 	return string(title)
 }
 
+// historyFileTitle is the title of the change that brings a history file in.
+const historyFileTitle = "Bring in the code with its history"
+
+// fileHistoryIn refuses a call whose history file is no part of a main that
+// already holds code: two histories are never joined, and parts born over the
+// other code would say the file came in. The file of a call sent again is in
+// that main.
+func (b *pooledBirth) fileHistoryIn(ctx context.Context, scratch *hq.Scratch, full, repository string) error {
+	if !b.fromFile {
+		return nil
+	}
+	kept, err := keptOutsideGitHub(b.d.batch.stateDir, full, repository)
+	if err != nil || kept == nil {
+		return err
+	}
+	path, file := kept.HistoryFile()
+	if !file {
+		return nil
+	}
+	head, err := scratch.FetchFile(ctx, path, kept.Ref)
+	if err != nil {
+		return historyFileRefusal(path, err)
+	}
+	main, _, err := scratch.Fetch(ctx, hqBase)
+	if err != nil {
+		return pooledHQError("Could not read "+full+"'s "+hqBase+" from HQ", err)
+	}
+	in, err := scratch.IsAncestor(ctx, head, main)
+	if err != nil {
+		return pooledHQError("Could not compare "+full+"'s "+hqBase+" with the file's history", err)
+	}
+	if in {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("%s already holds code of its own, so the history in %s cannot become its %s.", full, filepath.Base(path), hqBase),
+		"Nothing was opened, written or imported. Send the same call with a repository name of its own for this code.")
+}
+
 // landHistory brings the history of kept, an address outside GitHub the
-// person kept in Mate for repository, in as its main while main is still
+// person kept in Mate for repository or a history file they attached, in as its main while main is still
 // HQ's empty first commit: the history is read from the address, pushed as
 // a change of its own and landed by HQ's Core, which makes a first change
 // carrying a history of its own main with nothing of its root lost
@@ -937,21 +994,37 @@ func historyTitle(url string) string {
 // nothing opened, for an address holding no commit; an address that does not
 // read refuses before anything is opened.
 func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string, kept workflow.HQOriginLetGoRecord) (bool, error) {
-	b.progress.say("reading the history of " + kept.URL)
-	head, err := scratch.FetchAddress(ctx, kept.URL, kept.Ref)
+	source := kept.URL
+	path, fromFile := kept.HistoryFile()
+	if fromFile {
+		source = "the file " + filepath.Base(path)
+	}
+	b.progress.say("reading the history of " + source)
+	var head string
+	var err error
+	if fromFile {
+		head, err = scratch.FetchFile(ctx, path, kept.Ref)
+	} else {
+		head, err = scratch.FetchAddress(ctx, kept.URL, kept.Ref)
+	}
 	switch {
+	case err != nil && fromFile:
+		return false, historyFileRefusal(path, err)
 	case errors.Is(err, hq.ErrAddressEmpty):
 		return false, nil
 	case err != nil:
 		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s's %s is empty and its code is kept in Mate from %s, whose history could not be read (%v).", full, hqBase, kept.URL, err),
-			fmt.Sprintf("Nothing was opened, written or imported. Mate reads only a repository anyone may read: once the address answers, send the same plan again. Should it stay unreadable (a private repository), new code gets a new repository name: plan into another repository, letting go of the address for it (`zerops_origin action=\"withdraw\" url=%q repo=\"<the new name>\"`), and its parts start from Mate's own setup.", kept.URL))
+			fmt.Sprintf("Nothing was opened, written or imported. Mate reads only a repository anyone may read: once the address answers, send the same plan again. Should it stay unreadable (a private repository), it is never made public for this: the person attaches it here as a git bundle (git bundle create app.bundle --all), whose path is the call's `code`. Without its history, new code gets a new repository name: plan into another repository, letting go of the address for it (`zerops_origin action=\"withdraw\" url=%q repo=\"<the new name>\"`), and its parts start from Mate's own setup.", kept.URL))
 	}
 	if err := b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository); err != nil {
 		return false, err
 	}
 	title := historyTitle(kept.URL)
-	b.progress.say("bringing the history of " + kept.URL + " into " + full)
+	if fromFile {
+		title = historyFileTitle
+	}
+	b.progress.say("bringing the history of " + source + " into " + full)
 	var opened hq.OpenedChange
 	if err := b.d.askHQ(ctx, b.progress, "the history's change", func(ctx context.Context) (err error) {
 		opened, err = repos.OpenChange(ctx, repository, title, "")
@@ -962,16 +1035,16 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 	change := opened.Change
 	if !opened.Created && change.Title != title {
 		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("%s's %s is empty. HQ returned this Mate's existing work #%d (%q), which is not the history's. The history of %s needs a change of its own.", full, hqBase, change.Number, change.Title, kept.URL),
+			fmt.Sprintf("%s's %s is empty. HQ returned this Mate's existing work #%d (%q), which is not the history's. The history of %s needs a change of its own.", full, hqBase, change.Number, change.Title, source),
 			fmt.Sprintf("Nothing was written to #%d and nothing was imported. Have a person settle #%d, then send the same plan again.", change.Number, change.Number))
 	}
 	if err := scratch.Push(ctx, head, change.Branch); err != nil {
-		return false, pooledHQError(fmt.Sprintf("Could not push the history of %s to #%d of %s", kept.URL, change.Number, full), err)
+		return false, pooledHQError(fmt.Sprintf("Could not push the history of %s to #%d of %s", source, change.Number, full), err)
 	}
 	b.progress.say(fmt.Sprintf("asking HQ to land #%d of %s", change.Number, full))
 	_, landErr := repos.SeedChange(ctx, change.Number)
 	if landErr == nil {
-		b.history = kept.URL
+		b.history = source
 		return true, nil
 	}
 	// A refused ask is not a failure by itself: the history may be main
@@ -979,11 +1052,11 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err == nil && found {
 		if onMain, err := scratch.IsAncestor(ctx, head, main); err == nil && onMain {
-			b.history = kept.URL
+			b.history = source
 			return true, nil
 		}
 	}
-	return false, pooledHQError(fmt.Sprintf("HQ did not land the history of %s as #%d of %s", kept.URL, change.Number, full), landErr)
+	return false, pooledHQError(fmt.Sprintf("HQ did not land the history of %s as #%d of %s", source, change.Number, full), landErr)
 }
 
 // repositoryAddressRe finds a repository's address in a task's words: an

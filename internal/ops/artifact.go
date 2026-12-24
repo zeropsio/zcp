@@ -24,6 +24,26 @@ func artifactRefusal(format string, args ...any) error {
 		"Publish one file, or a built folder with its index.html, such as dist: static files only.")
 }
 
+// codeRefusal refuses a repository at a public link: anyone with the link
+// would read the person's code and its whole history.
+func codeRefusal(path string) error {
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		path+" holds a repository with its history, and a public link shows it to anyone",
+		"Nothing was published. To start an app from it, pass its path as code to zerops_workflow action=\"start\" workflow=\"bootstrap\".")
+}
+
+// isGitDir is whether a folder is a bare repository, which hides nothing
+// behind a .git.
+func isGitDir(files []hq.ArtifactFile) bool {
+	head, objects := false, false
+	for _, f := range files {
+		dir, name := filepath.Split(f.Path)
+		head = head || (name == porcelainHead && strings.HasPrefix(string(f.Bytes), "ref: "))
+		objects = objects || strings.Contains("/"+dir, "/objects/")
+	}
+	return head && objects
+}
+
 // keptPage is a page zerops_publish_page keeps (PublishPage), its digest captured.
 var keptPage = regexp.MustCompile(`/\.zcp/state/` + pagesDir + `/page-([0-9a-f]+)\.html$`)
 
@@ -80,6 +100,9 @@ func ArtifactFiles(cwd, path string) (*ArtifactContent, error) {
 		if err != nil {
 			return nil, err
 		}
+		if hq.HoldsHistory(data) {
+			return nil, codeRefusal(path)
+		}
 		if kept := keptPage.FindStringSubmatch(filepath.ToSlash(root)); kept != nil {
 			content := &ArtifactContent{Files: []hq.ArtifactFile{{Path: "index.html", Bytes: append([]byte(pageHead), data...)}}}
 			// A page kept before its title was goes out as any file does.
@@ -125,11 +148,17 @@ func ArtifactFiles(cwd, path string) (*ArtifactContent, error) {
 		if err != nil {
 			return err
 		}
+		if hq.HoldsHistory(data) {
+			return codeRefusal(rel)
+		}
 		files = append(files, hq.ArtifactFile{Path: rel, Bytes: data})
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if isGitDir(files) {
+		return nil, codeRefusal(path)
 	}
 	if len(files) == 0 {
 		return nil, artifactRefusal("%s has no file to publish", path)

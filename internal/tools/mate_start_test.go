@@ -211,7 +211,7 @@ func TestMateStart_MSShort_WhatHasOneAnswerIsFilledIn(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_start.go | case codeNew: → case "none":
+// witness: internal/tools/mate_start.go | case code == codeNew, namesFile(code): → case namesFile(code):
 // witness: internal/tools/mate_start.go | if len(named) != 1 { → if false {
 func TestMateStart_MSCode_AnAddressOutsideGitHubIsKeptWithoutAsking(t *testing.T) {
 	t.Parallel()
@@ -250,6 +250,48 @@ func TestMateStart_MSCode_AnAddressOutsideGitHubIsKeptWithoutAsking(t *testing.T
 	var refused *platform.PlatformError
 	if err := takeOutsideCode(stateDir, "web", "the shop on GitLab"); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\"") {
 		t.Errorf("a code that is no address: %v", err)
+	}
+}
+
+// witness: internal/tools/mate_start.go | case code == codeNew, namesFile(code): → case code == codeNew:
+// witness: internal/tools/mate_start.go | if errors.As(err, &file) && file.NoHistory { → if false {
+// witness: internal/tools/mate_start.go | if err := workflow.DropHQOriginFiles(stateDir, repository); err != nil { → if err := error(nil); err != nil {
+func TestMateStart_MSFile_AnAttachedHistoryIsTheCode(t *testing.T) {
+	t.Parallel()
+	dir, stateDir := t.TempDir(), t.TempDir()
+	bundle, page := filepath.Join(dir, "thread#1.bundle"), filepath.Join(dir, "page.zip")
+	for path, body := range map[string]string{bundle: "# v2 git bundle\n", page: "PK\x05\x06" + strings.Repeat("\x00", 18)} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := codeAddresses("like https://github.com/acme/model", bundle); len(got) != 0 {
+		t.Errorf("an attached file comes from %v", got)
+	}
+	var refused *platform.PlatformError
+	if err := takeOutsideCode(stateDir, "app", page); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\" and bring its files") {
+		t.Errorf("a zip without a history: %v", err)
+	}
+	if err := takeOutsideCode(stateDir, "app", filepath.Join(dir, "gone.bundle")); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "git bundle create") {
+		t.Errorf("a file that is not there: %v", err)
+	}
+	for code, ref := range map[string]string{bundle: "", bundle + "#pages": "pages"} {
+		if err := takeOutsideCode(stateDir, "app", code); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := keptOutsideGitHub(stateDir, "acme/app", "app")
+		if err != nil || kept == nil {
+			t.Fatalf("%s: kept %+v: %v", code, kept, err)
+		}
+		if path, ok := kept.HistoryFile(); !ok || path != bundle || kept.Ref != ref {
+			t.Errorf("%s: kept %+v, want %s at %q", code, kept, bundle, ref)
+		}
+	}
+	if err := takeOutsideCode(stateDir, "app", codeNew); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := keptOutsideGitHub(stateDir, "acme/app", "app"); err != nil || kept != nil {
+		t.Errorf("new code still comes from %+v: %v", kept, err)
 	}
 }
 

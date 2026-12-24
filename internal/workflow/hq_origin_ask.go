@@ -166,6 +166,50 @@ func RecordHQOriginKept(stateDir string, ask HQOriginAsk) error {
 	return recordHQOriginLetGo(stateDir, ask, true, true, true)
 }
 
+// historyFileScheme marks a let-go record whose code comes from a file on this
+// Mate, a git bundle or a zip with its .git, instead of an address.
+const historyFileScheme = "file://"
+
+// HistoryFile is the file the record's code comes from, ok false for an
+// address.
+func (r HQOriginLetGoRecord) HistoryFile() (path string, ok bool) {
+	return strings.CutPrefix(r.URL, historyFileScheme)
+}
+
+// RecordHQOriginFile keeps that repo's code comes from the history file path,
+// from ref ("" for its HEAD), in place of any file named before.
+func RecordHQOriginFile(stateDir, repo, path, ref string) error {
+	if err := DropHQOriginFiles(stateDir, repo); err != nil {
+		return err
+	}
+	return RecordHQOriginKept(stateDir, HQOriginAsk{URL: historyFileScheme + path, Repo: repo, Ref: ref})
+}
+
+// DropHQOriginFiles ends every record of a history file for repo: a later call
+// says the code comes from elsewhere.
+func DropHQOriginFiles(stateDir, repo string) error {
+	letGo, err := HQOriginLetGo(stateDir, repo)
+	if err != nil {
+		return err
+	}
+	kept := slices.DeleteFunc(slices.Clone(letGo), func(l HQOriginLetGoRecord) bool { _, file := l.HistoryFile(); return file })
+	if len(kept) == len(letGo) {
+		return nil
+	}
+	return writeHQOriginLetGo(stateDir, repo, kept)
+}
+
+func writeHQOriginLetGo(stateDir, repo string, records []HQOriginLetGoRecord) error {
+	path := filepath.Join(stateDir, hqOriginLetGoDir, repo+".json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("origin let-go record mkdir: %w", err)
+	}
+	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, records); err != nil {
+		return fmt.Errorf("write origin let-go record: %w", err)
+	}
+	return nil
+}
+
 // HQOriginKept is a repository an address outside GitHub is kept in Mate for.
 // Unasked: zcp recorded it, so a withdrawal takes it back.
 type HQOriginKept struct {
@@ -239,11 +283,7 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unas
 		}
 		return true
 	})
-	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: at, Answered: answered, Unasked: unasked})
-	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, urls); err != nil {
-		return fmt.Errorf("write origin let-go record: %w", err)
-	}
-	return nil
+	return writeHQOriginLetGo(stateDir, ask.Repo, append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: at, Answered: answered, Unasked: unasked}))
 }
 
 // repoRecordName refuses a repository name that names no record of its own.

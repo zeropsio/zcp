@@ -97,3 +97,27 @@ func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *test
 		t.Errorf("a person's own page: %+v, %v", own, err)
 	}
 }
+
+// witness: internal/ops/artifact.go | if isGitDir(files) { → if false {
+// witness: internal/ops/artifact.go | 			return codeRefusal(rel) → 			return nil
+func TestArtifactFiles_AFCode_ARepositoryIsNeverPublished(t *testing.T) {
+	t.Parallel()
+	cwd := t.TempDir()
+	for path, body := range map[string]string{
+		"app.bundle":               "# v2 git bundle\n0000 HEAD\n",
+		"site/index.html":          "<p>",
+		"site/down/app.bundle":     "# v3 git bundle\n@object-format=sha1\n",
+		"app.git/HEAD":             "ref: refs/heads/main\n",
+		"app.git/objects/pack/one": "PACK",
+	} {
+		putFile(t, filepath.Join(cwd, path))
+		if err := os.WriteFile(filepath.Join(cwd, path), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"app.bundle", "site", "app.git"} {
+		if content, err := ArtifactFiles(cwd, path); err == nil || !strings.Contains(err.Error(), "repository") {
+			t.Errorf("%s: published %+v: %v, want a refusal", path, content, err)
+		}
+	}
+}

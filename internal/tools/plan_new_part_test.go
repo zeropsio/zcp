@@ -338,6 +338,68 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 	}
 }
 
+// witness: internal/tools/pooled_part.go | if err := b.fileHistoryIn(ctx, scratch, full, repository); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/pooled_part.go | 	if in { → 	if false {
+func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const history = "8e63e52814bcc93a68b819df7fdb60ecf1ef5439" // the bundle's HEAD, its second commit
+	bundle := filepath.Join(t.TempDir(), "app.bundle")
+	if err := os.WriteFile(bundle, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lab := newNewPartLabOn(t, false, nil)
+	lab.hq.mu.Lock()
+	lab.hq.lands = true
+	lab.hq.mu.Unlock()
+	if err := takeOutsideCode(lab.stateDir, "app", bundle); err != nil {
+		t.Fatal(err)
+	}
+	lab.birth.fromFile = true
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan with the attached history: %v", err)
+	}
+	main := lab.refHead("app", "refs/heads/main")
+	if kept := lab.refHead("app", main+"^2"); kept != history {
+		t.Errorf("main %s holds %s, want the file's history %s", main, kept, history)
+	}
+	if said := historyLandedLine("app", lab.birth.history); !strings.Contains(said, "app.bundle") || strings.Contains(said, "file://") {
+		t.Errorf("the answer says %q of the history", said)
+	}
+	// The same call again, its answer lost: main holds the history already.
+	if err := lab.plan(); err != nil {
+		t.Errorf("the same plan again: %v", err)
+	}
+	if again := lab.refHead("app", "refs/heads/main"); again != main {
+		t.Errorf("main moved from %s to %s", main, again)
+	}
+}
+
+// witness: internal/tools/pooled_part.go | 	if in { → 	if true {
+func TestPlanNewPart_PPFileHistory_AMainWithOtherCodeRefusesTheFile(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "app.bundle")
+	if err := os.WriteFile(bundle, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lab := newNewPartLabOn(t, false, map[string]string{"index.html": "<p>ours</p>\n"})
+	if err := takeOutsideCode(lab.stateDir, "app", bundle); err != nil {
+		t.Fatal(err)
+	}
+	lab.birth.fromFile = true
+	var refused *platform.PlatformError
+	if err := lab.plan(); !errors.As(err, &refused) || !strings.Contains(refused.Message, "already holds code of its own") {
+		t.Errorf("a file over other code: %v", err)
+	}
+}
+
 // NP-EMPTY-LEFT — A seed change an earlier release opened in an empty
 // repository kept on GitHub, which HQ refused to land, is closed when the
 // plan is sent again, and the parts ride on a new Draft cut from HQ's empty

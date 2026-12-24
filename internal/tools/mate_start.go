@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -205,30 +208,71 @@ func mateStartGuidance(ctx context.Context, engine *workflow.Engine, input Workf
 // the call's code says, else every address the task names. Code the agent
 // writes comes from none.
 func codeAddresses(intent, code string) []namedAddress {
-	switch code = strings.TrimSpace(code); code {
-	case "":
+	switch code = strings.TrimSpace(code); {
+	case code == "":
 		return repositoryAddresses(intent)
-	case codeNew:
+	case code == codeNew, namesFile(code):
 		return nil
 	}
 	return repositoryAddresses(code)
 }
 
+// namesFile is whether a call's code is a file on this Mate, by its path.
+func namesFile(code string) bool { return filepath.IsAbs(strings.TrimSpace(code)) }
+
+// codeFile is the history file code names, with the branch after "#" when no
+// file has the whole name.
+func codeFile(code string) (path, ref string) {
+	code = strings.TrimSpace(code)
+	if _, err := os.Stat(code); err == nil {
+		return code, ""
+	}
+	if i := strings.LastIndex(code, "#"); i > 0 {
+		return code[:i], code[i+1:]
+	}
+	return code, ""
+}
+
+// historyFileRefusal says why path gives repository no history and what does.
+func historyFileRefusal(path string, err error) error {
+	next := "Send the same call with code=\"<the path of a git bundle, or of a zip that holds the project's .git folder>\"; a branch of it goes after \"#\". A repository in another form on this Mate becomes one with git bundle create /tmp/app.bundle HEAD, run in it. When the person has only this file, ask them for a whole one (git bundle create app.bundle --all), or, if they do not need the history, bring its files in with code=\"new\"."
+	var file *hq.HistoryFileError
+	if errors.As(err, &file) && file.NoHistory {
+		next = "Send the same call with code=\"new\" and bring its files in as your own first change; tell the person the file held no history."
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("The file %s %v.", filepath.Base(path), err), "Nothing was opened, written or imported. "+next)
+}
+
 // takeOutsideCode records that repository's code comes from the address
-// outside GitHub code names, "" and codeNew for none: it can be kept in Mate
-// only, so nobody is asked, and the parts' birth lands its history as main
-// (keptOutsideGitHub). An address on GitHub waits for the person's answer
+// outside GitHub or the history file code names, "" and codeNew for none: it
+// can be kept in Mate only, so nobody is asked, and the parts' birth lands its
+// history as main (keptOutsideGitHub). A file named before holds no more once
+// a call says otherwise. An address on GitHub waits for the person's answer
 // (originNamedFirst).
 func takeOutsideCode(stateDir, repository, code string) error {
 	code = strings.TrimSpace(code)
-	if code == "" || code == codeNew {
+	if code == "" {
+		return nil
+	}
+	if namesFile(code) {
+		path, ref := codeFile(code)
+		if _, err := hq.ReadHistoryFile(path); err != nil {
+			return historyFileRefusal(path, err)
+		}
+		return workflow.RecordHQOriginFile(stateDir, repository, path, ref)
+	}
+	if err := workflow.DropHQOriginFiles(stateDir, repository); err != nil {
+		return err
+	}
+	if code == codeNew {
 		return nil
 	}
 	named := repositoryAddresses(code)
 	if len(named) != 1 {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("code=%q is no repository's address.", code),
-			"Nothing was opened, written or imported. Send the same call with code=\"new\" when you write the code, or with the https address of the one repository it comes from (one outside GitHub, GitLab, Bitbucket and Codeberg ends in .git).")
+			"Nothing was opened, written or imported. Send the same call with code=\"new\" when you write the code, or with the https address of the one repository it comes from (one outside GitHub, GitLab, Bitbucket and Codeberg ends in .git), or the path of the git bundle or zip the person attached.")
 	}
 	if ops.IsGitHubRepository(named[0].URL) {
 		return nil
