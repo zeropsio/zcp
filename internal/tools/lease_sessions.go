@@ -92,7 +92,7 @@ func recordLeaseSessions(stateDir string, views []ops.LeaseView) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			continue
 		}
-		pruneLeaseSessions(dir, v.AcquiredAt)
+		removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt != v.AcquiredAt })
 		s := leaseSession{AcquiredAt: v.AcquiredAt, PID: pid, Start: workflow.CurrentProcessStartTime(), At: now, Reused: v.Reused, Serving: serving}
 		path := filepath.Join(dir, strconv.Itoa(pid)+".json")
 		if kept, ok := readLeaseSession(path); ok && kept.AcquiredAt == v.AcquiredAt && !kept.Reused {
@@ -109,12 +109,12 @@ func recordLeaseSessions(stateDir string, views []ops.LeaseView) {
 	}
 }
 
-// pruneLeaseSessions removes the records in dir of another lease than the
-// one acquired at acquiredAt.
-func pruneLeaseSessions(dir, acquiredAt string) {
+// removeLeaseSessions removes the records in dir of each lease whose acquire
+// time of says so.
+func removeLeaseSessions(dir string, of func(acquiredAt string) bool) {
 	paths, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	for _, path := range paths {
-		if s, ok := readLeaseSession(path); ok && s.AcquiredAt != acquiredAt {
+		if s, ok := readLeaseSession(path); ok && of(s.AcquiredAt) {
 			_ = os.Remove(path)
 		}
 	}
@@ -178,27 +178,21 @@ func readLeaseSessions(stateDir, alias string) []leaseSession {
 	return out
 }
 
-// forgetLeaseSessions removes, best-effort, the session records of each
-// released lease.
-func forgetLeaseSessions(stateDir string, aliases []string) {
+// forgetLeaseSessions removes, best-effort, the session records of each lease
+// a release answered gone — released or lost — never of one it left held, nor
+// of a lease acquired since under the same alias.
+func forgetLeaseSessions(stateDir string, views []ops.LeaseView) {
 	if stateDir == "" {
 		return
 	}
-	for _, alias := range aliases {
-		_ = os.RemoveAll(filepath.Join(stateDir, leaseSessionsDir, alias))
-	}
-}
-
-// releasedAliases is the aliases of the views a release answered gone —
-// released or lost — never one it left held.
-func releasedAliases(views []ops.LeaseView) []string {
-	var out []string
 	for _, v := range views {
-		if v.ReleaseOutcome() != "" {
-			out = append(out, v.Alias)
+		if v.ReleaseOutcome() == "" {
+			continue
 		}
+		dir := filepath.Join(stateDir, leaseSessionsDir, v.Alias)
+		removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt == v.AcquiredAt })
+		_ = os.Remove(dir) // kept while a record is left in it
 	}
-	return out
 }
 
 // leaseSessionsSharing is how many live sessions other than the acquirer's

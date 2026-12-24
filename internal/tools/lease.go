@@ -550,7 +550,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 	acquire := func(start ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
 		out, err := ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
 		for _, take := range out.Took {
-			forgetLeaseSessions(deps.StateDir, take.Aliases())
+			forgetLeaseSessions(deps.StateDir, take.Leases)
 		}
 		idle = append(idle, out.Took...)
 		return out, err
@@ -670,7 +670,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				if err != nil {
 					return convertError(err), nil, nil
 				}
-				forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
+				forgetLeaseSessions(stateDir, change.Leases)
 				return jsonResult(leaseToolResult{
 					Action: input.Action, Leases: append([]ops.LeaseView{}, change.Leases...), Rewired: change.Rewired,
 					NextActions: joinNext(leaseEndedNext(change.Ended), leaseReleaseBranchNext(change.Leases, input.Branch, input.Repo, force), leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
@@ -685,7 +685,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			if err != nil {
 				return convertError(withLeaseSSHStderr(err)), nil, nil
 			}
-			forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
+			forgetLeaseSessions(stateDir, change.Leases)
 			return jsonResult(leaseToolResult{
 				Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, NextActions: joinNext(leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
 			}), nil, nil

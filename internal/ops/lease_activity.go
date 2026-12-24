@@ -46,12 +46,13 @@ const leasePreviewReadSeconds = 2
 // (leaseUnsavedFilesCommand, leaseUnpushedCommand), each after its marker, so
 // status and release agree on what is unsaved. Every git call runs with
 // GIT_OPTIONAL_LOCKS=0 (leaseGitRead): the read writes nothing into the
-// checkout, and works while another git holds .git/index.lock. Last, after
-// its marker and whatever the checkout part did, the supervisor's preview
-// activity (leasePreviewCommand); the read exits with the checkout part's
-// status, so a failed git read stays the read's failure.
+// checkout, and works while another git holds .git/index.lock. Then, whatever
+// the checkout part did, what only the copy holds (leaseOnlyHereCommand) and,
+// after its marker, the supervisor's preview activity (leasePreviewCommand);
+// the read exits with the checkout part's status, so a failed git read stays
+// the read's failure.
 func leaseActivityCommand() string {
-	return leaseCheckoutFactsCommand() + "; rc=$?; echo " + shellQuote(leasePreviewMarker) + "; " + leasePreviewCommand() + "; exit $rc"
+	return leaseCheckoutFactsCommand() + "; rc=$?; " + leaseOnlyHereCommand() + "; echo " + shellQuote(leasePreviewMarker) + "; " + leasePreviewCommand() + "; exit $rc"
 }
 
 // leaseCheckoutFactsCommand is the checkout portion of the same status read,
@@ -109,7 +110,7 @@ func readLeaseActivities(ctx context.Context, d LeaseDeps, records []leaseRecord
 		}
 		reads.Go(func() {
 			r := readLeaseFacts(ctx, d, rec)
-			v.Activity, v.Unsaved, v.overlay, v.NotAnswering = r.activity, r.unsaved, r.overlay, r.notAnswering
+			v.Activity, v.Unsaved, v.onlyHere, v.overlay, v.NotAnswering = r.activity, r.unsaved, r.onlyHere, r.overlay, r.notAnswering
 		})
 	}
 	reads.Wait()
@@ -144,6 +145,7 @@ func readLeaseActivity(ctx context.Context, d LeaseDeps, rec leaseRecord) (*topo
 type leaseFacts struct {
 	activity *topology.LeaseActivity
 	unsaved  *topology.LeaseUnsaved
+	onlyHere *onlyHere
 	overlay  *leaseOverlay
 	// notAnswering is why the container did not answer the read
 	// (leaseNotAnswering), "" when it did.
@@ -203,7 +205,7 @@ func readLeaseFactsCommand(ctx context.Context, d LeaseDeps, rec leaseRecord, co
 	}
 	act.Note = joinNotes(notes...)
 	why, _ := leaseNotAnswering(err)
-	return leaseFacts{activity: act, unsaved: unsaved, overlay: overlay, notAnswering: why}
+	return leaseFacts{activity: act, unsaved: unsaved, onlyHere: parseOnlyHere(r.onlyHere), overlay: overlay, notAnswering: why}
 }
 
 // checkoutRead is the read's answer split at its markers.
@@ -212,17 +214,18 @@ type checkoutRead struct {
 	activityFields string // its two fields, as answered
 	statusSeen     bool   // the guard's git status began
 	unpushedSeen   bool   // the guard's unpushed count began
+	onlyHereSeen   bool   // the only-here part began
 	previewSeen    bool   // the supervisor part began
 	// before, status and unpushed are what came before the activity line (or
 	// between it and git status), from git status, and from the count —
-	// stderr included, as ssh hands them over together; preview is the
-	// supervisor part, wherever the checkout part stopped.
-	before, status, unpushed, preview string
+	// stderr included, as ssh hands them over together; onlyHere and preview
+	// are those parts, wherever the checkout part stopped.
+	before, status, unpushed, onlyHere, preview string
 }
 
 func splitCheckoutRead(out string) checkoutRead {
 	var r checkoutRead
-	var before, status, unpushed, preview []string
+	var before, status, unpushed, onlyHere, preview []string
 	part := &before
 	for line := range strings.SplitSeq(out, "\n") {
 		trimmed := strings.TrimRight(line, "\r")
@@ -231,6 +234,10 @@ func splitCheckoutRead(out string) checkoutRead {
 			preview = append(preview, line)
 		case trimmed == leasePreviewMarker:
 			r.previewSeen = true
+		case r.onlyHereSeen:
+			onlyHere = append(onlyHere, line)
+		case trimmed == leaseOnlyHereMarker:
+			r.onlyHereSeen = true
 		case !r.activity && strings.HasPrefix(trimmed, leaseActivityMarker):
 			r.activity, r.activityFields = true, strings.TrimPrefix(trimmed, leaseActivityMarker)
 		case r.activity && !r.statusSeen && trimmed == leaseStatusMarker:
@@ -242,7 +249,7 @@ func splitCheckoutRead(out string) checkoutRead {
 		}
 	}
 	r.before, r.status, r.unpushed = strings.Join(before, "\n"), strings.Join(status, "\n"), strings.Join(unpushed, "\n")
-	r.preview = strings.Join(preview, "\n")
+	r.onlyHere, r.preview = strings.Join(onlyHere, "\n"), strings.Join(preview, "\n")
 	return r
 }
 
@@ -385,9 +392,6 @@ func (w unsavedWork) view() *topology.LeaseUnsaved {
 // status marks it idle (DP-25): 24 h, the owner's answer. Only an acquire of
 // a full pool releases a lease for it (DP-9).
 const leaseIdleAfter = 24 * time.Hour
-
-// leaseReleaseTakes is what every release takes that no guard reads.
-const leaseReleaseTakes = "Files git ignores and stashes go with any release."
 
 // LeaseIdle marks a lease zcp holds that nothing has happened in for
 // leaseIdleAfter (DP-25).
@@ -546,8 +550,9 @@ func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
 
 // idleNext is what an idle lease — or an idle group, held — names: with
 // nothing any of them would lose, the release (the branch's, for a group of
-// several held leases); otherwise what each holds and how to keep it. Never a
-// forced release.
+// several held leases); with files only the copies hold, or not checked, those
+// and the release once the person agrees; with unsaved work, what each holds
+// and how to keep it. Never a forced release.
 func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet time.Duration) string {
 	onHQ := false
 	for _, r := range g.records {
@@ -558,23 +563,28 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 		v := views[held[0]]
 		if u := v.Unsaved; u.FileCount > 0 || u.UnpushedCommits > 0 {
 			return fmt.Sprintf("Nothing has happened in %s for %s, but a release would lose %s. %s. Or park it, to stop its container and keep everything in it: %s.",
-				v.Alias, ago, describeUnsaved(u.Files, u.FileCount, u.UnpushedCommits), saveWorkHint(onHQ, "the container"), LeaseParkCall(v.Alias))
+				v.Alias, ago, wouldLose(v), saveWorkHint(onHQ, "the container"), LeaseParkCall(v.Alias))
 		}
-		return fmt.Sprintf("Nothing has happened in %s for %s and it holds no uncommitted, untracked or unpushed work: %s frees its container. %s",
-			v.Alias, ago, leaseReleaseCallOf(v.Alias, v.Branch), leaseReleaseTakes)
+		if cost := v.onlyHere.releaseCost(); cost != "" {
+			return fmt.Sprintf("Nothing has happened in %s for %s and it holds no uncommitted, untracked or unpushed work, but %s. Ask the person before %s. Or park it, to stop its container and keep everything in it: %s.",
+				v.Alias, ago, cost, leaseReleaseCallOf(v.Alias, v.Branch), LeaseParkCall(v.Alias))
+		}
+		return fmt.Sprintf("Nothing has happened in %s for %s and it holds no uncommitted, untracked or unpushed work: %s frees its container.",
+			v.Alias, ago, leaseReleaseCallOf(v.Alias, v.Branch))
 	}
 	aliases := make([]string, 0, len(held))
 	states := make([]string, 0, len(held))
-	unsaved := false
+	unsaved, ask := false, false
 	for _, i := range held {
 		v := views[i]
 		aliases = append(aliases, v.Alias)
-		if u := v.Unsaved; u.FileCount > 0 || u.UnpushedCommits > 0 {
-			unsaved = true
-			states = append(states, v.Alias+" holds "+describeUnsaved(u.Files, u.FileCount, u.UnpushedCommits))
-			continue
+		state := v.Alias + " holds " + cmp.Or(wouldLose(v), "no unsaved work")
+		if v.onlyHere == nil {
+			state += ", " + ignoredNotChecked
 		}
-		states = append(states, v.Alias+" holds no unsaved work")
+		states = append(states, state)
+		unsaved = unsaved || v.Unsaved.FileCount > 0 || v.Unsaved.UnpushedCommits > 0
+		ask = ask || !v.onlyHere.none()
 	}
 	if unsaved {
 		return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s, but a release would lose what they hold: %s. %s. Or park each, to stop its container and keep everything in it: %s for each of them.",
@@ -584,8 +594,19 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 	if g.ambiguous {
 		repo = g.repo
 	}
-	return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s and none holds uncommitted, untracked or unpushed work: %s releases them all. %s",
-		g.branch, joinAnd(aliases), ago, LeaseReleaseBranchCall(g.branch, repo, false), leaseReleaseTakes)
+	if ask {
+		return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s and none holds uncommitted, untracked or unpushed work, but a release deletes for good what only the copies hold: %s. Ask the person before %s. Or park each, to stop its container and keep everything in it: %s for each of them.",
+			g.branch, joinAnd(aliases), ago, strings.Join(states, "; "), LeaseReleaseBranchCall(g.branch, repo, false), LeaseParkCall("<alias>"))
+	}
+	return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s and none holds uncommitted, untracked or unpushed work: %s releases them all.",
+		g.branch, joinAnd(aliases), ago, LeaseReleaseBranchCall(g.branch, repo, false))
+}
+
+// wouldLose is what a release of v would lose: its unsaved work, and what only
+// the copy holds.
+func wouldLose(v LeaseView) string {
+	parts := []string{describeUnsaved(v.Unsaved.Files, v.Unsaved.FileCount, v.Unsaved.UnpushedCommits), v.onlyHere.text()}
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " and ")
 }
 
 // agoText says how long d is: under an hour, whole hours below two days,
@@ -646,7 +667,7 @@ func activitySummary(v LeaseView, now time.Time) string {
 		if u.UnpushedCommits > 0 {
 			parts = append(parts, fmt.Sprintf("%d commit(s) on no remote branch", u.UnpushedCommits))
 		}
-		what = cmp.Or(strings.Join(parts, " and "), "nothing unsaved")
+		what = v.onlyHere.beside(strings.Join(parts, " and "))
 	}
 	return v.Alias + " — " + when + ", " + what
 }

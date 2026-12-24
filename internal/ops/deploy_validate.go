@@ -486,6 +486,7 @@ type zeropsYmlBuild struct {
 	DeployFiles     any               `yaml:"deployFiles"`     // string or []string — Zerops accepts both
 	EnvVariables    map[string]string `yaml:"envVariables"`    // build-scope env (caught by CheckReservedEnvNames)
 	AddToRunPrepare any               `yaml:"addToRunPrepare"` // string or []string — what reaches run.prepareCommands
+	Cache           any               `yaml:"cache"`           // bool, string or []string
 }
 
 // deployFilesList normalizes DeployFiles to []string regardless of YAML format.

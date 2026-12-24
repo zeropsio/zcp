@@ -46,7 +46,7 @@ func settledRelease(deps ops.LeaseDeps) leaseBranchRelease {
 			}
 		}
 		change, err := release(ctx, deps, repo, branch, head, confirm)
-		forgetLeaseSessions(stateDir, releasedAliases(change.Leases))
+		forgetLeaseSessions(stateDir, change.Leases)
 		return change, leaseBranchReleaseError(err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -36,11 +37,54 @@ func (o *leavingOrch) Acquire(ctx context.Context, req platform.SwarmAcquireRequ
 	return o.warmOrch.Acquire(ctx, req)
 }
 
-// witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && noStash(ctx, d, rec) → return releasable(v)
+// idlePool is devpool, full with two copies: #4 is another holder's and #5 is
+// zcp's own. Its removed container stays listed with stay.
+type idlePool struct {
+	*warmFixture
+
+	orch *leavingOrch
+	// other is #4.
+	other *warmBox
+}
+
+func newIdlePool(t *testing.T, stay bool) idlePool {
+	t.Helper()
+	orch := &leavingOrch{warmOrch: newWarmOrch(2), stay: stay}
+	other := orch.add(4, leaseLockReserved, true, false, 1)
+	orch.add(5, leaseLockReserved, true, false, 1).lease = testLease
+	wf := newWarmFixture(t, orch.warmOrch)
+	wf.servePorts(previewPorts)
+	wf.deps.Swarm = func(string, string) SwarmAPI { return orch }
+	wf.deps.Now = func() time.Time { return idleNow }
+	wf.deps.MateEnabled, wf.deps.Env = true, mateLiveEnv
+	wf.deps.HQAddress = func() string { return "https://hq.example.test" }
+	return idlePool{warmFixture: wf, orch: orch, other: other}
+}
+
+// hold records container as zcp's lease number in pool, of branch in repo.
+func (p idlePool) hold(t *testing.T, number int64, container, pool, repo, branch, holder string) {
+	t.Helper()
+	rec := leaseRecord{PoolHostname: pool, PoolServiceID: "svc-pool", ContainerID: container, ContainerNumber: number,
+		ContainerHostname: nodeHostname(number), Lease: testLease, Branch: branch, Repo: "https://hq.example.test/git/org/app/" + repo, HolderID: holder,
+		HQ: &hq.RepoRef{AppID: "app", Repo: repo}, AcquiredAt: daysAgo(5).Format(time.RFC3339)}
+	if err := writeLeaseRecord(p.stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p idlePool) acquire(t *testing.T) (LeaseAcquireOutcome, error) {
+	t.Helper()
+	return LeaseAcquireStart(t.Context(), p.deps, []string{testPoolHost}, testRepo, "new-work", "", LeaseStartRequest{})
+}
+
+func daysAgo(n float64) time.Time {
+	return idleNow.Add(-time.Duration(n * 24 * float64(time.Hour)))
+}
+
+// witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && facts.onlyHere.none() → return releasable(v)
+// witness: internal/ops/pool_idle_take.go | || !releasable(v) || !v.onlyHere.none() { → || !releasable(v) {
 func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 	t.Parallel()
-	const app = "https://hq.example.test/git/org/app/"
-	days := func(n float64) time.Time { return idleNow.Add(-time.Duration(n * 24 * float64(time.Hour))) }
 	for _, tt := range []struct {
 		name string
 		// The idle candidate's facts, as its checkout answers them.
@@ -48,7 +92,9 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 		files       []string
 		unpushed    int
 		connections int
-		stash       string
+		here        []string // what only the copy holds, as its read answers it
+		hereExit    int
+		later       []string // here, once the acquire read it a first time
 		unread      bool
 		talks       bool
 		unknown     bool
@@ -56,49 +102,40 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 		holder      string
 		take        bool
 	}{
-		{name: "idle for days", changed: days(3), take: true},
-		{name: "used today", changed: days(0.9)},
-		{name: "unsaved file", changed: days(3), files: []string{"?? notes.md"}},
-		{name: "unpushed commit", changed: days(3), unpushed: 1},
-		{name: "stash", changed: days(3), stash: "3f1c commit\trefs/stash\n"},
-		{name: "open preview", changed: days(3), connections: 1},
-		{name: "unread", changed: days(3), unread: true},
-		{name: "its conversation talks", changed: days(3), talks: true},
-		{name: "a zcp that knows no conversations", changed: days(3), unknown: true},
-		{name: "the change's other copy is idle too", changed: days(3), sibling: days(2), take: true},
-		{name: "the change's other copy is in use", changed: days(3), sibling: days(0.1)},
-		{name: "a crew's copy", changed: days(3), holder: "crew-run"},
+		{name: "idle for days", changed: daysAgo(3), take: true},
+		{name: "used today", changed: daysAgo(0.9)},
+		{name: "unsaved file", changed: daysAgo(3), files: []string{"?? notes.md"}},
+		{name: "unpushed commit", changed: daysAgo(3), unpushed: 1},
+		{name: "stash", changed: daysAgo(3), here: []string{"refs/stash"}},
+		{name: "uploads git ignores", changed: daysAgo(3), here: []string{"!! uploads/"}},
+		{name: "uploads put there meanwhile", changed: daysAgo(3), later: []string{"!! uploads/"}},
+		{name: "what git ignores was not read", changed: daysAgo(3), hereExit: 128},
+		{name: "ignored, and an install or a build writes it again", changed: daysAgo(3), take: true, here: []string{
+			"!! node_modules/", "!! apps/web/node_modules/", "!! next-env.d.ts", "!! .next/", "!! storage/cache/", "!! public/app/",
+			"@@zcp-file zerops.yaml", "zerops:", "  - setup: app", "    build:", "      cache: [node_modules, storage/cache]", "      deployFiles:", "        - ./public/app/~", "        - ./"}},
+		{name: "open preview", changed: daysAgo(3), connections: 1},
+		{name: "unread", changed: daysAgo(3), unread: true},
+		{name: "its conversation talks", changed: daysAgo(3), talks: true},
+		{name: "a zcp that knows no conversations", changed: daysAgo(3), unknown: true},
+		{name: "the change's other copy is idle too", changed: daysAgo(3), sibling: daysAgo(2), take: true},
+		{name: "the change's other copy is in use", changed: daysAgo(3), sibling: daysAgo(0.1)},
+		{name: "a crew's copy", changed: daysAgo(3), holder: "crew-run"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				orch := &leavingOrch{warmOrch: newWarmOrch(2)}
-				orch.add(4, leaseLockReserved, true, false, 1) // another holder's
-				orch.add(5, leaseLockReserved, true, false, 1).lease = testLease
-				wf := newWarmFixture(t, orch.warmOrch)
-				wf.servePorts(previewPorts)
-				wf.deps.Swarm = func(string, string) SwarmAPI { return orch }
-				wf.deps.Now = func() time.Time { return idleNow }
-				wf.deps.MateEnabled, wf.deps.Env = true, mateLiveEnv
-				wf.deps.HQAddress = func() string { return "https://hq.example.test" }
-				hold := func(number int64, pool, repo, branch, holder string) {
-					rec := leaseRecord{PoolHostname: pool, PoolServiceID: "svc-pool", ContainerID: "c-5", ContainerNumber: number,
-						ContainerHostname: nodeHostname(number), Lease: testLease, Branch: branch, Repo: app + repo, HolderID: holder,
-						HQ: &hq.RepoRef{AppID: "app", Repo: repo}, AcquiredAt: days(5).Format(time.RFC3339)}
-					if err := writeLeaseRecord(wf.stateDir, rec); err != nil {
-						t.Fatal(err)
-					}
-				}
-				hold(5, testPoolHost, "web", "office-hours", tt.holder)
+				p := newIdlePool(t, false)
+				p.hold(t, 5, "c-5", testPoolHost, "web", "office-hours", tt.holder)
 				if !tt.sibling.IsZero() {
-					hold(9, "apipool", "api", "office-hours", "")
+					p.hold(t, 9, "c-5", "apipool", "api", "office-hours", "")
 				}
 				if !tt.unknown {
-					wf.deps.ConversationsSilent = func(lease LeaseTargetInfo, since time.Time) bool {
-						return !tt.talks && lease.AcquiredAt != "" && since.Equal(days(1))
+					p.deps.ConversationsSilent = func(lease LeaseTargetInfo, since time.Time) bool {
+						return !tt.talks && lease.AcquiredAt != "" && since.Equal(daysAgo(1))
 					}
 				}
-				wf.deps.SSH = &ctxSSH{fn: func(_ context.Context, host, command string) ([]byte, error) {
+				var reads atomic.Int32
+				p.deps.SSH = &ctxSSH{fn: func(_ context.Context, host, command string) ([]byte, error) {
 					changed := tt.changed
 					if host == "apipool-9" {
 						changed = tt.sibling
@@ -109,18 +146,21 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 					case tt.unread:
 						return nil, errors.New("checkout unavailable")
 					case command == leaseActivityCommand():
-						return []byte(idleAnswer(changed, tt.files, tt.unpushed, time.Time{}, tt.connections)), nil
-					case command == leaseStashCommand():
-						return []byte(tt.stash), nil
+						here := tt.here
+						if reads.Add(1) > 1 && tt.later != nil {
+							here = tt.later
+						}
+						answer := idleAnswer(changed, tt.files, tt.unpushed, time.Time{}, tt.connections)
+						return []byte(strings.Replace(answer, onlyHerePart(0), onlyHerePart(tt.hereExit, here...), 1)), nil
 					case command == leaseUnpushedCommand():
 						return []byte("0"), nil
 					}
 					return nil, nil
 				}}
 
-				out, err := LeaseAcquireStart(t.Context(), wf.deps, []string{testPoolHost}, testRepo, "new-work", "", LeaseStartRequest{})
+				out, err := p.acquire(t)
 
-				_, deletes, _ := orch.log()
+				_, deletes, _ := p.orch.log()
 				if !tt.take {
 					var full *LeasePoolFullError
 					if !errors.As(err, &full) || len(deletes) != 0 || len(out.Took) != 0 {
@@ -137,21 +177,67 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 				if len(out.Took) != 1 || out.Took[0].Idle != "3 d" || out.Took[0].Work != "office-hours" || strings.Join(out.Took[0].Aliases(), " ") != "devpool-5" {
 					t.Errorf("took = %+v, want office-hours' devpool-5, idle for 3 d", out.Took)
 				}
-				if err := EndedLeaseRefusal(wf.stateDir, "devpool-5"); err == nil || !strings.Contains(err.Error(), "pool devpool was full and nobody had used the copy for 3 d") {
+				if err := EndedLeaseRefusal(p.stateDir, "devpool-5"); err == nil || !strings.Contains(err.Error(), "pool devpool was full and nobody had used the copy for 3 d") {
 					t.Errorf("a later call on devpool-5 is told %v, want why it ended", err)
 				}
 			})
 		})
 	}
-	t.Run("full among several pools", func(t *testing.T) {
-		t.Parallel()
-		full := &LeasePoolFullError{PlatformError: platform.NewPlatformError(platform.ErrAPIError, "The pool web is full", "")}
-		err := groupRefusal(t.Context(), LeaseDeps{}, []*groupMember{{err: full}, {err: errors.New("the pool api is down")}})
-		var kept *LeasePoolFullError
-		if !errors.As(err, &kept) || !strings.Contains(kept.Message, "api is down") {
-			t.Errorf("refusal = %v, want the full pool's with the other pool's failure", err)
+}
+
+// witness: internal/ops/pool_idle_take.go | || slices.ContainsFunc(took, func(t IdleTake) bool { return t.Pool == full.pool }) { → {
+func TestLeaseAcquire_LPFullTake_APoolStillFullKeepsItsOtherCopies(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := newIdlePool(t, true)
+		p.other.lease = testLease
+		p.hold(t, 4, "c-4", testPoolHost, "web", "opening-days", "")
+		p.hold(t, 5, "c-5", testPoolHost, "web", "office-hours", "")
+		p.deps.ConversationsSilent = func(LeaseTargetInfo, time.Time) bool { return true }
+		p.deps.SSH = &ctxSSH{fn: func(_ context.Context, _, command string) ([]byte, error) {
+			switch command {
+			case leaseActivityCommand():
+				return []byte(idleAnswer(daysAgo(3), nil, 0, time.Time{}, 0)), nil
+			case leaseUnpushedCommand():
+				return []byte("0"), nil
+			}
+			return nil, nil
+		}}
+
+		out, err := p.acquire(t)
+
+		_, deletes, _ := p.orch.log()
+		if err == nil || len(deletes) != 1 || len(out.Took) != 1 {
+			t.Fatalf("acquire = %+v, %v with deletes %+v, want the refusal with one change released", out, err, deletes)
+		}
+		for _, want := range []string{"devpool is full", "this call released the idle " + out.Took[0].Aliases()[0]} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("refusal %q lacks %q", err, want)
+			}
 		}
 	})
+}
+
+// witness: internal/ops/lease_group.go | onlyFull = onlyFull && errors.As(m.err, &full) → _ = m
+func TestLeaseAcquire_LPFullTake_APlaceNoAcquireWouldUseIsNotFreed(t *testing.T) {
+	t.Parallel()
+	full := func(pool string) error {
+		return &LeasePoolFullError{PlatformError: platform.NewPlatformError(platform.ErrAPIError, "The pool "+pool+" is full", "")}
+	}
+	for _, tt := range []struct {
+		other error
+		says  string
+		full  bool
+	}{
+		{full("api"), "The pool api is full", true},
+		{errors.New("the pool api is down"), "api is down", false},
+	} {
+		err := groupRefusal(t.Context(), LeaseDeps{}, []*groupMember{{err: full("web")}, {err: tt.other}})
+		var kept *LeasePoolFullError
+		if errors.As(err, &kept) != tt.full || !strings.Contains(err.Error(), tt.says) || !strings.Contains(err.Error(), "The pool web is full") {
+			t.Errorf("web full and %q: refusal = %v (a copy may be released for it: %v), want %v", tt.other, err, kept != nil, tt.full)
+		}
+	}
 }
 
 // witness: internal/ops/lease_warm.go | se.Reason == platform.SwarmReasonAllReserved && removalRunning(ctx, d, rp) → false

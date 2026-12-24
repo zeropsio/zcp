@@ -167,6 +167,8 @@ func (h *heldBack) run() {
 
 // witness: internal/ops/lease_pool_setup.go | if len(lag) == 0 { → if len(lag) != 0 {
 // witness: internal/ops/lease_pool_setup.go | d.Warm.spawn(func() { → func(run func()) { run() }(func() {
+// witness: internal/ops/lease_pool_setup.go | if kept.Version != active.ID { → if false {
+// witness: internal/ops/lease_pool_setup.go | if kept.Version != active.ID { → if true {
 func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -174,7 +176,7 @@ func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t
 		vars        []platform.ServiceEnvVar
 		wantRebuild bool
 	}{
-		{name: "the pool runs main's variables", vars: []platform.ServiceEnvVar{{Key: "DATABASE_URL", Content: "${db_connectionString}"}}},
+		{name: "the pool runs main's variables, in a version zcp did not compare yet", vars: []platform.ServiceEnvVar{{Key: "DATABASE_URL", Content: "${db_connectionString}"}}},
 		{name: "main moved DATABASE_URL into the pool setup", wantRebuild: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,8 +195,18 @@ func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t
 			}
 			later.run()
 			if !tt.wantRebuild {
-				if client.builds != 0 || fx.swarm.rollouts != 0 || strings.Contains(view.Note, "main") {
-					t.Errorf("%d builds, %d rollouts, note %q, want nothing for a pool that runs main's variables", client.builds, fx.swarm.rollouts, view.Note)
+				// The rebuild that made the version may have ended with its zcp
+				// before the pool was rolled out.
+				if client.builds != 0 || fx.swarm.rollouts != 1 || strings.Contains(view.Note, "main") {
+					t.Errorf("%d builds, %d rollouts, note %q, want one rollout alone", client.builds, fx.swarm.rollouts, view.Note)
+				}
+				fx.swarm.acquired = acquiredAs(11)
+				if _, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, setupRepo, "crew-second"); err != nil {
+					t.Fatalf("LeaseAcquire: %v", err)
+				}
+				later.run()
+				if fx.swarm.rollouts != 1 {
+					t.Errorf("%d rollouts after a second acquire of the same version, want 1", fx.swarm.rollouts)
 				}
 				return
 			}
@@ -209,7 +221,8 @@ func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t
 }
 
 // witness: internal/ops/lease_pool_setup.go | return kept.Note → return ""
-// witness: internal/ops/lease_pool_setup.go | if kept := readPoolSetupCheck(d.StateDir, pool); kept.Main == head && kept.Version == active.ID { → if kept := readPoolSetupCheck(d.StateDir, pool); kept.Note == "" && kept.Main == head && kept.Version == active.ID {
+// witness: internal/ops/lease_pool_setup.go | if kept.Main == head && kept.Version == active.ID { → if kept.Note == "" && kept.Main == head && kept.Version == active.ID {
+// witness: internal/ops/lease_pool_setup.go | targetService=%q sha=\"origin/main\"", differs → targetService=%q", differs
 func TestLeaseAcquire_LPSetupFailed_AFailedRebuildIsSaidAndNotRepeated(t *testing.T) {
 	t.Parallel()
 	fx, client := newSetupFixture(t, "v-old", nil)
@@ -227,7 +240,9 @@ func TestLeaseAcquire_LPSetupFailed_AFailedRebuildIsSaidAndNotRepeated(t *testin
 	if client.builds != 1 {
 		t.Errorf("builds = %d, want the failed build of the same main not started again", client.builds)
 	}
-	if !strings.Contains(last.Note, "could not rebuild it") || !strings.Contains(last.Note, "its build ended failed") {
-		t.Errorf("note %q, want the next acquire to say the rebuild failed and on what", last.Note)
+	for _, want := range []string{"could not rebuild it", "its build ended failed", `targetService="devpool" sha="origin/main"`} {
+		if !strings.Contains(last.Note, want) {
+			t.Errorf("note %q, want %q: that the rebuild failed, on what, and how to try again", last.Note, want)
+		}
 	}
 }

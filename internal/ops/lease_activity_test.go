@@ -789,7 +789,13 @@ func idleAnswer(changed time.Time, porcelain []string, unpushed int, lastConn ti
 	if !lastConn.IsZero() {
 		last = lastConn.UTC().Format(time.RFC3339)
 	}
-	return string(checkoutAnswer(changed.Unix(), "", porcelain, unpushed)) + previewPart(capableVersion, 0, previewState(last, intPtr(open)), 0)
+	return string(checkoutAnswer(changed.Unix(), "", porcelain, unpushed)) + onlyHerePart(0) + previewPart(capableVersion, 0, previewState(last, intPtr(open)), 0)
+}
+
+// onlyHerePart is the read's answer about what only the copy holds: facts are
+// its lines (a stash's ref, "!! " entries, the config file), exit the part's.
+func onlyHerePart(exit int, facts ...string) string {
+	return "@@zcp-lease only-here\n" + strings.Join(facts, "\n") + "\n@@zcp-lease only-here-read " + strconv.Itoa(exit) + "\n"
 }
 
 // idleFixture is devpool holding lease #3 of testRepo's feat-a, acquired at
@@ -804,19 +810,19 @@ func idleFixture(t *testing.T, acquired time.Time, answer string) *leaseFixture 
 	return fx
 }
 
-// statusLease is the lease alias of one status of fx's pool.
-func statusLease(t *testing.T, fx *leaseFixture, pool, alias string) LeaseView {
+// statusLease is devpool-3 as one status of fx's pool answers it.
+func statusLease(t *testing.T, fx *leaseFixture) LeaseView {
 	t.Helper()
-	status, err := LeaseStatus(context.Background(), fx.deps, pool)
+	status, err := LeaseStatus(context.Background(), fx.deps, testPoolHost)
 	if err != nil {
 		t.Fatalf("LeaseStatus: %v", err)
 	}
 	for _, v := range status.Leases {
-		if v.Alias == alias {
+		if v.Alias == "devpool-3" {
 			return v
 		}
 	}
-	t.Fatalf("leases = %+v, want %s", status.Leases, alias)
+	t.Fatalf("leases = %+v, want devpool-3", status.Leases)
 	return LeaseView{}
 }
 
@@ -840,14 +846,14 @@ func TestLeaseStatus_IdleNothingUnsaved_NamesTheRelease(t *testing.T) {
 			answer: idleAnswer(before(72), nil, 0, before(25), 0), wantSince: before(25), wantFor: "for 25 h"},
 		{name: "exactly 24 h", answer: idleAnswer(before(24), nil, 0, time.Time{}, 0), wantSince: before(24), wantFor: "for 24 h"},
 		{name: "no dev server on a preview port: the checkout decides",
-			answer:    string(checkoutAnswer(before(80).Unix(), "", nil, 0)) + previewPart(capableVersion, 0, noPreviewServer, 0),
+			answer:    string(checkoutAnswer(before(80).Unix(), "", nil, 0)) + onlyHerePart(0) + previewPart(capableVersion, 0, noPreviewServer, 0),
 			wantSince: before(80), wantFor: "for 3 d"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := idleFixture(t, before(200), tt.answer)
 
-			v := statusLease(t, fx, testPoolHost, "devpool-3")
+			v := statusLease(t, fx)
 
 			if v.Idle == nil {
 				t.Fatalf("devpool-3 = %+v / %+v, want it marked idle", v, v.Activity)
@@ -855,7 +861,7 @@ func TestLeaseStatus_IdleNothingUnsaved_NamesTheRelease(t *testing.T) {
 			if v.Idle.Since != tt.wantSince.UTC().Format(time.RFC3339) {
 				t.Errorf("idle since %s, want %s", v.Idle.Since, tt.wantSince.UTC().Format(time.RFC3339))
 			}
-			for _, want := range []string{tt.wantFor, "no uncommitted, untracked or unpushed work", "zerops_lease action=release lease=devpool-3 branch=", "ignores and stashes"} {
+			for _, want := range []string{tt.wantFor, "no uncommitted, untracked or unpushed work", "zerops_lease action=release lease=devpool-3 branch="} {
 				if !strings.Contains(v.Idle.Next, want) {
 					t.Errorf("idle next %q lacks %q", v.Idle.Next, want)
 				}
@@ -900,7 +906,7 @@ func TestLeaseStatus_ActiveOrUnread_NeverIdle(t *testing.T) {
 			t.Parallel()
 			fx := idleFixture(t, tt.acquired, tt.answer)
 
-			v := statusLease(t, fx, testPoolHost, "devpool-3")
+			v := statusLease(t, fx)
 
 			if v.Idle != nil {
 				t.Errorf("devpool-3 marked idle %+v, from activity %+v / unsaved %+v", *v.Idle, v.Activity, v.Unsaved)
@@ -945,7 +951,7 @@ func TestLeaseStatus_IdleWithUnsaved_NamesWhatAndNeverForce(t *testing.T) {
 			fx.deps.HQAddress = func() string { return leaseHQURL }
 			fx.deps.SSH = &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) { return []byte(tt.answer), nil }}
 
-			v := statusLease(t, fx, testPoolHost, "devpool-3")
+			v := statusLease(t, fx)
 
 			if v.Idle == nil {
 				t.Fatalf("devpool-3 = %+v / %+v / %+v, want it marked idle", v, v.Activity, v.Unsaved)

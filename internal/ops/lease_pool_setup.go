@@ -74,7 +74,9 @@ func writePoolSetupCheck(stateDir, pool string, c poolSetupCheck) {
 // repository repo of application app at repoURL, with those rp's active version
 // deployed. When they differ it starts the pool's rebuild from main's head in
 // the background and answers what the acquire's lease says of it. A rebuild
-// that failed is not started again until main moves or the pool is deployed.
+// that failed is not started again until main moves or the pool is deployed. A
+// version zcp compares for the first time may be of a rebuild that outlived
+// the zcp that started it, so its free containers are rolled out.
 func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL, app, repo string) string {
 	pool, active := rp.svc.Name, rp.svc.ActiveAppVersion
 	if d.Warm == nil || d.PoolMain.Head == nil || d.PoolMain.ZeropsYaml == nil || active == nil || active.ID == "" {
@@ -90,7 +92,8 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 	if head == "" {
 		return "" // main holds no commit: it sets nothing
 	}
-	if kept := readPoolSetupCheck(d.StateDir, pool); kept.Main == head && kept.Version == active.ID {
+	kept := readPoolSetupCheck(d.StateDir, pool)
+	if kept.Main == head && kept.Version == active.ID {
 		return kept.Note
 	}
 	body, err := d.PoolMain.ZeropsYaml(ctx, app, repo, head)
@@ -111,6 +114,10 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 	}
 	lag := poolSetupLag(main, deployed)
 	if len(lag) == 0 {
+		if kept.Version != active.ID {
+			rollOut := func() { rollOutPool(context.WithoutCancel(ctx), d, rp) }
+			d.Warm.spawn(rollOut)
+		}
 		writePoolSetupCheck(d.StateDir, pool, poolSetupCheck{Main: head, Version: active.ID})
 		return ""
 	}
@@ -124,7 +131,7 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 			return // the next acquire compares again
 		case err != nil:
 			check.Version = active.ID
-			check.Note = fmt.Sprintf("%s, and zcp could not rebuild it from main at %s: %v. zcp rebuilds it once main moves", differs, shortCommitID(head), err)
+			check.Note = fmt.Sprintf("%s, and zcp could not rebuild it from main at %s: %v. zcp rebuilds it once main moves; to try again now, deploy the pool: zerops_deploy sourceService=\"<this lease>\" targetService=%q sha=\"origin/main\"", differs, shortCommitID(head), err, pool)
 		}
 		writePoolSetupCheck(d.StateDir, pool, check)
 	})
@@ -160,10 +167,16 @@ func rebuildPoolFromMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, rep
 	if svc.ActiveAppVersion == nil || svc.ActiveAppVersion.ID != res.AppVersionID {
 		return "", errors.New("its build did not become the pool's active version")
 	}
+	rollOutPool(ctx, d, rp)
+	return res.AppVersionID, nil
+}
+
+// rollOutPool replaces rp's free containers of an older version, best-effort;
+// it changes nothing where every one runs the active version.
+func rollOutPool(ctx context.Context, d LeaseDeps, rp *resolvedPool) {
 	if d.holdPoolMemory(ctx, rp) == nil {
 		_, _ = rp.api.Rollout(ctx)
 	}
-	return res.AppVersionID, nil
 }
 
 // versionVariables is the run.envVariables a pool's version id deployed:

@@ -33,17 +33,18 @@ func (t IdleTake) Aliases() []string {
 	return out
 }
 
-// acquireTakingIdle runs acquire again for as long as it finds a pool full and
-// an idle change's copies there could be released (DP-9). Each turn releases
-// one change, so it ends. The outcome names every change released, also when
-// the acquire then failed.
+// acquireTakingIdle runs acquire again for as long as only full pools refuse it
+// and an idle change's copies could be released there (DP-9). It releases one
+// change per pool: a pool still full after that keeps its place for a reason a
+// second change does not end. The outcome names every change released, also
+// when the acquire then failed.
 func acquireTakingIdle(ctx context.Context, d LeaseDeps, acquire func() (LeaseAcquireOutcome, error)) (LeaseAcquireOutcome, error) {
 	var took []IdleTake
 	for {
 		out, err := acquire()
 		out.Took = took
 		var full *LeasePoolFullError
-		if err == nil || !errors.As(err, &full) {
+		if err == nil || !errors.As(err, &full) || slices.ContainsFunc(took, func(t IdleTake) bool { return t.Pool == full.pool }) {
 			return out, tookNote(err, took)
 		}
 		take, ok := full.releaseIdle(ctx, d)
@@ -78,7 +79,7 @@ func (e *LeasePoolFullError) releaseIdle(ctx context.Context, d LeaseDeps) (Idle
 	since := u.now.Add(-leaseIdleAfter)
 	for _, v := range u.yours {
 		liveness := livenessOf(v)
-		if v.Unverified || v.Repo == "" || !liveness.idle(u.now) || !releasable(v) {
+		if v.Unverified || v.Repo == "" || !liveness.idle(u.now) || !releasable(v) || !v.onlyHere.none() {
 			continue
 		}
 		idle := agoText(u.now.Sub(liveness.last))
@@ -133,20 +134,7 @@ func copyIdle(ctx context.Context, d LeaseDeps, rec leaseRecord, since time.Time
 	facts := readLeaseFacts(ctx, d, rec)
 	v := rec.view(LeaseStateHeld)
 	v.Activity, v.Unsaved = facts.activity, facts.unsaved
-	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && noStash(ctx, d, rec)
-}
-
-// noStash reports whether the copy's checkout holds no stash. The release
-// guard does not read stashes, and a release removes them.
-func noStash(ctx context.Context, d LeaseDeps, rec leaseRecord) bool {
-	ctx, cancel := context.WithTimeout(ctx, leaseActivityReadTimeout)
-	defer cancel()
-	out, err := d.SSH.ExecSSH(ctx, rec.alias(), leaseStashCommand())
-	return err == nil && strings.TrimSpace(string(out)) == ""
-}
-
-func leaseStashCommand() string {
-	return leaseGitRead + shellQuote(LeaseWorkDir) + " for-each-ref refs/stash"
+	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && facts.onlyHere.none()
 }
 
 // removalRunning reports whether the pool's orchestrator is removing one of

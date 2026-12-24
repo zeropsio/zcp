@@ -1,10 +1,10 @@
 package tools
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,7 +81,8 @@ func TestConversationsSilent_LASilent_ReadsEachConversationsLastTurn(t *testing.
 
 // non-parallel: the conversation is named in the process environment.
 // witness: internal/tools/lease.go | next := joinNext(idleTakeWords(idle), → next := joinNext("",
-// witness: internal/tools/lease.go | forgetLeaseSessions(deps.StateDir, take.Aliases()) → _ = take
+// witness: internal/tools/lease.go | forgetLeaseSessions(deps.StateDir, take.Leases) → _ = take
+// witness: internal/tools/lease_sessions.go | removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt == v.AcquiredAt }) → removeLeaseSessions(dir, func(string) bool { return true })
 func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	const repo, acquired = "https://github.com/acme/web", "2026-10-23T18:00:00Z"
 	orch := &warmPoolOrchestrator{max: 1}
@@ -90,7 +91,7 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
 		switch {
 		case strings.Contains(command, "@@zcp-lease activity"):
-			return []byte("@@zcp-lease activity 1792756800 \n@@zcp-lease status\n@@zcp-lease unpushed\n0\n@@zcp-lease preview\n" +
+			return []byte("@@zcp-lease activity 1792756800 \n@@zcp-lease status\n@@zcp-lease unpushed\n0\n@@zcp-lease only-here\n\n@@zcp-lease only-here-read 0\n@@zcp-lease preview\n" +
 				`{"version":"v9.500.0","formats":[1],"capabilities":["env","activity"]}` + "\n@@zcp-devsup version 0\n" +
 				`{"format":1,"declaration":{"version":1},"servers":{}}` + "\n@@zcp-devsup status 0\n"), nil
 		case strings.Contains(command, "rev-list --count"):
@@ -122,6 +123,15 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	}
 	t.Setenv(servingFileEnv, quiet)
 	recordLeaseSessions(stateDir, []ops.LeaseView{{Alias: "devpool-4", AcquiredAt: acquired}})
+	// Another conversation acquired the container's next lease meanwhile.
+	const next = "2026-12-24T08:00:00Z"
+	nextRaw, err := json.Marshal(leaseSession{PID: 1, AcquiredAt: next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, leaseSessionsDir, "devpool-4", "1.json"), nextRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	deps := leaseDeps(mock, "proj-1", stateDir, func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }, nil, ssh)
 	deps.ConversationsSilent = conversationsSilent(stateDir, "own")
@@ -146,7 +156,7 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 			t.Errorf("nextActions lack %q:\n%s", want, got.NextActions)
 		}
 	}
-	if sessions := readLeaseSessions(stateDir, "devpool-4"); slices.ContainsFunc(sessions, func(s leaseSession) bool { return s.AcquiredAt == acquired }) {
-		t.Errorf("sessions of the released lease stay: %+v", sessions)
+	if sessions := readLeaseSessions(stateDir, "devpool-4"); len(sessions) != 1 || sessions[0].AcquiredAt != next {
+		t.Errorf("sessions of devpool-4 = %+v, want the next lease's alone", sessions)
 	}
 }

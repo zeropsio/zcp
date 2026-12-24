@@ -279,6 +279,9 @@ func poolFullRefusal(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *pla
 			yours = candidate
 		}
 		release = fmt.Sprintf("Release a lease of yours you no longer need — ask the person first if this conversation did not take it (%s)", leaseReleaseCallOf(yours.Alias, yours.Branch))
+		if cost := yours.onlyHere.releaseCost(); u.read && cost != "" {
+			release += "; tell the person that " + cost
+		}
 	case len(u.crew) > 0:
 		release = "None of these leases is yours to release: only the Mate releases its crew's leases"
 	case u.listed:

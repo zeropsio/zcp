@@ -379,6 +379,9 @@ type LeaseView struct {
 	// overlay is what status's read found of the lease's supervisor overlay;
 	// nil when it was not read or the supervisor predates it.
 	overlay *leaseOverlay
+	// onlyHere is what status's read found that only the lease's copy holds;
+	// nil when it was not read.
+	onlyHere *onlyHere
 	// containerDeleted: a release deleted the container because it could not
 	// be reset (DP-15).
 	containerDeleted bool

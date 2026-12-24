@@ -210,6 +210,44 @@ func TestLeaseActivity_RealCheckout_NotACheckout_SaysGitStatusFailed(t *testing.
 	}
 }
 
+// TestLeaseActivity_RealCheckout_ReadsWhatGitIgnores: run by a real shell in a
+// real checkout, the read finds each ignored path as its rule names it, a
+// stash and the build output zerops.yaml names, and a folder that is no
+// checkout is not read, never empty.
+// witness: internal/ops/lease_only_here.go | --untracked-files=all --ignored=matching → --untracked-files=all
+func TestLeaseActivity_RealCheckout_ReadsWhatGitIgnores(t *testing.T) {
+	t.Parallel()
+	origin, _, _ := originWithBranches(t)
+	work := t.TempDir()
+	runCheckout(t, work, origin, "feat")
+	rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+	read := func(dir string) *onlyHere {
+		ssh := &localCheckoutSSH{dir: dir, path: withFakeSupervisor(t, gnuStatPath(t), 0)}
+		return readLeaseFacts(context.Background(), LeaseDeps{SSH: activityCheckout{ssh, t.Context()}}, rec).onlyHere
+	}
+	if got := read(work); !got.none() {
+		t.Errorf("a plain checkout holds %+v, want it read and nothing of its own", got)
+	}
+	writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads/\n*.db\n/site/\n", time.Now())
+	for _, name := range []string{"node_modules/a/index.js", "apps/web/node_modules/b/index.js", "uploads/me.png", "dev.db", "site/index.html"} {
+		if err := os.MkdirAll(filepath.Join(work, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeAt(t, filepath.Join(work, name), "x", time.Now())
+	}
+	writeAt(t, filepath.Join(work, "zerops.yaml"), "zerops:\n  - setup: app\n    build:\n      deployFiles: ./site/~\n", time.Now())
+	if got := read(work); got == nil || got.stash || strings.Join(got.ignored, " ") != "dev.db uploads/" {
+		t.Errorf("the copy holds %+v, want dev.db and uploads/ alone", got)
+	}
+	gitIn(t, work, "stash", "push", "-q", "--include-untracked")
+	if got := read(work); got == nil || !got.stash {
+		t.Errorf("the copy holds %+v, want its stash", got)
+	}
+	if got := read(t.TempDir()); got != nil {
+		t.Errorf("a folder that is no checkout holds %+v, want it not read", got)
+	}
+}
+
 // fakeSupervisorStatus is what the fake zcp-devsup's `ctl status --json`
 // answers: web, the preview server, holding one connection.
 const fakeSupervisorStatus = `{"format":1,"supervisor":{"version":"v9.500.0","pid":412},"declaration":{"version":1,"error":""},"env":{},` +

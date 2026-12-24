@@ -157,7 +157,7 @@ func releaseLeaseBranchAnswer(ctx context.Context, deps ops.LeaseDeps, repo, bra
 		return LeaseReleaseAnswer{Refused: inUse}, LeaseReleaseExitRefused
 	}
 	change, err := ReleaseLeaseBranch(ctx, deps, repo, branch)
-	forgetLeaseSessions(deps.StateDir, releasedAliases(change.Leases))
+	forgetLeaseSessions(deps.StateDir, change.Leases)
 	return releaseLeaseAnswer(change, err, branch)
 }
 
@@ -182,7 +182,7 @@ func releaseLeaseIDAnswer(ctx context.Context, deps ops.LeaseDeps, id string, al
 	if len(refused) != 0 {
 		return LeaseReleaseAnswer{Refused: refused}, LeaseReleaseExitRefused
 	}
-	forgetLeaseSessions(deps.StateDir, releasedAliases(change.Leases))
+	forgetLeaseSessions(deps.StateDir, change.Leases)
 	answer, code := releaseLeaseAnswer(change, leaseBranchReleaseError(err), "")
 	if code == LeaseReleaseExitReleased && len(answer.Released) == 0 {
 		// The Mate reads an id it no longer holds as a holding already
