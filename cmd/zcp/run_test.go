@@ -2,9 +2,12 @@ package main
 
 import (
 	"io"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // runTestDeps is gitTestDeps for `zcp run`.
@@ -96,5 +99,24 @@ func TestRunRunCmd_NoCommand_RefusedBeforeSSH(t *testing.T) {
 		if code := runRunCmd(t.Context(), args, "/tmp", deps); code != 2 || len(ssh.calls) != 0 {
 			t.Errorf("zcp run %v: exit %d, ssh calls %d; want 2 and none", args, code, len(ssh.calls))
 		}
+	}
+}
+
+// witness: cmd/zcp/run.go | if host == d.self { → if false {
+func TestRunRunCmd_GLRUNHERE_InsideTheCopyItself_RunsTheCommandThere(t *testing.T) {
+	t.Parallel()
+	ssh := &fakeGitSSH{}
+	deps, _, stderr := runTestDeps(t, ssh)
+	deps.rt.ServiceName = "apppool"
+	deps.self = platform.LeaseAliasOf("node-id-23.runtime.apppool.zerops")
+	var ran []string
+	deps.runHere = func(argv []string) error { ran = argv; return nil }
+	code := runRunCmd(t.Context(), []string{"apppool-23", "--", "npm", "test"}, "/var/www/.crew/ada", deps)
+	if code != 0 || !slices.Equal(ran, []string{"npm", "test"}) || len(ssh.calls) != 0 {
+		t.Errorf("exit %d, ran here %q, ssh calls %+v, stderr %q; want npm test here and no ssh", code, ran, ssh.calls, stderr.String())
+	}
+	ran = nil
+	if code := runRunCmd(t.Context(), []string{"apppool-24", "npm", "test"}, "/", deps); code != gitExitRefused || ran != nil {
+		t.Errorf("another copy: exit %d, ran here %q; want a refusal", code, ran)
 	}
 }

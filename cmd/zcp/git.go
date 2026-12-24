@@ -91,9 +91,13 @@ type gitCmdDeps struct {
 	leaseDeps func(context.Context) (ops.LeaseDeps, error)
 	// leaseEnv is `zcp run`'s ops.LeaseEnv; nil gives a lease nothing.
 	leaseEnv func(context.Context, ops.LeaseDeps, string) (map[string]string, []string, error)
-	stdin    io.Reader
-	stdout   io.Writer
-	stderr   io.Writer
+	// self is the lease alias of the pool container this process runs in, ""
+	// anywhere else; `zcp run` runs a command for it with runHere.
+	self    string
+	runHere func(argv []string) error
+	stdin   io.Reader
+	stdout  io.Writer
+	stderr  io.Writer
 	// observe reads host's checkout into the Mate's copies after a call that
 	// moved it (a save among them); nil outside a Mate.
 	observe func(ctx context.Context, host string)

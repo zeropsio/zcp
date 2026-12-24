@@ -31,7 +31,7 @@ func ValidateHostname(hostname string) *PlatformError {
 var leaseAliasRe = regexp.MustCompile(`^[a-z][a-z0-9]{0,39}-[0-9]+$`)
 
 // containerHostnameRe is the hostname a pool container answers ssh on.
-var containerHostnameRe = regexp.MustCompile(`^node-id-[0-9]+\.runtime\.[a-z0-9]+\.zerops$`)
+var containerHostnameRe = regexp.MustCompile(`^node-id-([0-9]+)\.runtime\.([a-z0-9]+)\.zerops$`)
 
 // ValidateLeaseAlias checks a dev-pool lease alias (<pool>-<number>).
 func ValidateLeaseAlias(alias string) *PlatformError {
@@ -53,6 +53,16 @@ func ValidateContainerHostname(hostname string) *PlatformError {
 			"A pool container answers on node-id-<n>.runtime.<pool>.zerops")
 	}
 	return nil
+}
+
+// LeaseAliasOf is the lease alias (<pool>-<number>) of the pool container that
+// answers on hostname, "" for any other machine.
+func LeaseAliasOf(hostname string) string {
+	parts := containerHostnameRe.FindStringSubmatch(hostname)
+	if parts == nil {
+		return ""
+	}
+	return parts[2] + "-" + parts[1]
 }
 
 // ValidateMountName checks the name of an sshfs mount: a service hostname or a
