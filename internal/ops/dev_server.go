@@ -1420,8 +1420,9 @@ const nodeHeapLimitError = "JavaScript heap out of memory"
 // heapLimitFix completes a heap-limit crash's message: the fact read, why a
 // plain restart repeats it, and the fix.
 const heapLimitFix = "Its log ends with Node's heap-limit error: the process ran out of its own heap, not of the container's RAM. " +
-	"Started unchanged, it hits the same limit. Raise the heap in the server's declared command (NODE_OPTIONS=--max-old-space-size=N, N in MB below the service's RAM) or make it load less; " +
-	"when N would not fit, raise the service's RAM with zerops_scale. logTail shows whether the error is the server's or a child's."
+	"Started unchanged, it hits the same limit. Make it load less, or raise the heap: where NODE_OPTIONS sets a size (--max-old-space-size=N, N in MB), raise N; " +
+	"where none does, a dev copy's servers get 75 % of the pool's max RAM, so raise that with zerops_scale and start the server again, and a dev service's server needs the size in its command. " +
+	"logTail shows whether the error is the server's or a child's."
 
 // crashMatchLogLines is how many log lines a crash reply reads to recognise
 // its cause: a FATAL line followed by a GC dump, a native stack and a

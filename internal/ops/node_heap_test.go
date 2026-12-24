@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // Every Node the command starts gets the service's heap, and the service's
@@ -35,5 +37,48 @@ func TestNodeHeap_NhFollows_TheServiceUnlessASizeIsSet(t *testing.T) {
 		if got := strings.TrimSpace(stdout); code != 0 || got != tc.want {
 			t.Errorf("%s: exit %d, NODE_OPTIONS %q, stderr %q; want %q", tc.name, code, got, stderr, tc.want)
 		}
+	}
+}
+
+// witness: internal/ops/lease_overlay.go | r.overlay[nodeOptions] = values.nodeOptions → _ = values.nodeOptions
+func TestLeaseOverlay_NhDevServer_AServerGetsThePoolsHeap(t *testing.T) {
+	t.Parallel()
+	const plain = "zerops:\n  - setup: webpool\n    run:\n      base: nodejs@22\n"
+	const heap = "--max-old-space-size=1536"
+	row := func(value string) []platform.ServiceEnvVar {
+		return []platform.ServiceEnvVar{{Key: "NODE_OPTIONS", Content: value, Type: platform.ServiceEnvUser}}
+	}
+	masked := row("")
+	masked[0].Masked, masked[0].Sensitive = true, true
+	for _, tc := range []struct {
+		name    string
+		yaml    string
+		service []platform.ServiceEnvVar
+		shared  string
+		maxRAM  float64
+		want    string
+	}{
+		{name: "nothing set", yaml: plain, maxRAM: 2, want: heap},
+		{name: "options its setup sets", yaml: branchYAML("NODE_OPTIONS: --enable-source-maps"), maxRAM: 2, want: "--enable-source-maps " + heap},
+		{name: "options its service sets", yaml: plain, service: row("--no-warnings"), shared: "--trace-gc", maxRAM: 2, want: "--no-warnings " + heap},
+		{name: "options the project sets", yaml: plain, shared: "--trace-gc", maxRAM: 2, want: "--trace-gc " + heap},
+		{name: "a size its service sets", yaml: plain, service: row("--max-heap-size=300"), maxRAM: 2},
+		{name: "a size the project sets", yaml: plain, shared: "--max_old_space_size=300", maxRAM: 2},
+		{name: "options zcp cannot read", yaml: plain, service: masked, maxRAM: 2},
+		{name: "a size only the build sets", yaml: plain + "    build:\n      envVariables:\n        NODE_OPTIONS: --max-old-space-size=4096\n", maxRAM: 2, want: heap},
+		{name: "maximum unknown", yaml: plain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			web := platform.ServiceStack{ID: "svc-web", Name: "webpool", ProjectID: "p1", CustomAutoscaling: &platform.CustomAutoscaling{MaxRAM: tc.maxRAM},
+				ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "v2"}}
+			client := branchClient(nil, nil).WithServices([]platform.ServiceStack{web}).WithServiceEnv("svc-web", tc.service)
+			if tc.shared != "" {
+				client.WithProjectEnv([]platform.ProjectEnvVar{{Key: "NODE_OPTIONS", Content: tc.shared}})
+			}
+			if got := branchReach(t, client, tc.yaml, "").overlay["NODE_OPTIONS"]; got != tc.want {
+				t.Errorf("NODE_OPTIONS = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

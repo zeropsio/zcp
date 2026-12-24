@@ -41,9 +41,12 @@ func serviceNodeHeap(ctx context.Context, host string, resolve func(context.Cont
 			read <- answer{err: err}
 			return
 		}
-		heap := ops.ServiceNodeHeap(ctx, deps.Client, deps.ProjectID, host)
-		if heap.LimitMB == 0 {
-			read <- answer{err: fmt.Errorf("Zerops did not say the RAM maximum of %s", host)} //nolint:staticcheck // a name
+		heap, err := ops.ServiceNodeHeap(ctx, deps.Client, deps.ProjectID, host)
+		if err == nil && heap.LimitMB == 0 {
+			err = fmt.Errorf("Zerops did not say the RAM maximum of %s", host) //nolint:staticcheck // a name
+		}
+		if err != nil {
+			read <- answer{err: err}
 			return
 		}
 		read <- answer{heap: heap}

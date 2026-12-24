@@ -2,10 +2,12 @@ package ops
 
 import (
 	"context"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // Node sizes its heap from the RAM its container is granted at that moment,
@@ -30,12 +32,12 @@ type NodeHeap struct {
 
 // ServiceNodeHeap is the heap for host, a service or a lease alias: a lease's
 // RAM is its pool's to set, and the alias is no service.
-func ServiceNodeHeap(ctx context.Context, client platform.Client, projectID, host string) NodeHeap {
+func ServiceNodeHeap(ctx context.Context, client platform.Client, projectID, host string) (NodeHeap, error) {
 	if platform.ValidateLeaseAlias(host) == nil {
 		host, _, _ = strings.Cut(host, "-")
 	}
-	maxKB := serviceMaxRAMKB(ctx, client, projectID, host)
-	return NodeHeap{MaxRAMGB: float64(maxKB) / gbKB, LimitMB: maxKB * nodeHeapShare / 100 / 1024}
+	maxKB, err := serviceMaxRAMKB(ctx, client, projectID, host)
+	return NodeHeap{MaxRAMGB: float64(maxKB) / gbKB, LimitMB: maxKB * nodeHeapShare / 100 / 1024}, err
 }
 
 // step is the script line that gives the heap to every Node the script
@@ -47,6 +49,25 @@ func (h NodeHeap) step() string {
 	if h.LimitMB <= 0 {
 		return ""
 	}
-	return `case "${NODE_OPTIONS-}" in *max[-_]old[-_]space[-_]size*|*max[-_]heap[-_]size*) ;; *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=` +
-		strconv.FormatInt(h.LimitMB, 10) + `" ;; esac; `
+	return `case "${NODE_OPTIONS-}" in *max[-_]old[-_]space[-_]size*|*max[-_]heap[-_]size*) ;; *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }` +
+		h.flag() + `" ;; esac; `
+}
+
+func (h NodeHeap) flag() string {
+	return "--max-old-space-size=" + strconv.FormatInt(h.LimitMB, 10)
+}
+
+// nodeOptions is the variable every Node reads its options from.
+const nodeOptions = "NODE_OPTIONS"
+
+// heapSize finds a heap size in NODE_OPTIONS, as step does.
+var heapSize = regexp.MustCompile(`max[-_]old[-_]space[-_]size|max[-_]heap[-_]size`)
+
+// options is own, a server's NODE_OPTIONS, with the heap under step's rule;
+// "" leaves own as it is, also where zcp cannot read all of it.
+func (h NodeHeap) options(own string) string {
+	if h.LimitMB <= 0 || own == platform.MaskedEnvValue || heapSize.MatchString(own) || len(topology.FindEnvRefs(own)) > 0 {
+		return ""
+	}
+	return strings.TrimSpace(own + " " + h.flag())
 }

@@ -5412,7 +5412,9 @@ the network and takes the cores and memory the Mate itself runs on; where the mo
   maximum is read from Zerops at each call, within 4 s; unread, Node's own default holds. zcp owns the
   measure (`ops.ServiceNodeHeap`): `zcp node-heap <host>` answers it on one line,
   `{"maxRamGb":2,"heapMb":1536}`, or `{"error":…}` with exit 1, for the Mate, which gives a crewmate's
-  setup and check the same heap.
+  setup and check the same heap. A lease's dev servers get it in their overlay (DP-22 of
+  `docs/spec-workflows.md`), beside the `NODE_OPTIONS` of the service or of the project
+  (`TestLeaseOverlay_NhDevServer_AServerGetsThePoolsHeap`).
 - **No credential.** The call is the plain passthrough in every container, relaying nothing: git
   against the Mate's HQ is `zcp git`'s (§6.8).
 - **Its own scope.** An ssh session into a Zerops container is served by the platform's agent, so

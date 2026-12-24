@@ -74,24 +74,22 @@ func readContainerMemory(ctx context.Context, ssh SSHDeployer, hostname string) 
 }
 
 // serviceMaxRAMKB is the RAM the service's autoscaling can grow to (maxRam,
-// GiB) in KiB, 0 when unknown. The cgroup's memory.max is only what is granted
-// now.
-func serviceMaxRAMKB(ctx context.Context, client platform.Client, projectID, hostname string) int64 {
+// GiB) in KiB, 0 when it names none; an error when it could not be read. The
+// cgroup's memory.max is only what is granted now.
+func serviceMaxRAMKB(ctx context.Context, client platform.Client, projectID, hostname string) (int64, error) {
 	if client == nil {
-		return 0
+		return 0, nil
 	}
 	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("read the RAM maximum of %s: %w", hostname, err)
 	}
-	svc, err := FindService(services, hostname)
-	if err != nil {
-		return 0
+	for _, svc := range services {
+		if a := effectiveAutoscaling(&svc); svc.Name == hostname && a != nil {
+			return int64(a.MaxRAM * gbKB), nil
+		}
 	}
-	if a := effectiveAutoscaling(svc); a != nil {
-		return int64(a.MaxRAM * gbKB)
-	}
-	return 0
+	return 0, nil
 }
 
 // memoryCeilingKB is the RAM a service's dev servers share: what its
@@ -178,7 +176,9 @@ func guardStartOnMemory(ctx context.Context, ssh SSHDeployer, client platform.Cl
 		raise = fmt.Sprintf("raise the max RAM of the pool %s with zerops_scale (it scales every container of the pool, this lease's included)", ramHost)
 		advice = fmt.Sprintf("raise the pool's max RAM (zerops_scale serviceHostname=%q — every container of the pool gets it)", ramHost)
 	}
-	ceiling := memoryCeilingKB(mem, serviceMaxRAMKB(ctx, client, projectID, ramHost))
+	// An unread maximum leaves the cgroup's grant as the ceiling.
+	maxRAMKB, _ := serviceMaxRAMKB(ctx, client, projectID, ramHost)
+	ceiling := memoryCeilingKB(mem, maxRAMKB)
 	if msg := memoryRefusal(p.Hostname, name, mem, ceiling, ds.State, raise); msg != "" {
 		return "", platform.NewPlatformError(platform.ErrPreflightFailed, msg,
 			fmt.Sprintf("Stop a dev server you are not working on (zerops_dev_server action=stop hostname=%q name=<server>), or %s.", p.Hostname, advice))

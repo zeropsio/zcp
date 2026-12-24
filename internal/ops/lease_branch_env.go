@@ -24,6 +24,9 @@ type leaseValues struct {
 	// resolve is a branch value with every reference left in it resolved, or
 	// why it cannot be.
 	resolve func(value string) (resolved, why string)
+	// nodeOptions is the NODE_OPTIONS that gives the lease's dev servers the
+	// heap of the pool's RAM (NodeHeap.options), "" to set none.
+	nodeOptions string
 }
 
 // addBranchValues marks in values the run.envVariables of setup in body, the

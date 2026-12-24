@@ -1,12 +1,14 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/wiring"
@@ -80,7 +82,8 @@ type LeaseReach struct {
 	// LeftToContainerEnv are the variables pointing at a part, or set by the
 	// branch, that the overlay leaves to the container's own value, sorted.
 	LeftToContainerEnv []string `json:"leftToContainerEnv,omitempty"`
-	// overlay is what `ctl env` sets: variable → wired value; why says, for
+	// overlay is what `ctl env` sets: variable → wired value, and the heap
+	// (leaseValues.nodeOptions); why says, for
 	// each variable left, why; unleased those left because the branch leases no
 	// part they point at; branch is the lease's; unread is draftTable's.
 	overlay  map[string]string
@@ -127,11 +130,16 @@ func (d LeaseDeps) overlayReads() overlayReads {
 // beats a service variable of the same name, and either beats a build value.
 // A value built on others of the lease's holds what they hold (expandOwnRefs),
 // so it moves with them; no other value takes in a secret. A masked, system or ZCP_ variable is none. Those the
-// branch alone sets are marked (addBranchValues). A checkout whose zerops.yaml
-// or pool whose variables cannot be read is an error.
+// branch alone sets are marked (addBranchValues). A failed read is an error.
 func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (leaseValues, error) {
+	var heap NodeHeap
+	var options string
+	var heapErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { heap, options, heapErr = o.poolNodeHeap(ctx, lease.Pool) })
 	_, body, err := ReadRepoConfigFile(ctx, o.ssh, lease.Alias, LeaseWorkDir)
-	if err != nil {
+	wg.Wait()
+	if err := cmp.Or(err, heapErr); err != nil {
 		return leaseValues{}, err
 	}
 	setup := o.poolParts.setup(lease.Pool)
@@ -147,6 +155,12 @@ func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (l
 		}
 		for _, row := range vars {
 			poolOwn[row.Key] = true
+			if row.Key == nodeOptions {
+				options = row.Content
+				if row.Masked {
+					options = platform.MaskedEnvValue
+				}
+			}
 			switch {
 			case row.IsSystem() || row.Masked || strings.HasPrefix(row.Key, "ZCP_"):
 			case row.IsSensitive() || credentialValueKeys[row.Key] || poolCredentialKeys[row.Key]:
@@ -158,11 +172,34 @@ func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (l
 	}
 	own := leaseValues{all: expandedOver(rows, build)}
 	maps.Copy(own.all, secrets)
-	maps.Copy(own.all, expandedOver(rows, run))
+	container := expandedOver(rows, run)
+	maps.Copy(own.all, container)
+	if set, ok := container[nodeOptions]; ok {
+		options = set
+	}
+	own.nodeOptions = heap.options(options)
 	if err := o.addBranchValues(ctx, lease, body, setup, rows, poolOwn, &own); err != nil {
 		return leaseValues{}, err
 	}
 	return own, nil
+}
+
+// poolNodeHeap is the heap pool's RAM allows and the project's own NODE_OPTIONS.
+func (o overlayReads) poolNodeHeap(ctx context.Context, pool string) (NodeHeap, string, error) {
+	heap, err := ServiceNodeHeap(ctx, o.client, o.projectID, pool)
+	if err != nil || heap.LimitMB == 0 {
+		return heap, "", err
+	}
+	shared, err := o.client.GetProjectEnv(ctx, o.projectID)
+	if err != nil {
+		return heap, "", fmt.Errorf("read the project's Shared values: %w", err)
+	}
+	for _, row := range shared {
+		if row.Key == nodeOptions {
+			return heap, row.Content, nil
+		}
+	}
+	return heap, "", nil
 }
 
 // poolSetupLists is the run and build lists of setup in body, a zerops.yaml;
@@ -334,6 +371,9 @@ func (t draftTable) reach(values leaseValues, branch string) LeaseReach {
 				}
 			}
 		}
+	}
+	if values.nodeOptions != "" {
+		r.overlay[nodeOptions] = values.nodeOptions
 	}
 	return r
 }
