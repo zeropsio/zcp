@@ -36,7 +36,7 @@ func TestMutateProjectEnvs_AllNew_CreatesAll(t *testing.T) {
 		"SESSION_SECRET": topology.SecretClassPlainConfig,
 	}
 
-	warnings, errResult := mutateProjectEnvs(
+	warnings, _, _, errResult := mutateProjectEnvs(
 		context.Background(), mock, t.TempDir(), "lid", "src-pid",
 		WorkflowInput{ExistingProjectID: "tgt-pid", ProductionProjectName: "myapp-prod"},
 		composer, classifications,
@@ -70,7 +70,7 @@ func TestMutateProjectEnvs_SomeExisting_SkipsDuplicates(t *testing.T) {
 		"SESSION_SECRET": topology.SecretClassPlainConfig,
 	}
 
-	warnings, errResult := mutateProjectEnvs(
+	warnings, _, _, errResult := mutateProjectEnvs(
 		context.Background(), mock, t.TempDir(), "lid", "src-pid",
 		WorkflowInput{ExistingProjectID: "tgt-pid", ProductionProjectName: "myapp-prod"},
 		composer, classifications,
@@ -116,7 +116,7 @@ func TestMutateProjectEnvs_AllExisting_SkipsEverything(t *testing.T) {
 		"SESSION_SECRET": topology.SecretClassPlainConfig,
 	}
 
-	warnings, errResult := mutateProjectEnvs(
+	warnings, _, _, errResult := mutateProjectEnvs(
 		context.Background(), mock, t.TempDir(), "lid", "src-pid",
 		WorkflowInput{ExistingProjectID: "tgt-pid", ProductionProjectName: "myapp-prod"},
 		composer, classifications,
@@ -146,7 +146,7 @@ func TestMutateProjectEnvs_GetProjectEnvFails_FallsThrough(t *testing.T) {
 		"API_KEY": topology.SecretClassPlainConfig,
 	}
 
-	warnings, errResult := mutateProjectEnvs(
+	warnings, _, _, errResult := mutateProjectEnvs(
 		context.Background(), mock, t.TempDir(), "lid", "src-pid",
 		WorkflowInput{ExistingProjectID: "tgt-pid", ProductionProjectName: "myapp-prod"},
 		composer, classifications,

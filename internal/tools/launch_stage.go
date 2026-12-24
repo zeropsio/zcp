@@ -45,6 +45,19 @@ func stageLaunchToken(ctx context.Context, client platform.Client, projectID, pu
 	return nil
 }
 
+// unstageLaunchToken deletes the token stageLaunchToken staged on pushHostname;
+// one that is not there is no error.
+func unstageLaunchToken(ctx context.Context, client platform.Client, projectID, pushHostname string) error {
+	svc, err := ops.LookupService(ctx, client, projectID, pushHostname)
+	if err != nil {
+		return fmt.Errorf("locate push-source service %q: %w", pushHostname, err)
+	}
+	if _, err := ops.EnvDeleteServiceKeyIfPresent(ctx, client, svc.ID, ops.LaunchTokenEnvKey); err != nil {
+		return fmt.Errorf("delete %s secret on %q: %w", ops.LaunchTokenEnvKey, pushHostname, err)
+	}
+	return nil
+}
+
 // launchKeyFromStage resolves the launch-window token from the staged
 // service secret — the T2 read every launch-window operation (prod-ops,
 // pipeline resume, reset, confirm-production) uses when the call

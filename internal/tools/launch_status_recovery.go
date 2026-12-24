@@ -25,6 +25,8 @@ type launchActiveEnvelope struct {
 	TargetProjectID       string                          `json:"targetProjectId,omitempty"`
 	TargetServiceHostname string                          `json:"targetServiceHostname,omitempty"`
 	LastUpdate            string                          `json:"lastUpdate,omitempty"`
+	// LastError is why a failed launch ended.
+	LastError string `json:"lastError,omitempty"`
 	// TokenAcquisition + MintedTokenName are the NON-SECRET delegated-
 	// launch forensics (D-7): after a delegated mint the user's dashboard
 	// carries a standing token under MintedTokenName even when the launch
@@ -160,6 +162,8 @@ func launchOverlayAddendum(stateDir, sourceProjectID string) string {
 			case recent.TokenAcquisition == tokenAcquisitionDelegated:
 				s += "Retry directly: `zerops_workflow action=\"start\" workflow=\"launch-production\" productionProjectName=\"" +
 					recent.TargetProjectName + "\" confirmLaunch=true` (no token was staged; ZCP re-checks delegation availability and otherwise falls back to the manual path).\n"
+			case recent.TargetClientID != "":
+				s += "It imported nothing: " + recent.LastError + ". Fix the cause, then retry: `" + recent.givenRetryCall() + "`\n"
 			default:
 				s += "Retry directly: `zerops_workflow action=\"start\" workflow=\"launch-production\" productionProjectName=\"" +
 					recent.TargetProjectName + "\"`\n"
@@ -217,6 +221,7 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 		TargetProjectID:       terminal.TargetProjectID,
 		TargetServiceHostname: terminal.TargetServiceHostname,
 		LastUpdate:            formatLaunchStateTimestamp(terminal),
+		LastError:             terminal.LastError,
 		TokenAcquisition:      terminal.TokenAcquisition,
 		MintedTokenName:       terminal.MintedTokenName,
 		Guidance:              guidance,
@@ -253,6 +258,9 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 			if terminal.MintedTokenName != "" {
 				env.Guidance += " The mint attempt may have created a standing token named \"" + terminal.MintedTokenName + "\" in the Zerops dashboard — if it exists there, ask the user to regenerate it and re-call with launchKey."
 			}
+		case retryable && terminal.TargetClientID != "":
+			env.NextCall = terminal.givenRetryCall()
+			env.Guidance += "\n\nThis launch into a given project imported nothing (lastError says why). Fix the cause, then re-call per nextCall."
 		case retryable:
 			env.NextCall = `zerops_workflow action="start" workflow="launch-production" productionProjectName="` + terminal.TargetProjectName + `"`
 			env.Guidance += "\n\nThis failed launch is directly retryable: re-call per nextCall and follow the ready-to-launch response (confirmLaunch=true when it advertises an available delegation, launchKey otherwise). " +

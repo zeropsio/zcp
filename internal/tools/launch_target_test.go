@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,6 +109,94 @@ func TestLaunchFailed_LTWORDS_AnswersSayTheProjectStays(t *testing.T) {
 						t.Errorf("%s: says %q of a project zcp did not make:\n%s", which, wrong, answer)
 					}
 				}
+			}
+		})
+	}
+}
+
+// givenProject keeps its variables as Zerops does: one is listed only once
+// the process that creates it ended.
+type givenProject struct {
+	*platform.Mock
+	envs, creating []platform.ProjectEnvVar
+}
+
+func (p *givenProject) GetProjectEnv(context.Context, string) ([]platform.ProjectEnvVar, error) {
+	return slices.Clone(p.envs), nil
+}
+
+func (p *givenProject) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
+	proc, err := p.Mock.CreateProjectEnv(ctx, projectID, key, content, sensitive)
+	if err == nil {
+		p.creating = append(p.creating, platform.ProjectEnvVar{ID: "env-" + key, Key: key, Content: content})
+	}
+	return proc, err
+}
+
+func (p *givenProject) DeleteProjectEnv(_ context.Context, envID string) (*platform.Process, error) {
+	p.envs = slices.DeleteFunc(p.envs, func(e platform.ProjectEnvVar) bool { return e.ID == envID })
+	return &platform.Process{ID: "proc-deleted", Status: "FINISHED"}, nil
+}
+
+func (p *givenProject) GetProcess(_ context.Context, id string) (*platform.Process, error) {
+	p.envs, p.creating = append(p.envs, p.creating...), nil
+	return &platform.Process{ID: id, Status: "FINISHED"}, nil
+}
+
+// witness: internal/tools/launch_existing_refused.go | 	state.TargetProjectID = "" →
+// witness: internal/tools/launch_existing_refused.go | 		if _, err := ops.PollProcess(ctx, target, env.processID, nil); err != nil { → 		if err := error(nil); err != nil {
+// witness: internal/tools/launch_existing_refused.go | 	if unstageErr := unstageLaunchToken(ctx, source, state.SourceProjectID, state.tokenHost()); unstageErr != nil { → 	if unstageErr := error(nil); unstageErr != nil {
+// witness: internal/tools/launch_status_recovery.go | 			env.NextCall = terminal.givenRetryCall() →
+// witness: internal/tools/launch_failure_response.go | pe.Code == platform.ErrPermissionDenied → pe.Code == ""
+func TestLaunchExistingProject_LTREFUSED_ARefusedWriteEndsTheLaunchAndLeavesNothing(t *testing.T) {
+	for name, refusedWrite := range map[string]string{"the services import": "ImportServices", "a project variable": "CreateProjectEnv"} {
+		t.Run(name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+			source := pLP3MockClient()
+			given := &givenProject{
+				Mock: existingTargetMock(expectedExistingProjectID, nil).
+					WithError(refusedWrite, platform.NewPlatformError(platform.ErrPermissionDenied, "Insufficient permissions", "")),
+				envs: []platform.ProjectEnvVar{{ID: "env-theirs", Key: "SHOP_MODE", Content: "live"}},
+			}
+			defer setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) { return given, nil })()
+			launch := func() string {
+				t.Helper()
+				result, _, err := handleLaunchProduction(context.Background(), "source-project-id", source, nil, nil, existingCompleteInput(),
+					stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return extractText(result)
+			}
+
+			answer := launch()
+			for _, want := range []string{"Insufficient permissions", "ended and imported no service", "Its staged token is deleted", "its role does not allow this"} {
+				if !strings.Contains(answer, want) {
+					t.Errorf("answer lacks %q:\n%s", want, answer)
+				}
+			}
+			if got := given.envs; len(got) != 1 || got[0].Key != "SHOP_MODE" {
+				t.Errorf("the project must hold its own variable and none of the launch, got %+v", got)
+			}
+			staged, err := source.GetServiceEnv(context.Background(), "svc-app")
+			if err != nil || len(staged) != 0 {
+				t.Errorf("the staged token must be gone, got %+v, %v", staged, err)
+			}
+			state, err := readLaunchState(stateDir, generateLaunchID("source-project-id", "myapp-prod"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			status := extractText(renderLaunchTerminalRecovery(nil, state))
+			for _, want := range []string{"launch-failed", "Insufficient permissions", expectedExistingProjectID, "existingProdToken"} {
+				if !strings.Contains(status, want) {
+					t.Errorf("status lacks %q:\n%s", want, status)
+				}
+			}
+
+			given.WithError(refusedWrite, nil)
+			if again := launch(); !strings.Contains(again, `"status":"launched"`) {
+				t.Errorf("the same launch must go through once the cause is fixed, got\n%s", again)
 			}
 		})
 	}

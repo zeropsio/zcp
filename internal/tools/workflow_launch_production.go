@@ -631,9 +631,10 @@ func launchFailedWithProjectResponse(state *launchState) *mcp.CallToolResult {
 	), WithRecoveryStatus())
 }
 
-// createRefused is whether CreateAndImportProject's error is an answer that
-// nothing was created: Zerops refusing what it carried (a 4xx, the rate
-// limit among them), or a failure before any request went out (not a
+// createRefused is whether the error of a launch's write to Zerops — the
+// project's create, a variable, the services import — is an answer that
+// nothing was done: Zerops refusing what it carried (a 4xx, the rate limit
+// among them), or a failure before any request went out (not a
 // PlatformError). A lost answer (platform.IsUncertain), the network, a
 // cancelled call or Zerops' own 5xx leave it unknown.
 func createRefused(err error) bool {
@@ -2223,6 +2224,9 @@ func launchResumeResponse(corpus []workflow.KnowledgeAtom, state *launchState, s
 				" This call had no launch-window token to follow them with."
 			resp.ProductionProjectID = state.TargetProjectID
 			resp.ImportedServices = state.ImportedServices
+		} else if state.Status == topology.LaunchStatusLaunching && !state.madeTarget() {
+			resp.Guidance = state.importUnanswered()
+			resp.ProductionProjectID = state.TargetProjectID
 		}
 	case topology.LaunchStatusLaunched:
 		// Handled by the early-return above; case kept for exhaustiveness.

@@ -360,11 +360,11 @@ func executeExistingProjectMutation(
 	// drive CreateProjectEnv per emission. Extracted to keep this
 	// function under the maintainability-index ceiling.
 	composerEnvs := bundleProjectEnvsFromSource(sourceEnvs)
-	emitWarnings, mutationResp := mutateProjectEnvs(
+	emitWarnings, createdEnvs, stopped, envErr := mutateProjectEnvs(
 		ctx, target, stateDir, launchID, sourceProjectID, input, composerEnvs, classifications,
 	)
-	if mutationResp != nil {
-		return mutationResp
+	if envErr != nil {
+		return endLaunchWithNothingImported(ctx, corpus, sourceClient, target, stateDir, state, createdEnvs, stopped, envErr)
 	}
 	launchBundle.Warnings = append(launchBundle.Warnings, emitWarnings...)
 
@@ -372,7 +372,7 @@ func executeExistingProjectMutation(
 	// block; the API rejects yaml with project: blocks on this endpoint.
 	importResult, err := target.ImportServices(ctx, input.ExistingProjectID, launchBundle.ImportYAML)
 	if err != nil {
-		uncertain := platform.IsUncertain(err)
+		uncertain := !createRefused(err)
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
 			Action:            "import-services-failed",
@@ -382,20 +382,15 @@ func executeExistingProjectMutation(
 			ErrorMessage:      fmt.Sprintf("ImportServices: %v", err),
 		})
 		if uncertain {
-			// No answer within the request bound: Zerops may have taken the
-			// import. Nothing reconciles it here and nothing sends it again;
-			// the agent reads the project before any new import.
 			return convertError(platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
-				fmt.Sprintf("The import of this launch's services into project %s is not confirmed: Zerops did not answer within %s and may have taken it (%v).", input.ExistingProjectID, platform.DefaultAPITimeout, err),
-				"Nothing was sent again. Read the project's services with zerops_discover before any new import; call publish again only when none of this launch's services is in the project."),
-				WithRecovery(&RecoveryHint{Tool: "zerops_discover"}))
+				fmt.Sprintf("The import of this launch's services into project %s is not confirmed: %v", input.ExistingProjectID, err),
+				state.importUnanswered()),
+				WithRecovery(&RecoveryHint{Tool: "zerops_workflow", Action: "reset", Args: map[string]string{
+					"workflow": workflowLaunchProduction, "productionProjectName": input.ProductionProjectName,
+				}}))
 		}
-		return convertError(fmt.Errorf("existing-project services import: %w", err), WithRecoveryStatus())
-	}
-	if importResult == nil {
-		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
-			"import-services-empty",
-			"Existing-project import returned nil result — platform import failed silently.")
+		return endLaunchWithNothingImported(ctx, corpus, sourceClient, target, stateDir, state, createdEnvs,
+			"Zerops refused to import this launch's services into project "+input.ExistingProjectID, err)
 	}
 
 	// 7. Record imported services + finalize. ExistingProjectID is the
@@ -489,9 +484,9 @@ type projectEnvEmission struct {
 
 // mutateProjectEnvs runs step 5 of executeExistingProjectMutation:
 // apply classifications to the composer envs, then drive
-// CreateProjectEnv for each emission. Returns (warnings, nil) on
-// success and (nil, response) on any failure — caller surfaces the
-// response to the MCP boundary and aborts. Extracted from
+// CreateProjectEnv for each emission. It answers the variables it sent,
+// and on a failure which write stopped it (stopped) and why, for the
+// caller to end the launch with. Extracted from
 // executeExistingProjectMutation so that function stays under the
 // maintainability-index ceiling; mirrors mutate* helper shapes
 // elsewhere in this package.
@@ -512,7 +507,7 @@ func mutateProjectEnvs(
 	input WorkflowInput,
 	composerEnvs []bundle.ProjectEnvVar,
 	classifications map[string]topology.SecretClassification,
-) ([]string, *mcp.CallToolResult) {
+) (emissionWarnings []string, created []createdProjectEnv, stopped string, err error) {
 	emissions, emissionWarnings, applyErr := applyClassificationToProjectEnvs(composerEnvs, classifications)
 	if applyErr != nil {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
@@ -523,7 +518,7 @@ func mutateProjectEnvs(
 			Result:            "failure",
 			ErrorMessage:      applyErr.Error(),
 		})
-		return nil, convertError(fmt.Errorf("existing-project env classification: %w", applyErr), WithRecoveryStatus())
+		return nil, nil, "zcp could not generate the values of this launch's variables", applyErr
 	}
 
 	// FIX 1 PR 3 — preflight existing envs so a partial-success retry
@@ -568,7 +563,8 @@ func mutateProjectEnvs(
 		// The service-level user-data/env-file is the real SECRET surface. We
 		// still pass the flag as a hint; the operator must set true per-service
 		// secrets in the dashboard (the launch-post-checklist surfaces this).
-		if _, envErr := target.CreateProjectEnv(ctx, input.ExistingProjectID, e.Key, e.Value, e.Sensitive); envErr != nil {
+		proc, envErr := target.CreateProjectEnv(ctx, input.ExistingProjectID, e.Key, e.Value, e.Sensitive)
+		if envErr != nil {
 			_ = appendAuditLog(stateDir, launchAuditEntry{
 				LaunchID:          launchID,
 				Action:            "create-project-env-failed",
@@ -577,10 +573,14 @@ func mutateProjectEnvs(
 				Result:            "failure",
 				ErrorMessage:      fmt.Sprintf("CreateProjectEnv %s: %v", e.Key, envErr),
 			})
-			return nil, convertError(fmt.Errorf("existing-project env mutation %s: %w", e.Key, envErr), WithRecoveryStatus())
+			if createRefused(envErr) {
+				return nil, created, fmt.Sprintf("Zerops refused to create the variable %s in project %s", e.Key, input.ExistingProjectID), envErr
+			}
+			return nil, append(created, createdProjectEnv{key: e.Key}), fmt.Sprintf("Zerops did not answer whether it created the variable %s in project %s", e.Key, input.ExistingProjectID), envErr
 		}
+		created = append(created, createdProjectEnv{key: e.Key, processID: proc.ID})
 	}
-	return emissionWarnings, nil
+	return emissionWarnings, created, "", nil
 }
 
 // applyClassificationToProjectEnvs walks composer-supplied envs and

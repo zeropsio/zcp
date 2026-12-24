@@ -78,7 +78,10 @@ func launchFailedFromPlatformError(
 			Action: actionStart,
 			Args:   map[string]string{"workflow": "launch-production"},
 		}
-		const authBootstrapHint = "Token rejected by platform. Re-read the FULL token value from the env var (avoid Bash truncation like ${VAR:0:8}). For existing-project path regenerate the project-scoped token; for new-project path regenerate the launchKey (Custom access per project + 'Allow creating projects' toggle ON). Bootstrap is NOT a prerequisite — DO NOT run adopt/bootstrap; retry launch-production with the corrected token directly."
+		authBootstrapHint := "Token rejected by platform. Re-read the FULL token value from the env var (avoid Bash truncation like ${VAR:0:8}). For existing-project path regenerate the project-scoped token; for new-project path regenerate the launchKey (Custom access per project + 'Allow creating projects' toggle ON). Bootstrap is NOT a prerequisite — DO NOT run adopt/bootstrap; retry launch-production with the corrected token directly."
+		if pe != nil && pe.Code == platform.ErrPermissionDenied {
+			authBootstrapHint = "The token is valid, but its role does not allow this. Ask the person for a token that may write to the project (existing-project path; a read-only one cannot) or one that may create projects (new-project path). Bootstrap is NOT a prerequisite: retry launch-production with that token directly."
+		}
 		if blocker.Suggestion == "" {
 			blocker.Suggestion = authBootstrapHint
 		} else if !strings.Contains(blocker.Suggestion, "Bootstrap is NOT a prerequisite") {
@@ -228,9 +231,11 @@ func launchFirstDeployFailedResponse(state *launchState, projectID string) *mcp.
 	}
 	happened := fmt.Sprintf("Production project %s was created and its services imported", projectID)
 	resetDoes := "it deletes this production project, which zcp made, and clears the launch"
+	projectStays := ""
 	if stays := state.givenTargetStays(); stays != "" {
 		happened = fmt.Sprintf("This launch's services were imported into project %s", projectID)
-		resetDoes = "it clears only this launch's record and its staged token. " + stays
+		resetDoes = "it clears only this launch's record and its staged token"
+		projectStays = " " + stays
 	}
 	msg := fmt.Sprintf(
 		"%s, but the first deploy did not complete cleanly: %s.\n\n"+
@@ -238,9 +243,9 @@ func launchFirstDeployFailedResponse(state *launchState, projectID string) *mcp.
 			"1. Retry by pushing a fresh commit to the source repo — Zerops picks up the new ref and re-triggers build:\n\n"+
 			"       git -C <source-repo> commit --allow-empty -m \"retry build\" && git push origin <main-branch>\n\n"+
 			"2. Inspect the target project in the Zerops dashboard: %s\n"+
-			"3. If the failure persists across retries, fix the underlying source issue, clear this launch with zerops_workflow action=\"reset\" workflow=\"launch-production\" productionProjectName=\"%s\" — %s — and launch again.\n\n"+
+			"3. If the failure persists across retries, fix the underlying source issue, clear this launch with zerops_workflow action=\"reset\" workflow=\"launch-production\" productionProjectName=\"%s\" — %s — and launch again.%s\n\n"+
 			"Per-service import + first-deploy outcomes are listed inline under `importedServices` — the failing service's process ID appears in the message above.",
-		happened, state.LastError, dashboardURL, state.TargetProjectName, resetDoes,
+		happened, state.LastError, dashboardURL, state.TargetProjectName, resetDoes, projectStays,
 	)
 	return jsonResult(launchProductionResponse{
 		Workflow:            workflowLaunchProduction,

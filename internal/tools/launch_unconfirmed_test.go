@@ -64,6 +64,7 @@ func TestHandleLaunchProduction_PFLaunchFollow_ALaunchingLaunchIsLaunchedOnceEve
 }
 
 // witness: internal/tools/launch_existing.go | 		if uncertain { → 		if false {
+// witness: internal/tools/workflow_launch_production.go | 		} else if state.Status == topology.LaunchStatusLaunching && !state.madeTarget() { → 		} else if false {
 func TestLaunchExistingProject_PFLaunchImport_AnImportNotAnsweredIsUnconfirmedAndNotSentAgain(t *testing.T) {
 	stateDir := t.TempDir()
 	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
@@ -72,15 +73,21 @@ func TestLaunchExistingProject_PFLaunchImport_AnImportNotAnsweredIsUnconfirmedAn
 	defer setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) {
 		return targetMock, nil
 	})()
-	result, _, err := handleLaunchProduction(context.Background(), "source-project-id", pLP3MockClient(), nil, nil, existingCompleteInput(),
-		stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := extractText(result)
-	for _, want := range []string{"not confirmed", "may have taken it", "zerops_discover", "before any new import", "Nothing was sent again"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("answer lacks %q:\n%s", want, text)
+	source := pLP3MockClient()
+	for _, call := range []string{"the launch", "the same launch again"} {
+		result, _, err := handleLaunchProduction(context.Background(), "source-project-id", source, nil, nil, existingCompleteInput(),
+			stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+		if err != nil {
+			t.Fatal(err)
 		}
+		text := extractText(result)
+		for _, want := range []string{"may or may not have taken", "Nothing was sent again", "reset", "before any new import"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: answer lacks %q:\n%s", call, want, text)
+			}
+		}
+	}
+	if sent := targetMock.CallCount("ImportServices"); sent != 1 {
+		t.Errorf("the import was sent %d times, want once", sent)
 	}
 }
