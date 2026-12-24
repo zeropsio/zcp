@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -14,7 +15,10 @@ import (
 // servers and verify need to address a lease instead of a service. It never
 // carries the lease string.
 type LeaseTargetInfo struct {
-	MateHeld          bool `json:"-"`
+	MateHeld bool `json:"-"`
+	// Crew is the crew whose worktree a Mate-held copy backs, "" for any
+	// other lease.
+	Crew              string `json:"-"`
 	Alias             string
 	Pool              string
 	PoolServiceID     string
@@ -57,10 +61,24 @@ func (l LeaseTargetInfo) AcquiredAfter(at string) bool {
 	return since != "" && compareLeaseAcquiredAt(since, at) > 0
 }
 
+// crew is the crew whose worktree the Mate-held copy backs, "" for any other
+// lease.
+func (r leaseRecord) crew() string {
+	if r.HolderID == "" {
+		return ""
+	}
+	handle, backs := strings.CutPrefix(r.Branch, "crewtree/")
+	if !backs {
+		return ""
+	}
+	return handle
+}
+
 // targetInfo is the record as a lease target: never the lease.
 func (r leaseRecord) targetInfo() LeaseTargetInfo {
 	return LeaseTargetInfo{
 		MateHeld:          r.HolderID != "",
+		Crew:              r.crew(),
 		Alias:             r.alias(),
 		Pool:              r.PoolHostname,
 		PoolServiceID:     r.PoolServiceID,

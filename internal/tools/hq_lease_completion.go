@@ -147,7 +147,8 @@ type leaseGroupOnHQ struct {
 }
 
 // releaseSettledLeases releases copies at the branch's head HQ answers as
-// merged or closed, subject to the branch's unforced release guard.
+// merged or closed, subject to the branch's unforced release guard. A copy the
+// agent took after its change settled is in use, so its group stays.
 func releaseSettledLeases(
 	ctx context.Context,
 	stateDir string,
@@ -183,6 +184,10 @@ func releaseSettledLeases(
 				group.repo, group.branch, head, until.UTC().Format("15:04 UTC")))
 			continue
 		}
+		change, err := frame.ChangeOn(group.repo, group.branch)
+		if err != nil {
+			continue
+		}
 		checked := false
 		confirmed := false
 		released, err := release(ctx, group.repoURL, group.branch, head, func(leases []ops.LeaseTargetInfo) bool {
@@ -202,6 +207,9 @@ func releaseSettledLeases(
 			}
 			for _, lease := range leases {
 				if lease.HQ == nil || lease.HQ.AppID != *appID || lease.HQ.Repo != group.repo {
+					return false
+				}
+				if change != nil && change.UpdatedAt != "" && !lease.Caller && lease.AcquiredAfter(change.UpdatedAt) {
 					return false
 				}
 			}

@@ -89,7 +89,7 @@ func hqLeaseBranches(stateDir string) []hqLeaseBranch {
 			continue
 		}
 		held := hqLeaseBranch{alias: l.Alias, appID: ref.AppID, repo: ref.Repo, branch: l.Branch,
-			backing: l.MateHeld && strings.HasPrefix(l.Branch, "crewtree/")}
+			backing: l.Crew != ""}
 		if slices.ContainsFunc(leases, func(other ops.LeaseTargetInfo) bool {
 			return !other.MateHeld && other.Branch == l.Branch && !topology.SameRepoURL(other.Repo, l.Repo)
 		}) {

@@ -161,7 +161,7 @@ func (e endedLease) view() LeaseView {
 // that was not its alias.
 func (e endedLease) refusal(of string) *platform.PlatformError {
 	return platform.NewPlatformError(platform.ErrInvalidParameter, of+e.words(),
-		fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s takes a copy of the branch again", e.Pool, e.Branch))
+		fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s takes a copy of the branch again; after its change merged, new work takes a new branch", e.Pool, e.Branch))
 }
 
 // EndedCopyPage says that page was on a copy that ended and that no copy

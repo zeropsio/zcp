@@ -41,16 +41,23 @@ func settlementLeaseDeps(dir string, ssh ops.SSHDeployer) ops.LeaseDeps {
 }
 
 // non-parallel: terminal release publishes through the process environment.
+// witness: internal/tools/hq_lease_completion.go | lease.AcquiredAfter(change.UpdatedAt) → false
 // witness: internal/ops/lease_group.go | return m.lost == "" && m.guard.lost == "" && !m.settled → return m.lost == "" && m.guard.lost == "" && false
 func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 	const repo, branch, alias = "appdev", "feature", "webpool-1"
 	app, head := "app-1", hqtest.PreviewHead
 	for _, tc := range []struct {
 		name, answer, checkoutHead, checkoutBranch string
-		hqDown, downAtConfirm, dirty, release      bool
+		// settledAt is when HQ's change on the branch settled; the copy was
+		// taken at 10:00.
+		settledAt                             string
+		hqDown, downAtConfirm, dirty, release bool
 	}{
 		{name: "merged beyond recent changes", answer: hq.ChangeMerged, release: true},
 		{name: "closed", answer: hq.ChangeClosed, release: true},
+		{name: "taken before its change merged", answer: hq.ChangeMerged, settledAt: "2026-10-25T10:00:00.5Z", release: true},
+		{name: "taken after its change merged", answer: hq.ChangeMerged, settledAt: "2026-10-25T09:59:59.5Z"},
+		{name: "taken after its change closed", answer: hq.ChangeClosed, settledAt: "2026-10-25T09:59:59.5Z"},
 		{name: "later head", answer: hq.ChangeMerged, checkoutHead: "ffffffffffffffffffffffffffffffffffffffff"},
 		{name: "same head on another branch", answer: hq.ChangeMerged, checkoutBranch: "next"},
 		{name: "accepted and open", answer: hq.ChangeOpen},
@@ -74,6 +81,9 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 					answer.Head = &head
 				}
 				state.InventoryBranches = []hq.InventoryBranch{answer}
+			}
+			if tc.settledAt != "" {
+				state.Changes = []hq.MateChange{{Branch: branch, State: tc.answer, UpdatedAt: tc.settledAt, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}}}
 			}
 			unavailable := hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 			frame, current := hq.HeardMateRead(state), hq.HeardMateRead(state)

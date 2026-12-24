@@ -177,8 +177,8 @@ func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
 	app, appErr := read.App()
 	out := make(map[string]string, len(records))
 	for _, r := range records {
-		if handle, crew := strings.CutPrefix(r.Branch, "crewtree/"); r.HolderID != "" && crew && handle != "" {
-			out[r.alias()] = handle + "'s crew copy"
+		if crew := r.crew(); crew != "" {
+			out[r.alias()] = crew + "'s crew copy"
 			continue
 		}
 		if r.HQ == nil || appErr != nil || app == nil || *app != r.HQ.AppID {
