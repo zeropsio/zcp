@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,8 @@ func (h *boardHQ) seen() []string {
 }
 
 // boardRuntime is a Mate's container whose HQ answers its state: HQ holds
-// it in an application when app is true, in none when false.
+// it in an application when app is true, in none when false, and its owner
+// has a Chief.
 func boardRuntime(t *testing.T, app bool) runtime.Info {
 	t.Helper()
 	var appID any
@@ -50,7 +52,8 @@ func boardRuntime(t *testing.T, app bool) runtime.Info {
 		appID = "app-1"
 	}
 	raw, err := json.Marshal(map[string]any{
-		"rev": 1, "projectId": "mate-1", "appId": appID, "repos": []any{}, "changes": []any{}, "chief": nil,
+		"rev": 1, "projectId": "mate-1", "appId": appID, "repos": []any{}, "changes": []any{},
+		"chief": map[string]any{"projectId": "chief-1"}, "ownerUserId": "u1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +320,75 @@ func callChiefBoard(t *testing.T, args map[string]any) *mcp.CallToolResult {
 		t.Fatalf("call: %+v, %v", result, err)
 	}
 	return result
+}
+
+// witness: internal/tools/board.go | proposal.For = &taker → _ = taker
+// witness: internal/tools/board.go | all = append(all, waitingPeer(u)) → _ = u
+// witness: internal/tools/board.go | case len(named) == 1 && named[0].ProjectID == chief: → case false:
+func TestBoardPropose_BD10_ATaskForAnotherMateNamesTheMateThatTakesIt(t *testing.T) {
+	t.Parallel()
+	peers := `{"mates":[
+		{"projectId":"p-ada","projectName":"shop-ada","mateName":"Ada","ownerUserId":"u1","ownerName":"Ann"},
+		{"projectId":"p-ivo","projectName":"shop-ivo","mateName":"Ivo","ownerUserId":"u2","ownerName":"Ben"},
+		{"projectId":"chief-1","projectName":"chief","mateName":"Max","ownerUserId":"u1","ownerName":"Ann"}
+	],"unreached":[
+		{"projectId":"p-ivo2","projectName":"other-ivo","mateName":"Ivo","ownerUserId":"u3","ownerName":"Cid","reason":"owner_only"},
+		{"projectId":"p-kim","projectName":"shop-kim","mateName":"Kim","ownerUserId":"u4","ownerName":"Dan","reason":"owner_only"}
+	]}`
+	for _, tc := range []struct {
+		name   string
+		args   map[string]any
+		status int
+		want   string // the Mate the answer's for names, "" for a refusal
+		says   []string
+		never  string
+		asked  int
+	}{
+		{name: "by its name", args: map[string]any{"mate": " ada "}, want: "p-ada|Ada", says: []string{"Ada's board for it", "never say that Mate is working on it", "Never start that work yourself"}, asked: 1},
+		{name: "by its project id", args: map[string]any{"mate": "p-ivo"}, want: "p-ivo|Ivo", asked: 1},
+		{name: "a Mate this one cannot message", args: map[string]any{"mate": "Kim"}, want: "p-kim|Kim", asked: 1},
+		{name: "two Mates of one name", args: map[string]any{"mate": "Ivo"}, says: []string{"Several Mates", "nothing was proposed", "projectId p-ivo\\n", "p-ivo2"}, never: "p-ada", asked: 1},
+		{name: "no Mate of that name", args: map[string]any{"mate": "Zoe"}, says: []string{"no Mate Zoe", "nothing was proposed", "p-ada", "p-kim"}, never: "chief-1", asked: 1},
+		{name: "the owner's Chief", args: map[string]any{"mate": "Max"}, says: []string{"your owner's Chief", "nothing was proposed"}, asked: 1},
+		{name: "HQ not answering", args: map[string]any{"mate": "Ada"}, status: http.StatusServiceUnavailable, says: []string{"HQ did not answer, so nothing was proposed. Try again"}, asked: 1},
+		{name: "a plan", args: map[string]any{"mate": "Ada", "title": "", "brief": "", "tasks": []map[string]any{{"key": "a", "title": "A", "brief": "a"}, {"key": "b", "title": "B", "brief": "b"}}}, says: []string{"A plan goes on your own application's board"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := &boardHQ{status: http.StatusOK, body: peers}
+			if tc.status != 0 {
+				h.status, h.body = tc.status, `{"code":"unavailable"}`
+			}
+			args := map[string]any{"title": "Fix rounding", "brief": "The total rounds each line."}
+			maps.Copy(args, tc.args)
+			result := callBoard(t, boardRuntime(t, true), h, "zerops_board_propose", args)
+			if n := len(h.seen()); n != tc.asked {
+				t.Errorf("HQ was asked %d times (%q), want %d", n, h.seen(), tc.asked)
+			}
+			text := extractText(result)
+			for _, words := range tc.says {
+				if !strings.Contains(text, words) {
+					t.Errorf("answer = %q, want it to say %q", text, words)
+				}
+			}
+			if tc.never != "" && strings.Contains(text, tc.never) {
+				t.Errorf("answer = %q, want no %q", text, tc.never)
+			}
+			if tc.want == "" {
+				if !result.IsError {
+					t.Errorf("proposed: %s", text)
+				}
+				return
+			}
+			var answer boardProposeAnswer
+			if result.IsError || json.Unmarshal([]byte(text), &answer) != nil || answer.Proposed.Board.For == nil {
+				t.Fatalf("answer names no Mate: %s", text)
+			}
+			if got := answer.Proposed.Board.For.ProjectID + "|" + answer.Proposed.Board.For.MateName; got != tc.want {
+				t.Errorf("the task is for %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 // witness: internal/ops/board_for.go | proposal.For = &BoardFor{ProjectID: p.ID, MateName: p.Class.MateName} → proposal.For = &BoardFor{ProjectID: p.Name, MateName: p.Class.MateName}

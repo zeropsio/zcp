@@ -4,8 +4,8 @@ import (
 	"context"
 )
 
-// BoardFor is the Mate a Chief's board task names to take it: its project and
-// its name as the person knows it. The person's Put on board writes the task
+// BoardFor is the Mate a board task names to take it: its project and its name
+// as the person knows it. The person's Put on board writes the task
 // on that Mate's application's board for it (docs/spec-mate.md §6.11).
 type BoardFor struct {
 	ProjectID string `json:"projectId"`

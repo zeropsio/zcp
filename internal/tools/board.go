@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,10 +18,11 @@ import (
 )
 
 // BoardProposeInput is zerops_board_propose's input: one task (Title and
-// Brief) or a plan (Tasks), never both.
+// Brief, and Mate when another Mate takes it) or a plan (Tasks), never both.
 type BoardProposeInput struct {
 	Title string               `json:"title,omitempty" jsonschema:"One task: the task in one line, at most 120 characters, as the board lists it."`
 	Brief string               `json:"brief,omitempty" jsonschema:"One task: the whole task, at most 8000 characters, for whoever takes it: they have not seen this conversation. Everyone who can see the application reads the board: no secret, value or excerpt of this conversation."`
+	Mate  string               `json:"mate,omitempty"  jsonschema:"One task another Mate takes: that Mate's name or projectId, as zerops_list_mates lists it, whether or not you can message it. Leave out for your own application's board."`
 	Tasks []BoardPlanTaskInput `json:"tasks,omitempty" jsonschema:"A plan, instead of title and brief: 2-20 tasks in the order they must land, for work whose steps build on each other's changes."`
 }
 
@@ -81,15 +83,27 @@ const boardListMax = 100
 func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_board_propose",
-		Description: "Propose a task for your application's board: unasked work found outside every open change — another part or repository, an unrelated bug — or work the person asks to put there. Steps building on each other: one plan with needs. List the board first (zerops_board_list). Mate shows a card; Put on board writes it. Other asked work: do it now.",
+		Description: "Propose a task for the board: unasked work found outside every open change (another part or repository, an unrelated bug) or work the person asks to put there (for another Mate: name it in mate). Dependent steps: one plan. List the board first. Mate shows a card; Put on board writes it. Other asked work: do it now.",
 		Annotations: &mcp.ToolAnnotations{Title: "Propose a task for the board", ReadOnlyHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in BoardProposeInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in BoardProposeInput) (*mcp.CallToolResult, any, error) {
 		proposal, err := boardProposal(in)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
 		if refusal := noBoard(rt, "nothing was proposed"); refusal != "" {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, refusal, "")), nil, nil
+		}
+		if strings.TrimSpace(in.Mate) != "" {
+			taker, err := boardTaker(ctx, httpClient, rt, in.Mate)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			proposal.For = &taker
+			return jsonResult(boardProposeAnswer{
+				Proposed: boardProposed{Board: proposal},
+				NextActions: proposedForWords(proposal.For.MateName) +
+					" Never start that work yourself, on no branch, and go on with what the person asked for.",
+			}), nil, nil
 		}
 		if proposal.Plan == nil {
 			return jsonResult(boardProposeAnswer{
@@ -151,15 +165,83 @@ func RegisterChiefBoard(srv *mcp.Server, src ops.OrgSource) {
 			return convertError(err), nil, nil
 		}
 		return jsonResult(boardProposeAnswer{
-			Proposed: boardProposed{Board: proposal},
-			NextActions: "Nothing was written: Mate shows the task in a card in this conversation, where the person can edit the brief and put it on " + proposal.For.MateName + "'s board for it. " +
-				"Say one sentence — that you proposed it for " + proposal.For.MateName + ": a person's Mate starts it when its person takes it, an automated Mate by itself — and never say that Mate is working on it.",
+			Proposed:    boardProposed{Board: proposal},
+			NextActions: proposedForWords(proposal.For.MateName),
 		}), nil, nil
 	})
 }
 
+// proposedForWords tells the agent what became of a task proposed for mate
+// and what to say of it.
+func proposedForWords(mate string) string {
+	return "Nothing was written: Mate shows the task in a card in this conversation, where the person can edit the brief and put it on " + mate + "'s board for it. " +
+		"Say one sentence — that you proposed it for " + mate + ": a person's Mate starts it when its person takes it, an automated Mate by itself — and never say that Mate is working on it."
+}
+
+// boardTaker is the Mate that mate names to take a board task, by its project
+// id or its Mate name, among every Mate HQ lists for this one: a task also
+// goes to a Mate this one cannot message. The owner's Chief takes none. None
+// or several refuse and list the candidates.
+func boardTaker(ctx context.Context, httpClient hq.Doer, rt runtime.Info, mate string) (ops.BoardFor, error) {
+	client, ok := openHQ(httpClient, rt)
+	if !ok {
+		return ops.BoardFor{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so nothing was proposed.", "")
+	}
+	peers, err := client.Once().Bounded(3*time.Second, 10*time.Second).Peers(ctx)
+	if err != nil {
+		return ops.BoardFor{}, causedError(err, platform.ErrAPIError, peersFailure(err, "nothing was proposed"), "")
+	}
+	read := hqIdentity(rt).ReadMate(hq.MatePartChief)
+	owner, _ := read.Owner()
+	var chief string
+	if c, err := read.Chief(); err == nil && c != nil {
+		chief = c.ProjectID
+	}
+	mate = strings.TrimSpace(mate)
+	var named []hq.Peer
+	all := slices.Clone(peers.Mates)
+	for _, u := range peers.Unreached {
+		all = append(all, waitingPeer(u))
+	}
+	for _, p := range all {
+		if p.ProjectID == mate {
+			named = []hq.Peer{p}
+			break
+		}
+		if goesBy(p.MateName, mate) {
+			named = append(named, p)
+		}
+	}
+	candidates := func(peers []hq.Peer) string {
+		var b strings.Builder
+		for _, p := range peers {
+			if p.ProjectID != chief {
+				b.WriteString("\n- " + mateLabel(p.ProjectID, p.ProjectName, p.MateName) + ownedBy(p.OwnerUserID, p.OwnerName, owner) + ", projectId " + p.ProjectID)
+			}
+		}
+		return b.String()
+	}
+	refused := func(words string) (ops.BoardFor, error) {
+		return ops.BoardFor{}, platform.NewPlatformError(platform.ErrInvalidParameter, words, "")
+	}
+	switch {
+	case len(named) > 1:
+		return refused("Several Mates go by the name " + mate + ", so nothing was proposed. Name one by its projectId:" + candidates(named))
+	case len(named) == 1 && named[0].ProjectID == chief:
+		return refused(mate + " is your owner's Chief, which takes no task from a board, so nothing was proposed. Ask it with zerops_message_mate.")
+	case len(named) == 1:
+		p := named[0]
+		return ops.BoardFor{ProjectID: p.ProjectID, MateName: mateLabel(p.ProjectID, "", p.MateName)}, nil
+	}
+	words := "HQ lists no Mate " + mate + " beside this one, so nothing was proposed. For your own application's board leave mate out."
+	if list := candidates(all); list != "" {
+		words += " The other Mates:" + list
+	}
+	return refused(words)
+}
+
 // boardProposal checks what the agent proposes: one task, or a plan of
-// several, never both.
+// several, never both and never a plan for another Mate.
 func boardProposal(in BoardProposeInput) (ops.BoardProposal, error) {
 	if len(in.Tasks) == 0 {
 		return ops.NewBoardProposal(in.Title, in.Brief)
@@ -168,6 +250,11 @@ func boardProposal(in BoardProposeInput) (ops.BoardProposal, error) {
 		return ops.BoardProposal{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			"A proposal is one task or a plan, never both",
 			"Pass title and brief for one task, or tasks for a plan whose steps build on each other.")
+	}
+	if strings.TrimSpace(in.Mate) != "" {
+		return ops.BoardProposal{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			"A plan goes on your own application's board, so nothing was proposed",
+			"Leave mate out, or propose one task for "+strings.TrimSpace(in.Mate)+" with title and brief.")
 	}
 	tasks := make([]ops.BoardPlanTask, 0, len(in.Tasks))
 	for _, task := range in.Tasks {

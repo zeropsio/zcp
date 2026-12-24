@@ -5603,14 +5603,19 @@ another repository, an unrelated bug — is proposed, after a read of the board,
 the Chief has its own `zerops_board_propose`, below. Both answer, without asking HQ, that a Mate whose state (§2.8)
 names no application has no board.
 
-- `zerops_board_propose` takes `{ title, brief }`: `title` one line of 1–120 characters, `brief`
+- `zerops_board_propose` takes `{ title, brief, mate? }`: `title` one line of 1–120 characters, `brief`
   1–8,000, both trimmed and counted in UTF-16 code units as Mate's card cuts them (an emoji is two), within the bounds HQ takes for a task put on the board; outside them
-  nothing is proposed and the refusal names the bound. It writes nothing and asks HQ nothing. It
+  nothing is proposed and the refusal names the bound. It writes nothing and, without `mate`, asks HQ nothing. It
   answers `{"proposed":{"board":{"title":"<title>","brief":"<brief>"}},"nextActions":"…"}`,
   telling the agent that nothing was written, to say one sentence — that it proposed the task for
   the board, in its card, naming no place for it — never to start that work itself on any branch, and to go on with
   what the person asked for. Its annotations are those of a proposal: read-only, since it writes
   nothing, and not idempotent, since each call draws a new card.
+- `mate` names another Mate that takes the one task, by its Mate name or project id. zcp resolves it with one
+  `GET /api/mate/peers` over every Mate HQ lists, also one this Mate cannot message, and answers
+  `proposed.board.for` (`{"projectId","mateName"}`): the card's Put on board puts the task on that Mate's
+  application's board for it, as the Chief's below. No such Mate, several of the name (each listed with its
+  project id), the owner's Chief, an HQ that does not answer, and `mate` beside a plan propose nothing.
 - `zerops_board_propose` takes, instead of `title` and `brief`, a **plan**:
   `{ tasks: [{ key, title, brief, needs? }] }`, 2–20 tasks in the order they land, for work whose
   steps build on each other's changes; a call with both proposes nothing. `key` names the task
@@ -5687,7 +5692,7 @@ build on each other as one plan, never start it, one sentence, never a token ask
 
 | ID | Invariant |
 |---|---|
-| MT-1 | A Mate's agent proposes a board task and lists the board's open tasks only in a Mate's container: the proposal writes nothing, asks HQ nothing, answers `proposed.board` with the trimmed title (1–120 characters, one line) and brief (1–8,000); the list is one bounded `GET /api/mate/tasks` under the project key, at most 100 tasks with who has each and where it came from, and each failure says whether asking again helps; a Mate in no application has no board for either (§6.11). zcp `internal/tools/board_SENTENCES.md`. |
+| MT-1 | A Mate's agent proposes a board task and lists the board's open tasks only in a Mate's container: the proposal writes nothing, answers `proposed.board` with the trimmed title (1–120 characters, one line) and brief (1–8,000), and names in `for` the Mate that takes the task when the agent gave `mate`, the only case that asks HQ (one read of its Mates); the list is one bounded `GET /api/mate/tasks` under the project key, at most 100 tasks with who has each and where it came from, and each failure says whether asking again helps; a Mate in no application has no board for either (§6.11). zcp `internal/tools/board_SENTENCES.md`. |
 | MT-2 | A plan proposed for the board is 2–20 tasks, each a plan-local key (1–40 of `a-z0-9-`, its own), a task's title and brief, and needs naming only keys of the same plan, never in a circle; it writes nothing, asks HQ nothing, answers `proposed.board.plan` in the agent's order; the list tells each task's needs and the held state when HQ carries them (§6.11). zcp `internal/ops/board_plan_SENTENCES.md`, `internal/tools/board_SENTENCES.md`. |
 
 ## 8. Agent sign-in
