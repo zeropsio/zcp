@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -307,7 +308,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	if err := wakePoolsOrRefuse(ctx, d, pools); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
-	repoURL, err := resolveGroupRepo(d, pools, repo)
+	repoURL, err := resolveGroupRepo(d, pools, repo, branch)
 	if err != nil {
 		services, listErr := ListProjectServicesDirect(ctx, d.Client, d.ProjectID)
 		if listErr != nil {
@@ -836,8 +837,9 @@ func resolveGroupPools(ctx context.Context, d LeaseDeps, pools []string, group [
 // resolveGroupRepo is the clone URL a group acquire clones, as it was given
 // (DP-18) — repo, else the repository every pool that records one agrees on
 // (agreeing by identity, topology.SameRepoURL). One pool is resolveLeaseRepo
-// exactly.
-func resolveGroupRepo(d LeaseDeps, pools []string, repo string) (string, error) {
+// exactly. Pools of several repositories are refused with one acquire of
+// branch per repository.
+func resolveGroupRepo(d LeaseDeps, pools []string, repo, branch string) (string, error) {
 	if len(pools) == 1 || strings.TrimSpace(repo) != "" {
 		return resolveLeaseRepo(d, pools[0], repo)
 	}
@@ -854,7 +856,7 @@ func resolveGroupRepo(d LeaseDeps, pools []string, repo string) (string, error) 
 		} else if !topology.SameRepoURL(agreed, have) {
 			return "", platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Pools %s record different repositories (%s)", strings.Join(pools, ", "), strings.Join(named, "; ")),
-				"Pass repo, the https clone URL the branch is of: an acquire's leases are all of one repository")
+				"One acquire leases the pools of one repository, and a branch is one change across several. Acquire it per repository: "+strings.Join(acquirePerRepository(d, pools, branch), ", then "))
 		}
 	}
 	if agreed == "" {
@@ -863,6 +865,34 @@ func resolveGroupRepo(d LeaseDeps, pools []string, repo string) (string, error) 
 			"Pass the clone URL as repo (https://host/owner/repo). A pool's repository is the one its stand-up records: zerops_standup records it for a pool that has none")
 	}
 	return validateLeaseRepo(agreed)
+}
+
+// acquirePerRepository is the acquire of branch for each repository pools
+// record, in their order, written as the call is made.
+func acquirePerRepository(d LeaseDeps, pools []string, branch string) []string {
+	var calls []string
+	left := slices.Clone(pools)
+	for len(left) > 0 {
+		repo := d.poolRepository(left[0]).Repo
+		var same, others []string
+		for _, p := range left {
+			if have := d.poolRepository(p).Repo; have == repo || (repo != "" && topology.SameRepoURL(repo, have)) {
+				same = append(same, strconv.Quote(p))
+			} else {
+				others = append(others, p)
+			}
+		}
+		left = others
+		target := "pool=" + same[0]
+		if len(same) > 1 {
+			target = "pools=[" + strings.Join(same, ",") + "]"
+		}
+		if repo == "" {
+			target += ` repo="<https clone url>"`
+		}
+		calls = append(calls, fmt.Sprintf(`zerops_lease action="acquire" %s branch=%q`, target, branch))
+	}
+	return calls
 }
 
 // leaseKeyLockPath is the lock file of one key — the canonical repository

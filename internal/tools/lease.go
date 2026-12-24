@@ -576,7 +576,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(mateTookWords(took), leaseAcquireNext(change.Leases, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
@@ -751,7 +751,8 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 // who releases each lease, and that a reused one is the lease already held for
 // the branch, not a second container. In a Mate zcp releases a Draft's leases
 // (releaseAcceptedCopies, releaseSettledLeases); elsewhere the agent does.
-func leaseAcquireNext(views []ops.LeaseView, inMate bool) string {
+// rewired are the branch's other parts' leases, held before this acquire.
+func leaseAcquireNext(views []ops.LeaseView, rewired []ops.LeaseRewire, inMate bool) string {
 	aliases := make([]string, 0, len(views))
 	var reused []string
 	for _, v := range views {
@@ -765,11 +766,14 @@ func leaseAcquireNext(views []ops.LeaseView, inMate bool) string {
 	case inMate && len(views) == 1:
 		next = fmt.Sprintf("%s is yours: zcp releases it when its Draft's accepting build passes, or when the Draft is merged or dropped. Release it yourself only for work you give up: zerops_lease action=release lease=%s.", views[0].Alias, views[0].Alias)
 	case inMate:
-		next = fmt.Sprintf("%s are yours: zcp releases them when their Draft's accepting build passes, or when the Draft is merged or dropped. Release one yourself only for work you give up: zerops_lease action=release lease=<alias>.", strings.Join(aliases, ", ")) + leasePartsCallNext
+		next = fmt.Sprintf("%s are yours: zcp releases them when their Draft's accepting build passes, or when the Draft is merged or dropped. Release one yourself only for work you give up: zerops_lease action=release lease=<alias>.", strings.Join(aliases, ", "))
 	case len(views) == 1:
 		next = fmt.Sprintf("The container is yours until you release it: zerops_lease action=release lease=%s.", views[0].Alias)
 	default:
 		next = fmt.Sprintf("The containers are yours until you release them, each by its alias: zerops_lease action=release lease=<alias> for %s.", strings.Join(aliases, ", "))
+	}
+	if inMate && len(views)+len(rewired) > 1 {
+		next += leasePartsCallNext
 	}
 	if len(reused) > 0 {
 		next += fmt.Sprintf(" %s was already held for this branch (reused): the same container, not a second one.", strings.Join(reused, ", "))
@@ -781,7 +785,7 @@ func leaseAcquireNext(views []ops.LeaseView, inMate bool) string {
 }
 
 // leasePartsCallNext is where one part's call to another is declared, said when
-// a branch takes several: a call written elsewhere works in the copy and fails
+// a branch holds several: a call written elsewhere works in the copy and fails
 // in the Preview or in another Mate.
 const leasePartsCallNext = " A part calls another through a value in its own pool setup's run.envVariables that names the other's stage (API_URL: http://<stage>:<port>); zcp points it at this branch's copy. Before you add or change one, read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool-mate\", 'A part that calls another'."
 

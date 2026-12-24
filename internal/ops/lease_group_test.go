@@ -532,8 +532,10 @@ func TestLeaseAcquireGroup_PoolsWithDifferentDefaultRepos_Refused(t *testing.T) 
 			t.Errorf("refusal %q lacks %q", pe.Message, want)
 		}
 	}
-	if !strings.Contains(pe.Suggestion, "repo") {
-		t.Errorf("suggestion %q should say to pass repo", pe.Suggestion)
+	for _, pool := range []string{groupHQPool, groupWebPool} {
+		if call := fmt.Sprintf(`zerops_lease action="acquire" pool=%q branch="feat"`, pool); !strings.Contains(pe.Suggestion, call) {
+			t.Errorf("suggestion %q lacks the call %s", pe.Suggestion, call)
+		}
 	}
 	if n := gf.hq.acquireCount() + gf.web.acquireCount(); n != 0 {
 		t.Errorf("%d container(s) reserved for a group whose repository is ambiguous", n)

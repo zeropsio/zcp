@@ -16,7 +16,7 @@ func TestLeaseAcquireNext_LADraftPort_NamesDraftAndPortsOnlyWithoutPreviewServer
 	next := leaseAcquireNext([]ops.LeaseView{
 		{Alias: "kanbanpool-1", Pool: "kanbanpool", DevServers: []topology.DevServerState{}, Draft: draft},
 		{Alias: "apipool-2", Pool: "apipool", DevServers: []topology.DevServerState{{Name: "api", Port: 3000, Status: "running", URL: "https://apipool-a002-4002.prg1.zerops.app"}}, Draft: &ops.LeaseDraft{URL: "https://apipool-a002-4002.prg1.zerops.app", From: 4001, To: 4010}},
-	}, true)
+	}, nil, true)
 	want := "kanbanpool-1 runs no preview server yet: start its dev server with zerops_dev_server action=start hostname=\"kanbanpool-1\" on the app's own port (3000, 5173, 8000, ...), never 4001 through 4010 — those are the pool's Draft forwards, and zcp-devsup forwards its Draft address https://kanbanpool-a002-4001.prg1.zerops.app to the server you start."
 	if !strings.Contains(next, want) {
 		t.Errorf("nextActions lack the Draft port line for the lease without a preview server:\n%s", next)
@@ -46,32 +46,34 @@ func TestLeaseAcquireNext_LAReleases_AMateIsToldZcpReleases(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if next := leaseAcquireNext(tc.views, tc.inMate); strings.Contains(next, byZcp) != tc.want {
+			if next := leaseAcquireNext(tc.views, nil, tc.inMate); strings.Contains(next, byZcp) != tc.want {
 				t.Errorf("says zcp releases it = %t, want %t:\n%s", !tc.want, tc.want, next)
 			}
 		})
 	}
 }
 
-// witness: internal/tools/lease.go | strings.Join(aliases, ", ")) + leasePartsCallNext → strings.Join(aliases, ", "))
+// witness: internal/tools/lease.go | if inMate && len(views)+len(rewired) > 1 { → if inMate && len(views) > 1 {
 // witness: internal/tools/lease.go | read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool-mate\" → read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool\"
 func TestLeaseAcquireNext_LAPartsCall_SaysWhereACallBetweenPartsIsDeclared(t *testing.T) {
 	t.Parallel()
 	one := []ops.LeaseView{{Alias: "webpool-1", Pool: "webpool"}}
 	two := []ops.LeaseView{{Alias: "webpool-1", Pool: "webpool"}, {Alias: "apipool-1", Pool: "apipool"}}
 	for _, tc := range []struct {
-		name   string
-		views  []ops.LeaseView
-		inMate bool
-		want   bool
+		name    string
+		views   []ops.LeaseView
+		rewired []ops.LeaseRewire
+		inMate  bool
+		want    bool
 	}{
-		{"one lease in a Mate", one, true, false},
-		{"two leases in a Mate", two, true, true},
-		{"two leases elsewhere", two, false, false},
+		{"one lease in a Mate", one, nil, true, false},
+		{"two leases in a Mate", two, nil, true, true},
+		{"one lease beside another part's in a Mate", one, []ops.LeaseRewire{{Alias: "apipool-1"}}, true, true},
+		{"two leases elsewhere", two, nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			next := leaseAcquireNext(tc.views, tc.inMate)
+			next := leaseAcquireNext(tc.views, tc.rewired, tc.inMate)
 			if got := strings.Contains(next, "its own pool setup's run.envVariables"); got != tc.want {
 				t.Errorf("says where a call is declared = %t, want %t:\n%s", got, tc.want, next)
 			}
