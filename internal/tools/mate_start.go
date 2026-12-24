@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +35,9 @@ type mateStartGuide struct {
 	Message         string   `json:"message"`
 	AvailableStacks string   `json:"availableStacks,omitempty"`
 	AdoptServices   []string `json:"adoptServices,omitempty"`
+	// Progress is a start with none of its steps done. The conversation reads an
+	// answer without it as an app set up.
+	Progress workflow.BootstrapProgress `json:"progress"`
 }
 
 // handleMateStart starts new parts in a Mate by one call: the plan in the
@@ -129,6 +134,33 @@ func plannedPartsStand(ctx context.Context, steps bootstrapSteps, targets []work
 	return true, nil
 }
 
+// codeSourceOpenError is a start held back by where its code comes from, asked of
+// the person or not said by the call: the bootstrap waits at its plan with
+// nothing touched, so it is an answer and no failure.
+type codeSourceOpenError struct{ *platform.PlatformError }
+
+func (e codeSourceOpenError) Unwrap() error { return e.PlatformError }
+
+func waitsForCode(why, next string) error {
+	return codeSourceOpenError{platform.NewPlatformError(platform.ErrPrerequisiteMissing, why, next)}
+}
+
+// mateStartWaits answers a start that codeSourceOpenError holds back, nil for any
+// other err: the bootstrap where it stands and what it waits for.
+func mateStartWaits(engine *workflow.Engine, err error) *mcp.CallToolResult {
+	var open codeSourceOpenError
+	if !errors.As(err, &open) {
+		return nil
+	}
+	resp, err := engine.BootstrapStatus()
+	if err != nil {
+		return nil
+	}
+	resp.Current, resp.AvailableStacks = nil, ""
+	resp.Message = "The start waits. " + open.Message + ". " + open.Suggestion
+	return jsonResult(resp)
+}
+
 func mateStartFailed(cause error) *platform.PlatformError {
 	return platform.NewPlatformError(platform.ErrWorkflowActive,
 		fmt.Sprintf("The app did not start: %v. Nothing was opened, written or imported.", cause),
@@ -143,7 +175,8 @@ func mateStartGuidance(ctx context.Context, engine *workflow.Engine, input Workf
 	if err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError, err.Error(), ""), WithRecoveryStatus())
 	}
-	answer := mateStartGuide{Kind: "start-guide", Message: "Nothing has started: the start carries the plan.\n\n" + guide}
+	answer := mateStartGuide{Kind: "start-guide", Message: "Nothing has started: the start carries the plan.\n\n" + guide,
+		Progress: workflow.NewBootstrapState().BuildResponse("", input.Intent, engine.Environment()).Progress}
 	existing, err := listExistingServices(ctx, steps.client, steps.projectID, steps.rt)
 	if err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrAPIError,
@@ -204,11 +237,11 @@ func takeOutsideCode(stateDir, repository, code string) error {
 	if err != nil {
 		return err
 	}
-	answered, err := originAnsweredBefore(stateDir, req)
+	kept, err := workflow.HQOriginsKept(stateDir, req.URL)
 	if err != nil {
 		return err
 	}
-	if answered {
+	if slices.ContainsFunc(kept, func(k workflow.HQOriginKept) bool { return k.Repo == repository }) {
 		return nil
 	}
 	ask, open, err := workflow.ReadHQOriginAsk(stateDir, repository)

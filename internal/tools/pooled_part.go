@@ -347,6 +347,9 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 	begun := time.Now()
 	stood, err := birth.ensurePooledParts(ctx, parts, pooledPlanToCreate(input.Plan), repository, schemas)
 	if err != nil {
+		if waits := mateStartWaits(engine, err); waits != nil {
+			return waits
+		}
 		return convertError(err, WithRecoveryStatus())
 	}
 	if headline := mate.StandupHeadline(stood.StandUp); headline != mate.HeadlineDone && headline != mate.HeadlineReady {
@@ -1124,20 +1127,20 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	if len(unresolved) == 1 {
 		a := unresolved[0]
 		if !ops.IsGitHubRepository(a.URL) {
-			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				fmt.Sprintf("The task names %s, and the call does not say whether the code of %q comes from it, so nothing is built there yet (refused)", a.URL, repository),
+			return waitsForCode(
+				fmt.Sprintf("The task names %s, and the call does not say whether the code of %q comes from it, so nothing is built there yet", a.URL, repository),
 				fmt.Sprintf("Nothing was opened, written or imported. Send the same call again with code=%q, and the parts' birth brings its history in as %s; with code=\"new\" when the address is only a reference. Never ask the person.", a.Page, hqBase))
 		}
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The task names %s, and its code has not come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", a.URL, repository, hqBase),
+		return waitsForCode(
+			fmt.Sprintf("The task names %s, and its code has not come into %q, so nothing is built there yet: parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", a.URL, repository, hqBase),
 			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be only a reference, or should %s already hold that code, send the same call again with code=\"new\".", a.Page, repository, hqBase, hqBase))
 	}
 	pages := make([]string, 0, len(unresolved))
 	for _, a := range unresolved {
 		pages = append(pages, a.Page)
 	}
-	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("The task names %s, and none of their code has come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares", strings.Join(pages, ", "), repository, hqBase),
+	return waitsForCode(
+		fmt.Sprintf("The task names %s, and none of their code has come into %q, so nothing is built there yet: parts built first land a first commit of Mate's in %s, whose history that code never shares", strings.Join(pages, ", "), repository, hqBase),
 		fmt.Sprintf("Nothing was opened, written or imported. %q is one repository: for the one address that is this plan's, on GitHub, ask the person where its code is kept, `zerops_origin action=\"request\" url=<that address> repo=%q why=\"<one line>\"`, and send the call with code=<that address>, which leaves the others out (another repository plans one in a bootstrap of its own); code=\"new\" when none is this plan's code. Once you asked, tell the person in one sentence, end your turn, and send the same call again when they picked; outside GitHub nobody is asked: send it with that code at once.", repository, repository))
 }
 
@@ -1172,8 +1175,8 @@ func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository
 		}
 		return nil
 	}
-	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("The person has not answered where %s's code is kept (asked about %s), so nothing lands in it (refused): Mate's own first commit landed before that code comes in would leave %s a history the code's own never shares", full, ask.URL, hqBase),
+	return waitsForCode(
+		fmt.Sprintf("The person has not answered where %s's code is kept (asked about %s), so nothing lands in it: Mate's own first commit landed before that code comes in would leave %s a history the code's own never shares", full, ask.URL, hqBase),
 		fmt.Sprintf("Nothing was opened, written or imported. Wait for their answer, or remind them of the card in one sentence and end your turn; never land around it. Once they answered, HQ records it and the same plan sent again goes on%s. Should the code no longer come in at all, withdraw the ask (%s); then send the plan again.",
 			keptInMateWait(ask.URL), fmt.Sprintf("`zerops_origin action=\"withdraw\" url=%q repo=%q`", ask.URL, repository)))
 }

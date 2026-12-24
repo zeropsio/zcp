@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -73,6 +75,9 @@ func TestMateStart_MSGuide_AStartWithoutAPlanOpensNothing(t *testing.T) {
 	text, isError := f.startCall(t, engine, WorkflowInput{Intent: "a guest book"})
 	if isError || !strings.Contains(text, "Nothing has started") || !strings.Contains(text, "New parts start by one call") {
 		t.Fatalf("the start without a plan does not answer the call that carries it:\n%s", text)
+	}
+	if !strings.Contains(text, `"completed":0`) {
+		t.Errorf("the guide reads as an app set up:\n%s", text)
 	}
 	if strings.Contains(text, "routeOptions") {
 		t.Errorf("the start answers a menu:\n%s", text)
@@ -245,5 +250,37 @@ func TestMateStart_MSCode_AnAddressOutsideGitHubIsKeptWithoutAsking(t *testing.T
 	var refused *platform.PlatformError
 	if err := takeOutsideCode(stateDir, "web", "the shop on GitLab"); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\"") {
 		t.Errorf("a code that is no address: %v", err)
+	}
+}
+
+// witness: internal/tools/mate_start.go | if !errors.As(err, &open) { → if true {
+// witness: internal/tools/mate_start.go | resp.Current, resp.AvailableStacks = nil, "" → resp.AvailableStacks = ""
+func TestMateStart_MSWaits_AnOpenQuestionIsAnAnswerAndNoFailure(t *testing.T) {
+	t.Parallel()
+	const shop = "https://github.com/acme/shop"
+	engine := startedMateEngine(t, t.TempDir())
+	heard := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{})}
+	asked := t.TempDir()
+	if err := workflow.RecordHQOriginAsk(asked, workflow.HQOriginAsk{URL: shop, Repo: "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"never asked":    originNamedFirst(t.TempDir(), heard, "shop", repositoryAddresses(shop), time.Now()),
+		"which of two":   originNamedFirst(t.TempDir(), heard, "shop", repositoryAddresses(shop+" "+shop+"-api"), time.Now()),
+		"not yet picked": awaitOriginAnswer(asked, heard, "acme/shop", "shop"),
+	} {
+		waits := mateStartWaits(engine, err)
+		if waits == nil || waits.IsError {
+			t.Errorf("%s: %v is answered as a failure", name, err)
+			continue
+		}
+		if text := extractText(waits); !strings.Contains(text, "The start waits.") || !strings.Contains(text, "github.com/acme/shop") ||
+			!strings.Contains(text, `"completed":0`) || strings.Contains(text, `"current":{`) {
+			t.Errorf("%s: not the bootstrap at its plan:\n%s", name, text)
+		}
+	}
+	unread := originNamedFirst(t.TempDir(), stateReadRepos{read: hq.MateRead{Cause: errors.New("never read")}}, "shop", repositoryAddresses(shop), time.Now())
+	if waits := mateStartWaits(engine, unread); waits != nil {
+		t.Errorf("a state that did not read is answered as a question: %s", extractText(waits))
 	}
 }
