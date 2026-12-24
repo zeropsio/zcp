@@ -66,10 +66,10 @@ func (s *checkoutShell) Run(_ context.Context, _ []string, name string, args ...
 
 var pushedSetup = regexp.MustCompile(`--setup[= ]'?([a-z]+)`)
 
-// deployedCommit deploys sha of a checkout to its stage through one door and
-// says what came of it: the setup pushed and what the pair recorded, or the
-// refusal.
-func deployedCommit(t *testing.T, door, committed, draft string) string {
+// deployedCommit deploys sha of a checkout's folder ("": its root) to its stage
+// through one door and says what came of it: the setup pushed and what the
+// pair recorded, or the refusal. A folder's root carries draftWorker, committed.
+func deployedCommit(t *testing.T, door, folder, committed, draft string) string {
 	t.Helper()
 	root := t.TempDir()
 	stateDir := filepath.Join(root, ".zcp", "state")
@@ -83,17 +83,22 @@ func deployedCommit(t *testing.T, door, committed, draft string) string {
 		return strings.TrimSpace(string(out))
 	}
 	save := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(checkout, name), []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(checkout, folder, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{stateDir, checkout} {
+	for _, dir := range []string{stateDir, filepath.Join(checkout, folder)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	run("init", "-q", "-b", "main")
 	save("app.js", "")
+	if folder != "" {
+		if err := os.WriteFile(filepath.Join(checkout, "zerops.yaml"), []byte(draftWorker), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if committed != "" {
 		save("zerops.yaml", committed)
 	}
@@ -112,12 +117,17 @@ func deployedCommit(t *testing.T, door, committed, draft string) string {
 	}
 
 	client := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev"}, {ID: "svc-stage", Name: "appstage"}}).
+		WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev"}, {ID: "svc-stage", Name: "appstage"},
+			// A folder under /var/www is a container path only beside a volume.
+			{ID: "svc-vol", Name: "volume", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage@1"}}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: platform.AppVersionStatusActive.Status(), Sequence: 1}})
 	account := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
 	shell := &checkoutShell{dir: checkout}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	target := map[string]any{"sourceService": "appdev", "targetService": "appstage", "sha": sha}
+	if folder != "" {
+		target["workingDir"] = "/var/www/" + folder
+	}
 	var result *mcp.CallToolResult
 	switch door {
 	case "one":
@@ -129,7 +139,7 @@ func deployedCommit(t *testing.T, door, committed, draft string) string {
 	case "laptop":
 		defer ops.OverrideRunnerForTest(shell)()
 		RegisterDeployLocal(srv, client, okHTTP, "proj-1", account, nil, stateDir, testDeployEngine(t), nil)
-		result = callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appstage", "workingDir": checkout, "sha": sha})
+		result = callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appstage", "workingDir": filepath.Join(checkout, folder), "sha": sha})
 	}
 
 	meta, err := workflow.FindServiceMeta(stateDir, "appstage")
@@ -160,12 +170,14 @@ func deployedCommit(t *testing.T, door, committed, draft string) string {
 	return "refused: " + text
 }
 
+// witness: internal/ops/git/sha.go | sha+":./"+path → sha+":"+path
+// witness: internal/tools/deploy_preflight.go | } else if err := recordResolvedDeploySetupMeta( → }; if err := recordResolvedDeploySetupMeta(
 // witness: internal/tools/deploy_preflight.go | doc, parseErr = commit.read(ctx) → doc, parseErr = findAndParseZeropsYml(projectRoot, sourceHostname, workingDir)
 func TestDeployPreFlight_PCCommit_ACommitIsJudgedByItsOwnFile(t *testing.T) {
 	drafts := map[string]string{"good": draftWorker, "half-written": halfWritten}
 	commits := []struct{ name, file, want string }{
 		{"good", commitServesHTTP, "ships prod, records prod with a port"},
-		{"naming itself", namesItself, "refused: DB_HOST, records prod with a port"},
+		{"naming itself", namesItself, "refused: DB_HOST, records nothing"},
 		{"half-written", halfWritten, "refused: invalid YAML, records nothing"},
 		{"without the file", "", "refused: has no zerops.yaml, records nothing"},
 		{"not in the checkout", notHere, "refused: did not resolve to a commit, records nothing"},
@@ -173,8 +185,14 @@ func TestDeployPreFlight_PCCommit_ACommitIsJudgedByItsOwnFile(t *testing.T) {
 	for _, door := range []string{"one", "batch", "laptop"} {
 		for draft, body := range drafts {
 			for _, commit := range commits {
-				if got := deployedCommit(t, door, commit.file, body); got != commit.want {
-					t.Errorf("%s: a commit %s under a draft %s: %s, want %s", door, commit.name, draft, got, commit.want)
+				folders := []string{""}
+				if draft == "good" {
+					folders = append(folders, "apps/api")
+				}
+				for _, folder := range folders {
+					if got := deployedCommit(t, door, folder, commit.file, body); got != commit.want {
+						t.Errorf("%s: a commit %s in folder %q under a draft %s: %s, want %s", door, commit.name, folder, draft, got, commit.want)
+					}
 				}
 			}
 		}

@@ -206,24 +206,6 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 	// even when the input was empty and role/hostname fallback found it.
 	resolved := preflightResolved{setup: entry.Setup, configFile: doc.File}
 
-	// Gate B — first-deploy write-back. Persist the resolved setup
-	// onto the meta regardless of whether `setup` arrived explicit or
-	// got role-resolved here. Recipe-bootstrap (the dominant adopt-side
-	// path) hands the agent a setup name in the bootstrap-guide prose,
-	// so the agent typically passes setup= explicitly on every deploy;
-	// gating write-back on input being empty meant the cache stayed
-	// permanently empty for every recipe-flow service. The deployed setup
-	// metadata writer is a no-op when the value already matches what's on
-	// disk, so unconditional write doesn't cause spurious disk churn either.
-	//
-	// Side effect: container-side bootstrap `route="adopt"` (which has
-	// no Gate A wire-up — Gate A is local-env-only) also lands its
-	// canonical name here on the first deploy. That closes the
-	// adopt-route discovery gap plan §"Gate A items" tracked under
-	// "Container-side adoption: first agent interaction surfaces …".
-	if err := recordResolvedDeploySetupMeta(stateDir, targetHostname, entry.Setup, entry.HasPorts()); err != nil {
-		return preflightResolved{setup: setup}, nil, fmt.Errorf("preflight record deployed setup metadata: %w", err)
-	}
 	checks = append(checks, workflow.StepCheck{
 		Name: targetHostname + "_setup", Status: statusPass,
 	})
@@ -263,6 +245,10 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 		if commit != nil {
 			summary = "pre-flight checks failed on " + doc.ConfigFileName() + at + " — commit the fix and deploy that commit"
 		}
+	} else if err := recordResolvedDeploySetupMeta(stateDir, targetHostname, entry.Setup, entry.HasPorts()); err != nil {
+		// Recorded for an explicit setup too: a later deploy without one, and an
+		// adopted service, whose adoption recorded none, resolve to it.
+		return preflightResolved{setup: setup}, nil, fmt.Errorf("preflight record deployed setup metadata: %w", err)
 	}
 	return resolved, &workflow.StepCheckResult{
 		Passed: allPassed, Checks: checks, Summary: summary,

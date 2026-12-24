@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -331,6 +332,7 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 		ended := steps(entry.Target, entry.StartedAt)
 		if entry.Err != nil {
 			refusedPush(d.stateDir, entry.Target.TargetService, ended.Attempt, entry.Err, entry.Target.ConfigFile)
+			entry.ErrorSuggestion = strings.TrimSpace(entry.ErrorSuggestion + " " + moves[entry.Target.TargetService].told(nil))
 			continue
 		}
 		ended.Deploy.Result = entry.Result

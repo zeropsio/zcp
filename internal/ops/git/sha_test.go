@@ -139,8 +139,8 @@ func TestReadFileAtCommit_Success_RunsGitShowShaPath(t *testing.T) {
 	if len(r.calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(r.calls))
 	}
-	if !strings.Contains(r.calls[0].script, "git show 'abc123:zerops.yaml'") {
-		t.Errorf("script = %q, want git show 'abc123:zerops.yaml'", r.calls[0].script)
+	if !strings.Contains(r.calls[0].script, "git show 'abc123:./zerops.yaml'") {
+		t.Errorf("script = %q, want git show 'abc123:./zerops.yaml'", r.calls[0].script)
 	}
 }
 

@@ -52,8 +52,8 @@ func TestDeploySSH_WithSHA_ResolvesExtractsAndPushesFromExtractedDir(t *testing.
 	}
 	// The commit's zerops.yaml is validated, NEVER the SSHFS mount — the
 	// mount may be missing or stale relative to the deployed commit.
-	if !strings.Contains(ssh.calls[1].command, "git show") || !strings.Contains(ssh.calls[1].command, "'f0115ba1234567:zerops.yaml'") {
-		t.Errorf("call[1] = %q, want git show 'f0115ba1234567:zerops.yaml'", ssh.calls[1].command)
+	if !strings.Contains(ssh.calls[1].command, "git show") || !strings.Contains(ssh.calls[1].command, "'f0115ba1234567:./zerops.yaml'") {
+		t.Errorf("call[1] = %q, want git show 'f0115ba1234567:./zerops.yaml'", ssh.calls[1].command)
 	}
 	if !strings.Contains(ssh.calls[2].command, "mktemp -d") {
 		t.Errorf("call[2] = %q, want mktemp -d", ssh.calls[2].command)

@@ -344,7 +344,7 @@ func ConfigAtCommitLocal(ctx context.Context, workingDir, sha string) (*ZeropsYm
 	}
 	for _, file := range []string{zeropsYmlPrimary, zeropsYmlFallback} {
 		var content string
-		if content, err = git.ReadFileAtCommit(ctx, git.LocalRunner{}, workingDir, resolved, "./"+file); err == nil {
+		if content, err = git.ReadFileAtCommit(ctx, git.LocalRunner{}, workingDir, resolved, file); err == nil {
 			return ParseZeropsYmlContent([]byte(content), file)
 		}
 	}

@@ -111,15 +111,16 @@ func ReadHeadAndState(ctx context.Context, r Runner, dir string) (sha, state str
 	return strings.TrimSpace(head), state, true, nil
 }
 
-// ReadFileAtCommit reads path's content AT sha via `git show <sha>:<path>`,
-// rooted at dir. Used to validate a deploy-from-commit's zerops.yaml
+// ReadFileAtCommit reads path's content AT sha via `git show <sha>:./<path>`,
+// path being in dir, whichever folder of the repository dir is: the folder
+// ExtractCommitToTemp extracts. Used to validate a deploy-from-commit's zerops.yaml
 // against exactly what will ship, never the working tree/SSHFS mount —
 // which may differ from the commit (docs/spec-workflows.md §4.9). A
 // missing file at the commit surfaces as the underlying git failure
 // (typically exit 128, "fatal: path '<path>' does not exist in '<sha>'");
 // callers translate that into a deploy-specific message.
 func ReadFileAtCommit(ctx context.Context, r Runner, dir, sha, path string) (string, error) {
-	script := "git show " + shellQuote(sha+":"+path)
+	script := "git show " + shellQuote(sha+":./"+path)
 	out, stderr, err := r.Run(ctx, dir, script)
 	if err != nil {
 		return "", wrapErr("read "+path+" at "+sha, err, stderr)

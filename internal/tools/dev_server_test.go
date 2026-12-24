@@ -871,9 +871,20 @@ func (c pushFails) ExecSSHStdin(ctx context.Context, hostname, command string, _
 // zcp takes the download line out before the deploy runs, so a deploy that
 // then fails still says zcp changed the file: the agent never meets an
 // unexplained zerops.yaml diff.
+// witness: internal/tools/deploy_batch.go | .told(nil)) → .failedSentence[:0])
 // witness: internal/tools/dev_server_migrate.go | if meta.IsDeployed() { → if false {
 func TestDeploy_DSDownloadTold_AFailedDeployStillSaysTheDevSetupChanged(t *testing.T) {
 	t.Parallel()
+	for _, tool := range []string{"zerops_deploy", "zerops_deploy_batch"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			aFailedPushSaysTheDevSetupChanged(t, tool)
+		})
+	}
+}
+
+func aFailedPushSaysTheDevSetupChanged(t *testing.T, tool string) {
+	t.Helper()
 	const older = "https://github.com/zeropsio/zcp/releases/download/v9.200.0/zcp-devsup-linux-amd64"
 	dir := t.TempDir()
 	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
@@ -894,13 +905,18 @@ func TestDeploy_DSDownloadTold_AFailedDeployStillSaysTheDevSetupChanged(t *testi
 	// one reason zcp takes the line out.
 	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: string(pinnedSetup), Installed: true, Running: true, SupervisorVersion: "v9.200.0"}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterDeploySSH(srv, mock, okHTTP, "proj-1", pushFails{c}, &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"},
-		nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
+	account := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
+	target := map[string]any{"targetService": "appdev", "setup": "dev"}
+	if tool == "zerops_deploy" {
+		RegisterDeploySSH(srv, mock, okHTTP, "proj-1", pushFails{c}, account, nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
+	} else {
+		RegisterDeployBatch(srv, mock, okHTTP, "proj-1", pushFails{c}, account, nil, runtime.Info{}, dir, testDeployEngine(t), nil, DevsupSource{})
+		target = map[string]any{"targets": []map[string]any{target}}
+	}
 
-	result := callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appdev", "setup": "dev"})
-	text := getTextContent(t, result)
-	if !result.IsError {
-		t.Fatalf("zerops_deploy with a failing push = %s, want an error", text)
+	text := getTextContent(t, callTool(t, srv, tool, target))
+	if !strings.Contains(text, "connection reset") {
+		t.Fatalf("%s with a failing push = %s, want its error", tool, text)
 	}
 	if c.YAML == string(pinnedSetup) {
 		t.Fatalf("zcp did not edit zerops.yml before the deploy: %s", c.YAML)

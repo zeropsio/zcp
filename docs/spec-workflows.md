@@ -965,7 +965,8 @@ SSHFS mount, per `spec-mate.md` §"git").
 
 **Validation reads whichever tree will actually be pushed, never a stale
 stand-in.** For container-mode deploys, `zerops.yaml` is read straight
-off the resolved commit — `git show <sha>:zerops.yaml` over SSH,
+off the resolved commit — `git show <sha>:./zerops.yaml` over SSH, the
+file in the folder deployed, whose tree is extracted,
 `ops/git.ReadFileAtCommit` — and validated via
 `ops.ValidateZeropsYmlContent` + `ops.ValidatePreDeployContent` (the
 content-taking cores `ops.ValidateZeropsYml` /
