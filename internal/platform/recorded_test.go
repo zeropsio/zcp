@@ -178,7 +178,40 @@ func checkServices(t *testing.T, read string, got []ServiceStack, recorded []raw
 	}
 }
 
-// RC-DECODE — Every recording in `e2e/recordings/` decodes through ZeropsClient's own reads into the user, the project and every recorded service with its hostname, status and ports as the recording holds them.
+// rawVersion is an app version as the recording's wire JSON holds it.
+type rawVersion struct {
+	ID             string `json:"id"`
+	ServiceStackID string `json:"serviceStackId"`
+	Source         string `json:"source"`
+	Status         string `json:"status"`
+	Sequence       int    `json:"sequence"`
+	Build          struct {
+		PipelineFailed *string `json:"pipelineFailed"`
+		PipelineFinish *string `json:"pipelineFinish"`
+	} `json:"build"`
+}
+
+// checkVersions compares a service's decoded app versions with the recorded
+// ones: status, source, and whether the pipeline failed or finished.
+func checkVersions(t *testing.T, got []AppVersionEvent, want []rawVersion) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("app versions: decoded %d, recorded %d", len(got), len(want))
+	}
+	for i, w := range want {
+		status := w.Status
+		if status == statusCancelled {
+			status = AppVersionStatusCanceled
+		}
+		g := got[i]
+		if g.ID != w.ID || g.ServiceStackID != w.ServiceStackID || g.Source != w.Source || g.Status != status || g.Sequence != w.Sequence ||
+			g.Build == nil || (g.Build.PipelineFailed != nil) != (w.Build.PipelineFailed != nil) || (g.Build.PipelineFinish != nil) != (w.Build.PipelineFinish != nil) {
+			t.Errorf("app version %d decoded as %+v with build %+v, recorded %+v", i, g, g.Build, w)
+		}
+	}
+}
+
+// RC-DECODE — Every recording in `e2e/recordings/` decodes through ZeropsClient's own reads into the user, the project, every recorded service with its hostname, status and ports, and every app version with its status, source and pipeline's end, as the recording holds them.
 // witness: internal/platform/zerops_mappers.go | Status:             ReadServiceStatus(s.Status.String()), → Status:             ReadServiceStatus(""),
 func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 	t.Parallel()
@@ -187,6 +220,7 @@ func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 		projectSchema = "GET /api/rest/public/project/{id}"
 		directSchema  = "GET /api/rest/public/project/{id}/service-stack"
 		serviceSchema = "GET /api/rest/public/service-stack/{id}"
+		versionSchema = "GET /api/rest/public/service-stack/{id}/app-version"
 	)
 	routes, raw := loadRecordings(t)
 
@@ -213,6 +247,13 @@ func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 	decodeRaw(t, raw, directSchema, &direct)
 	var service rawService
 	decodeRaw(t, raw, serviceSchema, &service)
+	var versions struct {
+		List []rawVersion `json:"list"`
+	}
+	decodeRaw(t, raw, versionSchema, &versions)
+	if len(versions.List) == 0 {
+		t.Fatal("the recording holds no app version: record a service that has some")
+	}
 
 	client := newZeropsClientOn(func() string { return "recorded" }, "https://zerops.recorded.invalid/",
 		&http.Client{Transport: &recordedTransport{t: t, routes: routes}})
@@ -259,6 +300,12 @@ func TestRecorded_RCDecode_EveryRecordingDecodesAsRecorded(t *testing.T) {
 		t.Fatalf("service: %v", err)
 	}
 	checkService(t, "service by id", *gotService, service)
+
+	gotVersions, err := client.ListServiceAppVersions(ctx, versions.List[0].ServiceStackID)
+	if err != nil {
+		t.Fatalf("app versions: %v", err)
+	}
+	checkVersions(t, gotVersions, versions.List)
 
 	for _, route := range routes {
 		if !route.served {

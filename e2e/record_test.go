@@ -86,6 +86,14 @@ var recordedEndpoints = []recordedEndpoint{
 		schema: "GET /api/rest/public/service-stack/{id}",
 		path:   func(s recordScope) string { return "/api/rest/public/service-stack/" + s.serviceID },
 	},
+	{
+		file:   "service-stack-app-version.json",
+		method: http.MethodGet,
+		schema: "GET /api/rest/public/service-stack/{id}/app-version",
+		path: func(s recordScope) string {
+			return "/api/rest/public/service-stack/" + s.serviceID + "/app-version?limit=100"
+		},
+	},
 }
 
 // recording is the file shape: who produced the value, and the value.
@@ -251,6 +259,7 @@ const (
 	placeholderIPv6  = "2001:db8::1"
 	placeholderToken = "redacted"
 	placeholderName  = "Recorded User"
+	placeholderURL   = "https://recorded.example.invalid/"
 )
 
 var (
@@ -259,6 +268,7 @@ var (
 	ipv4Pattern    = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	ipv6Pattern    = regexp.MustCompile(`^[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:/\d{1,3})?$`)
 	secretKey      = regexp.MustCompile(`(?i)token|secret|password|passwd|accesskey|apikey|credential|hash`)
+	accountURLKey  = regexp.MustCompile(`^gitUrl$|AvatarUrl$`)
 	personKey      = regexp.MustCompile(`(?i)^(full|first|last)name$|^phone`)
 	idKey          = regexp.MustCompile(`^id$|Id$`)
 	zeropsID       = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
@@ -358,7 +368,7 @@ func (s *recordScrubber) collect(key string, v any) {
 			s.label(strings.SplitN(x, ".", 2)[0])
 		case key == "zeropsSubdomainHost":
 			s.label(x)
-		case secretKey.MatchString(key) || personKey.MatchString(key):
+		case secretKey.MatchString(key) || personKey.MatchString(key) || accountURLKey.MatchString(key):
 			s.secret(x)
 		}
 	}
@@ -396,6 +406,8 @@ func (s *recordScrubber) str(key, v string) string {
 		return placeholderToken
 	case personKey.MatchString(key):
 		return placeholderName
+	case accountURLKey.MatchString(key):
+		return placeholderURL
 	case idKey.MatchString(key) && zeropsID.MatchString(v):
 		return s.placeholderID(v)
 	case rfc3339Pattern.MatchString(v):
