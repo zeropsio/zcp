@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -402,7 +403,7 @@ func FetchVersionRuntimeLogs(ctx context.Context, client platform.Client, fetche
 		case err != nil:
 			// A line without a time belongs to no version.
 		case at.Before(created):
-			earlier[e.ContainerID] = true
+			earlier[logContainer(e)] = true
 		default:
 			since = append(since, e)
 		}
@@ -412,7 +413,7 @@ func FetchVersionRuntimeLogs(ctx context.Context, client platform.Client, fetche
 	}
 	var lines []string
 	for _, e := range since {
-		if !earlier[e.ContainerID] {
+		if !earlier[logContainer(e)] {
 			lines = append(lines, e.Message)
 		}
 	}
@@ -421,6 +422,10 @@ func FetchVersionRuntimeLogs(ctx context.Context, client platform.Client, fetche
 	}
 	return lines, nil
 }
+
+// logContainer names the container that wrote a line. Zerops serves a line with
+// its container's hostname and mostly without the container's id.
+func logContainer(e platform.LogEntry) string { return cmp.Or(e.ContainerID, e.Container) }
 
 // containerClockSkew bounds how early a container may stamp its first line
 // before the platform's creation anchor and still be the version's container.
@@ -438,17 +443,17 @@ func newestContainerLines(entries, since []platform.LogEntry, created time.Time)
 		if err != nil {
 			continue
 		}
-		if seen, ok := first[e.ContainerID]; !ok || at.Before(seen) {
-			first[e.ContainerID] = at
+		if seen, ok := first[logContainer(e)]; !ok || at.Before(seen) {
+			first[logContainer(e)] = at
 		}
 	}
 	newest, found := "", false
 	for _, e := range since {
-		if first[e.ContainerID].Before(created.Add(-containerClockSkew)) {
+		if first[logContainer(e)].Before(created.Add(-containerClockSkew)) {
 			continue
 		}
-		if !found || first[e.ContainerID].After(first[newest]) {
-			newest, found = e.ContainerID, true
+		if !found || first[logContainer(e)].After(first[newest]) {
+			newest, found = logContainer(e), true
 		}
 	}
 	if !found || newest == "" {
@@ -456,7 +461,7 @@ func newestContainerLines(entries, since []platform.LogEntry, created time.Time)
 	}
 	var lines []string
 	for _, e := range entries {
-		if e.ContainerID == newest {
+		if logContainer(e) == newest {
 			lines = append(lines, e.Message)
 		}
 	}

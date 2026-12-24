@@ -213,7 +213,7 @@ func TestHandBack_PFWaitAll_ACutWaitNamesEveryProcessItWaitedOn(t *testing.T) {
 }
 
 // witness: internal/tools/kept_call.go | ops.TellStarted(ctx, processes...) → _ = ops.TellStarted
-// witness: internal/tools/deploy_batch.go | c = keptAlone(c) → _ = keptAlone(c)
+// witness: internal/tools/deploy_batch.go | ctx = keptAlone(ctx) → _ = keptAlone(ctx)
 func TestHandBack_PFHandBackBatch_NamesEveryBuildAndTheWaitBringsTheBatch(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
