@@ -42,7 +42,7 @@ type browserHost struct {
 	env    []string
 }
 
-func newBrowserHost() (browserHost, error) {
+func newBrowserHost(ctx context.Context) (browserHost, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return browserHost{}, fmt.Errorf("browser home: %w", err)
@@ -51,7 +51,13 @@ func newBrowserHost() (browserHost, error) {
 	if err != nil {
 		return browserHost{}, fmt.Errorf("browser binary: %w", err)
 	}
-	return browserHost{home: home, binary: binary, env: browserEnv(home, os.Getenv("PATH"))}, nil
+	// Unread, it ends the call: other flags than the browser runs with would
+	// relaunch Chrome under it.
+	version, err := exec.CommandContext(ctx, binary, "--version").Output()
+	if err != nil {
+		return browserHost{}, fmt.Errorf("browser version: %w", err)
+	}
+	return browserHost{home: home, binary: binary, env: browserEnv(home, os.Getenv("PATH"), string(version))}, nil
 }
 
 // step runs one agent-browser command against the warm browser's socket.
@@ -81,7 +87,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	// file behind, which names nobody now.
 	since := time.Now()
 	withdrawBrowserCall(browserCallPath)
-	h, err := newBrowserHost()
+	h, err := newBrowserHost(ctx)
 	if err != nil {
 		unlock()
 		return BrowserTurn{Queue: queue}, err
@@ -330,7 +336,7 @@ func (execBrowserRunner) Run(ctx context.Context, stdin string, timeout time.Dur
 	if err := json.Unmarshal([]byte(stdin), &steps); err != nil {
 		return "", "", false, fmt.Errorf("browser batch: %w", err)
 	}
-	h, err := newBrowserHost()
+	h, err := newBrowserHost(ctx)
 	if err != nil {
 		return "", "", false, err
 	}

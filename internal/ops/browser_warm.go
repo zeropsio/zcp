@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 // The warm browser: one transient systemd service holds agent-browser's
@@ -50,7 +52,7 @@ const (
 // inherited AGENT_BROWSER_* variable. It names no agent-browser session, so
 // agent-browser itself never restores or saves a sign-in: zcp does
 // (browser_signin.go).
-func browserEnv(home, path string) []string {
+func browserEnv(home, path, version string) []string {
 	return []string{
 		"HOME=" + home,
 		"PATH=" + path,
@@ -63,12 +65,26 @@ func browserEnv(home, path string) []string {
 		// kept sign-in's stub pages, for minutes, in the idle browser. The
 		// same args on every command keep agent-browser's launch hash, so
 		// it never relaunches Chrome for them.
-		"AGENT_BROWSER_ARGS=" + browserChromeArgs,
+		"AGENT_BROWSER_ARGS=" + browserChromeArgs(version),
 	}
 }
 
-// browserChromeArgs are the Chrome flags the warm browser runs with.
-const browserChromeArgs = "--disable-back-forward-cache"
+// browserWholeArgs is the first agent-browser that hands Chrome a flag with
+// commas in it whole; an earlier one splits it and Chrome opens the parts as
+// pages.
+const browserWholeArgs = "v0.39.2"
+
+// browserChromeArgs are the Chrome flags the warm browser runs with, for what
+// agent-browser --version answered. A container has no mouse, so Chrome would
+// tell a page that nothing can hover, as a phone does.
+func browserChromeArgs(version string) string {
+	args := "--disable-back-forward-cache,--blink-settings=primaryHoverType=2"
+	number := version[strings.LastIndexByte(strings.TrimSpace(version), ' ')+1:]
+	if semver.Compare("v"+strings.TrimSpace(number), browserWholeArgs) < 0 {
+		return args
+	}
+	return args + ",availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+}
 
 // browserUnitArgs are the sudo arguments that start the warm browser: the
 // daemon forks out of `agent-browser open about:blank` and its pid file

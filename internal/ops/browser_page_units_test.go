@@ -944,6 +944,31 @@ func TestBrowserPage_BPDrawn_APageChromeDrawsSlowlySaysSo(t *testing.T) {
 	}
 }
 
+// BP-MOUSE — an agent handed hover styles over unseen five times, because its
+// browser matched no `hover: hover`; the person corrected their look twice.
+// witness: internal/ops/browser_warm.go | const browserWholeArgs = "v0.39.2" → const browserWholeArgs = "v0.39.1"
+// witness: internal/ops/browser_warm.go | --blink-settings=primaryHoverType=2" → --blink-settings=primaryHoverType=1"
+// witness: internal/ops/browser_warm.go | 	return args + ",availableHoverTypes=2, → 	return args + ",
+func TestBrowserPage_BPMouse_AContainersBrowserSaysItHasAMouse(t *testing.T) {
+	t.Parallel()
+	const hovers = "--disable-back-forward-cache,--blink-settings=primaryHoverType=2"
+	const mouse = hovers + ",availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+	for _, tc := range []struct{ name, version, want string }{
+		{"today's", "agent-browser 0.45.1\n", mouse},
+		{"the first that keeps a flag whole", "agent-browser 0.39.2\n", mouse},
+		{"the last that splits a flag", "agent-browser 0.39.1\n", hovers},
+		{"an answer that names no version", "agent-browser\n", hovers},
+		{"an empty answer", "", hovers},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if env := browserEnv("/home/zerops", "/usr/bin", tc.version); !slices.Contains(env, "AGENT_BROWSER_ARGS="+tc.want) {
+				t.Errorf("env = %v, want %q", env, tc.want)
+			}
+		})
+	}
+}
+
 // BP-TURNS — a wait zcp may end early is asked in turns; any other command, and a wait
 // for something the daemon hears only while it listens, is asked whole.
 // witness: internal/ops/browser_args.go | err == nil && !target { → err == nil && target {

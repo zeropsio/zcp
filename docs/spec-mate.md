@@ -1203,11 +1203,13 @@ zcp's `zcpLastUsed`), so every kept sign-in carries over.
   back whatever happened, its bound run out included (2 s of its own): back on
   `about:blank` and its DevTools session detached, which takes the request answering and
   the service-worker bypass with it. The warm browser runs Chrome with its back/forward
-  cache off (`AGENT_BROWSER_ARGS=--disable-back-forward-cache`, the same on every command
+  cache off (`--disable-back-forward-cache` in `AGENT_BROWSER_ARGS`, the same on every command
   so agent-browser never relaunches for it), so no stub page sits there, a renderer apiece,
   while the browser idles: with the cache on, a Mate's idle browser held 15 renderers
   against 11, and Chrome 157 refused clearing the base tab's history there ("Not attached
-  to an active page"). A call's tabs close when it ends, so the cache held nothing else. agent-browser's tab list is the same before and after
+  to an active page"). A call's tabs close when it ends, so the cache held nothing else. The same
+  variable tells pages that a mouse is there (`--blink-settings`), since Chrome in a container
+  finds none and would answer `hover: hover` as a phone. agent-browser's tab list is the same before and after
   (`TestSaveBrowserSignIn_OpensNoTabAndGivesTheBaseTabBack`,
   `TestBrowserEnv_TheWarmBrowserKeepsNoPageInItsBackForwardCache`). Measured on a Mac with
   agent-browser 0.39.4 and Chrome 157 through zcp's own steps: a fresh browser's restore

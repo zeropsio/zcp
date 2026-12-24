@@ -360,7 +360,7 @@ func TestBrowserMarker_CarriesTheCPUUsedWhenTheCallEnded(t *testing.T) {
 // must never reach either side.
 func TestBrowserEnv_IdenticalForTheBrowserAndEveryStep(t *testing.T) {
 	t.Setenv("AGENT_BROWSER_DEFAULT_TIMEOUT", "9000")
-	env := browserEnv("/home/zerops", "/usr/bin")
+	env := browserEnv("/home/zerops", "/usr/bin", "agent-browser 0.39.1")
 	want := []string{
 		"HOME=/home/zerops",
 		"PATH=/usr/bin",
@@ -368,7 +368,7 @@ func TestBrowserEnv_IdenticalForTheBrowserAndEveryStep(t *testing.T) {
 		"AGENT_BROWSER_SOCKET_DIR=" + browserRuntimeDir,
 		"AGENT_BROWSER_SESSION=default",
 		"AGENT_BROWSER_IDLE_TIMEOUT_MS=1200000",
-		"AGENT_BROWSER_ARGS=--disable-back-forward-cache",
+		"AGENT_BROWSER_ARGS=--disable-back-forward-cache,--blink-settings=primaryHoverType=2",
 	}
 	if !slices.Equal(env, want) {
 		t.Errorf("env = %v, want %v", env, want)
@@ -393,14 +393,15 @@ func TestBrowserEnv_IdenticalForTheBrowserAndEveryStep(t *testing.T) {
 // browser held up to 15 renderers against 11 before the stub pages (Chrome
 // 157, 2026-11-21), and resetting the base tab's history after them was
 // refused there ("Not attached to an active page").
-// witness: internal/ops/browser_warm.go | const browserChromeArgs = "--disable-back-forward-cache" → const browserChromeArgs = ""
+// witness: internal/ops/browser_warm.go | args := "--disable-back-forward-cache, → args := "
 func TestBrowserEnv_TheWarmBrowserKeepsNoPageInItsBackForwardCache(t *testing.T) {
 	t.Parallel()
-	env := browserEnv("/home/zerops", "/usr/local/bin:/usr/bin")
-	if !slices.Contains(env, "AGENT_BROWSER_ARGS=--disable-back-forward-cache") {
-		t.Errorf("env = %v, want Chrome started with --disable-back-forward-cache", env)
+	env := browserEnv("/home/zerops", "/usr/local/bin:/usr/bin", "agent-browser 0.39.1")
+	at := slices.IndexFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "AGENT_BROWSER_ARGS=") })
+	if at < 0 || !slices.Contains(strings.Split(strings.TrimPrefix(env[at], "AGENT_BROWSER_ARGS="), ","), "--disable-back-forward-cache") {
+		t.Fatalf("env = %v, want Chrome started with --disable-back-forward-cache", env)
 	}
-	if !slices.Contains(browserUnitArgs("/usr/bin/agent-browser", env, 1000, 2, 0), "--setenv=AGENT_BROWSER_ARGS=--disable-back-forward-cache") {
+	if !slices.Contains(browserUnitArgs("/usr/bin/agent-browser", env, 1000, 2, 0), "--setenv="+env[at]) {
 		t.Error("the browser unit must start Chrome with the back/forward cache off too")
 	}
 }
@@ -409,7 +410,7 @@ func TestBrowserEnv_TheWarmBrowserKeepsNoPageInItsBackForwardCache(t *testing.T)
 // of the warm browser: its own cgroup killed whole, a task and CPU ceiling,
 // a max age, and its profile removed on every stop.
 func TestBrowserUnitArgs_BoundEverythingTheBrowserRuns(t *testing.T) {
-	args := browserUnitArgs("/usr/bin/agent-browser", browserEnv("/home/zerops", "/usr/bin"), 1000, 2, 4<<30)
+	args := browserUnitArgs("/usr/bin/agent-browser", browserEnv("/home/zerops", "/usr/bin", "agent-browser 0.39.1"), 1000, 2, 4<<30)
 	for _, want := range []string{
 		"-n", "systemd-run",
 		"--unit=" + browserUnit,
@@ -655,7 +656,7 @@ func TestRunBrowserSteps_HealthyPage_RunsEveryCommand(t *testing.T) {
 // its user's alone.
 // witness: internal/ops/browser_warm.go | 		"--property=UMask=0077", →
 func TestBrowserUnitArgs_FilesTheBrowserWritesArePrivate(t *testing.T) {
-	args := browserUnitArgs("/usr/local/bin/agent-browser", browserEnv("/home/agent", "/usr/bin"), 2000, 4, 0)
+	args := browserUnitArgs("/usr/local/bin/agent-browser", browserEnv("/home/agent", "/usr/bin", "agent-browser 0.39.1"), 2000, 4, 0)
 	if !slices.Contains(args, "--property=UMask=0077") {
 		t.Errorf("the browser unit must make its files private: %v", args)
 	}
