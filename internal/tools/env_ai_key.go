@@ -125,7 +125,7 @@ func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHos
 	if err != nil {
 		return convertError(err)
 	}
-	return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
+	return finishEnvChange(ctx, client, projectID, "", selfHostname, envSteps{ // Shared: no pool's own
 		Input: EnvInput{Action: input.Action, Project: true, SkipRestart: input.SkipRestart},
 		Keys:  storedKeys(set.Stored), Stored: set.Stored, Process: set.Process,
 		AIKey: &aiKeySteps{Provider: key.Provider, KeyName: key.Env, BaseName: baseKey},

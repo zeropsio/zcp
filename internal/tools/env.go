@@ -356,10 +356,9 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 					fmt.Fprintf(os.Stderr, "zcp: generated variables: %v\n", err)
 				}
 			}
-			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
+			return finishEnvChange(ctx, client, projectID, options.stateDir, selfHostname, envSteps{
 				Input: input, Keys: storedKeys(setResult.Stored), Stored: setResult.Stored, Scope: setResult.Scope,
 				ServiceHostname: setResult.ServiceHostname, Process: setResult.Process,
-				HeldLeases: heldLeaseWords(options.stateDir, input.ServiceHostname),
 			}, onProgress), nil, nil
 		case envActionDelete:
 			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
@@ -374,9 +373,8 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
+			return finishEnvChange(ctx, client, projectID, options.stateDir, selfHostname, envSteps{
 				Input: input, Keys: input.Variables, Process: delResult.Process,
-				HeldLeases: heldLeaseWords(options.stateDir, input.ServiceHostname),
 			}, onProgress), nil, nil
 		case envActionRequest:
 			// A request writes nothing: Mate draws a field for the person,
@@ -446,6 +444,7 @@ func applyAutoRestart(
 	ctx context.Context,
 	client platform.Client,
 	projectID string,
+	stateDir string,
 	selfHostname string,
 	steps envSteps,
 	since string,
@@ -463,7 +462,7 @@ func applyAutoRestart(
 	unreadHint := joinSentences(nothingReadsHint(plan.unreadKeys, input, deleting), byNameHint(plan.byName))
 	switch {
 	case plan.poolOwner:
-		unreadHint = poolEnvHint(keys, input.ServiceHostname, deleting, steps.HeldLeases)
+		unreadHint = poolEnvHint(keys, input.ServiceHostname, deleting, heldLeaseWords(stateDir, input.ServiceHostname))
 	case plan.boxOwner:
 		unreadHint = boxEnvHint(keys, input.ServiceHostname)
 	}

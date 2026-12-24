@@ -46,7 +46,7 @@ func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
 			})(ctx, kept)
 		},
 		keptEnv: finisherOf(func(ctx context.Context, steps envSteps) *mcp.CallToolResult {
-			return settleEnvChange(ctx, d.Client, d.ProjectID, d.RtInfo.ServiceName, steps, true, nil)
+			return settleEnvChange(ctx, d.Client, d.ProjectID, d.StateDir, d.RtInfo.ServiceName, steps, true, nil)
 		}),
 		keptDelete: finisherOf(func(ctx context.Context, steps deleteSteps) *mcp.CallToolResult {
 			return finishDelete(ctx, d.Client, d.ProjectID, d.StateDir, steps, true, nil)

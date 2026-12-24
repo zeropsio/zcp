@@ -25,8 +25,6 @@ type envSteps struct {
 	Scope           ops.EnvRequestScope `json:"scope,omitempty"`
 	ServiceHostname string              `json:"serviceHostname,omitempty"`
 	Process         *platform.Process   `json:"process,omitempty"`
-	// HeldLeases is heldLeaseWords of ServiceHostname.
-	HeldLeases string `json:"heldLeases,omitempty"`
 	// AIKey is set when the change stored the organization's AI key.
 	AIKey *aiKeySteps `json:"aiKey,omitempty"`
 }
@@ -48,18 +46,18 @@ func storedKeys(stored []ops.StoredEnv) []string {
 // finishEnvChange follows a change of a vault to its end and restarts what
 // reads the changed keys. The change is kept meanwhile when a reader may have
 // to be restarted.
-func finishEnvChange(ctx context.Context, client platform.Client, projectID, selfHostname string, steps envSteps, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+func finishEnvChange(ctx context.Context, client platform.Client, projectID, stateDir, selfHostname string, steps envSteps, onProgress ops.ProgressCallback) *mcp.CallToolResult {
 	steps.Input.Variables = nil // KEY=VALUE pairs: the values stay out of the record
 	if steps.Process != nil && !steps.Input.SkipRestart.Bool() && !steps.Input.Mate.Bool() {
 		ctx = context.WithoutCancel(ctx) // a caller gone leaves no reader on the old env
 		defer keepCall(ctx, keptEnv, steps, steps.Process.ID).done()
 	}
-	return settleEnvChange(ctx, client, projectID, selfHostname, steps, false, onProgress)
+	return settleEnvChange(ctx, client, projectID, stateDir, selfHostname, steps, false, onProgress)
 }
 
 // settleEnvChange is finishEnvChange without the record; takenUp is a change
 // another zcp began.
-func settleEnvChange(ctx context.Context, client platform.Client, projectID, selfHostname string, steps envSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+func settleEnvChange(ctx context.Context, client platform.Client, projectID, stateDir, selfHostname string, steps envSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
 	// `stored[]` names each key written, whether it is masked and whether it
 	// replaced one — never a value (ops.StoredEnv marshals none). A plain value
 	// echoed back put a secret written plain into the conversation (a person,
@@ -83,7 +81,7 @@ func settleEnvChange(ctx context.Context, client platform.Client, projectID, sel
 			resp.ShadowUnverified = []string{"the set value itself, which zcp does not keep"}
 		}
 	}
-	applyAutoRestart(ctx, client, projectID, selfHostname, steps, since, &resp, onProgress)
+	applyAutoRestart(ctx, client, projectID, stateDir, selfHostname, steps, since, &resp, onProgress)
 	if key := steps.AIKey; key != nil {
 		return aiKeySettled(*key, resp)
 	}

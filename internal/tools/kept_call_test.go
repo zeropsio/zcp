@@ -146,7 +146,7 @@ func TestKeptCall_PFKeptCut_ACallersLeavingCutsNoStep(t *testing.T) {
 		time.AfterFunc(5*time.Second, func() {
 			client.WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
 		})
-		finishEnvChange(ctx, client, "proj-1", "zcp", envSteps{
+		finishEnvChange(ctx, client, "proj-1", "", "zcp", envSteps{
 			Input: EnvInput{Action: "set", Project: true}, Keys: []string{"NEBIUS_API_KEY"},
 			Process: &platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusRunning}}, nil)
 		if waited := time.Since(began); waited < 5*time.Second || client.CallCounts["RestartService"] != 1 {
@@ -199,7 +199,7 @@ func TestKeptCall_PFKeptRestart_AReaderStartedAgainSinceIsNotRestartedTwice(t *t
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-app"}}}
 			client := aiKeyMock().WithProjectProcesses([]platform.Process{since}).WithProcess(&since).
 				WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished, Finished: &finished})
-			answer := getTextContent(t, settleEnvChange(t.Context(), client, "proj-1", "zcp", envSteps{
+			answer := getTextContent(t, settleEnvChange(t.Context(), client, "proj-1", "", "zcp", envSteps{
 				Input: EnvInput{Action: "set", Project: true}, Keys: []string{"NEBIUS_API_KEY"},
 				Process: &platform.Process{ID: "proc-projenvset", Created: "2026-01-01T10:00:00Z"},
 			}, true, nil))
