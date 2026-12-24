@@ -18,6 +18,12 @@ func EmbeddedPlaybooks() (fs.FS, error) {
 // knowledgeDirs lists the top-level directories in the embedded knowledge filesystem.
 var knowledgeDirs = []string{"themes", "recipes", "docs", "playbooks"}
 
+// The values of a document's `search:` frontmatter key.
+const (
+	searchMate  = "mate"
+	searchNever = "never"
+)
+
 // Document represents a parsed knowledge document.
 type Document struct {
 	Path        string // themes/core.md, recipes/laravel.md
@@ -25,6 +31,11 @@ type Document struct {
 	Title       string // Zerops Core Reference
 	Content     string // Full markdown content (what gets injected into agent context)
 	Description string // Frontmatter description or first paragraph
+
+	// SearchScope is who finds the document by a search: "" everybody,
+	// searchMate a Mate's agent only, searchNever nobody. A fetch by URI
+	// reads it everywhere.
+	SearchScope string
 
 	// Recipe-only metadata (empty for non-recipe docs). Parsed from
 	// frontmatter list fields written by `zcp sync pull recipes`:
@@ -129,6 +140,7 @@ func parseDocument(path, content string) *Document {
 		Title:       title,
 		Content:     body,
 		Description: desc,
+		SearchScope: frontmatter["search"],
 		Languages:   parseInlineList(frontmatter["languages"]),
 		Frameworks:  parseInlineList(frontmatter["frameworks"]),
 		Categories:  parseInlineList(frontmatter["categories"]),

@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Reference: tier import.yaml service-block comment shapes
 
 ## Why this matters

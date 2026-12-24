@@ -1504,19 +1504,19 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 // refuseMainLease refuses an acquire that names no branch, and one of the
 // repository's default branch (leaseDefaultBranch): no lease holds main —
 // work happens on a branch of the agent's own, which base, from, ask or
-// combine only start, and the stage gets main through the end-of-work check.
+// combine only start.
 func refuseMainLease(branch string) error {
 	if branch == "" {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"An acquire needs branch, the branch of your own the lease holds: nothing was acquired",
-			fmt.Sprintf("Pass branch=<new branch>; base, from, ask and combine only say where it starts, %s when none does. The stage is deployed from %s through the end-of-work check, never through a lease", leaseDefaultBranch, leaseDefaultBranch))
+			fmt.Sprintf("Pass branch=<new branch>; base, from, ask and combine only say where it starts, %s when none does", leaseDefaultBranch))
 	}
 	if branch != leaseDefaultBranch {
 		return nil
 	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("A lease never holds %s, the repository's default branch: nothing was acquired", leaseDefaultBranch),
-		fmt.Sprintf("Work on a branch of your own: zerops_lease action=acquire pool=<pool> branch=<new branch> cuts it from %s. The stage is deployed from %s through the end-of-work check, never through a lease", leaseDefaultBranch, leaseDefaultBranch))
+		fmt.Sprintf("Work on a branch of your own: zerops_lease action=acquire pool=<pool> branch=<new branch> cuts it from %s", leaseDefaultBranch))
 }
 
 // validateLeaseFrom refuses a from that is not a branch a lease takes or that

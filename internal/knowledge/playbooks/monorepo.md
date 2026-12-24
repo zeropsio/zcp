@@ -1,4 +1,5 @@
 ---
+search: mate
 description: Procedural playbook for repos with more than one deployable part (pnpm/turbo workspaces, polyglot repos, docker-compose, SPA + API) — detect parts, give every part its own dev pool and its own stage on one repository, write one setup per part.
 ---
 

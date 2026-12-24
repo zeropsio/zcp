@@ -260,7 +260,7 @@ func outsideGitHubKept(req ops.OriginRequest, route repoRoute, noPart bool) stri
 		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route)
 	}
 	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — its files as %[2]s serves them on the web, never a clone — never guess its stack or ask the person what it is written in, and send the plan with zerops_workflow workflow=\"bootstrap\" into repository=%[1]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
-		req.Repo, req.URL, originFollowed(req, route))
+		req.Repo, req.URL, originFollowedOnceIn(req, route))
 }
 
 // outsideRefWords is what a branch or tag the person named outside GitHub
@@ -560,22 +560,35 @@ func originInMate(req ops.OriginRequest, route repoRoute, asking bool) string {
 // remote-tracking `upstream/main`: an origin's default branch may be master
 // or trunk.
 func originFollowed(req ops.OriginRequest, route repoRoute) string {
-	where := originGitWhere(route)
-	follow := route.git("remote add upstream "+req.URL, "remote set-url --push upstream no_push")
-	ref := req.Ref
-	if ref == "" {
-		ref = symbolicHeadRef
-	}
-	merge := route.git("fetch upstream "+ref, "merge FETCH_HEAD")
 	if ops.IsGitHubRepository(req.URL) {
-		return fmt.Sprintf("%s: %s, and take its new work in on a branch of your own with %s", where, follow, merge)
+		return originFollowedOnceIn(req, route)
 	}
+	where, follow, merge := originFollowGit(req, route)
 	// HQ takes `main` from GitHub alone: a repository followed elsewhere
 	// first comes in as a branch of its own.
 	onto := originFetchOnto(req, "upstream")
 	return fmt.Sprintf("%s: %s; "+
 		"while `main` still holds only HQ's initial commit, %s; after that, take its new work in on a branch of your own with %s",
 		where, follow, originAsItsOwnBranch(route, onto...), merge)
+}
+
+// originFollowedOnceIn is originFollowed where `main` already holds the
+// repository's history: its new work is only merged in.
+func originFollowedOnceIn(req ops.OriginRequest, route repoRoute) string {
+	where, follow, merge := originFollowGit(req, route)
+	return fmt.Sprintf("%s: %s, and take its new work in on a branch of your own with %s", where, follow, merge)
+}
+
+// originFollowGit is where a followed repository's git runs, the commands
+// that add it as the fetch-only `upstream`, and those that merge its new work.
+func originFollowGit(req ops.OriginRequest, route repoRoute) (where, follow, merge string) {
+	ref := req.Ref
+	if ref == "" {
+		ref = symbolicHeadRef
+	}
+	return originGitWhere(route),
+		route.git("remote add upstream "+req.URL, "remote set-url --push upstream no_push"),
+		route.git("fetch upstream "+ref, "merge FETCH_HEAD")
 }
 
 // originRefWords is, for an ask naming a branch or tag, what it means for the

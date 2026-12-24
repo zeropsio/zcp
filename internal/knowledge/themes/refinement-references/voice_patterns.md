@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Reference: friendly-authority voice patterns
 
 ## Why this matters

@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Reference: cite-by-name patterns
 
 ## Why this matters

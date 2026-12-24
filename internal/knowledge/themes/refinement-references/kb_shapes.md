@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Reference: KB stem shapes
 
 ## Why this matters

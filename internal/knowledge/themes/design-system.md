@@ -1,4 +1,5 @@
 ---
+search: never
 version: alpha
 name: Zerops
 description: >-

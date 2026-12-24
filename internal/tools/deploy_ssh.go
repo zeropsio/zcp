@@ -161,8 +161,19 @@ type DeploySSHInput struct {
 	SHA string `json:"sha,omitempty"`
 }
 
-func deploySSHInputSchema() *jsonschema.Schema {
-	return objectSchema(map[string]*jsonschema.Schema{
+// mateDeployDescriptions replace the descriptions that offer what a Mate
+// refuses: git-push for code of its HQ or of a lease, and a stage's deploy
+// (keptStageRefusal).
+var mateDeployDescriptions = map[string]string{
+	"sourceService": "Hostname to deploy FROM. Omit for self-deploy (auto-inferred from targetService).",
+	"strategy":      "Omit. 'git-push' is refused for code this Mate's HQ holds and from a lease: push your branch with `zcp git`.",
+	"remoteUrl":     "strategy=git-push only.",
+	"branch":        "strategy=git-push only.",
+	"breakGlass":    "Only for a pair whose git-push was configured outside this Mate's HQ.",
+}
+
+func deploySSHInputSchema(rt runtime.Info) *jsonschema.Schema {
+	schema := objectSchema(map[string]*jsonschema.Schema{
 		"sourceService": {Type: "string", Description: "Hostname to deploy FROM. Omit for self-deploy (auto-inferred from targetService). Set for cross-deploy (e.g. dev→stage)."},
 		"targetService": {Type: "string", Description: "Hostname of the service to deploy to."},
 		"setup":         {Type: "string", Description: "zerops.yaml setup block name (a `setup:` key under `zerops:`). Omit when there is one setup, or one whose name matches the target hostname/role — the deploy resolves it. Pass explicitly when multiple setups exist and none matches; on a mismatch the deploy returns the available setup names to choose from."},
@@ -174,6 +185,12 @@ func deploySSHInputSchema() *jsonschema.Schema {
 		"appVersion":    {Type: "string", Description: "'latest' re-deploys the newest built artifact in place (recovery). An appVersion id of the target re-activates that BACKUP artifact without a build (rollback, ~1 min) — read candidates from zerops_events or the status rollback block, never a probed id."},
 		"sha":           {Type: "string", Description: "Deploy this exact git commit instead of the working tree. Returns the resolved sha and deployed appVersionId."},
 	}, "targetService")
+	if rt.MateEnabled {
+		for field, text := range mateDeployDescriptions {
+			schema.Properties[field].Description = text
+		}
+	}
+	return schema
 }
 
 // DeployOption configures RegisterDeploySSH and RegisterDeployBatch.
@@ -242,14 +259,16 @@ func RegisterDeploySSH(
 		desc += "workingDir defaults to /var/www. "
 	}
 	desc += "Requires zerops.yaml. Self-deploy: set targetService only. Cross-deploy: set sourceService + targetService. " +
-		"Self-deploying services MUST use deployFiles: [.] — otherwise source files are destroyed. " +
-		"strategy=git-push: pushes committed code to an external git remote. " +
-		"Blocks through the build (minutes); for two or more deploys make one zerops_deploy_batch call."
+		"Self-deploying services MUST use deployFiles: [.] — otherwise source files are destroyed. "
+	if !rtInfo.MateEnabled {
+		desc += "strategy=git-push: pushes committed code to an external git remote. "
+	}
+	desc += "Blocks through the build (minutes); for two or more deploys make one zerops_deploy_batch call."
 
 	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_deploy",
 		Description: desc,
-		InputSchema: deploySSHInputSchema(),
+		InputSchema: deploySSHInputSchema(rtInfo),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Deploy code to a service",
 			DestructiveHint: boolPtr(true),

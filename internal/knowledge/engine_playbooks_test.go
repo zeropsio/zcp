@@ -1,105 +1,77 @@
 package knowledge
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestSearch_ExcludesPlaybooks_NoHits(t *testing.T) {
+// witness: internal/knowledge/engine.go | if doc.SearchScope == searchNever || doc.SearchScope == searchMate && !inMate { → if doc.SearchScope == searchNever {
+func TestSearch_KSScope_OnlyWhoCanUseAPageFindsIt(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name           string
-		query          string
-		limit          int
-		excludedPrefix string
-		excludedURIs   []string
-		wantURI        string
-		docs           map[string]*Document
-	}{
-		{
-			name:           "matching playbook remains direct fetch only",
-			query:          "deploy app",
-			limit:          10,
-			excludedPrefix: "zerops://playbooks/",
-			excludedURIs: []string{
-				"zerops://playbooks/onboarding",
-				"zerops://playbooks/other-playbook",
-			},
-			wantURI: "zerops://docs/deploy-app",
-			docs: map[string]*Document{
-				"zerops://playbooks/onboarding": {
-					URI:     "zerops://playbooks/onboarding",
-					Title:   "Deploy App Service Playbook",
-					Content: "# Deploy App Service Playbook\n\nDeploy an app service. Deploy app service.",
-				},
-				"zerops://playbooks/other-playbook": {
-					URI:     "zerops://playbooks/other-playbook",
-					Title:   "Deploy App Workflow Playbook",
-					Content: "# Deploy App Workflow Playbook\n\nDeploy an app service with this deploy app workflow guide.",
-				},
-				"zerops://docs/deploy-app": {
-					URI:     "zerops://docs/deploy-app",
-					Title:   "Deploy App Guide",
-					Content: "# Deploy App Guide\n\nDeploy an app with this ordinary guide.",
-				},
-			},
-		},
-		{
-			name:           "orientation playbook remains direct fetch only",
-			query:          "private network hostname subdomain",
-			limit:          10,
-			excludedPrefix: "zerops://playbooks/",
-			excludedURIs: []string{
-				"zerops://playbooks/orientation",
-			},
-			wantURI: "zerops://docs/private-network",
-			docs: map[string]*Document{
-				"zerops://playbooks/orientation": {
-					URI:   "zerops://playbooks/orientation",
-					Title: "Getting oriented: Zerops & ZCP",
-					Content: "# Getting oriented: Zerops & ZCP\n\nA project is a private network; " +
-						"services reach each other by hostname. A subdomain URL is the public door to the stage service.",
-				},
-				"zerops://docs/private-network": {
-					URI:   "zerops://docs/private-network",
-					Title: "Private Network Guide",
-					Content: "# Private Network Guide\n\nServices share a private network and reach " +
-						"each other by hostname; a subdomain URL exposes a service publicly.",
-				},
-			},
-		},
+	page := func(uri, scope string) *Document {
+		return &Document{URI: uri, Title: "Deploy App", Content: "# Deploy App\n\nDeploy an app service.", SearchScope: scope}
 	}
+	docs := map[string]*Document{}
+	for uri, scope := range map[string]string{
+		"zerops://docs/deploy-app":      "",
+		"zerops://playbooks/hq-git":     searchMate,
+		"zerops://playbooks/onboarding": searchNever,
+	} {
+		docs[uri] = page(uri, scope)
+	}
+	store, err := NewStore(docs)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	for _, tt := range []struct {
+		name   string
+		search func(string, int) []SearchResult
+		want   []string
+	}{
+		{"outside a Mate", store.Search, []string{"zerops://docs/deploy-app"}},
+		{"in a Mate", store.SearchInMate, []string{"zerops://docs/deploy-app", "zerops://playbooks/hq-git"}},
+	} {
+		hits := tt.search("deploy app", 10)
+		got := make([]string, 0, len(hits))
+		for _, hit := range hits {
+			got = append(got, hit.URI)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: found %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	for uri := range docs {
+		if _, err := store.Get(uri); err != nil {
+			t.Errorf("Get(%s): %v", uri, err)
+		}
+	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			store, err := NewStore(tt.docs)
-			if err != nil {
-				t.Fatalf("NewStore: %v", err)
-			}
-
-			results := store.Search(tt.query, tt.limit)
-			foundWanted := false
-			resultURIs := make(map[string]struct{}, len(results))
-			for _, result := range results {
-				resultURIs[result.URI] = struct{}{}
-				if strings.HasPrefix(result.URI, tt.excludedPrefix) {
-					t.Errorf("Search returned direct-fetch-only playbook %q", result.URI)
-				}
-				if result.URI == tt.wantURI {
-					foundWanted = true
-				}
-			}
-			if !foundWanted {
-				t.Errorf("Search did not return ordinary guide %q; results: %+v", tt.wantURI, results)
-			}
-			for _, excludedURI := range tt.excludedURIs {
-				if _, found := resultURIs[excludedURI]; found {
-					t.Errorf("Search returned excluded playbook %q", excludedURI)
-				}
-			}
-		})
+// witness: internal/knowledge/themes/refinement-references/kb_shapes.md | search: never → search: always
+func TestEmbeddedStore_KSState_EveryPlaybookAndAuthoringPageStatesItsSearch(t *testing.T) {
+	t.Parallel()
+	store, err := GetEmbeddedStore()
+	if err != nil {
+		t.Fatalf("GetEmbeddedStore: %v", err)
+	}
+	checked := 0
+	for uri, doc := range store.all() {
+		authoring := strings.HasPrefix(uri, "zerops://themes/refinement-references/")
+		switch {
+		case authoring && doc.SearchScope != searchNever:
+			t.Errorf("%s: search = %q, want %q", uri, doc.SearchScope, searchNever)
+		case strings.HasPrefix(uri, "zerops://playbooks/") && doc.SearchScope != searchMate && doc.SearchScope != searchNever:
+			t.Errorf("%s: search = %q, want %q or %q", uri, doc.SearchScope, searchMate, searchNever)
+		case !slices.Contains([]string{"", searchMate, searchNever}, doc.SearchScope):
+			t.Errorf("%s: search = %q is no scope", uri, doc.SearchScope)
+		}
+		if authoring {
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Error("no authoring page in the store")
 	}
 }

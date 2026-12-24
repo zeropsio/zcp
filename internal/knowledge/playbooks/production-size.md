@@ -1,4 +1,5 @@
 ---
+search: mate
 description: Sizing production - what to ask the person, measuring the app's memory under load, setting limits that cap the monthly price without restarting the app, and what to do when an app ran out of memory.
 ---
 

@@ -10,8 +10,7 @@ import "regexp"
 // ZCP_* during ZCP container init), so carrying source values forward
 // would either be redundant or actively wrong.
 //
-// Closed-set policy by design (per atoms/launch-classify-platform-envs.md
-// §"matches by exact key only"): a stray `ZCP_CUSTOM_USER_THING` falls
+// Closed-set policy by design: a stray `ZCP_CUSTOM_USER_THING` falls
 // through to the agent's classification as a normal USER env. Prefix
 // matching would silently absorb future user-named ZCP_* envs into the
 // drop bucket without their consent.

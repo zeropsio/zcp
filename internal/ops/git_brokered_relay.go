@@ -1138,9 +1138,8 @@ func newRelayCall(relay BrokeredGitRelay, host string, push bool, stderr io.Writ
 // nothing is asked of HQ. For the repository HQ mirrors the pair's code to
 // (mirror) the words name the push that does reach it — the branch to the
 // checkout's origin, its repository in HQ, whose mirror puts the change's
-// branch on GitHub and opens its pull request, unless GitHub already holds a
-// branch of that name HQ did not put there, which HQ never pushes on to —
-// and, for a checkout an older zcp pointed at GitHub that no pass moved yet,
+// branch on GitHub and opens its pull request; a branch GitHub already holds
+// is continued (playbooks/hq-git.md §4) — and, for a checkout an older zcp pointed at GitHub that no pass moved yet,
 // the pass that moves it. For any other repository — a URL in argv, one only
 // followed — nothing of HQ's pushes there, and the words say so and name no
 // push. A read git starts inside a push is refused with it: zcp cannot tell
@@ -1155,7 +1154,7 @@ func gitHubPushRefused(host, repo string, mirror bool) string {
 	return refused + fmt.Sprintf("a Mate never pushes to GitHub — HQ alone does. "+
 		"Push the branch to origin, its repository in HQ (`zcp git %s push origin <branch>`), and open its change "+
 		"(`zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`): "+
-		"HQ puts the change's branch on GitHub and opens its pull request there — unless GitHub already holds a branch of that name HQ did not put there, when the work goes under a new branch name. "+
+		"HQ puts the change's branch on GitHub and opens its pull request there — when GitHub already holds a branch of that name, continue it: fetch it by its GitHub address and merge FETCH_HEAD into your branch before the push to origin. "+
 		"GitHub's default branch moves only by a merge. "+
 		"Should origin itself still name GitHub — status's `checkoutOrigin` says so — develop's start points it at HQ: start develop, then push",
 		host)

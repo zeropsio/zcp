@@ -15,7 +15,7 @@ import (
 func TestOriginRequest_ORNoCopy_HistoryNeverCopiedAsFiles(t *testing.T) {
 	ask := func(url string) string {
 		t.Helper()
-		srv, _ := originHQ(t, `[]`)
+		srv, _, _ := originHQIn(t, originPartState(t), `[]`)
 		result := callTool(t, srv, "zerops_origin", map[string]any{
 			"action": "request", "url": url, "repo": "appdev", "why": "bring its code in",
 		})

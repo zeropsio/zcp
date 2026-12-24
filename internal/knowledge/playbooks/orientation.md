@@ -1,4 +1,5 @@
 ---
+search: never
 description: A newcomer orientation to Zerops & ZCP — the platform model, subdomain URLs, the dev/stage pattern, and the consent boundary. Fetched by the onboarding playbook's "What are Zerops & ZCP?" branch.
 ---
 

@@ -80,7 +80,7 @@ func envInputSchema(orgAIKey, asks bool) *jsonschema.Schema {
 	}
 	if orgAIKey {
 		actions = append(actions, "ai-key")
-		actionDescription += " ai-key: the organization's AI key into the Shared vault, unseen (NEBIUS_API_KEY sensitive, NEBIUS_BASE_URL), for an AI feature in the app; skipRestart as set."
+		actionDescription += " ai-key: the organization's AI key into the Shared vault, unseen (NEBIUS_API_KEY sensitive, NEBIUS_BASE_URL), for an AI feature in the app, unless the person named another AI provider: then request that one's key. Never propose one yourself. skipRestart as set."
 	}
 	properties := map[string]*jsonschema.Schema{
 		"action": {

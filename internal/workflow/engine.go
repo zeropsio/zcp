@@ -68,6 +68,11 @@ func NewMateEngine(baseDir string, env Environment, kp knowledge.Provider) *Engi
 	return newEngine(baseDir, env, kp, true)
 }
 
+// InMate reports whether this zcp serves a Mate. A nil engine does not.
+func (e *Engine) InMate() bool {
+	return e != nil && e.mate
+}
+
 func newEngine(baseDir string, env Environment, kp knowledge.Provider, mate bool) *Engine {
 	e := &Engine{
 		stateDir:    baseDir,

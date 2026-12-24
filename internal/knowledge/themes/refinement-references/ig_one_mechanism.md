@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Reference: IG one mechanism per H3
 
 ## Why this matters

@@ -1879,11 +1879,6 @@ func launchClassifyPromptResponse(
 // (one per failing check, top-down order) with structured Recovery
 // hints pointing the agent at the existing workflow actions that
 // resolve each blocker. Stateless — no state file written.
-//
-// Atom `launch-source-control-required` carries the per-blocker-id
-// user-facing guidance; the response includes the rendered atom body
-// in `guidance` so the agent has the disambiguation table available
-// without an extra lookup.
 func launchSourceControlRequiredResponse(
 	input WorkflowInput,
 	sourceCtx *launchSourceContext,

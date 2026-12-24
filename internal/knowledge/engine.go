@@ -24,6 +24,7 @@ type SearchResult struct {
 type Provider interface {
 	Get(uri string) (*Document, error)
 	Search(query string, limit int) []SearchResult
+	SearchInMate(query string, limit int) []SearchResult
 	GetCore() (string, error)
 	GetBriefing(runtime string, services []string, mode topology.Mode, schemas *schema.Schemas) (string, error)
 	GetRecipe(name string, mode topology.Mode) (string, error)
@@ -115,6 +116,16 @@ func expandQuery(query string) string {
 
 // Search performs a simple text-matching search with field boosts and query expansion.
 func (s *Store) Search(query string, limit int) []SearchResult {
+	return s.search(query, limit, false)
+}
+
+// SearchInMate is Search for a Mate's agent: it also finds the documents of
+// scope searchMate.
+func (s *Store) SearchInMate(query string, limit int) []SearchResult {
+	return s.search(query, limit, true)
+}
+
+func (s *Store) search(query string, limit int, inMate bool) []SearchResult {
 	if limit <= 0 {
 		limit = 5
 	}
@@ -130,7 +141,7 @@ func (s *Store) Search(query string, limit int) []SearchResult {
 
 	docs := s.all()
 	for uri, doc := range docs {
-		if strings.HasPrefix(uri, "zerops://playbooks/") {
+		if doc.SearchScope == searchNever || doc.SearchScope == searchMate && !inMate {
 			continue
 		}
 

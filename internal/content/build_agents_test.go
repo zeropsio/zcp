@@ -1025,7 +1025,7 @@ func TestBuildAgentsMD_TPComputer_TheirComputerStartsFromItsStatus(t *testing.T)
 
 // TestBuildAgentsMD_Container_AnAIFeatureRunsOnTheOrganizationsKey pins that a
 // Mate's agent builds an AI feature on the organization's key, which it puts
-// in the Shared vault without seeing it, and reads it under other names.
+// in the Shared vault without seeing it, unless the person names a provider.
 func TestBuildAgentsMD_Container_AnAIFeatureRunsOnTheOrganizationsKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1044,8 +1044,9 @@ func TestBuildAgentsMD_Container_AnAIFeatureRunsOnTheOrganizationsKey(t *testing
 				t.Fatalf("BuildAgentsMD: %v", err)
 			}
 			for _, want := range []string{
-				`zerops_env action="ai-key"`, "`OPENAI_API_KEY: ${NEBIUS_API_KEY}`", "`OPENAI_BASE_URL: ${NEBIUS_BASE_URL}`",
-				"OpenAI-compatible", "/models", "Never print, log or commit the key", "the organization's Model key",
+				`zerops_env action="ai-key"`, "Never print, log or commit a key",
+				"If the person names an AI provider, build with that one and ask for its key with `zerops_env action=\"request\"`, never in the conversation",
+				"never propose a provider yourself",
 			} {
 				if strings.Contains(out, want) != tc.want {
 					t.Errorf("AGENTS.md says %q = %v, want %v", want, !tc.want, tc.want)

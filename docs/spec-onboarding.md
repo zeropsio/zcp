@@ -138,10 +138,10 @@ additions:
   `zerops://playbooks/onboarding` and `zerops://playbooks/orientation`. The family is
   NOT Strapi-synced: sync pull/push never touches it; the docs embed even in an unsynced
   checkout (tests in `internal/tools`, outside the corpus guard).
-- The family is **direct-fetch-only**: excluded from `Store.Search` at the single
-  all-docs scoring loop, so playbook copy never competes with recipes/guides in `query=`
-  hits. `Store.Get` (and thus `uri=` fetch) stays family-blind. A playbook is reachable
-  by explicit URI only — any surface that depends on one must name its URI.
+- Both say `search: never` in their frontmatter, so their copy never competes with
+  recipes and guides in `query=` hits (KS-SCOPE, KS-STATE in
+  `internal/knowledge/search_SENTENCES.md`). They are read by their URI only, so any
+  surface that depends on one must name it.
 - All three artifacts sit under the agent-facing content lints: bare-`zerops://` is
   forbidden (tool-call form only) and no hardcoded service versions.
 - The orientation document teaches: the three concepts, what a `*.zerops.app` subdomain
@@ -173,6 +173,6 @@ additions:
 | O2 | Playbook opens tool-call-free; on-demand state resolution is status-first, classified from discover only; fresh rule = all non-system rows `zcp-self`, no activity/warnings; demand-driven ordering greet→choice→status→discover→consent | `TestPlaybookOnboarding_ContentPins_CoreContract` (ordering + wording pins) |
 | O3 | Menu block verbatim (full bullet lines + escape line pinned, not labels alone; Build-something example is the imperative "create a weather dashboard in Bun"); **Continue this project** post-state only; ONE consent rule — show the returned recipe plan, get one plain yes before `zerops_import` (everything else deferred to workflow guidance, minimal-instruction principle); no mutating directive before the Branches section | `TestPlaybookOnboarding_ContentPins_CoreContract` |
 | O4 | Mapping slugs resolve in the embedded corpus with non-empty import YAML; stage URL handed over exactly as the workflow reports it, never composed; ownership offer (git-push-setup/export + surfaced GUI link, never composed from the corpus slug); orientation branch fetches `zerops://playbooks/orientation` only; playbook defers to workflow guidance after the route commit | `TestPlaybookOnboarding_ContentPins_CoreContract`, `TestPlaybookMapping_SlugsResolveInCorpus`, `TestPlaybookOrientation_ContentPins_CoreContract` |
-| O5 | Both playbooks fetchable by URI in an unsynced checkout; excluded from search; under both content lints | `TestKnowledgeTool_PlaybookURI_FetchesEmbedded` (+ orientation case), `TestSearch_ExcludesPlaybooks_NoHits`, `TestNoBareZeropsURIInAgentContent`, `TestTemplatesContent_NoHardcodedVersions` |
+| O5 | Both playbooks fetchable by URI in an unsynced checkout; excluded from search; under both content lints | `TestKnowledgeTool_PlaybookURI_FetchesEmbedded` (+ orientation case), `TestSearch_KSScope_OnlyWhoCanUseAPageFindsIt`, `TestEmbeddedStore_KSState_EveryPlaybookAndAuthoringPageStatesItsSearch`, `TestNoBareZeropsURIInAgentContent`, `TestTemplatesContent_NoHardcodedVersions` |
 | O6 | No new onboarding-specific tool/action/state (content-only anti-scope; RCO amendments live in spec-workflows §8) | absence — no new tool in `annotations_test.go` |
 | O7 | Behavioral coverage: trigger positive/variant/negative, populated (chooses a branch, withholds consent → no commit/import), guided-on scenarios exist and parse; retired v2 labels guarded by the content drift test | `TestOnboardingScenarios_ExistAndParse` + `eval_scenario_drift_test.go` retired-token guard |

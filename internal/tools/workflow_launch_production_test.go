@@ -500,7 +500,7 @@ func TestLaunchClassifyPrompt_ControlPlaneInfrastructure(t *testing.T) {
 }
 
 // TestLaunchClassifyPrompt_UnknownZcpPrefix pins the
-// launch-classify-platform-envs.md policy: keys merely starting with
+// exact-key policy of topology.classifyInfrastructureKeys: keys merely starting with
 // `ZCP_` (and not in the exact-key allowlist) fall through to the
 // envclass default. ZCP_CUSTOM_USER_THING has no credential-pattern
 // suffix → plain-config.

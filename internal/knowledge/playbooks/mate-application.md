@@ -1,4 +1,5 @@
 ---
+search: mate
 description: Procedural playbook for a Mate's application — observing stage and production, changing their setup (a service's settings such as profileOverrides) in the Mate's own setup change, the secrets they need, a release waiting for approval, asking the Chief or the person's other Mates, domains and addresses, and a runtime that serves only the person.
 ---
 
@@ -46,7 +47,7 @@ A runtime that looks like it serves the person rather than the app — their clo
 
 ## 8. The part people open
 
-An app with several parts people could open — a storefront beside its API — names its front door, the one Mate shows as the application's address: name it with `zerops_workflow action="group-recipe" frontDoor="<hostname>"`, asking the person when it is not plain which part that is. Never guess.
+An app with several parts people could open — a storefront beside its API — names its front door, the one Mate shows as the application's address: name it with `zerops_workflow action="group-recipe" frontDoor="<hostname>"` when you know which part that is. Never guess, and never ask the person unprompted; when they ask (from Places), ask them which part people open.
 
 ## 9. Changing the setup of Stage and production
 

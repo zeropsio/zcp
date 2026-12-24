@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Reference: trade-off two-sidedness
 
 ## Why this matters

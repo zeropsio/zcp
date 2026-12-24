@@ -31,6 +31,16 @@ func originPoolState(t *testing.T) string {
 	return stateDir
 }
 
+// originPartState is the service metas of a project whose part appdev exists.
+func originPartState(t *testing.T) string {
+	t.Helper()
+	stateDir := t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "appdev", BootstrapSession: "test", BootstrappedAt: "2026-10-17"}); err != nil {
+		t.Fatal(err)
+	}
+	return stateDir
+}
+
 // originHQ writes the Mate's state ("" omits repos) and records HQ requests.
 func originHQ(t *testing.T, repos string) (srv *mcp.Server, others func() []string) {
 	t.Helper()
@@ -242,7 +252,7 @@ func TestOriginRequest_ORRef_ABranchNamed_AskedWithTheBranch(t *testing.T) {
 		{url: "https://github.com/acme/app", ref: "a..b", wantErr: "not a branch or tag name"},
 		{url: "https://github.com/acme/app", ref: "-x", wantErr: "not a branch or tag name"},
 	} {
-		srv, _ := originHQ(t, `[]`)
+		srv, _, _ := originHQIn(t, originPartState(t), `[]`)
 		args := map[string]any{"action": "request", "url": tc.url, "repo": "appdev", "why": "to deliver finished work back"}
 		if tc.ref != "" {
 			args["ref"] = tc.ref
@@ -540,7 +550,7 @@ func TestOriginRequest_CodeVolumePair_RunsInTheVolumeCheckout(t *testing.T) {
 // tokens for GitHub alone, so the ask offers no push back and no GitHub
 // helper.
 func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
-	srv, _ := originHQ(t, `[]`)
+	srv, _, _ := originHQIn(t, originPartState(t), `[]`)
 
 	answer, text := originAnswerTo(t, srv, "https://gitlab.com/acme/app")
 
@@ -592,7 +602,7 @@ func TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository(t *testin
 			"zerops_workflow workflow=\"bootstrap\" into repository=\"app\"",
 			"Its birth brings the address's history in as `main` itself, before anything of Mate's own",
 			"never push that history yourself",
-		}, []string{"take the code from HQ", "Declined", "merge that history"}},
+		}, []string{"take the code from HQ", "Declined", "merge that history", "initial commit"}},
 		{"a pool wired", originPoolState(t), []string{"take the code from HQ", "remote add upstream https://gitlab.com/pages/hugo"}, []string{"plan first", "Declined"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

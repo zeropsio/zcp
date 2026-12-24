@@ -60,9 +60,13 @@ func RegisterDeployBatch(
 	opts ...DeployOption,
 ) {
 	vouch := deployConfigOf(opts).leaseVouch(client, projectID, stateDir)
+	together := "every stage of a pair in one call (stages fed from one dev service build in parallel), several dev services, a close redeploy, main onto stages (sha per target). "
+	if rtInfo.MateEnabled {
+		together = "several dev services, a close redeploy. A stage is zcp's alone to deploy. "
+	}
 	desc := "Deploy multiple services in parallel — single MCP call kicks off N builds server-side. " +
 		"Closes the MCP STDIO serialization penalty (calling zerops_deploy multiple times in parallel returns 'Not connected'). " +
-		"Use whenever two or more deploys go together: every stage of a pair in one call (stages fed from one dev service build in parallel), several dev services, a close redeploy, main onto stages (sha per target). " +
+		"Use whenever two or more deploys go together: " + together +
 		"Per-target failures do NOT cancel siblings — each target runs to completion independently. " +
 		"Response aggregates per-target results so you can apply targeted fixes without rolling back the cluster."
 

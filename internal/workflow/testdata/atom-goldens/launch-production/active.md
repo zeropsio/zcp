@@ -1,6 +1,6 @@
 ---
 id: launch-production/active
-atomIds: [launch-delete-key, launch-intro, launch-pipeline-configure-dashboard, launch-classify-prompt, launch-post-checklist, launch-scope-prompt, launch-classify-platform-envs, launch-ha-assessment, launch-mutation-key-required, launch-pipeline-configuring, launch-existing-project-conflict, launch-pipeline-configured, launch-pipeline-skipped, launch-source-control-required, launch-status-recovery, launch-write-prod-setup]
+atomIds: [launch-delete-key, launch-pipeline-configure-dashboard, launch-classify-prompt, launch-post-checklist, launch-scope-prompt, launch-mutation-key-required, launch-existing-project-conflict, launch-pipeline-configured, launch-pipeline-skipped, launch-status-recovery, launch-write-prod-setup]
 description: "Launch-production workflow mid-flow on a source project — bundle composed, awaiting token acquisition (delegated mint or launch key) for the mutation pipeline."
 ---
 === launch-delete-key ===
@@ -15,31 +15,6 @@ When everything works end-to-end:
 3. Surface the response's `tokenLifecycle` note to the user: the integration token itself stays valid (GitHub Actions keeps its repo-secret copy). Recommended hygiene — regenerate the token in [Settings → Access Tokens Management](https://app.zerops.io/settings/token-management); regeneration keeps all settings and immediately invalidates the old value everywhere (including every copy this conversation ever saw). The user then updates the GitHub repo secret with the new value in their own terminal — the fresh value never enters the conversation.
 
 **Tearing the project down instead (test launch, wrong name, abandoned)?** Do NOT reach for zcli or the raw token value — `zerops_workflow action="reset" workflow="launch-production" productionProjectName="<name>"` deletes the production project (the staged token is read server-side), the staged secret, and the launch state, behind a diagnose-then-ack gate. This works only while the launch window is open: after `confirm-production` the staged token is gone and the project can be deleted only from the dashboard.
-
----
-
-=== launch-intro ===
-### Launch production — overview
-
-You are launching the source project to a separate Zerops production project. ZCP prepares the bundle, source-control changes, and verification steps; the token that creates the production project AND drives the production pipeline is acquired once for the whole lifecycle — either ZCP mints it itself from a one-time platform delegation on your explicit go-ahead, or you (the user) generate one manually as the fallback — and the launch window closes explicitly once production is verified working.
-
-The launch creates infrastructure only: production runtimes come up ACTIVE with EMPTY containers, and the application arrives with the FIRST RELEASE TAG through the production pipeline — the same mechanism every later release uses. Nothing is platform-cloned at import time, so private repos work the same as public ones.
-
-The launch narrows through these statuses (custom domains are post-launch dashboard work, not a launch input):
-
-| Status | Means |
-|---|---|
-| `scope-prompt` | ZCP needs: production project name, region, scaling overrides. |
-| `source-control-required` | Scope is complete, but a promoted runtime fails the git gate — wire git-push-setup / push HEAD / align the remote, then re-call. |
-| `classify-prompt` | Project envs need bucketing (infrastructure / auto-secret / external-secret / plain-config / exclude). |
-| `ready-to-launch` | Bundle composed, source-control changes pushed, schema clean, blockers cleared. Awaiting token acquisition — delegated mint on confirmation, or the manual launch token as fallback. |
-| `launching` | Launch token in use; ZCP is creating the project + importing services. No build runs at import time. |
-| `failed` | A mutation step failed; `blockers[]` describes recovery. |
-| `launched` | Infrastructure live; the APPLICATION is not running yet. Follow the `firstRelease` block: wire the production delivery, push the first release tag, watch it land, verify the app works, THEN close the window via `action="confirm-production"`. External secrets + custom domain are set in Zerops UI. |
-
-**Single-token lifecycle.** Token acquisition happens once, at the `action="start"` re-call that advances `ready-to-launch` into the mutation (there is no separate publish action). When a platform delegation is available, ZCP mints the token itself on your explicit `confirmLaunch=true` — no token value ever crosses the conversation. Otherwise the manual walkthrough applies: the value crosses the conversation exactly once as `launchKey`; it never lands in state, logs, or the audit trail. Either way the mutation immediately stages the resolved token as the `ZCP_LAUNCH_TOKEN` service secret on the source push service, and that staged secret becomes the single working copy: pipeline re-checks, prod-ops, reset and the close all read it server-side, and the GitHub repo-secret wiring copies it secret-to-secret (neither read passes through the conversation). Do NOT re-send a value on later calls — re-pass `launchKey` only if the staged secret is gone and no delegation is available.
-
-**Launch-window lifecycle.** The window stays OPEN through delivery wiring, the first releases, and any recovery — CI/CD problems remain fixable, and a botched project can be deleted and relaunched (`action="reset"`), all through the staged secret without re-acquiring the token. Once the user confirms production is fully functional, close the window: `action="confirm-production" confirmFunctional=true` deletes the staged secret, leaving launch-window calls nothing to read. The token itself stays valid — regeneration, not expiry, is what invalidates it — and GitHub Actions keeps its repo-secret copy. Recommended hygiene at close: regenerate the token in the Zerops dashboard — regeneration keeps all settings and immediately invalidates the old value everywhere, including every copy this conversation ever saw — then the user updates the repo secret with the new value in their own terminal.
 
 ---
 
@@ -218,41 +193,6 @@ After scope is complete, ZCP runs the source-control gate — every promoted run
 
 ---
 
-=== launch-classify-platform-envs ===
-### Launch classify — platform envs auto-handled
-
-The `classifications` rows in the `classify-prompt` response carry only envs that need your judgment. Two separate mechanisms handle platform / control-plane envs without asking, so you classify ONLY your app's own envs:
-
-1. **Type=SYSTEM → dropped (by type, not by name).** Platform-injected envs — the subdomain pair (`zeropsSubdomainHost`/`String`), isolation settings (`envIsolation`/`sshIsolation`), CDN URLs, and any other server-set value — carry `Type=SYSTEM`. The classifier drops them universally because the new prod project re-emits its own equivalents at boot. This is an OPEN set: a platform SYSTEM env you've never seen drops the same way — there is no name list to maintain.
-
-2. **ZCP control-plane credentials → infrastructure (by exact key).** A small closed allowlist of dev-side credentials (the `ZCP_*` control-plane keys, `GIT_TOKEN`, and the staged launch token) is filtered to `infrastructure`: the destination re-emits its own at init / git-push-setup, and the composed import YAML is agent-visible, so carrying the source's live value forward would leak it. This match is by **exact key only** — a stray user-named `ZCP_CUSTOM_USER_THING` is NOT absorbed; it falls through to your classification with the default bias.
-
-You will not see either group in the row table. Everything else — your app's config + secrets — appears as a row for you to bucket (infrastructure / auto-secret / external-secret / plain-config / exclude).
-
----
-
-=== launch-ha-assessment ===
-### Assess whether the app is ready to run on multiple containers
-
-Production defaults every promoted runtime to a 2-container floor (`minContainers: 2`) — requests round-robin across containers, each with its OWN filesystem and memory. An app that worked on one dev container can break at scale 2 in ways the build never shows. BEFORE settling `runtimeScaling`, walk this checklist against the source code — each row is a grep-able question, not a guess:
-
-| Check | Question to answer from the source | Failure at scale ≥ 2 |
-|---|---|---|
-| In-memory state | Are sessions, rate-limit counters, caches, or job queues held in process memory (e.g. default express-session MemoryStore, Laravel `SESSION_DRIVER=file`)? | A request lands on container B and the session from container A doesn't exist — random logouts, lost carts. Move state to the managed db/redis dep. |
-| Local-disk writes | Does code write uploads, SQLite files, or generated assets to its own disk paths? | Each container has its own disk — files exist on one container and 404 on the other. Use object storage, a `local-storage` volume, or a SeaweedFS mount. |
-| Migrations on boot | Do schema migrations run on every container start (init commands, ORM sync-on-boot)? | Two containers boot in parallel and race the migration — duplicate-column / lock errors. Migrations must be idempotent or run once per deploy, not per container. |
-| Scheduled / queue work | Do in-process cron jobs or queue consumers run inside the web app? | Every container runs its own copy — emails sent twice, jobs double-processed. Move to a single-container worker service or use a locking scheme. |
-| Realtime connections | Do WebSocket / SSE clients broadcast through in-process state? | Clients connected to container A never see events published on container B. Route pub/sub through the redis/valkey dep. |
-
-**The decision belongs to the user, framed by load:** ask what traffic production expects. Two outcomes:
-
-- App passes the checklist (stateless, externalized state) → keep the 2-container default; raise `maxContainers` for headroom under load.
-- App fails a row and fixing it now is out of scope → a consented single container is a legitimate launch: pass `runtimeScaling={"<hostname>":{"minContainers":1,"maxContainers":1}}` — it surfaces as a warning, not a block — and record the failed row as the follow-up work before scaling up.
-
-Don't silently pick either path. The checklist result + the user's load answer ARE the consent conversation; per-runtime counts land in the `ready-to-launch` preview (`containers` field) for the final confirm.
-
----
-
 === launch-mutation-key-required ===
 ### Manual token fallback to create the production project
 
@@ -275,18 +215,6 @@ ZCP cannot create a NEW production project with its standing token (project-scop
 When the value lands, re-call the launch workflow with the SAME `action="start"` call shape and the same accumulated inputs, adding the token value as `launchKey` (there is no separate publish action — the launchKey-bearing call IS the mutation call). Do NOT invent or guess a value, and do NOT proceed without it — the key is the gate.
 
 The mutation stages the token as the `ZCP_LAUNCH_TOKEN` service secret on the source push service; every later launch-window call (prod-ops, pipeline re-check, reset, confirm-production) reads the staged copy, so do NOT re-send the value. The token never lands in state, logs, or the audit trail. Once production is verified fully functional, the window closes via `action="confirm-production"` — the launched response carries the checklist and the token-hygiene note (regenerate recommended).
-
----
-
-=== launch-pipeline-configuring ===
-### Checking pipeline integration for ongoing CD
-
-ZCP is verifying whether each runtime service in the new production project has a CD pipeline integration configured. This reads-only — ZCP never mutates pipeline config (Path B trust model, see `docs/spec-launch-production-platform-spike.md §B.3`).
-
-Possible outcomes:
-
-- **Configured** → ongoing builds will fire on the integration's trigger (tag-push for prod-recommended setup).
-- **Not configured** → response will carry a `pipeline-not-configured-<hostname>` blocker with a Zerops dashboard deep-link and the recommended config payload (`repositoryFullName`, `eventType=TAG`, `tagRegex`, `zeropsYamlSetup=prod`). User configures via dashboard, then re-calls `workflow="launch-production"` to recheck — no need to re-send the launch token, ZCP reads the staged secret server-side.
 
 ---
 
@@ -355,44 +283,6 @@ State file (`.zcp/state/launch-production/<launchID>.json`) records the live con
 - **Add integration later** in Zerops dashboard (`Project → Service → Source code → Connect to GitHub/GitLab`). Set the event type to `Tag`, the tag regex to `^v\d+\.\d+\.\d+$` (or your release-version convention), and the Zerops YAML setup to `prod`.
 
 Re-run `workflow="launch-production"` if you want ZCP to verify integration setup — no need to re-send the launch token, ZCP reads the staged secret server-side; that lifts the skip and runs the configuring-pipeline check.
-
----
-
-=== launch-source-control-required ===
-### Source-control prerequisites — resolve before launch advances
-
-Launch refuses to advance past scope-prompt while any promoted runtime fails the source-control gate. Production builds from your repo via the production pipeline; the recorded remote must point at a repo you own AND match the live origin in `/var/www`, NOT the recipe template the service was bootstrapped from.
-
-**Resolve blockers top-down — one re-call between each step.** The gate re-runs on every re-call and surfaces only the still-failing blockers.
-
-| Blocker ID | What it means | Recovery |
-|---|---|---|
-| `git-push-unconfigured-<hostname>` | `meta.GitPushState != configured` — no probe-proven remote is wired for this service yet. Production cannot build from "whatever happens to be in the bootstrapped git config"; that's how recipe templates accidentally end up as the production source. | `zerops_workflow action="git-push-setup" service="<hostname>" remoteUrl="<url>" gitToken="<PAT>"` (container) or `... remoteUrl="<url>"` (local). The handler probes the remote BEFORE writing project state. Then re-call launch. |
-| `remote-mismatch-<hostname>` | Live `git remote get-url origin` differs from the recorded `meta.RemoteURL`. Could be a manual rewrite, a recipe-template leftover, or drift since last setup. | Re-run `zerops_workflow action="git-push-setup" service="<hostname>" remoteUrl="<corrected-URL>" gitToken="<PAT>"` — the handler probes the new URL and syncs origin on success. Then re-call launch. |
-| `dev-tree-dirty-<hostname>` | `git status --porcelain` on the dev push source is non-empty — uncommitted / staged / untracked changes. Those changes will NOT make it to production (Zerops clones the remote's HEAD; git push only pushes commits). git-push will NOT stage or commit them for you — it warns, then pushes the committed HEAD only; the commit step is yours, and this launch gate blocks until the tree is clean. | Commit the working tree first, then push: `ssh <hostname> "cd /var/www && git add -A && git commit -m '<msg>'"` (container) or `git -C <workingDir> add -A && git -C <workingDir> commit -m '<msg>'` (local). Then `zerops_deploy targetService="<hostname>" strategy="git-push"`. Then re-call launch. |
-| `head-not-pushed-<hostname>` | Local HEAD on the push source does not match the remote HEAD (or remote HEAD unreachable). Local commits are ahead of the configured remote; production would build stale code. | `zerops_deploy targetService="<hostname>" strategy="git-push"` pushes the existing commits. If HEAD is reachable on the remote but the SHAs differ, you have unpushed local commits — `git log --oneline origin/HEAD..HEAD` shows them. Then re-call launch. |
-| `origin-unreadable-<pool>` | The part's dev half is a dev pool, which holds no checkout of its own, so launch reads the part from its origin at the branch production builds — and that read failed. The message names the origin, the branch, git's own words and what to fix. | Branch absent: push it to the origin from a lease of the pool (`zerops_lease action="acquire" pool="<pool>"`). Origin unreachable or refusing: the person's `GIT_TOKEN` on the pool must be able to read it — ask the user, never invent a token. Then re-call launch. |
-| `pool-dev-pair-no-stage-<pool>` | The part's dev half is a dev pool and the pair has no stage. Launch promotes a part's stage, and a pool is no app runtime, so the pair holds nothing to promote. | Nothing in this pair can be launched as it stands; tell the user. |
-| `build-integration-recommended-<hostname>` (warn) | `meta.BuildIntegration=none` — stage has no auto-build pipeline. Recommended to set up before promoting: the choice also selects the PRODUCTION delivery family (the launched runtimes are empty until the first release arrives through the production pipeline that mirrors this integration). Optional — does not block. | Ask the user: configure now (recommended) or skip? On configure: `zerops_workflow action="build-integration" service="<hostname>" integration="actions"` (or `webhook` for GitLab / policy-constrained repos). On skip: re-call launch with `skipBuildIntegration=["<hostname>"]` to acknowledge the choice; subsequent calls will not re-surface the warn. |
-| `service-not-bootstrapped` | No `ServiceMeta` exists for the chosen `targetService`. Bootstrap never ran (or the meta got deleted). | `zerops_workflow action="start" workflow="bootstrap" route="adopt"` to adopt the existing services, then re-call launch. |
-
-**Multi-runtime promotion.** When `Promotables` lists more than one runtime, each runtime's blockers appear with its hostname suffix. Resolve them in the order the gate emits — one chained call per step, then re-call launch. The handler is stateless; passing the same accumulated inputs each turn is sufficient.
-
-**Trust boundary.** All chained actions above run with the standing project-scoped `ZCP_API_KEY`. Launch-window token acquisition happens only at `ready-to-launch`, after every source-control blocker is cleared: ZCP mints one itself from a one-time platform delegation on explicit confirmation when available (no value crosses the conversation), or the user supplies `launchKey` once as the fallback — the rest of the launch window reads the staged `ZCP_LAUNCH_TOKEN` secret either way.
-
-**Prefer the orchestrated flow.** `git-push-setup` probes auth before writing project state; `zerops_deploy strategy="git-push"` pushes already-committed code via the project-level `GIT_TOKEN`. Running `git push` directly from outside this flow bypasses the gate's source-of-truth checks (meta.RemoteURL vs live origin) — the next launch re-call may still surface `remote-mismatch` until `git-push-setup` re-syncs the meta.
-
-After every blocker clears, re-call:
-
-```
-zerops_workflow action="start" workflow="launch-production"
-  productionProjectName="<from inputs>"
-  targetService="<from inputs>"
-  envClassifications=<from inputs>
-  [skipBuildIntegration=[...]]  // only when user explicitly opted out
-```
-
-The next response advances to `classify-prompt` (envs classification) and onward through the canonical state machine.
 
 ---
 

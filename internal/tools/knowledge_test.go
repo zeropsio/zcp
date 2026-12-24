@@ -754,6 +754,30 @@ func TestKnowledgeTool_QueryCache_DeduplicatesCalls(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/knowledge.go | if engine.InMate() { → if false {
+func TestKnowledgeTool_KSScope_OnlyAMatesSearchFindsAMatesPages(t *testing.T) {
+	t.Parallel()
+	store, err := knowledge.GetEmbeddedStore()
+	if err != nil {
+		t.Fatalf("knowledge store: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		engine *workflow.Engine
+		want   bool
+	}{
+		{"in a Mate", workflow.NewMateEngine(t.TempDir(), workflow.EnvContainer, nil), true},
+		{"outside a Mate", workflow.NewEngine(t.TempDir(), workflow.EnvContainer, nil), false},
+	} {
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterKnowledge(srv, store, nil, nil, nil, tc.engine)
+		text := getTextContent(t, callTool(t, srv, "zerops_knowledge", map[string]any{"query": "git HQ repository push branch origin", "limit": 10}))
+		if got := strings.Contains(text, "zerops://playbooks/hq-git"); got != tc.want {
+			t.Errorf("%s: the search finds the hq-git playbook = %v, want %v: %s", tc.name, got, tc.want, text)
+		}
+	}
+}
+
 // countingKnowledgeStore wraps a knowledge.Store and counts Search calls.
 type countingKnowledgeStore struct {
 	*knowledge.Store

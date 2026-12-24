@@ -199,10 +199,9 @@ func TestPushRefusal_WDLeasePush_StageRuleOnlyInMate(t *testing.T) {
 	}
 }
 
-// WD-TRIM — A Mate's container publishes a zerops_workflow schema that
-// accepts exactly what the full one accepts, with one line for each field
-// only refused actions read and without the clauses that offer them; every
-// other runtime publishes the full schema's bytes.
+// WD-TRIM — A Mate's container registers a zerops_workflow schema that
+// accepts exactly what the full one accepts, without the clauses that offer
+// refused actions; every other runtime registers the full schema's bytes.
 // witness: internal/tools/workflow_input_trim.go | if s == nil || !rt.InContainer || !rt.MateEnabled { → if s == nil || !rt.InContainer {
 func TestWorkflowInputSchema_WDTRIM_SameContractShorterText(t *testing.T) {
 	t.Parallel() // each call builds its own schema
@@ -222,14 +221,9 @@ func TestWorkflowInputSchema_WDTRIM_SameContractShorterText(t *testing.T) {
 	if withoutDescriptions(t, got) != withoutDescriptions(t, full) {
 		t.Error("the trimmed schema accepts something else than the full one")
 	}
-	for key, line := range mateTrimmedFields {
-		prop := s.Properties[key]
-		if prop == nil {
-			t.Errorf("field %q is not published", key)
-			continue
-		}
-		if prop.Description != line {
-			t.Errorf("field %q describes %q, want %q", key, prop.Description, line)
+	for _, key := range mateRefusedFields {
+		if s.Properties[key] == nil {
+			t.Errorf("field %q is not registered: the SDK would refuse it before the handler", key)
 		}
 	}
 	for _, c := range mateTrimmedClauses {
@@ -241,9 +235,6 @@ func TestWorkflowInputSchema_WDTRIM_SameContractShorterText(t *testing.T) {
 		if strings.Contains(got, lacks) {
 			t.Errorf("trimmed schema holds %q", lacks)
 		}
-	}
-	if saved := len(full) - len(got); saved < 5000 {
-		t.Errorf("trimmed schema saves %d chars of %d, want at least 5000", saved, len(full))
 	}
 }
 
@@ -286,4 +277,32 @@ func withoutDescriptions(t *testing.T, js string) string {
 		t.Fatalf("marshal schema: %v", err)
 	}
 	return string(b)
+}
+
+// TestWorkflowTool_GroupRecipeDescription_NamesTheMatesRecipeChange: the
+// description offers group-recipe's scale and service proposals as the
+// Mate's recipe change, never as a change a person reviews — HQ lands a
+// recipe change by itself unless its merge would change an environment made
+// from a tier, and the call's own answer says which.
+func TestWorkflowTool_GroupRecipeDescription_NamesTheMatesRecipeChange(t *testing.T) {
+	t.Parallel()
+
+	description := workflowDescription(runtime.Info{InContainer: true, MateEnabled: true})
+
+	if n := strings.Count(description, "as the Mate's recipe change"); n != 2 {
+		t.Errorf("the description names the Mate's recipe change %d times, want 2 (scaling, service):\n%s", n, description)
+	}
+	if strings.Contains(description, "the person reviews") {
+		t.Errorf("the description says a person reviews a recipe change HQ may land by itself:\n%s", description)
+	}
+	// E2E F15: an agent asked to carry a scale into the group recipe read
+	// group-recipe as tiers-only and called the change blocked.
+	for _, want := range []string{`action="group-recipe" scaling=`, `action="connect-computer"`} {
+		if !strings.Contains(description, want) {
+			t.Errorf("a Mate's description lacks %q", want)
+		}
+		if outside := workflowDescription(runtime.Info{InContainer: true}); strings.Contains(outside, want) {
+			t.Errorf("the description outside a Mate offers %q, which only a Mate has", want)
+		}
+	}
 }

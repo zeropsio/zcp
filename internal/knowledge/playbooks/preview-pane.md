@@ -1,4 +1,5 @@
 ---
+search: mate
 description: A Mate's preview pane and a page's framing — why a page reads "refused to connect" there, which framing the dev and stage send, a page that forbids framing on purpose, and the stage setup for its part.
 ---
 

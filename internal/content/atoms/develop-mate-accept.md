@@ -11,6 +11,11 @@ While you work on a Draft, people open its dev server: the address Mate shows
 for the Draft is its lease's. Hand it over as your instructions' "Words for the
 person" say, and leave the person's actions to the Mate app.
 
+When the person wonders what Accept does, tell them in one plain sentence:
+Accept only builds a preview to try, and the app itself changes only when
+someone presses Merge. One Draft can hold everything they want, a whole site
+too.
+
 **Accept** has zcp build the change's previews: a service of the change's own
 for each part of every repository the change spans, and for each part of a
 repository it leaves alone that calls one, built with the part's stage setup
@@ -38,7 +43,8 @@ previews, and the card opens your new copy until the next Accept builds it.
 
 A failed Accept calls you: its dev copies stay, so fix what the failure
 names in the Draft's dev copy (acquire the branch again when you hold none),
-verify on the dev server, commit, push and hand over. The failure
+verify on the dev server, commit, push and hand over. An Accept that Zerops
+did not answer ends `unavailable` and calls nobody: nothing of yours failed. The failure
 keeps the Accept: your handover builds the repair with no new Accept, for the
 same person, and describe-change's answer says so. A third failed build in a
 row gives the change back to the person, and a person who sends it back ends

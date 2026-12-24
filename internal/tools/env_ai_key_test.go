@@ -145,7 +145,7 @@ func TestEnvAIKey_PutsTheOrganizationsKeyInTheSharedVaultWithoutShowingIt(t *tes
 	if !reflect.DeepEqual(answer.RestartedServices, []string{"app"}) {
 		t.Errorf("restarted = %v, want the app that reads the key", answer.RestartedServices)
 	}
-	for _, want := range []string{"${NEBIUS_API_KEY}", "${NEBIUS_BASE_URL}", "run.envVariables"} {
+	for _, want := range []string{"${NEBIUS_API_KEY}", "${NEBIUS_BASE_URL}", "run.envVariables", "$OPENAI_BASE_URL/models"} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
 		}
@@ -241,6 +241,9 @@ func TestEnvAIKey_OutsideAMateThereIsNoSuchAction(t *testing.T) {
 	}
 	if enum := envInputSchema(true, false).Properties["action"].Enum; !slices.Contains(enum, any("ai-key")) {
 		t.Errorf("action enum in a Mate = %v, want ai-key", enum)
+	}
+	if got := envInputSchema(true, true).Properties["action"].Description; !strings.Contains(got, "unless the person named another AI provider: then request that one's key") {
+		t.Errorf("ai-key does not say a named provider's key is requested: %s", got)
 	}
 	mock := aiKeyMock()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

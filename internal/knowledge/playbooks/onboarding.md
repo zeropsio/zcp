@@ -1,4 +1,5 @@
 ---
+search: never
 description: Conversation playbook for onboarding a new user to Zerops — state-aware opening, three-way fork, branch handoffs into the standard workflows.
 ---
 

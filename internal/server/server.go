@@ -228,7 +228,7 @@ func New(ctx context.Context, client platform.Client, authInfo *auth.Info, store
 	// A call with follow=false answers from HandedCalls while the rest of it
 	// runs on: what watches calls stands inside, so it sees each call's end.
 	handed := &tools.HandedCalls{Go: s.background.Go, StateDir: stateDir, ProjectID: authInfo.ProjectID}
-	srv.AddReceivingMiddleware(receive, handed.Middleware, s.observe(), s.followRecipe(), s.followRepos(), decodeStringifiedArguments(), alwaysLoadTools())
+	srv.AddReceivingMiddleware(receive, handed.Middleware, s.observe(), s.followRecipe(), s.followRepos(), decodeStringifiedArguments(), leaveOutFields(tools.UnofferedFields(rtInfo)), alwaysLoadTools())
 	srv.AddSendingMiddleware(send)
 	handed.Finishers = s.registerTools() //nolint:contextcheck // registerTools wires a lazy background schema provider (schemaCache.Get(context.Background())); no request context applies at startup wiring time
 	// A call whose zcp ended before its last steps goes on in this one, off

@@ -1,4 +1,5 @@
 ---
+search: mate
 description: Checking a Mate's work behind a sign-in — making a test user, asking for an account made for testing into the Mate's own vault, and using its values unseen in a page or a command.
 ---
 

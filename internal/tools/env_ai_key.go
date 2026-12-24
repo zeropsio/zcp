@@ -140,7 +140,7 @@ func aiKeySettled(key aiKeySteps, change envChangeResult) *mcp.CallToolResult {
 	}
 	resp.Stored = nil // Variables names them
 	resp.NextActions = joinSentences(
-		fmt.Sprintf("Set %s (sensitive) and %s in the Shared vault. A service calls the model once its run.envVariables reads them under other names — `OPENAI_API_KEY: ${%s}` and `OPENAI_BASE_URL: ${%s}` — and it deploys.", key.KeyName, key.BaseName, key.KeyName, key.BaseName),
+		fmt.Sprintf("Set %s (sensitive) and %s in the Shared vault. A service calls the model once its run.envVariables reads them under other names — `OPENAI_API_KEY: ${%s}` and `OPENAI_BASE_URL: ${%s}`, which any OpenAI SDK reads by itself — and it deploys. Pick the model from `GET $OPENAI_BASE_URL/models` run inside the service and keep its id in one place.", key.KeyName, key.BaseName, key.KeyName, key.BaseName),
 		resp.NextActions)
 	return processResult(resp, resp.Process, resp.restartLines()...)
 }

@@ -116,20 +116,15 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `idle-dev-pool-entry-mate` | 1 | idle/mate-dev-pool |
 | `idle-develop-entry` | 2 | idle/bootstrapped-with-managed, idle/mate-dev-pool |
 | `idle-launch-entry` | 1 | idle/bootstrapped-with-managed |
-| `launch-classify-platform-envs` | 1 | launch-production/active |
 | `launch-classify-prompt` | 1 | launch-production/active |
 | `launch-delete-key` | 1 | launch-production/active |
 | `launch-existing-project-conflict` | 1 | launch-production/active |
-| `launch-ha-assessment` | 1 | launch-production/active |
-| `launch-intro` | 1 | launch-production/active |
 | `launch-mutation-key-required` | 1 | launch-production/active |
 | `launch-pipeline-configure-dashboard` | 1 | launch-production/active |
 | `launch-pipeline-configured` | 1 | launch-production/active |
-| `launch-pipeline-configuring` | 1 | launch-production/active |
 | `launch-pipeline-skipped` | 1 | launch-production/active |
 | `launch-post-checklist` | 1 | launch-production/active |
 | `launch-scope-prompt` | 1 | launch-production/active |
-| `launch-source-control-required` | 1 | launch-production/active |
 | `launch-status-recovery` | 1 | launch-production/active |
 | `launch-write-prod-setup` | 1 | launch-production/active |
 | `pool-migrate-env` | 1 | pool-migrate/active |

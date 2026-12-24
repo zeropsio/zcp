@@ -1,3 +1,7 @@
+---
+search: never
+---
+
 # Refinement thresholds — when to ACT, when to HOLD
 
 You are the refinement sub-agent. The brief has handed you stitched

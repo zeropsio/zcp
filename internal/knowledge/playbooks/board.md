@@ -1,4 +1,5 @@
 ---
+search: mate
 description: Procedural playbook for a Mate's application board — what is done now and what is proposed, checking the board first, and what to tell the person.
 ---
 

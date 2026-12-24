@@ -1,4 +1,5 @@
 ---
+search: never
 description: Procedural playbook for a new Mate's first turn — "Stand up development of the project." — what to leave to Mate, when to speak, zerops_standup's two calls, dev pools, and the fallback when it reports a failure.
 ---
 

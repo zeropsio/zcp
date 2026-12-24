@@ -400,12 +400,18 @@ off and restarting is a supported operation, not a state zcp only knows how to e
 ### 2.0a The context a Mate's agent is sent
 
 A Mate's container (`InContainer` and `MateEnabled`) sends its agent a shorter tool surface than a standalone
-zcp; every other runtime keeps its bytes.
+zcp.
 
-- zerops_workflow keeps every field's name, type and validation, because the SDK refuses an unknown field before
-  the handler that explains the refusal. The fields only launch-production, prod-ops, confirm-production,
-  git-push-setup, build-integration and the release and pool-env outside a Mate read get one line saying where
-  they apply, and the clauses of the kept fields that offer those actions go (`workflow_input_trim.go`, WD-TRIM).
+- `tools/list` leaves out the zerops_workflow fields that only launch-production, prod-ops, confirm-production,
+  git-push-setup, build-integration, the recipe route and the release and pool-env outside a Mate read
+  (`UnofferedFields` in `workflow_input_trim.go`, UF-1). The registered schema keeps them, because the SDK refuses
+  an unknown field before the handler that explains the refusal. The clauses of the kept fields that offer those
+  actions go too (WD-TRIM).
+- A tool stays listed even if agents never use it: an agent does not look for a tool it cannot see. Only what a
+  Mate refuses anyway is left out.
+- zerops_deploy and zerops_deploy_batch say what a Mate's stage and git-push rules allow, not how to deploy a stage.
+- A knowledge page about a Mate says `search: mate` in its frontmatter and is found by a search only there
+  (KS-SCOPE).
 
 ### 2.1 The jobs — zcp's prepare and configure, the loader's versions
 
@@ -4281,7 +4287,9 @@ the values those entries reference.
   It answers the provider and the names only; the key never enters the answer, an error, a log or
   the agent's context. HQ's `404 no_key` answers that an Owner or Admin sets it in Mate's settings
   as the organization's Model key; HQ not answering or refusing the key sets nothing and says so.
-  Outside a Mate the action does not exist. A Mate's AGENTS.md has an AI feature read the two as
+  When the person names another AI provider, the agent builds with that one and asks for its key with
+  `action=request` (a secret card); it never proposes a provider itself.
+  Outside a Mate the action does not exist. The answer has an AI feature read the two as
   `OPENAI_API_KEY: ${NEBIUS_API_KEY}` and `OPENAI_BASE_URL: ${NEBIUS_BASE_URL}`.
 
 ### 5.8a The Mate's own vault
