@@ -2,25 +2,24 @@
 id: launch-existing-project-conflict
 priority: 4
 phases: [launch-production-active]
-title: "Existing-project conflicts — ask per-service skip / replace"
+title: "Existing-project conflicts — the existing service stays"
 references-fields: []
 ---
 
-### Existing-project conflicts — ask per-service skip / replace
+### Existing-project conflicts — the existing service stays
 
-Existing-project launch (you passed `existingProjectId` + `existingProdToken`) detected services in the target project whose hostnames collide with what the launch bundle would create. **Production must not silently overwrite the user's existing services.** Ask the user per conflict; re-call with `mergeStrategy` populated.
+An existing-project launch (you passed `existingProjectId` + `existingProdToken`) found services in the target project whose hostnames the launch bundle would use. **The launch never replaces or deletes a service of a given project**, and no input makes it do so. Ask the person about each one.
 
-**Per-blocker shape.** Each blocker's `id` is `existing-project-conflict-<hostname>`. The `message` carries the existing service's type + status so the user has context to choose. AskUserQuestion the user per conflict with these options:
+**Per-blocker shape.** Each blocker's `id` is `existing-project-conflict-<hostname>`. The `message` names the existing service, its type and its status.
 
-| Choice | What it does | Re-call shape |
+| What the person wants | What happens | What to do |
 |---|---|---|
-| **Skip** (additive launch — recommended default) | Drop this entry from the bundle. The existing target service is left untouched. Other promotables still get created. | `mergeStrategy={"<hostname>": "skip"}` |
-| **Replace** | Overwrite the existing target service with what's in the source. Destructive — requires explicit `confirmDestructive` ack. | `mergeStrategy={"<hostname>": "replace"}` + `confirmDestructive={operation: "launch-production-replace", acknowledgedTargets: ["<hostname>", ...]}` |
-| **Cancel** | Abort the launch. No mutation. | Stop calling; pass the cancellation back to the user. |
+| **Keep the service** | Its entry leaves the launch. The rest is created, and a launched runtime that reads a kept database uses that database. | `mergeStrategy={"<hostname>": "skip"}` |
+| **Run the new part beside it** (runtimes only) | The part is created under a name that is free. | `promotables=[{hostname: <source hostname>, prodHostname: <free name>}]` |
+| **Have the service made anew** | The person deletes it in the Zerops app, with its variables and data. The launch then creates it. | Wait until the person says it is deleted, then re-call without a `mergeStrategy` entry for it. |
+| **Cancel** | Nothing is created. | Stop calling, and tell the person. |
 
-**Replace requires destructive ack.** The diagnose-before-destruct invariant extends here: you cannot merge `replace` into the launch without a populated `confirmDestructive` whose `acknowledgedTargets` lists EVERY hostname flagged `replace`. The launch handler refuses with `existing-project-replace-needs-ack` until both align.
-
-**Worked example.** Source has `app`, `worker`, `db`, `redis`; target already has `app`, `db`. User wants to additively promote `worker` + `redis`, keep existing `app` + `db`:
+**Worked example.** The source has `app`, `worker`, `db`, `redis`; the target already has `app` and `db`. The person keeps both and adds `worker` + `redis`:
 
 ```
 zerops_workflow action="start" workflow="launch-production"
@@ -32,17 +31,4 @@ zerops_workflow action="start" workflow="launch-production"
   mergeStrategy={"app": "skip", "db": "skip"}
 ```
 
-After this re-call, the composer drops the `app` runtime + `db` managed dep from the bundle and the launch advances to classify-prompt (or directly to ready-to-launch, depending on prior progress).
-
-**For the same scenario but the user wants to replace `app`:**
-
-```
-zerops_workflow action="start" workflow="launch-production"
-  ... (same as above) ...
-  mergeStrategy={"app": "replace", "db": "skip"}
-  confirmDestructive=<operation: launch-production-replace, acknowledgedTargets: [app]>
-```
-
-**Do not** invent a strategy without asking the user. The conflict prompt is the explicit "what do you want to do" handoff; ZCP refuses to advance without per-conflict resolution.
-
-After every conflict has a `mergeStrategy` entry (and every `replace` is ack'd via `confirmDestructive`), re-call launch — the handler proceeds through the canonical mutation pipeline.
+**Do not** choose for the person, and never delete the service yourself to clear the conflict.

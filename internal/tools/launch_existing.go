@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -251,11 +250,9 @@ func executeExistingProjectMutation(
 
 	// 4. Hostname conflict preflight against the target's current services
 	// (read at 4a).
-	// P4 — existing-project conflict resolution. Detect hostname
-	// collisions, apply agent-supplied MergeStrategy. Unresolved
-	// conflicts surface the conflict-prompt; replace-flagged conflicts
-	// require ConfirmDestructive ack. Skip-flagged conflicts drop the
-	// matching runtime / managed dep from the composed bundle.
+	// A service of the given project is never replaced: a conflict the caller
+	// has not answered with skip surfaces the conflict-prompt, and a skipped
+	// one drops the matching runtime / managed dep from the composed bundle.
 	promotedHosts := make([]string, 0, len(bundleInputs.Runtimes))
 	for _, r := range bundleInputs.Runtimes {
 		promotedHosts = append(promotedHosts, r.ProdHostname)
@@ -265,33 +262,15 @@ func executeExistingProjectMutation(
 		managedHosts = append(managedHosts, m.Hostname)
 	}
 	detectedConflicts := detectExistingProjectConflicts(promotedHosts, managedHosts, existingServices)
-	resolvedConflicts, unresolvedConflicts := resolveExistingProjectStrategies(detectedConflicts, input.MergeStrategy)
+	skippedConflicts, unresolvedConflicts := resolveExistingProjectStrategies(detectedConflicts, input.MergeStrategy)
 	if len(unresolvedConflicts) > 0 {
 		// No audit on the read-side conflict-prompt; the agent
 		// will re-call with strategies populated and the publish
 		// audit fires on the actual mutation.
 		return existingProjectConflictPromptResponse(corpus, input, unresolvedConflicts)
 	}
-	// Replace-flagged conflicts require ConfirmDestructive ack.
-	if missing := missingDestructiveAckForReplaces(resolvedConflicts, input.ConfirmDestructive); len(missing) > 0 {
-		_ = appendAuditLog(stateDir, launchAuditEntry{
-			LaunchID:          launchID,
-			Action:            "publish-rejected",
-			SourceProjectID:   sourceProjectID,
-			TargetProjectName: input.ProductionProjectName,
-			Result:            "failure",
-			ErrorMessage:      "replace flagged without confirmDestructive ack: " + strings.Join(missing, ","),
-		})
-		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
-			"existing-project-replace-needs-ack",
-			fmt.Sprintf("MergeStrategy=replace for %v requires confirmDestructive with operation=\"launch-production-replace\" and acknowledgedTargets including those hostnames.", missing))
-	}
-	// Apply resolutions: skip drops the entry, replace sets Override=true on
-	// the runtime so the composer emits `override: true`. Recompose when
-	// anything changed (a replace-only resolution still needs recomposition
-	// to carry the override into the emitted YAML).
-	bundleInputs, changed := applyMergeResolutionsToBundle(bundleInputs, resolvedConflicts)
-	if changed {
+	if len(skippedConflicts) > 0 {
+		bundleInputs = dropSkippedFromBundle(bundleInputs, skippedConflicts)
 		launchBundle, err = ops.BuildLaunchBundle(bundleInputs, classifications)
 		if err != nil {
 			return launchFailedResponse(corpus, topology.BlockerCategoryOther,

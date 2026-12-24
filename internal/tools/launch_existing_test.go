@@ -243,7 +243,7 @@ func TestLaunchExistingProject_HostnameConflict_Refuses(t *testing.T) {
 	text := extractText(result)
 	// P4 — unack'd conflicts now surface the existing-project-conflict-prompt
 	// status with per-conflict blockers (id=existing-project-conflict-<host>),
-	// asking the agent for per-promotable skip / replace via mergeStrategy.
+	// asking what the person wants for each.
 	if !strings.Contains(text, "existing-project-conflict") {
 		t.Errorf("expected response to carry existing-project-conflict blocker, got:\n%s", text)
 	}

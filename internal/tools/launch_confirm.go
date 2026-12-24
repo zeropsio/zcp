@@ -86,7 +86,7 @@ func handleLaunchConfirmProduction(
 			"action":         "confirm-production",
 			"status":         "window-closed",
 			"windowClosedAt": state.WindowClosedAt.UTC().Format(time.RFC3339),
-			"note":           "The launch window was already closed — the staged " + ops.LaunchTokenEnvKey + " secret is gone. Production management belongs to the dashboard or a project-scoped token.",
+			"note":           "The launch window was already closed — the staged " + ops.LaunchTokenEnvKey + " secret is gone. A person manages production in the Zerops app.",
 			"tokenLifecycle": launchTokenLifecycleBlock(nil, state, stateDir),
 		}), nil, nil
 	}
@@ -196,7 +196,7 @@ func handleLaunchConfirmProduction(
 		"liveness":            liveness,
 		"warnings":            warnings,
 		"tokenLifecycle":      launchTokenLifecycleBlock(tokens, state, stateDir),
-		"nextStep":            "The launch lifecycle is complete. For ongoing production iteration, generate a project-scoped key for the prod project and run a separate ZCP session against it; releases keep shipping via the tag pipeline.",
+		"nextStep":            "The launch lifecycle is complete. Every later release ships through the tag pipeline, and a person manages production in the Zerops app.",
 	}), nil, nil
 }
 

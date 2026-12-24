@@ -284,17 +284,11 @@ type WorkflowInput struct {
 	// → `worker`) unless ProdHostname is set on the entry.
 	Promotables []LaunchPromotableInput `json:"promotables,omitempty" jsonschema:"Launch-production only: list of runtimes to promote into the production project. Each entry's hostname accepts either the dev or stage half of a standard pair (handler normalizes). Empty list falls back to single-runtime promotion via targetService."`
 
-	// MergeStrategy is the per-prod-hostname acknowledgement of how
-	// to resolve conflicts with services already present in an
-	// existing target project (existing-project launch path). Keys
-	// are prod-side hostnames (after derivation); values are
-	// "skip" (additive launch — do not promote this entry) or
-	// "replace" (overwrite existing target service — REQUIRES the
-	// ConfirmDestructive ack per diagnose-before-destruct invariant).
-	// When the existing-project gate detects conflicts, it surfaces
-	// `existing-project-conflict-prompt`; the agent asks the user
-	// per conflict + re-calls with this map populated.
-	MergeStrategy map[string]string `json:"mergeStrategy,omitempty" jsonschema:"Launch-production existing-project only: per-prod-hostname conflict resolution. Keys are prod-side hostnames; values are 'skip' (additive — drop from bundle) or 'replace' (overwrite existing service in target — requires confirmDestructive ack)."`
+	// MergeStrategy answers the hostnames an existing target project
+	// already uses (existing-project launch path). Keys are prod-side
+	// hostnames (after derivation); "skip" is the one value, and any other
+	// leaves the conflict open.
+	MergeStrategy map[string]string `json:"mergeStrategy,omitempty" jsonschema:"Launch-production existing-project only: per-prod-hostname conflict resolution. Keys are prod-side hostnames; the only value is 'skip', which keeps the existing service and drops the entry from the launch. A launch never replaces a service of the given project."`
 
 	// Setup is the canonical zerops.yaml setup-block name for the
 	// targetService runtime. Used by action="set-default-setup" to

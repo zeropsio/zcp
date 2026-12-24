@@ -52,7 +52,7 @@ type launchResetReport struct {
 	TargetProjectName string                          `json:"targetProjectName"`
 	PriorStatus       topology.LaunchProductionStatus `json:"priorStatus"`
 	DeletedStateFile  string                          `json:"deletedStateFile"`           // absolute path for audit
-	DeletedProjectID  string                          `json:"deletedProjectId,omitempty"` // orphan prod project deleted via launchKey
+	DeletedProjectID  string                          `json:"deletedProjectId,omitempty"` // the project this launch made, deleted via the launch token
 	DeleteProcessID   string                          `json:"deleteProcessId,omitempty"`  // platform delete process (async teardown)
 	// StagedSecretDeleted reports whether the staged ZCP_LAUNCH_TOKEN
 	// secret on the source push service was present and deleted by this
@@ -82,7 +82,7 @@ func deleteOrphanProjectConfirmed(ctx context.Context, client platform.Client, l
 		return "", "", convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
 			fmt.Sprintf("launch token rejected — cannot delete production project %s: %v", state.TargetProjectID, adminErr),
-			"If you already revoked the launch token, delete the project manually in the dashboard. Otherwise re-run reset with a valid launchKey. State file kept so the orphan stays tracked.",
+			"If you already revoked the launch token, delete the project manually in the dashboard. Otherwise re-run reset with a valid launchKey. The launch's record is kept, so the project stays tracked.",
 		), WithRecoveryStatus())
 	}
 	defer admin.Close()
@@ -91,7 +91,7 @@ func deleteOrphanProjectConfirmed(ctx context.Context, client platform.Client, l
 		return "", "", convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
 			fmt.Sprintf("delete production project %s failed: %v", state.TargetProjectID, delErr),
-			"Delete the project manually in the dashboard. State file kept so the orphan stays tracked.",
+			"Delete the project manually in the dashboard. The launch's record is kept, so the project stays tracked.",
 		), WithRecoveryStatus())
 	}
 	// Live DeleteProject always returns the deletion process
@@ -132,11 +132,11 @@ func deleteOrphanProjectConfirmed(ctx context.Context, client platform.Client, l
 	}
 	deletedProjectID = state.TargetProjectID
 	state.TargetProjectID = ""
-	state.LastError = "orphan project " + deletedProjectID + " deleted by reset; staged-secret cleanup pending"
+	state.LastError = "the production project this launch made, " + deletedProjectID + ", deleted by reset; staged-secret cleanup pending"
 	if ckErr := writeLaunchState(stateDir, state); ckErr != nil {
 		return "", "", convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
-			fmt.Sprintf("reset: orphan project %s WAS deleted, but recording that checkpoint failed: %v — state NOT cleared", deletedProjectID, ckErr),
+			fmt.Sprintf("reset: production project %s, which this launch made, WAS deleted, but recording that checkpoint failed: %v — state NOT cleared", deletedProjectID, ckErr),
 			"Re-call reset once the state file is writable. If the retry's project delete then fails not-found, the project is already gone — the checkpoint write is what failed here.",
 		), WithRecoveryStatus())
 	}
@@ -219,8 +219,8 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 			// and preserve the state so the orphan-delete can still run on retry.
 			return convertError(platform.NewPlatformError(
 				platform.ErrAPIError,
-				fmt.Sprintf("reset could not READ the staged %s secret on %q to reach the orphan production project %q: %v", ops.LaunchTokenEnvKey, state.tokenHost(), state.TargetProjectID, stageErr),
-				"This is a read failure — the launch state is preserved so the orphan-delete still works; check the source service is reachable (SSH/VPN), then re-call. Pass launchKey=<the launch token> only if the staged secret is genuinely gone.",
+				fmt.Sprintf("reset could not READ the staged %s secret on %q to reach production project %q, which this launch made: %v", ops.LaunchTokenEnvKey, state.tokenHost(), state.TargetProjectID, stageErr),
+				"This is a read failure — the launch's record is kept, so reset can still delete the project; check the source service is reachable (SSH/VPN), then re-call. Pass launchKey=<the launch token> only if the staged secret is genuinely gone.",
 			), WithRecoveryStatus()), nil, nil
 		}
 		launchKey = resolved
@@ -292,7 +292,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		// without this note the deletion would look like it never happened.
 		progress := ""
 		if deletedProjectID != "" {
-			progress = fmt.Sprintf(" (orphan project %s WAS already deleted in this call)", deletedProjectID)
+			progress = fmt.Sprintf(" (production project %s WAS already deleted in this call)", deletedProjectID)
 		}
 		stageSvc, lookupErr := ops.LookupService(ctx, client, sourceProjectID, state.tokenHost())
 		if lookupErr != nil {
@@ -324,7 +324,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	note := "State file deleted. Next action=\"start\" workflow=\"launch-production\" will start fresh (the same productionProjectName is free to reuse)."
 	switch {
 	case deleteProject:
-		note += fmt.Sprintf(" Orphan production project %s deletion initiated via the launch token (process %s).", deletedProjectID, deleteProcessID)
+		note += fmt.Sprintf(" Production project %s, which this launch made, was deleted with the launch token (process %s).", deletedProjectID, deleteProcessID)
 	case stays != "":
 		note += " " + stays + " A new launch into the same project asks what to do with each service whose name is taken."
 	case state.TargetProjectID != "":
@@ -333,7 +333,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		// ZCP's view. The launch token stays valid until the user revokes
 		// it — but reset can only delete the orphan when a token resolves
 		// IN THE SAME call (before state is cleared).
-		note += " The production project " + state.TargetProjectID + " still exists in your Zerops account (billable) — delete it manually in the dashboard. Reset deletes the orphan for you when it can read the staged " + ops.LaunchTokenEnvKey + " secret on the source push service, or when the call passes launchKey=<the launch token>."
+		note += " The production project " + state.TargetProjectID + " still exists in your Zerops account (billable) — delete it manually in the dashboard. Reset deletes it for you when it can read the staged " + ops.LaunchTokenEnvKey + " secret on the source push service, or when the call passes launchKey=<the launch token>."
 	}
 
 	return jsonResult(launchResetReport{

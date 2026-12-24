@@ -289,12 +289,9 @@ const (
 	// supplied) when the target project already has services whose
 	// hostnames collide with what the launch bundle would create.
 	// Stateless recoverable status — no state file written. Response
-	// surfaces one conflict entry per colliding hostname; agent asks
-	// the user per-promotable: skip (additive — promote only non-
-	// colliding) or replace (requires confirmDestructive ack +
-	// destructive intent — diagnose-before-destruct invariant extends
-	// here). Agent re-calls with mergeStrategy=[host:skip|replace] +
-	// confirmDestructive on the replace path. Pinned by
+	// surfaces one conflict entry per colliding hostname; the person keeps
+	// the service (mergeStrategy=[host:skip]), launches the part under
+	// another name, or deletes the service in the Zerops app. Pinned by
 	// TestHandleLaunchProduction_ExistingProjectConflict_*.
 	LaunchStatusExistingProjectConflictPrompt LaunchProductionStatus = "existing-project-conflict-prompt"
 	// LaunchStatusClassifyPrompt fires when source project envs are

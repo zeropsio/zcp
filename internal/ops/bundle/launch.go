@@ -299,11 +299,6 @@ func runtimeEntryFromInput(r LaunchRuntimeInput, classifications map[string]topo
 		"type":             r.ServiceType,
 		"startWithoutCode": true,
 	}
-	// Replace-acked conflicts: the platform overwrites an existing service
-	// only when override is set on the entry.
-	if r.Override {
-		entry["override"] = true
-	}
 	// Reflect the live source scaling (identity), then apply the named
 	// production transforms below — never a silent override.
 	if r.Scaling != nil {

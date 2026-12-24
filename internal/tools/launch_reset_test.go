@@ -310,7 +310,7 @@ func TestHandleLaunchReset_WithLaunchKey_DeletesOrphanProject(t *testing.T) {
 	if report.DeleteProcessID != "del-proc-1" {
 		t.Errorf("report.DeleteProcessID = %q, want del-proc-1", report.DeleteProcessID)
 	}
-	if !strings.Contains(report.Note, "deletion initiated") {
+	if !strings.Contains(report.Note, "tgt-existing, which this launch made, was deleted") {
 		t.Errorf("Note must confirm project deletion, got %q", report.Note)
 	}
 	statePath := filepath.Join(dir, launchStateDir, launchID+".json")

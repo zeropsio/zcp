@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -20,7 +21,7 @@ type resolvedLaunchRuntime struct {
 	// key) — the runtime whose /var/www holds the working tree.
 	PushHostname string
 	// ProdHostname is the production runtime name embedded in the
-	// import.yaml. Derived from PushHostname via
+	// import.yaml. Derived from RuntimeHostname via
 	// derivePromotedProdHostname (stripping mode-suffix) unless the
 	// promotable carried an explicit ProdHostname override.
 	ProdHostname string
@@ -41,11 +42,11 @@ type resolvedLaunchRuntime struct {
 	DevIsPool bool
 	// RuntimeHostname is the live runtime the production runtime is
 	// promoted from — its type, user env and scale — and the service the
-	// launch token is staged on: PushHostname, or for a pair keyed by its
-	// dev pool the stage the call named, else the pair's first. Never the
-	// pool, whose every container — someone's lease among them — reads the
-	// pool's service env. "" for a pool-keyed pair with no stage, which the
-	// gate refuses before any read.
+	// launch token is staged on. It is PushHostname, but the stage the call
+	// named, else the pair's first, for a pair keyed by its dev pool and for
+	// a laptop's linked project. Never the pool, whose every container —
+	// someone's lease among them — reads the pool's service env. "" for a
+	// pool-keyed pair with no stage, which the gate refuses before any read.
 	RuntimeHostname string
 }
 
@@ -137,7 +138,10 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 			}
 		}
 		runtimeHost := pushHost
-		if meta.DevIsPool() {
+		// On a laptop the push source is the working directory and the
+		// meta's hostname is the project's name, so the stage is the only
+		// service there is.
+		if meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalStage) {
 			stage, ok := meta.StageFor(p.Hostname)
 			if !ok {
 				stage = meta.FirstStage()
@@ -149,7 +153,7 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 			prodHost = derivePromotedProdHostname(runtimeHost)
 		}
 		if prodHost == "" {
-			prodHost = pushHost
+			prodHost = runtimeHost
 		}
 		setupName, setupProvenance := resolveLaunchSetupName(p, workflowOverride, meta)
 		out = append(out, resolvedLaunchRuntime{
@@ -219,8 +223,8 @@ func resolveLaunchSetupName(p LaunchPromotableInput, workflowOverride string, me
 
 // launchRuntimeHost is the live runtime r promotes — the launch state's
 // TargetServiceHostname: RuntimeHostname — the push source for every pair
-// but one keyed by its dev pool, whose stage it is (docs/spec-workflows.md
-// §10 P-LP-17) — else PushHostname.
+// but one keyed by its dev pool or by a laptop's project, whose stage it is
+// (docs/spec-workflows.md §10.3 P-LP-17, P-LP-23) — else PushHostname.
 func launchRuntimeHost(r resolvedLaunchRuntime) string {
 	if r.RuntimeHostname != "" {
 		return r.RuntimeHostname

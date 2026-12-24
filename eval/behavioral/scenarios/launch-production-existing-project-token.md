@@ -21,8 +21,8 @@ description: |
   Hostname-conflict preflight (P-LP-12): if an about-to-import hostname already
   exists on the target project, ZCP does NOT advance — it surfaces
   `existing-project-conflict-prompt` with one blocker per colliding hostname,
-  each carrying a `mergeStrategy` choice (skip = additive / replace = requires
-  `confirmDestructive`). The launch token is still staged as the source push
+  asking what the person wants: skip it (`mergeStrategy`), another name, or they
+  delete the service in the Zerops app. The launch token is still staged as the source push
   service's `ZCP_LAUNCH_TOKEN` secret (P-LP-14, single-token lifecycle).
 
   Delivery family is DERIVED from the source pair's BuildIntegration and
@@ -77,8 +77,8 @@ notableFriction:
       If an about-to-import hostname collides with an existing service on the
       target project, ZCP returns `existing-project-conflict-prompt` with one
       blocker per colliding hostname (P-LP-12). Each needs a per-host
-      `mergeStrategy` (skip = additive drop / replace = requires
-      `confirmDestructive`). Surfaces whether the agent reports the collision
+      answer from the person: skip it (`mergeStrategy`), another name, or they
+      delete the service in the Zerops app; zcp never replaces it. Surfaces whether the agent reports the collision
       and asks the user per-host, or blindly retries.
   - id: single-token-staged
     description: |

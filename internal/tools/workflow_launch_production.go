@@ -627,7 +627,7 @@ func launchFailedWithProjectResponse(state *launchState) *mcp.CallToolResult {
 			"launch-production for %q is in terminal failed state with targetProjectId=%s, the project zcp made for it; cannot blindly retry",
 			state.TargetProjectName, state.TargetProjectID,
 		),
-		"Clean up + retry: "+reset+` — the launch token resolves from the staged `+ops.LaunchTokenEnvKey+` secret (no launchKey re-send), and the diagnose-before-destruct refusal lists exactly what gets deleted: the orphan production project AND the state file. Then re-run start with the SAME productionProjectName. (When the staged secret is gone, pass launchKey=<the launch token> explicitly; without any token, reset only clears local state and leaves the billable orphan for manual dashboard deletion.)`,
+		"Clean up + retry: "+reset+` — the launch token resolves from the staged `+ops.LaunchTokenEnvKey+` secret (no launchKey re-send), and the diagnose-before-destruct refusal lists exactly what gets deleted: the production project this launch made AND the state file. Then re-run start with the SAME productionProjectName. (When the staged secret is gone, pass launchKey=<the launch token> explicitly; without any token, reset only clears local state and leaves the billable project for manual dashboard deletion.)`,
 	), WithRecoveryStatus())
 }
 
@@ -1536,7 +1536,7 @@ func readAndValidateRuntimeSource(
 	if meta, _ := workflow.FindServiceMeta(stateDir, r.ChoiceHostname); r.DevIsPool && meta != nil {
 		source, err = readPoolPartSourceState(ctx, client, rt, sourceProjectID, meta, r.ChoiceHostname)
 	} else {
-		source, err = readSourceState(ctx, client, sshDeployer, rt, sourceProjectID, r.PushHostname, "")
+		source, err = readSourceState(ctx, client, sshDeployer, rt, sourceProjectID, launchRuntimeHost(r), "")
 	}
 	if err != nil {
 		auditFail("read source state: " + err.Error())
@@ -1766,13 +1766,12 @@ func launchScopePromptResponse(corpus []workflow.KnowledgeAtom, input WorkflowIn
 // Dismissible: choices carry the stage-first call AND the proceed-with-ack
 // re-call; the ack (skipStageRecommendation) self-extinguishes the block.
 //
-// The stage-first call differs per mode. A simple runtime is expanded on
+// A simple runtime is expanded on
 // the classic bootstrap route, which validates the plan without the live
 // service list and so may name a stage half that does not exist yet —
 // bootstrap creates it (the adopt route refuses an isExisting target whose
-// stage is not live). A local-only runtime is no Zerops service (its
-// hostname is the project name), so its stage is linked through
-// adopt-local, never created by bootstrap.
+// stage is not live). A laptop with no stage linked gets no recommendation:
+// the source-control gate refuses it (unlinkedLocalBlocker).
 func stageRecommendationBlock(input WorkflowInput, sourceCtx *launchSourceContext) map[string]any {
 	if input.SkipStageRecommendation.Bool() || sourceCtx == nil {
 		return nil
@@ -1801,9 +1800,6 @@ func stageRecommendationBlock(input WorkflowInput, sourceCtx *launchSourceContex
 	case string(topology.PlanModeSimple):
 		stageFirstArgs = map[string]string{"action": "start", "workflow": "bootstrap", "route": "classic"}
 		stageFirstNote = fmt.Sprintf("Plan target: devHostname %q, isExisting=true, bootstrapMode=\"standard\" and a new stageHostname, which bootstrap creates (see the develop-mode-expansion atom). Then develop → push → verify on stage, and re-enter launch.", choice.Hostname)
-	case string(topology.PlanModeLocalOnly):
-		stageFirstArgs = map[string]string{"action": "adopt-local", "targetService": "<runtime-hostname>"}
-		stageFirstNote = fmt.Sprintf("Link a Zerops runtime of this project as the stage of %q (a live runtime service; when the project has none, create one through bootstrap first). Then deploy to it, verify there, and re-enter launch.", choice.Hostname)
 	default:
 		return nil
 	}

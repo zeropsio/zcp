@@ -178,6 +178,9 @@ func validateLaunchSourceControl(
 	if err != nil {
 		return nil, nil, fmt.Errorf("read service meta %q: %w", hostname, err)
 	}
+	if blockers := unlinkedLocalBlocker(rt, stateDir, hostname, meta); blockers != nil {
+		return nil, blockers, nil
+	}
 	if meta == nil || !meta.IsComplete() {
 		// No meta = bootstrap never ran for this service. Direct the
 		// agent at bootstrap rather than the source-control chain —
@@ -968,6 +971,39 @@ func runPublishSideSourceControlGate(
 // not exist yet and bootstrap creates it; adopt refuses an isExisting target
 // whose stage is not live.
 const modeExpansionAdvice = "Expand to a standard pair through bootstrap on the classic route: zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\", with a plan target carrying isExisting=true + bootstrapMode=\"standard\" + the new stageHostname, which bootstrap creates. See the develop-mode-expansion atom for the plan shape."
+
+// unlinkedLocalBlocker ends a laptop's launch at once while its project has no
+// Zerops service linked: there is no runtime to promote, and bootstrap links
+// none (docs/spec-workflows.md §10.3 P-LP-23).
+func unlinkedLocalBlocker(rt runtime.Info, stateDir, hostname string, meta *workflow.ServiceMeta) []topology.Blocker {
+	if rt.InContainer {
+		return nil
+	}
+	unlinked := func(m *workflow.ServiceMeta) bool { return m.Mode == topology.PlanModeLocalOnly }
+	target := hostname
+	if meta != nil {
+		if !unlinked(meta) {
+			return nil
+		}
+		target = "<runtime-hostname>"
+	} else if metas, err := workflow.ListServiceMetas(stateDir); err != nil || !slices.ContainsFunc(metas, unlinked) {
+		return nil
+	}
+	return []topology.Blocker{{
+		ID:       "local-stage-not-linked",
+		Severity: topology.BlockerSeverityBlock,
+		Category: topology.BlockerCategorySourceControl,
+		Message: fmt.Sprintf(
+			"This laptop's project has no Zerops service linked, so a launch of %q has no runtime to take its type and settings from. Link the service that runs this repository's code, deploy to it, verify it there, then start the launch again with targetService=<that service>. When the Zerops project has no runtime yet, create one through bootstrap first.",
+			hostname,
+		),
+		Recovery: &topology.Recovery{
+			Tool:   "zerops_workflow",
+			Action: "adopt-local",
+			Args:   map[string]string{"targetService": target},
+		},
+	}}
+}
 
 // modeUnsupportedBlocker is the LP-5 gate head: non-push-source modes
 // (legacy ModeDev, standalone ModeStage) return the honest expansion

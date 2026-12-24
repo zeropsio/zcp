@@ -1,0 +1,84 @@
+package tools
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+)
+
+// laptopLaunch runs a launch call on a laptop whose repository holds a
+// production setup and whose project is recorded in the given mode, linked to
+// the stage app when linked.
+func laptopLaunch(t *testing.T, mode topology.Mode, linked bool, targetService string) string {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("zerops.yaml", []byte("zerops:\n  - setup: prod\n    build:\n      base: nodejs@22\n    run:\n      base: nodejs@22\n      start: node dist/server.js\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"remote", "add", "origin", canonicalLaunchTestRemoteURL},
+		{"add", "zerops.yaml"},
+		{"-c", "user.name=test", "-c", "user.email=t@t.com", "commit", "-q", "-m", "init"},
+	} {
+		if out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	stateDir := t.TempDir()
+	opts := []seedMetaOption{withMetaMode(mode)}
+	if linked {
+		opts = append(opts, withMetaStageHostname("app"))
+	}
+	installLaunchGateReady(t, stateDir, "myproject", canonicalLaunchTestRemoteURL, opts...)
+	input := pLP3CompleteInput()
+	input.TargetService = targetService
+
+	result, _, err := handleLaunchProduction(t.Context(), "source-project-id", pLP3MockClient(), nil, nil, input, stateDir, runtime.Info{}, nil, "")
+	if err != nil {
+		t.Fatalf("handleLaunchProduction: %v", err)
+	}
+	return extractText(result)
+}
+
+// A laptop's project linked to its stage is launched from the stage, whether
+// the call names the stage or the project.
+// witness: internal/tools/launch_promotables.go | if meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalStage) { → if meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalOnly) {
+func TestLaunchFromLaptop_LSLaptop_TheLinkedStageIsLaunched(t *testing.T) {
+	for _, target := range []string{"app", "myproject"} {
+		t.Run(target, func(t *testing.T) {
+			text := laptopLaunch(t, topology.PlanModeLocalStage, true, target)
+			if resp := decodeLaunchResp(t, []byte(text)); resp.Status != "ready-to-launch" {
+				t.Fatalf("status = %q, want ready-to-launch:\n%s", resp.Status, text)
+			}
+			if !strings.Contains(text, `"services":[{"hostname":"app","type":"nodejs@22","role":"runtime"`) {
+				t.Errorf("production is not made from the stage:\n%s", text)
+			}
+		})
+	}
+}
+
+// A laptop's project with no Zerops service linked has nothing to launch: the
+// call ends with that reason and the call that links one.
+// witness: internal/tools/launch_source_control_gate.go | unlinked := func(m *workflow.ServiceMeta) bool { return m.Mode == topology.PlanModeLocalOnly } → unlinked := func(*workflow.ServiceMeta) bool { return false }
+func TestLaunchFromLaptop_LSUnlinked_EndsWithTheCallThatLinks(t *testing.T) {
+	for _, target := range []string{"app", "myproject"} {
+		t.Run(target, func(t *testing.T) {
+			text := laptopLaunch(t, topology.PlanModeLocalOnly, false, target)
+			for _, want := range []string{"source-control-required", "local-stage-not-linked", "adopt-local"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("the answer lacks %q:\n%s", want, text)
+				}
+			}
+			for _, not := range []string{"route=\\\"adopt\\\"", "direct promotion"} {
+				if strings.Contains(text, not) {
+					t.Errorf("the answer offers %q, which links nothing:\n%s", not, text)
+				}
+			}
+		})
+	}
+}
