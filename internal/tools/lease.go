@@ -550,6 +550,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		if join != nil && join.ahead {
 			// The branch stands in HQ with the agent's work: no start is chosen.
 			request, input.From = ops.LeaseStartRequest{}, ""
+			deps.NewApp = true
 		}
 		// A first ask can arrive while the Mate stands up: its dev copy
 		// waits for the pools the stand-up makes, never builds beside it.

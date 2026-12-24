@@ -56,6 +56,9 @@ type LeaseDeps struct {
 	draftAcquire bool
 	// callerAcquire: the acquire is for a Draft's caller, recorded as zcp's.
 	callerAcquire bool
+	// NewApp: the branch is what the agent wrote before it had a container,
+	// so an app without a lock file is installed from its manifest (DP-14).
+	NewApp bool
 	// reserveBy is the latest start of a Mate acquire's reservation (DP-39);
 	// zero for no bound.
 	reserveBy time.Time

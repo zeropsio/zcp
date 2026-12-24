@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -35,7 +36,11 @@ func checkoutHolding(managers, locks, tracked, decl string) string {
 // acquireOf acquires a lease whose checkout answers read and returns its view.
 func acquireOf(t *testing.T, read string) LeaseView {
 	t.Helper()
-	fx := newLeaseFixture(t)
+	return acquireIn(t, newLeaseFixture(t), read)
+}
+
+func acquireIn(t *testing.T, fx *leaseFixture, read string) LeaseView {
+	t.Helper()
 	fx.swarm.acquired = acquiredAs(3)
 	ssh := &leaseSSH{}
 	container := acquireContainer("", "", nil, "@@zcp-devsup check 2\n@@zcp-devsup started 0\n")
@@ -114,6 +119,80 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 				t.Errorf("note = %q, want none", view.Note)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/lease_dependencies.go | if !found { → if false {
+func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *testing.T) {
+	t.Parallel()
+	const (
+		npm = "npm install --include=dev --no-audit --no-fund"
+		tid = "go mod tidy"
+	)
+	for name, tt := range map[string]struct {
+		managers, locks, manifests, cwd, want string
+		older                                 bool
+	}{
+		"npm":                                 {"npm", "", "package.json", ".", npm, false},
+		"go":                                  {"go", "", "go.mod", ".", tid, false},
+		"the server's own folder":             {"npm", "", "package.json web/package.json", "web", "cd 'web' && " + npm, false},
+		"a lock file goes first":              {"npm", "package-lock.json", "web/package.json", "web", "npm install --no-save --include=dev --prefer-offline --no-audit --no-fund", false},
+		"a lock file of a manager it has not": {"npm", "yarn.lock", "package.json", ".", "", false},
+		"an app that stands":                  {"npm", "", "package.json", ".", "", true},
+		"no npm in the container":             {"", "", "package.json", ".", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var manifests strings.Builder
+			for m := range strings.FieldsSeq(tt.manifests) {
+				manifests.WriteString("manifest " + m + "\n")
+			}
+			fx := newLeaseFixture(t)
+			fx.deps.NewApp = !tt.older
+			view := acquireIn(t, fx, manifests.String()+checkoutHolding(tt.managers, tt.locks, "", `{"version":1,"servers":[{"name":"web","command":"x","cwd":"`+tt.cwd+`"}]}`))
+			var got string
+			if view.Prepare != nil {
+				got = view.Prepare.Command
+			}
+			if got != tt.want {
+				t.Errorf("installed with %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/lease_dependencies.go | "}" + goSum + → "}" + goManifest +
+func TestLeaseDependenciesRead_LPDepsNew_NamesTheManifestsWithoutALockFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"web/package.json":    `{"dependencies":{"pg":"8"}}`,
+		"tools/package.json":  `{"devDependencies":{"vite":"8"}}`,
+		"plain/package.json":  `{"scripts":{"start":"node ."}}`,
+		"pinned/package.json": `{"packageManager":"pnpm@11","dependencies":{"pg":"8"}}`,
+		"api/go.mod":          "module api\n",
+		"done/go.mod":         "module done\n",
+		"done/go.sum":         "",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-qm", "main")
+	out, err := exec.CommandContext(context.Background(), "sh", "-c", leaseDependenciesRead(dir)).Output() //nolint:gosec // running the composed command is the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parseCheckoutDependencies(string(out)).manifests
+	want := map[string][]string{"web": {"package.json"}, "tools": {"package.json"}, "api": {"go.mod"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("manifests = %v, want %v", got, want)
 	}
 }
 

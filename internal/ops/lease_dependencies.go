@@ -13,7 +13,9 @@ import (
 // A pool's image holds the dependencies of the commit it was built from, or
 // none, and a copy's dev servers start on the checked-out commit's. Where the
 // repository declares no prepare, an acquire installs what the lock file
-// nearest each server names, before the servers start. The package manager
+// nearest each server names, before the servers start; an app a start's
+// checkout brings in (LeaseDeps.NewApp) has none yet and is installed from
+// its manifest, which writes it. The package manager
 // compares the lock file with what is installed, so the same one costs about
 // a second; whether the install ended well is the copy's own fact
 // (lease_installed.go, docs/spec-workflows.md §8 DP-14).
@@ -31,6 +33,10 @@ const (
 	nodeModules    = "node_modules"
 	composerVendor = "vendor"
 	yarnLock       = "yarn.lock"
+
+	packageManifest = "package.json"
+	goManifest      = "go.mod"
+	goSum           = "go.sum"
 	// yarnModernInstall is the install of a lock file yarn 2 or later wrote:
 	// it refuses the flags of yarn 1.
 	yarnModernInstall = "yarn install --immutable"
@@ -54,19 +60,31 @@ func lockInstalls() map[string]lockInstall {
 	}
 }
 
+// manifestInstalls is the install of a manifest no lock file goes with, which
+// writes that lock file for the agent to commit.
+func manifestInstalls() map[string]lockInstall {
+	return map[string]lockInstall{
+		packageManifest: {"npm", "npm install --include=dev --no-audit --no-fund", nodeModules},
+		goManifest:      {"go", "go mod tidy", goSum},
+	}
+}
+
 // checkoutDependencies is what a checkout's install is chosen from: the lock
-// files by their folder, those of them yarn 2 or later wrote, the folders of
+// files by their folder, the manifests that still wait for theirs, those of them yarn 2 or later wrote, the folders of
 // dependencies tracked in git, and the package managers the container has.
 type checkoutDependencies struct {
 	locks      map[string][]string
+	manifests  map[string][]string
 	modernYarn map[string]bool
 	tracked    map[string]bool
 	managers   map[string]bool
 }
 
-// leaseDependenciesRead lists workDir's lock files, its tracked dependency
+// leaseDependenciesRead lists workDir's lock files, its manifests that can be
+// installed without one (a package.json with dependencies that names no other
+// package manager, a go.mod without its go.sum), its tracked dependency
 // folders and the container's package managers, a line each ("lock",
-// "modern", "tracked", "has"), closed by the dependencies section.
+// "modern", "manifest", "tracked", "has"), closed by the dependencies section.
 func leaseDependenciesRead(workDir string) string {
 	locks := lockInstalls()
 	managers := map[string]bool{}
@@ -75,16 +93,23 @@ func leaseDependenciesRead(workDir string) string {
 		files = append(files, shellQuote("*"+name))
 		managers[locks[name].manager] = true
 	}
+	for _, in := range manifestInstalls() {
+		managers[in.manager] = true
+	}
 	git := leaseGitRead + shellQuote(workDir) + " -c core.quotePath=false "
 	return "for m in " + strings.Join(slices.Sorted(maps.Keys(managers)), " ") + `; do if command -v "$m" >/dev/null 2>&1; then echo "has $m"; fi; done; ` +
 		git + "ls-files -- " + strings.Join(files, " ") + " | sed 's/^/lock /'; " +
 		git + "grep -l '^__metadata:' -- " + shellQuote("*"+yarnLock) + " | sed 's/^/modern /'; " +
+		git + "grep -lE '\"(d|devD)ependencies\"' -- " + shellQuote("*"+packageManifest) + " | while IFS= read -r f; do " +
+		git + "grep -q '\"packageManager\"' -- \"$f\" || echo \"manifest $f\"; done; " +
+		git + "ls-files -- " + shellQuote("*"+goManifest) + " | while IFS= read -r f; do " +
+		"[ -e " + shellQuote(workDir) + "/\"${f%" + goManifest + "}" + goSum + "\" ] || echo \"manifest $f\"; done; " +
 		git + "ls-tree -rd --name-only HEAD | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")$' | sed 's/^/tracked /'; " +
 		"echo '@@zcp-devsup dependencies 0'"
 }
 
 func parseCheckoutDependencies(body string) checkoutDependencies {
-	c := checkoutDependencies{locks: map[string][]string{}, modernYarn: map[string]bool{}, tracked: map[string]bool{}, managers: map[string]bool{}}
+	c := checkoutDependencies{locks: map[string][]string{}, manifests: map[string][]string{}, modernYarn: map[string]bool{}, tracked: map[string]bool{}, managers: map[string]bool{}}
 	for line := range strings.SplitSeq(body, "\n") {
 		kind, name, _ := strings.Cut(line, " ")
 		switch kind {
@@ -92,6 +117,8 @@ func parseCheckoutDependencies(body string) checkoutDependencies {
 			c.managers[name] = true
 		case "lock":
 			c.locks[path.Dir(name)] = append(c.locks[path.Dir(name)], path.Base(name))
+		case "manifest":
+			c.manifests[path.Dir(name)] = append(c.manifests[path.Dir(name)], path.Base(name))
 		case "modern":
 			c.modernYarn[name] = true
 		case "tracked":
@@ -113,8 +140,8 @@ func (c checkoutDependencies) installs(decl *devsup.Declaration, pool string) (c
 	seen := map[string]bool{}
 	var notes []string
 	for _, server := range servers {
-		for _, into := range []string{composerVendor, nodeModules} {
-			dir, locks := c.nearestLocks(path.Clean(server.Cwd), into)
+		for _, into := range []string{composerVendor, nodeModules, goSum} {
+			dir, locks := c.nearestInstall(path.Clean(server.Cwd), into)
 			folder := path.Join(dir, into)
 			if len(locks) == 0 || seen[folder] || c.tracked[folder] {
 				continue
@@ -131,16 +158,26 @@ func (c checkoutDependencies) installs(decl *devsup.Declaration, pool string) (c
 	return commands, joinNotes(notes...)
 }
 
-// nearestLocks are the lock files of dependencies kept in into, one for each
-// package manager the container has, in the nearest folder from dir up to
-// the repository's root that holds any: a folder whose manager the container
+// nearestInstall is the folder dir's dependencies kept in into are installed
+// in, and the lock files there; the manifest where no folder up to the root
+// has a lock file.
+func (c checkoutDependencies) nearestInstall(dir, into string) (string, []string) {
+	from, locks, found := c.nearest(dir, into, c.locks, lockInstalls())
+	if !found {
+		from, locks, _ = c.nearest(dir, into, c.manifests, manifestInstalls())
+	}
+	return from, locks
+}
+
+// nearest are those of files known installs into into, one for each package
+// manager the container has, in the nearest folder from dir up to the
+// repository's root that holds any: a folder whose manager the container
 // lacks does not hand its servers to the folder above.
-func (c checkoutDependencies) nearestLocks(dir, into string) (string, []string) {
-	known := lockInstalls()
+func (c checkoutDependencies) nearest(dir, into string, files map[string][]string, known map[string]lockInstall) (string, []string, bool) {
 	for {
 		var locks []string
 		found, managers := false, map[string]bool{}
-		for _, name := range c.locks[dir] {
+		for _, name := range files[dir] {
 			in := known[name]
 			if in.into != into {
 				continue
@@ -153,16 +190,19 @@ func (c checkoutDependencies) nearestLocks(dir, into string) (string, []string) 
 			locks = append(locks, name)
 		}
 		if found || dir == "." || dir == "/" {
-			return dir, locks
+			return dir, locks, found
 		}
 		dir = path.Dir(dir)
 	}
 }
 
-// installIn is the command that installs dir's lock file from the
-// repository's root.
+// installIn is the command that installs dir's lock file, or its manifest,
+// from the repository's root.
 func (c checkoutDependencies) installIn(dir, lock string) string {
 	command := lockInstalls()[lock].command
+	if in, ok := manifestInstalls()[lock]; ok {
+		command = in.command
+	}
 	if c.modernYarn[path.Join(dir, lock)] {
 		command = yarnModernInstall
 	}

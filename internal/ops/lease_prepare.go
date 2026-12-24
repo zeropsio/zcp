@@ -104,6 +104,9 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 	secrets := leaseSecrets(d, v.Pool)
 	read, note := readLeaseCheckout(ctx, d.SSH, alias, "so zcp ran no prepare command and installed nothing")
 	installed := false
+	if !d.NewApp {
+		read.dependencies.manifests = nil
+	}
 	if note == "" {
 		step, open := read.prepareStep(v.Pool)
 		if step.command != "" {
