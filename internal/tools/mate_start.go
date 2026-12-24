@@ -91,7 +91,7 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 			}
 			said, empty := "", false
 			if stand {
-				said, empty = birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code)
+				said, empty = birth.codeBesideParts(ctx, state.Bootstrap.Plan, input.Code)
 			}
 			if stand && !empty {
 				resp := engine.CompletedBootstrap()

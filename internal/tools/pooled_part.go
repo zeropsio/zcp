@@ -318,9 +318,9 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 		// A completed discover whose answer was lost: the same plan again is
 		// answered where the bootstrap is, and nothing runs twice.
 		if samePooledPlan(state.Bootstrap.Plan, targets, repository) {
-			said, empty := birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code)
+			said, empty := birth.codeBesideParts(ctx, state.Bootstrap.Plan, input.Code)
 			if empty {
-				said = "The history file of this call is not looked at yet: send the same call again once this start has ended."
+				said = "The code this call names is not looked at yet: send the same call again once this start has ended."
 			}
 			resp, err := steps.finishPooledPlan(ctx, engine)
 			if err != nil {
@@ -993,30 +993,45 @@ func onMain(ctx context.Context, scratch *hq.Scratch, full, head string) (bool, 
 	return in, nil
 }
 
-// fileBesideParts is what the answer says of the history file code names when
-// the parts of plan already run: whether main holds its history, and what to
-// do with it. It changes nothing. When main is still empty it says nothing and
-// answers empty, since a new birth can bring the history in.
-func (b *pooledBirth) fileBesideParts(ctx context.Context, plan *workflow.ServicePlan, code string) (said string, empty bool) {
-	if !namesFile(code) || b == nil {
+// codeBesideParts is what the answer says of the history file or the address
+// code names when the parts of plan already run: whether main holds its code,
+// and what to do with it. It changes nothing. When main is still empty it says
+// nothing and answers empty, since a new birth can bring the code in.
+func (b *pooledBirth) codeBesideParts(ctx context.Context, plan *workflow.ServicePlan, code string) (said string, empty bool) {
+	code = strings.TrimSpace(code)
+	if code == "" || code == codeNew || b == nil {
 		return "", false
 	}
-	path, ref := codeFile(code)
-	file := &historyFile{path: path, ref: ref}
 	running := "The parts of this start run and were not changed: " + recordedPlanWords(plan) + "."
+	var file *historyFile
+	var address, source string
+	if namesFile(code) {
+		path, ref := codeFile(code)
+		file = &historyFile{path: path, ref: ref}
+		source = file.name()
+	} else {
+		named := repositoryAddresses(code)
+		if len(named) != 1 {
+			return fmt.Sprintf("%s code=%q is no repository's address, so nothing was looked for there.", running, code), false
+		}
+		address = named[0].URL
+		source = address
+	}
 	unread := func(err error) (string, bool) {
 		why := err.Error()
 		if refused := (*platform.PlatformError)(nil); errors.As(err, &refused) {
 			why = refused.Message
 		}
-		return fmt.Sprintf("%s It is unknown whether main of %q holds the history of %s: %s. Send the same call again to find out, and tell the person nothing about the file before that.", running, plan.Repository, file.name(), strings.TrimSuffix(why, ".")), false
+		return fmt.Sprintf("%s It is unknown whether main of %q holds the history of %s: %s. Send the same call again to find out, and tell the person nothing about that code before that.", running, plan.Repository, source, strings.TrimSuffix(why, ".")), false
 	}
 	refused := func(err error) (string, bool) {
-		return fmt.Sprintf("%s The history of %s is not in: the file %v. Tell the person, and ask for a whole one if its history matters (git bundle create app.bundle --all).", running, file.name(), err), false
+		return fmt.Sprintf("%s The history of %s is not in: the file %v. Tell the person, and ask for a whole one if its history matters (git bundle create app.bundle --all).", running, source, err), false
 	}
 	var err error
-	if file.kind, err = hq.ReadHistoryFile(path); err != nil {
-		return refused(err)
+	if file != nil {
+		if file.kind, err = hq.ReadHistoryFile(file.path); err != nil {
+			return refused(err)
+		}
 	}
 	hqc, err := hq.Open(b.d.batch.httpClient, b.d.identity())
 	if err != nil {
@@ -1039,18 +1054,49 @@ func (b *pooledBirth) fileBesideParts(ctx context.Context, plan *workflow.Servic
 	if holds != ops.SeedMainWritten {
 		return "", true
 	}
-	head, err := scratch.FetchFile(ctx, path, ref)
+	if file == nil {
+		taken, err := addressTaken(b.d.batch.stateDir, hqc, plan.Repository, address)
+		switch {
+		case err != nil:
+			return unread(err)
+		case taken:
+			return fmt.Sprintf("%s %s is the address the code of %q already comes from, so never bring it in again.", running, address, plan.Repository), false
+		}
+	} else {
+		head, err := scratch.FetchFile(ctx, file.path, file.ref)
+		if err != nil {
+			return refused(err)
+		}
+		in, err := onMain(ctx, scratch, full, head)
+		switch {
+		case err != nil:
+			return unread(err)
+		case in:
+			return running + historyLandedLine(plan.Repository, source, file), false
+		}
+	}
+	return fmt.Sprintf("%s The history of %s is not in: main of %q already holds other code, and Mate never joins two histories. Tell the person that these parts run without that code. To run that code with its history, send a new start with the same `code`, and with a repository name and part names that are not used yet. Copy its files into a lease's branch only if the person says its history can be left out.", running, source, plan.Repository), false
+}
+
+// addressTaken is whether url is the address repository's code comes from: its
+// origin in HQ, or the address outside GitHub its birth took.
+func addressTaken(stateDir string, repos partRepositories, repository, url string) (bool, error) {
+	kept, err := keptOutsideGitHub(stateDir, repository, repository)
 	if err != nil {
-		return refused(err)
+		return false, err
 	}
-	in, err := onMain(ctx, scratch, full, head)
-	switch {
-	case err != nil:
-		return unread(err)
-	case in:
-		return running + historyLandedLine(plan.Repository, file.name(), file), false
+	if kept != nil {
+		if was := repositoryAddresses(kept.URL); topology.SameRepoURL(kept.URL, url) || len(was) > 0 && topology.SameRepoURL(was[0].URL, url) {
+			return true, nil
+		}
 	}
-	return fmt.Sprintf("%s The history of %s is not in: main of %q already holds other code, and Mate never joins two histories. Tell the person that these parts run without the file's code. To run that code with its history, send a new start with the same `code`, and with a repository name and part names that are not used yet. Copy its files into a lease's branch only if the person says its history can be left out.", running, file.name(), plan.Repository), false
+	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+	if err != nil {
+		return false, pooledHQError("HQ's state did not read", err)
+	}
+	return slices.ContainsFunc(rows, func(r hq.MateRepo) bool {
+		return r.Name == repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url)
+	}), nil
 }
 
 // landHistory brings the history of the file the call names, else of kept, an

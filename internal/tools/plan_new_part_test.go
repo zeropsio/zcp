@@ -410,7 +410,7 @@ func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T)
 	plan := &workflow.ServicePlan{Repository: "app", Targets: pooledPlanTargets(pooledParts("site"))}
 	says := func(lab *newPartLab, want string) {
 		t.Helper()
-		if said, empty := lab.birth.fileBesideParts(t.Context(), plan, bundle); empty || !strings.Contains(said, want) {
+		if said, empty := lab.birth.codeBesideParts(t.Context(), plan, bundle); empty || !strings.Contains(said, want) {
 			t.Errorf("the answer lacks %q (main empty: %v): %s", want, empty, said)
 		}
 	}
@@ -419,7 +419,7 @@ func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T)
 	says(other, "part names that are not used yet")
 
 	lab := newNewPartLabOn(t, false, nil)
-	if said, empty := lab.birth.fileBesideParts(t.Context(), plan, bundle); !empty || said != "" {
+	if said, empty := lab.birth.codeBesideParts(t.Context(), plan, bundle); !empty || said != "" {
 		t.Errorf("an empty main takes the file, and the answer is %v: %s", empty, said)
 	}
 	lab.hq.mu.Lock()
@@ -433,6 +433,50 @@ func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T)
 
 	lab.hq.refuseWith(http.StatusForbidden, "forbidden", "", 1, func(*http.Request) bool { return true })
 	says(lab, "It is unknown whether main")
+}
+
+// witness: internal/tools/pooled_part.go | 		case taken: → 		case !taken:
+// witness: internal/tools/pooled_part.go | 		if len(named) != 1 { → 		if len(named) > 1 {
+// witness: internal/tools/pooled_part.go | return r.Name == repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url) → return r.Name == repository && r.Origin != nil
+func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *testing.T) {
+	t.Parallel()
+	const own, other = "https://gitlab.com/acme/shop", "https://gitlab.com/acme/old-shop"
+	plan := &workflow.ServicePlan{Repository: "app", Targets: pooledPlanTargets(pooledParts("site"))}
+	says := func(lab *newPartLab, code, want string) {
+		t.Helper()
+		if said, empty := lab.birth.codeBesideParts(t.Context(), plan, code); empty || !strings.Contains(said, want) {
+			t.Errorf("%s: the answer lacks %q (main empty: %v): %s", code, want, empty, said)
+		}
+	}
+	lab := newNewPartLabOn(t, false, map[string]string{"index.html": "<p>ours</p>\n"})
+	says(lab, other, other+" is not in: main of \"app\" already holds other code")
+	says(lab, "the old shop", "is no repository's address")
+	if err := workflow.RecordHQOriginKept(lab.stateDir, workflow.HQOriginAsk{URL: own, Repo: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	says(lab, own+"/-/tree/develop", "already comes from")
+	says(lab, other, "is not in")
+	for _, code := range []string{"", codeNew} {
+		if said, empty := lab.birth.codeBesideParts(t.Context(), plan, code); said != "" || empty {
+			t.Errorf("code %q is spoken of: %s", code, said)
+		}
+	}
+	lab.hq.refuseWith(http.StatusForbidden, "forbidden", "", 1, func(*http.Request) bool { return true })
+	says(lab, other, "It is unknown whether main")
+
+	bare := newNewPartLabOn(t, false, nil)
+	if said, empty := bare.birth.codeBesideParts(t.Context(), plan, other); !empty || said != "" {
+		t.Errorf("an empty main takes the address, and the answer is %v: %s", empty, said)
+	}
+
+	facts := func(origin *hq.RepoOrigin) partRepositories {
+		return stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}})}
+	}
+	for url, want := range map[string]bool{own: true, other: false} {
+		if taken, err := addressTaken(t.TempDir(), facts(&hq.RepoOrigin{URL: own}), "app", url); err != nil || taken != want {
+			t.Errorf("HQ names %s, and %s reads taken %v: %v", own, url, taken, err)
+		}
+	}
 }
 
 // NP-EMPTY-LEFT — A seed change an earlier release opened in an empty

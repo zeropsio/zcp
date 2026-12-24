@@ -191,8 +191,8 @@ func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_start.go | said, empty = birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code) → _ = birth
-// witness: internal/tools/pooled_part.go | said, empty := birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code) → said, empty := "", false
+// witness: internal/tools/mate_start.go | said, empty = birth.codeBesideParts(ctx, state.Bootstrap.Plan, input.Code) → _ = birth
+// witness: internal/tools/pooled_part.go | said, empty := birth.codeBesideParts(ctx, state.Bootstrap.Plan, input.Code) → said, empty := "", false
 func TestMateStart_MSFileLater_AFileAttachedAfterTheBirthIsNamedInTheAnswer(t *testing.T) {
 	t.Parallel()
 	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
