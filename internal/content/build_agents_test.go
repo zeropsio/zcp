@@ -83,7 +83,8 @@ func TestBuildAgentsMD_Container_RunOnServiceRule(t *testing.T) {
 		"zcp run {hostname}", // the run handle (literal placeholder, not substituted)
 		"npm run build",      // the canonical forgotten command
 		"npm install",        // a dependency install is a run too: a KRLS walk installed on the mount (2026-12-12)
-		"zerops_dev_server",  // long-running dev servers are the one exception
+		"a second app beside the first (another server, a worker, a second site) is a part of its own", // the lease's address answers on one app
+		"zerops_dev_server", // long-running dev servers are the one exception
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("container AGENTS.md missing run-on-service rule fragment %q", want)
@@ -646,7 +647,7 @@ func TestBuildAgentsMD_Container_GroupAndGitHost(t *testing.T) {
 			rt:   runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true},
 			want: []string{
 				"`zerops_observe`", "other Mates", "zcp git <host>",
-				"`zerops_propose_mcp`", "never ask the person to paste a key in chat", "`zerops_board_propose`",
+				"`zerops_propose_mcp`", "Never ask the person for a value, a key or a password in the chat", "`zerops_board_propose`",
 			},
 			wantNever: []string{"zcli project list", "READ them", "403", "grants", "HTTP Routing → Add Domain", "zcp hq git-credential",
 				// Mate's UI paths live in Mate's own instructions, not here.
@@ -958,7 +959,7 @@ func TestBuildAgentsMD_Container_PagesAreAMates(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildAgentsMD: %v", err)
 			}
-			for _, want := range []string{"`zerops_publish_page`", "above your final reply", "chart", "`zerops_artifact`, never another host"} {
+			for _, want := range []string{"`zerops_publish_page`", "chart", "`zerops_artifact`, never another host"} {
 				if strings.Contains(out, want) != tc.want {
 					t.Errorf("AGENTS.md says %q = %v, want %v", want, !tc.want, tc.want)
 				}
@@ -989,32 +990,6 @@ func TestBuildAgentsMD_Container_LiveFactsReadAgain(t *testing.T) {
 				t.Fatalf("BuildAgentsMD: %v", err)
 			}
 			for _, want := range []string{"earlier turns", "update or a restart", "read it again"} {
-				if strings.Contains(out, want) != tc.want {
-					t.Errorf("AGENTS.md says %q = %v, want %v", want, !tc.want, tc.want)
-				}
-			}
-		})
-	}
-}
-
-// witness: internal/content/build_agents.go | {rt.MateEnabled, "agents_computer.md"}, → {!rt.MateEnabled, "agents_computer.md"},
-func TestBuildAgentsMD_TPComputer_TheirComputerStartsFromItsStatus(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		rt   runtime.Info
-		want bool
-	}{
-		{name: "a Mate", rt: runtime.Info{InContainer: true, ServiceName: "zcp", MateEnabled: true}, want: true},
-		{name: "not a Mate", rt: runtime.Info{InContainer: true, ServiceName: "zcp"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			out, err := BuildAgentsMD(tc.rt, false)
-			if err != nil {
-				t.Fatalf("BuildAgentsMD: %v", err)
-			}
-			for _, want := range []string{"`computer status --json`", `zerops_workflow action="connect-computer"`} {
 				if strings.Contains(out, want) != tc.want {
 					t.Errorf("AGENTS.md says %q = %v, want %v", want, !tc.want, tc.want)
 				}

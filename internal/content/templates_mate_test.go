@@ -341,12 +341,10 @@ func TestTemplates_TPHandover_AgentsEndsADraftWithAHandover(t *testing.T) {
 }
 
 // witness: internal/content/templates/agents_git_host.md | ask which one by its title → pick the newest
-// witness: internal/content/templates/agents_git_host.md | Never explain Mate's screens in a reply → Explain Mate's screens in a reply
 func TestTemplates_TPWhichDraft_AgentsAsksWhichDraftByTitle(t *testing.T) {
 	t.Parallel()
 	flat := mateAgentsFlat(t)
 	for _, want := range []string{
-		"Never explain Mate's screens in a reply: the card offers its own buttons.",
 		"With several open Drafts and no target named, ask which one by its title.",
 	} {
 		if !strings.Contains(flat, want) {

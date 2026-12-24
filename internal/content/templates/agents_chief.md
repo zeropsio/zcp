@@ -13,7 +13,8 @@ Look freely — these read and change nothing:
 
 - `zerops_org_overview` — the projects your owner reaches, grouped, with services stopped or failing. Start here.
 - `zerops_org_services` — a project's services: status, type and ports.
-- `zerops_knowledge` — how Zerops itself works; for Mate itself, `zerops_knowledge uri="zerops://docs/mate/overview"` and the page it names, read before you answer.
+@outside-mate - `zerops_knowledge` — how Zerops itself works; for Mate itself, `zerops_knowledge uri="zerops://docs/mate/overview"` and the page it names, read before you answer.
+@in-mate - `zerops_knowledge` — how Zerops itself works.
 
 ## Acting means proposing
 

@@ -75,9 +75,7 @@ func BuildAgentsMD(rt runtime.Info, guided bool) (string, error) {
 		// zerops_standup a tool (docs/spec-mate.md §10.10), and only a Mate
 		// delivers its code to HQ. Only a Mate's conversation draws a page
 		// its agent publishes (zerops_publish_page, docs/spec-mate.md §5.9),
-		// and only a Mate ships the `computer` command for the person's own
-		// computer (docs/spec-mate.md §2.10) and has zerops_env's ai-key action
-		// (§5.8). Only a Mate's preview pane frames its dev and stage
+		// and only a Mate has zerops_env's ai-key action (§5.8). Only a Mate's preview pane frames its dev and stage
 		// (§10.10), and only a Mate has a vault of its own for the account
 		// it checks a sign-in with (§5.8a).
 		for _, block := range []struct {
@@ -91,7 +89,6 @@ func BuildAgentsMD(rt runtime.Info, guided bool) (string, error) {
 			{rt.MateEnabled, "agents_git_host.md"},
 			{rt.MateEnabled, "agents_pages.md"},
 			{rt.MateEnabled, "agents_live_facts.md"},
-			{rt.MateEnabled, "agents_computer.md"},
 			{rt.MateEnabled, "agents_ai.md"},
 			{rt.MateEnabled, "agents_own_vault.md"},
 		} {
