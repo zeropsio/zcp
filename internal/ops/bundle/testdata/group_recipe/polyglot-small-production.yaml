@@ -19,7 +19,7 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-kit sha256=9674ad3073731857e80a269577877c267a4464e1f22457fb650e169c09a29673
+# zcp-recipe: p-kit sha256=184707cf4cc8eaeca71a5d30d2b8f333be435f0fc63de4261225222c3fa65f68
 
 project:
   name: queue production
@@ -83,6 +83,7 @@ services:
     minContainers: 2
     verticalAutoscaling:
       cpuMode: SHARED
+      minRam: 0.5
 
   - hostname: site
     type: alpine/static@1.0

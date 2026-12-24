@@ -1556,6 +1556,7 @@ func groupRuntimeEntry(
 		}
 		vertical["cpuMode"] = policy.cpuMode
 	}
+	ApplyRuntimeResourceFloor(entry)
 	return entry, warnings
 }
 

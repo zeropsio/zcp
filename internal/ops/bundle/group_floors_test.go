@@ -85,6 +85,43 @@ func TestBuildGroupRecipe_SearchEnginesGetAResourceFloor(t *testing.T) {
 	}
 }
 
+// TestBuildGroupRecipe_GSRuntimeRam_ARuntimeOfCodeGetsTheMemoryItBootsIn: a part a plan brings
+// has no scale to read yet, and the environment made from the tier created it
+// with the platform's smallest memory, where it is killed as it starts.
+// witness: internal/ops/bundle/group.go | ApplyRuntimeResourceFloor(entry) → _ = entry
+func TestBuildGroupRecipe_GSRuntimeRam_ARuntimeOfCodeGetsTheMemoryItBootsIn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		typ     string
+		scaling *Scaling
+		want    map[string]string // beside cpuMode
+	}{
+		{name: "no scale read", typ: "nodejs@22", want: map[string]string{"minRam": "0.5"}},
+		{name: "a lower minimum", typ: "nodejs@22", scaling: &Scaling{MinRAM: 0.125, MaxRAM: 0.25}, want: map[string]string{"minRam": "0.5", "maxRam": "0.5"}},
+		{name: "a scale the person set", typ: "nodejs@22", scaling: &Scaling{MinCPU: 2, MaxCPU: 3, MinRAM: 0.75, MaxRAM: 1.5, MinFreeRAMGB: 0.125, MinDisk: 2, MaxDisk: 5},
+			want: map[string]string{"minCpu": "2", "maxCpu": "3", "minRam": "0.75", "maxRam": "1.5", "minFreeRamGB": "0.125", "minDisk": "2", "maxDisk": "5"}},
+		{name: "a static site", typ: "alpine/static@1.0", scaling: &Scaling{MinRAM: 0.25}, want: map[string]string{"minRam": "0.25"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := groupInputsFixture()
+			in.Runtimes[0].Stages = []GroupStage{{Hostname: "apistage", ServiceType: tc.typ, SetupName: "api", Scaling: tc.scaling}}
+			layout, _, err := BuildGroupRecipe(in)
+			if err != nil {
+				t.Fatalf("BuildGroupRecipe: %v", err)
+			}
+			for tier, host := range map[string]string{"AI Agent": "apistage", "Stage": "api", "Small Production": "api"} {
+				got := scalarMap(mappingValue(serviceNode(t, tierBody(t, layout.Tiers, tier), host), "verticalAutoscaling"))
+				delete(got, "cpuMode")
+				if !maps.Equal(got, tc.want) {
+					t.Errorf("%s: verticalAutoscaling = %v, want %v", tier, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // TestProjectScaling_CarriesTheFreeMemoryBuffer: the buffer a service keeps
 // free before it scales up is part of how it runs, so an export and a recipe
 // carry it — all but the platform's own default (64 MB), which would only
