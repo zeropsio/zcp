@@ -296,6 +296,43 @@ func TestLeaseStart_LPStartOffer_OffersCurrentChoicesWithoutHoldingACopy(t *test
 	}
 }
 
+// witness: internal/ops/lease_group.go | (appID == nil || *appID != app) → appID == nil && app == ""
+// witness: internal/ops/lease_group.go | (appID == nil || *appID != app) → appID != nil && *appID != app
+// witness: internal/ops/lease_group.go | if errors.Is(cause, errNoHQRepository) { → if false {
+// witness: internal/ops/lease_checkout.go | strings.HasSuffix(why, "' not found") → false
+func TestLeaseStart_LPStartUnread_SaysWhyTheBranchWasNotRead(t *testing.T) {
+	t.Parallel()
+	const remote = startTestOrigin + "/git/org/app/web"
+	const notFound = "remote: app_not_found\nfatal: repository '" + remote + "/' not found\n"
+	own, other := "app", "another"
+	for name, tt := range map[string]struct {
+		app         *string
+		git         string
+		says, again string
+	}{
+		"the Mate moved to another application": {app: &other, git: notFound, says: "not in the application", again: "answers the same"},
+		"the Mate has no application":           {git: notFound, says: "not in the application", again: "answers the same"},
+		"the repository is gone":                {app: &own, git: notFound, says: "HQ has no repository \"web\"", again: "answers the same"},
+		"HQ is down":                            {app: &own, git: "fatal: unable to access '" + remote + "/': The requested URL returned error: 503\n", says: "from HQ: git ended with \"The requested URL returned error: 503\"", again: "once HQ answers"},
+		"git said nothing":                      {app: &own, says: "did not answer", again: "once HQ answers"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			gf, state := newStartGroup(t)
+			state.AppID = tt.app
+			gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return "", remoteRefError(tt.git, remote) }
+
+			_, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{})
+
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || !strings.Contains(pe.Message, tt.says) || !strings.Contains(pe.Suggestion, tt.again) {
+				t.Fatalf("refusal = %+v, want %q and %q", err, tt.says, tt.again)
+			}
+			assertStartNothingHeld(t, gf)
+		})
+	}
+}
+
 func newStartGroup(t *testing.T) (*groupFixture, *hq.MateFacts) {
 	t.Helper()
 	gf := newGroupFixture(t)

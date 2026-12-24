@@ -593,7 +593,7 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 	}
 	head, err := source.Ref(ctx, remote, "refs/heads/"+branch)
 	if err != nil {
-		return leaseStartDecision{}, nil, leaseStartUnavailable(fmt.Sprintf("zcp could not read the branch %q of the repository %q from HQ.", branch, repo))
+		return leaseStartDecision{}, nil, startBranchUnread(source, app, branch, repo, err)
 	}
 	if head != "" {
 		return placeOnPushedBranch(source, branch, app, repo, request)
@@ -663,7 +663,7 @@ func readLeaseStartState(source LeaseStartSource, app, repo string) (hq.MateRead
 		return read, nil, "", leaseStartUnavailable(err.Error())
 	}
 	if appID == nil || *appID != app {
-		return read, nil, "", leaseStartUnavailable("This Mate is no longer in the repository's application.")
+		return read, nil, "", leaseStartElsewhere(repo)
 	}
 	candidates, err := read.StartCandidates(repo)
 	if err != nil {
@@ -691,6 +691,34 @@ func verifyLeaseStart(source LeaseStartSource, app, repo string, base *topology.
 		return LeaseBaseMoved()
 	}
 	return nil
+}
+
+// errNoHQRepository is HQ answering that it has no such repository for this Mate.
+var errNoHQRepository = errors.New("HQ answered that it has no such repository for this Mate")
+
+// startBranchUnread says why the branch could not be read: HQ refuses a
+// repository of another application as it does one that is gone, and neither
+// passes by itself.
+func startBranchUnread(source LeaseStartSource, app, branch, repo string, cause error) error {
+	if source.State != nil {
+		if read := source.State(); read.Err() == nil {
+			if appID, err := read.App(); err == nil && (appID == nil || *appID != app) {
+				return leaseStartElsewhere(repo)
+			}
+		}
+	}
+	if errors.Is(cause, errNoHQRepository) {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("HQ has no repository %q in this Mate's application.", repo),
+			"Acquiring again answers the same. Name a pool of a repository the application has, or ask the person what became of this one.")
+	}
+	return leaseStartUnavailable(fmt.Sprintf("zcp could not read the branch %q of the repository %q from HQ: %v.", branch, repo, cause))
+}
+
+func leaseStartElsewhere(repo string) error {
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("This Mate is not in the application that holds the repository %q.", repo),
+		"Acquiring again answers the same. Tell the person: this work needs the Mate back in that application, or a repository of the application it is in now.")
 }
 
 func leaseStartUnavailable(message string) error {

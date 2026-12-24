@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -33,11 +32,26 @@ func verifyFetchedCommit(commit string) string {
 func ReadLeaseStartRef(ctx context.Context, id hq.Identity, remote, ref string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, leaseReadTimeout)
 	defer cancel()
-	var out bytes.Buffer
-	if hq.RunGit(ctx, id, []string{"ls-remote", "--refs", remote, ref}, nil, &out, io.Discard) != 0 {
-		return "", errors.New("HQ Git did not answer the branch ref")
+	var out, failure bytes.Buffer
+	if hq.RunGit(ctx, id, []string{"ls-remote", "--refs", remote, ref}, nil, &out, &failure) != 0 {
+		return "", remoteRefError(failure.String(), remote)
 	}
 	return parseRemoteRef(out.String(), ref)
+}
+
+// remoteRefError is why git read no ref at remote, in the words of its fatal line.
+func remoteRefError(output, remote string) error {
+	for line := range strings.SplitSeq(output, "\n") {
+		why, fatal := strings.CutPrefix(strings.TrimSpace(line), "fatal: ")
+		if !fatal {
+			continue
+		}
+		if strings.HasPrefix(why, "repository '"+remote) && strings.HasSuffix(why, "' not found") {
+			return errNoHQRepository
+		}
+		return fmt.Errorf("git ended with %q", strings.TrimPrefix(why, "unable to access '"+remote+"/': "))
+	}
+	return errors.New("HQ Git did not answer the branch ref")
 }
 
 func parseRemoteRef(out, ref string) (string, error) {
