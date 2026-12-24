@@ -553,7 +553,7 @@ func RegisterWorkflow(srv *mcp.Server, client platform.Client, httpClient ops.HT
 		}
 		// New multi-action handler.
 		if input.Action != "" {
-			if held := workflowHeldByStart(ctx, input, rt); held != nil {
+			if held := workflowHeldByStart(ctx, client, input, rt); held != nil {
 				return held, nil, nil
 			}
 			return handleWorkflowAction(ctx, projectID, engine, client, httpClient, schemaCache, logFetcher, input, stateDir, selfHostname, mounter, sshDeployer, rt, apiHost, cfg.standup.birth(ctx, req, schemaCache), cfg.swarm, cfg.work)

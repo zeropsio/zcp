@@ -137,6 +137,10 @@ func (c checkoutDependencies) installs(decl *devsup.Declaration, pool string) (c
 	if decl != nil {
 		servers = decl.ForService(pool)
 	}
+	// A new app's declaration may still name no server, as its seed does.
+	if len(servers) == 0 && len(c.manifests) != 0 {
+		servers = []devsup.Server{{Cwd: "."}}
+	}
 	seen := map[string]bool{}
 	var notes []string
 	for _, server := range servers {

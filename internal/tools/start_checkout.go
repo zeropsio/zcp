@@ -67,6 +67,11 @@ func (c startCheckout) mine() bool {
 	return c.PID == os.Getpid() || !workflow.ProcessAlive(c.PID, c.Start)
 }
 
+// of is whether the checkout is of one of pools.
+func (c startCheckout) of(pools []string) bool {
+	return slices.ContainsFunc(c.Pools, func(p string) bool { return slices.Contains(pools, p) })
+}
+
 // stay says that a call which took nothing left the files alone.
 func (c startCheckout) stay() string {
 	return "What you wrote stays in " + c.Path + "."
@@ -80,7 +85,7 @@ func startCheckoutFor(stateDir string, pools []string) (startCheckout, bool) {
 		raw, err := os.ReadFile(path)
 		var c startCheckout
 		if err != nil || json.Unmarshal(raw, &c) != nil || !c.mine() ||
-			!slices.ContainsFunc(c.Pools, func(p string) bool { return slices.Contains(pools, p) }) {
+			!c.of(pools) {
 			continue
 		}
 		info, err := os.Lstat(c.Path)
@@ -244,8 +249,8 @@ func (h *HandedCalls) heldByStart(ctx context.Context, what string) *mcp.CallToo
 }
 
 // workflowHeldByStart is heldByStart for zerops_workflow: a status answers what
-// the start said, and a start sent again takes the ended one's place.
-func workflowHeldByStart(ctx context.Context, input WorkflowInput, rt runtime.Info) *mcp.CallToolResult {
+// the start said and how far its builds are, and a start sent again takes the ended one's place.
+func workflowHeldByStart(ctx context.Context, client ops.ProcessGetter, input WorkflowInput, rt runtime.Info) *mcp.CallToolResult {
 	h := handedCallsOf(ctx)
 	s := h.start.Load()
 	if s == nil {
@@ -254,7 +259,11 @@ func workflowHeldByStart(ctx context.Context, input WorkflowInput, rt runtime.In
 	switch over := s.call.over(); input.Action {
 	case actionStatus:
 		if !over {
-			return jsonResult(s.early)
+			early := s.early
+			if rows, _ := bootstrapStandupRows(ctx, client); rows != "" {
+				early.Message = rows + "\n\n" + early.Message
+			}
+			return jsonResult(early)
 		}
 	case actionStart:
 		if over && startsMatePlan(input, rt) {
@@ -279,8 +288,11 @@ type startJoin struct {
 // answered before a container is taken, with the files untouched. nil and nil
 // is an acquire with nothing to bring in.
 func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt runtime.Info, pools []string, branch string) (*startJoin, *mcp.CallToolResult) {
-	if held := handedCallsOf(ctx).heldByStart(ctx, "acquire"); held != nil {
-		return nil, held
+	calls := handedCallsOf(ctx)
+	if s := calls.start.Load(); s != nil && s.files.of(pools) {
+		if held := calls.heldByStart(ctx, "acquire"); held != nil {
+			return nil, held
+		}
 	}
 	files, found := startCheckoutFor(stateDir, pools)
 	if !found || branch == "" || branch == hqBase {
@@ -291,8 +303,12 @@ func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt
 	}
 	for _, pool := range files.Pools {
 		if meta, err := workflow.FindServiceMeta(stateDir, pool); err != nil || meta == nil || !meta.IsComplete() {
-			return refuse(platform.ErrPrerequisiteMissing, fmt.Sprintf("The start of %s did not end, so its containers are not ready.", strings.Join(files.Pools, ", ")),
+			_, refused := refuse(platform.ErrPrerequisiteMissing, fmt.Sprintf("The start of %s did not end, so its containers are not ready.", strings.Join(files.Pools, ", ")),
 				"Send the same start again: it goes on where it stopped. Then send this call again.")
+			if end := calls.startEnd(); end != nil {
+				refused.Content = []mcp.Content{&mcp.TextContent{Text: string(withFields(answerText(refused), "start says where it stopped.", map[string]any{"start": end}))}}
+			}
+			return nil, refused
 		}
 	}
 	again := "Send the same call again."
@@ -310,7 +326,7 @@ func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt
 		return refuse(platform.ErrInvalidParameter, fmt.Sprintf("In %s, %v, so its files would be left behind.", files.Path, nested), "Remove that .git, then send the same call again.")
 	}
 	if err != nil {
-		return refuse(platform.ErrAPIError, fmt.Sprintf("Could not commit %s: %v.", files.Path, err), again)
+		return refuse(platform.ErrAPIError, fmt.Sprintf("Could not commit %s: %v.", files.Path, err), "Put right what git names, then send the same call again.")
 	}
 	if join.ahead {
 		switch err := checkout.Push(ctx, join.head, branch); {
@@ -348,7 +364,7 @@ func (j *startJoin) into(ctx context.Context, stateDir, base string, lease ops.L
 	case lease.Reused:
 		said = fmt.Sprintf("What you wrote is commit %s on %s in HQ. This lease stood before it: bring it in with zcp git %s pull --ff-only.", shortCommit(j.head), j.branch, lease.Alias)
 	}
-	left, err := j.checkout.Left(ctx, kept)
+	left, commits, err := j.checkout.Left(ctx, kept, j.head)
 	if _, moved := os.Lstat(kept); moved != nil {
 		return said + " Write on in " + mount + "."
 	}
@@ -361,8 +377,12 @@ func (j *startJoin) into(ctx context.Context, stateDir, base string, lease ops.L
 	switch {
 	case err != nil:
 		return said + fmt.Sprintf(" What the commit left out did not read; the old checkout is %s.", kept)
+	case commits:
+		said += fmt.Sprintf(" The old checkout holds a commit or a stash that did not go to HQ: %s keeps it.", kept)
 	case len(left) == 0:
 		_ = os.RemoveAll(kept)
+	}
+	if len(left) == 0 {
 		return said
 	}
 	named := strings.Join(left[:min(len(left), keptFilesNamed)], ", ")

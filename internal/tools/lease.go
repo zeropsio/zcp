@@ -555,7 +555,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A first ask can arrive while the Mate stands up: its dev copy
 		// waits for the pools the stand-up makes, never builds beside it.
 		if err := awaitPooledStandup(ctx, mate.StatusFilePath(), standupWaitBound, standupWaitTick); err != nil {
-			return convertError(err), nil, nil
+			return join.refused(convertError(err)), nil, nil
 		}
 	}
 	var idle []ops.IdleTake
@@ -580,7 +580,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		var answer *mcp.CallToolResult
 		change, took, answer, err = mateServedAcquire(change.Offer, acquire)
 		if err != nil {
-			return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
+			return join.refused(convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...))), nil, nil
 		}
 		if answer != nil {
 			return answer, nil, nil

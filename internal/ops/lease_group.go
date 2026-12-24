@@ -519,6 +519,9 @@ func finishLeaseAcquire(ctx context.Context, d LeaseDeps, groupKey, repoURL, bra
 		var rewire sync.WaitGroup
 		rewire.Go(func() { rewired = rewireJoined(ctx, d, groupKey, branch, fresh) })
 		runMembers(fresh, func(m *groupMember) {
+			d := d
+			// A manifest's install that did not end well is run again too.
+			d.NewApp = d.NewApp || m.uninstalled == leaseNotInstalled
 			m.supervised = afterLeaseCheckout(ctx, d, m.rec.alias(), &m.view)
 		})
 		rewire.Wait()

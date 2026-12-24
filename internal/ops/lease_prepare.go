@@ -62,6 +62,8 @@ type leasePrepareStep struct {
 	command string
 	script  string
 	chosen  bool
+	// unbaked: the app is new, so no image can hold what the step installs yet.
+	unbaked bool
 }
 
 func (s leasePrepareStep) named() string {
@@ -83,7 +85,7 @@ func (r leaseCheckoutRead) prepareStep(pool string) (leasePrepareStep, string) {
 	if len(installs) == 0 {
 		return leasePrepareStep{}, note
 	}
-	return leasePrepareStep{joinInstalls(installs), leaseInstallCommand(LeaseWorkDir, installs), true}, note
+	return leasePrepareStep{command: joinInstalls(installs), script: leaseInstallCommand(LeaseWorkDir, installs), chosen: true}, note
 }
 
 // afterLeaseCheckout runs what follows a successful checkout: the
@@ -109,6 +111,7 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 	}
 	if note == "" {
 		step, open := read.prepareStep(v.Pool)
+		step.unbaked = d.NewApp
 		if step.command != "" {
 			v.Prepare, note = runLeasePrepare(ctx, d.SSH, alias, v.Pool, step, secrets)
 		}
@@ -358,7 +361,7 @@ func runLeasePrepare(ctx context.Context, ssh SSHDeployer, alias, pool string, s
 	out, unignored := cutUnignored(string(answer))
 	ignore := unignoredNote(unignored)
 	if err == nil {
-		if ignore == "" {
+		if ignore == "" && !step.unbaked {
 			return p, staleImageNote(pool, alias, step.named(), p)
 		}
 		return p, ignore

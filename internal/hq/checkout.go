@@ -70,6 +70,10 @@ func (e *NestedRepositoryError) Error() string {
 // answers its head and whether that is past main.
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
 	if _, err := w.git.git(ctx, nil, append([]string{"add", "-A", "--", "."}, notCommitted...)...); err != nil {
+		// git takes no repository without a commit in, and says so of its path.
+		if before, _, unborn := strings.Cut(err.Error(), "/' does not have a commit checked out"); unborn {
+			return "", false, &NestedRepositoryError{Path: before[strings.LastIndex(before, "'")+1:]}
+		}
 		return "", false, err
 	}
 	staged, err := w.git.git(ctx, nil, "ls-files", "-s")
@@ -115,17 +119,17 @@ func (w *Checkout) Push(ctx context.Context, head, branch string) error {
 }
 
 // Left moves the working copy to dir and answers what in it no commit holds,
-// but what an install makes.
-func (w *Checkout) Left(ctx context.Context, dir string) ([]string, error) {
+// but what an install makes, and whether it holds a commit or a stash that is
+// neither in head, which HQ took, nor in main.
+func (w *Checkout) Left(ctx context.Context, dir, head string) (left []string, commits bool, err error) {
 	if err := os.Rename(w.dir, dir); err != nil {
-		return nil, fmt.Errorf("checkout: %w", err)
+		return nil, false, fmt.Errorf("checkout: %w", err)
 	}
 	w.dir, w.git.dir = dir, dir
 	out, err := w.git.gitRaw(ctx, w.git.env, nil, "status", "--porcelain", "--ignored", "--no-renames", "-z")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var left []string
 	for entry := range strings.SplitSeq(out, "\x00") {
 		if len(entry) < 4 {
 			continue
@@ -134,5 +138,6 @@ func (w *Checkout) Left(ctx context.Context, dir string) ([]string, error) {
 			left = append(left, path)
 		}
 	}
-	return left, nil
+	kept, err := w.git.git(ctx, nil, "rev-list", "-n", "1", "HEAD", "--all", "--not", head, "refs/remotes/origin/main")
+	return left, kept != "", err
 }

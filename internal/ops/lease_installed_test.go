@@ -3,6 +3,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os/exec"
@@ -15,8 +16,10 @@ import (
 )
 
 // heldCopySays makes a held copy answer that it is not installed for why (""
-// for an installed one), and its install end with failed.
-func heldCopySays(gf *groupFixture, why string, failed error) {
+// for an installed one), and its install end with failed. held is what its
+// checkout holds, a lock file when nothing is said.
+func heldCopySays(gf *groupFixture, why string, failed error, held ...string) {
+	holds := strings.Join(held, "")
 	container := acquireContainer("", "", failed, "@@zcp-devsup check 2\n@@zcp-devsup started 0\n")
 	gf.ssh.setHandler(func(host, command string) ([]byte, error) {
 		switch {
@@ -29,23 +32,25 @@ func heldCopySays(gf *groupFixture, why string, failed error) {
 		case strings.Contains(command, "fetch -q --prune origin"):
 			return []byte("@@zcp-lease base " + groupBase + "\n"), nil
 		case strings.Contains(command, "@@zcp-devsup declaration"):
-			return []byte(checkoutHolding("npm", "package-lock.json", "", "")), nil
+			return []byte(cmp.Or(holds, checkoutHolding("npm", "package-lock.json", "", ""))), nil
 		}
 		return container(host, command)
 	})
 }
 
 // witness: internal/ops/lease_group.go | if got.uninstalled != "" { → if got.uninstalled == "none" {
+// witness: internal/ops/lease_group.go | d.NewApp || m.uninstalled == leaseNotInstalled → d.NewApp
 func TestLeaseAcquire_LPDepsAgain_InstallsAHeldCopyWhoseInstallDidNotEndWell(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
-		why, note         string
+		why, note, holds  string
 		failed            error
 		installs, settled bool
 	}{
 		"zcp ended in the middle of it": {why: leaseNotInstalled, note: "did not end well", installs: true, settled: true},
 		"it fails again":                {why: leaseNotInstalled, note: "failed", failed: sshFailure("npm ERR!", exitError(t, 1)), installs: true},
 		"the lock files changed since":  {why: leaseLocksChanged, note: "lock files changed", installs: true, settled: true},
+		"a new app without a lock file": {why: leaseNotInstalled, note: "did not end well", installs: true, settled: true, holds: "manifest package.json\n" + checkoutHolding("npm", "", "", "")},
 		"it ended well":                 {},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -56,7 +61,7 @@ func TestLeaseAcquire_LPDepsAgain_InstallsAHeldCopyWhoseInstallDidNotEndWell(t *
 				t.Fatal(err)
 			}
 			gf.ssh.reset()
-			heldCopySays(gf, tt.why, tt.failed)
+			heldCopySays(gf, tt.why, tt.failed, tt.holds)
 			again, err := LeaseAcquire(context.Background(), gf.deps, groupHQPool, testRepo, "feat")
 			if err != nil {
 				t.Fatal(err)

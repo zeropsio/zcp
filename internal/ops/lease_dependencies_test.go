@@ -123,6 +123,7 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 }
 
 // witness: internal/ops/lease_dependencies.go | if !found { → if !found && false {
+// witness: internal/ops/lease_dependencies.go | len(servers) == 0 && len(c.manifests) != 0 → false
 func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *testing.T) {
 	t.Parallel()
 	const (
@@ -138,6 +139,7 @@ func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *
 		"the server's own folder":             {"npm", "", "package.json web/package.json", "web", "cd 'web' && " + npm, false},
 		"a lock file goes first":              {"npm", "package-lock.json", "web/package.json", "web", "npm install --no-save --include=dev --prefer-offline --no-audit --no-fund", false},
 		"a lock file of a manager it has not": {"npm", "yarn.lock", "package.json", ".", "", false},
+		"no server declared yet":              {"npm", "", "package.json", "", npm, false},
 		"an app that stands":                  {"npm", "", "package.json", ".", "", true},
 		"no npm in the container":             {"", "", "package.json", ".", "", false},
 	} {
@@ -149,7 +151,11 @@ func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *
 			}
 			fx := newLeaseFixture(t)
 			fx.deps.NewApp = !tt.older
-			view := acquireIn(t, fx, manifests.String()+checkoutHolding(tt.managers, tt.locks, "", `{"version":1,"servers":[{"name":"web","command":"x","cwd":"`+tt.cwd+`"}]}`))
+			servers := `{"name":"web","command":"x","cwd":"` + tt.cwd + `"}`
+			if tt.cwd == "" {
+				servers = ""
+			}
+			view := acquireIn(t, fx, manifests.String()+checkoutHolding(tt.managers, tt.locks, "", `{"version":1,"servers":[`+servers+`]}`))
 			var got string
 			if view.Prepare != nil {
 				got = view.Prepare.Command

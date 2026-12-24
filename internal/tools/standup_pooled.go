@@ -803,22 +803,35 @@ func runningStandupLine(statusPath string) string {
 	return line + ". Call zerops_standup again once it has ended: it then reports the finished verdict and builds nothing twice."
 }
 
-// bootstrapStandupNote describes this process's current build wait. The verdict
-// supplies the rows and IDs even when the live phase cannot be read.
+// bootstrapStandupNote describes this process's current build wait.
 func bootstrapStandupNote(ctx context.Context, client ops.ProcessGetter) string {
+	rows, waitID := bootstrapStandupRows(ctx, client)
+	if rows == "" {
+		return ""
+	}
+	wait := "Wait for that result"
+	if waitID != "" {
+		wait += fmt.Sprintf(` or use zerops_process action="wait" processId=%s`, waitID)
+	}
+	return fmt.Sprintf("%s\nThe step completes when the call that started it returns. %s. Start no other workflow and send no second plan meanwhile.", rows, wait)
+}
+
+// bootstrapStandupRows are the builds this process waits for, a line each, and
+// a process of one of them. The verdict supplies the rows and IDs even when
+// the live phase cannot be read.
+func bootstrapStandupRows(ctx context.Context, client ops.ProcessGetter) (said, waitID string) {
 	status, err := mate.ReadStatus(mate.StatusFilePath())
 	st := status.Standup
 	if err != nil || st.State != mate.StandupRunning || st.Process == nil || st.Verdict == nil {
-		return ""
+		return "", ""
 	}
 	self := mate.StandupProcess{PID: os.Getpid(), Start: workflow.CurrentProcessStartTime()}
 	if *st.Process != self {
-		return ""
+		return "", ""
 	}
 
 	rows := make([]string, len(st.Verdict.Rows))
 	var building bool
-	var waitID string
 	for i, r := range st.Verdict.Rows {
 		rows[i] = r.Hostname + " " + string(r.State)
 		if r.State != mate.RowBuilding {
@@ -840,19 +853,14 @@ func bootstrapStandupNote(ctx context.Context, client ops.ProcessGetter) string 
 		rows[i] += ops.ProcessElapsedSuffix(proc, time.Now())
 	}
 	if !building {
-		return ""
+		return "", ""
 	}
 
 	since := st.CallStartedAt
 	if started, err := time.Parse(time.RFC3339, since); err == nil {
 		since += fmt.Sprintf(" (%d s elapsed)", max(0, time.Since(started)/time.Second))
 	}
-	wait := "Wait for that result"
-	if waitID != "" {
-		wait += fmt.Sprintf(` or use zerops_process action="wait" processId=%s`, waitID)
-	}
-	return fmt.Sprintf("This step's stand-up has been running since %s.\n%s\nThe step completes when the call that started it returns. %s. Start no other workflow and send no second plan meanwhile.",
-		since, strings.Join(rows, "\n"), wait)
+	return fmt.Sprintf("This step's stand-up has been running since %s.\n%s", since, strings.Join(rows, "\n")), waitID
 }
 
 // projectHasPool reports whether the project holds a Swarm pool — the only

@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -167,8 +168,10 @@ func (l *startLab) made() bool {
 // witness: internal/tools/pooled_part.go | b.imported(result.Processes) → _ = b.imported
 // witness: internal/tools/handback.go | own = answer → own = nil
 // witness: internal/tools/start_checkout.go | 		if !over { → 		if over {
+// witness: internal/tools/start_checkout.go | early.Message = rows + → _ = rows +
 func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers(t *testing.T) {
-	t.Parallel()
+	statusFile := filepath.Join(t.TempDir(), "status.json")
+	t.Setenv(mate.EnvStatusFile, statusFile)
 	l := newStartLab(t)
 	text, failed := l.birthCall()
 	var early startedEarly
@@ -186,8 +189,18 @@ func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers
 	if !l.made() || l.calls.start.Load().call.over() {
 		t.Error("want a checkout there while the start goes on")
 	}
-	if again := workflowHeldByStart(l.ctx(), WorkflowInput{Action: "status"}, l.rt); again == nil || getTextContent(t, again) != text {
+	if again := workflowHeldByStart(l.ctx(), l.mock, WorkflowInput{Action: "status"}, l.rt); again == nil || getTextContent(t, again) != text {
 		t.Errorf("a status meanwhile answered %v, want the start's own answer", again)
+	}
+	if err := mate.UpdateStandup(statusFile, func(st *mate.StandupStatus) {
+		*st = runningPooledStandup()
+		st.Verdict.Rows = []mate.StandupRow{{Hostname: "sitestage", State: mate.RowBuilding}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	again := workflowHeldByStart(l.ctx(), l.mock, WorkflowInput{Action: "status"}, l.rt)
+	if said := getTextContent(t, again); !strings.Contains(said, "sitestage building") || !strings.Contains(said, l.path) {
+		t.Errorf("a status during the builds answered %s, want them named", said)
 	}
 	l.failImport()
 }
@@ -289,7 +302,7 @@ func TestStartCheckout_WBFailed_TheNextCallTellsTheFailureOnce(t *testing.T) {
 	if text, _ = l.acquire("kanban"); strings.Contains(text, "did not finish creating") || !strings.Contains(text, "Send the same start again") {
 		t.Errorf("the second acquire answered %s, want the way on without the failure again", text)
 	}
-	if held := workflowHeldByStart(l.ctx(), WorkflowInput{Action: "start", Workflow: workflowBootstrap}, l.rt); held != nil || l.calls.start.Load() != nil {
+	if held := workflowHeldByStart(l.ctx(), l.mock, WorkflowInput{Action: "start", Workflow: workflowBootstrap}, l.rt); held != nil || l.calls.start.Load() != nil {
 		t.Errorf("the same start again is held: %v", held)
 	}
 	if !l.made() {
@@ -379,6 +392,29 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	}
 }
 
+// witness: internal/hq/checkout.go | "rev-list", "-n", "1", "HEAD", "--all", "--not", → "rev-list", "-n", "1", "HEAD", "--not",
+// witness: internal/tools/start_checkout.go | 	case commits: → 	case commits && false:
+func TestStartCheckout_WBKept_ACommitThatDidNotGoToHQIsKept(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	l.started()
+	l.stood()
+	l.writes(map[string]string{"server.js": "ok\n"})
+	join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
+	if refused != nil || join == nil {
+		t.Fatalf("the join answered %v", refused)
+	}
+	l.writes(map[string]string{"late.js": "late\n"})
+	l.hq.git(t.Context(), l.path, "stash", "-q", "-u")
+	said := join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
+	if !strings.Contains(said, "did not go to HQ: "+l.path+".left keeps it") {
+		t.Errorf("the acquire says %s", said)
+	}
+	if stash := l.hq.git(t.Context(), l.path+".left", "stash", "list"); stash == "" {
+		t.Error("the stash is gone")
+	}
+}
+
 // witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → false {
 // witness: internal/tools/start_checkout.go | "No container was taken. "+files.stay()+" "+next → next
 // witness: internal/hq/checkout.go | return ErrBranchMoved → return err
@@ -400,6 +436,7 @@ func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
 			t.Errorf("%s: the checkout is not as it was", why)
 		}
 	}
+	refused("the start stopped at a step", "kanban", "did not end", "\"message\":\"stood\"")
 	// the zcp that started it ended: the next one knows the checkout alone
 	l.calls.start.Store(nil)
 	refused("the start did not end", "kanban", "did not end", "Send the same start again")
@@ -409,6 +446,7 @@ func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	refused("a repository of its own without a commit", "kanban", "lib is a repository of its own", "Remove that .git")
 	l.hq.git(t.Context(), nested, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "--allow-empty", "-m", "own")
 	refused("a repository of its own", "kanban", "lib is a repository of its own", "Remove that .git")
 	if err := os.RemoveAll(nested); err != nil {
