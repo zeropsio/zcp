@@ -125,7 +125,7 @@ func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.
 			tt.told[i].entry = branchEntry{key: "SMTP_HOST"}
 		}
 		comp := groupRecipeComposition{environments: toldEnvironments(tt.held)}
-		if _, said, _ := strings.Cut(comp.valueWords(tt.told), "plain sentences: "); said != tt.want {
+		if _, said, _ := strings.Cut(comp.valueWords(tt.told), "without the reasons: "); said != tt.want {
 			t.Errorf("%s: the answer says\n%s\nwant\n%s", name, said, tt.want)
 		}
 	}
@@ -143,7 +143,7 @@ func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
 		{entry: branchEntry{key: "MATE_ONLY"}, tier: hq.RecipeTierPaths[hq.RecipeTierMate]},
 	})
 	const want = "`PRICE_LIMIT`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" and Production get this change's with the merge."
-	if !strings.HasSuffix(said, "plain sentences: "+want) {
+	if !strings.HasSuffix(said, "without the reasons: "+want) {
 		t.Errorf("the answer says %q, want only %q", said, want)
 	}
 }

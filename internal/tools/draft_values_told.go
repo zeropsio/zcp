@@ -81,7 +81,7 @@ type toldValue struct {
 
 // absentInstead is what a variable naming a service an environment does not
 // run takes there.
-const absentInstead = "the address of what that environment uses in its place (for a mail catcher, a real mail service, whose port and sign-in differ too)"
+const absentInstead = "the address of what that environment uses instead (for a mail catcher, a real mail service with its own port and sign-in)"
 
 // valueWords is what the person hears of values, "" where each environment
 // just takes the change's.
@@ -116,7 +116,7 @@ func (c groupRecipeComposition) valueWords(values []toldValue) string {
 	for _, service := range slices.Sorted(maps.Keys(naming)) {
 		rows = append(rows, fmt.Sprintf("Where %s does not run, %s %s.", service, joinedNames(naming[service])+plural(naming[service], " takes", " take"), absentInstead))
 	}
-	return "What the person hears of these variables, in two or three plain sentences: " + strings.Join(rows, " ")
+	return "Of these variables tell the person only what to check or set and where, in three plain sentences at most, without the reasons: " + strings.Join(rows, " ")
 }
 
 // valueRow says what becomes of entry in each environment, "" where none keeps
