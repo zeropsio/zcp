@@ -211,20 +211,29 @@ func whichCommitRuns(t *testing.T, client platform.Client, said func(mate.Run) s
 // whichCommitWhere is what where says apistage runs, no run of it stored.
 func whichCommitWhere(t *testing.T, at namedAt) string {
 	t.Helper()
+	dir := t.TempDir()
+	pair := runsTestPair("api", "apipool", "apistage")
+	pair.BootstrappedAt = "2026-12-01"
+	if err := workflow.WriteServiceMeta(dir, pair); err != nil {
+		t.Fatal(err)
+	}
 	svc, client := at.running()
-	g := newWhereGatherer(ops.LeaseDeps{Client: client, ProjectID: "project", StateDir: t.TempDir()}, runtime.Info{}, nil, time.Time{})
-	g.pending = 0
-	g.process(t.Context(), whereEvent{kind: "preview", services: []platform.ServiceStack{*svc}, envelope: workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{{
-		Hostname: "apipool", DevIsPool: true, WireStages: []topology.StageWire{{Hostname: svc.Name, Part: "api"}},
-	}}}})
-	g.receive(t.Context())
-	stage := g.facts().Stages[0]
-	return cmp.Or(stage.Unread, stage.Version, "runs nothing")
+	client.(namesSearched).Client.(*platform.Mock).WithServices([]platform.ServiceStack{*svc, swarmPoolService("svc-pool", "apipool", "STOPPED")})
+	g := newWhereGatherer(ops.LeaseDeps{Client: client, ProjectID: "project", StateDir: dir}, runtime.Info{}, nil, time.Now())
+	if err := g.gather(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	stages := g.facts().Stages
+	if len(stages) != 1 {
+		t.Fatalf("where tells of %d stages, want apistage alone: %+v", len(stages), stages)
+	}
+	return cmp.Or(stages[0].Unread, stages[0].Version, "runs nothing")
 }
 
 // witness: internal/ops/version_name.go | names[active.ID] = *active.Name → _ = active.Name
 // witness: internal/ops/version_name.go | if _, ok := v.names[id]; !ok { → if _, ok := v.names[id]; ok {
 // witness: internal/tools/standup_pooled.go | running, _ := ops.RunningVersion(ctx, d.batch.client, d.batch.projectID, svc) → running := ops.NamedVersion{}
+// witness: internal/tools/where.go | for _, host := range service.PairStageHostnames() { → for _, host := range service.PairStageHostnames()[:0] {
 // witness: internal/tools/where.go | if i := g.service(event.host); event.err == nil { → if i := g.service(event.host); event.err != nil {
 func TestWhichCommit_WCReaders_EveryReaderAnswersEachCellAsStored(t *testing.T) {
 	t.Parallel()

@@ -72,8 +72,8 @@ func (v *VersionNames) Of(ctx context.Context, id string) (NamedVersion, error) 
 	return version, fmt.Errorf("version %s is %w", id, ErrVersionNotNamed)
 }
 
-// RunningVersion is the version svc runs, with its commit: the one answer to
-// which commit a service runs. It is zero when svc runs none.
+// RunningVersion is the version svc runs, with its commit. It is zero when
+// svc runs none.
 func RunningVersion(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack) (NamedVersion, error) {
 	active := svc.ActiveAppVersion
 	if active == nil {

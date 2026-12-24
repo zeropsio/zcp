@@ -65,8 +65,8 @@ func runWhereCmd(args []string) int {
 		return whereError(jsonOutput, fmt.Errorf("where: no project key in this container"))
 	}
 	rt.ZCPVersion = server.Version
-	// The client is not bound to its organization first: no read of where asks
-	// for it, and one more request is one more that can fail.
+	// The client is not bound to its organization first: only a version's name
+	// search asks for it, and one more request is one more that can fail.
 	client, err := platform.NewKeyedZeropsClient(func() string { return key }, mate.ResolveAPIHost(getenv("ZCP_API_HOST")))
 	if err != nil {
 		return whereError(jsonOutput, fmt.Errorf("where: %w", err))

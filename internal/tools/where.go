@@ -363,22 +363,35 @@ func (g *whereGatherer) startLeases(ctx context.Context) {
 }
 
 // startVersions reads the version of each stage whose service names another,
-// as Zerops does while a newer version builds or after one failed.
+// as Zerops does while a newer version builds or after one failed. One read of
+// the project's processes serves them all.
 func (g *whereGatherer) startVersions(ctx context.Context) {
+	var unnamed []platform.ServiceStack
 	for _, service := range g.env.Services {
-		for _, stage := range service.WireStages {
-			i := g.service(stage.Hostname)
-			if ctx.Err() != nil || i < 0 || !g.services[i].HasDeployedCode() || g.services[i].ActiveAppVersion.Name != nil {
-				continue
+		for _, host := range service.PairStageHostnames() {
+			if i := g.service(host); i >= 0 && g.services[i].HasDeployedCode() && g.services[i].ActiveAppVersion.Name == nil {
+				unnamed = append(unnamed, g.services[i])
 			}
-			svc := g.services[i]
-			g.pending++
-			go func() {
-				running, err := ops.RunningVersion(ctx, g.deps.Client, g.deps.ProjectID, &svc)
-				g.send(ctx, whereEvent{kind: "stage-version", host: svc.Name, value: running.Name, err: err})
-			}()
 		}
 	}
+	if ctx.Err() != nil || len(unnamed) == 0 {
+		return
+	}
+	g.pending += len(unnamed)
+	go func() {
+		processes, err := g.deps.Client.GetProjectProcessesDirect(ctx, g.deps.ProjectID)
+		for _, svc := range unnamed {
+			go func() {
+				event := whereEvent{kind: "stage-version", host: svc.Name, err: err}
+				if err == nil {
+					var running ops.NamedVersion
+					running, event.err = ops.NewVersionNames(g.deps.Client, g.deps.ProjectID, &svc, processes).Of(ctx, svc.ActiveAppVersion.ID)
+					event.value = running.Name
+				}
+				g.send(ctx, event)
+			}()
+		}
+	}()
 }
 
 // service is the index in g.services of the one named host, -1 for none.
