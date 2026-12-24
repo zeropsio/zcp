@@ -53,7 +53,7 @@ func TestLeaseAcquireNext_LAReleases_AMateIsToldZcpReleases(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/lease.go | if inMate && (len(views) > 1 || beside) { → if inMate && len(views) > 1 {
+// witness: internal/tools/lease.go | if inMate && (len(views) > 1 || beside) { → if inMate && (len(views) > 1 || beside && len(views) > 1) {
 // witness: internal/tools/lease.go | read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool-mate\" → read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool\"
 func TestLeaseAcquireNext_LAPartsCall_SaysWhereACallBetweenPartsIsDeclared(t *testing.T) {
 	t.Parallel()
