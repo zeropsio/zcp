@@ -273,8 +273,8 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			return retryAfter(resp.Header.Get("Retry-After")), &UnavailableError{Code: refusal.Code, Reason: refusal.Reason}
 		}
-		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID,
-			HeldBy: refusal.HeldBy, HeldByAccepted: refusal.HeldByAccepted, Said: refusal.Words}
+		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, HeldBy: refusal.HeldBy, HeldByAccepted: refusal.HeldByAccepted,
+			State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID, Said: refusal.Words}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return 0, fmt.Errorf("hq %s: malformed answer: %w", path, err)

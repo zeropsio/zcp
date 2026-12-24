@@ -225,7 +225,7 @@ func ReadConfigFileBeforeBranch(ctx context.Context, d LeaseDeps, hostname, dir,
 func BranchFiles(ctx context.Context, d LeaseDeps, hostname, dir, head string) ([]string, error) {
 	g := leaseGitRead + shellQuote(cmp.Or(dir, LeaseWorkDir))
 	out, err := d.gitSSH(true).ExecSSH(ctx, hostname,
-		"start=$("+g+" merge-base "+shellQuote(head)+" refs/remotes/origin/main); case $? in 0) ;; 1) exit 0;; *) exit 3;; esac; "+
+		"start=$("+g+" merge-base "+shellQuote(head)+" refs/remotes/origin/main); case $? in 0) ;; 1) exit 0;; *) exit 4;; esac; "+
 			g+" -c core.quotePath=false diff --name-only --no-renames \"$start\" "+shellQuote(head))
 	if err != nil {
 		return nil, fmt.Errorf("read the files the branch changes on %s: %w", hostname, err)
