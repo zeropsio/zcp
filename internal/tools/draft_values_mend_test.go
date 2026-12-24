@@ -142,7 +142,7 @@ func TestDraftValues_DVMendKept_TheRunningEnvironmentsOwnValueIsSaid(t *testing.
 
 // witness: internal/tools/draft_values.go | stands, _, placed := entry.in(body) → stands, _, placed := entry.in(body); placed = true
 // witness: internal/tools/draft_values.go | (m.written || !written) { → (m.written || !written || true) {
-// witness: internal/tools/draft_values.go | return without(value, slices.Concat(runs, branch)) → return without(value, slices.Concat(runs, branch[:0]))
+// witness: internal/tools/draft_values.go | return without(value, runs) → return without(value, bundle.TierHostnames(main))
 func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
 	t.Parallel()
 	const worker = "  - hostname: worker\n    type: nodejs@22\n"
@@ -180,13 +180,17 @@ func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
 
 // witness: internal/tools/draft_values.go | if back, err := m.Undone(body, t.main); err == nil { → if back, err := m.Undone(body, t.main); err == nil && false {
 // witness: internal/tools/draft_values.go | if t.theirs[branchEntry{m.Host, m.Key}] || !placed → if !placed
-// witness: internal/tools/draft_values.go | (rest != onMain || bundle.TierVaultValue(composed, m.Host, m.Key) == onMain) { → (rest != onMain || true) {
+// witness: internal/tools/draft_values.go | !stands && as(fork, main, m) && !as( → !stands && !as(
+// witness: internal/tools/draft_values.go | return !as(fork, main, m) }) → return !as(main, main, m) })
 func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 	t.Parallel()
 	const api = "services:\n  - hostname: api\n    type: nodejs@22\n"
 	const mailpit = "  - hostname: mailpit\n    type: alpine@3.21\n"
 	const main = "project:\n  vault:\n    SMTP_HOST: mailpit\n" + api
 	const mended = "project:\n  vault:\n    SMTP_HOST: {value: \"\", sensitive: true}\n" + api
+	const without = "project:\n  vault:\n    OTHER: \"1\"\n" + api
+	const list = "project:\n  vault:\n    HOSTS: mailpit:1025,api:80\n" + api + mailpit
+	const cut = "project:\n  vault:\n    HOSTS: api:80\n" + api
 	leavesOut := func(value string, runs []string) (rest, names string, public bool) {
 		if value != "mailpit" || slices.Contains(runs, "mailpit") {
 			return value, "", false
@@ -195,19 +199,21 @@ func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 	}
 	runsIt := func(value string, _ []string) (rest, names string, public bool) { return value, "", false }
 	for name, tt := range map[string]struct {
-		main, held, composed string
-		without              func(string, []string) (string, string, bool)
-		theirs               bool
-		want                 string
+		main, held, fork string
+		without          func(string, []string) (string, string, bool)
+		theirs, corrects bool
+		want             string
 	}{
-		"still wrong":                    {main: main, held: mended, composed: mended, without: leavesOut, want: mended},
-		"the Draft adds the service":     {main: main, held: mended + mailpit, composed: mended, without: leavesOut, want: main + mailpit},
-		"main has the service":           {main: main + mailpit, held: mended, composed: mended, without: leavesOut, want: main},
-		"a person emptied it":            {main: main + mailpit, held: mended, composed: mended, without: leavesOut, theirs: true, want: mended},
-		"the composition carries it now": {main: main, held: mended, composed: main, without: runsIt, want: main},
-		"this Mate dropped the service":  {main: main, held: mended, composed: api, without: runsIt, want: mended},
+		"still wrong":                   {main: main, held: mended, fork: main, without: leavesOut, corrects: true, want: mended},
+		"the Draft adds the service":    {main: main, held: mended + mailpit, fork: main, without: leavesOut, want: main + mailpit},
+		"main has the service":          {main: main + mailpit, held: mended, fork: main, without: leavesOut, want: main},
+		"a person emptied it":           {main: main + mailpit, held: mended, fork: main, without: leavesOut, theirs: true, want: mended},
+		"a list that lost an address":   {main: list, held: cut, fork: list, without: runsIt, want: strings.TrimSuffix(list, mailpit)},
+		"this Mate dropped the service": {main: main, held: mended, fork: main, without: runsIt, want: mended},
+		"main holds a right one since":  {main: main + mailpit, held: without, fork: without, without: leavesOut, want: without},
+		"main holds a wrong one since":  {main: api + "    vault:\n      SMTP_HOST: mailpit\n", held: api, fork: api, without: leavesOut, want: api},
 	} {
-		mends, undone, err := tierMends(tt.main, tt.held, tt.composed, tt.without)
+		mends, undone, err := tierMends(tt.main, tt.held, tt.fork, tt.without)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,6 +221,9 @@ func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 		tier := valueTier{main: tt.main, held: tt.held, mends: mends, undone: undone, theirs: map[branchEntry]bool{{key: "SMTP_HOST"}: tt.theirs}}
 		if body := write.mend(tier, tt.held, nil); body != tt.want || (len(write.returned) > 0) != (tt.want != tt.held) {
 			t.Errorf("%s: the tier reads\n%s\nand %q is said returned, want\n%s", name, body, write.returned, tt.want)
+		}
+		if corrects := write.mendedKeys(false); (len(corrects) > 0) != tt.corrects {
+			t.Errorf("%s: the Draft says it corrects %q", name, corrects)
 		}
 	}
 }

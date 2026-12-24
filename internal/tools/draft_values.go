@@ -301,11 +301,15 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 	if err != nil {
 		return valueTiers{}, err
 	}
+	fork := comp.main
 	var brought map[string][]string
 	var services []string
 	var commits []hq.BranchCommit
 	if onBranch {
 		out.base = head
+		if fork, err = comp.scratch.MergeBase(ctx, head, comp.main); err != nil {
+			return valueTiers{}, err
+		}
 		if commits, err = comp.scratch.CommitsSince(ctx, comp.main, head); err != nil {
 			return valueTiers{}, err
 		}
@@ -331,7 +335,11 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			}
 		}
 		tier.services = lackedServices(comp, main, file.Body)
-		if tier.mends, tier.undone, err = tierMends(main, held, file.Body, comp.tierWithout[file.Path]); err != nil {
+		forked, _, err := comp.scratch.File(ctx, fork, file.Path)
+		if err != nil {
+			return valueTiers{}, err
+		}
+		if tier.mends, tier.undone, err = tierMends(main, held, forked, comp.tierWithout[file.Path]); err != nil {
 			return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 		}
 		for _, host := range services {
@@ -348,35 +356,39 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 }
 
 // tierMends are what main's tier holds of a service that neither it nor held,
-// the same tier on the Draft's branch, runs. undone are the values held has
-// mended although main's is right: the tier runs the service since, or composed
-// carries that value now.
-func tierMends(main, held, composed string, without func(string, []string) (string, string, bool)) (mends, undone []bundle.TierMend, err error) {
+// the same tier on the Draft's branch, runs. undone are the values the branch
+// changed whose service one of the two runs now. Both are of values fork, the
+// tier the branch started from, holds as main does: any other is main's change
+// since, which the merge brings.
+func tierMends(main, held, fork string, without func(string, []string) (string, string, bool)) (mends, undone []bundle.TierMend, err error) {
 	if without == nil {
 		return nil, nil, nil
 	}
-	branch := bundle.TierHostnames(held)
-	mends, err = bundle.TierMends(main, func(value string, runs []string) (rest, names string, public bool) {
-		return without(value, slices.Concat(runs, branch))
+	as := func(body, other string, m bundle.TierMend) bool {
+		return bundle.TierHoldsValue(body, m.Host, m.Key) == bundle.TierHoldsValue(other, m.Host, m.Key) &&
+			bundle.TierVaultValue(body, m.Host, m.Key) == bundle.TierVaultValue(other, m.Host, m.Key)
+	}
+	runs := slices.Concat(bundle.TierHostnames(main), bundle.TierHostnames(held))
+	mends, err = bundle.TierMends(main, func(value string, _ []string) (rest, names string, public bool) {
+		return without(value, runs)
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	// Each value as it would be mended if the tier ran nothing more.
+	mends = slices.DeleteFunc(mends, func(m bundle.TierMend) bool { return !as(fork, main, m) })
+	// Every value of main's that names a service the environment runs.
 	all, err := bundle.TierMends(main, func(value string, _ []string) (rest, names string, public bool) {
-		if rest, names, public = without(value, nil); rest == value {
+		if slices.ContainsFunc(runs, func(host string) bool { return strings.Contains(value, host) }) {
 			return "", "", false
 		}
-		return rest, names, public
+		return value, "", false
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, m := range all {
 		stands := slices.ContainsFunc(mends, func(other bundle.TierMend) bool { return other.Host == m.Host && other.Key == m.Key })
-		onMain := bundle.TierVaultValue(main, m.Host, m.Key)
-		rest, _, _ := without(onMain, nil)
-		if !stands && m.Made(held) && (rest != onMain || bundle.TierVaultValue(composed, m.Host, m.Key) == onMain) {
+		if !stands && as(fork, main, m) && !as(held, main, m) {
 			undone = append(undone, m)
 		}
 	}
@@ -848,7 +860,7 @@ type draftMend struct {
 func (w *draftWrite) mend(t valueTier, body string, environment map[string][]string) string {
 	for _, m := range t.undone {
 		_, _, placed := (branchEntry{m.Host, m.Key}).in(body)
-		if t.theirs[branchEntry{m.Host, m.Key}] || !placed || !m.Made(body) {
+		if t.theirs[branchEntry{m.Host, m.Key}] || !placed {
 			continue
 		}
 		// An edit it refuses leaves the value for the person, as it stood.
@@ -1112,15 +1124,19 @@ func (w *draftWrite) message() string {
 	if keys := w.mendedKeys(true); len(keys) > 0 {
 		mended = "Main's tiers gave " + strings.Join(keys, ", ") + " the address of a service the environment does not run."
 	}
+	returned := ""
+	if len(w.returned) > 0 {
+		returned = "As main holds it again, since the environment runs the service it names: " + strings.Join(w.returned, ", ") + "."
+	}
 	switch {
-	case len(w.brought) == 0 && mended == "" && len(w.returned) > 0:
-		return zcpTierMessage("Give the app's environments back what main holds\n\nThe environment runs the service its value names now: " + strings.Join(w.returned, ", ") + ".")
+	case len(w.brought) == 0 && mended == "" && returned != "":
+		return zcpTierMessage("Give the app's environments back what main holds\n\n" + returned)
 	case len(w.brought) == 0 && mended != "":
-		return zcpTierMessage("Take the address of a missing service out of the app's environments\n\n" + mended)
+		return zcpTierMessage("Take the address of a missing service out of the app's environments\n\n" + strings.TrimSpace(mended+"\n"+returned))
 	case len(w.brought) == 0:
 		return zcpTierMessage("Take what the Draft brought out of the app's environments\n\nThe Draft's code no longer names it.")
 	}
-	return zcpTierMessage("Bring what the Draft needs to the app's environments\n\n"+strings.TrimSpace(strings.Join(w.edits, "\n")+"\n"+mended),
+	return zcpTierMessage("Bring what the Draft needs to the app's environments\n\n"+strings.TrimSpace(strings.Join(w.edits, "\n")+"\n"+strings.TrimSpace(mended+"\n"+returned)),
 		slices.Sorted(maps.Keys(w.brought))...)
 }
 

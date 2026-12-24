@@ -6336,7 +6336,8 @@ The answer and the change's description say what is corrected. The correction le
   and the answer says that the environment's own value stays, with nothing asked for it;
 - a service the tier lists itself, on `main` or on the Draft's branch, whatever this Mate's
   composition says;
-- a part the Draft takes out of the tier.
+- a part the Draft takes out of the tier;
+- a value `main` got after the Draft's branch started: the next Draft corrects that one.
 
 The next hand-over gives a corrected value back as `main` holds it once the tier runs that service.
 
