@@ -1,0 +1,364 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+// mainsWorld is one main's preview at Zerops and the pass that brings it to
+// the moved main.
+type mainsWorld struct {
+	*outside
+	*previewProject
+	t     *testing.T
+	main  string
+	tier  string // HQ's answer to the read of the AI Agent tier
+	life  *mainsLife
+	lines []string
+	// brought is when the preview ran main with its variables, settled when the pass first said so.
+	brought, settled time.Time
+}
+
+// version is the ID Zerops gives the version of main.
+func (w *mainsWorld) version() string { return "av-main-" + ops.AppVersionName(w.main) }
+
+// mainsLife is one run of zcp in the world.
+type mainsLife struct {
+	*mainsWorld
+	*outsideLife
+	outsideGit
+	reads chan hq.MateRead
+	mains *PreviewMains
+}
+
+func (w *mainsWorld) read() hq.MateRead {
+	app, main := "app", w.main
+	return hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "code", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &main}}})
+}
+
+func (w *mainsWorld) live(dir string) {
+	ctx, stop := context.WithCancel(w.t.Context())
+	l := &mainsLife{mainsWorld: w, outsideLife: &outsideLife{at: w.outside}, reads: make(chan hq.MateRead, 8), mains: NewPreviewMains()}
+	l.stop = func() { stop(); close(l.reads) }
+	l.next = func() { l.finish(); w.live(dir) }
+	w.lock.Lock()
+	w.life = l
+	w.lock.Unlock()
+	d := previewTestDeps(w.t)
+	d.client, d.httpClient, d.stateDir = l, l, dir
+	l.reads <- w.read()
+	go func() {
+		select {
+		case <-l.mains.wake:
+			w.lock.Lock()
+			if !l.over && w.settled.IsZero() {
+				w.settled = time.Now()
+			}
+			w.lock.Unlock()
+		case <-ctx.Done():
+		}
+	}()
+	go keepMainsBeside(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, l.reads, l.mains, func(line string) {
+		w.lock.Lock()
+		defer w.lock.Unlock()
+		if !l.over && !strings.HasPrefix(line, "preview pass: added the variables SHARED,") {
+			w.lines = append(w.lines, line)
+		}
+	})
+}
+
+func (l *mainsLife) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != "hq.example" {
+		return previewTestAnswer("ok"), nil
+	}
+	return ask(l.outsideLife, "tier", func() (*http.Response, error) {
+		return previewTestRefusal(http.StatusForbidden, `{"code":"forbidden"}`), nil
+	}, func() (*http.Response, error) { return previewTestAnswer(l.tier), nil })
+}
+
+func (l *mainsLife) ListServicesDirect(ctx context.Context, project string) ([]platform.ServiceStack, error) {
+	return askZerops(l.outsideLife, "services", func() ([]platform.ServiceStack, error) {
+		return l.Mock.ListServicesDirect(ctx, project)
+	})
+}
+
+func (l *mainsLife) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	return askZerops(l.outsideLife, "service", func() (*platform.ServiceStack, error) {
+		return l.Mock.GetService(ctx, id)
+	})
+}
+
+func (l *mainsLife) GetServiceEnv(ctx context.Context, id string) ([]platform.ServiceEnvVar, error) {
+	return askZerops(l.outsideLife, "variables", func() ([]platform.ServiceEnvVar, error) {
+		return l.Mock.GetServiceEnv(ctx, id)
+	})
+}
+
+func (l *mainsLife) GetProject(ctx context.Context, id string) (*platform.Project, error) {
+	return askZerops(l.outsideLife, "project", func() (*platform.Project, error) {
+		return l.Mock.GetProject(ctx, id)
+	})
+}
+
+func (l *mainsLife) GetProjectProcessesDirect(ctx context.Context, project string) ([]platform.Process, error) {
+	return askZerops(l.outsideLife, "processes", func() ([]platform.Process, error) {
+		return l.Mock.GetProjectProcessesDirect(ctx, project)
+	})
+}
+
+func (l *mainsLife) ListServiceAppVersions(ctx context.Context, id string) ([]platform.AppVersionEvent, error) {
+	return askZerops(l.outsideLife, "versions", func() ([]platform.AppVersionEvent, error) {
+		return l.Mock.ListServiceAppVersions(ctx, id)
+	})
+}
+
+func (l *mainsLife) ListServiceAppVersionNames(ctx context.Context, project, id string) (map[string]string, error) {
+	return askZerops(l.outsideLife, "names", func() (map[string]string, error) {
+		return l.Mock.ListServiceAppVersionNames(ctx, project, id)
+	})
+}
+
+func (l *mainsLife) ListUploadingAppVersions(ctx context.Context, project, id string) ([]platform.AppVersionEvent, error) {
+	return askZerops(l.outsideLife, "uploads", func() ([]platform.AppVersionEvent, error) {
+		return l.Mock.ListUploadingAppVersions(ctx, project, id)
+	})
+}
+
+func (l *mainsLife) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	return askZerops(l.outsideLife, "process", func() (*platform.Process, error) {
+		return l.Mock.GetProcess(ctx, id)
+	})
+}
+
+func (l *mainsLife) CreateAppVersion(ctx context.Context, id, name string) (string, error) {
+	return askZerops(l.outsideLife, "create", func() (string, error) { return l.Mock.CreateAppVersion(ctx, id, name) })
+}
+
+func (l *mainsLife) UploadAppVersion(ctx context.Context, version string, archive io.Reader) error {
+	_, err := askZerops(l.outsideLife, "upload", func() (struct{}, error) {
+		return struct{}{}, l.Mock.UploadAppVersion(ctx, version, archive)
+	})
+	return err
+}
+
+func (l *mainsLife) BuildAndDeployAppVersion(ctx context.Context, _, _, _ string) (*platform.Process, error) {
+	return askZerops(l.outsideLife, "submit", func() (*platform.Process, error) {
+		process := l.build(context.WithoutCancel(ctx))
+		return &process, nil
+	})
+}
+
+func (l *mainsLife) EnableSubdomainAccess(ctx context.Context, id string) (*platform.Process, error) {
+	return askZerops(l.outsideLife, "switch-on", func() (*platform.Process, error) {
+		l.update(ctx, id, func(svc *platform.ServiceStack) { svc.SubdomainAccess = true })
+		process := &platform.Process{ID: "enable", Status: platform.ProcessStatusFinished}
+		l.WithProcess(process)
+		return process, nil
+	})
+}
+
+func (l *mainsLife) RestartService(context.Context, string) (*platform.Process, error) {
+	return askZerops(l.outsideLife, "restart", func() (*platform.Process, error) {
+		l.brought = time.Now()
+		process := &platform.Process{ID: "restart", Status: platform.ProcessStatusFinished}
+		l.WithProcess(process)
+		return process, nil
+	})
+}
+
+// build is Zerops's build of main, which serves in a minute.
+func (w *mainsWorld) build(ctx context.Context) platform.Process {
+	process := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning, Created: time.Now().Format(time.RFC3339Nano),
+		ServiceStacks: []platform.ServiceStackRef{{ID: "main"}}, AppVersion: &platform.ProcessAppVersion{ID: w.version(), Name: ops.AppVersionName(w.main)}}
+	running := process
+	w.WithProcess(&running).WithProjectProcesses([]platform.Process{running})
+	w.versions(platform.BuildStatusBuilding)
+	time.AfterFunc(time.Minute, func() {
+		ended := process
+		ended.Status = platform.ProcessStatusFinished
+		w.WithProcess(&ended).WithProjectProcesses([]platform.Process{ended})
+		w.versions(platform.AppVersionStatusActive)
+		w.serve(ctx, "main", w.version())
+		w.brought = time.Now()
+	})
+	return process
+}
+
+// versions lists main's version with status, none for "", beside the older one.
+func (w *mainsWorld) versions(status string) {
+	versions := []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "main", Name: ops.AppVersionName(strings.Repeat("0", 40)), Status: platform.AppVersionStatusActive}}
+	if status != "" {
+		versions = append([]platform.AppVersionEvent{{ID: w.version(), ServiceStackID: "main", Name: ops.AppVersionName(w.main), Status: status}}, versions...)
+	}
+	w.WithServiceAppVersions("main", versions).WithAppVersionEvents(versions)
+}
+
+const (
+	fromOlderMain = "runs an older main"
+	fromBuilding  = "builds main"
+	fromGained    = "runs main and gains a variable"
+)
+
+// mainsOutside is what a pass that starts at from leaves with call meeting
+// end, and the calls it made: main brought to its preview or not, unawaited
+// when the pass was recorded as finished before, closed without a public
+// address, told when the Mate's log names what failed.
+func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string, order []string) {
+	t.Helper()
+	stage := previewTestMain()
+	stage.ServiceStackTypeInfo.ServiceStackTypeCategoryName, stage.SubdomainAccess = "USER", false
+	stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-old", Source: "GIT", Built: true}
+	w := &mainsWorld{outside: newOutside(call, end), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
+		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+			WithServices([]platform.ServiceStack{stage}).WithPushes(make(chan struct{}))}}
+	w.versions("")
+	switch from {
+	case fromBuilding:
+		w.build(t.Context())
+	case fromGained:
+		w.versions(platform.AppVersionStatusActive)
+		w.serve(t.Context(), "main", w.version())
+		w.update(t.Context(), "main", func(svc *platform.ServiceStack) { svc.SubdomainAccess = true })
+		w.WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
+		w.tier = `{"state":"present","mainHead":"` + w.main + `","importYaml":` + mustJSON(t, "#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    SHARED: {value: <@generateRandomString(<24>)>, sensitive: true}\nservices:\n  - hostname: apistage\n    type: nodejs@22\n") + `}`
+	}
+	dir := t.TempDir()
+	outsideStage(t, dir)
+	w.live(dir)
+	time.Sleep(time.Hour)
+	synctest.Wait()
+	w.life.finish()
+	left = "brought"
+	switch {
+	case w.brought.IsZero():
+		left = "not brought"
+	case w.settled.Before(w.brought):
+		left += " unawaited"
+	}
+	if services, _ := w.ListServicesDirect(t.Context(), "project"); !services[0].SubdomainAccess {
+		left += ", closed"
+	}
+	if len(w.lines) > 0 {
+		left += ", told"
+	}
+	return left, w.order
+}
+
+// witness: internal/tools/preview_pass.go | return s.open(ctx, d) // the stage runs main: its address → return ""
+func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
+	t.Parallel()
+	// unwritten is the end of a lost answer; an act whose lost answer Zerops
+	// wrote down ends as written.
+	type row struct{ call, refused, unwritten, written string }
+	for _, tc := range []struct {
+		from  string
+		calls []row
+	}{
+		{fromOlderMain, []row{
+			{"services 1", "not brought, closed, told", "not brought, closed, told", ""},
+			{"tier 1", "brought", "brought", ""},
+			{"service 1", "not brought, closed", "not brought, closed", ""},
+			{"versions 1", "not brought, closed", "not brought, closed", ""},
+			{"processes 1", "not brought, closed", "not brought, closed", ""},
+			{"names 1", "not brought, closed", "not brought, closed", ""},
+			{"processes 2", "not brought, closed, told", "not brought, closed, told", ""},
+			{"service 2", "not brought, closed, told", "not brought, closed, told", ""},
+			{"services 2", "not brought, closed, told", "not brought, closed, told", ""},
+			{"service 3", "not brought, closed, told", "not brought, closed, told", ""},
+			{"processes 3", "not brought, closed, told", "not brought, closed, told", ""},
+			{"service 4", "not brought, closed, told", "brought", ""},
+			{"processes 4", "not brought, closed, told", "brought", ""},
+			{"uploads 1", "not brought, closed, told", "brought", ""},
+			{"create 1", "not brought, closed, told", "brought", ""},
+			{"upload 1", "not brought, closed, told", "brought", ""},
+			{"submit 1", "not brought, closed, told", "not brought, closed, told", "brought"},
+			{"uploads 2", "brought", "brought", ""},
+			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
+			{"process 2", "brought unawaited, closed, told", "brought", ""},
+			{"services 3", "brought, closed, told", "brought, closed, told", ""},
+			{"service 5", "brought, closed, told", "brought, closed, told", ""},
+			{"processes 5", "brought, closed, told", "brought, closed, told", ""},
+			{"services 4", "brought, closed, told", "brought, closed, told", ""},
+			{"service 6", "brought, closed, told", "brought, closed, told", ""},
+			{"processes 6", "brought, closed, told", "brought, closed, told", ""},
+			{"services 5", "brought, closed, told", "brought, closed, told", ""},
+			{"service 7", "brought, closed, told", "brought, closed, told", ""},
+			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told"},
+			{"project 1", "brought", "brought", ""},
+			{"service 8", "brought", "brought", ""},
+			{"service 9", "brought, told", "brought, told", ""},
+			{"project 2", "brought", "brought", ""},
+		}},
+		{fromBuilding, []row{
+			{"services 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
+			{"tier 1", "brought", "brought", ""},
+			{"processes 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
+			{"names 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
+			{"service 1", "brought unawaited, closed", "brought unawaited, closed", ""},
+			{"versions 1", "brought unawaited, closed", "brought unawaited, closed", ""},
+			{"processes 2", "brought unawaited, closed", "brought unawaited, closed", ""},
+			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
+			{"process 2", "brought unawaited, closed, told", "brought", ""},
+			{"services 2", "brought, closed, told", "brought, closed, told", ""},
+			{"service 2", "brought, closed, told", "brought, closed, told", ""},
+			{"processes 3", "brought, closed, told", "brought, closed, told", ""},
+			{"services 3", "brought, closed, told", "brought, closed, told", ""},
+			{"service 3", "brought, closed, told", "brought, closed, told", ""},
+			{"processes 4", "brought, closed, told", "brought, closed, told", ""},
+			{"services 4", "brought, closed, told", "brought, closed, told", ""},
+			{"service 4", "brought, closed, told", "brought, closed, told", ""},
+			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told"},
+			{"project 1", "brought", "brought", ""},
+			{"service 5", "brought", "brought", ""},
+			{"service 6", "brought, told", "brought, told", ""},
+			{"project 2", "brought", "brought", ""},
+		}},
+		{fromGained, []row{
+			{"services 1", "not brought, told", "not brought, told", ""},
+			{"tier 1", "brought", "brought", ""},
+			{"process 1", "brought", "brought", ""},
+			{"restart 1", "not brought, told", "not brought, told", "brought, told"},
+			{"process 2", "brought, told", "brought, told", ""},
+		}},
+	} {
+		t.Run(tc.from, func(t *testing.T) {
+			t.Parallel()
+			check := func(call string, end outsideEnd, want string) (order []string) {
+				synctest.Test(t, func(t *testing.T) {
+					var got string
+					if got, order = mainsOutside(t, tc.from, call, end); got != want {
+						t.Errorf("%s %s: main's preview %s, want %s", call, end, got, want)
+					}
+				})
+				return order
+			}
+			calls := make([]string, 0, len(tc.calls))
+			for _, row := range tc.calls {
+				calls = append(calls, row.call)
+				check(row.call, endRefused, row.refused)
+				check(row.call, endUnwritten, row.unwritten)
+				check(row.call, endWritten, cmp.Or(row.written, row.unwritten))
+				check(row.call, endZCP, "brought")
+			}
+			order := slices.DeleteFunc(check("", endAnswered, "brought"), func(call string) bool {
+				poll, isPoll := strings.CutPrefix(call, "process ")
+				return isPoll && poll != "1" && poll != "2"
+			})
+			if !slices.Equal(order, calls) {
+				t.Errorf("the pass calls %q, the table holds %q", order, calls)
+			}
+		})
+	}
+}
