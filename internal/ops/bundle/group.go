@@ -102,13 +102,13 @@ type GroupStage struct {
 	Hostname string
 	// ServiceType is the stage's own platform type as the live project runs
 	// it, "" when the stage was not read (it does not run). Set, the stage's
-	// Scaling and SubdomainEnabled are its own too; unset, the part is typed
-	// by its setup's run.base and a dev service's scale and access stand in
-	// (groupPartFacts).
+	// Scaling is its own too; unset, the part is typed by its setup's run.base
+	// and a dev service's scale stands in (groupPartFacts).
 	ServiceType string
 	// Scaling is the stage's live autoscaling shape, nil when unread.
 	Scaling *Scaling
-	// SubdomainEnabled mirrors the stage's public access.
+	// SubdomainEnabled says a tier opens the part to the internet, whether or
+	// not the stage runs.
 	SubdomainEnabled bool
 	// SetupName is the setup the stage builds, as zcp recorded it. Empty on a
 	// pair's only stage is resolved from ZeropsYAMLBody (groupStageSetup) —
@@ -543,8 +543,8 @@ func devHalfFacts(r GroupRuntime) entryFacts {
 // groupPartFacts is what a part's runtime is, from its own part: a stage the
 // live project runs gives its own type, scale and access; a stage not read is
 // typed by its setup's run.base as an import creates it (stageTypeOfRunBase),
-// a dev service's scale and access standing
-// in (a pool's are a pool's, never a part's). A pair with no stage runs its
+// opened as GroupStage.SubdomainEnabled says, a dev service's scale standing
+// in (a pool's is a pool's, never a part's). A pair with no stage runs its
 // part on its dev service. why is non-empty when nothing types the part
 // without a guess — a pool's stage that does not run and whose setup names no
 // run.base — and the part is left out of every tier then; warning says a
@@ -556,16 +556,12 @@ func groupPartFacts(r GroupRuntime, stage *GroupStage, setup string, importTypes
 	if stage == nil && !r.DevPool {
 		return devHalfFacts(r), "", ""
 	}
+	facts.subdomain = stage != nil && stage.SubdomainEnabled
 	if !r.DevPool {
-		facts.scaling, facts.subdomain = r.Scaling, r.SubdomainEnabled
+		facts.scaling = r.Scaling
 	}
 	if base, runOS := setupRunBase(r.ZeropsYAMLBody, setup); base != "" {
 		facts.serviceType = stageTypeOfRunBase(base, runOS, importTypes)
-		if stage != nil && stage.SubdomainEnabled {
-			// The stage opens as the part's recorded access, as a
-			// Draft's recipe opens it (pooled_draft.go draftRuntime).
-			facts.subdomain = true
-		}
 		return facts, "", ""
 	}
 	part := r.DevHostname

@@ -162,7 +162,11 @@ func composeGroupRecipeInputs(
 		if err = cmp.Or(devEnvsErr, stagesErr, err); err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
 		}
-		openPlaceholderStages(stages, m, yamlBody)
+		for i, stage := range m.Stages {
+			if stages[i].SubdomainEnabled, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, live, yamlBody); err != nil {
+				return bundle.GroupRecipeInputs{}, nil, err
+			}
+		}
 		repoURL, err := hq.RepoURLAt(address, orgID, appID, m.HQ.Repo)
 		if err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
@@ -255,8 +259,8 @@ func composeGroupRecipeInputs(
 // §2.8a.5); nil writes the pair as it runs. All of these hold, else nil: m
 // is a dev-service pair without a code volume; it has a stage, every stage's
 // hostname ends in `stage`, records its setup (a stage's setup is never
-// guessed here) and runs in the project (a pool's part takes its type,
-// scale and access from its stage alone, where a classic part's dev service
+// guessed here) and runs in the project (a pool's part takes its type
+// and scale from its stage alone, where a classic part's dev service
 // stands in for a stage that does not run: bundle's groupPartFacts and
 // partSource); the project runs no service named like a part's pool (a
 // pool-migrate in flight, written as it runs until the retire re-keys the
@@ -295,9 +299,8 @@ func groupRecipeMainPools(m *workflow.ServiceMeta, live map[string]ops.ServiceIn
 
 // groupRecipeStages are the wired pair m's stages as the recipe composes
 // them. Every stage is a part of the app: the composer runs each as a
-// runtime of its own in the group environments, typed, scaled and reached as
-// the stage runs — a stage that does not run is typed by its setup and
-// opened as the part's recorded public access, as a Draft's recipe opens it.
+// runtime of its own in the group environments, typed and scaled as the stage
+// runs, and typed by its setup when it does not run. groupStageOpen opens it.
 func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.ServiceMeta, live map[string]ops.ServiceInfo, stateDir string) ([]bundle.GroupStage, error) {
 	stages := make([]bundle.GroupStage, 0, len(m.Stages))
 	for _, stage := range m.Stages {
@@ -308,25 +311,39 @@ func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.
 				return nil, err
 			}
 			stageShape, _ := ops.FetchServiceShape(ctx, client, svc.ServiceID)
-			part.ServiceEnvs, part.ServiceType, part.Scaling, part.SubdomainEnabled = envs, svc.Type, stageShape.Scaling, svc.SubdomainEnabled
-		} else {
-			part.SubdomainEnabled = m.PublicAccessFor(stage.Hostname).Intent != topology.PublicAccessNone
+			part.ServiceEnvs, part.ServiceType, part.Scaling = envs, svc.Type, stageShape.Scaling
 		}
 		stages = append(stages, part)
 	}
 	return stages, nil
 }
 
-// openPlaceholderStages opens each of m's stages the pair's zerops.yaml still
-// builds as the template's page as its part's recorded public access: that
-// page has no port, so a running stage's closed subdomain says nothing.
-func openPlaceholderStages(stages []bundle.GroupStage, m *workflow.ServiceMeta, zeropsYAML string) {
-	placeholders := ops.PlaceholderSetups(zeropsYAML)
-	for i, stage := range stages {
-		if slices.Contains(placeholders, stage.SetupName) {
-			stages[i].SubdomainEnabled = m.PublicAccessFor(stage.Hostname).Intent != topology.PublicAccessNone
-		}
+// groupStageOpen reports whether a tier opens the part of stage, one of the
+// wired pair m's, to the internet. A setup zeropsYAML builds without an HTTP
+// port is closed. Else the part's recorded public access decides; a running
+// stage that is not as recorded has it reconciled first, as a deploy does,
+// and nothing is recorded here.
+func groupStageOpen(ctx context.Context, client platform.Client, projectID, stateDir string, m *workflow.ServiceMeta, stage topology.StageRef, live map[string]ops.ServiceInfo, zeropsYAML string) (bool, error) {
+	takesAddress, declared := ops.SetupTakesAddress(zeropsYAML, stage.SetupName)
+	if declared && !takesAddress {
+		return false, nil
 	}
+	rec := m.PublicAccessFor(stage.Hostname)
+	open := rec.Intent != topology.PublicAccessNone
+	svc, running := live[stage.Hostname]
+	if !running || svc.SubdomainEnabled == open {
+		return open, nil
+	}
+	stack, err := client.GetService(ctx, svc.ServiceID)
+	if err != nil {
+		return false, fmt.Errorf("read the public access of %s: %w", stage.Hostname, err)
+	}
+	portless := !slices.ContainsFunc(stack.Ports, ops.IsHTTPPort)
+	if portless && !declared {
+		return false, nil
+	}
+	_, rec, err = readPublicAccess(ctx, client, projectID, stateDir, stack, rec, portless)
+	return rec.Intent != topology.PublicAccessNone, err
 }
 
 // recipeMainsOfPass asks each repository's main once per pass, its answer or

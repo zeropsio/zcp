@@ -130,8 +130,10 @@ func TestSetupRunBase_GSUnbornInherit_BaseAndOSAreEachTheNearestSetupsThatNamesT
 // does not run yet carries its subdomain access into the Stage and Small
 // Production tiers as its part is opened, so the stand-up imports it with an
 // address the person opens. It broke when only a running stage's access was
-// read: the first main preview had no address.
-// witness: internal/ops/bundle/group.go | if stage != nil && stage.SubdomainEnabled { → if false {
+// read: the first main preview had no address. A dev service's own access
+// opens no part: a part recorded closed was opened beside its open dev service.
+// witness: internal/ops/bundle/group.go | facts.subdomain = stage != nil && stage.SubdomainEnabled → facts.subdomain = false
+// witness: internal/ops/bundle/group.go | facts.subdomain = stage != nil && stage.SubdomainEnabled → facts.subdomain = r.SubdomainEnabled || stage != nil && stage.SubdomainEnabled
 func TestBuildGroupRecipe_GSUnbornOpen_AStageNotRunYetOpensAsItsPartIsOpened(t *testing.T) {
 	t.Parallel()
 	inputs := GroupRecipeInputs{
@@ -147,6 +149,18 @@ func TestBuildGroupRecipe_GSUnbornOpen_AStageNotRunYetOpensAsItsPartIsOpened(t *
 	for _, title := range []string{"Stage", "Small Production"} {
 		if !strings.Contains(tierDocBody(t, layout, title), "enableSubdomainAccess: true") {
 			t.Errorf("tier %q carries the part with no subdomain access", title)
+		}
+	}
+
+	dev := &inputs.Runtimes[0]
+	dev.DevHostname, dev.DevPool, dev.ServiceType, dev.SubdomainEnabled = "appdev", false, "nodejs@24", true
+	dev.Stages[0].SubdomainEnabled = false
+	if layout, _, err = BuildGroupRecipe(inputs); err != nil {
+		t.Fatalf("BuildGroupRecipe beside a dev service: %v", err)
+	}
+	for _, title := range []string{"Stage", "Small Production"} {
+		if strings.Contains(tierDocBody(t, layout, title), "enableSubdomainAccess: true") {
+			t.Errorf("tier %q opens a closed part because its dev service is open", title)
 		}
 	}
 }

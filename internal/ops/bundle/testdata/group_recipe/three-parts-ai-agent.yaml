@@ -77,7 +77,6 @@ services:
     priority: 1
     zeropsSetup: worker
     buildFromGit: https://hq.example.com/git/app-1/appdev
-    enableSubdomainAccess: true
     minContainers: 1
     maxContainers: 1
     verticalAutoscaling:

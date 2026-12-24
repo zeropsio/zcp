@@ -143,10 +143,9 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 	return portless, err
 }
 
-// recordPublicAccess observes svc's public access and records what it says of
-// rec, the record read before. A record changed meanwhile is kept as it is: the
-// observation is older than that decision. A service with no record gets rec reconciled.
-func recordPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord, portless bool) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
+// readPublicAccess observes svc's public access and answers rec, its record,
+// reconciled with what it saw. It records nothing.
+func readPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord, portless bool) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
 	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
 	if err != nil {
 		return obs, rec, fmt.Errorf("read the public access of %s: %w", svc.Name, err)
@@ -160,7 +159,17 @@ func recordPublicAccess(ctx context.Context, client platform.Client, projectID, 
 			return obs, rec, fmt.Errorf("read who switched the subdomain of %s: %w", svc.Name, err)
 		}
 	}
-	reconciled := reconcilePublicAccess(rec, obs.Observed)
+	return obs, reconcilePublicAccess(rec, obs.Observed), nil
+}
+
+// recordPublicAccess observes svc's public access and records what it says of
+// rec, the record read before. A record changed meanwhile is kept as it is: the
+// observation is older than that decision. A service with no record gets rec reconciled.
+func recordPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord, portless bool) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
+	obs, reconciled, err := readPublicAccess(ctx, client, projectID, stateDir, svc, rec, portless)
+	if err != nil {
+		return obs, rec, err
+	}
 	kept, err := workflow.ChangePublicAccess(stateDir, svc.Name, func(now topology.PublicAccessRecord) topology.PublicAccessRecord {
 		if now != rec {
 			return now

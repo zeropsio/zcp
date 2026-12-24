@@ -2419,8 +2419,8 @@ How zcp does it:
   never changed on a guess: the part is left out of the group tiers and the composer warns.
 - What each runtime is. Every runtime entry of every tier is typed, scaled and reached from
   the service it stands for: a dev service from itself; a part from its stage as the live project
-  runs it (`GroupStage.ServiceType`, its scale and access), else — its stage not running — from
-  its setup's `run.base`, a dev service's scale and access standing in (a pool's never do); a part
+  runs it (`GroupStage.ServiceType` and its scale), else — its stage not running — from
+  its setup's `run.base`, a dev service's scale standing in (a pool's never does); a part
   nothing types is left out of every tier and said. Never from a dev half that serves another
   part. A pair keyed by
   its dev pool is written on the AI Agent tier as that pool beside its stage, as zcp imports a
@@ -2437,8 +2437,8 @@ How zcp does it:
   only when all of these hold. Its record is not keyed by a dev pool and keeps no code volume. It
   has a stage, every stage's hostname ends in `stage` and every stage has a recorded setup: a
   stage's setup is never guessed. Every stage exists in the project, running or stopped: a pool's
-  part is typed, scaled and reached from its stage alone, and a stopped stage still holds all
-  three, where a dev service stands in for a stage that does not exist, so a pair with a stage gone
+  part is typed and scaled from its stage alone, and a stopped stage still holds
+  both, where a dev service stands in for a stage that does not exist, so a pair with a stage gone
   is written as it runs. The project runs no service named like any part's pool
   (`webstage` → `webpool`): one running is a pool-migrate in flight, and that pair is written as it
   runs until the retire re-keys it. `main`'s zerops.yaml and `.zcp/dev-servers.json` were read at
@@ -2516,7 +2516,7 @@ How zcp does it:
   a runtime of the Mate's project (a stage, `appstage`) or the name a group tier gives one (`app`), read as the name the
   group tiers on `main` give it (`tierHostname`); a host neither tier on `main` carries as a runtime is refused naming
   the ones they carry, as is the call while `main` carries neither. A front door is a part people open: a runtime the
-  tiers open to nobody (no `enableSubdomainAccess`) is refused naming the ones they open. A stage main still builds as the template's page, which has no port, is composed as the part's recorded public access opens it. zcp's key reaches the
+  tiers open to nobody (no `enableSubdomainAccess`) is refused naming the ones they open. A part is composed open as its recorded public access says (docs/spec-workflows.md §8 O3), whether or not its stage runs or its subdomain is on yet. A running stage that differs from its record is read for why, as a deploy reads it, and nothing is recorded; a reason that cannot be read composes no recipe in that pass. A part whose setup on `main` serves no HTTP is closed; one `main` still builds as the template's page is composed as recorded. zcp's key reaches the
   Mate's own project alone, never a Stage or a Production, so a part an environment opens by hand is one zcp cannot
   see; a person names that one in the file. What `main` names is HQ's reading of the file, the
   Mate state's `frontDoor` (mate-hq `spec/mate-link.md`); zcp never reads the file itself. A front door HQ already

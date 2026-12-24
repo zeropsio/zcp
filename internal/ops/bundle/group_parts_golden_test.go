@@ -50,7 +50,7 @@ func onePartInputs() GroupRecipeInputs {
 			RepoURL:   "https://hq.example.com/git/app-1/appdev",
 			SetupName: "dev", ZeropsYAMLBody: onePartYAML,
 			Stages: []GroupStage{{
-				Hostname: "appstage", SetupName: "prod",
+				Hostname: "appstage", SetupName: "prod", SubdomainEnabled: true,
 				ServiceEnvs: []ProjectEnvVar{{Key: "LOG_LEVEL", Value: "info"}},
 			}},
 			SubdomainEnabled: true,
@@ -149,8 +149,8 @@ func threePartsInputs() GroupRecipeInputs {
 			RepoURL:   "https://hq.example.com/git/app-1/appdev",
 			SetupName: "dev", ZeropsYAMLBody: threePartsYAML,
 			Stages: []GroupStage{
-				{Hostname: "webstage", SetupName: "web"},
-				{Hostname: "apistage", SetupName: "api", ServiceEnvs: []ProjectEnvVar{{Key: "API_PORT", Value: "8080"}}},
+				{Hostname: "webstage", SetupName: "web", SubdomainEnabled: true},
+				{Hostname: "apistage", SetupName: "api", SubdomainEnabled: true, ServiceEnvs: []ProjectEnvVar{{Key: "API_PORT", Value: "8080"}}},
 				{Hostname: "workerstage", SetupName: "worker"},
 			},
 			SubdomainEnabled: true,

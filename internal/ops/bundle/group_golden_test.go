@@ -112,7 +112,7 @@ func medusaInputs() GroupRecipeInputs {
 					{Key: "MEDUSA_WORKER_MODE", Value: "shared"},
 				},
 				Stages: []GroupStage{{
-					Hostname: "medusastage", SetupName: "medusaprod",
+					Hostname: "medusastage", SetupName: "medusaprod", SubdomainEnabled: true,
 					ServiceEnvs: []ProjectEnvVar{
 						{Key: "MEDUSA_WORKER_MODE", Value: "server"},
 						{Key: "ADMIN_CORS", Value: "https://medusastage-${zeropsSubdomainHost}-9000.prg1.zerops.app"},
@@ -127,7 +127,7 @@ func medusaInputs() GroupRecipeInputs {
 				SubdomainEnabled: true,
 				Scaling:          &Scaling{MinContainers: 1, MaxContainers: 1, CPUMode: "SHARED", MinCPU: 1, MaxCPU: 5, MinRAM: 1, MaxRAM: 4, MinDisk: 1, MaxDisk: 10},
 				Stages: []GroupStage{{
-					Hostname: "nextstorestage",
+					Hostname: "nextstorestage", SubdomainEnabled: true,
 					ServiceEnvs: []ProjectEnvVar{
 						{Key: "OPENAI_API_KEY", Value: "REDACTED", Sensitive: true},
 					},

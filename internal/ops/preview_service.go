@@ -272,6 +272,21 @@ func SetupHTTPPorts(body, setup string) []int {
 	return ports
 }
 
+// SetupTakesAddress reports whether setup in body, a zerops.yaml, can have a
+// public address: it serves HTTP, or it still builds the template's page, whose
+// part is not written yet. declared is false when body does not hold it.
+func SetupTakesAddress(body, setup string) (takes, declared bool) {
+	doc, err := ParseZeropsYmlContent([]byte(body), "")
+	if err != nil || doc == nil {
+		return false, false
+	}
+	entry := doc.FindEntry(setup)
+	if entry == nil {
+		return false, false
+	}
+	return entry.deploysPlaceholder() || slices.ContainsFunc(SetupPorts(*entry), IsHTTPPort), true
+}
+
 // SetupLists is setup's run.envVariables and build.envVariables in body, a
 // zerops.yaml, its extends resolved: each list by name, string values only. A
 // setup the file does not hold is an error.
