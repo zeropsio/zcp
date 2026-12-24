@@ -594,7 +594,10 @@ func writePartPairs(t *testing.T, stateDir string) {
 }
 
 // witness: internal/tools/hq_change_description.go | edit.Handover, edit.Parts = true, ask.Parts → edit.Handover = true
-// witness: internal/tools/hq_change_description.go | 		unknown = append(unknown, name) → 		parts = append(parts, hq.PartRef{Repo: "code", Part: name})
+// witness: internal/tools/hq_change_description.go | 			unknown = append(unknown, name) → 			parts = append(parts, hq.PartRef{Repo: "code", Part: name})
+// witness: internal/tools/hq_change_description.go | (name == meta.Hostname || name == stage.SetupName || name == meta.PrimarySetupName) → false
+// witness: internal/tools/hq_change_description.go | if len(named) != 1 { → if len(named) == 0 {
+// witness: internal/tools/hq_change_description.go | if !slices.Contains(parts, named[0]) { → if true {
 // witness: internal/tools/hq_change_description.go | if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) { → if name = strings.TrimSpace(name); name != "" {
 func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t *testing.T) {
 	t.Parallel()
@@ -602,11 +605,16 @@ func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t
 		name, parts string
 		want        []hq.PartRef
 		refused     bool
+		says        string
 	}{
 		{name: "one part stated", parts: "apistage", want: []hq.PartRef{{Repo: "code", Part: "apistage"}}},
 		{name: "each stated part once", parts: " webstage, apistage,webstage ", want: []hq.PartRef{{Repo: "code", Part: "webstage"}, {Repo: "code", Part: "apistage"}}},
 		{name: "none stated", parts: ""},
-		{name: "a part no pair records", parts: "apistage,dbstage", refused: true},
+		{name: "a part by its dev half", parts: "apidev", want: []hq.PartRef{{Repo: "code", Part: "apistage"}}},
+		{name: "a part by its dev half and its preview", parts: "apidev,apistage", want: []hq.PartRef{{Repo: "code", Part: "apistage"}}},
+		{name: "a part no pair records", parts: "apistage,dbstage", refused: true, says: "dbstage"},
+		{name: "a setup several parts build with", parts: "prod", refused: true, says: "prod"},
+		{name: "a repository of several parts", parts: "code", refused: true, says: "code"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -622,7 +630,7 @@ func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t
 			edits := rig.written()
 			if tc.refused {
 				if !failed || refusalCode(t, body) != platform.ErrInvalidParameter || len(edits) != 0 ||
-					!strings.Contains(body, "dbstage") || !strings.Contains(body, "apistage, webstage") {
+					!strings.Contains(body, "named "+tc.says+".") || !strings.Contains(body, "apistage, webstage") {
 					t.Errorf("an unrecorded part = %s, edits %+v; want INVALID_PARAMETER before HQ is asked, naming it and the parts it may state", body, edits)
 				}
 				return

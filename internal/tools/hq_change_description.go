@@ -2037,9 +2037,10 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 // statedParts are a handover's parts as the agent states them (parts=
 // "<part>,…"): each the hostname of a part's main's preview that a pair of
 // one of the change's repositories records, sent with that pair's
-// repository; nil when it states none, which HQ reads as every part of each
-// repository the change touches. A part no such pair records is refused
-// before HQ is asked, naming the parts it may state.
+// repository, or another name zcp gives that part (partsNamed); nil when it
+// states none, which HQ reads as every part of each repository the change
+// touches. A name of no part, or of several, is refused before HQ is asked,
+// naming the parts it may state.
 func statedParts(stateDir, appID string, state hq.MateState, number int, heads map[string]string, stated string) ([]hq.PartRef, error) {
 	var names []string
 	for name := range strings.SplitSeq(stated, ",") {
@@ -2072,12 +2073,14 @@ func statedParts(stateDir, appID string, state hq.MateState, number int, heads m
 	parts := make([]hq.PartRef, 0, len(names))
 	var unknown []string
 	for _, name := range names {
-		i := slices.IndexFunc(known, func(p hq.PartRef) bool { return p.Part == name })
-		if i < 0 {
+		named := partsNamed(metas, appID, known, name)
+		if len(named) != 1 {
 			unknown = append(unknown, name)
 			continue
 		}
-		parts = append(parts, known[i])
+		if !slices.Contains(parts, named[0]) {
+			parts = append(parts, named[0])
+		}
 	}
 	if len(unknown) == 0 {
 		return parts, nil
@@ -2092,6 +2095,26 @@ func statedParts(stateDir, appID string, state hq.MateState, number int, heads m
 	}
 	return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("Nothing was handed over: the change's repositories have no part named %s.", strings.Join(unknown, ", ")), suggestion)
+}
+
+// partsNamed are the parts of known that name means: the part whose main's
+// preview has that hostname, else every part whose dev half, setup or
+// repository has that name.
+func partsNamed(metas []*workflow.ServiceMeta, appID string, known []hq.PartRef, name string) []hq.PartRef {
+	var named []hq.PartRef
+	for _, part := range known {
+		if part.Part == name {
+			return []hq.PartRef{part}
+		}
+		if part.Repo == name || slices.ContainsFunc(metas, func(meta *workflow.ServiceMeta) bool {
+			return !reviewPairOutside(meta, appID, part.Repo) && slices.ContainsFunc(meta.Stages, func(stage topology.StageRef) bool {
+				return stage.Hostname == part.Part && (name == meta.Hostname || name == stage.SetupName || name == meta.PrimarySetupName)
+			})
+		}) {
+			named = append(named, part)
+		}
+	}
+	return named
 }
 
 // handoverCopyRefusal refuses a handover from a copy that does not run the
