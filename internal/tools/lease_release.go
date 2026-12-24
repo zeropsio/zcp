@@ -123,8 +123,8 @@ func copyRepository(stateDir, host string) *hq.RepoRef {
 }
 
 // poolMainOf is main as the Mate's HQ in rt holds it, which an acquire
-// brings a pool's setup's variables to before it reserves (DP-45): main's
-// head, the zerops file at it, and the source a pool's rebuild builds from.
+// compares a pool's variables with (DP-45): main's head, the zerops file at
+// it, and the source a pool's rebuild builds from.
 func poolMainOf(rt runtime.Info) ops.PoolMain {
 	doer := httpc.Within(hqCallTimeout)
 	return ops.PoolMain{

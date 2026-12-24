@@ -83,9 +83,9 @@ type LeaseDeps struct {
 	// StartSource reads HQ's current branch and the Mate's state HQ answers now.
 	// Only the agent's acquire uses it.
 	StartSource LeaseStartSource
-	// PoolMain is main as the Mate's HQ holds it, which an acquire brings a
-	// pool's setup's variables to before it reserves (DP-45); its zero value
-	// brings none.
+	// PoolMain is main as the Mate's HQ holds it, which an acquire compares
+	// its pools with and rebuilds them from (DP-45); its zero value compares
+	// none.
 	PoolMain PoolMain
 	// SettleEnded releases, before an acquire of repo's branch reserves, the
 	// copies of every other branch HQ answers merged or closed at their head
@@ -404,9 +404,6 @@ type LeaseView struct {
 // locks, bearer writes and waits for sibling members are its gap to the
 // steps' sum; the prepare keeps its own LeasePrepare.Millis.
 type LeaseTimings struct {
-	// SetupMs is the comparison of the pool's variables with main's pool
-	// setup, and the pool's rebuild when they differed (DP-45).
-	SetupMs int64 `json:"setupMs,omitempty"`
 	// ReserveMs is the reservation, a preparing container's wait included.
 	ReserveMs int64 `json:"reserveMs"`
 	// AttachMs is the alias and the mount.
@@ -1234,15 +1231,21 @@ func readLeaseRecords(stateDir string) ([]leaseRecord, error) {
 			err = json.Unmarshal(raw, &r)
 		}
 		if err == nil && (r.alias()+".json" != e.Name() || !isLeaseAliasShape(r.alias())) {
-			err = fmt.Errorf("it records lease %q, not the one its name says", r.alias())
+			err = recordsAnotherLease(r)
 		}
 		if err != nil {
-			return nil, failedRead("zcp could not read the lease record "+path, err,
-				"It may hold the only copy of a lease, so zcp neither skips nor removes it: repair it, or move it out of "+leaseDir(stateDir)+" once no lease of yours is recorded there (zerops_lease action=status lists the leases after that)")
+			return nil, unreadLeaseRecord(stateDir, path, err)
 		}
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// unreadLeaseRecord is the failed read of the lease record at path. No answer
+// tells the reader to delete the file: it may hold the only copy of the lease.
+func unreadLeaseRecord(stateDir, path string, err error) error {
+	return failedRead("zcp could not read the lease record "+path, err,
+		"It may hold the only copy of a lease, so zcp neither skips nor removes it: repair it, or move it out of "+leaseDir(stateDir)+" once no lease of yours is recorded there (zerops_lease action=status lists the leases after that)")
 }
 
 // LeaseReleaseChange releases the lease addressed by alias and removes its
@@ -1807,17 +1810,26 @@ func loadLeaseRecord(stateDir, alias string) (leaseRecord, error) {
 // readLeaseRecord distinguishes an absent alias from an unreadable record.
 // Callers validate the alias before using it as a filename.
 func readLeaseRecord(stateDir, alias string) (leaseRecord, bool, error) {
-	raw, err := os.ReadFile(filepath.Join(leaseDir(stateDir), alias+".json"))
+	path := filepath.Join(leaseDir(stateDir), alias+".json")
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return leaseRecord{}, false, nil
 	}
-	if err != nil {
-		return leaseRecord{}, false, fmt.Errorf("read lease record %s: %w", alias, err)
-	}
 	var rec leaseRecord
-	if err := json.Unmarshal(raw, &rec); err != nil || rec.alias() != alias {
-		return leaseRecord{}, false, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("The lease record for '%s' is unreadable", alias), "Remove .zcp/state/leases/"+alias+".json and check zerops_lease action=status")
+	if err == nil {
+		err = json.Unmarshal(raw, &rec)
+	}
+	if err == nil && rec.alias() != alias {
+		err = recordsAnotherLease(rec)
+	}
+	if err != nil {
+		return leaseRecord{}, false, unreadLeaseRecord(stateDir, path, err)
 	}
 	return rec, true, nil
+}
+
+// recordsAnotherLease is the error of a lease record whose file is named for
+// another alias than it records.
+func recordsAnotherLease(rec leaseRecord) error {
+	return fmt.Errorf("it records lease %q, not the one its name says", rec.alias())
 }

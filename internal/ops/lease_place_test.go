@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -247,6 +249,35 @@ func TestLeaseStart_LPPlaceUnplaced_NoSilentMainBesideAnOpenDraft(t *testing.T) 
 	got, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{})
 	if err != nil || got.Offer == nil || len(got.Offer.Candidates) != 3 {
 		t.Fatalf("unplaced acquire with no open Draft = %+v, %v; want the start choices", got.Offer, err)
+	}
+}
+
+// witness: internal/ops/lease_group.go | 	keepLeasePlacement(d.StateDir, placement, branch, fresh) → 	defer keepLeasePlacement(d.StateDir, placement, branch, fresh)
+func TestLeaseAcquire_LPPlaceFirst_KeepsThePlacementBeforeThePrepare(t *testing.T) {
+	t.Parallel()
+	gf, _ := newStartGroup(t)
+	var mu sync.Mutex
+	reads, kept := 0, 0
+	gf.ssh.setHandler(func(_, command string) ([]byte, error) {
+		switch {
+		case strings.Contains(command, "fetch -q --prune --filter=blob:none origin"):
+			return leaseCheckoutAnswer(command, leaseBaseMarker+startTestHead+"\n"), nil
+		case strings.Contains(command, devsup.DeclarationPath):
+			mu.Lock()
+			defer mu.Unlock()
+			reads++
+			if _, found, _ := readLeasePlacement(gf.stateDir, "app", "web", startTestBranch); found {
+				kept++
+			}
+		}
+		return nil, nil
+	})
+	if _, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool, groupWebPool}, startTestRepo, startTestBranch, "",
+		LeaseStartRequest{Base: &topology.ChangeVersion{Number: 2, Version: 3}}); err != nil {
+		t.Fatalf("LeaseAcquireStart: %v", err)
+	}
+	if reads == 0 || kept != reads {
+		t.Errorf("the placement was kept at %d of %d reads of a copy's declaration, want at each: the prepare runs after them", kept, reads)
 	}
 }
 

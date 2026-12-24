@@ -49,11 +49,11 @@ func TestPoolSetupLag_LPSetupLag_EachVariableMainSetsDifferentlyIsNamed(t *testi
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := poolSetupLag(mainZerops, "apipool", tt.deployed)
+			main, _, err := setupRunVariables(mainZerops, "apipool")
 			if err != nil {
-				t.Fatalf("poolSetupLag: %v", err)
+				t.Fatalf("setupRunVariables: %v", err)
 			}
-			if !slices.Equal(got, tt.want) {
+			if got := poolSetupLag(main, tt.deployed); !slices.Equal(got, tt.want) {
 				t.Errorf("lag = %q, want %q", got, tt.want)
 			}
 		})
@@ -83,22 +83,25 @@ const setupZerops = `zerops:
       start: zcp-devsup run
 `
 
-// setupClient is the platform whose pool's active version becomes the one a
-// build makes, and which notes how many reservations came before the build.
+// setupClient is the platform on which a pool's build ends ended, and makes
+// its version the pool's active one when that is FINISHED.
 type setupClient struct {
 	*platform.Mock
-	swarm *fakeSwarm
+	ended string
 
-	mu                  sync.Mutex
-	built               string
-	reservedBeforeBuild int
+	mu     sync.Mutex
+	built  string
+	builds int
 }
 
 func (c *setupClient) BuildAndDeployAppVersion(ctx context.Context, id, config, setup string) (*platform.Process, error) {
 	c.mu.Lock()
-	c.built, c.reservedBeforeBuild = id, len(c.swarm.acquireReqs)
+	c.builds++
+	if c.ended == platform.ProcessStatusFinished {
+		c.built = id
+	}
 	c.mu.Unlock()
-	c.WithProcess(&platform.Process{ID: "build-" + id, Status: platform.ProcessStatusFinished})
+	c.WithProcess(&platform.Process{ID: "build-" + id, Status: c.ended})
 	return c.Mock.BuildAndDeployAppVersion(ctx, id, config, setup)
 }
 
@@ -127,7 +130,7 @@ func newSetupFixture(t *testing.T, active string, vars []platform.ServiceEnvVar)
 			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: active},
 		}}).
 		WithAppVersionUserData(active, vars)
-	client := &setupClient{Mock: mock, swarm: fx.swarm}
+	client := &setupClient{Mock: mock, ended: platform.ProcessStatusFinished}
 	fx.deps.Client = client
 	fx.deps.MateEnabled = true
 	fx.deps.HQAddress = func() string { return leaseHQURL }
@@ -140,8 +143,31 @@ func newSetupFixture(t *testing.T, active string, vars []platform.ServiceEnvVar)
 	return fx, client
 }
 
+// heldBack is the background work a lease call started and that has not run.
+type heldBack struct {
+	mu   sync.Mutex
+	work []func()
+}
+
+func (h *heldBack) hold(fn func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.work = append(h.work, fn)
+}
+
+func (h *heldBack) run() {
+	h.mu.Lock()
+	work := h.work
+	h.work = nil
+	h.mu.Unlock()
+	for _, fn := range work {
+		fn()
+	}
+}
+
 // witness: internal/ops/lease_pool_setup.go | if len(lag) == 0 { → if len(lag) != 0 {
-func TestLeaseAcquire_LPSetupRebuild_APoolBehindMainsVariablesIsRebuiltBeforeTheReservation(t *testing.T) {
+// witness: internal/ops/lease_pool_setup.go | d.Warm.spawn(func() { → func(run func()) { run() }(func() {
+func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name        string
@@ -155,60 +181,53 @@ func TestLeaseAcquire_LPSetupRebuild_APoolBehindMainsVariablesIsRebuiltBeforeThe
 			t.Parallel()
 			fx, client := newSetupFixture(t, "v-old", tt.vars)
 			fx.swarm.acquired = acquiredAs(10)
+			var later heldBack
+			fx.deps.Warm = &LeaseWarm{Go: later.hold}
 
 			view, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, setupRepo, "crew-feature")
 			if err != nil {
 				t.Fatalf("LeaseAcquire: %v", err)
 			}
+			if client.builds != 0 {
+				t.Error("the pool was built before the acquire answered, want the build in the background")
+			}
+			later.run()
 			if !tt.wantRebuild {
-				if client.built != "" || fx.swarm.rollouts != 0 {
-					t.Errorf("built %q and rolled out %d times, want nothing for a pool that runs main's variables", client.built, fx.swarm.rollouts)
+				if client.builds != 0 || fx.swarm.rollouts != 0 || strings.Contains(view.Note, "main") {
+					t.Errorf("%d builds, %d rollouts, note %q, want nothing for a pool that runs main's variables", client.builds, fx.swarm.rollouts, view.Note)
 				}
 				return
 			}
-			if client.built != "av-svc-pool-"+AppVersionName(setupHead) || client.reservedBeforeBuild != 0 {
-				t.Errorf("built %q after %d reservations, want main's head built into the pool before any reservation", client.built, client.reservedBeforeBuild)
+			if client.built != "av-svc-pool-"+AppVersionName(setupHead) || fx.swarm.rollouts != 1 {
+				t.Errorf("built %q and rolled out %d times, want main's head built into the pool and one rollout", client.built, fx.swarm.rollouts)
 			}
-			if fx.swarm.rollouts != 1 {
-				t.Errorf("rollouts = %d, want the pool rolled out once its build is active", fx.swarm.rollouts)
-			}
-			if !strings.Contains(view.Note, "DATABASE_URL") {
-				t.Errorf("note %q: want it to name the variable the pool ran otherwise than main", view.Note)
+			if !strings.Contains(view.Note, "DATABASE_URL") || !strings.Contains(view.Note, "in the background") {
+				t.Errorf("note %q, want the variable the pool runs otherwise than main, and the rebuild in the background", view.Note)
 			}
 		})
 	}
 }
 
-// swapSwarm reserves its queue's containers in turn.
-type swapSwarm struct {
-	*fakeSwarm
-	queue []platform.SwarmAcquired
-}
-
-func (s *swapSwarm) Acquire(ctx context.Context, req platform.SwarmAcquireRequest) (platform.SwarmAcquired, error) {
-	s.acquired, s.queue = s.queue[0], s.queue[1:]
-	return s.fakeSwarm.Acquire(ctx, req)
-}
-
-// witness: internal/ops/lease_pool_setup.go | return err != nil || len(lag) == 0 → return err != nil || len(lag) >= 0
-func TestLeaseAcquire_LPSetupSwap_AContainerOfAnOlderVersionIsHandedBack(t *testing.T) {
+// witness: internal/ops/lease_pool_setup.go | return kept.Note → return ""
+// witness: internal/ops/lease_pool_setup.go | if kept := readPoolSetupCheck(d.StateDir, pool); kept.Main == head && kept.Version == active.ID { → if kept := readPoolSetupCheck(d.StateDir, pool); kept.Note == "" && kept.Main == head && kept.Version == active.ID {
+func TestLeaseAcquire_LPSetupFailed_AFailedRebuildIsSaidAndNotRepeated(t *testing.T) {
 	t.Parallel()
-	fx, client := newSetupFixture(t, "v-new", []platform.ServiceEnvVar{{Key: "DATABASE_URL", Content: "${db_connectionString}"}})
-	client.WithAppVersionUserData("v-old", nil)
-	older, current := acquiredAs(4), acquiredAs(10)
-	older.Container.ID, older.Container.AppVersionID = "c-old", "v-old"
-	current.Container.ID, current.Container.AppVersionID = "c-new", "v-new"
-	swarm := &swapSwarm{fakeSwarm: fx.swarm, queue: []platform.SwarmAcquired{older, current}}
-	fx.deps.Swarm = func(string, string) SwarmAPI { return swarm }
-
-	view, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, setupRepo, "crew-feature")
-	if err != nil {
-		t.Fatalf("LeaseAcquire: %v", err)
+	fx, client := newSetupFixture(t, "v-old", nil)
+	client.ended = platform.ProcessStatusFailed
+	fx.deps.Warm = &LeaseWarm{Go: func(fn func()) { fn() }}
+	var last LeaseView
+	for i, branch := range []string{"crew-one", "crew-two"} {
+		fx.swarm.acquired = acquiredAs(int64(10 + i))
+		view, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, setupRepo, branch)
+		if err != nil {
+			t.Fatalf("LeaseAcquire %s: %v", branch, err)
+		}
+		last = view
 	}
-	if len(fx.swarm.deletes) != 1 || fx.swarm.deletes[0].id != "c-old" {
-		t.Errorf("deletes = %+v, want the older version's container handed back with its own lease", fx.swarm.deletes)
+	if client.builds != 1 {
+		t.Errorf("builds = %d, want the failed build of the same main not started again", client.builds)
 	}
-	if view.Alias != "devpool-10" {
-		t.Errorf("leased %s, want devpool-10, the container that runs main's variables", view.Alias)
+	if !strings.Contains(last.Note, "could not rebuild it") || !strings.Contains(last.Note, "its build ended failed") {
+		t.Errorf("note %q, want the next acquire to say the rebuild failed and on what", last.Note)
 	}
 }

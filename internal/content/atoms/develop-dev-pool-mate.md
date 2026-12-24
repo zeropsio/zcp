@@ -153,7 +153,8 @@ reading its main's preview's value. A value you add to
 the pool setup in a lease's checkout reaches that lease at its next
 `zerops_dev_server` start or restart and in every `zcp run`, with
 no deploy or merge before it. Once the change is on `main`, the
-next acquire rebuilds the pool from `main` itself.
+next acquire has zcp rebuild the pool from `main` in the background:
+neither you nor the acquire waits for it.
 
 The stage's own call is wiring of its environment: a service variable of
 the calling part's stage at the called part's stage hostname

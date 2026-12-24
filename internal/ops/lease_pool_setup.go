@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"gopkg.in/yaml.v3"
@@ -19,13 +17,12 @@ import (
 // A pool container runs the run.envVariables of the version it was created
 // from, a deploy reaches only containers created after it (DP-7), and zcp
 // builds a pool from main only at its birth (docs/spec-mate.md §2.8b B-1). So
-// in a Mate an acquire brings the pool to main's pool setup's variables
-// before it reserves, and hands back a reserved container of an older
-// version that runs other ones (docs/spec-workflows.md §8 DP-45).
+// in a Mate an acquire compares its pool with main's pool setup and, when they
+// differ, has zcp rebuild the pool in the background (docs/spec-workflows.md
+// §8 DP-45). Its own copy gets main's values as its branch's (DP-46).
 
-// PoolMain is main as the Mate's HQ holds it: what an acquire brings a pool
-// to before it reserves (DP-45). Its zero value — outside a Mate — brings
-// nothing.
+// PoolMain is main as the Mate's HQ holds it: what an acquire compares its
+// pool with (DP-45). Its zero value — outside a Mate — compares nothing.
 type PoolMain struct {
 	// Head is main's head commit of the repository at repoURL.
 	Head func(ctx context.Context, repoURL string) (string, error)
@@ -36,32 +33,15 @@ type PoolMain struct {
 	Source DeploySource
 }
 
-// poolSetupWait bounds an acquire's wait for its pool's rebuild to main's
-// setup; DP-39's reservation start counts from its end.
-const poolSetupWait = 4 * time.Minute
-
-// poolSetupSwaps is how many reserved containers of an older version an
-// acquire hands back before it keeps the one it got (DP-45).
-const poolSetupSwaps = 3
-
-// poolSetup is what an acquire knows of its pool's setup before it reserves:
-// the version known to run main's variables ("" when unknown), main's zerops
-// file at its head and the setup in it (empty when a kept comparison
-// answered), and the note the lease carries.
-type poolSetup struct {
-	version     string
-	main, setup string
-	note        string
-	ms          int64
-}
-
-// poolSetupCheck is the kept comparison of a pool (<state dir>/pools/<pool>.setup.json):
-// main's head and the active version found to run main's pool setup's
-// variables. Both are immutable, so it holds until main moves or the pool is
+// poolSetupCheck is how a pool (<state dir>/pools/<pool>.setup.json) stood
+// against main's head, for its active version: Note is empty when the version
+// runs main's pool setup's variables, else what the last rebuild failed on.
+// Head and version are immutable, so it holds until main moves or the pool is
 // deployed.
 type poolSetupCheck struct {
 	Main    string `json:"main"`
 	Version string `json:"version"`
+	Note    string `json:"note,omitempty"`
 }
 
 func poolSetupCheckPath(stateDir, pool string) string {
@@ -90,91 +70,85 @@ func writePoolSetupCheck(stateDir, pool string, c poolSetupCheck) {
 	}
 }
 
-// bringPoolToMain is DP-45's step before an acquire reserves a container of
-// rp for the repository repo of application app at repoURL: it compares the
-// variables main's pool setup sets with those the pool's active version
-// deployed and, when they differ, builds main's head into the pool, waits for
-// it within poolSetupWait and rolls the pool out. nil when the pool has no
-// build yet (the stand-up's to birth) or d brings no pool to main.
-func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL, app, repo string) *poolSetup {
+// bringPoolToMain compares the variables main's pool setup sets, for the
+// repository repo of application app at repoURL, with those rp's active version
+// deployed. When they differ it starts the pool's rebuild from main's head in
+// the background and answers what the acquire's lease says of it. A rebuild
+// that failed is not started again until main moves or the pool is deployed.
+func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL, app, repo string) string {
 	pool, active := rp.svc.Name, rp.svc.ActiveAppVersion
-	if d.PoolMain.Head == nil || d.PoolMain.ZeropsYaml == nil || active == nil || active.ID == "" {
-		return nil
+	if d.Warm == nil || d.PoolMain.Head == nil || d.PoolMain.ZeropsYaml == nil || active == nil || active.ID == "" {
+		return ""
 	}
-	begun := d.now()
-	out := &poolSetup{}
-	defer func() { out.ms = d.sinceMs(begun) }()
-	unknown := func(why string) *poolSetup {
-		out.note = fmt.Sprintf("zcp could not tell whether pool %s runs the variables main's pool setup sets (%s), so this copy runs the pool's as they are", pool, why)
-		return out
+	unknown := func(what string, err error) string {
+		return fmt.Sprintf("zcp could not read %s (%v), so it does not know whether pool %s runs the variables main's pool setup sets and did not rebuild it", what, err, pool)
 	}
 	head, err := d.PoolMain.Head(ctx, repoURL)
 	if err != nil {
-		return unknown("main's head: " + err.Error())
+		return unknown("main's head", err)
 	}
 	if head == "" {
-		return nil // main holds no commit: it sets nothing
+		return "" // main holds no commit: it sets nothing
 	}
-	if readPoolSetupCheck(d.StateDir, pool) == (poolSetupCheck{Main: head, Version: active.ID}) {
-		out.version = active.ID
-		return out
+	if kept := readPoolSetupCheck(d.StateDir, pool); kept.Main == head && kept.Version == active.ID {
+		return kept.Note
 	}
 	body, err := d.PoolMain.ZeropsYaml(ctx, app, repo, head)
 	if err != nil {
-		return unknown("main's zerops file: " + err.Error())
+		return unknown("main's zerops file", err)
 	}
 	setup := d.PoolParts.setup(pool)
-	if _, found, err := setupRunVariables(body, setup); err != nil {
-		return unknown(err.Error())
-	} else if !found {
-		return nil // a Draft's new part, born from its branch (B-1): main sets nothing for it yet
+	main, found, err := setupRunVariables(body, setup)
+	if err != nil {
+		return unknown("main's zerops file", err)
+	}
+	if !found {
+		return "" // a Draft's new part, born from its branch (B-1): main sets nothing for it yet
 	}
 	deployed, err := versionVariables(ctx, d.Client, active.ID)
 	if err != nil {
-		return unknown("the variables its version deployed: " + err.Error())
+		return unknown("the variables the pool's version deployed", err)
 	}
-	lag, err := poolSetupLag(body, setup, deployed)
-	if err != nil {
-		return unknown(err.Error())
-	}
-	out.main, out.setup = body, setup
+	lag := poolSetupLag(main, deployed)
 	if len(lag) == 0 {
-		out.version = active.ID
 		writePoolSetupCheck(d.StateDir, pool, poolSetupCheck{Main: head, Version: active.ID})
-		return out
+		return ""
 	}
-	differ := strings.Join(lag, ", ")
-	version, err := rebuildPoolFromMain(ctx, d, rp, app+"/"+repo, setup, head)
-	if err != nil {
-		out.note = fmt.Sprintf("pool %s runs %s otherwise than main's pool setup sets, and zcp could not rebuild it from main at %s (%v), so this copy runs them as the pool's version sets them", pool, differ, shortCommitID(head), err)
-		return out
-	}
-	out.version = version
-	writePoolSetupCheck(d.StateDir, pool, poolSetupCheck{Main: head, Version: version})
-	out.note = fmt.Sprintf("pool %s ran %s otherwise than main's pool setup sets, so zcp rebuilt it from main at %s in %s and this copy runs main's", pool, differ, shortCommitID(head), d.now().Sub(begun).Round(time.Second))
-	return out
+	differs := fmt.Sprintf("pool %s runs %s otherwise than main's pool setup sets", pool, strings.Join(lag, ", "))
+	d.Warm.spawn(func() {
+		// Each step bounds itself.
+		version, err := rebuildPoolFromMain(context.WithoutCancel(ctx), d, rp, app+"/"+repo, setup, head)
+		check := poolSetupCheck{Main: head, Version: version}
+		switch {
+		case platform.ClassOf(err) == platform.ClassUnreachable:
+			return // the next acquire compares again
+		case err != nil:
+			check.Version = active.ID
+			check.Note = fmt.Sprintf("%s, and zcp could not rebuild it from main at %s: %v. zcp rebuilds it once main moves", differs, shortCommitID(head), err)
+		}
+		writePoolSetupCheck(d.StateDir, pool, check)
+	})
+	return fmt.Sprintf("%s, so zcp is rebuilding it from main at %s in the background: nothing waits for it, and this copy's dev servers and zcp run have the values its branch sets", differs, shortCommitID(head))
 }
 
 // rebuildPoolFromMain commit-deploys main's head into rp's pool (B-1's
-// deploy: a commit is built once however many acquires ask), waits for it
-// within poolSetupWait and rolls the pool out so its free containers run
-// it. It answers the pool's new active version.
+// deploy: a commit is built once however many acquires ask), waits for it and
+// rolls the pool out so its free containers run it. It answers the pool's new
+// active version.
 func rebuildPoolFromMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repository, setup, head string) (string, error) {
-	wait, cancel := context.WithTimeout(ctx, poolSetupWait)
-	defer cancel()
-	res, err := CommitDeploy(wait, d.Client, d.PoolMain.Source, CommitDeployRequest{
+	res, err := CommitDeploy(ctx, d.Client, d.PoolMain.Source, CommitDeployRequest{
 		ServiceID: rp.svc.ID, Hostname: rp.svc.Name, Setup: setup, Repository: repository, Commit: head,
 	})
 	if err != nil {
 		return "", err
 	}
 	if res.ProcessID != "" {
-		waited, err := WaitProcesses(wait, d.Client, []string{res.ProcessID}, nil)
+		waited, err := WaitProcesses(ctx, d.Client, []string{res.ProcessID}, nil)
 		switch {
 		case err != nil:
 			return "", err
 		case waited.TimedOut:
-			return "", fmt.Errorf("its build was still running after %s", poolSetupWait)
+			return "", fmt.Errorf("wait for its build: %w", context.DeadlineExceeded)
 		case len(waited.Processes) == 1 && waited.Processes[0].Status != platform.ProcessStatusFinished:
 			return "", fmt.Errorf("its build ended %s", strings.ToLower(waited.Processes[0].Status))
 		}
@@ -186,35 +160,10 @@ func rebuildPoolFromMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, rep
 	if svc.ActiveAppVersion == nil || svc.ActiveAppVersion.ID != res.AppVersionID {
 		return "", errors.New("its build did not become the pool's active version")
 	}
-	// Free containers of the older version are replaced now; one the
-	// rollout skips is handed back at the reservation (poolSetupSwaps).
 	if d.holdPoolMemory(ctx, rp) == nil {
 		_, _ = rp.api.Rollout(ctx)
 	}
 	return res.AppVersionID, nil
-}
-
-// runsMain says whether container c runs main's pool setup's variables: it
-// was created from the version known to run them, or from one whose
-// variables are the same. Unknown — no version known, or a read that fails —
-// counts as running them: the container is kept, as before DP-45.
-func (s *poolSetup) runsMain(ctx context.Context, client platform.Client, c platform.SwarmContainer) bool {
-	if s == nil || s.version == "" || c.AppVersionID == "" || c.AppVersionID == s.version {
-		return true
-	}
-	deployed, err := versionVariables(ctx, client, c.AppVersionID)
-	if err != nil {
-		return true
-	}
-	if s.main == "" {
-		known, err := versionVariables(ctx, client, s.version)
-		if err != nil {
-			return true
-		}
-		return maps.Equal(known, deployed)
-	}
-	lag, err := poolSetupLag(s.main, s.setup, deployed)
-	return err != nil || len(lag) == 0
 }
 
 // versionVariables is the run.envVariables a pool's version id deployed:
@@ -231,19 +180,10 @@ func versionVariables(ctx context.Context, client platform.Client, id string) (m
 	return out, nil
 }
 
-// poolSetupLag is each variable, sorted, that setup's run.envVariables in
-// body — a zerops file, `extends` resolved, each value as written — and
-// deployed — the run.envVariables a pool version deployed — differ on: one
-// sets it and the other does not, or they hold it with other values. A
-// body that does not parse or holds no such setup is an error.
-func poolSetupLag(body, setup string, deployed map[string]string) ([]string, error) {
-	main, found, err := setupRunVariables(body, setup)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("main's zerops file holds no setup %q", setup)
-	}
+// poolSetupLag is each variable, sorted, that main's pool setup (main) and a
+// pool version (deployed) differ on: one sets it and the other does not, or
+// they hold it with other values.
+func poolSetupLag(main, deployed map[string]string) []string {
 	var lag []string
 	for name, want := range main {
 		if have, ok := deployed[name]; !ok || have != want {
@@ -256,7 +196,7 @@ func poolSetupLag(body, setup string, deployed map[string]string) ([]string, err
 		}
 	}
 	slices.Sort(lag)
-	return lag, nil
+	return lag
 }
 
 // setupRunVariables is setup's run.envVariables in body, a zerops file, as

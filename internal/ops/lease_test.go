@@ -792,3 +792,33 @@ func TestPoolOrchestratorCheck(t *testing.T) {
 		t.Errorf("an orchestrator that does not answer reads %+v, want fail", got)
 	}
 }
+
+// witness: internal/ops/lease.go | return leaseRecord{}, false, unreadLeaseRecord(stateDir, path, err) → return leaseRecord{}, false, errors.New("remove " + path)
+func TestLeaseRecord_LPUnreadRecord_BothReadsSayItMayHoldTheOnlyCopy(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, body string }{
+		{name: "it does not parse", body: "{"},
+		{name: "it records another lease", body: `{"poolHostname":"devpool","containerNumber":4}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(leaseDir(dir), "devpool-3.json")
+			if err := os.MkdirAll(leaseDir(dir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, byAlias := loadLeaseRecord(dir, "devpool-3")
+			_, all := readLeaseRecords(dir)
+			var one, list *platform.PlatformError
+			if !errors.As(byAlias, &one) || !errors.As(all, &list) {
+				t.Fatalf("read by alias = %v, read of all = %v, want both to fail", byAlias, all)
+			}
+			if one.Suggestion != list.Suggestion || !strings.Contains(one.Suggestion, "only copy of a lease") || !strings.Contains(one.Message, path) {
+				t.Errorf("read by alias says %q and %q, want the file named and the list's advice %q", one.Message, one.Suggestion, list.Suggestion)
+			}
+		})
+	}
+}
