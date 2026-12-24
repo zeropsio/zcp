@@ -117,15 +117,19 @@ func (s *launchState) givenTargetStays() string {
 	if s.TargetClientID == "" {
 		why = "this launch's record does not show that zcp made it"
 	}
-	imported := "The record names no service this launch imported into it."
-	if len(s.ImportedServices) > 0 {
-		names := make([]string, 0, len(s.ImportedServices))
-		for _, svc := range s.ImportedServices {
-			names = append(names, svc.Name)
-		}
-		imported = "This launch imported into it: " + strings.Join(names, ", ") + "."
+	return fmt.Sprintf("zcp never deletes project %s: %s. The project stays with everything in it. %s", s.TargetProjectID, why, s.importedInto())
+}
+
+// importedInto names the services this launch imported into its target project.
+func (s *launchState) importedInto() string {
+	if len(s.ImportedServices) == 0 {
+		return "The record names no service this launch imported into it."
 	}
-	return fmt.Sprintf("zcp never deletes project %s: %s. The project stays with everything in it. %s", s.TargetProjectID, why, imported)
+	names := make([]string, 0, len(s.ImportedServices))
+	for _, svc := range s.ImportedServices {
+		names = append(names, svc.Name)
+	}
+	return "This launch imported into it: " + strings.Join(names, ", ") + "."
 }
 
 // launchRuntimeProd is one promoted runtime's production-side identity +

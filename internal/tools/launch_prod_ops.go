@@ -396,6 +396,13 @@ func prodOpsDeleteService(ctx context.Context, admin platform.ProjectAdminClient
 	if blockResp != nil {
 		return blockResp
 	}
+	// A service this launch did not import is a person's, with its data.
+	if !slices.ContainsFunc(state.ImportedServices, func(s importedServiceEntry) bool { return s.ID == svc.ID }) {
+		return convertError(platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			fmt.Sprintf("prod-ops delete-service: zcp did not import service %q (%s) into project %s with this launch, so it does not delete it", svc.Name, svc.ID, state.TargetProjectID),
+			"If the person wants it gone, they delete it in the Zerops app; its data goes with it. "+state.importedInto()), WithRecoveryStatus())
+	}
 	// Destructive: require the structured ack naming the target —
 	// same diagnose-before-destruct convention as import override.
 	if input.ConfirmDestructive == nil || !ackCoversTarget(input.ConfirmDestructive, svc.Name) {

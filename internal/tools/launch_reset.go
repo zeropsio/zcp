@@ -251,9 +251,13 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	}
 
 	if validateErr := ValidateDestructiveAck(input.ConfirmDestructive, expected); validateErr != nil {
+		first := stays
+		if deleteProject {
+			first = fmt.Sprintf("This deletes production project %s, which this launch made, with its databases and everything added to it since. Ask the person first and acknowledge only on their yes.", state.TargetProjectID)
+		}
 		var pe *platform.PlatformError
-		if stays != "" && errors.As(validateErr, &pe) {
-			pe.Suggestion = stays + " " + pe.Suggestion
+		if first != "" && errors.As(validateErr, &pe) {
+			pe.Suggestion = first + " " + pe.Suggestion
 		}
 		return convertError(validateErr, WithWouldDestroy(&expected), WithRecoveryStatus()), nil, nil
 	}

@@ -201,3 +201,57 @@ func TestLaunchExistingProject_LTREFUSED_ARefusedWriteEndsTheLaunchAndLeavesNoth
 		})
 	}
 }
+
+// witness: internal/tools/launch_reset.go | with its databases and everything added to it since. Ask the person first and acknowledge only on their yes. → and nothing else.
+func TestLaunchReset_LTMADEASK_AMadeProjectsFirstResetSaysWhatGoes(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeLaunchState(dir, &launchState{
+		LaunchID:          generateLaunchID("src", "myapp-prod"),
+		SourceProjectID:   "src",
+		TargetProjectName: "myapp-prod",
+		TargetProjectID:   "made-pid",
+		CreateSent:        true,
+		Status:            topology.LaunchStatusFailed,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	admin := platform.NewMockProjectAdminClient()
+	defer installMockAdminFactory(t, admin)()
+
+	first, _, _ := handleLaunchReset(context.Background(), dir, "src", platform.NewMock(), WorkflowInput{ProductionProjectName: "myapp-prod", LaunchKey: "lk"}, "")
+
+	body := launchResetTextBody(t, first)
+	for _, want := range []string{"deletes production project made-pid", "with its databases", "Ask the person first"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the first reset lacks %q: %s", want, body)
+		}
+	}
+	if admin.CapturedDeleteProject != "" {
+		t.Errorf("the first reset deleted project %q", admin.CapturedDeleteProject)
+	}
+}
+
+// witness: internal/tools/launch_prod_ops.go | return s.ID == svc.ID } → return true }
+func TestProdOps_LTPRODDELETE_AServiceTheLaunchDidNotImportStays(t *testing.T) {
+	dir := t.TempDir()
+	seedProdOpsState(t, dir, topology.LaunchStatusLaunched)
+	admin := prodOpsAdminMock(t)
+
+	result, _, _ := handleLaunchProdOps(context.Background(), "src-proj", platform.NewMock(), nil, WorkflowInput{
+		ProductionProjectName: "myapp-prod",
+		ProdOperation:         "delete-service",
+		TargetService:         "db",
+		LaunchKey:             "key-123",
+		ConfirmDestructive:    &DestructiveAck{Operation: "prod-delete-service", AcknowledgedTargets: []string{"db"}},
+	}, dir, "")
+
+	if len(admin.DeletedServiceIDs) != 0 {
+		t.Errorf("deleted %v, a database this launch did not import", admin.DeletedServiceIDs)
+	}
+	body := getTextContent(t, result)
+	for _, want := range []string{"zcp did not import service", "they delete it in the Zerops app", "imported into it: app"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the answer lacks %q: %s", want, body)
+		}
+	}
+}

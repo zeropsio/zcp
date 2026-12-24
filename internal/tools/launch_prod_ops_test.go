@@ -20,6 +20,7 @@ func seedProdOpsState(t *testing.T, stateDir string, status topology.LaunchProdu
 		TargetProjectName: "myapp-prod",
 		TargetProjectID:   "prod-proj-123",
 		Status:            status,
+		ImportedServices:  []importedServiceEntry{{ID: "svc-app", Name: "app"}},
 	}
 	if err := writeLaunchState(stateDir, state); err != nil {
 		t.Fatalf("writeLaunchState: %v", err)
