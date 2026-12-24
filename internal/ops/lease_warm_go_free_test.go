@@ -53,9 +53,9 @@ func (s goReleaseServer) Do(req *http.Request) (*http.Response, error) {
 	return s.Client().Do(to)
 }
 
-// A release is named only when go.dev names one.
+// LP-WARM-GORELEASE: a release is named only when go.dev names one.
 // witness: internal/ops/lease_warm_go.go | goReleaseLine.MatchString(first) { → first != "" {
-func TestLeaseWarmGo_ReadsOnlyARelease(t *testing.T) {
+func TestLeaseWarmGo_LPWarmGoRelease_ReadsOnlyARelease(t *testing.T) {
 	t.Parallel()
 	for body, tc := range map[string]struct {
 		status int
