@@ -1,0 +1,515 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// deployEnd is one way a deploy can end: the word its version has once the
+// push ran, and what else happened.
+type deployEnd struct {
+	name, word string
+	// failedPipeline is a version whose build Zerops marked as failed.
+	failedPipeline bool
+	// unread is a version zcp may not read.
+	unread bool
+	push   pushFate
+}
+
+// pushFate is what became of the push itself.
+type pushFate int
+
+const (
+	pushWent pushFate = iota
+	// pushConfigRefused is a zerops.yaml that Zerops refuses before the push,
+	// told at the last read every door makes before it.
+	pushConfigRefused
+	// pushCut is a session that ended before the upload did.
+	pushCut
+	// pushAnswerLost is a session that ended once the build was asked for.
+	pushAnswerLost
+	// pushEndedAlone is a zcli that ended with an error and left no build.
+	pushEndedAlone
+)
+
+var deployEnds = []deployEnd{
+	{name: "ACTIVE", word: "ACTIVE"},
+	{name: "ACTIVE, a newer version replaced it since", word: "BACKUP"},
+	{name: "BUILD_VALIDATION_FAILED", word: "BUILD_VALIDATION_FAILED"},
+	{name: "BUILD_FAILED", word: "BUILD_FAILED"},
+	{name: "PREPARING_RUNTIME_FAILED", word: "PREPARING_RUNTIME_FAILED"},
+	{name: "DEPLOY_FAILED", word: "DEPLOY_FAILED"},
+	{name: "CANCELED", word: "CANCELED"},
+	{name: "BUILDING, its pipeline marked failed", word: "BUILDING", failedPipeline: true},
+	{name: "BUILDING past the wait", word: "BUILDING"},
+	{name: "a word zcp does not know", word: "SOME_NEW_WORD"},
+	{name: "not read", word: "ACTIVE", unread: true},
+	{name: "sent, the answer lost", word: "ACTIVE", push: pushAnswerLost},
+	{name: "the push cut before its upload", push: pushCut},
+	{name: "zcli ended before a build", push: pushEndedAlone},
+	{name: "Zerops refused the configuration", push: pushConfigRefused},
+}
+
+// deployDoor is one way code is sent, or a version put up, to one kind of
+// target. tell answers how it told end and what it wrote down of the attempt;
+// cannot says why an end does not happen there.
+type deployDoor struct {
+	name   string
+	cannot func(end deployEnd) string
+	tell   func(t *testing.T, p *deployEndProject) any
+}
+
+var deployDoors = []deployDoor{
+	{name: "ssh to a stage", tell: pushOverSSH("appstage")},
+	{name: "ssh to a stage, taken up", cannot: neverKept, tell: takenUpSSH("appstage")},
+	{name: "ssh to its own service", tell: pushOverSSH("appdev")},
+	{name: "ssh to its own service, taken up", cannot: neverKept, tell: takenUpSSH("appdev")},
+	{name: "ssh to a pool", tell: pushOverSSH("webpool")},
+	{name: "ssh to a pool, taken up", cannot: neverKept, tell: takenUpSSH("webpool")},
+	{name: "batch to a stage", tell: pushInBatch("appstage")},
+	{name: "batch to its own service", tell: pushInBatch("appdev")},
+	{name: "batch to a pool", tell: pushInBatch("webpool")},
+	{name: "laptop to a stage", cannot: notOnALaptop, tell: pushFromLaptop("appstage")},
+	{name: "laptop to a stage, taken up", cannot: neverKept, tell: takenUpLaptop("appstage")},
+	{name: "laptop to a pool", cannot: notOnALaptop, tell: pushFromLaptop("webpool")},
+	{name: "laptop to a pool, taken up", cannot: neverKept, tell: takenUpLaptop("webpool")},
+	{name: "an older version", cannot: notWithoutABuild, tell: putUp("av-old", false)},
+	{name: "an older version, taken up", cannot: keptWithoutABuild, tell: putUp("av-old", true)},
+	{name: "the newest version again", cannot: notWithoutABuild, tell: putUp(appVersionLatest, false)},
+	{name: "the newest version again, taken up", cannot: keptWithoutABuild, tell: putUp(appVersionLatest, true)},
+	{name: "the supervisor's redeploy", tell: supervisorsRedeploy},
+	{name: "git push", cannot: notByGit, tell: pushByGit(false)},
+	{name: "git push, taken up", cannot: notByGit, tell: pushByGit(true)},
+}
+
+func neverKept(end deployEnd) string {
+	if end.push != pushWent {
+		return "a deploy is kept once its push went through, and then its build's end is all there is"
+	}
+	return ""
+}
+
+func notOnALaptop(end deployEnd) string {
+	if end.push == pushCut {
+		return "zcli runs beside zcp, so no session carries the push"
+	}
+	return ""
+}
+
+func notWithoutABuild(end deployEnd) string {
+	switch {
+	case end.push == pushCut, end.push == pushEndedAlone:
+		return "no zcli runs"
+	case end.word == "BACKUP", end.failedPipeline:
+		return "the end of the process that puts the version up is read, not the version"
+	case end.word != "" && platform.ReadVersionStatus(end.word).Failed() && end.word != "DEPLOY_FAILED":
+		return "nothing is built"
+	}
+	return ""
+}
+
+func keptWithoutABuild(end deployEnd) string {
+	return cmp.Or(neverKept(end), notWithoutABuild(end))
+}
+
+func notByGit(end deployEnd) string {
+	if end.push != pushWent {
+		return "no build follows a git push that failed, and git's own words tell why"
+	}
+	return ""
+}
+
+// deployEndProject is a project where a deploy comes to end.
+type deployEndProject struct {
+	end      deployEnd
+	stateDir string
+	client   *platform.Mock
+	logs     platform.LogFetcher
+}
+
+const (
+	deployEndDir   = "/var/www"
+	deployEndWords = "error: the push's"
+)
+
+var (
+	errDeployEndRefused = platform.NewPlatformError(platform.ErrPermissionDenied, "this key may not read the service", "")
+	deployEndAuth       = &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
+	deployEndIDs        = map[string]string{"appdev": "svc-dev", "appstage": "svc-stage", "webpool": "svc-pool"}
+)
+
+// newDeployEndProject is a pair on a shared code volume, deployed before and
+// delivered by git push, beside a dev pool. A work session holds all three.
+func newDeployEndProject(t *testing.T, end deployEnd, stateDir string) *deployEndProject {
+	t.Helper()
+	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+		Hostname: "appdev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}},
+		GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationActions, RemoteURL: "https://example.test/app.git",
+		CodeVolume: &topology.CodeVolume{Hostname: "appcode", MountPath: "/var/www/app"}, BootstrappedAt: "2026-01-01", FirstDeployedAt: "2026-01-01",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := workflow.SaveWorkSession(stateDir, workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"appdev", "appstage", "webpool"})); err != nil {
+		t.Fatal(err)
+	}
+	service := func(name, runs string) platform.ServiceStack {
+		return platform.ServiceStack{ID: deployEndIDs[name], Name: name, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: runs, ServiceStackTypeCategoryName: "USER"}}
+	}
+	client := platform.NewMock().WithPushes(make(chan struct{})).WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
+		WithProject(&platform.Project{ID: "proj-1", Name: "demo"}).
+		WithServices([]platform.ServiceStack{service("appdev", "nodejs@22"), service("appstage", "nodejs@22"), service("webpool", "swarm@1")})
+	for _, id := range deployEndIDs {
+		client.WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + id, Status: platform.ProcessStatusFinished})
+	}
+	if end.push == pushConfigRefused {
+		client.WithError("NextAppVersionSequence", platform.NewPlatformError(platform.ErrInvalidZeropsYml, "run.start: unknown field", "Fix zerops.yaml."))
+	}
+	stamp := time.Now().Add(time.Minute).Format(time.RFC3339)
+	line := func(tag, message string) *platform.MockLogFetcher {
+		return platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{ID: message, Facility: "local0", Severity: "Error", Timestamp: stamp, Tag: tag, Message: message}})
+	}
+	return &deployEndProject{end: end, stateDir: stateDir, client: client, logs: standupLogSource{
+		"": line("zbuilder@av-1", "error: the build's"), "svc-dev": line("", "error: the container's"), "svc-stage": line("", "error: the container's"), "svc-pool": line("", "error: the container's"),
+	}}
+}
+
+// pushed is what Zerops shows once a push to target went through.
+func (p *deployEndProject) pushed(target string) {
+	if p.end.word == "" {
+		return
+	}
+	at := time.Now().Format(time.RFC3339)
+	version := platform.AppVersionEvent{ID: "av-1", ProjectID: "proj-1", ServiceStackID: deployEndIDs[target], Source: "CLI", Sequence: 2,
+		Status: platform.ReadVersionStatus(p.end.word), Created: at, Build: &platform.BuildInfo{PipelineStart: &at}}
+	if p.end.failedPipeline {
+		version.Build.PipelineFailed = &at
+	}
+	p.client.WithServiceAppVersions(version.ServiceStackID, []platform.AppVersionEvent{version})
+	if p.end.unread {
+		p.client.WithError("ListServiceAppVersions", errDeployEndRefused)
+	}
+}
+
+// ssh is the dev service whose zcli pushes to target.
+func (p *deployEndProject) ssh(target string) *deployEndSSH {
+	return &deployEndSSH{fate: p.end.push, pushed: func() { p.pushed(target) }}
+}
+
+type deployEndSSH struct {
+	fate   pushFate
+	pushed func()
+}
+
+var errDeployEndSession = errors.New("ssh appdev: exit status 255")
+
+func (s *deployEndSSH) ExecSSH(ctx context.Context, _, command string) ([]byte, error) {
+	switch {
+	case strings.Contains(command, "ZCP_PUSH_RC="):
+		if s.fate == pushEndedAlone {
+			return []byte("ZCP_PUSH_RC=1\n" + deployEndWords), nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	case strings.Contains(command, "zcli") && strings.Contains(command, " push "):
+		if s.fate == pushCut {
+			return []byte(deployEndWords), errDeployEndSession
+		}
+		s.pushed()
+		if s.fate == pushAnswerLost {
+			return []byte("BUILD ARTEFACTS READY TO DEPLOY"), errDeployEndSession
+		}
+		return []byte("ok"), nil
+	case strings.Contains(command, "rev-parse"):
+		return nil, errStubSSHNoRepo
+	case strings.Contains(command, "@@zcp-devsup "):
+		return []byte("@@zcp-devsup declaration 1\n@@zcp-devsup version 127\n"), nil // no supervisor there
+	case strings.Contains(command, "@@zcp code-volume "):
+		return []byte("@@zcp code-volume filled"), nil
+	}
+	return []byte("ok"), nil
+}
+
+func (s *deployEndSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+func (s *deployEndSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+func pushOverSSH(target string) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		return resultText(t, runDeploySSHZCLIPush(t.Context(), nil, p.client, okHTTP, p.ssh(target), deployEndAuth, p.logs, runtime.Info{InContainer: true}, "proj-1", p.stateDir, "zerops.yml",
+			DevsupSource{}, nil, DeploySSHInput{SourceService: "appdev", TargetService: target, Setup: "prod"}))
+	}
+}
+
+func pushInBatch(target string) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		d := batchDeployer{client: p.client, httpClient: okHTTP, projectID: "proj-1", sshDeployer: p.ssh(target), authInfo: deployEndAuth, logFetcher: p.logs,
+			rtInfo: runtime.Info{InContainer: true}, stateDir: p.stateDir, keep: true}
+		entry := d.deploy(t.Context(), nil, []ops.DeployBatchTarget{{SourceService: "appdev", TargetService: target, Setup: "prod", ConfigFile: "zerops.yml"}}, nil).Entries[0]
+		if entry.Result != nil {
+			return entry.Result
+		}
+		return entry
+	}
+}
+
+// deployEndZCLI is the laptop's zcli: it returns once the build ended.
+type deployEndZCLI struct {
+	end    deployEnd
+	pushed func()
+}
+
+func (deployEndZCLI) LookPath(string) (string, error) { return "/usr/local/bin/zcli", nil }
+
+func (z deployEndZCLI) Run(context.Context, []string, string, ...string) (stdout, stderr string, err error) {
+	z.pushed()
+	status := platform.ReadVersionStatus(z.end.word)
+	if z.end.push != pushWent || z.end.failedPipeline || status.Failed() || status.Cancelled() || status.InProgress() {
+		return "", deployEndWords, errors.New("exit status 1")
+	}
+	return "", "", nil
+}
+
+func pushFromLaptop(target string) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		defer ops.OverrideRunnerForTest(deployEndZCLI{end: p.end, pushed: func() { p.pushed(target) }})()
+		dir := t.TempDir()
+		if err := os.WriteFile(dir+"/zerops.yaml", []byte("zerops:\n  - setup: prod\n    build:\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      start: node .\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterDeployLocal(srv, p.client, okHTTP, "proj-1", deployEndAuth, p.logs, p.stateDir, testDeployEngine(t), nil)
+		return getTextContent(t, callTool(t, srv, "zerops_deploy", map[string]any{"targetService": target, "setup": "prod", "workingDir": dir, "breakGlass": true}))
+	}
+}
+
+// triggered is the record a zcp leaves of its deploy to target.
+func triggered(mode, source, target string) ops.KeptDeploy {
+	runs, sent := "nodejs@22", fmt.Sprintf("Build triggered from %s to %s via SSH", source, target)
+	if target == "webpool" {
+		runs = "swarm@1"
+	}
+	if mode == "local" {
+		sent = fmt.Sprintf("Build triggered for %s via zcli push", target)
+	}
+	if target == "webpool" {
+		sent += ops.PoolDeployNote(target, "")
+	}
+	return ops.KeptDeploy{BuildFrom: 1, BuildID: "av-1", Result: &ops.DeployResult{Status: "BUILD_TRIGGERED", Mode: mode, SourceService: source, TargetService: target,
+		TargetServiceID: deployEndIDs[target], TargetServiceType: runs, ReachesNewContainersOnly: target == "webpool",
+		Message: sent, MonitorHint: "Build runs asynchronously. Poll zerops_events for build/deploy FINISHED status."}}
+}
+
+func (p *deployEndProject) takenUp(t *testing.T, tool string, ssh ops.SSHDeployer, steps any) any {
+	t.Helper()
+	kept := keepSteps(p.stateDir, "proj-1", tool, steps)
+	defer kept.done()
+	finish := KeptCallFinishers(KeptCallDeps{Client: p.client, HTTPClient: okHTTP, SSH: ssh, LogFetcher: p.logs, ProjectID: "proj-1", StateDir: p.stateDir, RtInfo: runtime.Info{InContainer: true}})
+	return resultText(t, finish[tool](t.Context(), kept))
+}
+
+func deployEndAttempt(strategy string) workflow.DeployAttempt {
+	return workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Setup: "prod", Strategy: strategy}
+}
+
+func takenUpSSH(target string) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		p.pushed(target)
+		return p.takenUp(t, keptDeploySSH, p.ssh(target), deploySSHSteps{Deploy: triggered("ssh", "appdev", target), ConfigFile: "zerops.yml", Attempt: deployEndAttempt(deployStrategyZCLILabel),
+			Input: DeploySSHInput{SourceService: "appdev", TargetService: target, Setup: "prod"}})
+	}
+}
+
+func takenUpLaptop(target string) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		p.pushed(target)
+		return p.takenUp(t, keptDeployLocal, nil, deployLocalSteps{Deploy: triggered("local", "", target), Target: target, WorkingDir: t.TempDir(), Attempt: deployEndAttempt(deployStrategyZCLILabel)})
+	}
+}
+
+// putUp puts version up on appstage: the process that does it ends as the
+// version does.
+func putUp(version string, takenUp bool) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		ends := map[string]string{"ACTIVE": platform.ProcessStatusFinished, "DEPLOY_FAILED": platform.ProcessStatusFailed, "CANCELED": platform.ProcessStatusCanceled, "BUILDING": platform.ProcessStatusRunning}
+		status, known := ends[p.end.word]
+		if !known {
+			status = p.end.word
+		}
+		put := platform.Process{ID: "proc-put", ActionName: "stack.deploy.backup", Status: status, Created: time.Now().Format(time.RFC3339)}
+		from := platform.BuildStatusBackup
+		if version == appVersionLatest {
+			from = platform.BuildStatusDeployFailed
+		}
+		p.client.WithServiceAppVersions("svc-stage", []platform.AppVersionEvent{{ID: "av-old", ServiceStackID: "svc-stage", Status: from.Status(), Sequence: 1}}).
+			WithAppVersionZeropsYaml("av-old", "run:\n  start: node .\n").WithRedeployAppVersionProcess(&put).WithProcess(&put)
+		switch {
+		case p.end.unread:
+			p.client.WithError("GetProcess", errDeployEndRefused)
+		case p.end.push == pushAnswerLost:
+			p.client.WithError("RedeployAppVersion", platform.NewPlatformError(platform.ErrAPITimeout, "Zerops did not answer", ""))
+		case p.end.push == pushConfigRefused:
+			p.client.WithError("RedeployAppVersion", platform.NewPlatformError(platform.ErrInvalidZeropsYml, "run.start: unknown field", "Fix zerops.yaml."))
+		}
+		if !takenUp {
+			return resultText(t, runAppVersion(t.Context(), KeptCallDeps{Client: p.client, HTTPClient: okHTTP, LogFetcher: p.logs, ProjectID: "proj-1", StateDir: p.stateDir, RtInfo: runtime.Info{InContainer: true}},
+				"appstage", "prod", version, "ssh"))
+		}
+		steps := appVersionSteps{Target: "appstage", Attempt: deployEndAttempt(deployStrategyRollbackLabel), Put: &ops.Reactivation{
+			Result:  &ops.DeployResult{Mode: "ssh", TargetService: "appstage", TargetServiceID: "svc-stage", AppVersionID: "av-old"},
+			Process: ops.StartedProcess{ProcessID: "proc-put", Action: "stack.deploy.backup"}, Done: "re-activated appVersion av-old on appstage without a rebuild (stack.deploy.backup)"}}
+		if version == appVersionLatest {
+			steps.Public, steps.Put.Result.AppVersionID, steps.Put.Done = true, "", "Successfully redeployed the built artifact to appstage."
+		}
+		return p.takenUp(t, keptAppVersion, nil, steps)
+	}
+}
+
+func supervisorsRedeploy(t *testing.T, p *deployEndProject) any {
+	t.Helper()
+	return redeployForSupervisor(t.Context(), nil, DevServerDeps{Client: p.client, HTTPClient: okHTTP, ProjectID: "proj-1", SSH: p.ssh("appdev"), StateDir: p.stateDir, AuthInfo: deployEndAuth, LogFetcher: p.logs},
+		"appdev", "prod", "", &migrationTimes{})
+}
+
+func pushByGit(takenUp bool) func(*testing.T, *deployEndProject) any {
+	return func(t *testing.T, p *deployEndProject) any {
+		t.Helper()
+		steps := gitPushSteps{Result: &ops.GitPushResult{Status: "PUSHED"}, Input: DeploySSHInput{TargetService: "appdev", Setup: "prod"}, ConfigFile: "zerops.yml", PushedAt: time.Now().UTC()}
+		p.pushed("appstage")
+		if takenUp {
+			return p.takenUp(t, keptGitPush, nil, steps)
+		}
+		return resultText(t, finishGitPush(t.Context(), KeptCallDeps{Client: p.client, LogFetcher: p.logs, ProjectID: "proj-1", StateDir: p.stateDir, RtInfo: runtime.Info{InContainer: true}}, steps, false, nil, nil))
+	}
+}
+
+// deployTold is one line of the table: what a field of the answer says at end,
+// and the doors that say it.
+type deployTold struct {
+	End   string   `json:"end"`
+	Field string   `json:"field"`
+	Doors []string `json:"doors"`
+	Value any      `json:"value"`
+}
+
+// deployEndNames are the services by their part in a deploy, so that two
+// doors that tell an end alike read alike.
+var deployEndNames = strings.NewReplacer("from appdev", "from SOURCE", "service=\\\"appdev\\\"", "service=\\\"PAIR\\\"", "appstage", "TARGET", "webpool", "TARGET", "appdev", "TARGET",
+	"svc-stage", "TARGET-ID", "svc-pool", "TARGET-ID", "svc-dev", "TARGET-ID")
+
+// told is each field of what door says of end, and under "recorded" what it
+// wrote down of the attempt. The project's state and the services' names are
+// left out: they are the same at every end.
+func (door deployDoor) told(t *testing.T, end deployEnd) map[string]any {
+	t.Helper()
+	if door.cannot != nil {
+		if why := door.cannot(end); why != "" {
+			return map[string]any{"cannot": why}
+		}
+	}
+	var told map[string]any
+	stateDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		said := door.tell(t, newDeployEndProject(t, end, stateDir))
+		if _, isText := said.(string); !isText {
+			raw, err := json.Marshal(said)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said = string(raw)
+		}
+		session, err := workflow.LoadWorkSession(stateDir, os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(slices.Concat(slices.Collect(maps.Values(session.Deploys))...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, recorded := deployEndNames.Replace(said.(string)), deployEndNames.Replace(string(raw))
+		if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimSpace(answer), "}")+`,"recorded":`+recorded+"}"), &told); err != nil {
+			t.Fatalf("%v: %s, %s", err, answer, recorded)
+		}
+		for _, field := range []string{"envelope", "workSessionState", "mode", "sourceService", "targetService", "targetServiceId", "targetServiceType", "target"} {
+			delete(told, field)
+		}
+	})
+	return told
+}
+
+// witness: internal/tools/deploy_poll.go | result.FailedPhase = string(phase) → result.FailedPhase = ""
+func TestDeployEnds_DETable_EveryDoorTellsAnEndAsStored(t *testing.T) {
+	const file = "testdata/deploy_ends.jsonl"
+	var now strings.Builder
+	out := json.NewEncoder(&now)
+	out.SetEscapeHTML(false)
+	for _, end := range deployEnds {
+		var lines []deployTold
+		for _, door := range deployDoors {
+			told := door.told(t, end)
+			for _, field := range slices.Sorted(maps.Keys(told)) {
+				at := slices.IndexFunc(lines, func(l deployTold) bool { return l.Field == field && reflect.DeepEqual(l.Value, told[field]) })
+				if at < 0 {
+					at = len(lines)
+					lines = append(lines, deployTold{End: end.name, Field: field, Value: told[field]})
+				}
+				lines[at].Doors = append(lines[at].Doors, door.name)
+			}
+		}
+		slices.SortStableFunc(lines, func(a, b deployTold) int { return strings.Compare(a.Field, b.Field) })
+		for _, line := range lines {
+			if err := out.Encode(line); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := string(raw)
+	if stored == now.String() {
+		return
+	}
+	for line := range strings.Lines(stored) {
+		if !strings.Contains(now.String(), line) {
+			t.Errorf("told no longer: %s", line)
+		}
+	}
+	for line := range strings.Lines(now.String()) {
+		if !strings.Contains(stored, line) {
+			t.Errorf("told now: %s", line)
+		}
+	}
+	t.Logf("%s as the doors tell now:\n%s", file, now.String())
+}
