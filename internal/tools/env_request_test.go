@@ -144,8 +144,8 @@ func TestEnvTool_Request_OpenAsk_AnswersAlreadyAsked(t *testing.T) {
 	if got.Requested == nil || got.AlreadyAsked != "" {
 		t.Fatalf("the first request: want requested and no alreadyAsked, got %+v", got)
 	}
-	if !strings.Contains(got.NextActions, `If they decline and the app runs without it, call zerops_env action="delete" project=true`) {
-		t.Errorf("the first request does not say what takes a declined key back: %s", got.NextActions)
+	if !strings.Contains(got.NextActions, "If they decline, no later hand-over asks for it") || strings.Contains(got.NextActions, "delete") {
+		t.Errorf("the first request does not say what a decline does, or still orders a delete: %s", got.NextActions)
 	}
 	after := time.Now().UTC()
 	for _, again := range []map[string]any{nil, {"replace": true, "replaceWhy": "it is not in Google's format"}} {

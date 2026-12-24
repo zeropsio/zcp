@@ -169,14 +169,14 @@ func withdrawnAskWords(keys []string) string {
 }
 
 // declinedWords is what the agent does once the person declines a Shared value
-// its app then runs without: zcp hears nothing of the answer, so until this
-// call a hand-over still brings the value, empty (askedValues). "" for any
-// other ask.
+// its app then runs without: the Mate's server tells zcp (zcp ask declined), so
+// the next hand-over leaves it out, and only a Draft already handed over still
+// brings it, empty (askedValues). "" for any other ask.
 func declinedWords(req *ops.EnvRequestResult) string {
 	if req.Scope != ops.EnvRequestScopeShared || req.Replace {
 		return ""
 	}
-	return fmt.Sprintf("If they decline and the app runs without it, call zerops_env action=\"delete\" project=true variables=[%q] at once, so no Draft asks for it in another environment, and hand over again a Draft handed over since you asked. ", req.Key)
+	return "If they decline, no later hand-over asks for it in another environment: only a Draft handed over since you asked needs handing over again. "
 }
 
 // vaultPlace is where a requested value goes, as the answer message names it:

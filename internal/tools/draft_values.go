@@ -776,7 +776,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 			line += " A secret drawn at random is drawn anew in each."
 		}
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !w.byHand[key] }); len(byHand) > 0 {
-			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either. One you asked the person for here, they declined, and the app runs without: zerops_env action=\"delete\" project=true with its name, then hand over again, and it is asked for nowhere.", namedKeys(byHand))
+			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either.", namedKeys(byHand))
 		}
 		said = append(said, line)
 	}

@@ -144,8 +144,8 @@ func TestDraftValues_DVDeclined_AValueAPersonDeclinedLeavesTheDraftOnceDeleted(t
 	if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
 		t.Fatal(err)
 	}
-	if answer := lab.handOverWith(client); !strings.Contains(answer.Message, "action=\"delete\" project=true") {
-		t.Errorf("answer = %q, want the call that takes a declined value back", answer.Message)
+	if answer := lab.handOverWith(client); strings.Contains(answer.Message, "delete") {
+		t.Errorf("answer = %q, want no delete ordered: the Mate's server tells zcp of a decline", answer.Message)
 	}
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
