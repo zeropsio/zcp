@@ -6310,7 +6310,8 @@ service, by its reference, its name or its address:
 A value left out is written and asked for as a secret set by hand is, empty in the project's vault
 and left out of a service's, and the header says which service it names, that it takes the address of
 what the environment uses in its place, and which variables beside it (a port, a user) were set for
-the service left out and are carried as they are. A comma list keeps its other addresses. A variable
+the service left out and are carried as they are. A list of addresses keeps the others; any other text
+with commas (JSON, a connection string to several hosts) is left whole. A variable
 holding only the public address of what the Mate alone runs, a link to its UI, is left out and said,
 and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
 the person (`bundle.vaultWriter.without`).
@@ -6322,8 +6323,13 @@ The answer and the change's description say what is corrected. The correction le
 
 - a value a person wrote on the Draft's branch;
 - the value a running Stage or Production already holds: the tier is what an environment is made from,
-  and the answer says that the environment's own value stays;
-- a service the tier lists itself, whatever this Mate's composition says.
+  and the answer says that the environment's own value stays, with nothing asked for it;
+- a service the tier lists itself, on `main` or on the Draft's branch, whatever this Mate's
+  composition says;
+- a part the Draft takes out of the tier.
+
+A lone word equal to the name of a service the tier leaves out reads as its address here too, so a
+word a person puts back and merges is left for a person again by the next Draft.
 
 Two open Drafts may both hold the correction. The one that merges second takes main's tier with its
 own values added, one vault value at a time (`bundle.KeepTierEdits`), so nobody is asked to choose

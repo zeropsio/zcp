@@ -3,6 +3,7 @@ package bundle
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -15,7 +16,9 @@ import (
 // value for a person to set and says which service it names (unsetValue.names)
 // — by a reference, an address on the project network or a public one, or the
 // hostname alone, which stands for the service here since the project runs one
-// of that name (SMTP_HOST: mailpit). A list keeps its other addresses.
+// of that name (SMTP_HOST: mailpit). A list of addresses keeps the others; any
+// other text is left whole, since a piece of a JSON text or of a connection
+// string is a value nobody wrote.
 //
 // A value that is nothing but the public address of what only this Mate runs is
 // the exception that asks for nothing: a link to a page of the Mate's own (the
@@ -55,6 +58,10 @@ func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 	return "", false
 }
 
+// listedAddress is one address of a list: a host or a reference to one, with an
+// http scheme, a port and a path or not.
+var listedAddress = regexp.MustCompile(`^\s*(?:https?://)?(?:[\w.-]|\$\{\w+\})+(?::(?:\d+|\$\{\w+\}))?(?:/[\w./-]*)?\s*$`)
+
 // without is value less the addresses of a list that name a service the tier
 // leaves out; names is that service when nothing of the value is left, and
 // public reports that every address of it is a link absentIn calls public.
@@ -72,7 +79,8 @@ func (w vaultWriter) without(value string) (rest, names string, public bool) {
 		return host != ""
 	})
 	public = links == len(items)
-	if len(kept) == 0 || len(kept) == len(items) || strings.Contains(value, "=") {
+	other := slices.ContainsFunc(items, func(item string) bool { return !listedAddress.MatchString(item) })
+	if len(kept) == 0 || len(kept) == len(items) || other {
 		return "", names, public
 	}
 	return strings.TrimSpace(strings.Join(kept, ",")), "", false

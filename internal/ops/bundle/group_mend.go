@@ -110,8 +110,7 @@ func setTierVaultValue(body, from, host, key string) (string, error) {
 	}
 	before, parsed := tierParts(body)
 	after, read := tierParts(edited)
-	if holder := vaultHolder(before[host], host); holder != nil {
-		vault, _ := holder["vault"].(map[string]any)
+	if vault, held := vaultHolder(before[host], host)["vault"].(map[string]any); held {
 		given := tierVaults(from)[host]
 		if host == "" {
 			given = tierProjectVault(from)

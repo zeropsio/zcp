@@ -4,6 +4,7 @@ package tools
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // witness: internal/tools/draft_values.go | body := w.mend(t, edited.body, comp.environmentKeys[t.path]) → body := edited.body
-// witness: internal/tools/draft_values.go | 		case t.theirs[entry] || stands != onMain: → 		case false:
+// witness: internal/tools/draft_values.go | case t.theirs[entry] || stands != onMain: → case false && (t.theirs[entry] || stands != onMain):
 // witness: internal/tools/draft_values.go | parents = append(parents, onMain) → parents = append(parents, nil)
 func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *testing.T) {
 	t.Parallel()
@@ -39,6 +40,10 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 		}
 	}
 	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage: wrong[stage], production: wrong[production], mate: wrong[mate]})
+	// The Draft's branch in the recipe repository begins with a person's commit.
+	persons := strings.Replace(wrong[mate], "1025", "2525", 1)
+	lab.hq.git(t.Context(), lab.hq.repoDir(labApp, hq.RecipeRepo), "branch", "words", "main")
+	lab.editRecipeBranch(mate, func(body string) (string, error) { return strings.Replace(body, "1025", "2525", 1), nil })
 	lab.pushBranch("words", map[string]string{"worker.js": "\n"})
 	opened, text, isError := lab.openChangeFrom("words", "Show the words")
 	if isError {
@@ -56,7 +61,7 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 		return body
 	}
 	files := lab.hq.recipeFiles("words")
-	for path, want := range map[string]string{stage: corrected(stage), production: corrected(production), mate: wrong[mate]} {
+	for path, want := range map[string]string{stage: corrected(stage), production: corrected(production), mate: persons} {
 		if files[path] != want {
 			t.Errorf("the Draft holds %s as\n%s\nwant\n%s", path, files[path], want)
 		}
@@ -77,6 +82,23 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 		t.Errorf("the description says %q, want %q once", body, described)
 	}
 
+	// A value a person gives back there, main still wrong, is theirs.
+	give := func(from, to string) {
+		t.Helper()
+		lab.editRecipeBranch(stage, func(body string) (string, error) { return strings.Replace(body, from, to, 1), nil })
+	}
+	const left, given = "SMTP_HOST: {value: \"\", sensitive: true}", "SMTP_HOST: mailpit"
+	give(left, given)
+	lab.handOverWith(client)
+	files = lab.hq.recipeFiles("words")
+	if got := bundle.TierVaultValue(files[stage], "", "SMTP_HOST"); got != "mailpit" {
+		t.Errorf("the next hand-over wrote %q over the value a person gave Stage", got)
+	}
+	if files[production] != corrected(production) {
+		t.Errorf("the next hand-over left production as\n%s", files[production])
+	}
+	give(given, left)
+
 	// Another Draft with the same correction merges, with a value of its own.
 	sibling, err := bundle.AddTierServiceVault(strings.Replace(corrected(stage), "\n", "\n# another pass\n", 1), "project:\n  vault:\n    SIBLING: \"1\"\n", "", []string{"SIBLING"})
 	if err != nil {
@@ -95,18 +117,6 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 	if got := lab.hq.recipeFiles("words")[stage]; got != sibling {
 		t.Errorf("beside another Draft's same correction Stage reads\n%s\nwant\n%s", got, sibling)
 	}
-
-	lab.editRecipeBranch(stage, func(body string) (string, error) {
-		return strings.Replace(body, "SMTP_HOST: {value: \"\", sensitive: true}", "SMTP_HOST: mailpit", 1), nil
-	})
-	lab.handOverWith(client)
-	files = lab.hq.recipeFiles("words")
-	if got := bundle.TierVaultValue(files[stage], "", "SMTP_HOST"); got != "mailpit" {
-		t.Errorf("the next hand-over wrote %q over the value a person gave Stage", got)
-	}
-	if files[production] != corrected(production) {
-		t.Errorf("the next hand-over left production as\n%s", files[production])
-	}
 }
 
 // witness: internal/tools/draft_values.go | mend.kept, _ = bundle.EnvironmentHolds(environment, m.Host, m.Key) → _ = environment
@@ -124,8 +134,46 @@ func TestDraftValues_DVMendKept_TheRunningEnvironmentsOwnValueIsSaid(t *testing.
 		}
 		write := draftWrite{}
 		write.mend(valueTier{path: hq.RecipeTierPaths[hq.RecipeTierStage], main: main, held: main, mends: mends}, main, environment)
-		if said := write.mendWords(); strings.Contains(said, "already has its own value of it, which stays") != held {
+		if said := write.mendWords(); strings.Contains(said, "already has its own value of it, which stays") != held || strings.Contains(said, "Mate itself asks for it") == held {
 			t.Errorf("with the key held %t the answer says %q", held, said)
+		}
+	}
+}
+
+// witness: internal/tools/draft_values.go | stands, _, placed := entry.in(body) → stands, _, placed := entry.in(body); placed = true
+// witness: internal/tools/draft_values.go | (m.written || !written) { → (m.written || !written || true) {
+// witness: internal/tools/draft_values.go | return without(value, slices.Concat(runs, branch)) → return without(value, slices.Concat(runs, branch[:0]))
+func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
+	t.Parallel()
+	const worker = "  - hostname: worker\n    type: nodejs@22\n"
+	const main = "services:\n" + worker + "    vault:\n      MAIL_URL: mailpit\n  - hostname: api\n    type: nodejs@22\n"
+	without := func(value string, runs []string) (rest, names string, public bool) {
+		if slices.Contains(runs, "mailpit") {
+			return value, "", false
+		}
+		return "", "mailpit", false
+	}
+	for name, tt := range map[string]struct {
+		held string
+		want []string
+	}{
+		"as main lists them":         {held: main, want: []string{"MAIL_URL"}},
+		"the Draft takes worker out": {held: "services:\n  - hostname: api\n    type: nodejs@22\n"},
+		"the Draft adds the service": {held: main + "  - hostname: mailpit\n    type: alpine@3.21\n"},
+	} {
+		mends, err := tierMends(main, tt.held, without)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write := draftWrite{}
+		body := write.mend(valueTier{main: main, held: tt.held, mends: mends}, tt.held, nil)
+		if got := write.mendedKeys(false); !slices.Equal(got, tt.want) || (body == tt.held) != (len(tt.want) == 0) {
+			t.Errorf("%s: corrects %q in\n%s\nwant %q", name, got, body, tt.want)
+		}
+		again := draftWrite{}
+		again.mend(valueTier{main: main, held: body, mends: mends}, body, nil)
+		if corrects, wrote := again.mendedKeys(false), again.mendedKeys(true); !slices.Equal(corrects, tt.want) || len(wrote) > 0 {
+			t.Errorf("%s: the next hand-over corrects %q and writes %q, want %q and nothing", name, corrects, wrote, tt.want)
 		}
 	}
 }

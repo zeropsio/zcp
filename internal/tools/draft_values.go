@@ -180,7 +180,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the recipe repository's tiers", err), nil
 		}
 	}
-	carry := draftCarry{read: true, services: slices.Sorted(maps.Keys(wrote.services)), keys: wrote.carried(), mended: wrote.mendedKeys()}
+	carry := draftCarry{read: true, services: slices.Sorted(maps.Keys(wrote.services)), keys: wrote.carried(), mended: wrote.mendedKeys(false)}
 	if len(wrote.files) > 0 {
 		if err := joinRecipeToDraft(ctx, comp.hqc, d.number, cmp.Or(d.title, "Add variables"), d.branch); err != nil {
 			var said *platform.PlatformError
@@ -330,7 +330,7 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			}
 		}
 		tier.services = lackedServices(comp, main, file.Body)
-		if tier.mends, err = bundle.TierMends(main, comp.tierWithout[file.Path]); err != nil {
+		if tier.mends, err = tierMends(main, held, comp.tierWithout[file.Path]); err != nil {
 			return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 		}
 		for _, host := range services {
@@ -344,6 +344,18 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 		out.of = append(out.of, tier)
 	}
 	return out, nil
+}
+
+// tierMends are what main's tier holds of a service that neither it nor held,
+// the same tier on the Draft's branch, runs.
+func tierMends(main, held string, without func(string, []string) (string, string, bool)) ([]bundle.TierMend, error) {
+	if without == nil {
+		return nil, nil
+	}
+	branch := bundle.TierHostnames(held)
+	return bundle.TierMends(main, func(value string, runs []string) (rest, names string, public bool) {
+		return without(value, slices.Concat(runs, branch))
+	})
 }
 
 // entries are the entries a hand-over may write to the tier: the variables
@@ -792,21 +804,25 @@ type draftWrite struct {
 }
 
 // draftMend is one value the Draft corrects in main's tier: kept is whether the
-// environment made from it holds the key, whose value then stays, and failed
-// why zcp could not write it.
+// environment made from it holds the key, whose value then stays, written
+// whether this hand-over wrote it, and failed why zcp could not.
 type draftMend struct {
 	bundle.TierMend
-	kept   bool
-	failed error
+	kept, written bool
+	failed        error
 }
 
 // mend corrects in body what main's t holds of a service t does not run, and
 // keeps each for the answer: a value the branch already corrected is one, and
-// one a person wrote there is theirs.
+// one a person wrote there is theirs. A service the branch no longer lists took
+// its values with it.
 func (w *draftWrite) mend(t valueTier, body string, environment map[string][]string) string {
 	for _, m := range t.mends {
 		entry := branchEntry{m.Host, m.Key}
-		stands, _, _ := entry.in(body)
+		stands, _, placed := entry.in(body)
+		if !placed {
+			continue
+		}
 		onMain, _, _ := entry.in(t.main)
 		mend := draftMend{TierMend: m}
 		switch {
@@ -815,6 +831,7 @@ func (w *draftWrite) mend(t valueTier, body string, environment map[string][]str
 			continue
 		default:
 			body, mend.failed = m.In(body)
+			mend.written = mend.failed == nil
 		}
 		mend.kept, _ = bundle.EnvironmentHolds(environment, m.Host, m.Key)
 		if w.mends == nil {
@@ -825,12 +842,13 @@ func (w *draftWrite) mend(t valueTier, body string, environment map[string][]str
 	return body
 }
 
-// mendedKeys are the variables the Draft corrects, by name.
-func (w *draftWrite) mendedKeys() []string {
+// mendedKeys are the variables the Draft corrects, by name, those this hand-over
+// wrote alone for written.
+func (w *draftWrite) mendedKeys(written bool) []string {
 	keys := map[string]bool{}
 	for _, mends := range w.mends {
 		for _, m := range mends {
-			if m.failed == nil {
+			if m.failed == nil && (m.written || !written) {
 				keys[m.Key] = true
 			}
 		}
@@ -860,6 +878,8 @@ func (w *draftWrite) mendWords() string {
 				line += ": this Draft takes that address out and keeps the others."
 			case m.Public:
 				line += ": this Draft takes it out, and nobody is asked for one."
+			case m.kept:
+				line += ": this Draft takes it out, and nobody is asked for one there."
 			case m.Host != "":
 				line += fmt.Sprintf(": this Draft takes it out. Tell the person what to set there: %s. After the merge ask with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", absentInstead, m.Host, m.Key)
 			default:
@@ -1044,7 +1064,7 @@ func (w *draftWrite) carried() []string {
 // reviews the Draft, and the trailer.
 func (w *draftWrite) message() string {
 	mended := ""
-	if keys := w.mendedKeys(); len(keys) > 0 {
+	if keys := w.mendedKeys(true); len(keys) > 0 {
 		mended = "Main's tiers gave " + strings.Join(keys, ", ") + " the address of a service the environment does not run."
 	}
 	switch {

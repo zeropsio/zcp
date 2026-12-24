@@ -13,6 +13,7 @@ import (
 // does not leaves it for a person to set and says what it names.
 //
 // witness: internal/ops/bundle/group_absent.go | 	if len(t.absent) == 0 { → 	if len(t.absent) >= 0 {
+// witness: internal/ops/bundle/group_absent.go | len(kept) == len(items) || other { → len(kept) == len(items) || other && false {
 func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testing.T) {
 	t.Parallel()
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
@@ -30,6 +31,7 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 		{name: "development only, by reference", value: "${mailpit_hostname}", names: "mailpit", stage: asked, production: asked},
 		{name: "development only, by its public address", value: "https://mailpit-a012-8025.prg1.zerops.app", names: "mailpit", stage: leftOut, production: leftOut},
 		{name: "development only, one of a list", value: "https://shop.example,https://mailpit-a012-8025.prg1.zerops.app", stage: carried, production: carried, stageValue: "https://shop.example"},
+		{name: "development only, in a connection string", value: "smtp://mailpit:1025,db:5432/app", names: "mailpit", stage: asked, production: asked},
 		{name: "development only, its page", value: "https://mailpit-a012-8025.prg1.zerops.app/inbox", names: "mailpit", stage: leftOut, production: leftOut},
 		{name: "development only, among others by spaces", value: "https://shop.example https://mailpit-a012-8025.prg1.zerops.app", names: "mailpit", stage: asked, production: asked},
 		{name: "replaced on production, by its public address", value: "https://search-a012-7700.prg1.zerops.app", names: "search", stage: carried, production: asked},
