@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -48,16 +49,24 @@ func (w *mainsWorld) read() hq.MateRead {
 	return hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "code", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &main}}})
 }
 
+// live starts zcp's pass on the state directory dir.
 func (w *mainsWorld) live(dir string) {
 	ctx, stop := context.WithCancel(w.t.Context())
 	l := &mainsLife{mainsWorld: w, outsideLife: &outsideLife{at: w.outside}, reads: make(chan hq.MateRead, 8), mains: NewPreviewMains()}
 	l.stop = func() { stop(); close(l.reads) }
-	l.next = func() { l.finish(); w.live(dir) }
 	w.lock.Lock()
 	w.life = l
 	w.lock.Unlock()
 	d := previewTestDeps(w.t)
 	d.client, d.httpClient, d.stateDir = l, l, dir
+	l.next = func() {
+		next := w.t.TempDir()
+		if err := os.CopyFS(next, os.DirFS(dir)); err != nil {
+			w.t.Error(err)
+		}
+		l.finish()
+		w.live(next)
+	}
 	l.reads <- w.read()
 	go func() {
 		select {
@@ -103,6 +112,21 @@ func (l *mainsLife) GetService(ctx context.Context, id string) (*platform.Servic
 func (l *mainsLife) GetServiceEnv(ctx context.Context, id string) ([]platform.ServiceEnvVar, error) {
 	return askZerops(l.outsideLife, "variables", func() ([]platform.ServiceEnvVar, error) {
 		return l.Mock.GetServiceEnv(ctx, id)
+	})
+}
+
+func (l *mainsLife) GetProjectEnv(ctx context.Context, id string) ([]platform.ProjectEnvVar, error) {
+	return askZerops(l.outsideLife, "shared", func() ([]platform.ProjectEnvVar, error) {
+		return l.Mock.GetProjectEnv(ctx, id)
+	})
+}
+
+func (l *mainsLife) CreateProjectEnv(ctx context.Context, _, key, value string, _ bool) (*platform.Process, error) {
+	return askZerops(l.outsideLife, "set", func() (*platform.Process, error) {
+		l.WithProjectEnv([]platform.ProjectEnvVar{{ID: "shared", Key: key, Content: value}})
+		process := &platform.Process{ID: "set", Status: platform.ProcessStatusFinished}
+		l.WithProcess(process)
+		return process, nil
 	})
 }
 
@@ -169,9 +193,11 @@ func (l *mainsLife) EnableSubdomainAccess(ctx context.Context, id string) (*plat
 	})
 }
 
-func (l *mainsLife) RestartService(context.Context, string) (*platform.Process, error) {
+func (l *mainsLife) RestartService(ctx context.Context, _ string) (*platform.Process, error) {
 	return askZerops(l.outsideLife, "restart", func() (*platform.Process, error) {
-		l.brought = time.Now()
+		if held, _ := l.Mock.GetProjectEnv(ctx, "project"); len(held) > 0 {
+			l.brought = time.Now()
+		}
 		process := &platform.Process{ID: "restart", Status: platform.ProcessStatusFinished}
 		l.WithProcess(process)
 		return process, nil
@@ -232,7 +258,6 @@ func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string,
 		w.versions(platform.AppVersionStatusActive)
 		w.serve(t.Context(), "main", w.version())
 		w.update(t.Context(), "main", func(svc *platform.ServiceStack) { svc.SubdomainAccess = true })
-		w.WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
 		w.tier = `{"state":"present","mainHead":"` + w.main + `","importYaml":` + mustJSON(t, "#zeropsPreprocessor=on\nproject:\n  name: shop\n  vault:\n    SHARED: {value: <@generateRandomString(<24>)>, sensitive: true}\nservices:\n  - hostname: apistage\n    type: nodejs@22\n") + `}`
 	}
 	dir := t.TempDir()
@@ -261,77 +286,81 @@ func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string,
 func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 	t.Parallel()
 	// unwritten is the end of a lost answer; an act whose lost answer Zerops
-	// wrote down ends as written.
-	type row struct{ call, refused, unwritten, written string }
+	// wrote down ends as written. zcp ending after a call leaves main brought,
+	// unless ends says otherwise.
+	type row struct{ call, refused, unwritten, written, ends string }
 	for _, tc := range []struct {
 		from  string
 		calls []row
 	}{
 		{fromOlderMain, []row{
-			{"services 1", "not brought, closed, told", "not brought, closed, told", ""},
-			{"tier 1", "brought", "brought", ""},
-			{"service 1", "not brought, closed", "not brought, closed", ""},
-			{"versions 1", "not brought, closed", "not brought, closed", ""},
-			{"processes 1", "not brought, closed", "not brought, closed", ""},
-			{"names 1", "not brought, closed", "not brought, closed", ""},
-			{"processes 2", "not brought, closed, told", "not brought, closed, told", ""},
-			{"service 2", "not brought, closed, told", "not brought, closed, told", ""},
-			{"services 2", "not brought, closed, told", "not brought, closed, told", ""},
-			{"service 3", "not brought, closed, told", "not brought, closed, told", ""},
-			{"processes 3", "not brought, closed, told", "not brought, closed, told", ""},
-			{"service 4", "not brought, closed, told", "brought", ""},
-			{"processes 4", "not brought, closed, told", "brought", ""},
-			{"uploads 1", "not brought, closed, told", "brought", ""},
-			{"create 1", "not brought, closed, told", "brought", ""},
-			{"upload 1", "not brought, closed, told", "brought", ""},
-			{"submit 1", "not brought, closed, told", "not brought, closed, told", "brought"},
-			{"uploads 2", "brought", "brought", ""},
-			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
-			{"process 2", "brought unawaited, closed, told", "brought", ""},
-			{"services 3", "brought, closed, told", "brought, closed, told", ""},
-			{"service 5", "brought, closed, told", "brought, closed, told", ""},
-			{"processes 5", "brought, closed, told", "brought, closed, told", ""},
-			{"services 4", "brought, closed, told", "brought, closed, told", ""},
-			{"service 6", "brought, closed, told", "brought, closed, told", ""},
-			{"processes 6", "brought, closed, told", "brought, closed, told", ""},
-			{"services 5", "brought, closed, told", "brought, closed, told", ""},
-			{"service 7", "brought, closed, told", "brought, closed, told", ""},
-			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told"},
-			{"project 1", "brought", "brought", ""},
-			{"service 8", "brought", "brought", ""},
-			{"service 9", "brought, told", "brought, told", ""},
-			{"project 2", "brought", "brought", ""},
+			{"services 1", "not brought, closed, told", "not brought, closed, told", "", ""},
+			{"tier 1", "brought", "brought", "", ""},
+			{"service 1", "not brought, closed", "not brought, closed", "", ""},
+			{"versions 1", "not brought, closed", "not brought, closed", "", ""},
+			{"processes 1", "not brought, closed", "not brought, closed", "", ""},
+			{"names 1", "not brought, closed", "not brought, closed", "", ""},
+			{"processes 2", "not brought, closed, told", "not brought, closed, told", "", ""},
+			{"service 2", "not brought, closed, told", "not brought, closed, told", "", ""},
+			{"services 2", "not brought, closed, told", "not brought, closed, told", "", ""},
+			{"service 3", "not brought, closed, told", "not brought, closed, told", "", ""},
+			{"processes 3", "not brought, closed, told", "not brought, closed, told", "", ""},
+			{"service 4", "not brought, closed, told", "brought", "", ""},
+			{"processes 4", "not brought, closed, told", "brought", "", ""},
+			{"uploads 1", "not brought, closed, told", "brought", "", ""},
+			{"create 1", "not brought, closed, told", "brought", "", ""},
+			{"upload 1", "not brought, closed, told", "brought", "", ""},
+			{"submit 1", "not brought, closed, told", "not brought, closed, told", "brought", ""},
+			{"uploads 2", "brought", "brought", "", ""},
+			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
+			{"process 2", "brought unawaited, closed, told", "brought", "", ""},
+			{"services 3", "brought, closed, told", "brought, closed, told", "", ""},
+			{"service 5", "brought, closed, told", "brought, closed, told", "", ""},
+			{"processes 5", "brought, closed, told", "brought, closed, told", "", ""},
+			{"services 4", "brought, closed, told", "brought, closed, told", "", ""},
+			{"service 6", "brought, closed, told", "brought, closed, told", "", ""},
+			{"processes 6", "brought, closed, told", "brought, closed, told", "", ""},
+			{"services 5", "brought, closed, told", "brought, closed, told", "", ""},
+			{"service 7", "brought, closed, told", "brought, closed, told", "", ""},
+			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told", ""},
+			{"project 1", "brought", "brought", "", ""},
+			{"service 8", "brought", "brought", "", ""},
+			{"service 9", "brought, told", "brought, told", "", ""},
+			{"project 2", "brought", "brought", "", ""},
 		}},
 		{fromBuilding, []row{
-			{"services 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
-			{"tier 1", "brought", "brought", ""},
-			{"processes 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
-			{"names 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
-			{"service 1", "brought unawaited, closed", "brought unawaited, closed", ""},
-			{"versions 1", "brought unawaited, closed", "brought unawaited, closed", ""},
-			{"processes 2", "brought unawaited, closed", "brought unawaited, closed", ""},
-			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", ""},
-			{"process 2", "brought unawaited, closed, told", "brought", ""},
-			{"services 2", "brought, closed, told", "brought, closed, told", ""},
-			{"service 2", "brought, closed, told", "brought, closed, told", ""},
-			{"processes 3", "brought, closed, told", "brought, closed, told", ""},
-			{"services 3", "brought, closed, told", "brought, closed, told", ""},
-			{"service 3", "brought, closed, told", "brought, closed, told", ""},
-			{"processes 4", "brought, closed, told", "brought, closed, told", ""},
-			{"services 4", "brought, closed, told", "brought, closed, told", ""},
-			{"service 4", "brought, closed, told", "brought, closed, told", ""},
-			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told"},
-			{"project 1", "brought", "brought", ""},
-			{"service 5", "brought", "brought", ""},
-			{"service 6", "brought, told", "brought, told", ""},
-			{"project 2", "brought", "brought", ""},
+			{"services 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
+			{"tier 1", "brought", "brought", "", ""},
+			{"processes 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
+			{"names 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
+			{"service 1", "brought unawaited, closed", "brought unawaited, closed", "", ""},
+			{"versions 1", "brought unawaited, closed", "brought unawaited, closed", "", ""},
+			{"processes 2", "brought unawaited, closed", "brought unawaited, closed", "", ""},
+			{"process 1", "brought unawaited, closed, told", "brought unawaited, closed, told", "", ""},
+			{"process 2", "brought unawaited, closed, told", "brought", "", ""},
+			{"services 2", "brought, closed, told", "brought, closed, told", "", ""},
+			{"service 2", "brought, closed, told", "brought, closed, told", "", ""},
+			{"processes 3", "brought, closed, told", "brought, closed, told", "", ""},
+			{"services 3", "brought, closed, told", "brought, closed, told", "", ""},
+			{"service 3", "brought, closed, told", "brought, closed, told", "", ""},
+			{"processes 4", "brought, closed, told", "brought, closed, told", "", ""},
+			{"services 4", "brought, closed, told", "brought, closed, told", "", ""},
+			{"service 4", "brought, closed, told", "brought, closed, told", "", ""},
+			{"switch-on 1", "brought, closed, told", "brought, closed, told", "brought, told", ""},
+			{"project 1", "brought", "brought", "", ""},
+			{"service 5", "brought", "brought", "", ""},
+			{"service 6", "brought, told", "brought, told", "", ""},
+			{"project 2", "brought", "brought", "", ""},
 		}},
 		{fromGained, []row{
-			{"services 1", "not brought, told", "not brought, told", ""},
-			{"tier 1", "brought", "brought", ""},
-			{"process 1", "brought", "brought", ""},
-			{"restart 1", "not brought, told", "not brought, told", "brought, told"},
-			{"process 2", "brought, told", "brought, told", ""},
+			{"services 1", "not brought, told", "not brought, told", "", ""},
+			{"tier 1", "brought", "brought", "", ""},
+			{"shared 1", "brought", "brought", "", ""},
+			{"shared 2", "brought", "brought", "", ""},
+			{"set 1", "brought", "brought", "not brought", "not brought"},
+			{"process 1", "brought", "brought", "", "not brought"},
+			{"restart 1", "not brought, told", "not brought, told", "brought, told", ""},
+			{"process 2", "brought, told", "brought, told", "", ""},
 		}},
 	} {
 		t.Run(tc.from, func(t *testing.T) {
@@ -351,7 +380,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 				check(row.call, endRefused, row.refused)
 				check(row.call, endUnwritten, row.unwritten)
 				check(row.call, endWritten, cmp.Or(row.written, row.unwritten))
-				check(row.call, endZCP, "brought")
+				check(row.call, endZCP, cmp.Or(row.ends, "brought"))
 			}
 			order := slices.DeleteFunc(check("", endAnswered, "brought"), func(call string) bool {
 				poll, isPoll := strings.CutPrefix(call, "process ")
