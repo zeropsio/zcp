@@ -389,7 +389,9 @@ func settledBranchWords(state *hq.MateState, l hqLeaseBranch, held bool) string 
 	name, last, release := "its change", "", ""
 	if change != nil {
 		name, last = fmt.Sprintf("change #%d", change.Number), change.State
-	} else if answer, err := state.InventoryBranch(l.repo, l.branch); err == nil && answer != nil {
+	} else if answer, err := state.InventoryBranch(l.repo, l.branch); err != nil {
+		return "no open change, and whether an earlier one merged was not read from HQ"
+	} else if answer != nil {
 		last = answer.State
 	}
 	if held {

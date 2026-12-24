@@ -1018,7 +1018,7 @@ func leaseHQState(rt runtime.Info) func() hq.MateRead {
 	if !rt.MateEnabled {
 		return nil
 	}
-	return func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartChanges) }
+	return mateChangesRead(rt)
 }
 
 // mateCardOffer is an offer that draws a person's card: an ask's, not the

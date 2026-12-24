@@ -97,7 +97,9 @@ func inventoryLines(reads map[string]inventoryHostRead) Inventory {
 				continue
 			}
 			if read.contentCovers(copy.branch, copy.head) {
-				if copy.unsaved == 0 {
+				// HQ answers only for the branches lines name, and a lease on a
+				// finished branch is released on that answer (releaseSettledLeases).
+				if copy.unsaved == 0 && copy.path != read.leaseRoot {
 					continue
 				}
 				copy.unpushed = 0

@@ -2910,6 +2910,9 @@ checkout names `HEAD` as its branch.
   repository's main history. Main itself has no branch-only line.
 
 The inventory uses Git content proof to omit clean work already on main, including by squash.
+A held lease keeps its line, with `unpushed: 0`: HQ answers only for the branches the lines name,
+and a lease on a finished branch is released on that answer. HQ's projection leaves the line out
+at the settled head, and the web shows none without an unsaved file or an unpushed commit.
 An open Draft that provably contains a piece's work replaces its independent line. A checkout
 with later work keeps its line. A crew worktree represents its clean backing copy when it
 contains that copy's head. HQ's work projection filters the lines the inventory reports at

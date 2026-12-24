@@ -170,7 +170,7 @@ func (e endedLease) refusal(of string) *platform.PlatformError {
 func EndedCopyPage(stateDir, page string) *platform.PlatformError {
 	u, err := url.Parse(page)
 	if err != nil || u.Hostname() == "" {
-		return nil
+		return nil //nolint:nilerr // no address: the browser names what it was given
 	}
 	leases := readEndedLeases(stateDir)
 	i := slices.IndexFunc(leases, func(e endedLease) bool { return slices.Contains(e.Hosts, u.Hostname()) })
@@ -182,7 +182,7 @@ func EndedCopyPage(stateDir, page string) *platform.PlatformError {
 	if err != nil || slices.ContainsFunc(held, func(rec leaseRecord) bool {
 		return rec.PoolHostname == ended.Pool && (rec.StableNumber == ended.StableNumber || rec.StableNumber == 0)
 	}) {
-		return nil
+		return nil //nolint:nilerr // an unreadable record may hold the slot: the page opens as before
 	}
 	return ended.refusal("no copy answers on " + u.Host + " now: ")
 }

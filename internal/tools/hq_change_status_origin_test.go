@@ -16,6 +16,7 @@ import (
 
 // witness: internal/tools/hq_change_status.go | parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos, hq.MatePartInventoryBranches} → parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartInventoryBranches}
 // witness: internal/tools/hq_change_status.go | parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos, hq.MatePartInventoryBranches} → parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos}
+// witness: internal/tools/lease.go | return mateChangesRead(rt) → return func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartChanges) }
 func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	// non-parallel: HOME and the identity's variables are process-wide.
 	t.Setenv("HOME", t.TempDir())
@@ -58,7 +59,13 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	if words := strings.Join(askedWords(wired, read, open, workflow.WhereFacts{}, ""), "\n"); !strings.Contains(words, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
 		t.Errorf("a changes read says %q, want the fetch from GitHub by address", words)
 	}
-	if finished, err := read.InventoryBranch("code", "finished"); err != nil || finished == nil {
-		t.Errorf("a changes read has HQ's answer for a reported branch = %v, %v, want merged", finished, err)
+	leased, err := leaseHQState(rt)().State()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for reader, state := range map[string]*hq.MateState{"where": read, "lease status": &leased} {
+		if finished, err := state.InventoryBranch("code", "finished"); err != nil || finished == nil {
+			t.Errorf("%s has HQ's answer for a reported branch = %v, %v, want merged", reader, finished, err)
+		}
 	}
 }

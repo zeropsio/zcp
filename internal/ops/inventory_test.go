@@ -12,6 +12,7 @@ import (
 )
 
 // witness: internal/ops/inventory.go | copy.path == read.leaseRoot && copy.unsaved == 0 && read.content != nil && read.content.crewBacking → false
+// witness: internal/ops/inventory.go | copy.unsaved == 0 && copy.path != read.leaseRoot → copy.unsaved == 0
 func TestInventory_INProjection_ReportsEachObservedCopyAndBranch(t *testing.T) {
 	t.Parallel()
 	const repo = "app"
@@ -166,6 +167,22 @@ func TestInventory_INProjection_ReportsEachObservedCopyAndBranch(t *testing.T) {
 					{Repo: repo, Host: "pool-1", Branch: "crewtree/markup", Head: "a", Kind: "lease", Alias: "pool-1", Unsaved: 1},
 					{Repo: repo, Host: "pool-1", Branch: "crew/markup", Head: "b", Kind: "worktree", Path: LeaseWorkDir + "/.crew/markup", Unpushed: 2},
 				},
+			},
+		},
+		{
+			name: "a lease keeps its line when its work is on main",
+			reads: map[string]inventoryHostRead{
+				"pool-1": {repo: repo, leaseRoot: LeaseWorkDir, answered: true,
+					content: &inventoryContentRead{held: map[string]inventoryContentProof{"a": inventoryPatchesHeld}},
+					checkouts: []inventoryCheckout{
+						{path: LeaseWorkDir, branch: "layout", head: "a", unpushed: 1},
+						{path: path, branch: "beside", head: "a", unpushed: 1},
+					},
+				},
+			},
+			want: Inventory{
+				Hosts: []InventoryHost{{Host: "pool-1", Answered: true}},
+				Lines: []InventoryLine{{Repo: repo, Host: "pool-1", Branch: "layout", Head: "a", Kind: "lease", Alias: "pool-1"}},
 			},
 		},
 		{

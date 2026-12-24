@@ -1157,8 +1157,12 @@ func ownRunNote(ds *DevServers, name string) string {
 	if entry == nil {
 		return ""
 	}
+	from := "the repository's root"
+	if cwd := path.Clean(entry.Cwd); cwd != "." {
+		from = cwd
+	}
 	return fmt.Sprintf(" Only this copy runs it so: %s is unchanged and declares `%s` in %s. Start it with that command to go back; change the file to give the branch this one.",
-		devsup.DeclarationPath, entry.Command, entry.Cwd)
+		devsup.DeclarationPath, entry.Command, from)
 }
 
 // leaseDraftPort is the forward the supervisor reports for its preview
