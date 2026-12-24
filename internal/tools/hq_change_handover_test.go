@@ -107,15 +107,15 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 	t.Logf("working note sent %+v and said %s", edits[0], body)
 }
 
-// witness: internal/tools/hq_change_description.go | held = strings.TrimSpace(change.Body) → held = ""
+// witness: internal/tools/hq_change_description.go | text: strings.TrimSpace(change.Body), → text: "",
 // witness: internal/tools/hq_change_description.go | Replaced:       over.replaced, → Replaced:       strings.ToUpper(over.replaced),
-// witness: internal/tools/hq_change_description.go | return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, nil → return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, err
+// witness: internal/tools/hq_change_description.go | linesWithout(held.text, text)}, nil → linesWithout(held.text, text)}, err
 // witness: internal/tools/hq_change_description.go | && !isPictureLine(line) && → &&
-// witness: internal/tools/hq_change_description.go | linesWithout(cmp.Or(held, earlier), text) → linesWithout(held, text)
-// witness: internal/tools/hq_change_description.go | case held == "" && earlier != "": → case false:
-// witness: internal/tools/hq_change_description.go | 				held = c.Description.Text → 				_ = held
-// witness: internal/tools/hq_change_description.go | if c.Description.Try != nil { → if true { try = nil }; if false {
-// witness: internal/tools/hq_change_description.go | Head: head, Try: try} → Head: head}
+// witness: internal/tools/hq_change_description.go | words.text, words.heads = strings.TrimSpace(change.Revision.HeldBody), nil → words.heads = nil
+// witness: internal/tools/hq_change_description.go | if !w.held || maps.Equal(w.heads, heads) { → if true {
+// witness: internal/tools/hq_change_description.go | words.text, words.title, words.heads = c.Description.Text, → _, words.title, words.heads = c.Description.Text,
+// witness: internal/tools/hq_change_description.go | if c.Description.Try != nil { → if true { words.try = nil }; if false {
+// witness: internal/tools/hq_change_description.go | Heads: ask.Heads, Try: &try} → Heads: ask.Heads}
 // witness: internal/tools/hq_change_description.go | if len(given) == 0 && len(w.try) > 0 { → if false {
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
@@ -162,7 +162,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 			if tc.unsent != "" {
 				number := int(change["number"].(float64))
 				if err := workflow.UpsertHQChange(rig.d.stateDir, "app", number, func(c *workflow.HQChange, _ bool) error {
-					c.Repos, c.Branch, c.Description = []string{"code"}, "feature", &workflow.ChangeDescription{Text: tc.unsent, Change: number, Try: tc.unsentTry}
+					c.Repos, c.Branch, c.Description = []string{"code"}, "feature", &workflow.ChangeDescription{Text: tc.unsent, Change: number, Heads: map[string]string{"code": hqtest.PreviewHead}, Try: tc.unsentTry}
 					return nil
 				}); err != nil {
 					t.Fatal(err)
@@ -225,6 +225,124 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 	}
 }
 
+// Every state of the words this Mate kept against every state of HQ's own.
+// witness: internal/tools/hq_change_description.go | words.text, words.title, words.heads = c.Description.Text, c.Description.Title, c.Description.Heads → words.text, words.title = c.Description.Text, c.Description.Title
+// witness: internal/tools/hq_change_description.go | Heads: ask.Heads, Try: &try} → Heads: map[string]string{target.Repo: workcopy.head}, Try: &try}
+// witness: internal/tools/hq_change_description.go | return ask, checked, over.refusedAt(target.Branch, ask.Heads) → return ask, checked, nil
+// witness: internal/tools/hq_change_description.go | Title: cmp.Or(title, over.title), → Title: title,
+func TestDescribeChange_HCWordsCommit_WordsAreWrittenOnlyAtTheCommitsTheyWereWrittenFor(t *testing.T) {
+	t.Parallel()
+	const kept, held, earlier = "Sorts the list.", "Adds the count.", "Adds a list."
+	moved := strings.Repeat("b", 40)
+	type heads map[string]string
+	before := heads{"code": hqtest.PreviewHead, "web": hqtest.PreviewHead}
+	codeMoved, webMoved := heads{"code": moved, "web": hqtest.PreviewHead}, heads{"code": hqtest.PreviewHead, "web": moved}
+	const atPins, atOther, heldBack, none = "words at these commits", "words at other commits", "words from before", "no words"
+	for _, tc := range []struct {
+		name string
+		now  heads // the commits the bare describe pins; the kept words are written at before
+		// keeps is how the kept words got there: "lost" by a describe HQ did
+		// not answer, "older" by a zcp that kept one commit, "" for none.
+		keeps string
+		hq    string
+		// later are the change's heads once HQ's words are read.
+		later         heads
+		writes, quote string
+	}{
+		{name: "nothing kept", now: before, hq: atPins, writes: held},
+		{name: "nothing kept", now: before, hq: atOther, quote: held},
+		{name: "nothing kept", now: before, hq: heldBack, quote: earlier},
+		{name: "nothing kept", now: before, hq: none, quote: "none was written"},
+		{name: "nothing kept, moved between the reads", now: before, hq: atPins, later: webMoved, quote: held},
+		{name: "kept at these commits", now: before, keeps: "lost", hq: atPins, writes: kept},
+		{name: "kept at these commits", now: before, keeps: "lost", hq: atOther, writes: kept},
+		{name: "kept at these commits", now: before, keeps: "lost", hq: heldBack, writes: kept},
+		{name: "kept at these commits", now: before, keeps: "lost", hq: none, writes: kept},
+		{name: "kept, then a commit", now: codeMoved, keeps: "lost", hq: atPins, quote: kept},
+		{name: "kept, then a commit", now: codeMoved, keeps: "lost", hq: atOther, quote: kept},
+		{name: "kept, then a commit", now: codeMoved, keeps: "lost", hq: heldBack, quote: kept},
+		{name: "kept, then a commit", now: codeMoved, keeps: "lost", hq: none, quote: kept},
+		{name: "kept, then a commit in another repository", now: webMoved, keeps: "lost", hq: atPins, quote: kept},
+		{name: "kept, then a commit in another repository", now: webMoved, keeps: "lost", hq: atOther, quote: kept},
+		{name: "kept, then a commit in another repository", now: webMoved, keeps: "lost", hq: heldBack, quote: kept},
+		{name: "kept, then a commit in another repository", now: webMoved, keeps: "lost", hq: none, quote: kept},
+		{name: "kept by an older zcp", now: before, keeps: "older", hq: atPins, quote: kept},
+		{name: "kept by an older zcp", now: before, keeps: "older", hq: none, quote: kept},
+	} {
+		t.Run(tc.name+" and HQ holds "+tc.hq, func(t *testing.T) {
+			t.Parallel()
+			var silent atomic.Bool
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				if silent.Load() {
+					return nil, errors.New("HQ did not answer")
+				}
+				return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
+			})
+			standsAt := func(open, state heads, body, heldBody string) {
+				t.Helper()
+				repos := func(at heads) string {
+					return fmt.Sprintf(`"repos":[{"repo":"code","head":%q},{"repo":"web","head":%q}]`, at["code"], at["web"])
+				}
+				rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(hqtest.DraftState("code"),
+					`"repos":[{"repo":"code","head":"`+hqtest.PreviewHead+`"}]`, repos(state), 1))
+				rig.open = fmt.Sprintf(`{"number":7,"branch":"feature","state":"open",%s,"body":%q,"revision":{"heads":{"code":%q,"web":%q},"text":"r1","state":"working","heldBody":%q}}`,
+					repos(open), body, open["code"], open["web"], heldBody)
+			}
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature"}
+			switch tc.keeps {
+			case "lost":
+				silent.Store(true)
+				standsAt(before, before, held, "")
+				first := maps.Clone(input)
+				first["description"], first["title"] = kept, "Sorted"
+				if answer, _ := rig.call(t, first); !strings.Contains(answer, "The words are kept") {
+					t.Fatalf("a describe HQ did not answer = %s, want the words kept", answer)
+				}
+				silent.Store(false)
+				rig.mu.Lock()
+				rig.edits = nil
+				rig.mu.Unlock()
+			case "older":
+				if err := workflow.UpsertHQChange(rig.d.stateDir, "app", 7, func(c *workflow.HQChange, _ bool) error {
+					c.Repos, c.Branch, c.Description = []string{"code"}, "feature", &workflow.ChangeDescription{Text: kept, Change: 7}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			open, state, body, heldBody := tc.now, tc.now, held, ""
+			switch tc.hq {
+			case atOther:
+				open = heads{"code": strings.Repeat("c", 40), "web": tc.now["web"]}
+			case heldBack:
+				body, heldBody = "", earlier
+			case none:
+				body = ""
+			}
+			if tc.later != nil {
+				state = tc.later
+			}
+			standsAt(open, state, body, heldBody)
+			rig.d.ssh.(*leaseStubSSH).fn = draftCheckout{head: tc.now["code"]}.checkout
+
+			answer, failed := rig.call(t, input)
+			edits := rig.written()
+			if tc.quote != "" {
+				if !failed || refusalCode(t, answer) != platform.ErrInvalidParameter || !strings.Contains(answer, tc.quote) || len(edits) != 0 {
+					t.Fatalf("describe = %s, wrote %+v; want a refusal saying %q and nothing written", answer, edits, tc.quote)
+				}
+				return
+			}
+			if failed || len(edits) != 1 || edits[0].Body == nil || *edits[0].Body != tc.writes || !maps.Equal(edits[0].ExpectedHeads, tc.now) {
+				t.Fatalf("describe = %s, wrote %+v; want %q at %v", answer, edits, tc.writes, tc.now)
+			}
+			if sent := edits[0].Title; tc.writes == kept && (sent == nil || *sent != "Sorted") {
+				t.Errorf("wrote the title %v, want the one kept with the words", sent)
+			}
+		})
+	}
+}
+
 // An open-change that finds the branch's change open and brings a description
 // names the lines that one leaves out, as describe-change does.
 // witness: internal/tools/hq_change_description.go | if openedPick == nil || !openedPick.Created { → if openedPick == nil {
@@ -276,6 +394,7 @@ func TestOpenChange_HCWordsHeldOpen_AnOpenOverAnOpenChangeNamesTheWordsItReplace
 // A call that takes new pictures and gives no words drops the ones the kept
 // words end with.
 // witness: internal/tools/hq_change_description.go | if shoots { → if !shoots {
+// witness: internal/tools/hq_change_description.go | return held, held.refusedAt(target.Branch, pins) → return held, nil
 // witness: internal/tools/hq_change_description.go | || isPictureLine(lines[len(lines)-1])) { → ) {
 func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing.T) {
 	t.Parallel()
@@ -294,7 +413,7 @@ func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing
 	if !linked {
 		t.Fatal("the rig's Mate is not linked")
 	}
-	over, err := wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, "", true)
+	over, err := wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, hqtest.PreviewHead, "", true)
 	if want := "Adds the count.\n\n![the list](shot-1)\n\nIt sorts."; err != nil || over.text != want {
 		t.Errorf("kept words = %q, %v, want %q", over.text, err, want)
 	}
@@ -304,7 +423,7 @@ func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing
 		t.Fatal(err)
 	}
 	rig.open = string(raw)
-	_, err = wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, "", true)
+	_, err = wordsOverHeld(t.Context(), hqc, rig.d.stateDir, changeTarget{AppID: "app", Repo: "code", Branch: "feature"}, hqtest.PreviewHead, "", true)
 	if err == nil || !strings.HasSuffix(strings.TrimSpace(strings.SplitN(err.Error(), "It sorts.", 2)[0]), "![the list](shot-1)") || strings.Contains(err.Error(), "shot-2") {
 		t.Errorf("words from before the push are quoted as %v, want them without the pictures at their end", err)
 	}

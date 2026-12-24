@@ -233,8 +233,9 @@ type ChangeDescription struct {
 	Title string `json:"title,omitempty"`
 	// Change is the change it was written for.
 	Change int `json:"change,omitempty"`
-	// Head is the addressed checkout's commit when the words were written.
-	Head string `json:"head"`
+	// Heads are the change's commits the words were written for, by
+	// repository, as the call that wrote them pinned them.
+	Heads map[string]string `json:"heads"`
 	// Try is the pages written with it, nil where a zcp before them kept it.
 	Try *[]hq.TryItem `json:"try,omitempty"`
 }

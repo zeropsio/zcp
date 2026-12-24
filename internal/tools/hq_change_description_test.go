@@ -411,7 +411,7 @@ func TestDescribeChange(t *testing.T) {
 			if tt.wantKept != nil {
 				// The words are kept for the commit they describe: the checkout's head.
 				kept := *tt.wantKept
-				kept.Head = lab.git("rev-parse", "HEAD")
+				kept.Heads = map[string]string{"appdev": lab.git("rev-parse", "HEAD")}
 				want = &kept
 			}
 			if (got == nil) != (want == nil) || got != nil && !reflect.DeepEqual(got, want) {

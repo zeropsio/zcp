@@ -93,7 +93,7 @@ func withRevisionTry(t *testing.T, answer, try string) string {
 // in its repository (the described one where left out), and keeps it in the
 // ledger beside them; a describe without try sends [], since a Try ends
 // with the description it was given with.
-// witness: internal/tools/hq_change_description.go | 	edit.Try = &try → 	edit.Try = nil
+// witness: internal/tools/hq_change_description.go | 	edit.Try = words.Try → 	edit.Try = nil
 // witness: internal/tools/hq_change_try.go | 			item.Repo = repo → 			item.Repo = ""
 func TestDescribe_HCTry_SendsTheResultsPagesWithItsWords(t *testing.T) {
 	t.Parallel()
@@ -224,7 +224,7 @@ func TestDescribe_HCTrySetup_RefusesASetupItsZeropsYamlLacks(t *testing.T) {
 func TestDescribe_HCTryRefused_RelaysHQsReason(t *testing.T) {
 	t.Parallel()
 	refused := &hq.RefusedError{Status: 400, Code: "invalid", Reason: "invalid"}
-	result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{}, "draft #7", "words", "abc1234", "",
+	result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{}, "draft #7", workflow.ChangeDescription{Text: "words"}, "abc1234", "",
 		refused, nil, func() workflow.EditStep { return workflow.EditStep{} }, false, true, nil)
 	body := resultText(t, result)
 	if !result.IsError || !strings.Contains(body, "HQ judges the Try") || !strings.Contains(body, "the description again without try") || strings.Contains(body, "with the same input") {
@@ -232,7 +232,7 @@ func TestDescribe_HCTryRefused_RelaysHQsReason(t *testing.T) {
 	}
 	item := 1
 	named := &hq.RefusedError{Status: 400, Code: "invalid", Reason: "try_setup", Item: &item}
-	result = descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{}, "draft #7", "words", "abc1234", "",
+	result = descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{}, "draft #7", workflow.ChangeDescription{Text: "words"}, "abc1234", "",
 		named, nil, func() workflow.EditStep { return workflow.EditStep{} }, false, true, nil)
 	if body := resultText(t, result); !strings.Contains(body, "try[1]: its setup") {
 		t.Errorf("answer = %s, want the item and field HQ names", body)

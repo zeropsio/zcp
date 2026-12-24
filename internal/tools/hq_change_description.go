@@ -728,7 +728,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	target.Branch = workcopy.branch
 	over := wordsOver{text: text}
 	if openedPick == nil || !openedPick.Created {
-		over, err = wordsOverHeld(ctx, hqc, stateDir, target, text, len(input.Shoot) > 0)
+		over, err = wordsOverHeld(ctx, hqc, stateDir, target, workcopy.head, text, len(input.Shoot) > 0)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -783,13 +783,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			Message: fmt.Sprintf("This Mate has no work open %s in HQ. Describe its draft once it holds the work.", describedWhere(target)),
 		}), nil, nil
 	}
-	// A working note pins the revision too: words written for one revision
-	// never land on a newer one handed over meanwhile (head_moved).
-	ask, err := noteAsk(state, number, target.Repo, workcopy.head)
-	if err != nil {
-		return convertError(err, WithRecoveryStatus()), nil, nil
-	}
-	ask, checked, err := handedOverAsk(ctx, hqc, deps, state, number, target, workcopy, input, ask)
+	ask, checked, err := pinnedAsk(ctx, hqc, deps, state, number, target, workcopy, input, over)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -827,17 +821,18 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	text = carry.described(text)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	try := over.tryItems(input.Try, ref.Repo)
-	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head, &try)
+	words := workflow.ChangeDescription{Text: text, Title: cmp.Or(title, over.title), Change: number, Heads: ask.Heads, Try: &try}
+	keepErr := keepChangeDescription(stateDir, ref, pick, words)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, ask, try)
+	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, words, ask)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
 			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, len(try) > 0, append(callerLines, carry.line)), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, words, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, len(try) > 0, append(callerLines, carry.line)), nil, nil
 	}
 	result := changeDescriptionResult{
 		Service:        service,
@@ -870,6 +865,23 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.Message += checked.reply + carry.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
 	result.Message = mergeWishEndedWords(ask.Scope, before, number) + result.Message
 	return jsonResult(result), nil, nil
+}
+
+// pinnedAsk is what the call asks of HQ, a working note's or a handover's, at
+// the revision state shows. It refuses over's words when the change moved
+// between the read of them and that of state.
+func pinnedAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, workcopy descriptionCopy, input WorkflowInput, over wordsOver) (*handoverAsk, handoverSaid, error) {
+	// A working note pins the revision too: words written for one revision
+	// never land on a newer one handed over meanwhile (head_moved).
+	ask, err := noteAsk(state, number, target.Repo, workcopy.head)
+	if err != nil {
+		return nil, handoverSaid{}, err
+	}
+	ask, checked, err := handedOverAsk(ctx, hqc, deps, state, number, target, workcopy, input, ask)
+	if err != nil {
+		return nil, handoverSaid{}, err
+	}
+	return ask, checked, over.refusedAt(target.Branch, ask.Heads)
 }
 
 // handedOverAsk is ask, or the handover's when input hands the change over,
@@ -1450,7 +1462,7 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 }
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
-func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover, tried bool, callerLines []string) *mcp.CallToolResult {
+func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name string, words workflow.ChangeDescription, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover, tried bool, callerLines []string) *mcp.CallToolResult {
 	// What was written before HQ was asked stands: every answer ends with it.
 	callers := afterWords(callerLines)
 	var refused *hq.RefusedError
@@ -1467,7 +1479,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	}
 	var gone *picturesGoneError
 	if errors.As(err, &gone) {
-		forgetChangeDescription(stateDir, ref, text, head)
+		forgetChangeDescription(stateDir, ref, words)
 		return convertError(causedError(err,
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("Nothing was written onto %s (%v). %s", name, err, keptPicturesSentence(stateDir, ref.pictureTarget()))+callers,
@@ -1475,7 +1487,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 		), WithRecoveryStatus())
 	}
 	if errors.Is(err, errCannotAttach) {
-		forgetChangeDescription(stateDir, ref, text, head)
+		forgetChangeDescription(stateDir, ref, words)
 		return convertError(causedError(err,
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Nothing was written onto %s (%v). HQ refused the picture and the description was dropped.", name, err)+callers,
@@ -1621,11 +1633,32 @@ func describeText(input WorkflowInput) (string, *platform.PlatformError) {
 // replacedMaxRunes bounds what an answer repeats of a replaced description.
 const replacedMaxRunes = 1500
 
-// wordsOver is a description a describe writes: its text, the Try kept with
-// the change's own words, and the held lines it takes away.
+// wordsOver is a description a describe writes: its text, the title and the
+// Try kept with the change's own words, and the held lines it takes away.
 type wordsOver struct {
-	text, replaced string
-	try            []hq.TryItem
+	text, title, replaced string
+	try                   []hq.TryItem
+	// held: the words are the change's own, written for the commits heads,
+	// by repository; nil heads where nothing says which commits.
+	held  bool
+	heads map[string]string
+}
+
+// refusedAt refuses the change's own words, quoted, at any commits but the
+// ones they were written for: nobody has read them against that work.
+func (w wordsOver) refusedAt(branch string, heads map[string]string) error {
+	if !w.held || maps.Equal(w.heads, heads) {
+		return nil
+	}
+	since := "was pushed to or got a working note since its description was written"
+	if len(w.heads) > 0 {
+		since = fmt.Sprintf("is at %s, and its description was written for %s", headsWords(heads), headsWords(w.heads))
+	}
+	return platform.NewPlatformError(
+		platform.ErrInvalidParameter,
+		fmt.Sprintf("The change on %q %s: nothing was written. It says:\n\n%s", branch, since, w.text),
+		"Pass it as description, each line made true of the work as it is now.",
+	)
 }
 
 // tryItems is the Try the call gives, else the one kept with the words.
@@ -1637,54 +1670,68 @@ func (w wordsOver) tryItems(given []TryPage, repo string) []hq.TryItem {
 }
 
 // wordsOverHeld is what a describe writes on this Mate's open change of
-// target: text, or the change's own words and their Try when the call gives
-// none. Words HQ did not take yet are the change's before HQ's own. Words held
-// for an earlier state of the work are named, never written by themselves. Kept
-// words lose the pictures at their end when the call takes new ones (shoots).
-// A failed read refuses only the call that gave no text.
-func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, text string, shoots bool) (wordsOver, error) {
+// target: text, or the change's own words, title and Try when the call gives
+// none (heldWords). The change's own are written only at the commits they were
+// written for, target.Repo's at head: elsewhere they are quoted. They lose the
+// pictures at their end when the call takes new ones (shoots). A failed read
+// refuses only the call that gave no text.
+func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target changeTarget, head, text string, shoots bool) (wordsOver, error) {
 	change, err := hqc.Bounded(hqConnectBound, hqCallTimeout).OpenChangeOnBranch(ctx, target.Repo, target.Branch)
-	held, earlier := "", ""
-	var try []hq.TryItem
+	var held wordsOver
+	var pins map[string]string
 	if err == nil && change != nil {
-		held = strings.TrimSpace(change.Body)
-		if change.Revision != nil {
-			earlier = strings.TrimSpace(change.Revision.HeldBody)
-			if change.Revision.Try != nil {
-				try = *change.Revision.Try
-			}
-		}
-		for _, c := range changesIn(hqChanges(stateDir), target.AppID, target.Repo) {
-			if c.Number == change.Number && c.Description != nil {
-				held = c.Description.Text
-				if c.Description.Try != nil {
-					try = *c.Description.Try
-				}
-			}
-		}
+		pins = notePins(change.Heads(), target.Repo, head)
+		held = heldWords(*change, changesIn(hqChanges(stateDir), target.AppID, target.Repo))
 	}
 	if shoots {
-		held, earlier = withoutEndPictures(held), withoutEndPictures(earlier)
+		held.text = withoutEndPictures(held.text)
 	}
 	switch {
 	case text != "":
-		return wordsOver{text: text, replaced: linesWithout(cmp.Or(held, earlier), text)}, nil
+		return wordsOver{text: text, replaced: linesWithout(held.text, text)}, nil
 	case err != nil:
 		return wordsOver{}, fmt.Errorf("the call gives no description, and the one the change holds was not read: %w", err)
-	case held == "" && earlier != "":
-		return wordsOver{}, platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			fmt.Sprintf("The change on %q was pushed to or got a working note since its description was written: nothing was written. It says:\n\n%s", target.Branch, earlier),
-			"Pass it as description, each line made true of the work as it is now.",
-		)
-	case held == "":
+	case held.text == "":
 		return wordsOver{}, platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf(`HQ shows no description for the change on %q: none was written, or it was pushed to or got a working note since. Pass description="…" in markdown.`, target.Branch),
 			"Say what the change does and why, and how you checked it.",
 		)
 	}
-	return wordsOver{text: held, try: try}, nil
+	return held, held.refusedAt(target.Branch, pins)
+}
+
+// heldWords is the newest description of change: the one the ledger (kept)
+// holds because HQ did not confirm it, else HQ's own, else the one HQ hides
+// since a push or a working note, whose commits it does not name.
+func heldWords(change hq.Change, kept []workflow.HQChange) wordsOver {
+	words := wordsOver{held: true, text: strings.TrimSpace(change.Body), heads: change.Heads()}
+	if change.Revision != nil {
+		if words.text == "" {
+			words.text, words.heads = strings.TrimSpace(change.Revision.HeldBody), nil
+		}
+		if change.Revision.Try != nil {
+			words.try = *change.Revision.Try
+		}
+	}
+	for _, c := range kept {
+		if c.Number == change.Number && c.Description != nil {
+			words.text, words.title, words.heads = c.Description.Text, c.Description.Title, c.Description.Heads
+			if c.Description.Try != nil {
+				words.try = *c.Description.Try
+			}
+		}
+	}
+	return words
+}
+
+// headsWords names each repository of heads with its commit, by repository.
+func headsWords(heads map[string]string) string {
+	words := make([]string, 0, len(heads))
+	for _, repo := range slices.Sorted(maps.Keys(heads)) {
+		words = append(words, repo+" "+shortCommit(heads[repo]))
+	}
+	return strings.Join(words, ", ")
 }
 
 // withoutEndPictures is text without the picture lines it ends with.
@@ -1786,16 +1833,15 @@ func describeTitleRefusal(title string) *platform.PlatformError {
 // noRepositoryYet is what to do for a pair with no repository in HQ yet.
 const noRepositoryYet = `A pair gets its repository once this Mate is in an application in HQ. Then push a branch of your own and open a draft with zerops_workflow action="open-change".`
 
-// keepChangeDescription keeps the words — with their title and their Try —
-// with the change they were written for in the ledger, recording the change
-// on its branch when the ledger did not keep it yet.
-func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string, try *[]hq.TryItem) error {
-	kept := &workflow.ChangeDescription{Text: text, Title: title, Change: ref.Number, Head: head, Try: try}
+// keepChangeDescription keeps words with the change they were written for in
+// the ledger, recording the change on its branch when the ledger did not keep
+// it yet.
+func keepChangeDescription(stateDir string, ref changeRef, pick changePick, words workflow.ChangeDescription) error {
 	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
 			c.Repos, c.Branch, c.Title, c.Source = []string{ref.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState
 		}
-		c.Description = kept
+		c.Description = &words
 		return nil
 	}); err != nil {
 		return fmt.Errorf("keep the description of #%d: %w", ref.Number, err)
@@ -1803,26 +1849,26 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text
 	return nil
 }
 
-// putChangeDescription sets text as the change's description — its pictures
-// attached to the change first (changeBody) — and title, when one is given,
-// as its title: a working note, or with ask the handover of the revision at
+// putChangeDescription sets words as the change's description — its pictures
+// attached to the change first (changeBody) — with its Try, and its title when
+// it has one: a working note, or with ask the handover of the revision at
 // ask's heads, which HQ answers with its acknowledgement. Once HQ takes it,
 // the words the ledger kept are forgotten, unless newer ones were kept
 // meanwhile, which stay for the next put. Nothing is written when a picture
 // could not be attached: never a description with a broken picture.
-func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, text, title, head string, ask *handoverAsk, try []hq.TryItem) (hq.Change, error) {
+func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, words workflow.ChangeDescription, ask *handoverAsk) (hq.Change, error) {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
-	body, err := changeBody(ctx, hqc, stateDir, ref, text)
+	body, err := changeBody(ctx, hqc, stateDir, ref, words.Text)
 	if err != nil {
 		return hq.Change{}, err
 	}
-	edit := descriptionEdit(body, title, ask)
-	edit.Try = &try
+	edit := descriptionEdit(body, words.Title, ask)
+	edit.Try = words.Try
 	answer, err := hqc.EditChange(ctx, ref.Number, edit)
 	if err != nil {
 		return hq.Change{}, err
 	}
-	forgetChangeDescription(stateDir, ref, text, head)
+	forgetChangeDescription(stateDir, ref, words)
 	return answer, nil
 }
 
@@ -1852,8 +1898,14 @@ func noteAsk(state hq.MateState, number int, repo, head string) (*handoverAsk, e
 	if c != nil {
 		held = c.Heads()
 	}
+	return &handoverAsk{Heads: notePins(held, repo, head)}, nil
+}
+
+// notePins are the heads a working note pins: held, HQ's own of the change,
+// with repo's at head.
+func notePins(held map[string]string, repo, head string) map[string]string {
 	pins, _ := revisionPins(held, repo, head, func(other string) (string, bool) { return held[other], true })
-	return &handoverAsk{Heads: pins}, nil
+	return pins
 }
 
 // revisionPins are the heads a description of a change pins: each
@@ -2255,12 +2307,12 @@ func missingPictures(stateDir, text, target string) ([]string, error) {
 	return missing, nil
 }
 
-// forgetChangeDescription drops the words the ledger keeps for the change —
-// only while they are still text: a describe that kept newer words after
-// these were read keeps them.
-func forgetChangeDescription(stateDir string, ref changeRef, text, head string) {
+// forgetChangeDescription drops the words the ledger keeps for the change
+// only while they are still words, written for the same commits: a describe
+// that kept newer ones after these were read keeps them.
+func forgetChangeDescription(stateDir string, ref changeRef, words workflow.ChangeDescription) {
 	_ = workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
-		if !existed || c.Description == nil || c.Description.Text != text || c.Description.Head != head {
+		if !existed || c.Description == nil || c.Description.Text != words.Text || !maps.Equal(c.Description.Heads, words.Heads) {
 			return workflow.ErrSkipWrite
 		}
 		c.Description = nil

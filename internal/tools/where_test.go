@@ -794,7 +794,7 @@ func TestDescribed_WGDescribedHead_OnlySameCommitHandedOver(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | c.Description = kept → if !existed { c.Description = kept }
+// witness: internal/tools/hq_change_description.go | c.Description = &words → if !existed { c.Description = &words }
 func TestDescription_WGKeptHead_ExplicitDescribeBindsWordsToNewHead(t *testing.T) {
 	t.Parallel()
 	const words = "The same reviewed description."
@@ -811,18 +811,18 @@ func TestDescription_WGKeptHead_ExplicitDescribeBindsWordsToNewHead(t *testing.T
 			dir := t.TempDir()
 			ref := changeRef{AppID: "app", Repo: "repo", Number: 7}
 			pick := changePick{Branch: "feature"}
-			if err := keepChangeDescription(dir, ref, pick, words, "title", tc.previousHead, nil); err != nil {
+			if err := keepChangeDescription(dir, ref, pick, workflow.ChangeDescription{Text: words, Heads: map[string]string{"repo": tc.previousHead}}); err != nil {
 				t.Fatal(err)
 			}
 			before, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Number)
-			if err != nil || !found || before.Description == nil || before.Description.Text != words || before.Description.Head != tc.previousHead {
+			if err != nil || !found || before.Description == nil || before.Description.Text != words || before.Description.Heads["repo"] != tc.previousHead {
 				t.Fatalf("before new call: %+v, found %v, err %v", before.Description, found, err)
 			}
-			if err := keepChangeDescription(dir, ref, pick, words, "title", newHead, nil); err != nil {
+			if err := keepChangeDescription(dir, ref, pick, workflow.ChangeDescription{Text: words, Heads: map[string]string{"repo": newHead}}); err != nil {
 				t.Fatal(err)
 			}
 			after, found, err := workflow.ReadHQChange(dir, ref.AppID, ref.Number)
-			if err != nil || !found || after.Description == nil || after.Description.Text != words || after.Description.Head != newHead {
+			if err != nil || !found || after.Description == nil || after.Description.Text != words || after.Description.Heads["repo"] != newHead {
 				t.Fatalf("after new call: %+v, found %v, err %v; want words at %s", after.Description, found, err, newHead)
 			}
 			edit := descriptionEdit(words, "title", &handoverAsk{Heads: map[string]string{ref.Repo: newHead}, Handover: true})
@@ -849,7 +849,7 @@ func TestDescription_WGMovedStep_RefusalKeepsWordsAndNamesStep(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{Kept: true}, "draft #7", "words", head, "",
+			result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{Kept: true}, "draft #7", workflow.ChangeDescription{Text: "words"}, head, "",
 				&hq.RefusedError{Status: 409, Code: "conflict", Reason: "head_moved"}, nil, func() workflow.EditStep { return tc.step }, false, false, nil)
 			var got changeDescriptionResult
 			if err := json.Unmarshal([]byte(resultText(t, result)), &got); err != nil {
@@ -867,7 +867,7 @@ func TestDescription_WGMovedStep_RefusalKeepsWordsAndNamesStep(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | || c.Description.Head != head →
+// witness: internal/tools/hq_change_description.go | || !maps.Equal(c.Description.Heads, words.Heads) →
 func TestDescription_WGAckHead_OldAcknowledgementKeepsNewWords(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -881,16 +881,19 @@ func TestDescription_WGAckHead_OldAcknowledgementKeepsNewWords(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			ref := changeRef{AppID: "app", Repo: "repo", Number: 7}
-			if err := keepChangeDescription(dir, ref, changePick{Branch: "feature"}, "words", "title", tc.keptHead, nil); err != nil {
+			at := func(head string) workflow.ChangeDescription {
+				return workflow.ChangeDescription{Text: "words", Heads: map[string]string{"repo": head}}
+			}
+			if err := keepChangeDescription(dir, ref, changePick{Branch: "feature"}, at(tc.keptHead)); err != nil {
 				t.Fatal(err)
 			}
-			forgetChangeDescription(dir, ref, "words", tc.ackHead)
+			forgetChangeDescription(dir, ref, at(tc.ackHead))
 			change, found, err := workflow.ReadHQChange(dir, "app", 7)
 			if err != nil || !found || (change.Description != nil) != tc.wantKept {
 				t.Fatalf("stored description = %+v, found %v, err %v; want kept %v", change.Description, found, err, tc.wantKept)
 			}
-			if tc.wantKept && change.Description.Head != tc.keptHead {
-				t.Fatalf("stored head = %q, want %q", change.Description.Head, tc.keptHead)
+			if tc.wantKept && change.Description.Heads["repo"] != tc.keptHead {
+				t.Fatalf("stored heads = %v, want %q", change.Description.Heads, tc.keptHead)
 			}
 		})
 	}
