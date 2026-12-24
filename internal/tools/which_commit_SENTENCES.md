@@ -1,0 +1,5 @@
+# The commit a service runs as this package reads it
+
+One line per sentence; its `Test*` is in `which_commit_test.go`.
+
+- WC-READERS — Each answer that turns on the commit a service runs says, for each place where Zerops holds the version's name or does not, and for each way a deploy names it, what `testdata/which_commit.json` stores. Breaks: the stand-up, main's preview, the runs value, a change's preview and where name different commits for one running version.
