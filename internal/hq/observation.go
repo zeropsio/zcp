@@ -204,7 +204,7 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 		code := "observation_refused"
 		switch refusal.Code {
 		case "observation_refused", "too_many_requests", "observation_unavailable", "observation_output_too_large", "too_large", "invalid",
-			"credential_required", "escalation_unavailable", "zerops_refused", "zerops_unexpected_answer", "zerops_unanswered", "zerops_unavailable", "unavailable":
+			"zerops_refused", "zerops_unexpected_answer", "zerops_unanswered", "zerops_unavailable", "unavailable":
 			code = refusal.Code
 		}
 		reason := ""

@@ -119,6 +119,9 @@ func TestRecordedAnswers_RADecode_IntoZcpsTypes(t *testing.T) {
 		if err := json.Unmarshal(data, &recording); err != nil {
 			t.Fatalf("%s: %v", file, err)
 		}
+		if file == "refusals" && recording.Provenance.Producer == "mate-hq" {
+			continue // read whole by RA-REASONS
+		}
 		if recording.Provenance.Producer != "mate-hq" || len(recording.Answers) == 0 {
 			t.Fatalf("%s: producer %q with %d answers, want mate-hq's", file, recording.Provenance.Producer, len(recording.Answers))
 		}

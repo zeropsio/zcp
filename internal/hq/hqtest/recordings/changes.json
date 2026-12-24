@@ -1789,7 +1789,7 @@
             "problems": [
               {
                 "code": "recipe_tier_too_large",
-                "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+                "what": "The tier import file is larger than the 1 MiB limit.",
                 "where": {
                   "appId": "app",
                   "tier": "stage",
@@ -1813,7 +1813,7 @@
           "problems": [
             {
               "code": "recipe_tier_too_large",
-              "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+              "what": "The tier import file is larger than the 1 MiB limit.",
               "where": {
                 "appId": "app",
                 "tier": "stage",
@@ -1876,7 +1876,7 @@
       "problems": [
         {
           "code": "recipe_tier_too_large",
-          "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+          "what": "The tier import file is larger than the 1 MiB limit.",
           "where": {
             "appId": "app",
             "tier": "stage",
@@ -1905,7 +1905,7 @@
         "problems": [
           {
             "code": "recipe_tier_too_large",
-            "what": "The tier import file exceeds HQ's 1 MiB read limit.",
+            "what": "The tier import file is larger than the 1 MiB limit.",
             "where": {
               "appId": "app",
               "tier": "stage",

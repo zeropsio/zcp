@@ -56,7 +56,7 @@ var allowedImports = map[string]internalImports{
 	"skillpacks": {imports: "topology"},
 	"update":     {imports: "httpc release"},
 	"crossing":   {imports: "loader release"},
-	"hq":         {imports: "httpc platform runtime topology"},
+	"hq":         {imports: "httpc platform runtime topology", tests: "hq/hqtest"},
 	"hq/hqtest":  {imports: "hq"},
 	"mate":       {imports: "hq httpc links loader platform release runtime schema topology update"},
 	"auth":       {imports: "hq mate platform runtime", tests: "ops"},

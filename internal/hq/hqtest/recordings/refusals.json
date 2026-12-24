@@ -1,0 +1,879 @@
+{
+  "$provenance": {
+    "producer": "mate-hq",
+    "guide": "zeropsio/mate-hq:docs/architecture/testing.md"
+  },
+  "refusals": {
+      "app_not_found": [
+        "",
+        "app_not_found",
+        "no-access"
+      ],
+      "attachment_not_found": [
+        "attachment_not_found"
+      ],
+      "branch_taken": [
+        "branch_taken"
+      ],
+      "build_not_found": [
+        "",
+        "build_not_found"
+      ],
+      "busy": [
+        "",
+        "busy"
+      ],
+      "change_not_found": [
+        "",
+        "change_not_found"
+      ],
+      "channel_replaced": [
+        "channel_replaced"
+      ],
+      "chief_owner_required": [],
+      "client_cancelled": [
+        "",
+        "client_cancelled"
+      ],
+      "commit_not_found": [
+        "",
+        "commit_not_found",
+        "repo_not_found"
+      ],
+      "conflict": [
+        "",
+        "Only Zerops service creation has an infrastructure review.",
+        "Production declarations could not be read.",
+        "The settings of the services Production runs could not be compared with this release, so nothing was released. Review it again in a minute.",
+        "This project's setup has no production tier.",
+        "This release changes the settings of a service Production runs, or cannot tell what the setup changed in them; review it, then release the reviewed plan.",
+        "acceptance_open",
+        "actions_not_granted",
+        "already_member",
+        "already_merged",
+        "another_persons_chief",
+        "app_has_mate",
+        "app_name_taken",
+        "app_not_installed",
+        "app_not_seen",
+        "ask_not_needed",
+        "author_not_in_app",
+        "automatic_merge_not_waiting",
+        "base_dropped",
+        "base_first",
+        "base_moved",
+        "base_not_accepted",
+        "base_not_held",
+        "base_one_repo",
+        "birth_bound",
+        "birth_changed",
+        "birth_ended",
+        "birth_exists",
+        "birth_id_taken",
+        "birth_project_unplaced",
+        "branch_in_other_repo",
+        "branch_protected",
+        "branch_taken",
+        "build_ended",
+        "build_not_passed",
+        "build_open",
+        "build_taken",
+        "candidate_moved",
+        "cannot_create_projects",
+        "cannot_receive",
+        "cap_below_usage",
+        "change_half_merged",
+        "change_has_mate",
+        "change_held",
+        "change_merging",
+        "change_not_open",
+        "change_on_branch",
+        "change_on_task",
+        "changes_not_waiting",
+        "channel_not_found",
+        "channel_taken",
+        "check_has_no_log",
+        "chief_already_registered",
+        "chief_needs_new_project",
+        "ciphertext_invalid",
+        "combine_not_own",
+        "commands_refused",
+        "conflict",
+        "core_judging",
+        "creation_not_granted",
+        "creation_refused",
+        "data_key_invalid",
+        "data_key_replaced",
+        "data_key_unavailable",
+        "decided",
+        "deploy_not_found",
+        "deploy_running",
+        "deploy_superseded",
+        "discord_application_taken",
+        "discord_unreachable",
+        "draft_not_ready",
+        "empty",
+        "entry_not_on_main",
+        "environment_name_invalid",
+        "environment_name_long",
+        "environment_name_missing",
+        "environment_name_taken",
+        "environment_not_found",
+        "git_release_blocked",
+        "github_blocked",
+        "github_branch_not_in_step",
+        "github_check_failed",
+        "github_checks_required",
+        "github_closed",
+        "github_disconnected",
+        "github_main_diverged",
+        "github_no_pull",
+        "github_refused",
+        "github_review_required",
+        "github_unavailable",
+        "github_unreachable",
+        "github_wrong_base",
+        "group_moved",
+        "group_repository",
+        "head_moved",
+        "held",
+        "held_as_environment",
+        "held_by_combination",
+        "held_changed",
+        "held_work_dropped",
+        "history_loss_confirmation_required",
+        "holds_other_work",
+        "identity_invalid",
+        "in_use:deploy",
+        "in_use:git_environment",
+        "in_use:open_change",
+        "in_use:remote",
+        "kind_class_change",
+        "main_moved",
+        "mate_cannot_hold_stage",
+        "mate_cannot_read_source",
+        "mate_cannot_take_crew",
+        "mate_cannot_wake",
+        "mate_gone",
+        "mate_has_change",
+        "mate_has_no_owner",
+        "mate_inside",
+        "mate_needs_update",
+        "mate_owned",
+        "mate_repairs",
+        "mate_service_unknown",
+        "name_taken",
+        "needs_owner_seal",
+        "no_acceptance",
+        "no_change",
+        "no_group_main",
+        "no_key_secret",
+        "no_live_link",
+        "no_own_mate",
+        "no_production",
+        "no_repositories",
+        "not_a_mate",
+        "not_active_member",
+        "not_app_developer",
+        "not_app_mate",
+        "not_app_merger",
+        "not_asked",
+        "not_author_or_admin",
+        "not_behind",
+        "not_connected",
+        "not_editor",
+        "not_finished",
+        "not_first_change",
+        "not_in_channel",
+        "not_invited",
+        "not_kept_on_github",
+        "not_mate_operator",
+        "not_need_dropper",
+        "not_offers_chief",
+        "not_own_new_mate",
+        "not_owner_or_admin",
+        "not_pool_held",
+        "not_project_admin",
+        "not_project_reader",
+        "not_releaser",
+        "not_stacked",
+        "not_structure_writer",
+        "not_taken_here",
+        "not_task_putter",
+        "not_task_stopper",
+        "not_task_taker",
+        "not_vault_operator",
+        "nothing_merged",
+        "nothing_to_deliver",
+        "operation_id_taken",
+        "operation_in_flight",
+        "operation_not_continuable",
+        "operation_not_endable",
+        "operation_not_waiting",
+        "operation_running",
+        "other_project",
+        "outcome_is_hqs",
+        "outcome_recorded",
+        "outcome_without_approval",
+        "own_take_over",
+        "owner_not_member",
+        "owner_required",
+        "owner_role_required",
+        "placed_or_production_taken",
+        "production_attached",
+        "production_effect_approval_required",
+        "production_exists",
+        "production_moved",
+        "production_preparing",
+        "production_taken",
+        "project_gone",
+        "project_write_in_flight",
+        "protected_ref",
+        "recipe_declares_zcp",
+        "recipe_repo",
+        "recipe_tier_absent",
+        "recipe_validation_invalid",
+        "recipe_validation_unavailable",
+        "recipient_cannot_merge",
+        "recipient_cannot_release",
+        "release_not_approved",
+        "release_not_offered",
+        "release_plan_changed; review the release again",
+        "release_running",
+        "release_setup_missing",
+        "repo_being_deleted",
+        "repo_mirrored",
+        "repo_not_connected",
+        "repo_not_moved",
+        "repository_changed",
+        "request_changed",
+        "request_reused",
+        "review_stale",
+        "revision_conflict",
+        "revision_moved",
+        "revision_not_ready",
+        "room_full",
+        "root_unavailable",
+        "rule_not_stopped",
+        "selection_needs",
+        "self",
+        "service_not_buildable",
+        "service_not_declared",
+        "setup_not_merged",
+        "slack_not_connected",
+        "slack_unreachable",
+        "slack_workspace_taken",
+        "slot_taken",
+        "stage_apply_in_flight",
+        "stage_follows",
+        "stage_removal_running",
+        "stage_rollout_running",
+        "tag_not_newer",
+        "tag_not_refused",
+        "tag_taken",
+        "take_moved",
+        "task_differs",
+        "task_for_other_mate",
+        "task_not_awaiting",
+        "task_not_held",
+        "task_not_queued",
+        "task_not_retryable",
+        "task_not_taken",
+        "task_not_taken_or_assigned",
+        "task_started",
+        "ticket_refused",
+        "too_large",
+        "too_many",
+        "too_many_hops",
+        "too_many_messages",
+        "too_many_open",
+        "too_many_rooms",
+        "too_many_templates",
+        "unknown",
+        "unknown_service",
+        "unknown_verb",
+        "unrelated",
+        "unrelated_history",
+        "words_without_outcome",
+        "wrapped_key_invalid"
+      ],
+      "credential_revoked": [
+        "credential_revoked"
+      ],
+      "deadline": [
+        "",
+        "deadline"
+      ],
+      "deploy_not_found": [
+        "deploy_not_found"
+      ],
+      "deploy_running": [
+        "deploy_running"
+      ],
+      "environment_name_invalid": [
+        "environment_name_invalid"
+      ],
+      "environment_name_long": [
+        "environment_name_long"
+      ],
+      "environment_name_missing": [
+        "environment_name_missing"
+      ],
+      "environment_name_taken": [
+        "environment_name_taken"
+      ],
+      "environment_not_found": [
+        "",
+        "environment_not_found"
+      ],
+      "fact_identity_conflict": [
+        "fact_identity_conflict"
+      ],
+      "fact_identity_key": [
+        "fact_identity_key"
+      ],
+      "forbidden": [
+        "",
+        "admin_required",
+        "already_merged",
+        "app_not_seen",
+        "author_not_in_app",
+        "automated",
+        "base_dropped",
+        "base_first",
+        "base_not_accepted",
+        "build_not_passed",
+        "cannot_create_projects",
+        "change_merging",
+        "change_not_open",
+        "conflict",
+        "empty",
+        "forbidden",
+        "github_branch_not_in_step",
+        "github_check_failed",
+        "github_checks_required",
+        "github_closed",
+        "github_disconnected",
+        "github_no_pull",
+        "github_review_required",
+        "github_unreachable",
+        "github_wrong_base",
+        "group_repository",
+        "held_as_environment",
+        "held_work_dropped",
+        "holds_other_work",
+        "in_use:deploy",
+        "in_use:git_environment",
+        "in_use:open_change",
+        "in_use:remote",
+        "kind_class_change",
+        "main_moved",
+        "mate_not_in_app",
+        "mode_not_allowed",
+        "need_other_app",
+        "no-access",
+        "no_change",
+        "no_chief",
+        "no_own_mate",
+        "no_production",
+        "not_a_mate",
+        "not_active_member",
+        "not_app_developer",
+        "not_app_merger",
+        "not_author_or_admin",
+        "not_author_or_merger",
+        "not_birth_maker",
+        "not_chief",
+        "not_chief_project",
+        "not_chiefs_person",
+        "not_editor",
+        "not_mate_opener",
+        "not_mate_operator",
+        "not_need_dropper",
+        "not_operation_maker",
+        "not_own_new_mate",
+        "not_owner",
+        "not_owner_or_admin",
+        "not_plain",
+        "not_project_admin",
+        "not_project_reader",
+        "not_releaser",
+        "not_stacked",
+        "not_structure_writer",
+        "not_task_putter",
+        "not_task_stopper",
+        "not_task_taker",
+        "not_vault_operator",
+        "not_your_app",
+        "not_your_change",
+        "not_your_mate",
+        "operator_not_listed",
+        "org_not_found",
+        "origin",
+        "owner_only",
+        "owner_role_required",
+        "personal_app",
+        "project_gone",
+        "project_not_reached",
+        "recipe_validation_invalid",
+        "recipe_validation_unavailable",
+        "repo_unavailable",
+        "revision_moved",
+        "slot_taken",
+        "task_not_taken_or_assigned",
+        "too_large",
+        "unknown",
+        "unknown_verb",
+        "unregistered_chief_proposal",
+        "unrelated"
+      ],
+      "git_credential_refused": [
+        "app_not_installed",
+        "bad_access",
+        "needs_owner_seal",
+        "no_access",
+        "not_mounted",
+        "read_only_remote"
+      ],
+      "git_probe_refused": [
+        "archived",
+        "classic_scope",
+        "could_not_verify",
+        "not_visible",
+        "pull_requests_only",
+        "push_not_granted",
+        "rate_limited",
+        "repository_changed",
+        "sso",
+        "token_invalid",
+        "unreachable"
+      ],
+      "github_unavailable": [
+        "",
+        "github_unavailable"
+      ],
+      "history_loss_confirmation_required": [
+        "history_loss_confirmation_required"
+      ],
+      "internal": [
+        "",
+        "internal"
+      ],
+      "invalid": [
+        "",
+        "access",
+        "address",
+        "after_merge",
+        "answers",
+        "application_id",
+        "artifact_refused",
+        "attachment",
+        "bad_branch",
+        "bad_name",
+        "before",
+        "birth_not_found",
+        "bot_token",
+        "bot_token_refused",
+        "brief",
+        "budget",
+        "cap_range",
+        "channel",
+        "channel_id",
+        "channel_kind",
+        "channel_not_found",
+        "check",
+        "class_move_receipt_required",
+        "client_outdated",
+        "conversation_id",
+        "core_package",
+        "cost",
+        "crew",
+        "day",
+        "done",
+        "effect_not_hqs",
+        "empty",
+        "environment_name_invalid",
+        "environment_name_long",
+        "environment_name_missing",
+        "face_length",
+        "files",
+        "for_mate",
+        "from",
+        "hq_project",
+        "intent_length",
+        "invalid",
+        "invalid_pattern",
+        "invalid_ref",
+        "item",
+        "key_value",
+        "keys",
+        "label",
+        "match",
+        "mate",
+        "mate_record_missing",
+        "minutes",
+        "model",
+        "name",
+        "name_length",
+        "need",
+        "not_raster",
+        "not_stage",
+        "outcome_is_hqs",
+        "outside",
+        "parts",
+        "people",
+        "persona",
+        "plan_cycle",
+        "plan_key",
+        "production_tag",
+        "public_key",
+        "replaces",
+        "repo",
+        "repository_without_id",
+        "request_id",
+        "revision",
+        "rings",
+        "seq",
+        "service_ids",
+        "serving",
+        "signing_secret",
+        "since",
+        "source",
+        "stage_tag",
+        "state",
+        "tag",
+        "tag_reserved",
+        "tags_same",
+        "tasks",
+        "tell",
+        "text",
+        "time_zone",
+        "title",
+        "to",
+        "too_large",
+        "too_many",
+        "total",
+        "try",
+        "try_caption",
+        "try_item",
+        "try_page",
+        "try_path",
+        "try_port",
+        "try_repo",
+        "try_setup",
+        "words",
+        "writes"
+      ],
+      "invalid_contribution": [
+        "invalid_contribution"
+      ],
+      "key_not_sensitive": [
+        "",
+        "key_not_sensitive"
+      ],
+      "key_refused": [
+        "",
+        "key_refused"
+      ],
+      "key_too_wide": [
+        "",
+        "key_too_wide"
+      ],
+      "mate_not_connected": [
+        "no-link"
+      ],
+      "mate_not_found": [
+        "",
+        "mate_not_found"
+      ],
+      "mate_retired": [
+        "mate_retired"
+      ],
+      "no_key": [
+        "no_key"
+      ],
+      "no_repositories": [
+        "no_repositories"
+      ],
+      "not_a_file": [
+        "",
+        "commit_not_found",
+        "not_a_file",
+        "repo_not_found"
+      ],
+      "not_a_mate": [
+        "",
+        "not_a_mate"
+      ],
+      "not_found": [
+        "",
+        "artifact_not_found",
+        "artifacts_off",
+        "check_not_found",
+        "comment_not_found",
+        "link_not_found",
+        "mate_not_found",
+        "need_not_found",
+        "not_found",
+        "schedule_not_found",
+        "task_not_found",
+        "unknown_provider",
+        "webhook_not_found"
+      ],
+      "not_in_list": [
+        "",
+        "not_in_list"
+      ],
+      "not_plain": [
+        "",
+        "not_plain"
+      ],
+      "observation_output_too_large": [
+        "",
+        "observation_output_too_large"
+      ],
+      "observation_refused": [
+        "forbidden",
+        "no_target_access"
+      ],
+      "observation_unavailable": [
+        "",
+        "observation_unavailable"
+      ],
+      "observe_authorization_required": [
+        "",
+        "observe_authorization_required"
+      ],
+      "observe_credential_refused": [
+        "busy",
+        "delivery_unavailable",
+        "forbidden",
+        "mate_not_in_app"
+      ],
+      "operation_not_found": [
+        "operation_not_found"
+      ],
+      "operator_required": [
+        "",
+        "operator_required",
+        "operator_sign_in_ended"
+      ],
+      "organisation_required": [
+        "",
+        "organisation_required"
+      ],
+      "origin_binding": [
+        "origin_binding"
+      ],
+      "origin_binding_conflict": [
+        "origin_binding_conflict"
+      ],
+      "origin_identity_conflict": [
+        "origin_identity_conflict"
+      ],
+      "path_not_found": [
+        "",
+        "commit_not_found",
+        "path_not_found",
+        "repo_not_found"
+      ],
+      "pending": [
+        "recipe_pending"
+      ],
+      "production_taken": [
+        "production_taken"
+      ],
+      "project_gone": [
+        "",
+        "project_gone"
+      ],
+      "project_key_required": [
+        "",
+        "project_key_required"
+      ],
+      "project_not_found": [
+        "",
+        "project_gone",
+        "project_not_found"
+      ],
+      "project_write_in_flight": [
+        "project_write_in_flight"
+      ],
+      "release_creation_unresolved": [],
+      "release_not_found": [
+        "release_not_found"
+      ],
+      "release_tag_not_found": [
+        "release_tag_not_found"
+      ],
+      "remote_refused": [
+        "",
+        "address_review",
+        "app_ambiguous",
+        "app_not_installed",
+        "app_unavailable",
+        "archived",
+        "bad_address",
+        "bad_branch",
+        "bad_name",
+        "bad_repo",
+        "changed",
+        "creation_not_granted",
+        "creation_refused",
+        "credential_invalid",
+        "disconnect_required",
+        "followed_elsewhere",
+        "held",
+        "in_use",
+        "key_unavailable",
+        "name_taken",
+        "needs_owner_seal",
+        "no_key",
+        "no_remote",
+        "not_active_member",
+        "not_app_developer",
+        "not_repo",
+        "not_structure_writer",
+        "object_too_large",
+        "origin_needs_admin",
+        "origin_unreadable",
+        "personal_app",
+        "ref_missing",
+        "remote_refused",
+        "remote_taken",
+        "repository_changed",
+        "repository_without_id",
+        "signature_mismatch",
+        "signature_missing",
+        "superseded",
+        "unrelated_history"
+      ],
+      "repo_not_found": [
+        "",
+        "commit_not_found",
+        "repo_not_found"
+      ],
+      "repo_unavailable": [
+        "",
+        "repo_unavailable"
+      ],
+      "review_stale": [
+        "review_stale"
+      ],
+      "revision_moved": [
+        "",
+        "revision_moved"
+      ],
+      "session_required": [
+        "",
+        "session_required"
+      ],
+      "token_not_found": [
+        "",
+        "token_not_found"
+      ],
+      "token_required": [
+        "",
+        "token_required"
+      ],
+      "too_large": [
+        "",
+        "commit_not_found",
+        "recipe_too_large",
+        "repo_not_found",
+        "too_large"
+      ],
+      "too_many_requests": [
+        "",
+        "messages_per_hour",
+        "too_many_requests"
+      ],
+      "too_many_scopes": [
+        "too_many_scopes"
+      ],
+      "unauthorized": [
+        "",
+        "signature_mismatch",
+        "signature_missing",
+        "unauthorized"
+      ],
+      "unavailable": [
+        "",
+        "github_unreachable",
+        "project_gone",
+        "repo_unavailable",
+        "unavailable"
+      ],
+      "unregistered_origin": [
+        "unregistered_origin"
+      ],
+      "unresolved_owner_scope": [
+        "unresolved_owner_scope"
+      ],
+      "unsupported": [
+        "",
+        "unsupported"
+      ],
+      "unsupported_exact_boundary": [
+        "unsupported_exact_boundary"
+      ],
+      "unsupported_protocol": [
+        "unsupported_protocol"
+      ],
+      "usage_exact_window_too_large": [
+        "usage_exact_window_too_large"
+      ],
+      "usage_frame_invalid": [
+        "usage_frame_invalid"
+      ],
+      "usage_frame_too_big": [
+        "usage_frame_too_big"
+      ],
+      "usage_report_corrupt_or_overflow": [
+        "usage_report_corrupt_or_overflow"
+      ],
+      "usage_report_too_large": [
+        "usage_report_too_large"
+      ],
+      "usage_state_missing": [
+        "usage_state_missing"
+      ],
+      "usage_summary_missing": [
+        "usage_summary_missing"
+      ],
+      "usage_too_many_reports": [
+        "usage_too_many_reports"
+      ],
+      "zerops_person_required": [
+        "",
+        "zerops_person_required"
+      ],
+      "zerops_read_only": [
+        "",
+        "zerops_read_only"
+      ],
+      "zerops_refused": [
+        "",
+        "forbidden",
+        "invalid",
+        "not_found",
+        "unauthorized",
+        "unavailable",
+        "unexpected_answer",
+        "zerops_refused"
+      ],
+      "zerops_unanswered": [
+        "",
+        "zerops_unanswered"
+      ],
+      "zerops_unavailable": [
+        "",
+        "no_credential",
+        "zerops_unavailable"
+      ],
+      "zerops_unexpected_answer": [
+        "",
+        "zerops_unexpected_answer"
+      ]
+    }
+}

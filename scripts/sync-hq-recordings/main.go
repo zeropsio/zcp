@@ -1,15 +1,18 @@
-// Command sync-hq-recordings copies the recordings HQ's own T1 writes of its
-// answers to a Mate (zeropsio/mate-hq:docs/architecture/testing.md, "Answers
-// for zcp") into internal/hq/hqtest/recordings at the mate-hq commit
-// .mate-hq-ref pins. It is the one writer of those copies:
+// Command sync-hq-recordings copies the recordings HQ writes of its answers to
+// a Mate (zeropsio/mate-hq:docs/architecture/testing.md, "Answers for zcp")
+// and its list of refusals into internal/hq/hqtest/recordings at the mate-hq
+// commit .mate-hq-ref pins. It is the one writer of those copies:
 //
 //	go run ./scripts/sync-hq-recordings <mate-hq checkout> [<commit>]
 //
 // Given a commit (one on mate-hq's main), it pins that commit first. It
-// copies only the recordings zcp reads (read); HQ's folder also holds answers
-// only the Mate server reads. Each copy must name mate-hq as its producer and keeps HQ's answers byte for byte; its
-// provenance names only the producer and HQ's testing guide, since zcp is
-// public. Under the commit the pin lists each copy's sha256 as shasum writes
+// copies only the recordings zcp reads (read); HQ's folders also hold answers
+// only the Mate server reads. Each recording must name mate-hq as its
+// producer. A copy keeps HQ's answers byte for byte under a provenance naming
+// only the producer and HQ's testing guide, since zcp is public. Of the list
+// of refusals it keeps the codes and reasons: what else HQ records there names
+// its own packages.
+// Under the commit the pin lists each copy's sha256 as shasum writes
 // it, which internal/hq's RA-DECODE holds the copies to. A copy the pinned
 // commit no longer holds is removed. Run it from this repository's root.
 package main
@@ -31,14 +34,14 @@ import (
 const (
 	pinFile  = ".mate-hq-ref"
 	copies   = "internal/hq/hqtest/recordings"
-	recorded = "recordings/mate-api/"
+	refusals = "recordings/answers/refusals.json"
 	producer = "mate-hq"
 	guide    = "zeropsio/mate-hq:docs/architecture/testing.md"
 )
 
-// read are the recordings whose answers zcp reads: its change routes, the
-// change standings and the stage tier read.
-var read = []string{"changes.json", "recipe.json", "standings.json"}
+// read are the recordings zcp reads: its change routes, the stage tier read,
+// the change standings and the codes and reasons HQ refuses with.
+var read = []string{"recordings/mate-api/changes.json", "recordings/mate-api/recipe.json", "recordings/mate-api/standings.json", refusals}
 
 func main() {
 	if len(os.Args) < 2 || len(os.Args) > 3 {
@@ -64,31 +67,28 @@ func sync(checkout, commit string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	listed, err := git(checkout, "ls-tree", "--name-only", pin, recorded)
+	listed, err := git(checkout, append([]string{"ls-tree", "--name-only", pin}, read...)...)
 	if err != nil {
-		return "", nil, fmt.Errorf("list %s at %s: %w", recorded, pin, err)
+		return "", nil, fmt.Errorf("list the recordings at %s: %w", pin, err)
 	}
 	var names []string
-	for path := range strings.FieldsSeq(string(listed)) {
-		if name := strings.TrimPrefix(path, recorded); slices.Contains(read, name) {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return "", nil, fmt.Errorf("mate-hq %s holds none of %s in %s", pin, strings.Join(read, ", "), recorded)
-	}
 	held := map[string][]byte{}
-	for _, name := range names {
-		data, err := git(checkout, "show", pin+":"+recorded+name)
+	for path := range strings.FieldsSeq(string(listed)) {
+		data, err := git(checkout, "show", pin+":"+path)
 		if err != nil {
-			return "", nil, fmt.Errorf("read %s at %s: %w", name, pin, err)
+			return "", nil, fmt.Errorf("read %s at %s: %w", path, pin, err)
 		}
-		copied, err := publicCopy(name, data)
+		copied, err := publicCopy(path, data)
 		if err != nil {
 			return "", nil, err
 		}
-		held[name] = copied
+		name := filepath.Base(path)
+		names, held[name] = append(names, name), copied
 	}
+	if len(names) == 0 {
+		return "", nil, fmt.Errorf("mate-hq %s holds none of %s", pin, strings.Join(read, ", "))
+	}
+	slices.Sort(names)
 	if err := os.MkdirAll(copies, 0o755); err != nil {
 		return "", nil, fmt.Errorf("make %s: %w", copies, err)
 	}
@@ -147,15 +147,33 @@ func git(checkout string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// publicCopy is recording name as zcp keeps it: HQ's answers as HQ wrote
-// them, under a provenance naming the producer and its testing guide.
-func publicCopy(name string, data []byte) ([]byte, error) {
+// publicCopy is the recording at path as zcp keeps it: HQ's answers as HQ
+// wrote them, or the refusals alone of its list of them, under a provenance
+// naming the producer and its testing guide.
+func publicCopy(path string, data []byte) ([]byte, error) {
+	name, field := filepath.Base(path), "answers"
+	if path == refusals {
+		field = "value"
+	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}
-	if len(top) != 2 || top["$provenance"] == nil || top["answers"] == nil {
-		return nil, fmt.Errorf("%s holds more than $provenance and answers", name)
+	if len(top) != 2 || top["$provenance"] == nil || top[field] == nil {
+		return nil, fmt.Errorf("%s holds more than $provenance and %s", name, field)
+	}
+	kept := top[field]
+	if path == refusals {
+		var list struct {
+			Refusals json.RawMessage `json:"refusals"`
+		}
+		if err := json.Unmarshal(kept, &list); err != nil {
+			return nil, fmt.Errorf("read %s's refusals: %w", name, err)
+		}
+		if list.Refusals == nil {
+			return nil, fmt.Errorf("%s holds no refusals", name)
+		}
+		field, kept = "refusals", list.Refusals
 	}
 	var provenance struct {
 		Producer string `json:"producer"`
@@ -167,8 +185,8 @@ func publicCopy(name string, data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%s names producer %q, not %s", name, provenance.Producer, producer)
 	}
 	var copied bytes.Buffer
-	fmt.Fprintf(&copied, "{\n  \"$provenance\": {\n    \"producer\": %q,\n    \"guide\": %q\n  },\n  \"answers\": ", producer, guide)
-	copied.Write(top["answers"])
+	fmt.Fprintf(&copied, "{\n  \"$provenance\": {\n    \"producer\": %q,\n    \"guide\": %q\n  },\n  %q: ", producer, guide, field)
+	copied.Write(kept)
 	copied.WriteString("\n}\n")
 	if !json.Valid(copied.Bytes()) {
 		return nil, fmt.Errorf("the copy of %s is no JSON", name)
