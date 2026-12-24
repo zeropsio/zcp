@@ -223,6 +223,7 @@ func TestLaunchReset_StagedToken(t *testing.T) {
 		SourceProjectID:       "src",
 		TargetProjectName:     "myapp-prod",
 		TargetProjectID:       "tgt-orphan",
+		CreateSent:            true,
 		TargetServiceHostname: "appdev",
 		Status:                topology.LaunchStatusFailed,
 	}

@@ -119,14 +119,15 @@ func TestLaunchWindow_ExistingProjectInAnotherOrg_ProdOpsConfirmAndResetReachThe
 					t.Errorf("confirm must see app ACTIVE in the target, got: %s", body)
 				}
 			})
-			t.Run("reset deletes the target project", func(t *testing.T) {
+			// witness: internal/tools/launch_state.go | 	return s.CreateSent && s.TargetClientID == "" → 	return true
+			t.Run("reset leaves the target project", func(t *testing.T) {
 				result, _, _ := handleLaunchReset(context.Background(), seed(t, topology.LaunchStatusFailed), "src-proj", source, WorkflowInput{
 					ProductionProjectName: "myapp-prod",
 					LaunchKey:             "lk",
-					ConfirmDestructive:    &DestructiveAck{Operation: launchResetOperation, AcknowledgedTargets: []string{"myapp-prod", "prod-1"}},
+					ConfirmDestructive:    &DestructiveAck{Operation: launchResetOperation, AcknowledgedTargets: []string{"myapp-prod"}},
 				}, srv.URL)
-				if report := unmarshalResetReport(t, result); report.DeletedProjectID != "prod-1" {
-					t.Errorf("reset must delete prod-1, got %+v", report)
+				if report := unmarshalResetReport(t, result); report.DeletedProjectID != "" || !strings.Contains(report.Note, "prod-1") {
+					t.Errorf("reset must leave prod-1 and say so, got %+v", report)
 				}
 			})
 		})

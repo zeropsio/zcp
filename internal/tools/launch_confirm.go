@@ -124,11 +124,15 @@ func handleLaunchConfirmProduction(
 	// verdict. Without the ack, prompt with the prefilled retry call —
 	// nothing is deleted or stamped.
 	if !input.ConfirmFunctional.Bool() {
+		needsToken := "CI/CD fixes through ZCP need"
+		if state.madeTarget() {
+			needsToken = "CI/CD fixes through ZCP and a reset that deletes the project need"
+		}
 		return jsonResult(map[string]any{
 			"workflow": workflowLaunchProduction,
 			"action":   "confirm-production",
 			"status":   "confirm-required",
-			"closes":   "Closing the launch window DELETES the staged " + ops.LaunchTokenEnvKey + " secret on " + state.tokenHost() + " — after that, CI/CD fixes through ZCP and reset-with-orphan-delete need a re-supplied token. The GitHub repo secret (actions family) is untouched and keeps delivering releases.",
+			"closes":   "Closing the launch window DELETES the staged " + ops.LaunchTokenEnvKey + " secret on " + state.tokenHost() + " — after that, " + needsToken + " a re-supplied token. The GitHub repo secret (actions family) is untouched and keeps delivering releases.",
 			"preconditions": []string{
 				"first release is LIVE on the production runtimes (prod-ops status / the pipeline run)",
 				"HTTP exposure established + smoke check passed",

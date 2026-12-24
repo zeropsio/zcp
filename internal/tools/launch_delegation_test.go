@@ -1380,6 +1380,7 @@ func TestHandleLaunchReset_ProjectDeletedSecretDeleteFails_RetrySkipsProjectDele
 		SourceProjectID:       "src",
 		TargetProjectName:     "myapp-prod",
 		TargetProjectID:       "orphan-pid",
+		CreateSent:            true,
 		TargetServiceHostname: "appdev",
 		Status:                topology.LaunchStatusFailed,
 		TokenAcquisition:      "delegated",
@@ -1482,6 +1483,7 @@ func TestHandleLaunchReset_DeleteProcessFails_NoCheckpoint(t *testing.T) {
 		SourceProjectID:       "src",
 		TargetProjectName:     "myapp-prod",
 		TargetProjectID:       "orphan-pid",
+		CreateSent:            true,
 		TargetServiceHostname: "appdev",
 		Status:                topology.LaunchStatusFailed,
 	}); err != nil {
@@ -1538,6 +1540,7 @@ func TestHandleLaunchReset_DeleteReturnsNoProcess_NoCheckpoint(t *testing.T) {
 		SourceProjectID:       "src",
 		TargetProjectName:     "myapp-prod",
 		TargetProjectID:       "orphan-pid",
+		CreateSent:            true,
 		TargetServiceHostname: "appdev",
 		Status:                topology.LaunchStatusFailed,
 	}); err != nil {

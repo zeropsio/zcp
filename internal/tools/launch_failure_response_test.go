@@ -287,6 +287,8 @@ func TestLaunchFirstDeployFailedResponse_EmbedsRetryGuidance(t *testing.T) {
 		LaunchID:          "lnchABC",
 		SourceProjectID:   "src-proj",
 		TargetProjectName: "myapp-prod",
+		TargetProjectID:   "tgt-prj-id",
+		CreateSent:        true,
 		LastError:         "service appdev: process pid-123 terminal status FAILED (FAILED)",
 		ImportedServices: []importedServiceEntry{
 			{ID: "svc-appdev", Name: "appdev"},
@@ -305,7 +307,7 @@ func TestLaunchFirstDeployFailedResponse_EmbedsRetryGuidance(t *testing.T) {
 		"git -C <source-repo> commit --allow-empty",
 		"git push origin <main-branch>",
 		"https://app.zerops.io/project/tgt-prj-id",
-		"delete the target project",
+		"it deletes this production project, which zcp made",
 		"importedServices",
 		"service appdev: process pid-123 terminal status FAILED",
 	} {

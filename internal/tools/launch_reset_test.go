@@ -159,6 +159,7 @@ func TestHandleLaunchReset_WithTargetProjectID_WarnsOrphan(t *testing.T) {
 		SourceProjectID:   "src",
 		TargetProjectName: "myapp-prod",
 		TargetProjectID:   "tgt-existing",
+		CreateSent:        true,
 		Status:            topology.LaunchStatusFailed,
 	}
 	if err := writeLaunchState(dir, state); err != nil {
@@ -191,6 +192,7 @@ func TestHandleLaunchReset_WithLaunchKey_FirstCall_ListsProjectInWouldDestroy(t 
 		SourceProjectID:   "src",
 		TargetProjectName: "myapp-prod",
 		TargetProjectID:   "tgt-existing",
+		CreateSent:        true,
 		Status:            topology.LaunchStatusFailed,
 	}
 	if err := writeLaunchState(dir, state); err != nil {
@@ -229,6 +231,7 @@ func TestHandleLaunchReset_StateOnlyAck_DoesNotClearProjectDelete(t *testing.T) 
 		SourceProjectID:   "src",
 		TargetProjectName: "myapp-prod",
 		TargetProjectID:   "tgt-existing",
+		CreateSent:        true,
 		Status:            topology.LaunchStatusFailed,
 	}
 	if err := writeLaunchState(dir, state); err != nil {
@@ -270,6 +273,7 @@ func TestHandleLaunchReset_WithLaunchKey_DeletesOrphanProject(t *testing.T) {
 		SourceProjectID:   "src",
 		TargetProjectName: "myapp-prod",
 		TargetProjectID:   "tgt-existing",
+		CreateSent:        true,
 		Status:            topology.LaunchStatusFailed,
 	}
 	if err := writeLaunchState(dir, state); err != nil {
@@ -327,6 +331,7 @@ func TestHandleLaunchReset_LaunchKeyDeleteFails_KeepsState(t *testing.T) {
 		SourceProjectID:   "src",
 		TargetProjectName: "myapp-prod",
 		TargetProjectID:   "tgt-existing",
+		CreateSent:        true,
 		Status:            topology.LaunchStatusFailed,
 	}
 	if err := writeLaunchState(dir, state); err != nil {

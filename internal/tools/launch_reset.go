@@ -151,9 +151,9 @@ func deleteOrphanProjectConfirmed(ctx context.Context, client platform.Client, l
 //
 // Orphan-project cleanup: when a launch-window token is resolvable —
 // explicit input.LaunchKey, or the staged ZCP_LAUNCH_TOKEN secret on
-// the source push service (single-token lifecycle T2) — AND the failed
-// launch recorded a TargetProjectID, reset ALSO deletes that orphan
-// production project via the token (which stays valid until the user
+// the source push service (single-token lifecycle T2) — AND the launch's
+// record proves that zcp made its target project (madeTarget), reset ALSO
+// deletes that project via the token (which stays valid until the user
 // revokes it, regardless of whether it was hand-generated or delegated-
 // minted — a token itself never expires; only the one-time platform
 // delegation that may have minted it is spent on use). Without a
@@ -204,11 +204,13 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	statePath := filepath.Join(stateDir, launchStateDir, launchID+".json")
 
 	// Orphan-delete path: a launch-window token resolved (explicit
-	// launchKey, or the staged secret) + a real target project was
-	// recorded. The token stays valid until the user revokes it, so ZCP
+	// launchKey, or the staged secret) + the record proves that zcp made the
+	// target project. The token stays valid until the user revokes it, so ZCP
 	// can still reach the orphan and delete it (not just the state file).
+	// Any other project belongs to a person and stays.
+	stays := state.givenTargetStays()
 	launchKey := ""
-	if state.TargetProjectID != "" {
+	if state.TargetProjectID != "" && state.madeTarget() {
 		resolved, stageErr := resolveLaunchWindowToken(ctx, client, sourceProjectID, state, input.LaunchKey)
 		if stageErr != nil {
 			// A stage-READ failure (no explicit fallback) must NOT silently
@@ -223,7 +225,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		}
 		launchKey = resolved
 	}
-	deleteProject := launchKey != "" && state.TargetProjectID != ""
+	deleteProject := launchKey != ""
 
 	// Build the destructive-ack expectation. Targets carries the target
 	// project name (single-item set per launchID); Loss lists the state
@@ -249,6 +251,10 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	}
 
 	if validateErr := ValidateDestructiveAck(input.ConfirmDestructive, expected); validateErr != nil {
+		var pe *platform.PlatformError
+		if stays != "" && errors.As(validateErr, &pe) {
+			pe.Suggestion = stays + " " + pe.Suggestion
+		}
 		return convertError(validateErr, WithWouldDestroy(&expected), WithRecoveryStatus()), nil, nil
 	}
 
@@ -315,6 +321,8 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	switch {
 	case deleteProject:
 		note += fmt.Sprintf(" Orphan production project %s deletion initiated via the launch token (process %s).", deletedProjectID, deleteProcessID)
+	case stays != "":
+		note += " " + stays + " A new launch into the same project asks what to do with each service whose name is taken."
 	case state.TargetProjectID != "":
 		// State cleared without a resolvable token (no launchKey and the
 		// staged secret is absent), so the project ID is now gone from

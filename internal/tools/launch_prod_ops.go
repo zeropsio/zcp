@@ -95,7 +95,7 @@ func handleLaunchProdOps(
 	if err != nil || state == nil || state.TargetProjectID == "" {
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("no launch state with a created production project for %q — prod-ops manages a project the launch workflow created", input.ProductionProjectName),
+			fmt.Sprintf("no launch of this ZCP has recorded a production project for %q — prod-ops manages the project of a launch", input.ProductionProjectName),
 			"Run the launch first (zerops_workflow action=\"start\" workflow=\"launch-production\"), or check productionProjectName spelling. The bring-up window exists only between project create and key revoke.",
 		), WithRecoveryStatus()), nil, nil
 	}

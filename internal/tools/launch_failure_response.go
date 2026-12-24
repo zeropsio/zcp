@@ -213,10 +213,10 @@ func formatPlatformErrorForAudit(err error) string {
 // typically platform-side (build queue, clone preflight, quota — a maintainer's
 // 2026-05-16 reproducer showed `WAITING_TO_BUILD` with null
 // pipelineStart). The agent's recoveries — retry-via-push, dashboard
-// inspection, delete + republish — are user actions, not in-tool calls,
-// so the response embeds them as explicit guidance in the message
-// instead of a structured topology.Recovery (no in-tool target is
-// reachable across projects from the source-bound ZCP instance).
+// inspection — are user actions, not in-tool calls, so the response embeds
+// them as explicit guidance in the message instead of a structured
+// topology.Recovery. The last way out is reset, which deletes the project
+// only when zcp made it.
 //
 // state.ImportedServices lands inline so the agent can map state.LastError
 // (which names the offending service + process ID) to the per-service
@@ -226,15 +226,21 @@ func launchFirstDeployFailedResponse(state *launchState, projectID string) *mcp.
 	if projectID != "" {
 		dashboardURL = "https://app.zerops.io/project/" + projectID
 	}
+	happened := fmt.Sprintf("Production project %s was created and its services imported", projectID)
+	resetDoes := "it deletes this production project, which zcp made, and clears the launch"
+	if stays := state.givenTargetStays(); stays != "" {
+		happened = fmt.Sprintf("This launch's services were imported into project %s", projectID)
+		resetDoes = "it clears only this launch's record and its staged token. " + stays
+	}
 	msg := fmt.Sprintf(
-		"Target project %s created and services imported, but the first deploy did not complete cleanly: %s.\n\n"+
+		"%s, but the first deploy did not complete cleanly: %s.\n\n"+
 			"This usually indicates a platform-side condition (build queue, clone preflight, quota). Recovery options:\n\n"+
 			"1. Retry by pushing a fresh commit to the source repo — Zerops picks up the new ref and re-triggers build:\n\n"+
 			"       git -C <source-repo> commit --allow-empty -m \"retry build\" && git push origin <main-branch>\n\n"+
 			"2. Inspect the target project in the Zerops dashboard: %s\n"+
-			"3. If the failure persists across retries, delete the target project (Zerops dashboard) and re-call the launch workflow after fixing the underlying source issue.\n\n"+
+			"3. If the failure persists across retries, fix the underlying source issue, clear this launch with zerops_workflow action=\"reset\" workflow=\"launch-production\" productionProjectName=\"%s\" — %s — and launch again.\n\n"+
 			"Per-service import + first-deploy outcomes are listed inline under `importedServices` — the failing service's process ID appears in the message above.",
-		projectID, state.LastError, dashboardURL,
+		happened, state.LastError, dashboardURL, state.TargetProjectName, resetDoes,
 	)
 	return jsonResult(launchProductionResponse{
 		Workflow:            workflowLaunchProduction,

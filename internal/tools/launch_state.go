@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -96,6 +97,35 @@ type launchState struct {
 	// out: a launch whose call ended with it set may have created its
 	// production project, even where the project search does not show it yet.
 	CreateSent bool `json:"createSent,omitempty"`
+}
+
+// madeTarget reports whether the record proves that zcp made the target
+// project: only the new-project path writes CreateSent. A record of a launch
+// into a given project may lack TargetClientID, which v9.217.5 added.
+func (s *launchState) madeTarget() bool {
+	return s.CreateSent && s.TargetClientID == ""
+}
+
+// givenTargetStays says that zcp leaves the target project alone, why, and
+// which services this launch imported into it. It is empty when zcp made the
+// project or the launch has none.
+func (s *launchState) givenTargetStays() string {
+	if s.TargetProjectID == "" || s.madeTarget() {
+		return ""
+	}
+	why := "it was given to this launch, zcp did not make it"
+	if s.TargetClientID == "" {
+		why = "this launch's record does not show that zcp made it"
+	}
+	imported := "The record names no service this launch imported into it."
+	if len(s.ImportedServices) > 0 {
+		names := make([]string, 0, len(s.ImportedServices))
+		for _, svc := range s.ImportedServices {
+			names = append(names, svc.Name)
+		}
+		imported = "This launch imported into it: " + strings.Join(names, ", ") + "."
+	}
+	return fmt.Sprintf("zcp never deletes project %s: %s. The project stays with everything in it. %s", s.TargetProjectID, why, imported)
 }
 
 // launchRuntimeProd is one promoted runtime's production-side identity +

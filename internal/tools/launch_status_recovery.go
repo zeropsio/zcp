@@ -150,8 +150,10 @@ func launchOverlayAddendum(stateDir, sourceProjectID string) string {
 			// have REACHED staging (hostname persisted) — a pre-staging
 			// delegated abort gets the plain retry line.
 			switch {
+			case recent.TargetProjectID != "" && recent.madeTarget():
+				s += "Use `zerops_workflow action=\"reset\"` to clear state before retrying; it also deletes production project " + recent.TargetProjectID + ", which zcp made for this launch.\n"
 			case recent.TargetProjectID != "":
-				s += "Use `zerops_workflow action=\"reset\"` to clear state before retrying.\n"
+				s += "Use `zerops_workflow action=\"reset\"` to clear state before retrying. " + recent.givenTargetStays() + "\n"
 			case recent.TokenAcquisition == tokenAcquisitionDelegated && recent.tokenHost() != "":
 				s += "Retry directly: `zerops_workflow action=\"start\" workflow=\"launch-production\" productionProjectName=\"" +
 					recent.TargetProjectName + "\" confirmLaunch=true` (the staged token from the prior attempt is reused).\n"
@@ -201,7 +203,7 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 		if terminal.Status == topology.LaunchStatusFailed {
 			guidance = `Launch-production reached terminal "failed" state. Follow nextCall for the recovery path. Inspect the state file (.zcp/state/launch-production/<launchID>.json) if the action is unavailable on your binary.`
 		} else {
-			guidance = `Launch-production completed (status="launched"). The production project is already created; no further start calls are required for this launchID. To TEAR the project DOWN instead (test launch, abandoned), use action="reset" workflow="launch-production" — it deletes the production project via the staged token (read server-side), the staged secret, and this state; never delete via zcli or the raw token value.`
+			guidance = `Launch-production completed (status="launched"). The production project is already created; no further start calls are required for this launchID. To TEAR the project DOWN instead (test launch, abandoned), use action="reset" workflow="launch-production" — it deletes a production project zcp made via the staged token (read server-side), the staged secret, and this state; never delete via zcli or the raw token value.`
 		}
 	}
 
@@ -218,6 +220,9 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 		TokenAcquisition:      terminal.TokenAcquisition,
 		MintedTokenName:       terminal.MintedTokenName,
 		Guidance:              guidance,
+	}
+	if stays := terminal.givenTargetStays(); stays != "" {
+		env.Guidance += "\n\nHere action=\"reset\" clears only this launch's record and its staged token. " + stays
 	}
 	if terminal.Status == topology.LaunchStatusFailed {
 		// Failed splits on retryability (the resume-gate branches): with a

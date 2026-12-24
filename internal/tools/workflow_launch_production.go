@@ -328,8 +328,8 @@ func handleLaunchProduction(
 	//      Project + partial services exist; blind re-import would
 	//      create duplicate services or hit projectEnvDuplicateKey.
 	//      Surface a Recovery hint pointing at action="reset" so the
-	//      agent first cleans the state file (and optionally the orphan
-	//      project via Zerops dashboard), then re-attempts cleanly.
+	//      agent first cleans the state file (and a project zcp made),
+	//      then re-attempts cleanly.
 	//
 	//   4. launched / launching-with-project — current idempotent resume
 	//      (pipeline check rerun when launchKey supplied; else state-as-is).
@@ -360,7 +360,7 @@ func handleLaunchProduction(
 			// TargetProjectID populated → project exists in Zerops.
 			if existing.Status == topology.LaunchStatusFailed {
 				// Refuse destructive retry; point at reset.
-				return launchOrphanResponse(existing), nil, nil
+				return launchFailedWithProjectResponse(existing), nil, nil
 			}
 			// launched / launching-with-project / configuring-pipeline —
 			// current idempotent resume. The pipeline re-check resolves
@@ -607,16 +607,27 @@ func launchInProgressResponse() *mcp.CallToolResult {
 	), WithRecoveryStatus())
 }
 
-// launchOrphanResponse refuses a blind retry of a failed launch whose
-// production project exists, pointing at reset.
-func launchOrphanResponse(state *launchState) *mcp.CallToolResult {
+// launchFailedWithProjectResponse refuses a blind retry of a failed launch
+// whose production project exists, pointing at reset.
+func launchFailedWithProjectResponse(state *launchState) *mcp.CallToolResult {
+	reset := `action="reset" workflow="launch-production" productionProjectName="` + state.TargetProjectName + `"`
+	if stays := state.givenTargetStays(); stays != "" {
+		return convertError(platform.NewPlatformError(
+			platform.ErrAPIError,
+			fmt.Sprintf(
+				"launch-production for %q failed with targetProjectId=%s; it cannot be retried blindly, because its services may already be in that project",
+				state.TargetProjectName, state.TargetProjectID,
+			),
+			"Clear the launch, then start it again: "+reset+" removes this launch's record and the staged "+ops.LaunchTokenEnvKey+" secret, nothing else. "+stays+" Then re-run start with the SAME productionProjectName, existingProjectId and existingProdToken: it asks what to do with each service whose name is taken.",
+		), WithRecoveryStatus())
+	}
 	return convertError(platform.NewPlatformError(
 		platform.ErrAPIError,
 		fmt.Sprintf(
-			"launch-production for %q is in terminal failed state with targetProjectId=%s; cannot blindly retry — orphan project may exist",
+			"launch-production for %q is in terminal failed state with targetProjectId=%s, the project zcp made for it; cannot blindly retry",
 			state.TargetProjectName, state.TargetProjectID,
 		),
-		`Clean up + retry: action="reset" workflow="launch-production" productionProjectName="`+state.TargetProjectName+`" — the launch token resolves from the staged `+ops.LaunchTokenEnvKey+` secret (no launchKey re-send), and the diagnose-before-destruct refusal lists exactly what gets deleted: the orphan production project AND the state file. Then re-run start with the SAME productionProjectName. (When the staged secret is gone, pass launchKey=<the launch token> explicitly; without any token, reset only clears local state and leaves the billable orphan for manual dashboard deletion.)`,
+		"Clean up + retry: "+reset+` — the launch token resolves from the staged `+ops.LaunchTokenEnvKey+` secret (no launchKey re-send), and the diagnose-before-destruct refusal lists exactly what gets deleted: the orphan production project AND the state file. Then re-run start with the SAME productionProjectName. (When the staged secret is gone, pass launchKey=<the launch token> explicitly; without any token, reset only clears local state and leaves the billable orphan for manual dashboard deletion.)`,
 	), WithRecoveryStatus())
 }
 
@@ -642,8 +653,8 @@ func createRefused(err error) bool {
 // found with the staged launch token by its name AND the launch's own marker
 // (bundle.LaunchMarker, the description it creates the project with) — never
 // by name alone, for a launch key may read every project of its org. One
-// such project is recorded as the launch's orphan, the state failed, and the
-// reset refusal returned. None found: nil — the launch runs again — unless
+// such project is recorded as the one zcp made for the launch, the state
+// failed, and the reset refusal returned. None found: nil — the launch runs again — unless
 // its create was sent (CreateSent), when the project may exist unseen yet
 // (the search trails a create by seconds) or under a marker someone changed:
 // refused, naming any project of the name it cannot tell, never adopted.
@@ -699,7 +710,7 @@ func readEndedLaunch(
 		state.Status = topology.LaunchStatusFailed
 		state.LastError = "the call that created the production project ended before it recorded its import"
 		_ = writeLaunchState(stateDir, state)
-		return launchOrphanResponse(state)
+		return launchFailedWithProjectResponse(state)
 	case len(own) > 1:
 		return launchMaybeCreatedResponse(state, append(own, others...))
 	case state.CreateSent:
@@ -1628,13 +1639,8 @@ type launchProductionResponse struct {
 	// resume responses (F43/J3): configured | not-configured | skipped,
 	// derived from state.PipelineConfigurations. Sorted by hostname.
 	PipelineSummary []launchPipelineSummaryEntry `json:"pipelineSummary,omitempty"`
-	// ProductionProjectID is the new prod project's UUID — surfaced at
-	// top level on launched / failed responses (whenever a target project
-	// actually got created). Scenario #9 retro flagged this as buried:
-	// the only carrier was a deep-link URL inside a pipeline-blocker
-	// message, which agents had to regex out for post-launch cleanup
-	// (`zcli project delete <id>`). Top-level surface gives every agent
-	// the project ID without parsing.
+	// ProductionProjectID is the launch's production project, made by zcp or
+	// given to the launch, on every answer of a launch that has one.
 	ProductionProjectID string `json:"productionProjectId,omitempty"`
 	// Classifications is the classify-prompt review table — emitted when
 	// status is classify-prompt. Per-env rows omit values per P-LP-5.
@@ -2538,7 +2544,7 @@ jobs:
 		},
 		"secret": map[string]any{
 			"name":    launchProdSecretName,
-			"source":  "STAGED single token: the same integration token that created the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on the source push service. The command below conveys it secret-to-secret into the " + launchProdSecretName + " repo secret — both values are read over ssh, so neither re-enters the conversation. Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on the source push service. The command below conveys it secret-to-secret into the " + launchProdSecretName + " repo secret — both values are read over ssh, so neither re-enters the conversation. Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
@@ -2590,7 +2596,7 @@ func poolPartProdCDActionsBlock(meta *workflow.ServiceMeta, state *launchState, 
 		"commitVia": fmt.Sprintf("Your working branch's lease (%s) — the part's dev half is the dev pool %q, which holds no checkout of its own: write %s in the lease's checkout (ssh to its alias), commit and push it on that branch, and land it on %s as every change lands (in a Mate, through its HQ change), before the release. Never acquire %s: no lease holds it.", poolPairLeaseAcquire(meta, "<your branch>"), meta.Hostname, workflowPath, branch, branch),
 		"secret": map[string]any{
 			"name":    launchProdSecretName,
-			"source":  "STAGED single token: the same integration token that created the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
