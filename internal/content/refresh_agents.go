@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -183,6 +184,9 @@ func RewriteSecretFile(path string, change func(old []byte) ([]byte, error)) err
 }
 
 func rewriteFile(path string, created os.FileMode, change func(old []byte) ([]byte, error)) error {
+	if target, _, err := writtenFile(path, created); err == nil {
+		dropCrashedWrites(target)
+	}
 	for try := 1; ; try++ {
 		old, err := readIfAny(path)
 		if err != nil {
@@ -239,8 +243,7 @@ func replaceFile(path string, text []byte, created os.FileMode, check func(targe
 	if dir == "" {
 		dir = "."
 	}
-	// A secret left by a crash must match the person's ignore rules: .env.tmp-1.
-	tmp, err := os.CreateTemp(dir, "."+strings.TrimPrefix(name, ".")+".tmp-*")
+	tmp, err := os.CreateTemp(dir, writtenPrefix(name)+"*")
 	if err != nil {
 		return err
 	}
@@ -260,6 +263,36 @@ func replaceFile(path string, text []byte, created os.FileMode, check func(targe
 		}
 	}
 	return os.Rename(tmp.Name(), target)
+}
+
+// writtenPrefix opens the name of the temporary file name is written through.
+// A secret left by a crash must match the person's ignore rules: .env.tmp-1.
+func writtenPrefix(name string) string { return "." + strings.TrimPrefix(name, ".") + ".tmp-" }
+
+// crashedWriteAge is far over what a write takes, so a temporary file older
+// than it has no writer.
+const crashedWriteAge = time.Minute
+
+// dropCrashedWrites removes the temporary files a crash left beside target. A
+// file it cannot remove stays for the next write.
+func dropCrashedWrites(target string) {
+	dir, name := filepath.Split(target)
+	if dir == "" {
+		dir = "."
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		number, ours := strings.CutPrefix(entry.Name(), writtenPrefix(name))
+		if !ours || number == "" || strings.Trim(number, "0123456789") != "" {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > crashedWriteAge {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
 }
 
 // maxLinks bounds a chain of links, as the kernel does: a longer one is a circle.
