@@ -250,7 +250,7 @@ func (s *standupSSH) ExecSSH(ctx context.Context, host, cmd string) ([]byte, err
 	switch {
 	case strings.Contains(cmd, "rev-parse --verify") && strings.Contains(cmd, "^{commit}"):
 		return []byte(standupHead + "\n"), nil
-	case strings.Contains(cmd, "git show") && strings.Contains(cmd, ":zerops.yaml"):
+	case strings.Contains(cmd, "git show") && strings.Contains(cmd, ":./zerops.yaml"):
 		s.mu.Lock()
 		body, own := s.zeropsYAML[host]
 		s.mu.Unlock()
