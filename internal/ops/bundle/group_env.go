@@ -520,16 +520,17 @@ func unsetSecrets(unset []unsetValue, mate string) string {
 }
 
 // UnsetStep is the step a pass names of the values a tier leaves for a
-// person to set (recipe.Tier.ToSet) that its environment does not hold yet
-// (held, as EnvironmentHolds reads it; nil when nothing was read, which
-// keeps every value), "" when none is left: the
+// person to set (recipe.Tier.ToSet) that one of its environments does not hold
+// yet (held, each as EnvironmentHolds reads it; none keeps every value), ""
+// when none is left: the
 // tier's header says them to whoever creates the environment, the agent asks
 // for each once the application lists it. mate names the Mate they were set
 // by hand in.
-func UnsetStep(tier recipe.Tier, mate string, held map[string][]string) string {
+func UnsetStep(tier recipe.Tier, mate string, held []map[string][]string) string {
 	var unset []unsetValue
 	for _, u := range tier.ToSet {
-		if holds, _ := EnvironmentHolds(held, u.Host, u.Key); !holds {
+		lacks := func(keys map[string][]string) bool { holds, _ := EnvironmentHolds(keys, u.Host, u.Key); return !holds }
+		if len(held) == 0 || slices.ContainsFunc(held, lacks) {
 			unset = append(unset, unsetValue{owner: u.Owner, host: u.Host, key: u.Key, names: u.Names, beside: u.Beside})
 		}
 	}

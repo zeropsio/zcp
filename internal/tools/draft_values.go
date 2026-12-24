@@ -174,7 +174,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	if err != nil {
 		return valuesUnread("the zerops.yaml main of the app's repositories holds", err), nil
 	}
-	wrote := draftWrite{files: map[string]string{}, brought: map[string]bool{}, byHand: map[string]bool{}, services: map[string]bool{}, drawn: map[string]bool{}}
+	wrote := draftWrite{files: map[string]string{}, brought: map[string]bool{}, services: map[string]bool{}, drawn: map[string]bool{}}
 	for i := range tiers.of {
 		if err := wrote.tier(comp, tiers.of[i], names); err != nil {
 			return valuesUnread("the recipe repository's tiers", err), nil
@@ -193,7 +193,9 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the push of the variables to "+d.branch+" of the recipe repository", err), nil
 		}
 	}
+	told := slices.Concat(wrote.told, names.unsetOnServices(comp, tiers))
 	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp) + " " + names.leftOpen(comp, tiers, reads, declined))
+	carry.line = strings.TrimSpace(carry.line + " " + comp.valueWords(told))
 	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.brought); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
@@ -822,7 +824,6 @@ type draftWrite struct {
 	files          map[string]string
 	edits, unwired []string
 	brought        map[string]bool
-	byHand         map[string]bool
 	services       map[string]bool
 	// drawn are those of brought whose value each environment draws anew.
 	drawn map[string]bool
@@ -834,13 +835,14 @@ type draftWrite struct {
 	mends map[string][]draftMend
 	// returned are the variables given back the value main holds, by tier.
 	returned []string
+	// told are the variables brought and corrected, as each tier then holds
+	// them. One drawn anew is none: it leaves nothing to check or to set.
+	told []toldValue
 }
 
 // draftMend is one value the Draft corrects in main's tier.
 type draftMend struct {
 	bundle.TierMend
-	// kept: the environment made from the tier holds the key, and its value stays.
-	kept bool
 	// written: this hand-over wrote the correction, no earlier one.
 	written bool
 	// failed is why zcp could not write it.
@@ -851,7 +853,7 @@ type draftMend struct {
 // keeps each for the answer: a value the branch already corrected is one, and
 // one a person wrote there is theirs. A service the branch no longer lists took
 // its values with it. A value mended before that is right again is main's.
-func (w *draftWrite) mend(t valueTier, body string, environment map[string][]string) string {
+func (w *draftWrite) mend(t valueTier, body string) string {
 	for _, m := range t.undone {
 		_, _, placed := (branchEntry{m.Host, m.Key}).in(body)
 		if t.theirs[branchEntry{m.Host, m.Key}] || !placed {
@@ -879,7 +881,13 @@ func (w *draftWrite) mend(t valueTier, body string, environment map[string][]str
 			body, mend.failed = m.In(body)
 			mend.written = mend.failed == nil
 		}
-		mend.kept, _ = bundle.EnvironmentHolds(environment, m.Host, m.Key)
+		if mend.failed == nil {
+			told := toldValue{entry: entry, tier: t.path, nothing: m.Public}
+			if !m.Rest && !m.Public {
+				told.unset, told.names = true, m.Names
+			}
+			w.told = append(w.told, told)
+		}
 		if w.mends == nil {
 			w.mends = map[string][]draftMend{}
 		}
@@ -905,39 +913,33 @@ func (w *draftWrite) mendedKeys(written bool) []string {
 // mendWords is what the hand-over's answer says of what the Draft corrects in
 // main's tiers, "" for nothing.
 func (w *draftWrite) mendWords() string {
-	var said []string
+	in := map[string][]string{}
 	for _, title := range slices.Sorted(maps.Keys(w.mends)) {
 		for _, m := range w.mends[title] {
 			key := namedKeys([]string{m.Key})
 			if m.Host != "" {
 				key += " on " + m.Host
 			}
-			line := fmt.Sprintf("In %s main gives %s the address of a service that environment does not run", title, key)
+			line := "main gives " + key + " the address of a service that does not run there"
 			if m.Names != "" {
 				line += ", " + m.Names
 			}
 			switch {
 			case m.failed != nil:
-				said = append(said, fmt.Sprintf("%s, and zcp could not correct it (%v): tell the person.", line, m.failed))
-				continue
+				line += fmt.Sprintf(", and zcp could not correct it (%v): tell the person.", m.failed)
 			case m.Rest:
 				line += ": this Draft takes that address out and keeps the others."
 			case m.Public:
 				line += ": this Draft takes it out, and nobody is asked for one."
-			case m.kept && m.Host != "":
-				line += ": this Draft takes it out."
-			case m.kept:
-				line += ": this Draft leaves it empty, so only an environment made later asks the person for one."
-			case m.Host != "":
-				line += fmt.Sprintf(": this Draft takes it out. Tell the person what to set there: %s. After the merge ask with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", absentInstead, m.Host, m.Key)
 			default:
-				line += fmt.Sprintf(": this Draft leaves it for the person. After the merge Mate itself asks for it: tell the person that, and what to set there: %s.", absentInstead)
+				line += ": this Draft takes it out."
 			}
-			if m.kept {
-				line += " The environment that runs already has its own value of it, which stays: tell the person to check that one in Zerops."
-			}
-			said = append(said, line)
+			in[line] = append(in[line], title)
 		}
+	}
+	var said []string
+	for _, line := range slices.Sorted(maps.Keys(in)) {
+		said = append(said, "In "+joinedNames(in[line])+" "+line)
 	}
 	if len(w.returned) > 0 {
 		said = append(said, "An earlier hand-over took these out, and the environment runs the service they name now, so each is again as main holds it: "+strings.Join(w.returned, ", ")+".")
@@ -992,13 +994,18 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			}
 			entry := cmp.Or(host, draftProject) + "/" + key
 			w.brought[entry] = true
-			w.byHand[key] = w.byHand[key] || host == "" && slices.Contains(byHand, key)
 			if strings.Contains(bundle.TierVaultValue(edited.body, host, key), "<@") {
 				w.drawn[entry] = true
+				continue
 			}
+			told := toldValue{entry: branchEntry{host, key}, tier: t.path, unset: host == "" && slices.Contains(byHand, key)}
+			if at := slices.IndexFunc(comp.tierToSet[t.path], func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
+				told.names = comp.tierToSet[t.path][at].Names
+			}
+			w.told = append(w.told, told)
 		}
 	}
-	body := w.mend(t, edited.body, comp.environmentKeys[t.path])
+	body := w.mend(t, edited.body)
 	// The AI Agent tier names a part by its pair, which the others name as
 	// the app's people do.
 	if t.path != hq.RecipeTierPaths[hq.RecipeTierMate] {
@@ -1139,8 +1146,7 @@ func (w *draftWrite) message() string {
 func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, comp groupRecipeComposition) string {
 	var said []string
 	if brings != "" {
-		keys := w.carried()
-		line := fmt.Sprintf("The Draft brings %s: it is written for the app's environments on the Draft's branch, and the description names it. Until it merges no other Mate, Stage or Production has it; the merge gives it to each before the merged code runs there.", strings.TrimSuffix(brings, ","))
+		line := fmt.Sprintf("The Draft brings %s: it is written for the app's environments on the Draft's branch, and the description names it. None of it leaves this Mate before the merge.", strings.TrimSuffix(brings, ","))
 		if len(w.drawn) > 0 {
 			line += " A secret drawn at random is drawn anew in each."
 		}
@@ -1158,20 +1164,9 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 		for _, half := range slices.SortedFunc(maps.Keys(fromDev), func(a, b [2]string) int { return slices.Compare(a[:], b[:]) }) {
 			fmt.Fprintf(&more, " Of these, %s is set here on %s and not on %s, so what runs as %s gets the value %s holds, in every environment: if that is a value for development only, set the right one on %s and hand over again.", namedKeys(fromDev[half]), half[0], half[1], half[1], half[0], half[1])
 		}
-		absent := comp.sharedAbsent()
-		for _, key := range keys {
-			if value, names := absent[key]; w.byHand[key] && names {
-				fmt.Fprintf(&more, " %s names %s, a service missing in %s, so the Mates get its value and nothing is carried there.", namedKeys([]string{key}), value.names, strings.Join(value.in, " and "))
-				if asks, held := comp.askedAfterMerge(key, value.in); len(asks) > 0 {
-					fmt.Fprintf(&more, " After the merge Mate itself asks the person for %s: tell the person that, and what to set there: %s.%s", strings.Join(asks, ", and for "), absentInstead, ownStaysWords(held))
-				} else {
-					more.WriteString(ownStaysWords(held) + " What belongs there: " + absentInstead + ".")
-				}
-			}
-		}
-		line += more.String() + w.givenNowhereWords(comp)
-		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { _, names := absent[key]; return !w.byHand[key] || names }); len(byHand) > 0 {
-			line += comp.byHandWords(byHand)
+		line += more.String()
+		if slices.ContainsFunc(w.told, func(value toldValue) bool { return value.unset && value.names == "" }) {
+			line += " If the person declines one you asked for here, hand over again."
 		}
 		said = append(said, line)
 	}
@@ -1193,6 +1188,25 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 	return strings.Join(said, " ")
 }
 
+// unsetOnServices are the values the Draft's code names that a tier leaves for
+// a person on a service of its own, and the links it leaves out.
+func (n draftNames) unsetOnServices(comp groupRecipeComposition, tiers valueTiers) []toldValue {
+	var told []toldValue
+	for _, tier := range tiers.of {
+		for _, unset := range comp.tierToSet[tier.path] {
+			if unset.Host != "" && n.carries(tier, unset.Host, unset.Key) && !bundle.TierHoldsValue(tier.held, unset.Host, unset.Key) {
+				told = append(told, toldValue{entry: branchEntry{unset.Host, unset.Key}, tier: tier.path, unset: true, names: unset.Names})
+			}
+		}
+		for _, link := range comp.tierLinks[tier.path] {
+			if n.carries(tier, link.Host, link.Key) {
+				told = append(told, toldValue{entry: branchEntry{link.Host, link.Key}, tier: tier.path, nothing: true})
+			}
+		}
+	}
+	return told
+}
+
 // leftOpen is what the hand-over's answer says of the values the merged code
 // may run without in another environment, which nothing brings there, "" for
 // none: one main names in its code and reads in no zerops.yaml (reads), one
@@ -1204,7 +1218,6 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 		entry branchEntry
 		names string
 	}
-	absent := map[absentValue][]string{}
 	onDev, links := map[branchEntry]bool{}, map[absentValue]bool{}
 	for _, tier := range tiers.of {
 		lacks := tier.lacks()
@@ -1227,15 +1240,7 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 			}
 		}
 		for _, unset := range comp.tierToSet[tier.path] {
-			if unset.Host != "" && n.carries(tier, unset.Host, unset.Key) && !bundle.TierHoldsValue(tier.held, unset.Host, unset.Key) {
-				if unset.Names != "" {
-					if holds, _ := bundle.EnvironmentHolds(comp.environmentKeys[tier.path], unset.Host, unset.Key); holds {
-						continue
-					}
-					value := absentValue{branchEntry{unset.Host, unset.Key}, unset.Names}
-					absent[value] = append(absent[value], tierTitle(tier.path))
-					continue
-				}
+			if unset.Host != "" && unset.Names == "" && n.carries(tier, unset.Host, unset.Key) && !bundle.TierHoldsValue(tier.held, unset.Host, unset.Key) {
 				own[branchEntry{unset.Host, unset.Key}] = true
 				for stage, host := range comp.tierHosts[tier.path] {
 					if entry := (branchEntry{stage, unset.Key}); host == unset.Host && comp.devHolding(entry) != "" {
@@ -1253,12 +1258,7 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 		said = append(said, fmt.Sprintf("%s holds %s and %s does not. Main's code already names it, so this Draft does not bring it, and %s, Stage and Production run without it: if they need it, write its name in a comment in zerops.yaml, commit, push and hand over again, and this Draft brings it.", comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, entry.host))
 	}
 	for _, entry := range slices.SortedFunc(maps.Keys(own), compareEntries) {
-		said = append(said, ownValueWords(entry, comp))
-	}
-	for _, value := range slices.SortedFunc(maps.Keys(absent), func(a, b absentValue) int { return compareEntries(a.entry, b.entry) }) {
-		tiers := strings.Join(absent[value], " and ")
-		said = append(said, fmt.Sprintf("%s on %s names %s, a service missing in %s, so its value is not carried there and the merged code runs without it until a person sets it. Tell the person that, and what to set there: %s. After the merge, once that environment has the service, ask with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.",
-			namedKeys([]string{value.entry.key}), value.entry.host, value.names, tiers, absentInstead, value.entry.host, value.entry.key))
+		said = append(said, fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so every other Mate runs the merged code without it until its person sets it there.", namedKeys([]string{entry.key}), entry.host))
 	}
 	for _, link := range slices.SortedFunc(maps.Keys(links), func(a, b absentValue) int { return compareEntries(a.entry, b.entry) }) {
 		said = append(said, fmt.Sprintf("%s holds the public address of %s, which only this Mate runs, so Stage and Production get no value of it, now or with the merge, and nobody is asked for one. If the merged code needs an address there, tell the person to set it.", namedKeys([]string{link.entry.key}), link.names))
@@ -1286,137 +1286,6 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 	return strings.Join(said, " ")
 }
 
-// absentInstead is what a variable naming a service an environment does not
-// run takes there.
-const absentInstead = "the address of what that environment uses in its place (for a mail catcher, a real mail service, whose port and sign-in differ too)"
-
-// givenNowhereWords says of each of the project's plain values the Draft brings
-// that Stage or Production has its own value of it, which the merge leaves.
-func (w *draftWrite) givenNowhereWords(comp groupRecipeComposition) string {
-	stays := map[string][]string{}
-	for _, entry := range slices.Sorted(maps.Keys(w.brought)) {
-		host, key, _ := strings.Cut(entry, "/")
-		if host != draftProject || w.byHand[key] || w.drawn[entry] {
-			continue
-		}
-		if _, held := comp.askedAfterMerge(key, []string{"Stage", "Production"}); len(held) > 0 {
-			on := strings.Join(held, " and on ")
-			stays[on] = append(stays[on], key)
-		}
-	}
-	var words strings.Builder
-	for _, on := range slices.Sorted(maps.Keys(stays)) {
-		fmt.Fprintf(&words, " On %s the merge leaves the value of %s set there before: tell the person to check it in Zerops.", on, namedKeys(stays[on]))
-	}
-	return words.String()
-}
-
-// byHandWords says that keys, the project's variables a person set by hand,
-// are copied nowhere, and where Mate asks for them after the merge.
-func (c groupRecipeComposition) byHandWords(keys []string) string {
-	var words strings.Builder
-	fmt.Fprintf(&words, " The value of %s is set by hand and is copied nowhere.", namedKeys(keys))
-	alike := map[string][]string{}
-	for _, key := range keys {
-		asks, held := c.askedAfterMerge(key, []string{"Stage", "Production"})
-		said := ownStaysWords(held)
-		if len(asks) > 0 {
-			said = fmt.Sprintf(" After the merge Mate itself asks the person for %s: tell the person that, and promise no card.%s", strings.Join(asks, ", and for "), said)
-		}
-		alike[said] = append(alike[said], key)
-	}
-	for _, said := range slices.Sorted(maps.Keys(alike)) {
-		if len(alike) > 1 {
-			fmt.Fprintf(&words, " Of %s:", namedKeys(alike[said]))
-		}
-		words.WriteString(said)
-	}
-	words.WriteString(" If they decline one you asked for here, hand over again.")
-	return words.String()
-}
-
-// askedAfterMerge is where Mate asks the person for each of the environments
-// in's value of the project's key, and those of them that hold one already,
-// which nobody is asked for.
-func (c groupRecipeComposition) askedAfterMerge(key string, in []string) (asks, held []string) {
-	for _, of := range []struct{ tier, name, asks string }{
-		{hq.RecipeTierStage, "Stage", "Stage's, on Stage"},
-		{hq.RecipeTierProduction, "Production", "Production's in the release review, which waits for it"},
-	} {
-		if !slices.Contains(in, of.name) {
-			continue
-		}
-		if holds, _ := c.environmentHolds(of.tier, branchEntry{key: key}); holds {
-			held = append(held, of.name)
-			continue
-		}
-		asks = append(asks, of.asks)
-	}
-	return asks, held
-}
-
-// ownStaysWords says that the environments held keep their own value, "" for
-// none.
-func ownStaysWords(held []string) string {
-	if len(held) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(" The value set on %s before stays and nobody is asked for it: tell the person to check it in Zerops.", strings.Join(held, " and on "))
-}
-
-// sharedAbsentValue is a project's variable whose value names the service names,
-// which the environments in do not run.
-type sharedAbsentValue struct {
-	names string
-	in    []string
-}
-
-// sharedAbsent is the project's variables a group tier leaves for a person to
-// set because their value names a service it does not run, by key.
-func (c groupRecipeComposition) sharedAbsent() map[string]sharedAbsentValue {
-	absent := map[string]sharedAbsentValue{}
-	for _, of := range []struct{ tier, name string }{{hq.RecipeTierStage, "Stage"}, {hq.RecipeTierProduction, "Production"}} {
-		for _, u := range c.tierToSet[hq.RecipeTierPaths[of.tier]] {
-			if u.Host == "" && u.Names != "" {
-				absent[u.Key] = sharedAbsentValue{u.Names, append(absent[u.Key].in, of.name)}
-			}
-		}
-	}
-	return absent
-}
-
-// ownValueWords says that entry, set by hand on a service of its own, reaches
-// no other environment, how the person is asked for it where it is not set, and
-// where the service runs with a Shared value of that name instead.
-func ownValueWords(entry branchEntry, comp groupRecipeComposition) string {
-	onStage, sharedOnStage := comp.environmentHolds(hq.RecipeTierStage, entry)
-	onProduction, sharedOnProduction := comp.environmentHolds(hq.RecipeTierProduction, entry)
-	without, ask := "Stage, Production and every other Mate run", "After the merge ask for Stage's, and once Production has the service for Production's, with"
-	switch {
-	case onStage && onProduction:
-		without, ask = "every other Mate runs", ""
-	case onStage:
-		without, ask = "Production and every other Mate run", "Once Production has the service after the merge, ask for Production's with"
-	case onProduction:
-		without, ask = "Stage and every other Mate run", "After the merge ask for Stage's with"
-	}
-	words := fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so %s the merged code without it until a person sets it there. Tell the person that.", namedKeys([]string{entry.key}), entry.host, without)
-	if ask != "" {
-		words += fmt.Sprintf(" %s zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", ask, entry.host, entry.key)
-	}
-	var shared []string
-	if sharedOnStage {
-		shared = append(shared, "Stage")
-	}
-	if sharedOnProduction {
-		shared = append(shared, "Production")
-	}
-	if len(shared) > 0 {
-		words += fmt.Sprintf(" In %s the service reads the Shared %s there: if it needs another value, tell the person to add one on the service itself in Zerops.", strings.Join(shared, " and "), namedKeys([]string{entry.key}))
-	}
-	return words
-}
-
 // devHolding is the dev half that holds entry's key while its stage entry.host
 // does not, whose value the composition gave the stage
 // (bundle.GroupRecipeInputs.DevValues); "" for none.
@@ -1432,12 +1301,6 @@ func (c groupRecipeComposition) devHolding(entry branchEntry) string {
 		}
 	}
 	return ""
-}
-
-// environmentHolds reports whether the environment made from tier holds entry
-// already, as a Shared value with shared; one that could not be read does not.
-func (c groupRecipeComposition) environmentHolds(tier string, entry branchEntry) (holds, shared bool) {
-	return bundle.EnvironmentHolds(c.environmentKeys[hq.RecipeTierPaths[tier]], entry.host, entry.key)
 }
 
 // hold reports whether a tier on main holds the Shared value key.

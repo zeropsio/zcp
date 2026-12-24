@@ -17,7 +17,6 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // draftValueOwn is a secret this Mate's project holds, which no tier may.
@@ -42,8 +41,8 @@ func draftValuesLab(t *testing.T) (*hqLab, platform.Client) {
 	})
 }
 
-// witness: internal/tools/draft_values.go | 				if unset.Names != "" { → 				if false {
-// witness: internal/tools/draft_values.go | if value, names := absent[key]; w.byHand[key] && names { → if value, names := absent[key]; names && false {
+// witness: internal/tools/draft_values.go | told.names = comp.tierToSet[t.path][at].Names → _ = at
+// witness: internal/tools/draft_values.go | unset: true, names: unset.Names}) → unset: true})
 // witness: internal/tools/draft_values.go | links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = true → links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = false; clear(links)
 func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *testing.T) {
 	t.Parallel()
@@ -66,8 +65,9 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 		}
 	}
 	for _, want := range []string{
-		"`SMTP_HOST` names mailpit, a service missing in Stage and Production",
-		"`MAIL_URL` on app names mailpit, a service missing in 3 — Stage and 4 — Small Production",
+		"`SMTP_HOST`: Stage and Production have none and it is not copied, so Mate itself asks for it after the merge, on Stage and in the release review.",
+		"`MAIL_URL` on app: Stage and Production have none and it is not copied, so you ask for it after the merge",
+		"Where mailpit does not run, `SMTP_HOST` and `MAIL_URL` on app take",
 		"`INBOX_URL` holds the public address of mailpit, which only this Mate runs",
 		absentInstead,
 	} {
@@ -77,73 +77,111 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 	}
 }
 
-// witness: internal/tools/draft_values.go | if holds, _ := c.environmentHolds(of.tier, branchEntry{key: key}); holds { → if holds, _ := c.environmentHolds(of.tier, branchEntry{key: key}); holds && false {
-// witness: internal/tools/draft_values.go | asks, held := comp.askedAfterMerge(key, value.in); → asks, held := (groupRecipeComposition{}).askedAfterMerge(key, value.in);
-// witness: internal/tools/draft_values.go | 		if !slices.Contains(in, of.name) { → 		if false {
+// toldEnvironments are Stage A, Stage B and Production, each holding the
+// Shared keys held names under it.
+func toldEnvironments(held map[string][]string) []appEnvironment {
+	environments, _ := namedEnvironments([]ops.AppEnvironment{
+		{Kind: ops.AppEnvironmentStage, Name: "A"}, {Kind: ops.AppEnvironmentStage, Name: "B"}, {Kind: ops.AppEnvironmentProduction, Name: "Live"},
+	})
+	for i, name := range []string{"A", "B", "Production"} {
+		environments[i].keys = map[string][]string{"": held[name]}
+	}
+	return environments
+}
+
+// witness: internal/tools/draft_values_told.go | 		case holds: → 		case holds && false:
+// witness: internal/tools/draft_values_told.go | 			if len(made) > 1 { → 			if false {
 func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.T) {
 	t.Parallel()
-	const stage, production = "Mate itself asks the person for Stage's, on Stage", "Production's in the release review"
-	const names = "a service missing in "
+	const onA, onB, review = "on Stage \"A\"", "on Stage \"B\"", "in the release review"
+	const lacks, mailpit = " none and it is not copied, so Mate itself asks for it after the merge, ", "Where mailpit does not run, `SMTP_HOST` takes " + absentInstead
+	stage, production := hq.RecipeTierPaths[hq.RecipeTierStage], hq.RecipeTierPaths[hq.RecipeTierProduction]
 	for name, tt := range map[string]struct {
-		held      []string
-		in        []string // the tiers whose value names a service they lack
-		want, not []string
+		held map[string][]string
+		told []toldValue
+		want string
 	}{
-		"nobody holds it":              {want: []string{stage, production}, not: []string{"before stays"}},
-		"Stage holds it":               {held: []string{hq.RecipeTierStage}, want: []string{"asks the person for " + production, "set on Stage before stays"}, not: []string{stage}},
-		"both hold it":                 {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{"set on Stage and on Production before stays"}, not: []string{"Mate itself asks"}},
-		"an address, nobody holds it":  {in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names + "Stage and Production", stage, production, absentInstead}, not: []string{"before stays"}},
-		"an address, Stage holds it":   {held: []string{hq.RecipeTierStage}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "asks the person for " + production, "set on Stage before stays"}, not: []string{stage}},
-		"an address, both hold it":     {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "set on Stage and on Production before stays", absentInstead}, not: []string{"Mate itself asks"}},
-		"an address Stage alone lacks": {in: []string{hq.RecipeTierStage}, want: []string{names + "Stage,", stage}, not: []string{production}},
+		"nobody holds it": {
+			told: []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want: "`SMTP_HOST`: Stage \"A\", Stage \"B\" and Production have" + lacks + onA + ", " + onB + " and " + review + ".",
+		},
+		"one Stage holds it": {
+			held: map[string][]string{"A": {"smtp_host"}},
+			told: []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want: "`SMTP_HOST`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" and Production have" + lacks + onB + " and " + review + ".",
+		},
+		"all hold it": {
+			held: map[string][]string{"A": {"SMTP_HOST"}, "B": {"SMTP_HOST"}, "Production": {"SMTP_HOST"}},
+			told: []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want: "`SMTP_HOST`: Stage \"A\", Stage \"B\" and Production keep the values they have, to check there in Zerops.",
+		},
+		"the service runs on Stage and not on Production": {
+			held: map[string][]string{"B": {"SMTP_HOST"}},
+			told: []toldValue{{tier: stage}, {tier: production, unset: true, names: "mailpit"}},
+			want: "`SMTP_HOST`: Stage \"B\" keeps the value it has, to check there in Zerops; Stage \"A\" gets this change's with the merge; Production has" + lacks + review + ". " + mailpit + ".",
+		},
 	} {
-		comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{}, tierToSet: map[string][]recipe.Unset{}}
-		for _, tier := range tt.held {
-			comp.environmentKeys[hq.RecipeTierPaths[tier]] = map[string][]string{"": {"smtp_host"}}
+		for i := range tt.told {
+			tt.told[i].entry = branchEntry{key: "SMTP_HOST"}
 		}
-		for _, tier := range tt.in {
-			comp.tierToSet[hq.RecipeTierPaths[tier]] = []recipe.Unset{{Key: "SMTP_HOST", Names: "mailpit"}}
-		}
-		write := draftWrite{brought: map[string]bool{draftProject + "/SMTP_HOST": true}, byHand: map[string]bool{"SMTP_HOST": true}}
-		said := write.words("`SMTP_HOST`", draftNames{}, valueTiers{}, comp)
-		for _, want := range tt.want {
-			if !strings.Contains(said, want) {
-				t.Errorf("%s: the answer says %q, want %q in it", name, said, want)
-			}
-		}
-		for _, not := range tt.not {
-			if strings.Contains(said, not) {
-				t.Errorf("%s: the answer says %q, want no %q", name, said, not)
-			}
+		comp := groupRecipeComposition{environments: toldEnvironments(tt.held)}
+		if _, said, _ := strings.Cut(comp.valueWords(tt.told), "plain sentences: "); said != tt.want {
+			t.Errorf("%s: the answer says\n%s\nwant\n%s", name, said, tt.want)
 		}
 	}
 }
 
-// witness: internal/tools/draft_values.go | if host != draftProject || w.byHand[key] || w.drawn[entry] { → if host == draftProject || w.byHand[key] || w.drawn[entry] {
-// witness: internal/tools/draft_values.go | || w.byHand[key] || w.drawn[entry] { → || w.byHand[key] {
+// witness: internal/tools/draft_values_told.go | 		if at < 0 { → 		if at < 0 && len(values) == 0 {
+// witness: internal/tools/draft_values_told.go | 	if len(keeps)+len(lacks) == 0 { → 	if len(keeps)+len(lacks)+len(takes) == 0 {
 func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
 	t.Parallel()
-	const leaves = " the merge leaves the value of "
-	comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{
-		hq.RecipeTierPaths[hq.RecipeTierProduction]: {"": {"price_limit", "SIGNING", "STRIPE_KEY"}},
-	}}
-	write := draftWrite{
-		brought: map[string]bool{draftProject + "/PRICE_LIMIT": true, draftProject + "/PAGE_SIZE": true, draftProject + "/SIGNING": true, draftProject + "/STRIPE_KEY": true, draftProject + "/MAIL_KEY": true},
-		byHand:  map[string]bool{"STRIPE_KEY": true, "MAIL_KEY": true},
-		drawn:   map[string]bool{draftProject + "/SIGNING": true},
+	comp := groupRecipeComposition{environments: toldEnvironments(map[string][]string{"A": {"price_limit", "MATE_ONLY"}})}
+	stage, production := hq.RecipeTierPaths[hq.RecipeTierStage], hq.RecipeTierPaths[hq.RecipeTierProduction]
+	limit, size := branchEntry{key: "PRICE_LIMIT"}, branchEntry{key: "PAGE_SIZE"}
+	said := comp.valueWords([]toldValue{
+		{entry: limit, tier: stage}, {entry: limit, tier: production}, {entry: size, tier: stage}, {entry: size, tier: production},
+		{entry: branchEntry{key: "MATE_ONLY"}, tier: hq.RecipeTierPaths[hq.RecipeTierMate]},
+	})
+	const want = "`PRICE_LIMIT`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" and Production get this change's with the merge."
+	if !strings.HasSuffix(said, "plain sentences: "+want) {
+		t.Errorf("the answer says %q, want only %q", said, want)
 	}
-	said := write.words("what it needs", draftNames{}, valueTiers{}, comp)
-	for _, want := range []string{
-		"On Production" + leaves + "`PRICE_LIMIT` set there before",
-		"Of `MAIL_KEY`: After the merge Mate itself asks the person for Stage's, on Stage, and for Production's",
-		"Of `STRIPE_KEY`: After the merge Mate itself asks the person for Stage's, on Stage: tell",
-	} {
-		if !strings.Contains(said, want) {
-			t.Errorf("the answer says %q, want %q in it", said, want)
+}
+
+// An agent often sets a mail catcher's address before it imports it. Until it
+// runs, no tier of the first recipe holds the address; the Draft whose code
+// names it brings it as the tiers judge it.
+//
+// witness: internal/tools/hq_recipe.go | inputs = inputs.WithoutUnplacedAddresses() → _ = inputs.WithoutUnplacedAddresses()
+func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	env := []platform.ProjectEnvVar{{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser}, {Key: "PAGE_SIZE", Content: "20", Type: platform.ProjectEnvUser}}
+	if outcome := lab.proposeRecipe(recipeReconcileClient().WithProjectEnv(env)); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	for tier, path := range hq.RecipeTierPaths {
+		if body := lab.hq.recipeFiles("main")[path]; bundle.TierHoldsValue(body, "", "SMTP_HOST") || !bundle.TierHoldsValue(body, "", "PAGE_SIZE") {
+			t.Errorf("main's %s tier, want PAGE_SIZE and no SMTP_HOST:\n%s", tier, body)
 		}
 	}
-	if strings.Count(said, leaves) != 1 {
-		t.Errorf("the answer says %q, want one value left as it is", said)
+
+	mailpit := publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app")
+	lab.pushBranch("words", map[string]string{"mail.js": "send(process.env.SMTP_HOST)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
+		t.Fatal(text)
+	}
+	lab.handOverWith(recipeReconcileClient(mailpit).WithProjectEnv(env))
+	for tier, path := range hq.RecipeTierPaths {
+		want := "SMTP_HOST: {value: \"\", sensitive: true}\n"
+		if tier == hq.RecipeTierMate {
+			want = "SMTP_HOST: mailpit\n"
+		}
+		if body := lab.hq.recipeFiles("words")[path]; !strings.Contains(body, want) {
+			t.Errorf("the Draft's %s tier, want %q:\n%s", tier, want, body)
+		}
 	}
 }
 
@@ -235,7 +273,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, brings) {
 		t.Errorf("description = %q, want %q in it", got, brings)
 	}
-	if !strings.Contains(answer.Message, "Until it merges no other Mate") || !strings.Contains(answer.Message, "main's: `SCRATCH_NOTE`.") {
+	if !strings.Contains(answer.Message, "None of it leaves this Mate before the merge") || !strings.Contains(answer.Message, "main's: `SCRATCH_NOTE`.") {
 		t.Errorf("answer = %q, want what travels and what is named nowhere", answer.Message)
 	}
 

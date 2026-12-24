@@ -6324,9 +6324,14 @@ the service left out and are carried as they are. A list of addresses keeps the 
 with commas (JSON, a connection string to several hosts) is never cut: the person sets it whole. A variable
 holding only the public address of what the Mate alone runs, a link to its UI, is left out and said,
 and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
-the person (`bundle.vaultWriter.without`). It promises Mate's question only for Stage or Production that
-holds no Shared value of that variable yet (with more than one Stage, while any of them holds none): one
-set there before stays, a plain one too, and the person is told to check it.
+the person (`bundle.vaultWriter.without`). The answer speaks environment by environment, each Stage by
+its name beside another: which keeps the value it has, for the person to check, which gets the change's
+with the merge, and which is asked for one. A variable every environment just takes is not told
+(`groupRecipeComposition.valueWords`).
+
+An agent may set the address before it creates the service, when nobody can tell who will run it. zcp's
+own setup changes leave such a value out of every tier (`GroupRecipeInputs.WithoutUnplacedAddresses`).
+It waits until the service runs, and the Draft whose code names it brings it by the table above.
 
 A tier on `main` that already holds such a value, written before this rule, is corrected by the next
 hand-over of any Draft of that application, on that Draft's branch and by the same table

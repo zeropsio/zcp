@@ -472,11 +472,10 @@ type groupRecipeComposition struct {
 	// devOnly are the values a stage lacks of its dev half's, which name what
 	// only this Mate runs (recipe.Layout.DevOnly).
 	devOnly []recipe.DevValue
-	// environmentKeys is, by tier import file, the keys the environment made
-	// from it holds by service, the project's under "" (recipeEnvironmentKeys).
-	environmentKeys map[string]map[string][]string
-	warnings        []string
-	validator       *schema.ImportValidator
+	// environments are the app's Stages and Production (recipeEnvironments).
+	environments []appEnvironment
+	warnings     []string
+	validator    *schema.ImportValidator
 }
 
 func (c groupRecipeComposition) close() { c.scratch.Close() }
@@ -701,9 +700,9 @@ func composeGroupRecipePass(
 	}
 	var outcome recipeOutcome
 	app := observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt}
-	var environmentKeys func(recipe.Tier) map[string][]string
+	var environments []appEnvironment
 	mainRead.Go(func() { open(repo.AppID) })
-	keysRead.Go(func() { environmentKeys = recipeEnvironmentKeys(ctx, app) })
+	keysRead.Go(func() { environments = recipeEnvironments(ctx, app) })
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
 		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), handOver.setups(hqc, repo.AppID), app)
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
@@ -755,6 +754,9 @@ func composeGroupRecipePass(
 	if handOver != nil {
 		inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
 		inputs.DevValues = true
+	} else {
+		// Before a service is there nobody knows who will run it.
+		inputs = inputs.WithoutUnplacedAddresses()
 	}
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
@@ -781,7 +783,7 @@ func composeGroupRecipePass(
 		outcome.Line = fmt.Sprintf("could not read which values main's code needs (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
-	outcome.Required = append(outcome.Required, recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
+	outcome.Required = append(outcome.Required, recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name), environments)...)
 	unset, err := recipeUnsetHere(ctx, main, held, declinedValues(stateDir, held))
 	if err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
@@ -798,20 +800,19 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
-	comp.keepTiers(layout, environmentKeys)
+	comp.environments = environments
+	comp.keepTiers(layout)
 	return comp, outcome, true
 }
 
-// keepTiers keeps what layout composed each tier with and, through
-// environmentKeys, the keys its environment holds, by the tier's import file.
-func (c *groupRecipeComposition) keepTiers(layout recipe.Layout, environmentKeys func(recipe.Tier) map[string][]string) {
+// keepTiers keeps what layout composed each tier with, by the tier's import
+// file.
+func (c *groupRecipeComposition) keepTiers(layout recipe.Layout) {
 	c.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
 	c.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
 	c.tierLinks = make(map[string][]recipe.Unset, len(layout.Tiers))
 	c.tierWithout = make(map[string]func(string, []string) (string, string, bool), len(layout.Tiers))
-	c.environmentKeys = make(map[string]map[string][]string, len(layout.Tiers))
 	for _, tier := range layout.Tiers {
-		c.environmentKeys[tier.ImportPath()] = environmentKeys(tier)
 		c.tierHosts[tier.ImportPath()] = tier.Hostnames
 		c.tierToSet[tier.ImportPath()] = tier.ToSet
 		c.tierLinks[tier.ImportPath()] = tier.Links

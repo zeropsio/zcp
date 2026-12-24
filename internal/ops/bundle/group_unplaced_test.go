@@ -1,0 +1,46 @@
+// Tests for: ops/bundle/group_unplaced.go (group_setup_SENTENCES.md).
+package bundle
+
+import (
+	"testing"
+)
+
+// witness: internal/ops/bundle/group_unplaced.go | in.Runtimes[i].ServiceEnvs = placed(r.ServiceEnvs) → _ = r
+// witness: internal/ops/bundle/group_unplaced.go | if found == nil && addressKey.MatchString(env.Key) { → if found == nil {
+// witness: internal/ops/bundle/group_unplaced.go | hosts = append(hosts, stage.Hostname) → _ = stage
+func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		key, value string
+		held       bool
+	}{
+		{"SMTP_HOST", "mailpit", true},
+		{"SMTP_HOST", "mailpit.zerops:1025", true},
+		{"MAILER_DSN", "smtp://user:pass@mailpit:1025", true},
+		{"MAIL_API", "http://mailpit:8025/api", true},
+		{"SEARCH_HOSTS_URL", "http://db:9200, http://mailpit", true},
+		{"SMTP_HOST", "db", false},
+		{"API_URL", "http://appstage:3000", false},
+		{"SMTP_HOST", "smtp.example.com", false},
+		{"API_URL", "https://example.com/mailpit", false},
+		{"BIND_HOST", "localhost", false},
+		{"BIND_HOST", "0.0.0.0", false},
+		{"LOG_LEVEL", "info", false},
+		{"HOME_URL", "shop://home", false},
+		{"DB_URL", "${db_connectionString}", false},
+	} {
+		env := []ProjectEnvVar{{Key: tt.key, Value: tt.value}}
+		in := GroupRecipeInputs{ProjectHostnames: []string{"db"}, ProjectEnvs: env, Runtimes: []GroupRuntime{{
+			DevHostname: "appdev", ServiceEnvs: env, Stages: []GroupStage{{Hostname: "appstage", ServiceEnvs: env}},
+		}}}
+		out := in.WithoutUnplacedAddresses()
+		for where, left := range map[string][]ProjectEnvVar{"project": out.ProjectEnvs, "dev half": out.Runtimes[0].ServiceEnvs, "stage": out.Runtimes[0].Stages[0].ServiceEnvs} {
+			if (len(left) == 0) != tt.held {
+				t.Errorf("%s=%s of the %s: held back %v, want %v", tt.key, tt.value, where, len(left) == 0, tt.held)
+			}
+		}
+		if env[0].Key != tt.key {
+			t.Errorf("%s: the inputs the caller keeps changed", tt.key)
+		}
+	}
+}

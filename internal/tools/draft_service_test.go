@@ -125,7 +125,7 @@ func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.
 	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "Brings `MAIL_API_KEY` to") {
 		t.Errorf("description = %q (said %q), want the key named", got, answer.Message)
 	}
-	if !strings.Contains(answer.Message, "The value of `MAIL_API_KEY` is set by hand") || strings.Contains(answer.Message, "WORKER_KEY") {
+	if !strings.Contains(answer.Message, "`MAIL_API_KEY`: Stage and Production have none") || strings.Contains(answer.Message, "WORKER_KEY") {
 		t.Errorf("answer = %q, want the person's own value named and no other ask", answer.Message)
 	}
 }

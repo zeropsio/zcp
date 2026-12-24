@@ -13,7 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/tools/draft_values.go | body := w.mend(t, edited.body, comp.environmentKeys[t.path]) → body := edited.body
+// witness: internal/tools/draft_values.go | body := w.mend(t, edited.body) → body := edited.body
 // witness: internal/tools/draft_values.go | case t.theirs[entry] || stands != onMain: → case false && (t.theirs[entry] || stands != onMain):
 // witness: internal/tools/draft_values.go | parents = append(parents, onMain) → parents = append(parents, nil)
 func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *testing.T) {
@@ -70,8 +70,8 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 		}
 	}
 	for _, want := range []string{
-		"In 3 — Stage main gives `SMTP_HOST` the address of a service that environment does not run, mailpit: this Draft leaves it for the person",
-		"In 4 — Small Production main gives `MAIL_URL` on worker the address of a service that environment does not run, mailpit: this Draft takes it out",
+		"In 3 — Stage and 4 — Small Production main gives `SMTP_HOST` the address of a service that does not run there, mailpit: this Draft takes it out",
+		"`SMTP_HOST`: Stage and Production have none and it is not copied, so Mate itself asks for it after the merge",
 	} {
 		if !strings.Contains(answer.Message, want) {
 			t.Errorf("answer = %q, want %q in it", answer.Message, want)
@@ -119,7 +119,7 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 	}
 }
 
-// witness: internal/tools/draft_values.go | mend.kept, _ = bundle.EnvironmentHolds(environment, m.Host, m.Key) → _ = environment
+// witness: internal/tools/draft_values.go | told.unset, told.names = true, m.Names → told.nothing = true
 func TestDraftValues_DVMendKept_TheRunningEnvironmentsOwnValueIsSaid(t *testing.T) {
 	t.Parallel()
 	const main = "project:\n  vault:\n    SMTP_HOST: mailpit\nservices: []\n"
@@ -127,16 +127,12 @@ func TestDraftValues_DVMendKept_TheRunningEnvironmentsOwnValueIsSaid(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, held := range []bool{true, false} {
-		environment := map[string][]string{}
-		if held {
-			environment[""] = []string{"smtp_host"}
-		}
-		write := draftWrite{}
-		write.mend(valueTier{path: hq.RecipeTierPaths[hq.RecipeTierStage], main: main, held: main, mends: mends}, main, environment)
-		if said := write.mendWords(); strings.Contains(said, "already has its own value of it, which stays") != held || strings.Contains(said, "Mate itself asks for it") == held {
-			t.Errorf("with the key held %t the answer says %q", held, said)
-		}
+	write := draftWrite{}
+	write.mend(valueTier{path: hq.RecipeTierPaths[hq.RecipeTierStage], main: main, held: main, mends: mends}, main)
+	said := groupRecipeComposition{environments: toldEnvironments(map[string][]string{"A": {"smtp_host"}})}.valueWords(write.told)
+	const want = "`SMTP_HOST`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" has none and it is not copied, so Mate itself asks for it after the merge, on Stage \"B\"."
+	if !strings.Contains(said, want) {
+		t.Errorf("the answer says %q, want %q in it", said, want)
 	}
 }
 
@@ -166,12 +162,12 @@ func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
 			t.Fatal(err)
 		}
 		write := draftWrite{}
-		body := write.mend(valueTier{main: main, held: tt.held, mends: mends}, tt.held, nil)
+		body := write.mend(valueTier{main: main, held: tt.held, mends: mends}, tt.held)
 		if got := write.mendedKeys(false); !slices.Equal(got, tt.want) || (body == tt.held) != (len(tt.want) == 0) {
 			t.Errorf("%s: corrects %q in\n%s\nwant %q", name, got, body, tt.want)
 		}
 		again := draftWrite{}
-		again.mend(valueTier{main: main, held: body, mends: mends}, body, nil)
+		again.mend(valueTier{main: main, held: body, mends: mends}, body)
 		if corrects, wrote := again.mendedKeys(false), again.mendedKeys(true); !slices.Equal(corrects, tt.want) || len(wrote) > 0 {
 			t.Errorf("%s: the next hand-over corrects %q and writes %q, want %q and nothing", name, corrects, wrote, tt.want)
 		}
@@ -222,7 +218,7 @@ func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 		}
 		write := draftWrite{}
 		tier := valueTier{main: tt.main, held: tt.held, mends: mends, undone: undone, theirs: map[branchEntry]bool{{key: "SMTP_HOST"}: tt.theirs}}
-		if body := write.mend(tier, tt.held, nil); body != tt.want || (len(write.returned) > 0) != (tt.want != tt.held) {
+		if body := write.mend(tier, tt.held); body != tt.want || (len(write.returned) > 0) != (tt.want != tt.held) {
 			t.Errorf("%s: the tier reads\n%s\nand %q is said returned, want\n%s", name, body, write.returned, tt.want)
 		}
 		if corrects := write.mendedKeys(false); (len(corrects) > 0) != tt.corrects {

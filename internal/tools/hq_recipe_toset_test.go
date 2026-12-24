@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -21,7 +20,7 @@ import (
 // Small Production's step asks for SMTP_PASSWORD alone; HQ reads none of
 // stage's keys, so Stage's step keeps every value; a tier whose values are
 // all held, api's own LOG_LEVEL by the Shared one it reads, asks for nothing.
-// witness: internal/ops/bundle/group_env.go | if holds, _ := EnvironmentHolds(held, u.Host, u.Key); !holds { → if holds, _ := EnvironmentHolds(held, u.Host, u.Key); !holds || true {
+// witness: internal/ops/bundle/group_env.go | if len(held) == 0 || slices.ContainsFunc(held, lacks) { → if true || slices.ContainsFunc(held, lacks) {
 // witness: internal/ops/bundle/group_env.go | return in(""), in("") → return false, false
 func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
@@ -36,7 +35,7 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 		{Owner: `runtime "api"`, Host: "api", Key: "DATABASE_PASSWORD"},
 		{Owner: `runtime "api"`, Host: "api", Key: "SMTP_PASSWORD"},
 	}}
-	steps := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{stage, production}}, "shop - Ana", recipeEnvironmentKeys(context.Background(), app))
+	steps := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{stage, production}}, "shop - Ana", recipeEnvironments(context.Background(), app))
 	if len(steps) != 2 {
 		t.Fatalf("steps = %q, want one for Stage and one for Small Production", steps)
 	}
@@ -48,7 +47,7 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	}
 
 	held := recipe.Tier{Index: 4, Title: "Small Production", ToSet: append(production.ToSet[:2:2], recipe.Unset{Owner: `runtime "api"`, Host: "api", Key: "LOG_LEVEL"})}
-	if got := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{held}}, "shop - Ana", recipeEnvironmentKeys(context.Background(), app)); len(got) != 0 {
+	if got := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{held}}, "shop - Ana", recipeEnvironments(context.Background(), app)); len(got) != 0 {
 		t.Errorf("steps = %q, want none once production holds every value", got)
 	}
 	got := asked()
@@ -60,8 +59,7 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	}
 }
 
-// witness: internal/tools/hq_recipe_required.go | every = heldByBoth(every, keys) → _ = heldByBoth
-// witness: internal/tools/hq_recipe_required.go | return strings.EqualFold(key, other) }) → return key == other })
+// witness: internal/ops/bundle/group_env.go | slices.ContainsFunc(held, lacks) → !slices.ContainsFunc(held, func(keys map[string][]string) bool { return !lacks(keys) })
 func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
 	keys := map[string]string{"P_ONE": `["BOTH","ONLY_ONE"]`, "P_TWO": `["both"]`}
@@ -83,9 +81,10 @@ func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
 	hqtest.Link(t, fake.URL, "P_MATE", "good")
 	observeTestProfile(t)
 	app := observedApp{doer: fake.Client(), projectID: "P_MATE", rt: runtime.Info{InContainer: true, MateEnabled: true}}
-	held := recipeEnvironmentKeys(context.Background(), app)(recipe.Tier{Index: 3, Title: "Stage"})
-	if want := map[string][]string{"": {"BOTH"}}; !maps.EqualFunc(held, want, slices.Equal) {
-		t.Errorf("the Stages hold %v, want %v", held, want)
+	stage := recipe.Tier{Index: 3, Title: "Stage", ToSet: []recipe.Unset{{Key: "BOTH"}, {Key: "ONLY_ONE"}}}
+	steps := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{stage}}, "shop - Ana", recipeEnvironments(context.Background(), app))
+	if len(steps) != 1 || !strings.Contains(steps[0], "ONLY_ONE") || strings.Contains(steps[0], "BOTH") {
+		t.Errorf("steps = %q, want ONLY_ONE asked, which one Stage lacks", steps)
 	}
 }
 
@@ -93,7 +92,7 @@ func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
 func TestRecipeToSetSteps_RPToSetCase_AHeldKeyMatchesCaseAside(t *testing.T) {
 	t.Parallel()
 	tier := recipe.Tier{Index: 4, Title: "Small Production", ToSet: []recipe.Unset{{Key: "SMTP_PASSWORD"}}}
-	if got := bundle.UnsetStep(tier, "shop - Ana", map[string][]string{"": {"smtp_password"}}); got != "" {
+	if got := bundle.UnsetStep(tier, "shop - Ana", []map[string][]string{{"": {"smtp_password"}}}); got != "" {
 		t.Errorf("step = %q, want none: production holds the key, cased its own way", got)
 	}
 }

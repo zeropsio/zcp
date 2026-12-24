@@ -13,7 +13,6 @@ import (
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/recipe"
 )
@@ -119,13 +118,18 @@ func recipeLeftOutSteps(layout recipe.Layout) []string {
 
 // recipeToSetSteps are the required steps for the values each tier leaves
 // for a person to set (recipe.Tier.ToSet, bundle.UnsetStep): an environment
-// made from it cannot work until they are. A value its environment already
-// holds is no step — the person set it (held: a tier's environment's keys by
-// hostname, nil where nothing was read, which keeps every value).
-func recipeToSetSteps(layout recipe.Layout, mate string, held func(recipe.Tier) map[string][]string) []string {
+// made from it cannot work until they are. A value every one of its
+// environments holds is no step: the person set it.
+func recipeToSetSteps(layout recipe.Layout, mate string, environments []appEnvironment) []string {
 	var steps []string
 	for _, tier := range layout.Tiers {
-		if step := bundle.UnsetStep(tier, mate, held(tier)); step != "" {
+		var held []map[string][]string
+		for _, env := range environments {
+			if env.tier == tier.ImportPath() {
+				held = append(held, env.keys)
+			}
+		}
+		if step := bundle.UnsetStep(tier, mate, held); step != "" {
 			steps = append(steps, step)
 		}
 	}
@@ -179,61 +183,28 @@ func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout 
 	return layout, nil
 }
 
-// recipeEnvironmentKeys reads the variable keys each environment made from a
-// tier holds — Stage's stages, Small Production's production, side by side —
-// through HQ's observation; nil for a tier that made no environment and for a
-// read that fails, so no value a person may still have to set goes unasked.
-func recipeEnvironmentKeys(ctx context.Context, app observedApp) func(recipe.Tier) map[string][]string {
+// recipeEnvironments are the app's Stages and Production with the variable
+// keys each holds, read side by side through HQ's observation. One whose read
+// fails holds none, so no value a person may still have to set goes unasked.
+func recipeEnvironments(ctx context.Context, app observedApp) []appEnvironment {
 	envs, err := app.Environments(ctx)
 	if err != nil || envs.Truncated {
-		return func(recipe.Tier) map[string][]string { return nil }
+		envs.List = nil
 	}
-	keysOf := func(kind string) map[string][]string {
-		var made []string
-		for _, env := range envs.List {
-			if env.Kind == kind {
-				made = append(made, env.ProjectID)
-			}
-		}
-		var every map[string][]string
-		for i, projectID := range made {
-			keys, err := app.KeysByName(ctx, projectID)
-			if err != nil {
-				return nil
-			}
-			if i == 0 {
-				every = keys
-			}
-			every = heldByBoth(every, keys)
-		}
-		return every
-	}
-	var stage, production map[string][]string
+	environments, projects := namedEnvironments(envs.List)
 	var reads sync.WaitGroup
-	reads.Go(func() { stage = keysOf(ops.AppEnvironmentStage) })
-	reads.Go(func() { production = keysOf(ops.AppEnvironmentProduction) })
-	reads.Wait()
-	return func(tier recipe.Tier) map[string][]string {
-		switch tier.ImportPath() {
-		case hq.RecipeTierPaths[hq.RecipeTierStage]:
-			return stage
-		case hq.RecipeTierPaths[hq.RecipeTierProduction]:
-			return production
+	for i, projectID := range projects {
+		if projectID == "" {
+			continue
 		}
-		return nil
-	}
-}
-
-// heldByBoth is the keys two environments hold in the same place, matched case
-// aside as the platform compares keys.
-func heldByBoth(a, b map[string][]string) map[string][]string {
-	both := make(map[string][]string, len(a))
-	for place, keys := range a {
-		both[place] = slices.DeleteFunc(slices.Clone(keys), func(key string) bool {
-			return !slices.ContainsFunc(b[place], func(other string) bool { return strings.EqualFold(key, other) })
+		reads.Go(func() {
+			if keys, err := app.KeysByName(ctx, projectID); err == nil {
+				environments[i].keys = keys
+			}
 		})
 	}
-	return both
+	reads.Wait()
+	return environments
 }
 
 // recipeHeldBackSteps are the required steps for the tiers the composer
