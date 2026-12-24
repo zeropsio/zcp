@@ -152,9 +152,6 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 		if prodHost == "" {
 			prodHost = derivePromotedProdHostname(runtimeHost)
 		}
-		if prodHost == "" {
-			prodHost = runtimeHost
-		}
 		setupName, setupProvenance := resolveLaunchSetupName(p, workflowOverride, meta)
 		out = append(out, resolvedLaunchRuntime{
 			ChoiceHostname:  p.Hostname,

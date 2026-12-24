@@ -2534,7 +2534,25 @@ jobs:
 	if meta.DevIsPool() {
 		return poolPartProdCDActionsBlock(meta, state, workflowYAML, ownerRepo)
 	}
-	secretCmd := ghSecretSetFromStagedSecret(meta.Hostname, launchProdSecretName, ops.LaunchTokenEnvKey, ownerRepo)
+	tokenHost := meta.Hostname
+	secretCmd := ghSecretSetFromStagedSecret(tokenHost, launchProdSecretName, ops.LaunchTokenEnvKey, ownerRepo)
+	stagedOn := "the source push service"
+	conveyed := "both values are read over ssh, so neither re-enters the conversation."
+	firstStep := "Run secret.command"
+	restage := "re-run the launch start (or git-push-setup)"
+	patScope := "Pushing this workflow file + running secret.command needs the GIT_TOKEN configured at git-push-setup to be " + ghPATScopeRecommendation(ownerRepo, true) + " If git-push-setup ran with a Contents-only token, the .github/workflows/ push 403s on the missing Workflows scope — re-run git-push-setup with a re-scoped PAT first."
+	if meta.Mode == topology.PlanModeLocalStage {
+		// On a laptop the meta is named after the project, which is no
+		// service: the token is staged on the linked stage, and zcp holds no
+		// GitHub token to read.
+		tokenHost = state.tokenHost()
+		secretCmd = ghSecretSetFromStagedSecretWithPAT(tokenHost, launchProdSecretName, ops.LaunchTokenEnvKey, ownerRepo)
+		stagedOn = "the linked service " + tokenHost
+		conveyed = "the token is read over ssh, so it never re-enters the conversation. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + "), because zcp on a laptop holds no GitHub token."
+		firstStep = "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it"
+		restage = "re-run the launch start"
+		patScope = "The workflow file is pushed with the laptop's own git credentials. If GitHub refuses the push of .github/workflows/, a token among them lacks the Workflows permission: ask the user to add it."
+	}
 	return map[string]any{
 		"track": "actions-tag",
 		"why":   "Your source pair declared integration=actions, so production delivery is a TAG-triggered workflow in the SAME repo: `git push --tags` (or zerops_workflow action=\"release\") deploys production. This track delivers the FIRST production build too — the launched runtimes are empty (startWithoutCode) until the first release. The dashboard TAG integration remains a fully-supported alternative — see the pipeline guidance.",
@@ -2544,15 +2562,15 @@ jobs:
 		},
 		"secret": map[string]any{
 			"name":    launchProdSecretName,
-			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on the source push service. The command below conveys it secret-to-secret into the " + launchProdSecretName + " repo secret — both values are read over ssh, so neither re-enters the conversation. Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on " + stagedOn + ". The command below conveys it into the " + launchProdSecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. Run secret.command — it reads the staged " + ops.LaunchTokenEnvKey + " secret from " + meta.Hostname + " and sets it as the " + launchProdSecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + meta.Hostname + "\", the staged token didn't propagate — re-run the launch start (or git-push-setup) before retrying; do NOT proceed with an empty secret.",
+			"1. " + firstStep + " — it reads the staged " + ops.LaunchTokenEnvKey + " secret from " + tokenHost + " and sets it as the " + launchProdSecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", the staged token didn't propagate — " + restage + " before retrying; do NOT proceed with an empty secret.",
 			"2. Write workflowFile.content at .github/workflows/zerops-prod.yml in the source repo, commit, push.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + meta.Hostname + "\" tags + pushes — the workflow deploys production.",
 		},
-		"ghPatRecommendation": "Pushing this workflow file + running secret.command needs the GIT_TOKEN configured at git-push-setup to be " + ghPATScopeRecommendation(ownerRepo, true) + " If git-push-setup ran with a Contents-only token, the .github/workflows/ push 403s on the missing Workflows scope — re-run git-push-setup with a re-scoped PAT first.",
+		"ghPatRecommendation": patScope,
 		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + launchProdSecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 		"verification":        "A launch resume earns the actions track once the workflow file is present at the pushed HEAD; prod-ops status reflects it in the done boundary.",
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // laptopLaunch runs a launch call on a laptop whose repository holds a
@@ -80,5 +81,34 @@ func TestLaunchFromLaptop_LSUnlinked_EndsWithTheCallThatLinks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The production token is read from the linked service, never from the
+// project's name, and GitHub's token is the person's.
+// witness: internal/tools/workflow_launch_production.go | tokenHost = state.tokenHost() → tokenHost = meta.Hostname
+func TestLaunchFromLaptop_LSLaptopActions_TheTokenIsReadFromTheLinkedStage(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+		Hostname: "myproject", Mode: topology.PlanModeLocalStage,
+		Stages:           []topology.StageRef{{Hostname: "app"}},
+		RemoteURL:        canonicalLaunchTestRemoteURL,
+		BuildIntegration: topology.BuildIntegrationActions,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	block := prodCDActionsBlock(stateDir, &launchState{
+		TargetServiceHostname: "app",
+		ImportedServices:      []importedServiceEntry{{ID: "prod-svc", Name: "app"}},
+		RuntimeProds:          []launchRuntimeProd{{ProdHostname: "app"}},
+	})
+	secret, _ := block["secret"].(map[string]any)
+	command, _ := secret["command"].(string)
+	if !strings.Contains(command, " app 'printf %s \"$ZCP_LAUNCH_TOKEN\"'") || !strings.Contains(command, "PAT the user provides") {
+		t.Errorf("the command does not read the token from app with the person's PAT:\n%s", command)
+	}
+	if strings.Contains(command, "myproject") || strings.Contains(command, "$GIT_TOKEN") {
+		t.Errorf("the command reads from the project's name or a GitHub token zcp does not hold:\n%s", command)
 	}
 }
