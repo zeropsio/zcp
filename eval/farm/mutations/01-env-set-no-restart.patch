@@ -1,13 +1,13 @@
 diff --git a/internal/tools/env.go b/internal/tools/env.go
-index d891a87f..f07b6604 100644
+index 16624d18..355e5f58 100644
 --- a/internal/tools/env.go
 +++ b/internal/tools/env.go
-@@ -444,7 +444,7 @@ func applyAutoRestart(
+@@ -467,7 +467,7 @@ func applyAutoRestart(
  		unreadHint = boxEnvHint(keys, input.ServiceHostname)
  	}
  
 -	if input.SkipRestart.Bool() {
 +	if true {
  		resp.RestartSkipped = true
- 		next := "skipRestart=true — the value is stored, but a running process keeps its boot env until it restarts."
- 		if len(plan.targets) > 0 {
+ 		change := "the value is stored"
+ 		if deleting {
