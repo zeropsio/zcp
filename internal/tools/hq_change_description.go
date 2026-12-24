@@ -1492,10 +1492,10 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
 		reason, said := strings.ReplaceAll(cmp.Or(refused.Reason, refused.Code), "_", " "), ""
 		if tried {
-			said = " HQ judges the Try: change the item it names (its path, setup or caption), or describe without try."
+			said = " HQ judges the Try: change the item it names (its path, setup or caption), or give the description again without try."
 		}
 		if words := tryRefusedWords(refused); words != "" {
-			reason, said = words, " HQ judges the Try: change that, or describe without try."
+			reason, said = words, " HQ judges the Try: change that, or give the description again without try."
 		}
 		return convertError(causedError(err, platform.ErrInvalidParameter,
 			fmt.Sprintf("HQ refused the description of %s as it stands (%s), so nothing was written onto it; the same input is refused again.%s", name, reason, said)+callers,

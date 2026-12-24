@@ -219,6 +219,7 @@ func TestDescribe_HCTrySetup_RefusesASetupItsZeropsYamlLacks(t *testing.T) {
 // same input again.
 // witness: internal/tools/hq_change_description.go | 	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest { → 	if false {
 // witness: internal/tools/hq_change_description.go | 		if tried { → 		if false {
+// witness: internal/tools/hq_change_description.go | caption), or give the description again without try. → caption), or describe without try.
 // witness: internal/tools/hq_change_description.go | 	return fmt.Sprintf("try[%d]: %s", *refused.Item, field) → 	return "try: " + field
 func TestDescribe_HCTryRefused_RelaysHQsReason(t *testing.T) {
 	t.Parallel()
@@ -226,7 +227,7 @@ func TestDescribe_HCTryRefused_RelaysHQsReason(t *testing.T) {
 	result := descriptionWriteFailure("", changeRef{Number: 7}, changeDescriptionResult{}, "draft #7", "words", "abc1234", "",
 		refused, nil, func() workflow.EditStep { return workflow.EditStep{} }, false, true, nil)
 	body := resultText(t, result)
-	if !result.IsError || !strings.Contains(body, "HQ judges the Try") || strings.Contains(body, "with the same input") {
+	if !result.IsError || !strings.Contains(body, "HQ judges the Try") || !strings.Contains(body, "the description again without try") || strings.Contains(body, "with the same input") {
 		t.Errorf("answer = %s, want HQ's refusal of the Try relayed, never the same input", body)
 	}
 	item := 1
