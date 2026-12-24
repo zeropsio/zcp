@@ -697,15 +697,18 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 		if sent == nil && previewTakeMatches(work.build.ID, take, receipt) {
 			return receipt, nil
 		}
-		switch previewTakeRefusal(sent) {
-		case takeBuildTaken: // HQ recorded the first one: its state brings the take's ID
+		switch reason := previewTakeRefusal(sent); {
+		case reason == takeBuildTaken: // HQ recorded the first one: its state brings the take's ID
 			again = nil
-		case previewBuildEndedReason:
+		case reason == previewBuildEndedReason:
 			return none, nil
-		case takeMainMoved:
+		case reason == takeMainMoved:
 			return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent)
-		case takeRevisionMoved, takeMateGone:
+		case reason == takeRevisionMoved, reason == takeMateGone:
 			return none, fmt.Errorf("take Preview build: %w", sent)
+		case platform.ClassOf(sent) == platform.ClassRefused:
+			work.logLines([]string{fmt.Sprintf("HQ refused the Take sent again, so the build waits until HQ's state shows it taken or ended: %v", sent)})
+			again = nil
 		default:
 			again, err = work.takeAlarm(ctx, sent)
 		}

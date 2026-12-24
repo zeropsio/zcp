@@ -263,6 +263,8 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 			return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
 		case "build_taken", takenBefore:
 			return l.take(req, true)
+		case "build_not_found":
+			return previewTestRefusal(http.StatusNotFound, `{"code":"build_not_found"}`), nil
 		case "revision_moved", "mate_gone":
 			l.keep(hq.PreviewBuildVoid, l.refusal, 0)
 		case "build_ended":

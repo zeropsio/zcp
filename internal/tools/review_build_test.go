@@ -965,6 +965,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 
 // witness: internal/tools/review_build_take.go | return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent) → return none, sent
 // witness: internal/tools/review_build_take.go | if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 { → if false {
+// witness: internal/tools/review_build_take.go | case platform.ClassOf(sent) == platform.ClassRefused: → case false:
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
 	const unrecorded = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: HQ did not record this Preview take"
@@ -989,6 +990,8 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", "passed after 1m11s, sent 3, copies end", unrecorded + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, "mate_gone", "void mate_gone after 10s, sent 2, copies stay", saysTake + "(mate_gone)"},
 		{[]outsideEnd{endUnwritten, endRefused}, "revision_moved", "void revision_moved after 10s, sent 2, copies stay", saysTake + "(revision_moved)"},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_not_found", "unavailable not_taken after 2h0m0s, sent 2, copies stay",
+			"Preview build build-1: HQ refused the Take sent again, so the build waits until HQ's state shows it taken or ended: hq refused: 404 build_not_found"},
 	} {
 		t.Run(strings.TrimSpace(fmt.Sprint(tc.takes, tc.refusal)), func(t *testing.T) {
 			t.Parallel()

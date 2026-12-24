@@ -753,8 +753,8 @@ func previewBuildPath(id, op string) string {
 	return "/api/mate/preview-builds/" + url.PathEscape(id) + "/" + op
 }
 
-// TakePreviewBuild sends one request. The caller uses the link to reconcile
-// a take that might have been recorded.
+// TakePreviewBuild sends one request. HQ keeps one Take of a build, so a caller
+// may send a Take that got no answer again.
 func (c Client) TakePreviewBuild(ctx context.Context, id string, take PreviewBuildTake) (PreviewBuildReceipt, error) {
 	var answer PreviewBuildReceipt
 	err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "take"), c.authorization(), take, &answer)
