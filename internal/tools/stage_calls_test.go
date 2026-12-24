@@ -20,7 +20,7 @@ import (
 // variable its dev pool's setup points at another part with, and none that its
 // own setup or entry reaches or names already.
 // witness: internal/tools/stage_calls.go | reached := map[string]bool{at.Hostname: true} → reached := map[string]bool{}
-// witness: internal/tools/stage_calls.go | if declared || held || given { → if declared || given {
+// witness: internal/tools/stage_calls.go | if declared || held || given { → if declared || held && false || given {
 // witness: internal/tools/stage_calls.go | 		if _, declared := stageRun[name]; !declared { → 		if _, declared := stageRun[name]; declared {
 func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T) {
 	t.Parallel()
