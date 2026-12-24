@@ -108,7 +108,7 @@ func Import(
 			"Check YAML syntax",
 		)
 	}
-	if err := refuseOpenPools(doc); err != nil {
+	if err := refuseOpenServices(doc); err != nil {
 		return nil, err
 	}
 	// Read before markServiceSecrets moves envSecrets into vault, so each

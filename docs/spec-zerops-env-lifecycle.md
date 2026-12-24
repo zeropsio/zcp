@@ -106,16 +106,17 @@ A process has its service's own vault values by their names, so ZCP asks for no 
 
 `envIsolation` is an editable `SYSTEM` project variable with default `service`.
 Set it at import with `project.envIsolation` or `services[].envIsolation`. Update
-the existing project entry in place. A duplicate returns `projectEnvDuplicateKey`.
-`[LIVE 05-14][LIVE 05-28][SDK]`
+the existing project entry in place. A duplicate returns `projectEnvDuplicateKey`,
+deleting it `userDataDeleteForbidden`. `[LIVE 05-14][LIVE 05-28][LIVE 12-24][SDK]`
 
 The source service's rules govern automatic sharing. A service inherits the
 project rules unless it sets its own. `none` shares with all siblings and
 `service@<host>` grants sharing to a named sibling. `-service@<host>` takes
 precedence over either grant. [Zerops isolation rules](https://docs.zerops.io/features/env-variables#isolation-rules).
 
-ZCP refuses `none` on a Swarm pool, set or imported: it would hand every service of the
-project the pool's `API_TOKEN` and `ADMIN_TOKEN`.
+ZCP refuses `none` on a Swarm pool, on its own service and on the project, set or
+imported. It would hand every service of the project the pool's `API_TOKEN` and
+`ADMIN_TOKEN`, or the `ZCP_API_KEY`.
 
 New Mate projects use `service service@<container>` to share with the Mate's
 container. [Mate contract C-14](spec-mate.md#28-the-zcpmate-contract).

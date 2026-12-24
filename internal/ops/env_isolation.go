@@ -14,21 +14,48 @@ import (
 // the platform creates with every project (default `service`).
 const envIsolationKey = "envIsolation"
 
-// refuseOpenPool refuses rules that share a pool's variables with the whole
-// project: its API_TOKEN runs commands in every container of the pool, its
-// ADMIN_TOKEN takes one from its holder.
-func refuseOpenPool(hostname, serviceType, rules string) error {
-	if !topology.IsPoolType(serviceType) || !slices.Contains(strings.Fields(rules), "none") {
+// opensToAll reports rules that share variables with every service of the
+// project.
+func opensToAll(rules string) bool {
+	return slices.Contains(strings.Fields(rules), "none")
+}
+
+// refuseOpenService refuses rules that open a pool's variables, or zcp's own,
+// to the whole project. A pool's API_TOKEN runs commands in every container of
+// it and its ADMIN_TOKEN takes one from its holder; ZCP_API_KEY runs zcp.
+func refuseOpenService(hostname, serviceType, rules string) error {
+	var kind, secrets, reference string
+	switch {
+	case !opensToAll(rules):
+		return nil
+	case topology.IsPoolType(serviceType):
+		kind, secrets, reference = "pool", "API_TOKEN and ADMIN_TOKEN", "POOL_TOKEN: ${"+hostname+"_API_TOKEN}"
+	case strings.HasPrefix(serviceType, zcpTypePrefix):
+		kind, secrets, reference = "service", "ZCP_API_KEY", "NAME: ${"+hostname+"_NAME}"
+	default:
 		return nil
 	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("%s none on pool %s gives every service of the project its API_TOKEN and ADMIN_TOKEN, so nothing was changed", envIsolationKey, hostname),
-		fmt.Sprintf("Leave it out. An app that needs the pool's token names it in its own zerops.yaml run.envVariables: POOL_TOKEN: ${%s_API_TOKEN}.", hostname))
+		fmt.Sprintf("%s none on %s %s gives every service of the project its %s, so nothing was changed", envIsolationKey, kind, hostname, secrets),
+		fmt.Sprintf("Leave it out. An app that needs one of its values names it in its own zerops.yaml run.envVariables: %s.", reference))
 }
 
-// refuseOpenPools is refuseOpenPool over an import's services. Zerops reads
-// the rules beside the service's other fields or among its variables.
-func refuseOpenPools(doc map[string]any) error {
+// refuseOpenProject refuses project rules that open every service without
+// rules of its own to all the others, a pool and zcp among them.
+func refuseOpenProject(pairs []envPair) error {
+	for _, p := range pairs {
+		if p.Key == envIsolationKey && opensToAll(p.Value) {
+			return platform.NewPlatformError(platform.ErrInvalidParameter,
+				envIsolationKey+" none on the project gives every service the variables of all the others, a pool's API_TOKEN and ADMIN_TOKEN and the ZCP_API_KEY among them, so nothing was changed",
+				"Leave it out. A service that needs another's value names it in its own zerops.yaml run.envVariables: DB_PASSWORD: ${db_password}.")
+		}
+	}
+	return nil
+}
+
+// refuseOpenServices is refuseOpenService over an import's services. Zerops
+// reads the rules beside the service's other fields or among its variables.
+func refuseOpenServices(doc map[string]any) error {
 	services, _ := doc["services"].([]any)
 	for _, raw := range services {
 		svc, _ := raw.(map[string]any)
@@ -47,7 +74,7 @@ func refuseOpenPools(doc map[string]any) error {
 		}
 		for _, r := range rules {
 			text, _ := r.(string)
-			if err := refuseOpenPool(hostname, serviceType, text); err != nil {
+			if err := refuseOpenService(hostname, serviceType, text); err != nil {
 				return err
 			}
 		}

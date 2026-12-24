@@ -369,6 +369,9 @@ func envSet(
 	}
 
 	if isProject {
+		if err := refuseOpenProject(pairs); err != nil {
+			return nil, err
+		}
 		res, err := setProjectEnvs(ctx, client, projectID, pairs, sensitiveOf)
 		if err != nil {
 			return nil, err
@@ -385,7 +388,7 @@ func envSet(
 		if p.Key != envIsolationKey {
 			continue
 		}
-		if err := refuseOpenPool(hostname, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, p.Value); err != nil {
+		if err := refuseOpenService(hostname, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, p.Value); err != nil {
 			return nil, err
 		}
 	}
