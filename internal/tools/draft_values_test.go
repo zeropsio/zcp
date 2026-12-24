@@ -152,7 +152,9 @@ func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
 // runs, no tier of the first recipe holds the address; the Draft whose code
 // names it brings it as the tiers judge it.
 //
-// witness: internal/tools/hq_recipe.go | inputs = inputs.WithoutUnplacedAddresses() → _ = inputs.WithoutUnplacedAddresses()
+// witness: internal/tools/hq_recipe.go | inputs = inputs.Without(comp.unplaced) → _ = inputs.Without(comp.unplaced)
+// witness: internal/tools/hq_recipe.go | return bundle.TierHoldsValue(body, host, address.Key) → return bundle.TierHoldsValue("", host, address.Key)
+// witness: internal/tools/draft_values.go | if n.newly[address.Key] { → if n.newly[address.Key] && false {
 func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
@@ -173,6 +175,9 @@ func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testin
 	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
 		t.Fatal(text)
 	}
+	if answer := lab.handOverWith(recipeReconcileClient().WithProjectEnv(env)); !strings.Contains(answer.Message, "`SMTP_HOST` holds the address of mailpit, which this project does not run") || strings.Contains(answer.Message, "The Draft brings") {
+		t.Errorf("handed over before mailpit runs, the answer = %q, want the value held back and said", answer.Message)
+	}
 	lab.handOverWith(recipeReconcileClient(mailpit).WithProjectEnv(env))
 	for tier, path := range hq.RecipeTierPaths {
 		want := "SMTP_HOST: {value: \"\", sensitive: true}\n"
@@ -181,6 +186,20 @@ func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testin
 		}
 		if body := lab.hq.recipeFiles("words")[path]; !strings.Contains(body, want) {
 			t.Errorf("the Draft's %s tier, want %q:\n%s", tier, want, body)
+		}
+	}
+
+	// Main holds the variable from the merge on: a new part, composed when the
+	// mail catcher is gone, takes it out of no tier.
+	lab.hq.landOnMain(hq.RecipeRepo, lab.hq.recipeFiles("words"))
+	comp, outcome, ok := composeGroupRecipe(t.Context(), recipeReconcileClient().WithProjectEnv(env), lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
+	if !ok {
+		t.Fatalf("the recipe did not compose: %+v", outcome)
+	}
+	defer comp.close()
+	for _, file := range recipeTierFiles(comp.files) {
+		if !bundle.TierHoldsValue(file.Body, "", "SMTP_HOST") {
+			t.Errorf("composed again, %s lost the variable main holds:\n%s", file.Path, file.Body)
 		}
 	}
 }

@@ -1,16 +1,18 @@
 package bundle
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
 )
 
 // An agent may set the address of a service before it creates the service. A
-// setup composed between the two cannot tell a mail catcher that only the Mate
-// will run from a database every environment gets, so it writes no such value.
-// Once the service is there the tiers judge it by what they run
-// (vaultWriter.without), and the Draft whose code names it brings it.
+// recipe composed between the two cannot tell a mail catcher that only the
+// Mate will run from a database every environment gets, so it writes no such
+// value and says so. Once the service is there the tiers judge the value by
+// what they run (vaultWriter.without), and the Draft whose code names it
+// brings it.
 
 // plainHost is a service's hostname as Zerops allows it, with the project
 // network's own suffix or not.
@@ -19,29 +21,54 @@ const plainHost = `([a-z][a-z0-9]*)(?:\.zerops)?`
 var (
 	// urlHost finds the plain host of a URL of a scheme that reaches a service.
 	// Another scheme may name an app's screen (shop://home).
-	urlHost = regexp.MustCompile(`^(?i:https?|wss?|smtps?|rediss?|valkeys?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|nats|tcp|udp|clickhouse|kafka)://(?:[^/@\s]*@)?` + plainHost + `(?:[:/?#]|$)`)
-	// loneHost finds it as the whole value, a port and a path after it or not.
-	loneHost = regexp.MustCompile(`^` + plainHost + `(?::\d+)?(?:/\S*)?$`)
-	// addressKey is the name of a variable whose lone word is an address: of
-	// any other it is just a word (LOG_LEVEL=info).
+	urlHost = regexp.MustCompile(`^(?i:https?|wss?|smtps?|rediss?|valkeys?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|nats|tcp|udp|clickhouse|kafka)://(?:[^/@\s]*@)?` + plainHost + `(?::\d+)?(?:[/?#]|$)`)
+	// hostPort finds it before a port, in a variable named as an address.
+	hostPort   = regexp.MustCompile(`^` + plainHost + `:\d+(?:/\S*)?$`)
 	addressKey = regexp.MustCompile(`(?i)(?:HOST|HOSTNAME|ADDR|ENDPOINT|URL|URI)$`)
+	// loneHost finds it as the whole value, in a variable named as a host: a
+	// lone word in a URL's is a path of the app (LOGIN_URL=dashboard).
+	loneHost = regexp.MustCompile(`^` + plainHost + `$`)
+	hostKey  = regexp.MustCompile(`(?i)(?:HOST|HOSTNAME|ADDR)$`)
 )
 
-// WithoutUnplacedAddresses is in without the variables that hold the address
-// of a service the project does not run.
-func (in GroupRecipeInputs) WithoutUnplacedAddresses() GroupRecipeInputs {
+// UnplacedAddress is a variable that holds the address of Service, which the
+// project does not run.
+type UnplacedAddress struct{ Key, Service string }
+
+// UnplacedAddresses are the variables of the project and of its runtimes that
+// hold the address of a service the project does not run.
+func (in GroupRecipeInputs) UnplacedAddresses() []UnplacedAddress {
 	if len(in.ProjectHostnames) == 0 {
-		return in
+		return nil
 	}
-	hosts := slices.Clone(in.ProjectHostnames)
+	hosts, lists := slices.Clone(in.ProjectHostnames), [][]ProjectEnvVar{in.ProjectEnvs}
 	for _, r := range in.Runtimes {
-		hosts = append(hosts, r.DevHostname)
+		hosts, lists = append(hosts, r.DevHostname), append(lists, r.ServiceEnvs)
 		for _, stage := range r.Stages {
-			hosts = append(hosts, stage.Hostname)
+			hosts, lists = append(hosts, stage.Hostname), append(lists, stage.ServiceEnvs)
 		}
 	}
+	var unplaced []UnplacedAddress
+	for _, env := range slices.Concat(lists...) {
+		if service := addressedService(env); service != "" && !slices.Contains(hosts, service) {
+			unplaced = append(unplaced, UnplacedAddress{env.Key, service})
+		}
+	}
+	slices.SortFunc(unplaced, func(a, b UnplacedAddress) int {
+		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Service, b.Service))
+	})
+	return slices.Compact(unplaced)
+}
+
+// Without is in without the variables that hold one of unplaced.
+func (in GroupRecipeInputs) Without(unplaced []UnplacedAddress) GroupRecipeInputs {
+	if len(unplaced) == 0 {
+		return in
+	}
 	placed := func(envs []ProjectEnvVar) []ProjectEnvVar {
-		return slices.DeleteFunc(slices.Clone(envs), func(env ProjectEnvVar) bool { return unplacedAddress(env, hosts) })
+		return slices.DeleteFunc(slices.Clone(envs), func(env ProjectEnvVar) bool {
+			return slices.Contains(unplaced, UnplacedAddress{env.Key, addressedService(env)})
+		})
 	}
 	in.ProjectEnvs = placed(in.ProjectEnvs)
 	in.Runtimes = slices.Clone(in.Runtimes)
@@ -55,15 +82,18 @@ func (in GroupRecipeInputs) WithoutUnplacedAddresses() GroupRecipeInputs {
 	return in
 }
 
-// unplacedAddress reports whether env's value, or one of a list, is the
-// address of a service that is none of hosts.
-func unplacedAddress(env ProjectEnvVar, hosts []string) bool {
-	return slices.ContainsFunc(strings.Split(env.Value, ","), func(item string) bool {
-		item = strings.TrimSpace(item)
-		found := urlHost.FindStringSubmatch(item)
-		if found == nil && addressKey.MatchString(env.Key) {
-			found = loneHost.FindStringSubmatch(item)
-		}
-		return found != nil && found[1] != "localhost" && !slices.Contains(hosts, found[1])
-	})
+// addressedService is the service whose address env holds, "" for none.
+func addressedService(env ProjectEnvVar) string {
+	value := strings.TrimSpace(env.Value)
+	found := urlHost.FindStringSubmatch(value)
+	if found == nil && addressKey.MatchString(env.Key) {
+		found = hostPort.FindStringSubmatch(value)
+	}
+	if found == nil && hostKey.MatchString(env.Key) && !recipeBoolean.MatchString(value) {
+		found = loneHost.FindStringSubmatch(value)
+	}
+	if found == nil || found[1] == "localhost" {
+		return ""
+	}
+	return found[1]
 }

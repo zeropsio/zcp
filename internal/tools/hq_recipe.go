@@ -472,6 +472,9 @@ type groupRecipeComposition struct {
 	// devOnly are the values a stage lacks of its dev half's, which name what
 	// only this Mate runs (recipe.Layout.DevOnly).
 	devOnly []recipe.DevValue
+	// unplaced are the variables left out of every tier until the service whose
+	// address they hold runs here (bundle.UnplacedAddress).
+	unplaced []bundle.UnplacedAddress
 	// environments are the app's Stages and Production (recipeEnvironments).
 	environments []appEnvironment
 	warnings     []string
@@ -754,10 +757,15 @@ func composeGroupRecipePass(
 	if handOver != nil {
 		inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
 		inputs.DevValues = true
-	} else {
-		// Before a service is there nobody knows who will run it.
-		inputs = inputs.WithoutUnplacedAddresses()
 	}
+	if comp.unplaced, err = main.lacking(ctx, inputs.UnplacedAddresses()); err != nil {
+		outcome.Line = err.Error() + " — retrying on the next pass."
+		return groupRecipeComposition{}, outcome, false
+	}
+	for _, address := range comp.unplaced {
+		outcome.Warnings = append(outcome.Warnings, unplacedWords(address)+" Once it runs, the Draft whose code names the variable brings it.")
+	}
+	inputs = inputs.Without(comp.unplaced)
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
 	// Mate's setup is not done without: required, until a pass proposes it.
@@ -818,6 +826,33 @@ func (c *groupRecipeComposition) keepTiers(layout recipe.Layout) {
 		c.tierLinks[tier.ImportPath()] = tier.Links
 		c.tierWithout[tier.ImportPath()] = tier.Without
 	}
+}
+
+// lacking are those of unplaced no tier on main names: a value main holds
+// stays as main has it, whatever this Mate still runs.
+func (m recipeMain) lacking(ctx context.Context, unplaced []bundle.UnplacedAddress) ([]bundle.UnplacedAddress, error) {
+	if len(unplaced) == 0 {
+		return nil, nil
+	}
+	for _, path := range m.paths {
+		if !strings.HasSuffix(path, "/import.yaml") {
+			continue
+		}
+		body, _, err := m.scratch.File(ctx, m.head, path)
+		if err != nil {
+			return nil, fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
+		}
+		hosts := append(bundle.TierHostnames(body), "")
+		unplaced = slices.DeleteFunc(unplaced, func(address bundle.UnplacedAddress) bool {
+			return slices.ContainsFunc(hosts, func(host string) bool { return bundle.TierHoldsValue(body, host, address.Key) })
+		})
+	}
+	return unplaced, nil
+}
+
+// unplacedWords says why no environment gets the variable yet.
+func unplacedWords(address bundle.UnplacedAddress) string {
+	return fmt.Sprintf("%s holds the address of %s, which this project does not run, so no environment gets it.", namedKeys([]string{address.Key}), address.Service)
 }
 
 // tellWhatItHolds gives comp the tiers of main this Mate wrote, and inputs

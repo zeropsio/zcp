@@ -6329,9 +6329,10 @@ its name beside another: which keeps the value it has, for the person to check, 
 with the merge, and which is asked for one. A variable every environment just takes is not told
 (`groupRecipeComposition.valueWords`).
 
-An agent may set the address before it creates the service, when nobody can tell who will run it. zcp's
-own setup changes leave such a value out of every tier (`GroupRecipeInputs.WithoutUnplacedAddresses`).
-It waits until the service runs, and the Draft whose code names it brings it by the table above.
+An agent may set the address before it creates the service, when nobody can tell who will run it. Such a
+value goes to no tier, from zcp's own setup changes or a Draft, and the answer says so
+(`GroupRecipeInputs.UnplacedAddresses`). Once the service runs, the Draft whose code names the variable
+brings it by the table above. A variable a tier on `main` already holds stays.
 
 A tier on `main` that already holds such a value, written before this rule, is corrected by the next
 hand-over of any Draft of that application, on that Draft's branch and by the same table

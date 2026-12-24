@@ -6,8 +6,10 @@ import (
 )
 
 // witness: internal/ops/bundle/group_unplaced.go | in.Runtimes[i].ServiceEnvs = placed(r.ServiceEnvs) → _ = r
-// witness: internal/ops/bundle/group_unplaced.go | if found == nil && addressKey.MatchString(env.Key) { → if found == nil {
-// witness: internal/ops/bundle/group_unplaced.go | hosts = append(hosts, stage.Hostname) → _ = stage
+// witness: internal/ops/bundle/group_unplaced.go | (?::\d+)?(?:[/?#]|$) → (?:[:/?#]|$)
+// witness: internal/ops/bundle/group_unplaced.go | if found == nil && hostKey.MatchString( → if found == nil && addressKey.MatchString(
+// witness: internal/ops/bundle/group_unplaced.go | && !recipeBoolean.MatchString(value) → && value != ""
+// witness: internal/ops/bundle/group_unplaced.go | hosts, lists = append(hosts, stage.Hostname), → hosts, lists = append(hosts, "x"),
 func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -18,7 +20,7 @@ func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.
 		{"SMTP_HOST", "mailpit.zerops:1025", true},
 		{"MAILER_DSN", "smtp://user:pass@mailpit:1025", true},
 		{"MAIL_API", "http://mailpit:8025/api", true},
-		{"SEARCH_HOSTS_URL", "http://db:9200, http://mailpit", true},
+		{"MAIL_URL", "mailpit:1025", true},
 		{"SMTP_HOST", "db", false},
 		{"API_URL", "http://appstage:3000", false},
 		{"SMTP_HOST", "smtp.example.com", false},
@@ -26,6 +28,11 @@ func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.
 		{"BIND_HOST", "localhost", false},
 		{"BIND_HOST", "0.0.0.0", false},
 		{"LOG_LEVEL", "info", false},
+		{"LOGIN_REDIRECT_URL", "dashboard", false},
+		{"API_URL", "api/v1", false},
+		{"AUTH_TRUST_HOST", "true", false},
+		{"MAILER_DSN", "smtp://apikey:k@smtp.example.com:587", false},
+		{"DATABASE_URL", "postgres://admin:1234@10.0.0.5:5432/shop", false},
 		{"HOME_URL", "shop://home", false},
 		{"DB_URL", "${db_connectionString}", false},
 	} {
@@ -33,7 +40,7 @@ func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.
 		in := GroupRecipeInputs{ProjectHostnames: []string{"db"}, ProjectEnvs: env, Runtimes: []GroupRuntime{{
 			DevHostname: "appdev", ServiceEnvs: env, Stages: []GroupStage{{Hostname: "appstage", ServiceEnvs: env}},
 		}}}
-		out := in.WithoutUnplacedAddresses()
+		out := in.Without(in.UnplacedAddresses())
 		for where, left := range map[string][]ProjectEnvVar{"project": out.ProjectEnvs, "dev half": out.Runtimes[0].ServiceEnvs, "stage": out.Runtimes[0].Stages[0].ServiceEnvs} {
 			if (len(left) == 0) != tt.held {
 				t.Errorf("%s=%s of the %s: held back %v, want %v", tt.key, tt.value, where, len(left) == 0, tt.held)

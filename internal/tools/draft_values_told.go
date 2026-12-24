@@ -116,7 +116,7 @@ func (c groupRecipeComposition) valueWords(values []toldValue) string {
 	for _, service := range slices.Sorted(maps.Keys(naming)) {
 		rows = append(rows, fmt.Sprintf("Where %s does not run, %s %s.", service, joinedNames(naming[service])+plural(naming[service], " takes", " take"), absentInstead))
 	}
-	return "Tell the person only this about variables, in two or three plain sentences: " + strings.Join(rows, " ")
+	return "What the person hears of these variables, in two or three plain sentences: " + strings.Join(rows, " ")
 }
 
 // valueRow says what becomes of entry in each environment, "" where none keeps

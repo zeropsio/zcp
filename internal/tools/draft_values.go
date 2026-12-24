@@ -637,6 +637,9 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 	for _, value := range comp.devOnly {
 		lacking[value.Key] = true
 	}
+	for _, address := range comp.unplaced {
+		lacking[address.Key] = true
+	}
 	for _, tier := range tiers.of {
 		for _, keys := range tier.lacks() {
 			for _, key := range keys {
@@ -1280,6 +1283,11 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 		said = append(said, fmt.Sprintf("%s is set on %s and not on %s, and its value names %s, which only this Mate runs. So no environment gets it there and the merged code runs without it: set it on %s with the address to read, and hand over again.", namedKeys([]string{value.Key}), value.Dev, stages, value.Address, stages))
 	}
 
+	for _, address := range comp.unplaced {
+		if n.newly[address.Key] {
+			said = append(said, unplacedWords(address)+" Create that service or correct the value, then hand over again; otherwise the merged code runs without it.")
+		}
+	}
 	if named := slices.DeleteFunc(slices.Clone(declined), func(key string) bool { return !n.newly[key] || tiers.hold(key) }); len(named) > 0 {
 		said = append(said, fmt.Sprintf("The person declined %s, which this Draft's code still names: no environment gets it and nobody is asked for it. Make sure the code runs without it; if it cannot, ask again with again=true and say what fails.", namedKeys(named)))
 	}
