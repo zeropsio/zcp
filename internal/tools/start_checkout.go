@@ -226,7 +226,7 @@ func goToolchainWords(release string) string {
 	if release == "" {
 		return ""
 	}
-	return fmt.Sprintf("Go: end go.mod with the line `toolchain %s` from the start. The container compiles the standard library of that release while you write. With another release, or when the line is added later, the first run compiles it again, which takes a minute or more.", release)
+	return fmt.Sprintf("Go: write the line `toolchain %s` under the go line of go.mod from the start. The container compiles the standard library of that release while you write. With another release, or when the line is added later, the first run compiles it again, which takes a minute or more.", release)
 }
 
 // codeBase is the directory checkouts and mounts are in.
