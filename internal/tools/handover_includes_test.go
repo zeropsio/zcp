@@ -85,13 +85,13 @@ func TestHandoverTiers_HCIncludes_OneMergeLandsAnIncludedPartsEntries(t *testing
 	}
 }
 
-// sentence: HC-INCLUDES
+// sentence: HC-INCLUDEAPART
 //
 // witness: internal/tools/draft_includes.go | if len(lacks) > 0 { → if false {
 // witness: internal/tools/draft_includes.go | if !ask.Handover { → if false {
 // witness: internal/tools/draft_includes.go | numbers = *combine → numbers = []int{1}
 // witness: internal/tools/draft_includes.go | c.State == hq.ChangeOpen && → c.State != "" &&
-func TestHandoverIncludes_HCIncludes_EntriesStayWithAChangeTheDraftDoesNotBring(t *testing.T) {
+func TestHandoverIncludes_HCIncludeApart_EntriesStayWithAChangeTheDraftDoesNotBring(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
 	cases := []struct {
@@ -135,11 +135,11 @@ func TestHandoverIncludes_HCIncludes_EntriesStayWithAChangeTheDraftDoesNotBring(
 	}
 }
 
-// sentence: HC-INCLUDES
+// sentence: HC-INCLUDEOWN
 //
 // witness: internal/tools/draft_tier_repair.go | chosen = branchKept(mainBody, baseBody, body) → chosen = nil
 // witness: internal/tools/draft_includes.go | said = append(said, includeDisputeWords(c.Number, merge.disputes)...) → _ = includeDisputeWords
-func TestHandoverIncludes_HCIncludes_TheDraftsOwnEntryStaysAndIsNamed(t *testing.T) {
+func TestHandoverIncludes_HCIncludeOwn_TheDraftsOwnEntryStaysAndIsNamed(t *testing.T) {
 	t.Parallel()
 	lab, hqc, state, heads := includesLab(t, "add-site")
 	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
@@ -162,10 +162,10 @@ func TestHandoverIncludes_HCIncludes_TheDraftsOwnEntryStaysAndIsNamed(t *testing
 	}
 }
 
-// sentence: HC-INCLUDES
+// sentence: HC-INCLUDEREFUSED
 //
 // witness: internal/tools/draft_includes.go | "Include "+strings.Join(names, ", ")), branch); err != nil { → "Include "+strings.Join(names, ", ")), branch); false && err != nil {
-func TestHandoverIncludes_HCIncludes_ARefusedJoinHandsOverNothing(t *testing.T) {
+func TestHandoverIncludes_HCIncludeRefused_ARefusedJoinHandsOverNothing(t *testing.T) {
 	t.Parallel()
 	lab, hqc, state, heads := includesLab(t, "add-site")
 	lab.hq.answerWith(http.StatusForbidden, "forbidden", 1, func(r *http.Request) bool {
