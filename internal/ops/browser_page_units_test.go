@@ -20,7 +20,7 @@ import (
 )
 
 // non-parallel: these cases replace the DevTools dialer and page probe.
-// witness: internal/ops/browser_warm.go | 		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) { → 		if true {
+// witness: internal/ops/browser_walk.go | 		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) { → 		if true {
 // witness: internal/ops/browser_cdp.go | 		if errors.Is(nctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil { → 		if errors.Is(nctx.Err(), context.DeadlineExceeded) && false {
 func TestBrowserPage_BPOpenbound_AnUncommittedOpenIsDiagnosed(t *testing.T) {
 	for _, tc := range []struct {
@@ -216,8 +216,8 @@ func TestBrowserPage_BPDevsup_TheSupervisorsPageFailsTheCall(t *testing.T) {
 // BP-DEVSUP — the holding page of a server that is starting is waited out: a
 // page that becomes the app's is walked, one that becomes the supervisor's
 // final page fails in its words.
-// witness: internal/ops/browser_warm.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
-// witness: internal/ops/browser_warm.go | 		if doc.status == 0 { → 		if false {
+// witness: internal/ops/browser_walk.go | 			if mark == devsup.PageMarkHold { → 			if mark == devsup.PageMarkHold && false {
+// witness: internal/ops/browser_walk.go | 		if doc.status == 0 { → 		if false {
 func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -280,9 +280,9 @@ func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) 
 }
 
 // non-parallel: the refusal case replaces the browser runner and scaler.
-// witness: internal/ops/browser_warm.go | 	if callers && w.skip != "" { → 	if false {
+// witness: internal/ops/browser_walk.go | 	if callers && w.skip != "" { → 	if false {
 // witness: internal/ops/browser.go | 		if why, ok := refusedCommand(cmd); ok { → 		if why, ok := refusedCommand(cmd); ok && false {
-// witness: internal/ops/browser_warm.go | 		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) { → 		if !callers && (w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer)) {
+// witness: internal/ops/browser_walk.go | 		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) { → 		if !callers && (w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer)) {
 func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 	for _, tc := range []struct {
 		name, errorText string
@@ -362,8 +362,8 @@ func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 }
 
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | 		if opens { → 		if false {
-// witness: internal/ops/browser_warm.go | 		result.Success, result.Error, result.Result = true, nil, slices.Clone(browserNoPaint) → 		result.Success, result.Error, result.Result = false, nil, slices.Clone(browserNoPaint)
+// witness: internal/ops/browser_walk.go | 	opens := w.page.session != nil && isCommand(step, browserCmdOpen) && len(step) > 1 → 	opens := false
+// witness: internal/ops/browser_walk.go | 		result.Success, result.Error, result.Result = true, nil, slices.Clone(browserNoPaint) → 		result.Success, result.Error, result.Result = false, nil, slices.Clone(browserNoPaint)
 func TestBrowserPage_BPPaint_AWalkDoesNotWaitForLoad(t *testing.T) {
 	for _, tc := range []struct {
 		name, url string
@@ -413,7 +413,7 @@ func TestBrowserPage_BPPaint_AWalkDoesNotWaitForLoad(t *testing.T) {
 }
 
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | 			step.Note = joinBrowserNote(step.Note, browserFaultNote(fault)) → 			step.Note = ""
+// witness: internal/ops/browser_walk.go | 			step.Note = joinBrowserNote(step.Note, browserFaultNote(fault)) → 			step.Note = ""
 func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, want string
@@ -664,9 +664,9 @@ func walkModulePage(t *testing.T, openings []moduleOpening, paintWait bool, comm
 // blank and a Mate's wait stood out its whole time, 25 to 120 s, on each of 22
 // looks in one day.
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | w.page.session.moduleLost(browserModuleGrace) && → false &&
-// witness: internal/ops/browser_warm.go | w.tabs.active == w.tabs.own && w.page.session.blank(ctx) → true
-// witness: internal/ops/browser_warm.go | 		if w.tabs.hold(ctx, w.run) { → 		if false {
+// witness: internal/ops/browser_walk.go | w.page.session.moduleLost(browserModuleGrace) && → false &&
+// witness: internal/ops/browser_walk.go | w.tabs.active == w.tabs.own && w.page.session.blank(ctx) → true
+// witness: internal/ops/browser_walk.go | 		if w.tabs.hold(ctx, w.run) { → 		if false {
 // witness: internal/ops/browser_cdp.go | 	if world == 0 || world != p.world || p.module != "" { → 	if p.module != "" {
 // witness: internal/ops/browser_cdp.go | 	p.world, p.module, p.lostScript = world, "", "" → 	p.world = world
 func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testing.T) {
@@ -729,10 +729,10 @@ func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testin
 // BP-REOPEN — a Mate made 15 browser calls for one picture of a page whose
 // modules its cold dev server dropped, and opened the page itself each time.
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | 			if w.reopen(ctx) { → 			if false {
-// witness: internal/ops/browser_warm.go | 	if w.reopened || w.acted { → 	if w.reopened {
-// witness: internal/ops/browser_warm.go | 	if w.reopened || w.acted { → 	if w.acted {
-// witness: internal/ops/browser_warm.go | !w.page.session.blank(ctx) || !w.reopen(ctx) { → !w.page.session.blank(ctx) || true {
+// witness: internal/ops/browser_walk.go | 			if w.reopen(ctx) { → 			if false {
+// witness: internal/ops/browser_walk.go | 	if w.reopened || w.acted { → 	if w.reopened {
+// witness: internal/ops/browser_walk.go | 	if w.reopened || w.acted { → 	if w.acted {
+// witness: internal/ops/browser_walk.go | !w.page.session.blank(ctx) || !w.reopen(ctx) { → !w.page.session.blank(ctx) || true {
 // witness: internal/ops/browser_cdp.go | 	p.world, p.module, p.lostScript, p.fault = 0, "", "", "" → 	p.world, p.module, p.lostScript = 0, "", ""
 func TestBrowserPage_BPReopen_APageWhoseCodeDidNotLoadIsOpenedOnceMore(t *testing.T) {
 	lost := moduleOpening{[]moduleEvent{{0, moduleRequestLost}, {0, moduleFault}}, moduleNever, moduleNever}

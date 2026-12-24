@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// witness: internal/ops/browser_warm.go | if browserNetworkRequests(step) { → if isCommand(step, browserCmdErrors) {
+// witness: internal/ops/browser_walk.go | if browserNetworkRequests(step) { → if isCommand(step, browserCmdErrors) {
 func TestBrowserNetwork_BNHeaders_RedactsCredentialHeaders(t *testing.T) {
 	t.Parallel()
 	const input = `{"requests":[{"url":"https://example.test/private","method":"POST","status":401,"timing":{"duration":8.25},"headers":{"Authorization":"request-auth","Cookie":"request-cookie","X-Access-TOKEN":"request-token","Content-Type":"application/json"},"responseHeaders":{"authorization":"response-auth","cookie":"response-cookie","Set-Cookie":"response-set-cookie","Proxy-Authorization":"response-proxy","X-Client-Secret":"response-secret","X-Api-Key":"response-key","Content-Type":"text/plain"}},{"url":"https://example.test/error","method":"GET","status":503,"timing":{"duration":12}}]}`

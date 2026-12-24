@@ -1,4 +1,4 @@
-# The page a browser call opened (`browser.go`, `browser_warm.go`)
+# The page a browser call opened (`browser.go`, `browser_walk.go`)
 
 - BP-DEVSUP — A browser call whose page is the dev-server supervisor's own page fails as a call in that page's words: a server still coming with the call that waits for it, one nothing will start with the call that reads its exit and log; a page without the mark is the app's. Breaks: an agent is told to read logs and fix a server that is only starting, or takes the holding page's picture for its app.
 - BP-DEVSUP-HOLD — A browser call whose page is the supervisor's holding page waits, up to 90 s and within the call's own timeout, holding the browser meanwhile, while the page says the server is coming (a read the page does not answer is waited past), and walks the app once it answers; a page that turns final ends the wait. The page's status, mark and words come from one read of one document, so a reload between two reads never pairs the holding page's 503 with the app's page. Breaks: an agent is refused a page whose server answers seconds later, or the app is refused for the holding page's stale 503.

@@ -905,7 +905,7 @@ func TestBrowserBatch_EnvPlaceholder_ACaptureCutAtItsCapKeepsNoPartOfAValue(t *t
 // A step's own capture keeps as many bytes of its stderr as the walk's, so
 // a step whose stderr filled it was cut there too: the value it went
 // through keeps no part either, though the walk's capture took it whole.
-// witness: internal/ops/browser_warm.go | if len(serr) >= browserOutputCap { → if false {
+// witness: internal/ops/browser_walk.go | if len(serr) >= browserOutputCap { → if false {
 func TestBrowserBatch_EnvPlaceholder_ACaptureCutByTheStepsOwnCapKeepsNoPartOfAValue(t *testing.T) {
 	const value = "correct-horse-battery-staple"
 	// The step's capture ended ten bytes into the value.
