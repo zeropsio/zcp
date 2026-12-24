@@ -77,6 +77,7 @@ func TestWhere_WHNoPart_SaysBuildOnZerops(t *testing.T) {
 
 // witness: internal/workflow/where.go | 	if facts.EditSteps && len(facts.Uncopied) > 0 { → 	if len(facts.Uncopied) > 0 {
 // witness: internal/workflow/where.go | strings.Join(calls, ", or ") → strings.Join(calls[:1], ", or ")
+// witness: internal/workflow/where.go | WhereNoCopy(facts.Uncopied, named > 0) → WhereNoCopy(facts.Uncopied, false)
 func TestWhere_WHPoolCopy_NamesTheAcquireOutsideTheAppFolder(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
@@ -95,6 +96,9 @@ func TestWhere_WHPoolCopy_NamesTheAcquireOutsideTheAppFolder(t *testing.T) {
 	}{
 		{"a Mate's pool with no copy", WhereFacts{ReadAt: at, EditSteps: true, Stages: []WhereStage{stage}, Uncopied: []WherePool{app}}, header + "\nstage appstage (part app) runs v1\n" + one},
 		{"two pools", WhereFacts{ReadAt: at, EditSteps: true, Stages: []WhereStage{stage}, Uncopied: []WherePool{app, web}}, header + "\nstage appstage (part app) runs v1\n" + two},
+		{"another part's copy held", WhereFacts{ReadAt: at, EditSteps: true, LeaseAliases: []string{"webpool-1"}, Copies: []WhereCopy{{Name: "webpool-1", Part: "web", Branch: "feat/a", Lease: true, State: "held", Unsaved: &topology.LeaseUnsaved{}, DevServers: []topology.DevServerState{}}}, Uncopied: []WherePool{app}},
+			header + "\nwebpool-1 (this conversation's): part web, branch feat/a, clean; no dev server\n" +
+				"This conversation holds no dev copy of these parts, and work in one takes it (part app: zerops_lease action=\"acquire\" pool=\"apppool\"), with branch=\"<the change's branch>\", or a new branch for separate work."},
 		{"outside a Mate", WhereFacts{ReadAt: at, Stages: []WhereStage{stage}, Uncopied: []WherePool{app}}, header + "\nstage appstage (part app) runs v1"},
 		{"every pool copied", WhereFacts{ReadAt: at, EditSteps: true, Stages: []WhereStage{stage}}, header + "\nstage appstage (part app) runs v1"},
 	} {

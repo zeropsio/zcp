@@ -454,8 +454,17 @@ func WhereStandingUp(since string) string {
 
 // WhereNoCopy is where's line for dev pools this conversation holds no copy
 // of: the turn's own folder is zcp's, outside the app, so a change to the app
-// starts by acquiring its copy.
-func WhereNoCopy(pools []WherePool) string {
+// starts by acquiring its copy. A conversation that holds another part's copy
+// is told only the call that adds these parts to its change.
+func WhereNoCopy(pools []WherePool, holdsAnother bool) string {
+	if holdsAnother {
+		calls := make([]string, 0, len(pools))
+		for _, pool := range pools {
+			calls = append(calls, fmt.Sprintf("part %s: zerops_lease action=\"acquire\" pool=%q", pool.Part, pool.Pool))
+		}
+		return "This conversation holds no dev copy of these parts, and work in one takes it (" + strings.Join(calls, "; ") +
+			"), with branch=\"<the change's branch>\", or a new branch for separate work."
+	}
 	calls := make([]string, 0, len(pools))
 	for _, pool := range pools {
 		calls = append(calls, fmt.Sprintf("zerops_lease action=\"acquire\" pool=%q branch=\"<a new branch>\" for part %s", pool.Pool, pool.Part))
@@ -528,7 +537,7 @@ func RenderWhere(facts WhereFacts) string {
 		lines = append(lines, whereNoAddress)
 	}
 	if facts.EditSteps && len(facts.Uncopied) > 0 {
-		lines = append(lines, WhereNoCopy(facts.Uncopied))
+		lines = append(lines, WhereNoCopy(facts.Uncopied, named > 0))
 	}
 	if facts.StandupSince != "" {
 		lines = append(lines, WhereStandingUp(facts.StandupSince))
