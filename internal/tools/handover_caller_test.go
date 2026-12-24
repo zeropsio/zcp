@@ -25,7 +25,6 @@ import (
 // witness: internal/tools/hq_change_description.go | if err := added.callerRefusal( → if err := held.callerRefusal(
 // witness: internal/tools/handover_preview.go | 	if values.unborn { → 	if false {
 // witness: internal/tools/hq_change_description.go | maps.Copy(given.own, stageCalls(body, dev, at, names, given.own)) → _ = maps.Copy[map[string]string, map[string]string]
-// witness: internal/tools/stage_calls.go | if declared || held || given { → if declared && false || held || given {
 func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 	t.Parallel()
 	const public = "https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app"
