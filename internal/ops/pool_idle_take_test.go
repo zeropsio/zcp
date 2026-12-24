@@ -178,7 +178,7 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 }
 
 // witness: internal/ops/pool_idle_take.go | || slices.ContainsFunc(took, func(t IdleTake) bool { return t.Pool == full.pool }) { → {
-func TestLeaseAcquire_LPFullTake_APoolStillFullKeepsItsOtherCopies(t *testing.T) {
+func TestLeaseAcquire_LPTakeOnce_APoolStillFullKeepsItsOtherCopies(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		p := newIdlePool(t, true)
@@ -211,7 +211,7 @@ func TestLeaseAcquire_LPFullTake_APoolStillFullKeepsItsOtherCopies(t *testing.T)
 }
 
 // witness: internal/ops/lease_group.go | onlyFull = onlyFull && errors.As(m.err, &full) → _ = m
-func TestLeaseAcquire_LPFullTake_APlaceNoAcquireWouldUseIsNotFreed(t *testing.T) {
+func TestLeaseAcquire_LPTakeForPlace_AnotherFailureFreesNothing(t *testing.T) {
 	t.Parallel()
 	full := func(pool string) error {
 		return &LeasePoolFullError{PlatformError: platform.NewPlatformError(platform.ErrAPIError, "The pool "+pool+" is full", "")}
