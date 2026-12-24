@@ -8,7 +8,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/ops/env.go | if err := refuseOpenPool(hostname, → if err := refuseOpenPool("", "", ""); false && refuseOpenPool(hostname,
+// witness: internal/ops/env.go | if err := refuseOpenPool(hostname, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, → if err := refuseOpenPool(hostname, "nodejs@24",
 // witness: internal/ops/import.go | if err := refuseOpenPools(doc); err != nil { → if err := refuseOpenPools(nil); err != nil {
 // witness: internal/ops/env_isolation.go | value = item["value"] → value = item["content"]
 func TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject(t *testing.T) {
