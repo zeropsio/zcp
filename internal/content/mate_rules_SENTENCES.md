@@ -4,5 +4,6 @@
 - MR-READONLY — the rules file is read-only (0444), so a write through a link to it is refused, and a refresh still replaces its text. Breaks: an agent edits the rules every other agent of the Mate reads, or the text stays an older release's.
 - MR-MIGRATE — a Mate's AGENTS.md and CLAUDE.md still holding zcp's managed block get one line in its place (AGENTS.md the pointer that imports the rules file, CLAUDE.md the include of AGENTS.md), once, every line outside it kept. Breaks: an existing Mate keeps the old block, or loses the person's lines.
 - MR-ONCE — a Mate's AGENTS.md or CLAUDE.md without the block is the person's and is never written; a missing one is created with its one line. Breaks: zcp rewrites a document people edit.
+- MR-LINK — where a Mate's AGENTS.md is a link to a CLAUDE.md that is not there, however the link names it, the new CLAUDE.md gets the pointer to zcp's rules. Breaks: it gets the include of itself, and no agent reads zcp's rules.
 - MR-SAVED — the one migrating rewrite reads the file again before it replaces it and leaves it as saved when it changed meanwhile; the next start tries again. Breaks: a person's save in that moment is lost.
 - MR-KEEP — a refresh that could not read the pair records keeps the includes the rules file holds. Breaks: one unreadable record drops every repository's instructions.

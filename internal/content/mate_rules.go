@@ -125,8 +125,8 @@ func writeOwnedFile(path string, text []byte) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := replaceManagedFile(path, text, nil); err != nil {
-		return false, err
+	if err := replaceFile(path, text, nil); err != nil {
+		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	return true, keepOwned(path)
 }
@@ -148,12 +148,19 @@ func keepOwned(path string) error {
 // ZCP managed block gets that line in the block's place, every line outside
 // it kept; a file without the block is never written again. The one rewrite
 // re-reads the file before it replaces it and leaves it when it changed.
+// Where AGENTS.md is a link to CLAUDE.md, a new CLAUDE.md gets the pointer: the
+// include of AGENTS.md would include itself.
 func MigrateMateInstructions(root string) (agentsChanged, claudeChanged bool, err error) {
-	agentsChanged, err = settleOnce(filepath.Join(root, "AGENTS.md"), MateRulesPointer)
+	agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
+	agentsChanged, err = settleOnce(agents, MateRulesPointer)
 	if err != nil {
 		return agentsChanged, false, err
 	}
-	claudeChanged, err = settleOnce(filepath.Join(root, "CLAUDE.md"), claudeWrapperLine)
+	line := claudeWrapperLine
+	if target, _, err := writtenFile(agents); err == nil && filepath.Base(target) == "CLAUDE.md" && OneFile(filepath.Dir(target), root) {
+		line = MateRulesPointer
+	}
+	claudeChanged, err = settleOnce(claude, line)
 	return agentsChanged, claudeChanged, err
 }
 
@@ -177,21 +184,12 @@ func settleOnce(path, line string) (bool, error) {
 		return false, fmt.Errorf("read %s: %w", path, err)
 	}
 	text := string(existing)
-	begin := IndexMarkerLine(text, agentMarkerBegin, 0)
-	if begin < 0 {
+	from, to, ok := MarkerBlock(text, agentMarkerBegin, agentMarkerEnd)
+	if !ok {
 		return false, nil
 	}
-	end := IndexMarkerLine(text, agentMarkerEnd, begin+len(agentMarkerBegin))
-	if end < 0 {
-		return false, nil
-	}
-	end += len(agentMarkerEnd)
-	if end < len(text) && text[end] == '\n' {
-		end++
-	}
-	next := text[:begin] + line + text[end:]
-	if err := replaceManagedFile(path, []byte(next), existing); err != nil {
-		return false, err
+	if err := ReplaceManagedFile(path, []byte(text[:from]+line+text[to:]), existing); err != nil {
+		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	return true, nil
 }

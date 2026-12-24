@@ -1,6 +1,7 @@
 package content
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +92,7 @@ func TestRefreshMateInstructions_MrReadonly_StillRefreshed(t *testing.T) {
 
 // MR-MIGRATE: a Mate's AGENTS.md and CLAUDE.md holding zcp's managed block
 // get their one line in its place, once, every line outside it kept.
-// witness: internal/content/mate_rules.go | next := text[:begin] + line + text[end:] → next := text[:begin] + text[begin:]
+// witness: internal/content/mate_rules.go | []byte(text[:from]+line+text[to:]) → []byte(text[:from]+text[from:to]+text[to:])
 func TestMigrateMateInstructions_MrMigrate_BlockBecomesOneLine(t *testing.T) {
 	t.Parallel()
 	agents := "# Ours\n\n" + agentMarkerBegin + "\nDescribe each pushed revision.\n" + agentMarkerEnd + "\n\nKept below.\n"
@@ -136,6 +137,27 @@ func TestMigrateMateInstructions_MrOnce_PersonsFileUntouched(t *testing.T) {
 	}
 	if got := readText(t, filepath.Join(empty, "AGENTS.md")); got != MateRulesPointer {
 		t.Errorf("new AGENTS.md = %q", got)
+	}
+}
+
+// The root is reached through a link, as init's "." is: the two texts of one
+// path differ.
+// witness: internal/content/mate_rules.go | OneFile(filepath.Dir(target), root) → filepath.Dir(target) == root
+func TestMigrateMateInstructions_MRLINK_NewClaudeGetsThePointer(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	www, root := filepath.Join(dir, "www"), filepath.Join(dir, "root")
+	for name, target := range map[string]string{"by its name": "CLAUDE.md", "by its whole path": filepath.Join(www, "CLAUDE.md")} {
+		if err := errors.Join(os.RemoveAll(www), os.RemoveAll(root), os.Mkdir(www, 0o755), os.Symlink(www, root),
+			os.Symlink(target, filepath.Join(www, "AGENTS.md"))); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := MigrateMateInstructions(root); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := readText(t, filepath.Join(www, "CLAUDE.md")); got != MateRulesPointer {
+			t.Errorf("%s: CLAUDE.md = %q, want the pointer", name, got)
+		}
 	}
 }
 

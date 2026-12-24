@@ -71,99 +71,6 @@ func TestRun_GeneratesCLAUDEMD(t *testing.T) {
 	}
 }
 
-// TestUpgrade_MigratesReflogFromClaudeMDToAgentsMD pins the
-// backward-compat migration path: a user upgrading from a pre-multi-
-// agent ZCP has CLAUDE.md with REFLOG entries appended by past
-// bootstraps. The first `zcp init` after upgrade must relocate REFLOG
-// to AGENTS.md (so all agents — Claude, Codex, future Cursor/Gemini —
-// see the history at startup) and shrink CLAUDE.md to the @AGENTS.md
-// wrapper.
-func TestUpgrade_MigratesReflogFromClaudeMDToAgentsMD(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	// Simulate a pre-upgrade state: CLAUDE.md exists with ZCP-managed
-	// body and a REFLOG section appended by a past bootstrap. AGENTS.md
-	// does NOT exist (multi-agent migration hasn't run yet).
-	initialClaude := "<!-- ZCP:BEGIN -->\n# Zerops\n\nOLD BODY\n<!-- ZCP:END -->\n" +
-		"\n<!-- ZEROPS:REFLOG -->\n" +
-		"### 2026-04-19 — Bootstrap: test entry\n\n- **Session:** abc123\n" +
-		"<!-- /ZEROPS:REFLOG -->\n"
-	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte(initialClaude), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Run the new multi-agent init.
-	if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
-		t.Fatalf("Run() error: %v", err)
-	}
-
-	// AGENTS.md should now exist with current body + migrated REFLOG.
-	agentsContent, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
-	if err != nil {
-		t.Fatalf("AGENTS.md must be created during migration: %v", err)
-	}
-	agents := string(agentsContent)
-	if !strings.Contains(agents, "# Zerops") {
-		t.Error("AGENTS.md must contain template body after migration")
-	}
-	if !strings.Contains(agents, "ZEROPS:REFLOG") {
-		t.Error("AGENTS.md must contain migrated REFLOG section")
-	}
-	if !strings.Contains(agents, "Session:** abc123") {
-		t.Error("AGENTS.md must preserve REFLOG entry body")
-	}
-
-	// CLAUDE.md should be the thin wrapper now — REFLOG moved to AGENTS.md.
-	claudeContent, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	claude := string(claudeContent)
-	if strings.Contains(claude, "ZEROPS:REFLOG") {
-		t.Errorf("CLAUDE.md must not retain REFLOG after migration (moved to AGENTS.md): %s", claude)
-	}
-	if !strings.Contains(claude, "@AGENTS.md") {
-		t.Errorf("CLAUDE.md must be @AGENTS.md wrapper after migration: %s", claude)
-	}
-	if strings.Contains(claude, "OLD BODY") {
-		t.Errorf("CLAUDE.md must not retain old body after migration: %s", claude)
-	}
-}
-
-// TestUpgrade_MigrationIdempotent pins idempotence: the migration runs
-// at most once. Once AGENTS.md exists, subsequent inits leave it (and
-// CLAUDE.md) byte-stable.
-func TestUpgrade_MigrationIdempotent(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	initialClaude := "<!-- ZCP:BEGIN -->\n# old\n<!-- ZCP:END -->\n" +
-		"\n<!-- ZEROPS:REFLOG -->\nentry 1\n<!-- /ZEROPS:REFLOG -->\n"
-	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte(initialClaude), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
-		t.Fatal(err)
-	}
-	firstAgents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
-	firstClaude, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
-
-	if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
-		t.Fatal(err)
-	}
-	secondAgents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
-	secondClaude, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
-
-	if string(firstAgents) != string(secondAgents) {
-		t.Errorf("AGENTS.md not byte-stable across reruns:\n  first:  %s\n  second: %s", firstAgents, secondAgents)
-	}
-	if string(firstClaude) != string(secondClaude) {
-		t.Errorf("CLAUDE.md not byte-stable across reruns:\n  first:  %s\n  second: %s", firstClaude, secondClaude)
-	}
-}
-
 // TestUpgrade_PreservesUserContentOutsideMarkers pins user-edit
 // preservation: hand-added content outside the ZCP:BEGIN/END markers
 // in CLAUDE.md survives the multi-agent migration and subsequent
@@ -1338,47 +1245,12 @@ func TestRun_GuidedSkill_NotWrittenUnderAuthoring(t *testing.T) {
 	}
 }
 
-// The three tests below pin the line-anchored marker contract for `zcp
+// The tests below pin the line-anchored marker contract for `zcp
 // init`: a literal marker string appearing MID-LINE in prose (an agent
 // documenting ZCP behavior in CLAUDE.md is the real-world source) is
 // content, not structure. Treating a mention as a boundary cuts user
 // prose mid-sentence — lines left ending in `-->` with their tails
 // swallowed or relocated (real-user incident, 2026-07-04).
-
-func TestInit_MidLineReflogMention_NotMigrated(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	mentionOpen := "The ZCP process maintains the <!-- ZEROPS:REFLOG --> header in this file."
-	mentionClose := "The section is closed by the <!-- /ZEROPS:REFLOG --> marker, watch out."
-	initialClaude := "<!-- ZCP:BEGIN -->\n@AGENTS.md\n<!-- ZCP:END -->\n" +
-		"\n# My notes\n" +
-		mentionOpen + "\n" +
-		"Some middle prose line the user cares about deeply.\n" +
-		mentionClose + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte(initialClaude), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"),
-		[]byte("<!-- ZCP:BEGIN -->\nbody\n<!-- ZCP:END -->\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
-		t.Fatalf("Run() error: %v", err)
-	}
-
-	claude, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
-	for _, want := range []string{mentionOpen, mentionClose, "Some middle prose line the user cares about deeply."} {
-		if !strings.Contains(string(claude), want) {
-			t.Errorf("prose with mid-line REFLOG mention was cut from CLAUDE.md:\nmissing %q\ngot:\n%s", want, claude)
-		}
-	}
-	agents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
-	if strings.Contains(string(agents), "watch out") {
-		t.Errorf("prose span was relocated to AGENTS.md as a bogus REFLOG section:\n%s", agents)
-	}
-}
 
 func TestInit_MidLineMarkerMentionAboveBlock_ProseIntact(t *testing.T) {
 	t.Parallel()

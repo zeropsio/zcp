@@ -18,16 +18,13 @@ func sanitizeReflogIntent(s string) string {
 // file at agentsMDPath. Each entry is wrapped in ZEROPS:REFLOG markers.
 // Entries are append-only.
 //
-// Post-multi-agent migration the writer point is AGENTS.md (the
-// cross-tool canonical context file — Codex, Cursor, Gemini, future
-// adapters all read it natively; Claude pulls it via @AGENTS.md
-// include in CLAUDE.md). Pre-migration the writer pointed at
-// CLAUDE.md; existing CLAUDE.md REFLOG sections are relocated to
-// AGENTS.md by init.migrateReflogToAgentsMD on first upgrade.
+// Callers pass AGENTS.md: every agent reads it, Claude through CLAUDE.md's
+// include.
 //
-// The function itself is path-agnostic — callers (bootstrap_outputs.go)
-// pick the target file. Keeping the parameter generic lets us also
-// reuse for any future agent context file without renaming.
+// It writes at the end of the file as it stands, not through
+// content.RewriteManagedFile: an append never puts back a text it read, so a
+// person's save or a second bootstrap beside it stays, and so do the file's
+// mode and links.
 func AppendReflogEntry(agentsMDPath string, intent string, targets []BootstrapTarget, sessionID string, date string) error {
 	intent = sanitizeReflogIntent(intent)
 	var b strings.Builder

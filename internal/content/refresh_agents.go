@@ -102,6 +102,9 @@ func RefreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, err
 // Claude user has the doctrine in CLAUDE.md's managed section, and
 // rewriting it to a wrapper would orphan an @AGENTS.md include with no
 // target file. `zcp init` migrates atomically.
+//
+// If both names lead to one file, it holds the rules already and an include of
+// itself would replace them, so it is left alone.
 func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos []string) (bool, error) {
 	if UsesMateRules(rt) {
 		root := filepath.Dir(agentsPath)
@@ -109,6 +112,9 @@ func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos 
 		return rules || claude, err
 	}
 	if _, statErr := os.Stat(agentsPath); os.IsNotExist(statErr) {
+		return false, nil
+	}
+	if OneFile(agentsPath, claudePath) {
 		return false, nil
 	}
 	changed, err := refreshManagedFile(claudePath, wrapManagedBlock(BuildClaudeWrapper(rt, repos)))
@@ -139,32 +145,18 @@ func refreshManagedFile(path, block string) (bool, error) {
 	}
 
 	text := string(existing)
-	beginIdx := IndexMarkerLine(text, agentMarkerBegin, 0)
-	if beginIdx < 0 {
+	from, to, ok := MarkerBlock(text, agentMarkerBegin, agentMarkerEnd)
+	if !ok || text[from:to] == block {
 		return false, nil
 	}
-	endIdx := IndexMarkerLine(text, agentMarkerEnd, beginIdx+len(agentMarkerBegin))
-	if endIdx < 0 {
-		return false, nil
-	}
-
-	endLineEnd := endIdx + len(agentMarkerEnd)
-	if endLineEnd < len(text) && text[endLineEnd] == '\n' {
-		endLineEnd++
-	}
-	if text[beginIdx:endLineEnd] == block {
-		return false, nil
-	}
-
-	newText := text[:beginIdx] + block + text[endLineEnd:]
-	if err := replaceManagedFile(path, []byte(newText), existing); err != nil {
+	if err := ReplaceManagedFile(path, []byte(text[:from]+block+text[to:]), existing); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
 // errChangedMeanwhile is a rewrite left undone because the file changed after
-// zcp read it; the next start tries again.
+// zcp read it.
 var errChangedMeanwhile = errors.New("changed while zcp rewrote it; left as saved")
 
 // writeManaged writes the new text into the temporary file; a test fails it.
@@ -173,49 +165,138 @@ var writeManaged = func(f *os.File, b []byte) error {
 	return err
 }
 
-// replaceManagedFile puts text in place of path through a temporary file in
-// the same directory and a rename, keeping the file's mode, so a failed write
-// (a full disk) leaves the file as it was: what a person or an agent wrote
-// outside the markers is never lost to a cut rewrite. A symlinked file is
-// written at its target. With expect, the file is read again just before the
-// rename and left as it is when it no longer holds expect: a save made since
-// the caller read it wins over the rewrite (errChangedMeanwhile).
-func replaceManagedFile(path string, text, expect []byte) error {
-	target, mode := path, os.FileMode(0o644)
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		info, err := os.Stat(resolved)
+// rewriteTries is how often RewriteManagedFile starts over after a save.
+const rewriteTries = 3
+
+// RewriteManagedFile puts what change makes of the file at path in its place
+// (ReplaceManagedFile). change gets nil when there is no file. When a save
+// comes in between, change runs again on what was saved, so both stay.
+func RewriteManagedFile(path string, change func(old []byte) []byte) error {
+	for try := 1; ; try++ {
+		old, err := readIfAny(path)
 		if err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
+			return err
 		}
-		target, mode = resolved, info.Mode().Perm()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("write %s: %w", path, err)
+		text := change(old)
+		if old != nil && bytes.Equal(old, text) {
+			return nil
+		}
+		if err = ReplaceManagedFile(path, text, old); !errors.Is(err, errChangedMeanwhile) || try == rewriteTries {
+			return err
+		}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+"-*")
+}
+
+// ReplaceManagedFile is the one writer of a file a person owns (replaceFile).
+// expect is what the caller read, nil when there was no file. The file is read
+// again just before the rename and left as it is when it no longer holds
+// expect: a save made meanwhile wins over the rewrite (errChangedMeanwhile).
+func ReplaceManagedFile(path string, text, expect []byte) error {
+	return replaceFile(path, text, func(target string) error {
+		now, err := readIfAny(target)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(now, expect) {
+			return fmt.Errorf("%s %w", path, errChangedMeanwhile)
+		}
+		return nil
+	})
+}
+
+// replaceFile puts text in place of path through a temporary file in the same
+// directory and a rename, so a failed write (a full disk) leaves the file as it
+// was. The file keeps its mode; a new one is 0644. A link is written at the
+// file it leads to and stands. A device (a link to /dev/null) is written as it
+// is. check, if any, can still stop the rename.
+func replaceFile(path string, text []byte, check func(target string) error) error {
+	target, mode, err := writtenFile(path)
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return err
+	}
+	if mode&os.ModeDevice != 0 {
+		return os.WriteFile(target, text, 0)
+	}
+	dir, name := filepath.Split(target)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
+	if err != nil {
+		return err
 	}
 	defer os.Remove(tmp.Name())
 	werr := writeManaged(tmp, text)
 	serr := tmp.Sync()
 	cerr := tmp.Close()
 	if err := errors.Join(werr, serr, cerr); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return err
 	}
 	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return err
 	}
-	if expect != nil {
-		now, err := os.ReadFile(target)
+	if check != nil {
+		if err := check(target); err != nil {
+			return err
+		}
+	}
+	return os.Rename(tmp.Name(), target)
+}
+
+// maxLinks bounds a chain of links, as the kernel does: a longer one is a circle.
+const maxLinks = 40
+
+// writtenFile is the file a write to path reaches, through every link, and its
+// mode. The file may not exist yet, which filepath.EvalSymlinks refuses. The
+// folder of a relative link stays unresolved: only the kernel knows what ".."
+// means behind a linked folder.
+func writtenFile(path string) (string, os.FileMode, error) {
+	for range maxLinks {
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return path, 0o644, nil
+		}
 		if err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
+			return "", 0, err
 		}
-		if !bytes.Equal(now, expect) {
-			return fmt.Errorf("write %s: %w", path, errChangedMeanwhile)
+		kind := info.Mode().Type()
+		if kind == 0 || kind == os.ModeIrregular { // Windows calls a file in OneDrive irregular.
+			return path, info.Mode().Perm(), nil
 		}
+		if kind&os.ModeDevice != 0 {
+			return path, os.ModeDevice, nil
+		}
+		if kind != os.ModeSymlink {
+			return "", 0, fmt.Errorf("%s is no file", path)
+		}
+		to, err := os.Readlink(path)
+		if err != nil {
+			return "", 0, err
+		}
+		if !filepath.IsAbs(to) {
+			dir, _ := filepath.Split(path)
+			to = dir + to
+		}
+		path = to
 	}
-	if err := os.Rename(tmp.Name(), target); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+	return "", 0, fmt.Errorf("the links behind %s lead in a circle", path)
+}
+
+// readIfAny is the file at path, nil when there is none.
+func readIfAny(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return nil
+	return b, err
+}
+
+// OneFile reports whether a and b are two names of one file.
+func OneFile(a, b string) bool {
+	first, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	second, err := os.Stat(b)
+	return err == nil && os.SameFile(first, second)
 }

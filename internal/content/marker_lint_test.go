@@ -20,7 +20,6 @@ import (
 var markerConstNames = map[string]bool{
 	"agentMarkerBegin": true, "agentMarkerEnd": true,
 	"mdMarkerBegin": true, "mdMarkerEnd": true,
-	"reflogMarker": true, "reflogMarkerEnd": true,
 	"shellMarkerBegin": true, "shellMarkerEnd": true,
 }
 

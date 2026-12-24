@@ -10,6 +10,12 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 )
 
+// Steps a test runs alone.
+var (
+	GenerateAgentContext = generateAgentContext
+	GenerateSSHConfig    = generateSSHConfig
+)
+
 // Command runner overrides.
 
 func SetCommandRunner(fn func(string, ...string) error) { commandRunner = fn }

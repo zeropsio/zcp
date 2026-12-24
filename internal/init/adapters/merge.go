@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/zeropsio/zcp/internal/content"
 )
 
 // LoadJSONFile reads a JSON object from path into a map[string]any.
@@ -303,47 +305,27 @@ func HasPath(data map[string]any, path ...string) bool {
 	return true
 }
 
-// atomicWrite writes data to path via a temp file in the same directory
-// + rename, so a crash mid-write leaves either the old content or the
-// new content — never a half-written file. Mirrors the pattern in
-// init.upsertManagedSection so behavior is consistent across the codebase.
+// atomicWrite writes data to path through the one writer of a person's file
+// (content.ReplaceManagedFile) and creates its directory. A file that holds data
+// already is not touched.
 func atomicWrite(path string, data []byte) error {
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
-		return nil // write on change: a reconcile with nothing new touches no file (design §2.1)
+	old, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", path, err)
 	}
-	dir := filepath.Dir(path)
-	if err := EnsureDir(dir); err != nil {
+	if err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	if err := EnsureDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".adapter-*")
-	if err != nil {
-		return fmt.Errorf("create temp in %s: %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return fmt.Errorf("write temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("rename %s: %w", path, err)
-	}
-	return nil
+	return content.ReplaceManagedFile(path, data, old)
 }
 
 // writeConfigPreservingMode is atomicWrite for a config that can carry a
 // secret — code-server's config.yaml (its login password), OpenCode's
-// opencode.json (provider API keys). Unlike atomicWrite, which always chmods
-// 0644 and renames over the path:
+// opencode.json (provider API keys). Unlike atomicWrite, whose new file is 0644
+// and which writes a link to nothing at its target:
 //
 //   - an existing file keeps its exact mode; a brand-new one is 0600;
 //   - a symlinked path is resolved and written THROUGH to its target (temp

@@ -27,9 +27,6 @@ const (
 	// Invisible in rendered output but work as text markers for upsert.
 	mdMarkerBegin = "<!-- ZCP:BEGIN -->"
 	mdMarkerEnd   = "<!-- ZCP:END -->"
-	// Reflog section marker — historical bootstrap records appended by the
-	// workflow engine. Must be preserved across re-init.
-	reflogMarker = "<!-- ZEROPS:REFLOG -->"
 )
 
 // step is a named, idempotent init operation. The runtime.Info argument
@@ -225,29 +222,15 @@ func writeTemplate(templateName, path string) error {
 // the wrapper's @AGENTS.md include pulls the canonical body into
 // Claude's system prompt.
 //
-// One-time migration: pre-multi-agent users have CLAUDE.md with the
-// full body AND REFLOG sections appended by bootstrap. On first run
-// after upgrade, REFLOG sections move from CLAUDE.md → AGENTS.md
-// (LLM-startup visibility preserved cross-agent), and CLAUDE.md
-// shrinks to the wrapper. Idempotent on subsequent runs.
-//
 // Both files: re-runs replace only the marked section, preserving any
-// content outside the markers (user prose, REFLOG entries appended by
-// bootstrap into AGENTS.md going forward).
+// content outside the markers (user prose, REFLOG entries bootstrap
+// appends to AGENTS.md).
 //
-// Legacy compat path: if AGENTS.md exists without markers but contains
-// a REFLOG section (theoretical — AGENTS.md is new in this version),
-// the pre-REFLOG portion is replaced by the marker-wrapped body while
-// REFLOG onwards is preserved.
+// If both names lead to one file, only the rules are written: the include
+// would replace them.
 func generateAgentContext(baseDir string, rt runtime.Info) error {
 	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		return fmt.Errorf("mkdir baseDir: %w", err)
-	}
-
-	// Phase 1: one-time REFLOG migration CLAUDE.md → AGENTS.md (no-op
-	// when already migrated or no CLAUDE.md REFLOG exists).
-	if err := migrateReflogToAgentsMD(baseDir); err != nil {
-		return fmt.Errorf("migrate reflog: %w", err)
 	}
 
 	// In a Mate zcp's text is its own file and AGENTS.md and CLAUDE.md are
@@ -260,7 +243,6 @@ func generateAgentContext(baseDir string, rt runtime.Info) error {
 		return nil
 	}
 
-	// Phase 2: write AGENTS.md (canonical body, preserves REFLOG inside).
 	// Guided is a local per-project preference (.zcp marker), not runtime
 	// detection — read it here and pass into the renderer.
 	agentsBody, err := content.BuildAgentsMD(rt, content.GuidedEnabled(baseDir))
@@ -268,16 +250,15 @@ func generateAgentContext(baseDir string, rt runtime.Info) error {
 		return err
 	}
 	agentsPath := filepath.Join(baseDir, "AGENTS.md")
-	if err := writeManagedSectionPreservingReflog(agentsPath, agentsBody); err != nil {
+	if err := writeManagedSection(agentsPath, agentsBody); err != nil {
 		return fmt.Errorf("write AGENTS.md: %w", err)
 	}
 
-	// Phase 3: write CLAUDE.md (the @AGENTS.md wrapper, and in a container
-	// one import per repository the workspace holds). REFLOG is now in
-	// AGENTS.md (after migration), so CLAUDE.md needs no REFLOG
-	// preservation path.
 	claudePath := filepath.Join(baseDir, "CLAUDE.md")
-	if err := writeManagedSectionPreservingReflog(claudePath, content.BuildClaudeWrapper(rt, workspaceRepos(baseDir, rt))); err != nil {
+	if content.OneFile(agentsPath, claudePath) {
+		return nil
+	}
+	if err := writeManagedSection(claudePath, content.BuildClaudeWrapper(rt, workspaceRepos(baseDir, rt))); err != nil {
 		return fmt.Errorf("write CLAUDE.md: %w", err)
 	}
 
@@ -301,233 +282,22 @@ func workspaceRepos(baseDir string, rt runtime.Info) []string {
 	return repos
 }
 
-// writeManagedSectionPreservingReflog writes a ZCP-managed marker block
-// at path, preserving any content outside the markers (REFLOG entries,
-// user prose, user-authored content from a pre-existing file). Three
-// cases:
-//
-//   - File missing / empty → create with just the block.
-//   - File exists with a line-anchored marker pair → upsert managed
-//     section in place; all content outside the markers is preserved
-//     verbatim.
-//   - Any other non-empty file (no anchored block: markerless, OR a
-//     block damaged by the pre-fix mid-line-mention bug, OR one whose
-//     markers carry stray whitespace) → PREPEND the block, keeping ALL
-//     existing content verbatim. This never drops user content: a
-//     damaged old block simply survives below the fresh one as inert
-//     duplicate text (cosmetic, self-inflicted on already-broken
-//     files) rather than being clobbered.
-//
-// The prepend branch deliberately does NOT special-case a trailing
-// REFLOG. An earlier version kept only text from the first REFLOG
-// marker onward (dropping everything above it), on the false premise
-// that a file without an anchored block has nothing worth keeping above
-// its REFLOG. On a file whose managed block was corrupted by the
-// pre-fix bug — an anchored REFLOG below, user prose + a mangled block
-// above — that dropped real user content on the next `zcp init`. The
-// affected population is exactly the users this fix exists to protect,
-// so preservation is unconditional.
-//
-// Markers count only when they occupy an entire line
-// (content.IndexMarkerLine) — a mid-line mention in prose is content.
-func writeManagedSectionPreservingReflog(path, body string) error {
+// writeManagedSection puts zcp's block into the markdown file at path and keeps
+// everything outside it. Without a whole block (content.MarkerBlock) the new one
+// goes on top, above all of the old text: a damaged block then stays below it as
+// dead text, because nothing tells where the person's lines begin.
+func writeManagedSection(path, body string) error {
 	block := mdMarkerBegin + "\n" + strings.TrimRight(body, "\n") + "\n" + mdMarkerEnd + "\n"
-
-	existing, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-	text := string(existing)
-
-	if begin := content.IndexMarkerLine(text, mdMarkerBegin, 0); begin >= 0 &&
-		content.IndexMarkerLine(text, mdMarkerEnd, begin+len(mdMarkerBegin)) >= 0 {
-		return upsertManagedSection(path, block, mdMarkerBegin, mdMarkerEnd)
-	}
-	if len(text) > 0 {
-		// No anchored block — preserve ALL content by prepending the
-		// managed block, separated by a blank line. Covers markerless
-		// user files and files with a damaged/unanchored block alike.
-		return os.WriteFile(path, []byte(block+"\n"+text), 0o644) //nolint:gosec // G306: config file
-	}
-	return os.WriteFile(path, []byte(block), 0o644) //nolint:gosec // G306: config file
-}
-
-// migrateReflogToAgentsMD relocates REFLOG sections from a pre-existing
-// CLAUDE.md to AGENTS.md. Content-resumable (not existence-gated): the
-// migration looks at actual REFLOG content in both files and merges
-// what's missing, then cleans CLAUDE.md.
-//
-// Cases handled:
-//
-//   - Fresh install (no CLAUDE.md): no-op.
-//   - CLAUDE.md without REFLOG: no-op.
-//   - CLAUDE.md REFLOG, AGENTS.md missing: append REFLOG sections to a
-//     new AGENTS.md (with empty marker block; generateAgentContext fills
-//     the body next). Clean CLAUDE.md.
-//   - CLAUDE.md REFLOG, AGENTS.md exists with same REFLOG already
-//     present: only clean CLAUDE.md (no duplication).
-//   - CLAUDE.md REFLOG, AGENTS.md exists without those REFLOG sections
-//     (crashed mid-migration / user-created AGENTS.md / etc.): append
-//     the missing sections and clean CLAUDE.md.
-//   - CLAUDE.md REFLOG, AGENTS.md user-content but markerless: prepend
-//     marker block + missing REFLOG, preserve user content.
-//
-// Idempotent and concurrent-safe in the steady state: once REFLOG
-// sections live in AGENTS.md and are removed from CLAUDE.md, both
-// content-checks come up empty and the function returns no-op.
-//
-// REFLOG section identity is compared by content (string equality of
-// the section bytes including markers). Two bootstraps that produced
-// the same bytes would dedupe — a non-issue in practice since each
-// AppendReflogEntry call writes a unique session ID + timestamp.
-//
-// Preserves CLAUDE.md content OUTSIDE the REFLOG markers (user prose,
-// ZCP-managed body section) — only the REFLOG blocks themselves are
-// removed from CLAUDE.md.
-func migrateReflogToAgentsMD(baseDir string) error {
-	claudePath := filepath.Join(baseDir, "CLAUDE.md")
-	agentsPath := filepath.Join(baseDir, "AGENTS.md")
-
-	claudeContent, err := os.ReadFile(claudePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil // fresh install — nothing to migrate
+	return content.RewriteManagedFile(path, func(old []byte) []byte {
+		text := string(old)
+		if from, to, ok := content.MarkerBlock(text, mdMarkerBegin, mdMarkerEnd); ok {
+			return []byte(text[:from] + block + text[to:])
 		}
-		return fmt.Errorf("read CLAUDE.md for migration: %w", err)
-	}
-
-	claudeSections := extractReflogSections(string(claudeContent))
-	if len(claudeSections) == 0 {
-		return nil // no REFLOG in CLAUDE.md — nothing to migrate
-	}
-
-	// Read whatever exists at AGENTS.md (may be missing, may be
-	// user-created with no markers, may be a prior partial migration).
-	var existingAgents string
-	agentsBytes, err := os.ReadFile(agentsPath)
-	switch {
-	case err == nil:
-		existingAgents = string(agentsBytes)
-	case os.IsNotExist(err):
-		existingAgents = ""
-	default:
-		return fmt.Errorf("read AGENTS.md for migration: %w", err)
-	}
-	agentsAlreadyHas := extractReflogSections(existingAgents)
-	already := make(map[string]struct{}, len(agentsAlreadyHas))
-	for _, s := range agentsAlreadyHas {
-		already[s] = struct{}{}
-	}
-
-	// Append only the CLAUDE REFLOG sections that aren't already in
-	// AGENTS.md (content-equal dedupe).
-	var toAppend strings.Builder
-	for _, s := range claudeSections {
-		if _, dup := already[s]; dup {
-			continue
+		if text == "" {
+			return []byte(block)
 		}
-		toAppend.WriteString("\n")
-		toAppend.WriteString(s)
-	}
-
-	if toAppend.Len() > 0 {
-		if existingAgents == "" {
-			// New AGENTS.md: empty marker block + REFLOG sections.
-			// generateAgentContext fills the body in the next step.
-			var initial strings.Builder
-			initial.WriteString(mdMarkerBegin + "\n" + mdMarkerEnd + "\n")
-			initial.WriteString(toAppend.String())
-			if err := os.WriteFile(agentsPath, []byte(initial.String()), 0o644); err != nil { //nolint:gosec // G306: config file
-				return fmt.Errorf("write migrated AGENTS.md: %w", err)
-			}
-		} else {
-			// Existing AGENTS.md: append missing REFLOG sections at
-			// end. Preserves all prior content (markers + body + any
-			// user prose).
-			merged := strings.TrimRight(existingAgents, "\n") + "\n" + toAppend.String()
-			if err := os.WriteFile(agentsPath, []byte(merged), 0o644); err != nil { //nolint:gosec // G306: config file
-				return fmt.Errorf("append migrated REFLOG to AGENTS.md: %w", err)
-			}
-		}
-	}
-
-	// Remove REFLOG sections from CLAUDE.md. Content outside REFLOG
-	// markers (ZCP-managed body, user prose) is preserved verbatim.
-	// Runs even if toAppend was empty (sections were already in
-	// AGENTS.md) — the goal is a CLAUDE.md without stale REFLOG.
-	cleaned := removeReflogSections(string(claudeContent))
-	if cleaned != string(claudeContent) {
-		if err := os.WriteFile(claudePath, []byte(cleaned), 0o644); err != nil { //nolint:gosec // G306: config file
-			return fmt.Errorf("rewrite CLAUDE.md without REFLOG: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// reflogMarkerEnd is the closing marker for a REFLOG section appended
-// by workflow.AppendReflogEntry. Mirrors reflogMarker (the opener).
-const reflogMarkerEnd = "<!-- /ZEROPS:REFLOG -->"
-
-// extractReflogSections returns every <!-- ZEROPS:REFLOG --> .. <!-- /ZEROPS:REFLOG -->
-// block in text, in order (preserves exact bytes for migration).
-// Markers count only when they occupy an entire line
-// (content.IndexMarkerLine) — a mid-line mention in prose is content,
-// never a section boundary.
-func extractReflogSections(text string) []string {
-	var out []string
-	from := 0
-	for {
-		begin := content.IndexMarkerLine(text, reflogMarker, from)
-		if begin < 0 {
-			break
-		}
-		end := content.IndexMarkerLine(text, reflogMarkerEnd, begin+len(reflogMarker))
-		if end < 0 {
-			break
-		}
-		sectionEnd := end + len(reflogMarkerEnd)
-		if sectionEnd < len(text) && text[sectionEnd] == '\n' {
-			sectionEnd++
-		}
-		out = append(out, text[begin:sectionEnd])
-		from = sectionEnd
-	}
-	return out
-}
-
-// removeReflogSections returns text with every REFLOG block stripped.
-// Preserves all other content — mid-line marker mentions included
-// (same line-anchored matching as extractReflogSections). Drops the
-// leading newline immediately before a REFLOG block so the file
-// doesn't accumulate blank lines on repeated migrations.
-func removeReflogSections(text string) string {
-	var b strings.Builder
-	from := 0
-	for {
-		begin := content.IndexMarkerLine(text, reflogMarker, from)
-		if begin < 0 {
-			b.WriteString(text[from:])
-			break
-		}
-		end := content.IndexMarkerLine(text, reflogMarkerEnd, begin+len(reflogMarker))
-		if end < 0 {
-			b.WriteString(text[from:])
-			break
-		}
-		sectionEnd := end + len(reflogMarkerEnd)
-		if sectionEnd < len(text) && text[sectionEnd] == '\n' {
-			sectionEnd++
-		}
-		// Drop the leading newline if present (avoid blank-line drift).
-		writeUntil := begin
-		if writeUntil > from && text[writeUntil-1] == '\n' {
-			writeUntil--
-		}
-		b.WriteString(text[from:writeUntil])
-		from = sectionEnd
-	}
-	return b.String()
+		return []byte(block + "\n" + text)
+	})
 }
 
 // skillRootsRel are the two project-local agent-discovery roots every
@@ -836,75 +606,23 @@ func generateTrustedDomains(_ string, _ runtime.Info) error {
 	return adapters.EnsureTrustedDomains(runtime.HomeDir())
 }
 
-// upsertManagedSection reads the file at path, finds the managed block
-// (between beginMarker and endMarker lines), replaces it with block, and
-// writes back atomically. If no markers exist, block is appended. If the
-// file doesn't exist, it is created with just block.
+// upsertManagedSection puts block into the file at path in place of the managed
+// one between beginMarker and endMarker (content.MarkerBlock), or at the end
+// when there is none.
 func upsertManagedSection(path, block, beginMarker, endMarker string) error {
-	existing, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-
-	var result string
-	text := string(existing)
-
-	// Line-anchored matching (content.IndexMarkerLine): a mid-line
-	// marker mention in prose is content, not a section boundary. The
-	// end marker is located AFTER the begin marker so a stray end
-	// occurrence earlier in the file can't select a reversed span.
-	beginIdx := content.IndexMarkerLine(text, beginMarker, 0)
-	endIdx := -1
-	if beginIdx >= 0 {
-		endIdx = content.IndexMarkerLine(text, endMarker, beginIdx+len(beginMarker))
-	}
-
-	if beginIdx >= 0 && endIdx >= 0 {
-		// Replace existing managed section (include the endMarker line).
-		endLineEnd := endIdx + len(endMarker)
-		if endLineEnd < len(text) && text[endLineEnd] == '\n' {
-			endLineEnd++
+	return content.RewriteManagedFile(path, func(old []byte) []byte {
+		text := string(old)
+		if from, to, ok := content.MarkerBlock(text, beginMarker, endMarker); ok {
+			return []byte(text[:from] + block + text[to:])
 		}
-		result = text[:beginIdx] + block + text[endLineEnd:]
-	} else {
-		// Append managed section.
-		if len(text) > 0 && !strings.HasSuffix(text, "\n") {
+		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
 		}
-		if len(text) > 0 {
+		if text != "" {
 			text += "\n"
 		}
-		result = text + block
-	}
-
-	// Atomic write: temp file + rename.
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".ssh-config-*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpName := tmp.Name()
-
-	if _, err := tmp.WriteString(result); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return fmt.Errorf("write temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-
-	if err := os.Chmod(tmpName, 0644); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("rename: %w", err)
-	}
-	return nil
+		return []byte(text + block)
+	})
 }
 
 const shellAliasSourceLine = `# Zerops shell aliases
