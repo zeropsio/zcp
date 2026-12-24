@@ -27,7 +27,7 @@ const stageAccessYAML = `zerops:
     build:
       deployFiles: .zcp/stage-placeholder/~
     run:
-      base: static@1.0
+      base: nodejs@24
 `
 
 // stageAt is what Zerops and the kept calls say of a part's stage.
@@ -95,7 +95,7 @@ func (s stageAt) opens(t *testing.T, setup string, rec *topology.PublicAccessRec
 // §2.8a): every state of a part's stage against its recorded public access.
 // It broke when a running stage's subdomain alone was read: a recipe composed
 // before zcp switched it on gave every environment the part with no address.
-// witness: internal/tools/hq_recipe_inputs.go | if !running || svc.SubdomainEnabled == open { → if true {
+// witness: internal/tools/hq_recipe_inputs.go | if !running || svc.SubdomainEnabled == open { → if !running || true {
 // witness: internal/tools/hq_recipe_inputs.go | return rec.Intent != topology.PublicAccessNone, err → return svc.SubdomainEnabled, err
 func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) {
 	t.Parallel()
@@ -139,7 +139,7 @@ func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) 
 
 // TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed: what main builds
 // the part as comes before its record.
-// witness: internal/tools/hq_recipe_inputs.go | if declared && !takesAddress { → if false {
+// witness: internal/tools/hq_recipe_inputs.go | if declared && !takesAddress { → if false && !takesAddress {
 // witness: internal/tools/hq_recipe_inputs.go | if portless && !declared { → if false {
 // witness: internal/ops/preview_service.go | return entry.deploysPlaceholder() || slices.ContainsFunc(SetupPorts(*entry), IsHTTPPort), true → return slices.ContainsFunc(SetupPorts(*entry), IsHTTPPort), true
 func TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed(t *testing.T) {

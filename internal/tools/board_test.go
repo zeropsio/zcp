@@ -322,7 +322,7 @@ func callChiefBoard(t *testing.T, args map[string]any) *mcp.CallToolResult {
 	return result
 }
 
-// witness: internal/tools/board.go | proposal.For = &taker → _ = taker
+// witness: internal/tools/board.go | proposal.For = &taker → taker.ProjectID = ""; proposal.For = &taker
 // witness: internal/tools/board.go | all = append(all, waitingPeer(u)) → _ = u
 // witness: internal/tools/board.go | case len(named) == 1 && named[0].ProjectID == chief: → case false:
 func TestBoardPropose_BD10_ATaskForAnotherMateNamesTheMateThatTakesIt(t *testing.T) {

@@ -20,8 +20,8 @@ import (
 )
 
 // non-parallel: the conversation is named in the process environment.
-// witness: internal/tools/lease_release.go | deps.ConversationsSilent = conversationsSilent(deps.StateDir, own) → deps.ConversationsSilent = conversationsSilent(deps.StateDir, "")
-// witness: internal/tools/lease_sessions.go | if err != nil || !wrote.ModTime().Before(since) { → if err != nil {
+// witness: internal/tools/lease_release.go | deps.ConversationsSilent = conversationsSilent(deps.StateDir, own) → deps.ConversationsSilent = conversationsSilent(deps.StateDir, own+"/")
+// witness: internal/tools/lease_sessions.go | if err != nil || !wrote.ModTime().Before(since) { → if err != nil || wrote == nil {
 func TestConversationsSilent_LASilent_ReadsEachConversationsLastTurn(t *testing.T) {
 	const acquired, own = "2026-12-20T08:00:00Z", "/state/serving/own"
 	since := time.Now().Add(-24 * time.Hour)
