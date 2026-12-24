@@ -137,6 +137,9 @@ type HQOriginLetGoRecord struct {
 	Ref      string    `json:"ref,omitempty"`
 	At       time.Time `json:"at"`
 	Answered bool      `json:"answered,omitempty"`
+	// Unasked: zcp recorded the answer without a card, as the only one an
+	// address outside GitHub has, so the agent's withdrawal takes it back.
+	Unasked bool `json:"unasked,omitempty"`
 }
 
 // RecordHQOriginLetGo keeps that the agent let go of ask.URL for ask.Repo
@@ -145,17 +148,50 @@ type HQOriginLetGoRecord struct {
 // branch or tag of the same address is kept. An answer the person gave for
 // the address stays as it was, whichever branch or tag this ask named.
 func RecordHQOriginLetGo(stateDir string, ask HQOriginAsk, asked bool) error {
-	return recordHQOriginLetGo(stateDir, ask, false, asked)
+	return recordHQOriginLetGo(stateDir, ask, false, asked, false)
 }
 
 // RecordHQOriginAnswered keeps that the person answered the card of ask
 // outside GitHub now: a let-go that holds for every later bootstrap.
 // asked as for RecordHQOriginLetGo.
 func RecordHQOriginAnswered(stateDir string, ask HQOriginAsk, asked bool) error {
-	return recordHQOriginLetGo(stateDir, ask, true, asked)
+	return recordHQOriginLetGo(stateDir, ask, true, asked, false)
 }
 
-func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked bool) error {
+// RecordHQOriginKept keeps that ask's address outside GitHub is kept in Mate,
+// recorded without asking the person.
+func RecordHQOriginKept(stateDir string, ask HQOriginAsk) error {
+	return recordHQOriginLetGo(stateDir, ask, true, true, true)
+}
+
+// HQOriginKeptFor is the repository other than ask.Repo for which zcp
+// recorded an address same accepts as kept in Mate without asking, "" for
+// none.
+func HQOriginKeptFor(stateDir string, ask HQOriginAsk, same func(url string) bool) (string, error) {
+	entries, err := os.ReadDir(filepath.Join(stateDir, hqOriginLetGoDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("list origin let-go records: %w", err)
+	}
+	for _, e := range entries {
+		repo, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || strings.HasPrefix(e.Name(), ".") || repo == ask.Repo {
+			continue
+		}
+		letGo, err := HQOriginLetGo(stateDir, repo)
+		if err != nil {
+			return "", err
+		}
+		if slices.ContainsFunc(letGo, func(l HQOriginLetGoRecord) bool { return l.Unasked && same(l.URL) }) {
+			return repo, nil
+		}
+	}
+	return "", nil
+}
+
+func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unasked bool) error {
 	urls, err := HQOriginLetGo(stateDir, ask.Repo)
 	if err != nil {
 		return err
@@ -167,7 +203,11 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked bool)
 		if l.URL != ask.URL {
 			return false
 		}
+		if withdrawn && l.Unasked {
+			return true
+		}
 		answered = answered || l.Answered
+		unasked = unasked && (!l.Answered || l.Unasked)
 		if !asked {
 			ref = cmp.Or(ref, l.Ref)
 		}
@@ -180,7 +220,7 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked bool)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("origin let-go record mkdir: %w", err)
 	}
-	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: at, Answered: answered})
+	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: at, Answered: answered, Unasked: unasked})
 	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, urls); err != nil {
 		return fmt.Errorf("write origin let-go record: %w", err)
 	}

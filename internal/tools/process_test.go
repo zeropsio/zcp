@@ -5,6 +5,7 @@ package tools
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -117,6 +118,30 @@ func TestProcessTool_WaitProcess(t *testing.T) {
 	}
 	if !wr.Settled || len(wr.Processes) != 1 || wr.Processes[0].Status != platform.ProcessStatusFinished {
 		t.Errorf("want settled with one FINISHED process; got %+v", wr)
+	}
+}
+
+// witness: internal/tools/process.go | context.WithTimeout(ctx, processWaitAnswer) → context.WithCancel(ctx)
+func TestProcessTool_BWShort_AWaitOnRunningWorkAnswersSoonAsStillRunning(t *testing.T) {
+	// non-parallel: overrides the wait's bound.
+	defer func(was time.Duration) { processWaitAnswer = was }(processWaitAnswer)
+	processWaitAnswer = 50 * time.Millisecond
+	svc := platform.ServiceStack{ID: "svc-1", Name: "appdev"}
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{svc}).
+		WithProcess(&platform.Process{ID: "proc-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterProcess(srv, mock, "proj-1")
+	ended := time.AfterFunc(3*time.Second, func() {
+		mock.WithProcess(&platform.Process{ID: "proc-1", ActionName: "stack.build", Status: platform.ProcessStatusFinished})
+	})
+	defer ended.Stop()
+	result := callTool(t, srv, "zerops_process", map[string]any{"processId": "proc-1", "action": "wait"})
+	var wr ops.WaitResult
+	if err := json.Unmarshal([]byte(getTextContent(t, result)), &wr); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if result.IsError || !wr.TimedOut || wr.Settled || len(wr.Pending) != 1 || wr.Pending[0] != "proc-1" {
+		t.Errorf("wait = %+v, want proc-1 still running", wr)
 	}
 }
 

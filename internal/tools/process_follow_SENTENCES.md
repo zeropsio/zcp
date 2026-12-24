@@ -19,5 +19,6 @@
 - PF-KEPTPUSH — A taken-up git-push follows the build its record names, else the first one after the push, never a newer one, and marks its service deployed when that one landed. Breaks: another push's failed build hides one that landed.
 - PF-KEPTBATCH — Each service of a batch is kept on its own once its push ran, and another zcp finishes each alone. Breaks: a zcp replaced during a batch leaves its services unmarked and without their public addresses.
 - PF-KEPTBUILD — A taken-up deploy follows the build its record names, not a newer one, and a build replaced since counts as deployed. Breaks: the deploy reports another deploy's end as its own.
+- BW-SHORT — One zerops_process action="wait" answers within a minute: work still going on is timedOut with its process ids and the words to wait again, never an error. Breaks: a message the person writes during a build is not read before the build ends.
 - BW-RECORDPUSH — record-deploy refuses a landed build that is older than this session's push to the service, and names that build. Breaks: a record sent before the push's build appears marks the previous one as the push's deploy.
 - BW-RECORD — record-deploy decides from the target service's own version list, whatever else ran in the project since its build. Breaks: ten later processes hide the build and a landed deploy cannot be recorded.

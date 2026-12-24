@@ -4577,10 +4577,11 @@ crosses the conversation.
   for another repository asks nothing: its `asked` answer names that repository, the one the
   address's code comes into (and the branch that ask brings, when the request names
   another), and the agent plans its parts into it or withdraws that ask; an ask HQ's state shows
-  answered ends. An address outside GitHub the person already kept in Mate for the same repository
-  and the same branch or tag asks nothing either: HQ holds no record of that answer, so zcp reads
-  its own (the origin tell's), answers `answered` (`origin`: `url`, `repo`, `why`) and says how
-  the work goes on (OR-ONCE). The tool's description says the ask comes before a repository's code does.
+  answered ends. An address outside GitHub has one possible answer, so it asks nothing: zcp records it
+  as kept in Mate for the repository, with its branch or tag, answers `answered` (`origin`: `url`,
+  `repo`, `why`) and says how the work goes on. One it already recorded for another repository is
+  answered `asked`, naming that repository; a withdraw takes zcp's own record back, never an answer
+  the person gave on a card (OR-ONCE). The tool's description says the ask comes before a repository's code does.
 - **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and kept on GitHub the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) from GitHub's address, since HQ's mirror holds its default branch alone, and the branch cut from `FETCH_HEAD`; kept in Mate, HQ's follow brings that ref in as `main` itself, so the agent's branch starts from `main` and the ref's new work is merged from `upstream` by its name (`fetch upstream <ref>`, `merge FETCH_HEAD`); an address outside GitHub, which HQ does not take, comes in from the ref as a branch of its own. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its
@@ -4630,14 +4631,15 @@ crosses the conversation.
   a follow only an Owner or Admin may record holds nothing until one of them records it, whatever a
   member picked; the agent tells the person that an Owner or Admin records it, never that the code
   is kept in Mate. Outside GitHub HQ records no origin, so
-  the card's answer is the only record: the Mate server tells zcp (`zcp origin answered`,
+  zcp's own record is the only one, written by the request itself; for a card an older zcp opened, the
+  Mate server tells zcp the person's answer (`zcp origin answered`,
   `docs/mate-contract.md` The origin tell), which ends the ask and lets the address go, the one record that brings its history in (zcp
   `TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub`). Once the ask ended, a repository kept in Mate whose `main`
   is still HQ's empty first commit gets no seed: the birth is refused naming the origin, since HQ
   brings the followed code in as `main` itself and a seed would give `main` a history that code
   never shares (zcp `TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin`). A repository
-  an address outside GitHub was kept in Mate for (the person's answer the Mate told, with the branch
-  or tag the ask named; a withdrawal alone brings nothing in, since the agent also lets go of an
+  an address outside GitHub was kept in Mate for (recorded by the request, or by the person's answer
+  the Mate told, with the branch or tag named; a withdrawal alone brings nothing in, since the agent also lets go of an
   address that was only a reference) whose `main` is still HQ's empty first commit gets no
   seed either: the birth reads that address's history, with no credential, pushes it as a change of
   its own and asks HQ to land it, which makes it `main`, before anything of Mate's own; the parts'
@@ -7121,7 +7123,7 @@ number, never writes a Draft address, and leaves change actions to the Mate app.
 on Accept lives in the Mate reference atom reached with
 `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`.
 
-**Tests.** zcp runs no repository tests: a repository's full tests run in its own CI on the change's mirrored pull request, whose checks HQ reads, tells the Mate and holds Merge on while one fails. zcp advertises `previews-handover` (GL-HANDOVER), which the Mate server reads as previews protocol 5.
+**Tests.** zcp runs no repository tests: a repository's full tests run in its own CI on the change's mirrored pull request, whose checks HQ reads, tells the Mate and holds Merge on while one fails. The handover of a repository kept on GitHub says those tests have not run yet. zcp advertises `previews-handover` (GL-HANDOVER), which the Mate server reads as previews protocol 5.
 
 A call sends the description once. The Mate reports HQ's typed refusal when it has one.
 If the request may have reached HQ and the answer was lost, its outcome is unknown and the
@@ -7151,7 +7153,9 @@ moved meanwhile, or a server still starting, refuses saying which. A copy serves
 holds the Draft's branch, or when it is a classic dev service whose HEAD is the Draft's pushed head
 with no uncommitted changes, whatever branch it is on. Any other copy, or one that runs no dev server
 with an address, refuses saying no copy serves the Draft and names the pictures kept for it, those
-already on the Draft among them. Neither keeps nor writes the words. `shoot` is
+already on the Draft among them. Either refusal names the copy asked and each other lease of the change, in its other repositories
+too, whose dev server runs with an address (HC-SHOOT-ELSEWHERE).
+Neither keeps nor writes the words. `shoot` is
 for `describe-change` only; an open-change carrying it is refused. The pictures a description shows
 are the screenshots `zerops_browser` and `shoot` take, and each is kept as one of the Mate's pictures
 (`workflow.KeepPicture`, under the state dir) and named in the tool's result — `screenshot.picture`,

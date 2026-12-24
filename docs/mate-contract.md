@@ -215,7 +215,8 @@ is applied.
 
 ## The origin tell
 
-Outside GitHub HQ records no origin, so the person's answer on an origin ask's card (Keep in Mate)
+zcp asks nothing outside GitHub: it records the address as kept in Mate itself. The tell stays for a
+card an older zcp opened. Outside GitHub HQ records no origin, so the person's answer on an origin ask's card (Keep in Mate)
 is the only record of it, and the server owns it. Once the person answered such a card, the server
 runs `zcp origin answered --repo <repo> --url <address> --json`, once zcp lists `origin-answered`,
 with the repository and address the ask named. zcp ends its open ask of that address and lets the

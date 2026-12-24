@@ -93,6 +93,9 @@ type changeDescriptionResult struct {
 	Message  string       `json:"message"`
 	// pressed is what HQ pressed in this call's handover (handoverPressOf).
 	pressed handoverPress
+	// testedAfterAccept is whether a handed-over repository is kept on GitHub:
+	// HQ opens the pull request that runs the repository's tests on Accept.
+	testedAfterAccept bool
 }
 
 // handoverPress is what HQ's answer to a handover says the handover started
@@ -468,7 +471,11 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), r.readyWords(born))
-		r.Message += " Its Preview builds only when the person accepts it in Mate. Leave the Draft's actions to the Mate app. End your turn."
+		r.Message += " Its Preview builds only when the person accepts it in Mate."
+		if r.testedAfterAccept {
+			r.Message += " The repository's own tests run on GitHub only after that too: tell the person they have not run yet, and call nothing tested that you did not run here."
+		}
+		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil && current.Standing.Draft == nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
 	case step.Action == workflow.EditAccepting && current != nil:
@@ -547,6 +554,17 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 		}
 	}
 	return build, false
+}
+
+// anyOnGitHub is whether state names a GitHub origin for one of the
+// repositories in heads.
+func anyOnGitHub(state hq.MateState, heads map[string]string) bool {
+	for name := range heads {
+		if repo, err := state.Repo(name); err == nil && repo != nil && repo.Origin != nil && repo.Origin.Mode == hq.OriginOnGitHub {
+			return true
+		}
+	}
+	return false
 }
 
 func descriptionOutcome(hqc hq.Client, ref changeRef) *hq.MateChange {
@@ -829,6 +847,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.Handover = answer.Handover
 	before, _ := state.Change(number)
 	result.pressed = handoverPressOf(before, answer)
+	result.testedAfterAccept = anyOnGitHub(state, ask.Heads)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 	var heard *hq.MateChange
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {

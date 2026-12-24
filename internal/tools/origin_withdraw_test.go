@@ -116,7 +116,7 @@ func TestOriginWithdraw_BadInput_Refused(t *testing.T) {
 // once the agent no longer needs the pick — never by telling the person in
 // chat that its card is outdated.
 func TestOriginRequest_NamesTheWithdraw(t *testing.T) {
-	for _, url := range []string{"https://github.com/zeropsio/mate", "https://gitlab.com/zeropsio/mate"} {
+	for _, url := range []string{"https://github.com/zeropsio/mate"} {
 		srv, _ := originHQ(t, `[]`)
 		answer, text := originAnswerTo(t, srv, url)
 		if answer.Requested == nil {

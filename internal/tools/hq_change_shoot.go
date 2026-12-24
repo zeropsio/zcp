@@ -91,7 +91,13 @@ func withDraftShots(ctx context.Context, deps ops.LeaseDeps, change changeTarget
 	if workcopy.lease {
 		copies = append(copies, draftLeases(ctx, deps, change.AppID, change.Repo, workcopy.branch, workcopy.head, workcopy.name)...)
 	}
-	shown, note, err := shootDraft(ctx, deps, copies, shots, pictureTarget)
+	shown, note, err := shootDraft(ctx, deps, copies, shots, pictureTarget, func(tried string) string {
+		if !workcopy.lease {
+			return ""
+		}
+		others := append(slices.Clone(copies[1:]), otherRepoLeases(deps.StateDir, change, workcopy.branch)...)
+		return runsElsewhereWords(ctx, deps, others, tried)
+	})
 	if err != nil {
 		return "", "", err
 	}
@@ -100,6 +106,39 @@ func withDraftShots(ctx context.Context, deps ops.LeaseDeps, change changeTarget
 		return "", "", refusal
 	}
 	return text, note, nil
+}
+
+// otherRepoLeases is the leases of the change's branch in the app's other
+// repositories, none when the records do not read.
+func otherRepoLeases(stateDir string, change changeTarget, branch string) []descriptionCopy {
+	leases, err := ops.LeaseBranches(stateDir)
+	if err != nil {
+		return nil
+	}
+	var others []descriptionCopy
+	for _, lease := range leases {
+		if ref, placed := copyRepo(nil, &lease); placed && ref.AppID == change.AppID && ref.Repo != change.Repo && lease.Branch == branch {
+			others = append(others, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
+		}
+	}
+	return others
+}
+
+// runsElsewhereWords names those of the change's other copies whose dev server
+// runs with an address other than tried, and the call that pictures each. ""
+// for none.
+func runsElsewhereWords(ctx context.Context, deps ops.LeaseDeps, others []descriptionCopy, tried string) string {
+	var calls []string
+	for _, one := range others {
+		urls := runningDraftURLs(readDraftServers(ctx, deps, []descriptionCopy{one}))
+		if len(urls) > 0 && !slices.Contains(urls, tried) {
+			calls = append(calls, fmt.Sprintf("service=%q (%s)", one.name, urls[0]))
+		}
+	}
+	if len(calls) == 0 {
+		return ""
+	}
+	return " The change also runs in another copy: to picture its pages, call again with " + strings.Join(calls, " or ") + "."
 }
 
 // draftLeases is the leases of branch in the app's repo beside the addressed
@@ -143,13 +182,14 @@ var draftStartWait = 60 * time.Second
 // server running, one starting is waited for (awaitDraftStart). A page that
 // does not answer refuses the describe naming it and why; so does a copy
 // that serves no Draft, naming the pictures kept for pictureTarget instead.
-func shootDraft(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCopy, shots []DraftShot, pictureTarget string) (string, string, error) {
+// Both refusals end with elsewhere's words, given the address that was tried.
+func shootDraft(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCopy, shots []DraftShot, pictureTarget string, elsewhere func(tried string) string) (string, string, error) {
 	workcopy := copies[0]
 	noCopy := func(why string) error {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("zcp could not take pictures of the Draft on branch %q: %s. Nothing was written. %s",
 				workcopy.branch, why, keptPicturesSentence(deps.StateDir, pictureTarget)),
-			"Describe it with the pictures it already shows, ![what it shows](shot-N), or once a copy serves the Draft, pass shoot again.")
+			"Describe it with the pictures it already shows, ![what it shows](shot-N), or once a copy serves the Draft, pass shoot again."+elsewhere(""))
 	}
 	if !workcopy.servesDraft() {
 		return "", "", noCopy(fmt.Sprintf("%s holds %q", workcopy.name, workcopy.checkout))
@@ -185,8 +225,8 @@ func shootDraft(ctx context.Context, deps ops.LeaseDeps, copies []descriptionCop
 		taken, err := ops.ShootPage(ctx, page, strings.TrimSpace(shot.WaitFor))
 		if err != nil {
 			return "", "", platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				fmt.Sprintf("%s did not answer on the Draft's address %s: %v. Nothing was written.", shot.Path, base, err),
-				"Name a page the Draft serves, or fix the page and describe again.")
+				fmt.Sprintf("%s did not answer on the Draft's address %s, asked for service=%q: %v. Nothing was written.", shot.Path, base, workcopy.name, err),
+				"Name a page the Draft serves, or fix the page and describe again."+elsewhere(urls[0]))
 		}
 		pic, err := workflow.KeepPicture(deps.StateDir, taken.PNG, taken.Width, taken.Height)
 		if err != nil {

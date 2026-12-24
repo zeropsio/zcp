@@ -554,11 +554,11 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 
 	answer, text := originAnswerTo(t, srv, "https://gitlab.com/acme/app")
 
-	if answer.Requested == nil || answer.Connected != nil {
-		t.Fatalf("want requested only: %s", text)
+	if answer.Answered == nil || answer.Requested != nil || answer.Connected != nil {
+		t.Fatalf("want answered only: %s", text)
 	}
 	for _, want := range []string{
-		"Mate asks whether appdev follows https://gitlab.com/acme/app — a repository outside GitHub is only followed, never pushed to",
+		"https://gitlab.com/acme/app is kept in Mate for repository \"appdev\": only followed, never pushed to",
 		"`zcp git appdev remote add upstream https://gitlab.com/acme/app && zcp git appdev remote set-url --push upstream no_push`",
 		"only a public one can be fetched",
 		// HQ does not take main from outside GitHub: while main holds only
@@ -579,14 +579,14 @@ func TestOriginRequest_RepositoryOutsideGitHub_IsOnlyFollowed(t *testing.T) {
 }
 
 // witness: internal/tools/origin.go | 		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route) → 		return ""
-// witness: internal/tools/origin.go | A message of its own tells you they kept it in Mate, the one answer there is: → A message of its own tells you how it ended:
+// witness: internal/tools/origin.go | That is final and no message brings it, so go on with it now, → A message of its own tells you how it ended,
 func TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository(t *testing.T) {
 	t.Parallel()
 	app := "a1"
 	asking := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}})
 	req := ops.OriginRequest{URL: "https://gitlab.com/pages/hugo", Repo: "app", Why: "to run it"}
 	always := []string{
-		"tells you they kept it in Mate, the one answer there is: it is final",
+		"That is final and no message brings it, so go on with it now",
 		"HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything",
 		"only a public one can be fetched",
 	}
@@ -611,8 +611,8 @@ func TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Requested == nil {
-				t.Fatalf("want requested: %+v", got)
+			if got.Answered == nil {
+				t.Fatalf("want answered: %+v", got)
 			}
 			for _, want := range append(append([]string{}, always...), tc.want...) {
 				if !strings.Contains(got.NextActions, want) {

@@ -322,6 +322,66 @@ func workersLeaseShoot(t *testing.T, webHead string, pictured, slowWorker bool) 
 	}
 }
 
+// HC-SHOOT-ELSEWHERE — a page that does not answer where it was asked names
+// the copy asked and the change's lease in another repository whose dev server
+// runs, with the call that pictures it; a lease of another branch is not named.
+// witness: internal/tools/hq_change_shoot.go | "Name a page the Draft serves, or fix the page and describe again."+elsewhere(urls[0])) → "Name a page the Draft serves, or fix the page and describe again.")
+// witness: internal/tools/hq_change_shoot.go | ref.Repo != change.Repo && lease.Branch == branch { → ref.Repo != change.Repo {
+func TestDescribe_HCShootElsewhere_AMissingPageNamesTheChangesOtherRunningCopy(t *testing.T) {
+	// non-parallel: overrides the ops browser runner.
+	for _, tc := range []struct {
+		name, branch string
+		named        bool
+	}{
+		{"the change's branch in another repository", "feature", true},
+		{"another branch in another repository", "elsewhere", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer ops.OverrideBrowserRunnerForTest(&draftPageRunner{status: 404})()
+			d := previewTestDeps(t)
+			writeDraftState(t, &d)
+			deps := runningDraftLease(t, d.stateDir, d.rt.HQ.Origin, true)
+			pool := func(id, name string) platform.ServiceStack {
+				s := swarmPoolService(id, name, "ACTIVE")
+				s.SubdomainAccess, s.Ports = true, []platform.Port{{Port: 9003, HTTPSupport: true}}
+				return s
+			}
+			mock, ok := deps.Client.(*platform.Mock)
+			if !ok {
+				t.Fatalf("deps.Client is %T, want *platform.Mock", deps.Client)
+			}
+			web := pool("svc-web", "webpool")
+			mock.WithServices([]platform.ServiceStack{pool("svc-pool", "devpool"), web}).WithService(nil).
+				WithServiceEnv(web.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
+			writeContractLeaseRecord(t, d.stateDir, web.Name, web.ID, "c-w", 2, tc.branch, d.rt.HQ.Origin+"/git/org/app/web", "", &hq.RepoRef{AppID: "app", Repo: "web"})
+			if err := workflow.WriteServiceMeta(d.stateDir, &workflow.ServiceMeta{Hostname: web.Name, DevPool: &workflow.DevPoolRef{ServiceID: web.ID}, HQ: &workflow.HQRepoRef{AppID: "app", Repo: "web"}}); err != nil {
+				t.Fatal(err)
+			}
+			deps.GitRelay = func(context.Context, string, ...string) ([]byte, error) {
+				return []byte(hqtest.PreviewHead + "\trefs/heads/feature\n"), nil
+			}
+			doer := checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if req.Method+" "+req.URL.Path == "GET /api/mate/changes" {
+					return previewTestAnswer(`{"change":` + recordedOpenChange(t, "draft.ready") + `}`), nil
+				}
+				return nil, fmt.Errorf("unexpected change request %s %s", req.Method, req.URL.Path)
+			})
+			result, _, err := handleDescribeChange(t.Context(), doer, deps, d.rt, serverWork{}, WorkflowInput{Action: actionDescribeChange, Service: "devpool-3",
+				Description: "The guestbook keeps each line.", Shoot: []DraftShot{{Path: "/owner", Caption: "The owner's list"}}})
+			if err != nil || result == nil {
+				t.Fatalf("describe result = %v, %v", result, err)
+			}
+			body := resultText(t, result)
+			if !result.IsError || !strings.Contains(body, `asked for service=\"devpool-3\"`) {
+				t.Errorf("describe = %s, want a refusal naming the copy asked", body)
+			}
+			if got := strings.Contains(body, `call again with service=\"webpool-2\" (https://webpool-abc1-9003`); got != tc.named {
+				t.Errorf("describe = %s, names webpool-2: %v, want %v", body, got, tc.named)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/hq_change_description.go | workcopy.atPushed = head == pushed && !dirty → workcopy.atPushed = !dirty
 func TestDescribe_HCShootPushed_ADevServiceAtTheDraftsPushedHeadServesItOnAnyBranch(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.

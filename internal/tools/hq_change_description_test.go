@@ -93,11 +93,15 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		wantLabels   []string
 		born         *workflow.BirthDraft
 		unrelated    bool // HQ judges the head a history of its own
+		onGitHub     bool
+		notWanted    string
 	}{
 		// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
 		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "cannot merge as it is", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | " Its Preview builds only when the person accepts it in Mate. Leave → " Leave
-		{name: "ready", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | r.Message += " Its Preview builds only when the person accepts it in Mate." → r.Message += ""
+		{name: "ready", answer: readyDraft, servers: servers, notWanted: "own tests", wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | 		if r.testedAfterAccept { → 		if false {
+		{name: "ready, on GitHub", answer: readyDraft, servers: servers, onGitHub: true, wantDraft: []string{draftURL}, wantMessage: "tell the person they have not run yet", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | in place of the three parts your instructions name → beside the three parts your instructions name
 		{name: "ready, the Draft the code was brought in on", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, wantDraft: []string{draftURL}, wantMessage: "in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n> Done, it runs in Draft #7. Your code is on main as it was.", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | if len(r.DraftURLs) == 0 { → if len(r.DraftURLs) != 0 {
@@ -136,10 +140,13 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 				copies = append(copies, workflow.EditCopy{Name: "pool-2", Ref: ref, Dirty: true})
 			}
 			step := workflow.PlanEdit(copies, edit, true)
-			got := changeDescriptionResult{PullRequest: 7, Described: true}
+			got := changeDescriptionResult{PullRequest: 7, Described: true, testedAfterAccept: tc.onGitHub}
 			got.handover("code", head, step, change, tc.heard, tc.born, func() []topology.DevServerState { return tc.servers })
 			if got.PreviewBuildState != tc.wantBuild || !strings.Contains(got.Message, tc.wantMessage) {
 				t.Errorf("build state %q and message %q, want state %q and message containing %q", got.PreviewBuildState, got.Message, tc.wantBuild, tc.wantMessage)
+			}
+			if tc.notWanted != "" && strings.Contains(got.Message, tc.notWanted) {
+				t.Errorf("message %q says %q", got.Message, tc.notWanted)
 			}
 			if tc.wantLabels != nil && !slices.Equal(got.Labels, tc.wantLabels) {
 				t.Errorf("labels = %v, want %v", got.Labels, tc.wantLabels)

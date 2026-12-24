@@ -49,8 +49,8 @@ type originAnswer struct {
 	// one address comes into one repository, so nothing is asked. Its Repo
 	// is the repository that open ask names, not one holding the origin.
 	Asked *originConnected `json:"asked,omitempty"`
-	// Answered is an address outside GitHub the person already kept in Mate
-	// for this repository, so nothing is asked again.
+	// Answered is an address outside GitHub, kept in Mate for this repository:
+	// the one answer it has, so nothing is asked.
 	Answered    *originRequested `json:"answered,omitempty"`
 	NextActions string           `json:"nextActions"`
 }
@@ -64,7 +64,7 @@ type originAnswer struct {
 func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, stateDir string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_origin",
-		Description: "Before a repository's code comes in, ask where it is kept, on GitHub or in Mate. Use the plan's HQ repository (one part uses its name, e.g. app) or the dev hostname without a pool. Mate sends their pick. Never ask for a token. action=withdraw closes the card, not in chat.",
+		Description: "Before a repository's code comes in, ask where it is kept, on GitHub or in Mate; outside GitHub it is recorded, not asked. Use the plan's HQ repository (one part: its name) or the dev hostname without a pool. Mate sends their pick. Never ask for a token. action=withdraw closes the card, not in chat.",
 		Annotations: &mcp.ToolAnnotations{Title: "Ask where a repository's code is kept", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in OriginInput) (*mcp.CallToolResult, any, error) {
 		if in.Action == originActionWithdraw {
@@ -147,8 +147,17 @@ func keepOriginAsk(stateDir string, answer originAnswer) error {
 		return endAnsweredOriginAsk(stateDir, answer.Connected)
 	case answer.Answered != nil:
 		req := answer.Answered.Origin
+		before, err := originAnsweredBefore(stateDir, req)
+		if err != nil {
+			return err
+		}
+		if !before {
+			if err := workflow.RecordHQOriginKept(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: req.Repo, Ref: req.Ref}); err != nil {
+				return err
+			}
+		}
 		ask, open, err := workflow.ReadHQOriginAsk(stateDir, req.Repo)
-		if err != nil || !open || ask.Ref != req.Ref || !topology.SameRepoURL(ask.URL, req.URL) {
+		if err != nil || !open || !topology.SameRepoURL(ask.URL, req.URL) {
 			return err
 		}
 		return workflow.EndHQOriginAsk(stateDir, req.Repo)
@@ -156,9 +165,9 @@ func keepOriginAsk(stateDir string, answer originAnswer) error {
 	return nil
 }
 
-// originAnsweredBefore reports whether the person already kept req's address
-// in Mate for req's repository, with the same branch or tag. HQ records no
-// origin outside GitHub, so zcp's record of the Mate's tell is the only one.
+// originAnsweredBefore reports whether req's address is already kept in Mate
+// for req's repository, with the same branch or tag. HQ records no origin
+// outside GitHub, so zcp's record is the only one.
 func originAnsweredBefore(stateDir string, req ops.OriginRequest) (bool, error) {
 	if ops.IsGitHubRepository(req.URL) {
 		return false, nil
@@ -236,18 +245,6 @@ func originRepository(stateDir, name string) (string, *workflow.ServiceMeta) {
 	return name, pair
 }
 
-// outsideGitHubWithdraw is, for an address outside GitHub, how its ask ends
-// once the person picked: HQ follows GitHub alone and records no origin for
-// it, so Mate ends the ask with the person's answer, the one record that
-// brings the history in; a withdrawal brings nothing in. "" for GitHub, whose
-// ask HQ's record of the follow ends.
-func outsideGitHubWithdraw(req ops.OriginRequest) string {
-	if ops.IsGitHubRepository(req.URL) {
-		return ""
-	}
-	return " Outside GitHub, Mate ends the ask itself once they kept the code in Mate, and only that answer brings its history in: a withdrawal means the code does not come in."
-}
-
 // outsideGitHubKept is what kept in Mate, the one answer an ask outside
 // GitHub has, sends the agent to: HQ holds none of its code, so with a part
 // wired the dev copy takes HQ's main and follows the address
@@ -281,13 +278,13 @@ func outsideRefWords(req ops.OriginRequest, route repoRoute, noPart bool) string
 // chat to be outdated. Kept in Mate is the person's answer, never a
 // withdrawal: HQ's record of the follow ends the ask (awaitOriginAnswer).
 func originWithdrawWords(req ops.OriginRequest) string {
-	return fmt.Sprintf("Should you no longer need their pick — re-planned, the repository gone, asked by mistake — withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`): Mate closes its card; never say in chat that it is outdated.%[3]s", req.URL, req.Repo, outsideGitHubWithdraw(req))
+	return fmt.Sprintf("Should you no longer need their pick — re-planned, the repository gone, asked by mistake — withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`): Mate closes its card; never say in chat that it is outdated.", req.URL, req.Repo)
 }
 
 // originAnswerOf answers a checked request from the Mate's state in HQ:
 // connected when the asked address already is the origin of the asked
-// repository, or of another one of the application; answered when the person
-// already kept an address outside GitHub in Mate for it; else asked. An error
+// repository, or of another one of the application; answered for an address
+// outside GitHub, which is kept in Mate and nowhere else; else asked. An error
 // when the state's application or repositories were not read: whether the
 // address already is an origin is then unknown. remotes reads the
 // application's repositories with their remotes now (nil: unread), for a
@@ -333,15 +330,6 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code lives in %s: work there, and plan your parts into repository %q — never bring the same code into a second repository, and never ask for a token: %s.",
 				req.URL, holder, req.Repo, holder, holder, originFromHolder(holder, appID, stateDir)) + originRefWords(req, repoDevHost(stateDir, appID, holder), true, origin.Mode)}, nil
 	}
-	answered, err := originAnsweredBefore(stateDir, req)
-	if err != nil {
-		return originAnswer{}, err
-	}
-	if answered {
-		return originAnswer{Answered: &originRequested{Origin: req},
-			NextActions: fmt.Sprintf("Nothing was asked: the person already answered, %[1]s is kept in Mate for repository %[2]q. The answer is final and no other message brings it, so go on with it now and never ask them again. HQ records nothing for an address outside GitHub and holds none of its code, so `zcp repo` never reads it; only a public one can be fetched. If the code is still to come in, %[3]s.%[4]s",
-				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), outsideRefWords(req, route, noPart))}, nil
-	}
 	asked, err := originAskedFor(stateDir, req)
 	if err != nil {
 		return originAnswer{}, err
@@ -352,11 +340,18 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 				asked.URL, asked.Repo, req.Repo, originAskedRefWords(asked, req))}, nil
 	}
 	if !ops.IsGitHubRepository(req.URL) {
-		return originAnswer{
-			Requested: &originRequested{Origin: req},
-			NextActions: fmt.Sprintf("Now waiting on the person: Mate asks whether %[2]s follows %[1]s — a repository outside GitHub is only followed, never pushed to; the code is kept in Mate. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you they kept it in Mate, the one answer there is: it is final — HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything and `zcp repo` never reads it. Then %[3]s; only a public one can be fetched. %[4]s End your turn.",
-				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), originWithdrawWords(req)+outsideRefWords(req, route, noPart)),
-		}, nil
+		kept, err := workflow.HQOriginKeptFor(stateDir, workflow.HQOriginAsk{Repo: req.Repo}, func(url string) bool { return topology.SameRepoURL(url, req.URL) })
+		if err != nil {
+			return originAnswer{}, err
+		}
+		if kept != "" {
+			return originAnswer{Asked: &originConnected{Origin: req, Repo: kept},
+				NextActions: fmt.Sprintf("Nothing was recorded for %[3]q: the code at %[1]s already comes into repository %[2]q, and one address comes into one repository. Plan your parts into %[2]q. If that is the wrong repository for it and its code is not in yet, withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and send this request again.",
+					req.URL, kept, req.Repo)}, nil
+		}
+		return originAnswer{Answered: &originRequested{Origin: req},
+			NextActions: fmt.Sprintf("Nothing is asked: outside GitHub there is one answer, so %[1]s is kept in Mate for repository %[2]q: only followed, never pushed to. That is final and no message brings it, so go on with it now, never ask the person about it, and tell them in one sentence that its code comes into Mate. HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything and `zcp repo` never reads it; only a public one can be fetched, and never ask for a token in the chat. If the code is still to come in, %[3]s.%[4]s If the address or the repository is wrong, take it back before its code comes in: `zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`.",
+				req.URL, req.Repo, outsideGitHubKept(req, route, noPart), outsideRefWords(req, route, noPart))}, nil
 	}
 	return originAnswer{
 		Requested: &originRequested{Origin: req},
