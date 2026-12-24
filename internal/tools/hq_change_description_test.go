@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -375,7 +376,7 @@ func TestDescribeChange(t *testing.T) {
 				lab.hq.answerWith(http.StatusServiceUnavailable, "unavailable", 1000, nil)
 				return lab
 			},
-			wantKept: &workflow.ChangeDescription{Text: describedWords, Change: 1}, wantChange: 1,
+			wantKept: &workflow.ChangeDescription{Text: describedWords, Change: 1, Try: &[]hq.TryItem{}}, wantChange: 1,
 			wantText: []string{`"described":false`, `"kept":true`},
 		},
 	}
@@ -413,7 +414,7 @@ func TestDescribeChange(t *testing.T) {
 				kept.Head = lab.git("rev-parse", "HEAD")
 				want = &kept
 			}
-			if (got == nil) != (want == nil) || got != nil && *got != *want {
+			if (got == nil) != (want == nil) || got != nil && !reflect.DeepEqual(got, want) {
 				t.Errorf("kept = %+v, want %+v", got, want)
 			}
 			switch {

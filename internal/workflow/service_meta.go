@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -234,6 +235,8 @@ type ChangeDescription struct {
 	Change int `json:"change,omitempty"`
 	// Head is the addressed checkout's commit when the words were written.
 	Head string `json:"head"`
+	// Try is the pages written with it, nil where a zcp before them kept it.
+	Try *[]hq.TryItem `json:"try,omitempty"`
 }
 
 // PublicAccessFor returns the persisted public-access record for hostname —

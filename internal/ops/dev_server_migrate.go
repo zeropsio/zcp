@@ -269,13 +269,14 @@ func CodeNames(ctx context.Context, d LeaseDeps, hostname, dir, word string) (bo
 }
 
 // ReadDevServerDeclaration reads .zcp/dev-servers.json in hostname's dir, ""
-// when it holds none or did not read.
-func ReadDevServerDeclaration(ctx context.Context, ssh SSHDeployer, hostname, dir string) string {
-	out, err := ssh.ExecSSH(ctx, hostname, "cat "+shellQuote(strings.TrimSuffix(cmp.Or(dir, LeaseWorkDir), "/")+"/"+devsup.DeclarationPath)+" 2>/dev/null")
+// when it holds none; an error when it did not read.
+func ReadDevServerDeclaration(ctx context.Context, ssh SSHDeployer, hostname, dir string) (string, error) {
+	path := shellQuote(strings.TrimSuffix(cmp.Or(dir, LeaseWorkDir), "/") + "/" + devsup.DeclarationPath)
+	out, err := ssh.ExecSSH(ctx, hostname, "if [ -e "+path+" ]; then cat "+path+"; fi")
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read %s on %s: %w", devsup.DeclarationPath, hostname, err)
 	}
-	return string(out)
+	return string(out), nil
 }
 
 // DevSetupAdoption is what AdoptSupervisorInDevSetup did to a dev setup.

@@ -21,7 +21,8 @@ import (
 // to ask what the Accept's build will ask.
 type handoverCopy struct {
 	pool        string
-	declaration string // .zcp/dev-servers.json, "" when it was not read
+	declaration string // .zcp/dev-servers.json, "" where the copy holds none
+	unread      error  // why it did not read
 	// broughtIn: the change is the Draft the person's code was brought in on.
 	broughtIn bool
 	// repo is the copy's repository, and asked what says which parts the change
@@ -47,9 +48,11 @@ type stageGiven struct {
 }
 
 func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting) handoverCopy {
+	declaration, unread := ops.ReadDevServerDeclaration(ctx, deps.SSH, held.name, held.root)
 	return handoverCopy{
 		pool:        held.pool,
-		declaration: ops.ReadDevServerDeclaration(ctx, deps.SSH, held.name, held.root),
+		declaration: declaration,
+		unread:      unread,
 		broughtIn:   workflow.BornOnDraft(deps.StateDir, number) != nil,
 		repo:        repo,
 		asked:       asked,
@@ -68,16 +71,22 @@ func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, numb
 	}
 }
 
+// changes says whether the change changes part, whose main's preview is main,
+// nil for a part it adds.
+func (c handoverCopy) changes(part string, main *platform.ServiceStack) bool {
+	ref, asked := hq.PartRef{Repo: c.repo, Part: part}, c.asked
+	if main == nil {
+		asked.Added = append(slices.Clone(asked.Added), ref)
+	}
+	return asked.Changed(ref)
+}
+
 // previewRefusal says why the Preview of the part whose main's preview is at,
 // its setup declared in body and its dev half pool, would fail or show no app;
 // "" when nothing says it would, or the change does not change
 // the part. main is the part's main's preview, nil for a part the change adds.
 func (c handoverCopy) previewRefusal(ctx context.Context, body string, at topology.StageRef, pool string, main *platform.ServiceStack) string {
-	ref, asked := hq.PartRef{Repo: c.repo, Part: at.Hostname}, c.asked
-	if main == nil {
-		asked.Added = append(slices.Clone(asked.Added), ref)
-	}
-	changed := asked.Changed(ref)
+	changed := c.changes(at.Hostname, main)
 	setup := at.SetupName
 	servers := c.serversOf(pool)
 	runsApp := slices.ContainsFunc(servers, func(s devsup.Server) bool { return !ops.IsStaticPreviewServer(s) })

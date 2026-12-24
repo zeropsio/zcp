@@ -820,14 +820,14 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	ctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), describeWriteBound)
 	defer cancelWrite()
 	reportHandoverCopies(ctx, deps, rt, target, ask)
-	carry, err := handoverTiers(ctx, hqc, deps, httpClient, rt, work, target, state, number, workcopy.branch, ask)
+	carry, err := handoverTiers(ctx, hqc, deps, httpClient, rt, work, target, state, number, workcopy.branch, ask, callerLines)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 	text = carry.described(text)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
 	try := over.tryItems(input.Try, ref.Repo)
-	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head)
+	keepErr := keepChangeDescription(stateDir, ref, pick, text, title, workcopy.head, &try)
 
 	url := hqc.ChangeURL(target.AppID, number)
 	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, text, title, workcopy.head, ask, try)
@@ -837,7 +837,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 			step, _, _ := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 			return step
 		}
-		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, len(try) > 0, callerLines), nil, nil
+		return descriptionWriteFailure(stateDir, ref, result, pick.Name, text, workcopy.head, hqc.Address(), err, keepErr, readStep, ask != nil && ask.Handover, len(try) > 0, append(callerLines, carry.line)), nil, nil
 	}
 	result := changeDescriptionResult{
 		Service:        service,
@@ -977,18 +977,41 @@ func titleIn(state hq.MateState, number int) string {
 
 // handoverTiers is what a hand-over (ask) of change number on branch writes to
 // the tiers: the parts it takes out (handoverRemoval), then the variables it
-// brings (handoverValues), with both lines in order.
-func handoverTiers(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk) (draftCarry, error) {
+// brings (handoverValues), with both lines in order. A refusal ends with what
+// the hand-over wrote before it: callerLines, then the removal's line.
+func handoverTiers(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk, callerLines []string) (draftCarry, error) {
 	removal, err := handoverRemoval(ctx, hqc, deps.StateDir, target, state, number, branch, ask)
 	if err != nil {
-		return draftCarry{}, err
+		return draftCarry{}, refusedAfter(err, callerLines)
 	}
 	carry, err := handoverValues(ctx, deps, httpClient, rt, work, target, state, number, branch, ask)
 	if err != nil {
-		return draftCarry{}, err
+		return draftCarry{}, refusedAfter(err, append(callerLines, removal.line))
 	}
 	carry.line = removal.line + carry.line
 	return carry, nil
+}
+
+// refusedAfter is err with what was written before it, for what is written
+// stands.
+func refusedAfter(err error, written []string) error {
+	said := afterWords(written)
+	var refused *platform.PlatformError
+	if !errors.As(err, &refused) {
+		return fmt.Errorf("%w%s", err, said)
+	}
+	after := *refused
+	after.Message += said
+	return &after
+}
+
+// afterWords is each of lines after one space, "" for none.
+func afterWords(lines []string) string {
+	var said strings.Builder
+	for _, line := range lines {
+		said.WriteString(prefixed(" ", strings.TrimSpace(line)))
+	}
+	return said.String()
 }
 
 // handoverValues is, for a hand-over (ask) of change number on branch, the
@@ -1137,6 +1160,11 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 	for _, stage := range stages {
 		target, err := ops.FindService(services, stage.Hostname)
 		pool := reviewPoolForStage(metas, appID, repo, stage.Hostname)
+		if held.unread != nil && held.changes(stage.Hostname, target) {
+			return "", platform.NewPlatformError(platform.ErrSSHFailed,
+				fmt.Sprintf("Not handed over: %s of this copy did not read, so whether the Preview of %s would start is unknown (%v).", devsup.DeclarationPath, stage.Hostname, held.unread),
+				"Hand over again.")
+		}
 		if refused := held.previewRefusal(ctx, body, stage, pool, target); refused != "" {
 			return "", platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 				fmt.Sprintf("Not handed over: the Preview of %s would fail or show no app when the person accepts it: %s", stage.Hostname, refused),
@@ -1423,21 +1451,18 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 
 // descriptionWriteFailure preserves only words that can still be put on this change.
 func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name, text, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover, tried bool, callerLines []string) *mcp.CallToolResult {
-	// The callers pass ran all the same: every answer ends with its lines.
-	callers := ""
-	if len(callerLines) > 0 {
-		callers = " " + strings.Join(callerLines, " ")
-	}
+	// What was written before HQ was asked stands: every answer ends with it.
+	callers := afterWords(callerLines)
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
 		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words()) + callers
 		return jsonResult(result)
 	}
 	// HQ takes no added work while a build of the change is queued or
-	// running; it changed nothing (HC-SCOPE).
+	// running, and takes nothing of the hand-over (HC-SCOPE).
 	if errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == reasonBuildOpen {
 		return convertError(causedError(err, platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("HQ did not take the added work of %s while its build %s is queued or running; nothing changed.", name, cmp.Or(refused.BuildID, "(unnamed)"))+callers,
+			fmt.Sprintf("HQ took nothing of the hand-over of %s while its build %s is queued or running.", name, cmp.Or(refused.BuildID, "(unnamed)"))+callers,
 			"Wait for that build's end, then call describe-change again with the same input."), WithRecoveryStatus())
 	}
 	var gone *picturesGoneError
@@ -1631,7 +1656,10 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 		}
 		for _, c := range changesIn(hqChanges(stateDir), target.AppID, target.Repo) {
 			if c.Number == change.Number && c.Description != nil {
-				held, try = c.Description.Text, nil
+				held = c.Description.Text
+				if c.Description.Try != nil {
+					try = *c.Description.Try
+				}
 			}
 		}
 	}
@@ -1758,11 +1786,11 @@ func describeTitleRefusal(title string) *platform.PlatformError {
 // noRepositoryYet is what to do for a pair with no repository in HQ yet.
 const noRepositoryYet = `A pair gets its repository once this Mate is in an application in HQ. Then push a branch of your own and open a draft with zerops_workflow action="open-change".`
 
-// keepChangeDescription keeps the words — and the title given with them —
+// keepChangeDescription keeps the words — with their title and their Try —
 // with the change they were written for in the ledger, recording the change
 // on its branch when the ledger did not keep it yet.
-func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string) error {
-	kept := &workflow.ChangeDescription{Text: text, Title: title, Change: ref.Number, Head: head}
+func keepChangeDescription(stateDir string, ref changeRef, pick changePick, text, title, head string, try *[]hq.TryItem) error {
+	kept := &workflow.ChangeDescription{Text: text, Title: title, Change: ref.Number, Head: head, Try: try}
 	if err := workflow.UpsertHQChange(stateDir, ref.AppID, ref.Number, func(c *workflow.HQChange, existed bool) error {
 		if !existed {
 			c.Repos, c.Branch, c.Title, c.Source = []string{ref.Repo}, pick.Branch, pick.Title, workflow.HQChangeFromState

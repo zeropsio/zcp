@@ -113,23 +113,29 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 // witness: internal/tools/hq_change_description.go | && !isPictureLine(line) && → &&
 // witness: internal/tools/hq_change_description.go | linesWithout(cmp.Or(held, earlier), text) → linesWithout(held, text)
 // witness: internal/tools/hq_change_description.go | case held == "" && earlier != "": → case false:
-// witness: internal/tools/hq_change_description.go | held, try = c.Description.Text, nil → try = nil
-// witness: internal/tools/hq_change_description.go | held, try = c.Description.Text, nil → held = c.Description.Text
+// witness: internal/tools/hq_change_description.go | 				held = c.Description.Text → 				_ = held
+// witness: internal/tools/hq_change_description.go | if c.Description.Try != nil { → if true { try = nil }; if false {
+// witness: internal/tools/hq_change_description.go | Head: head, Try: try} → Head: head}
 // witness: internal/tools/hq_change_description.go | if len(given) == 0 && len(w.try) > 0 { → if false {
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
 	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
 	for _, tc := range []struct {
 		name, held, description  string
-		earlier                  string // words HQ holds for an earlier state of the work
-		unsent                   string // words this Mate kept because HQ did not take them
+		earlier                  string        // words HQ holds for an earlier state of the work
+		unsent                   string        // words this Mate kept because HQ did not take them
+		unsentTry                *[]hq.TryItem // the pages kept with them, nil from an older zcp
+		lost                     bool          // HQ did not answer the first describe, which gives two pages
 		unread                   bool
-		wantTry                  int // of the one page HQ holds
+		wantTry                  int // HQ holds one page
 		wantBody, wantReplaced   string
 		wantRefusal, wantMessage string
 	}{
 		{name: "none given keeps the change's own", held: held, wantBody: held, wantTry: 1},
-		{name: "none given and newer words HQ did not take", held: held, unsent: "Sorted, too.", wantBody: "Sorted, too."},
+		{name: "none given and newer words HQ did not take", held: held, unsent: "Sorted, too.", wantBody: "Sorted, too.", wantTry: 1},
+		{name: "none given and newer words with their own pages", held: held, unsent: "Sorted, too.", unsentTry: &[]hq.TryItem{{}, {}}, wantBody: "Sorted, too.", wantTry: 2},
+		{name: "none given and newer words without a page", held: held, unsent: "Sorted, too.", unsentTry: &[]hq.TryItem{}, wantBody: "Sorted, too."},
+		{name: "none given after a describe HQ did not answer", held: held, lost: true, wantBody: "Sorted, too.", wantTry: 2},
 		{name: "none given and none held", wantRefusal: platform.ErrInvalidParameter, wantMessage: "pushed to or got a working note since"},
 		{name: "none given and an unreadable change", unread: true, wantRefusal: platform.ErrUnknown, wantMessage: "was not read"},
 		{name: "a new one names what it leaves out", held: held, description: "Adds the item count.\nSorted.",
@@ -141,7 +147,11 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			var silent atomic.Bool
 			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				if silent.Load() {
+					return nil, errors.New("HQ did not answer")
+				}
 				return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
 			})
 			var change map[string]any
@@ -152,7 +162,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 			if tc.unsent != "" {
 				number := int(change["number"].(float64))
 				if err := workflow.UpsertHQChange(rig.d.stateDir, "app", number, func(c *workflow.HQChange, _ bool) error {
-					c.Repos, c.Branch, c.Description = []string{"code"}, "feature", &workflow.ChangeDescription{Text: tc.unsent, Change: number}
+					c.Repos, c.Branch, c.Description = []string{"code"}, "feature", &workflow.ChangeDescription{Text: tc.unsent, Change: number, Try: tc.unsentTry}
 					return nil
 				}); err != nil {
 					t.Fatal(err)
@@ -177,6 +187,19 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				rig.open = "7"
 			}
 			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature"}
+			if tc.lost {
+				silent.Store(true)
+				first := maps.Clone(input)
+				first["description"] = "Sorted, too."
+				first["try"] = []map[string]any{{"setup": "web", "path": "/a", "caption": "A"}, {"setup": "web", "path": "/b", "caption": "B"}}
+				if body, _ := rig.call(t, first); !strings.Contains(body, "The words are kept") {
+					t.Fatalf("a describe HQ did not answer = %s, want the words kept", body)
+				}
+				silent.Store(false)
+				rig.mu.Lock()
+				rig.edits = nil
+				rig.mu.Unlock()
+			}
 			if tc.description != "" {
 				input["description"] = tc.description
 			}
@@ -196,7 +219,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				t.Errorf("wrote %+v and replaced %q, want %q and %q", edits[0], answer.Replaced, tc.wantBody, tc.wantReplaced)
 			}
 			if edits[0].Try == nil || len(*edits[0].Try) != tc.wantTry {
-				t.Errorf("wrote the Try %v, want %d of HQ's page", edits[0].Try, tc.wantTry)
+				t.Errorf("wrote the Try %v, want %d pages", edits[0].Try, tc.wantTry)
 			}
 		})
 	}
@@ -691,7 +714,7 @@ func TestDescribeChange_HCHandoverArgs_RefusesPartsOutsideAHandover(t *testing.T
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | callerLines), nil, nil → nil), nil, nil
+// witness: internal/tools/hq_change_description.go | append(callerLines, carry.line)), nil, nil → []string{carry.line}), nil, nil
 func TestDescribeChange_HCHandoverCallerLines_AFailedHQWriteKeepsTheCallersLines(t *testing.T) {
 	t.Parallel()
 	rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
@@ -942,8 +965,15 @@ func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.
 	}
 }
 
+// transportFunc is an HTTP transport of one function.
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
 // Added work handed over while a build of the change is queued or running is
-// refused by HQ with nothing changed: the agent waits for the build's end.
+// refused by HQ, which takes nothing of the hand-over: the agent waits for the
+// build's end and is told what the tiers were given before.
+// witness: internal/tools/hq_change_description.go | append(callerLines, carry.line)), nil, nil → callerLines), nil, nil
 // witness: internal/tools/hq_change_description.go | refused.Reason == reasonBuildOpen { → refused.Reason == "" {
 func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T) {
 	t.Parallel()
@@ -956,10 +986,35 @@ func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T)
 		{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true},
 	} {
 		body, failed := rig.call(t, input)
-		if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "build build-1 is queued") || !strings.Contains(body, "Wait for that build") {
+		if !failed || refusalCode(t, body) != platform.ErrPrerequisiteMissing || !strings.Contains(body, "HQ took nothing of the hand-over") || !strings.Contains(body, "build build-1 is queued") || !strings.Contains(body, "Wait for that build") {
 			t.Fatalf("handover %v during a build = %s; want PREREQUISITE_MISSING saying to wait for the build", input["handoverScope"], body)
 		}
 	}
+
+	t.Run("what the tiers were given is said", func(t *testing.T) {
+		t.Parallel()
+		lab, client := draftValuesLab(t)
+		lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
+		if _, text, failed := lab.openChangeFrom("words", "Show the words"); failed {
+			t.Fatal(text)
+		}
+		lab.snapshotMate(t.Context())
+		answered := lab.hq.http.Transport
+		lab.hq.http.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodPatch {
+				return taskOpenAnswer(http.StatusConflict, hqtest.Change(t, "edit.scope-build-open")), nil
+			}
+			return cmp.Or(answered, http.DefaultTransport).RoundTrip(req)
+		})
+		res, _, err := handleDescribeChange(t.Context(), lab.hq.client(), ops.LeaseDeps{SSH: lab.ssh, StateDir: lab.stateDir, GitRelay: lab.gitRelay, Client: client}, lab.rt,
+			serverWork{schemas: lab.schemas}, WorkflowInput{Branch: "words", Description: describedWords, Handover: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := resultText(t, res); !res.IsError || !strings.Contains(body, "HQ took nothing of the hand-over") || !strings.Contains(body, "API_SHARED_SECRET") {
+			t.Fatalf("handover during a build = %s, want what the tiers were given", body)
+		}
+	})
 }
 
 // HC-CHECKEDCOPIES: a Draft over two repositories is checked in both copies,
