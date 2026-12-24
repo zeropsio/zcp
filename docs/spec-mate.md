@@ -3564,7 +3564,9 @@ declares, or `{setup, path, port?}`, a path for this result only, each with an o
 `repo` (the described repository when left out). zcp checks only the shape it owns: a setup, a page or
 a path, a port only with a path, and two items that would read alike on one service need captions of
 their own (a declared page reads apart by its key) (HC-TRY-SHAPE); an item of the described repository
-names a setup its zerops.yaml declares, else the refusal names those (HC-TRY-SETUP). HQ is the one owner
+names a setup its zerops.yaml declares, else the refusal names those (HC-TRY-SETUP). An item naming a
+declared page goes to HQ as that page's path at the described head, captioned with its words or the page's label, since only a
+dev copy's run carries pages and the Preview must open it too (HC-TRY-OPENABLE). HQ is the one owner
 of what a valid Try is (a path's rule, an identity, a length): its refusal of the edit is relayed with
 its reason, never as "the same input again" (HC-TRY-REFUSED). zcp sends it as the edit's `try` beside `body`, `{repo, setup, page?, path?, port?,
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the

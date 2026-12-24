@@ -820,7 +820,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	text = carry.described(text)
 	ref := changeRef{AppID: target.AppID, Repo: target.Repo, Number: number}
-	try := over.tryItems(input.Try, ref.Repo)
+	try := over.tryItems(openableTry(ctx, ssh, workcopy, input.Try, ref.Repo), ref.Repo)
 	words := workflow.ChangeDescription{Text: text, Title: cmp.Or(title, over.title), Change: number, Heads: ask.Heads, Try: &try}
 	keepErr := keepChangeDescription(stateDir, ref, pick, words)
 

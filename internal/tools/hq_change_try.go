@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -99,6 +101,47 @@ func knownSetups(ctx context.Context, ssh ops.SSHDeployer, c descriptionCopy, tr
 		return nil
 	}
 	return doc.SetupNames()
+}
+
+// openableTry is try with each declared page of the described repository as
+// the path its .zcp/links.jsonl gives it, captioned with the words given, else
+// the page's label unless the service's name alone says it (its usual page, at
+// the root). Only a dev copy's run carries its pages (§1.0a), so an item by
+// key alone would have nothing to open on the Preview, where the person tries
+// the result. The file
+// is read once, only for a key and only from a copy serving the Draft at the
+// described head; a page it does not give stays by its key.
+func openableTry(ctx context.Context, ssh ops.SSHDeployer, c descriptionCopy, try []TryPage, repo string) []TryPage {
+	declared := func(t TryPage) bool {
+		in := strings.TrimSpace(t.Repo)
+		return strings.TrimSpace(t.Page) != "" && (in == "" || in == repo)
+	}
+	if !slices.ContainsFunc(try, declared) || ssh == nil || !c.servesDraft() {
+		return try
+	}
+	checkout, _, err := ops.ReadCopyCheckout(ctx, ssh, c.name, c.root, time.Now())
+	if err != nil || checkout.Links == nil || checkout.Commit != c.head {
+		return try
+	}
+	file := links.Parse([]byte(*checkout.Links))
+	out := slices.Clone(try)
+	for i, t := range out {
+		if !declared(t) {
+			continue
+		}
+		pages := links.Project(file, strings.TrimSpace(t.Setup))
+		at := slices.IndexFunc(pages.Pages, func(p links.Page) bool { return p.Key == strings.TrimSpace(t.Page) })
+		if at < 0 {
+			continue
+		}
+		page := pages.Pages[at]
+		home := page.Path == "/" && pages.Usual != nil && pages.Usual.Page == page.Key
+		out[i].Page, out[i].Path = "", page.Path
+		if strings.TrimSpace(t.Caption) == "" && !home {
+			out[i].Caption = page.Label
+		}
+	}
+	return out
 }
 
 // tryItems is try on the wire, each item in its repository, the described
