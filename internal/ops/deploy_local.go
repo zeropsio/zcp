@@ -51,8 +51,8 @@ func OverrideRunnerForTest(r commandRunner) func() {
 // DeployLocal deploys code from the user's local machine to a Zerops service via zcli push.
 //
 // Uses --service-id and --project-id flags for non-interactive mode (no TTY needed).
-// zcli push blocks until the build pipeline completes. pollDeployBuild (in tool handler)
-// then confirms the final status via API.
+// zcli push blocks until the build pipeline completes. The tool handler
+// (followDeploy) then reads the build's end via API.
 //
 // Always runs with --no-git; recipes that need committed history go
 // through strategy=git-push (handleLocalGitPush in the tool layer),
@@ -140,7 +140,7 @@ func DeployLocalFromListing(
 	// 3b. Resolve sha (docs/spec-workflows.md §4.9). Explicit sha only —
 	// empty sha runs today's zcli push args unchanged (no git commands at
 	// all: no resolve, no extraction, no --version-name). The RESPONSE is
-	// not byte-identical, though: pollDeployBuild always fills
+	// not byte-identical, though: followDeploy always fills
 	// AppVersionID from the resolved build event regardless of sha (tools/
 	// deploy_poll.go), so every successful deploy's JSON gains that field
 	// — a strict superset addition (omitempty), not a behavior change to
@@ -247,7 +247,7 @@ func DeployLocalFromListing(
 	}
 
 	// 5. Push with explicit --service-id + --project-id → non-interactive (no TTY needed).
-	// zcli blocks until build+deploy completes, then pollDeployBuild confirms via API.
+	// zcli blocks until build+deploy completes, then followDeploy confirms via API.
 	args := []string{
 		"push",
 		"--service-id", target.ID,
@@ -279,14 +279,21 @@ func DeployLocalFromListing(
 		return nil, err
 	}
 	defer removeZcliData()
-	stdout, stderr, err := runner.Run(ctx, zcliEnv, "zcli", args...)
-	if err != nil {
-		return nil, zcliFailure("zcli push", stdout, stderr, err)
-	}
-
 	result := localTriggeredResult(target, targetService, sha, resolvedSHA, versionName, dirty, warnings)
 	result.buildFrom = buildFrom
+	stdout, stderr, err := runner.Run(ctx, zcliEnv, "zcli", args...)
+	if err != nil && !pushMadeBuild(ctx, client, result) {
+		return nil, zcliFailure("zcli push", stdout, stderr, err)
+	}
 	return result, nil
+}
+
+// pushMadeBuild is whether Zerops shows a build of a push that ended with an
+// error. zcli waits for the build it started and fails with it, so the
+// build's own end says what went wrong, and zcli's error does not.
+func pushMadeBuild(ctx context.Context, client platform.Client, deploy *DeployResult) bool {
+	versions, err := client.ListServiceAppVersions(ctx, deploy.TargetServiceID)
+	return err == nil && buildAppeared(deployBuild(versions, deploy))
 }
 
 // isolatedZcliEnv gives one zcli run zcp's key and a data file of its own.

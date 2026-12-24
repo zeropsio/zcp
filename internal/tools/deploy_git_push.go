@@ -945,7 +945,7 @@ func finishGitPushWithBuildWatch(ctx context.Context, d KeptCallDeps, steps *git
 	}
 	result.BuildObserved = pending.BuildObserved
 	result.BuildStatus = pending.BuildStatus
-	result.BuildLogs = pending.BuildLogs
+	result.BuildLogs, result.RuntimeLogs = pending.BuildLogs, pending.RuntimeLogs
 	result.FailureClassification = pending.FailureClassification
 	result.NextActions = pending.NextActions
 	if len(landed) > 0 {
@@ -958,7 +958,7 @@ const gitPushStatusDelivered = "DELIVERED"
 
 // watchIntegrationBuildOn watches the integration build the push triggered on
 // buildHost to terminal and writes what became of it into result:
-// DELIVERED + auto-record on ACTIVE; build logs + classification on FAILED;
+// DELIVERED + auto-record on ACTIVE; the failed phase's log and class on FAILED;
 // honest push-landed-build-not-observed otherwise.
 func watchIntegrationBuildOn(
 	ctx context.Context,
@@ -992,6 +992,7 @@ func watchIntegrationBuildOn(
 		return
 	}
 
+	attempt := workflow.DeployAttempt{AttemptedAt: steps.PushedAt.Format(time.RFC3339), Strategy: deployStrategyGitPush, Setup: steps.Input.Setup}
 	switch {
 	case !watch.Observed:
 		result.BuildStatus = "NOT_OBSERVED"
@@ -1020,34 +1021,32 @@ func watchIntegrationBuildOn(
 		// Auto-record: the platform observation IS the record-deploy
 		// bridge (derivation over agent memory). Recorded on the BUILD
 		// TARGET hostname — the same target the manual bridge names.
-		recordEndedAttempt(d.StateDir, buildHost, workflow.DeployAttempt{
-			AttemptedAt: steps.PushedAt.Format(time.RFC3339),
-			SucceededAt: time.Now().UTC().Format(time.RFC3339),
-			Strategy:    deployStrategyGitPush,
-			Setup:       steps.Input.Setup,
-		}, takenUp)
-	default: // FAILED / CANCELED
+		landed := &ops.DeployResult{Status: platform.BuildStatusDeployed}
+		recordEndedAttempt(d.StateDir, buildHost, endedAttempt(attempt, landed, time.Now().UTC().Format(time.RFC3339)), takenUp)
+	default:
+		ended := &ops.DeployResult{TargetService: buildHost, TargetServiceID: svc.ID}
+		d.tellFailedEnd(ctx, ended, watch.Event, steps.ConfigFile, 100)
 		result.BuildObserved = true
-		result.BuildStatus = watch.Event.Status.String()
-		if d.LogFetcher != nil {
-			result.BuildLogs = ops.FetchBuildLogs(ctx, d.Client, d.LogFetcher, d.ProjectID, watch.Event, 100)
-		}
-		result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
-			Phase:      ops.PhaseBuild,
-			Strategy:   deployStrategyGitPush,
-			BuildLogs:  result.BuildLogs,
-			ConfigFile: steps.ConfigFile,
-		})
-		result.NextActions = fmt.Sprintf(
-			"The integration build on %q finished %s. Read failureClassification first; buildLogs carry the diagnostic depth. Fix, commit, and push again.",
-			buildHost, watch.Event.Status,
-		)
-		recordEndedAttempt(d.StateDir, buildHost, workflow.DeployAttempt{
-			AttemptedAt:  steps.PushedAt.Format(time.RFC3339),
-			Strategy:     deployStrategyGitPush,
-			Setup:        steps.Input.Setup,
-			Error:        fmt.Sprintf("integration build %s", watch.Event.Status),
-			FailureClass: topology.FailureClassBuild,
-		}, takenUp)
+		result.BuildStatus = ended.Status
+		result.BuildLogs, result.RuntimeLogs = ended.BuildLogs, ended.RuntimeLogs
+		result.FailureClassification = ended.FailureClassification
+		result.NextActions = failedIntegrationBuildNext(buildHost, ended)
+		recordEndedAttempt(d.StateDir, buildHost, endedAttempt(attempt, ended, ""), takenUp)
 	}
+}
+
+// failedIntegrationBuildNext is what follows a push whose build on buildHost
+// did not land.
+func failedIntegrationBuildNext(buildHost string, ended *ops.DeployResult) string {
+	if ended.FailedPhase == "" {
+		return fmt.Sprintf("The integration build on %q finished %s, so the pushed commit does not run there. Run that build again in its integration, or push a new commit.", buildHost, ended.Status)
+	}
+	logs := "buildLogs"
+	if ended.FailedPhase == string(platform.VersionPhaseInit) {
+		logs = "runtimeLogs"
+	}
+	return fmt.Sprintf(
+		"The integration build on %q finished %s. Read failureClassification first; %s carry the diagnostic depth. Fix, commit, and push again.",
+		buildHost, ended.Status, logs,
+	)
 }

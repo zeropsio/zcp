@@ -39,7 +39,6 @@ func TestDeployBatchSSH_SameSourceBuildsOverlap_GitSectionExclusive(t *testing.T
 		},
 		nil,
 		nil,
-		nil,
 	)
 
 	assertDeployBatchNoKickoffErrors(t, result)
@@ -77,7 +76,6 @@ func TestDeployBatchSSH_DistinctSourcesOverlap(t *testing.T) {
 		},
 		nil,
 		nil,
-		nil,
 	)
 
 	assertDeployBatchNoKickoffErrors(t, result)
@@ -110,7 +108,6 @@ func TestDeployBatchSSH_LeaseSource_PushesFromAlias(t *testing.T) {
 			{SourceService: alias, TargetService: "appstage", Setup: "app"},
 			{SourceService: alias, TargetService: "webpool"},
 		},
-		nil,
 		nil,
 		nil,
 	)

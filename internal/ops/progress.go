@@ -369,7 +369,7 @@ func buildEndedAt(build *platform.AppVersionEvent) string {
 
 // deployBuild is the deploy's build among a service's versions: the one its
 // record names, else the newest whose sequence is at least buildFrom; nil
-// while none is.
+// while none is. One a newer version replaced since landed (namedBuild).
 func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *platform.AppVersionEvent {
 	if deploy.buildID != "" {
 		return namedBuild(versions, deploy.buildID)
@@ -383,7 +383,10 @@ func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *pla
 			latest = &versions[i]
 		}
 	}
-	return latest
+	if latest == nil {
+		return nil
+	}
+	return namedBuild(versions, latest.ID)
 }
 
 // namedBuild is the version id among a service's versions, nil while it is not
@@ -424,6 +427,23 @@ func isStartWithoutCodeEvent(ev *platform.AppVersionEvent) bool {
 // caught up.
 func BuildFailed(event *platform.AppVersionEvent) bool {
 	return event.Build != nil && event.Build.PipelineFailed != nil || event.Status.Failed() || event.Status.Cancelled()
+}
+
+// FailedPhase is the phase in which a version's pipeline failed, "" when none
+// did or a person cancelled it. Zerops can mark the pipeline as failed before
+// the status says so: then the status still names the phase that ran.
+func FailedPhase(event *platform.AppVersionEvent) platform.VersionPhase {
+	if phase := event.Status.FailedPhase(); phase != "" || !BuildFailed(event) || event.Status.Cancelled() {
+		return phase
+	}
+	switch {
+	case event.Status.Is(platform.BuildStatusDeploying):
+		return platform.VersionPhaseInit
+	case event.Status.Is(platform.BuildStatusPreparingRuntime):
+		return platform.VersionPhasePrepare
+	default:
+		return platform.VersionPhaseBuild
+	}
 }
 
 // isBuildTerminal is whether a build has ended: ACTIVE, or failed or

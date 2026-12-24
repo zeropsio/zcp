@@ -3,7 +3,9 @@ package ops
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -72,6 +74,51 @@ func TestStageBuilds_SLPending_LiveBuilds_IdentifyTargets(t *testing.T) {
 			if (err != nil) != tc.wantErr || !slices.Equal(got, tc.want) {
 				t.Errorf("ids = %v, error = %v; want %v, error %t", got, err, tc.want, tc.wantErr)
 			}
+		})
+	}
+}
+
+// earlierDeploy is a project whose process an earlier deploy still runs. Its
+// first read has no answer, and the deploy ends after left more.
+type earlierDeploy struct {
+	*platform.Mock
+	reads, left int
+}
+
+func (d *earlierDeploy) GetProjectProcessesDirect(context.Context, string) ([]platform.Process, error) {
+	if d.reads++; d.reads == 1 {
+		return nil, platform.NewPlatformError(platform.ErrAPITimeout, "Zerops did not answer", "")
+	}
+	if d.reads > d.left+1 {
+		return nil, nil
+	}
+	return []platform.Process{{ID: "proc-earlier", ActionName: "stack.build", Status: "RUNNING", ServiceStacks: []platform.ServiceStackRef{{ID: "stage"}}}}, nil
+}
+
+// SL-UNANSWERED — A read without an answer does not end the wait.
+// witness: internal/ops/stage_deploy.go | return ids, len(ids) == 0, err → return ids, len(ids) == 0 || true, err
+func TestPrepareDeploy_SLUnanswered_ReadLost_WaitsOn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		left    int
+		wantErr string
+	}{
+		{"the earlier deploy ends", 3, ""},
+		{"the earlier deploy never ends", 1 << 20, "earlier deploys of this service (process proc-earlier) to end"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				project := &earlierDeploy{Mock: platform.NewMock().WithPushes(make(chan struct{})), left: tc.left}
+				err := PrepareDeploy(t.Context(), project, "proj-1", &platform.ServiceStack{ID: "stage"}, false)
+				if tc.wantErr == "" && (err != nil || project.reads != tc.left+2) {
+					t.Errorf("err = %v after %d reads, want the deploy to go on once the earlier one ended", err, project.reads)
+				}
+				if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+					t.Errorf("err = %v, want one naming %q", err, tc.wantErr)
+				}
+			})
 		})
 	}
 }

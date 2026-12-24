@@ -418,7 +418,7 @@ func deploySSH(
 		// session: the upload's output still says the build started.
 		if isSSHBuildTriggered(string(uploaded) + string(output)) {
 			// SSH connection dropped after successful zcli push (common exit 255).
-			// Build was submitted — let pollDeployBuild take over.
+			// Build was submitted — let followDeploy take over.
 			return outcome.result(fmt.Sprintf("Build triggered from %s to %s (SSH session closed after push)", sourceService, targetService)), nil
 		}
 		return nil, classifySSHError(err, sourceService, targetService)

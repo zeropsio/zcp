@@ -309,7 +309,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 			{"versions 1", "not brought, closed, told", "brought, told", ""},
 			{"processes 1", "not brought, closed, told", "brought, told", ""},
 			{"names 1", "not brought, closed, told", "brought, told", ""},
-			{"processes 2", "not brought, closed, told", "brought, told", ""},
+			{"processes 2", "not brought, closed, told", "brought", ""},
 			{"service 2", "not brought, closed, told", "brought, told", ""},
 			{"services 2", "not brought, closed, told", "brought, told", ""},
 			{"service 3", "not brought, closed, told", "brought, told", ""},

@@ -74,7 +74,7 @@ type DeployResult struct {
 	// is always Dirty=false there. docs/spec-workflows.md §4.9.
 	Dirty bool `json:"dirty,omitempty"`
 	// AppVersionID is the platform appVersion id this build produced,
-	// filled by pollDeployBuild once the build event resolves. Empty
+	// filled by followDeploy once the build event resolves. Empty
 	// until then, or on a failed/timed-out build. The tools layer threads
 	// SHA + AppVersionID into the recorded deploy attempt.
 	AppVersionID string `json:"appVersionId,omitempty"`
@@ -200,6 +200,7 @@ type GitPushResult struct {
 	// contract as DeployResult.
 	FailureClassification *topology.DeployFailureClassification `json:"failureClassification,omitempty"`
 	BuildLogs             []string                              `json:"buildLogs,omitempty"`
+	RuntimeLogs           []string                              `json:"runtimeLogs,omitempty"` // the failed start's, in BuildLogs' place
 }
 
 // DeployClass classifies a deploy invocation as self-deploy (source container

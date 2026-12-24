@@ -64,9 +64,9 @@ change: update the depguard rule, the test allowlist, and this spec in the
 same commit.**
 
 Outside the enforced surface, by design: `cmd/zcp` (CLI wiring for
-`sync recipe *` + `analyze *` subcommands), `cmd/zcp-recipe-sim` and
-`cmd/zcp-recipe-patch` (dev-only, never released).
-All sit outside `internal/` and none ship MCP surface. The repo-root test
+`sync recipe *` + `analyze *` subcommands) and `cmd/zcp-recipe-sim`
+(dev-only, never released).
+Both sit outside `internal/` and none ship MCP surface. The repo-root test
 harness (`e2e/`) IS inside L1's enforcement (depguard globs + the L1
 test's extra root): it exercises authoring only through the composed
 server (gate env), never by import — a direct import would couple the

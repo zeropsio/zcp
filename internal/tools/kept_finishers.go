@@ -31,11 +31,11 @@ func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
 		keptSwitchOn: switchOnFinisher(d.Client, d.ProjectID, d.StateDir),
 		keptDeploySSH: finisherOf(func(ctx context.Context, steps deploySSHSteps) *mcp.CallToolResult {
 			steps.Deploy.Resumed()
-			return finishDeploySSH(ctx, d.Client, d.HTTPClient, d.SSH, d.LogFetcher, d.RtInfo, d.ProjectID, d.StateDir, steps, true, nil)
+			return finishDeploySSH(ctx, d, steps, true, nil)
 		}),
 		keptDeployLocal: finisherOf(func(ctx context.Context, steps deployLocalSteps) *mcp.CallToolResult {
 			steps.Deploy.Resumed()
-			return finishDeployLocal(ctx, d.Client, d.HTTPClient, d.LogFetcher, d.ProjectID, d.StateDir, steps, true, nil)
+			return finishDeployLocal(ctx, d, steps, true, nil)
 		}),
 		keptAppVersion: finisherOf(func(ctx context.Context, steps appVersionSteps) *mcp.CallToolResult {
 			return finishAppVersion(ctx, d, steps, true)

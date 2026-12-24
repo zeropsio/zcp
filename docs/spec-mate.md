@@ -1701,8 +1701,8 @@ why. That deploy then runs Zerops' file. A deploy that fails after the edit name
 that the next successful deploy applies it.
 
 **zcp's own edit lands as a commit of its own.** What zcp edits in the repository unasked — the dev
-setup's `run.start` on a first deploy, a download line it takes out, and with a first start's move onto the supervisor (or
-a kept server's carry) also `.zcp/dev-servers.json` — the reply names once, file by file, with why,
+setup's `run.start` on a first deploy, a download line it takes out, and with a first start's move onto the supervisor
+also `.zcp/dev-servers.json` — the reply names once, file by file, with why,
 and zcp commits it before the push or redeploy, so that deploy ships it from git: a commit of its
 own on the checked-out branch holding only those files, whatever else is staged, signed `Zerops
 Agent <agent@zerops.io>`. The repository's commit checks run: a person's hooks are their policy, and
@@ -2259,12 +2259,8 @@ Stages []StageRef `json:"stages,omitempty"`
   zcp's keeper and its SSH start do not know the supervisor and may collide with it on a declared
   port. This ends when the new zcp is back: `zcp init` at every container start, and each `zcp
   serve`, removes the old keeper's `zerops@devservers-*` units (`TestRetireDevServerKeeper`,
-  `TestRetireDevServerKeeperAtBoot_RemovesKeeperUnits_NeverFailsInit`). Its `dev-servers.json` record stays
-  until each host moves: a `zerops_deploy` (or batch) self-deploy of a dev service with a record
-  and no supervisor carries the move — the `run.start`, the kept server declared from the record —
-  so the supervisor brings the server back with no extra redeploy; the host's entry goes once the
-  supervisor answers after that deploy, or after a `start` moved the host (decision B,
-  `TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor`).
+  `TestRetireDevServerKeeperAtBoot_RemovesKeeperUnits_NeverFailsInit`). A dev service the keeper kept a
+  server on and that was not deployed since comes back at the agent's next `start`, which moves it.
 
 #### 2.8a.4a Variant B: `ServiceMeta.CodeVolume` (zcp-internal)
 

@@ -28,18 +28,15 @@ func TestRedeployLastAppVersion_UserDataYaml_PollsToDeployed(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy"})
 
-	result, err := reactivated(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod"))
+	result, err := followed(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod"))
 	if err != nil {
 		t.Fatalf("RedeployLastAppVersion: %v", err)
 	}
-	if result.Status != platform.BuildStatusDeployed {
-		t.Errorf("Status = %q, want %q", result.Status, platform.BuildStatusDeployed)
+	if !result.Status.Runs() {
+		t.Errorf("Status = %q, want the version running", result.Status)
 	}
-	if result.TargetService != "api" {
-		t.Errorf("TargetService = %q, want api", result.TargetService)
-	}
-	if result.TargetServiceID != "s1" {
-		t.Errorf("TargetServiceID = %q, want s1", result.TargetServiceID)
+	if result.ServiceStackID != "s1" {
+		t.Errorf("ServiceStackID = %q, want s1", result.ServiceStackID)
 	}
 
 	if len(client.CapturedRedeployAppVersion) != 1 {
@@ -81,12 +78,12 @@ func TestRedeployLastAppVersion_ArchiveFallback(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy"})
 
-	result, err := reactivated(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod"))
+	result, err := followed(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", "prod"))
 	if err != nil {
 		t.Fatalf("RedeployLastAppVersion: %v", err)
 	}
-	if result.Status != platform.BuildStatusDeployed {
-		t.Errorf("Status = %q, want %q", result.Status, platform.BuildStatusDeployed)
+	if !result.Status.Runs() {
+		t.Errorf("Status = %q, want the version running", result.Status)
 	}
 	if len(client.CapturedRedeployAppVersion) != 1 {
 		t.Fatalf("CapturedRedeployAppVersion len = %d, want 1", len(client.CapturedRedeployAppVersion))
@@ -272,7 +269,7 @@ func TestRedeployLastAppVersion_GitSourceFallback_SetupFromYaml(t *testing.T) {
 				WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
 				WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy"})
 
-			result, err := reactivated(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", tt.setup))
+			result, err := followed(client)(RedeployLastAppVersion(context.Background(), client, "p-1", "api", tt.setup))
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "dev") || !strings.Contains(err.Error(), "prod") {
 					t.Fatalf("err = %v, want one naming the setups and %q", err, tt.wantErr)
@@ -285,8 +282,8 @@ func TestRedeployLastAppVersion_GitSourceFallback_SetupFromYaml(t *testing.T) {
 			if err != nil {
 				t.Fatalf("RedeployLastAppVersion: %v", err)
 			}
-			if result.Status != platform.BuildStatusDeployed {
-				t.Errorf("Status = %q, want %q", result.Status, platform.BuildStatusDeployed)
+			if !result.Status.Runs() {
+				t.Errorf("Status = %q, want the version running", result.Status)
 			}
 			if len(client.CapturedRedeployAppVersion) != 1 {
 				t.Fatalf("CapturedRedeployAppVersion len = %d, want 1", len(client.CapturedRedeployAppVersion))
@@ -299,5 +296,15 @@ func TestRedeployLastAppVersion_GitSourceFallback_SetupFromYaml(t *testing.T) {
 				t.Errorf("Setup = %q, want %q", got.Setup, tt.wantSetup)
 			}
 		})
+	}
+}
+
+// followed waits for the end of what a started re-activation answered.
+func followed(client platform.Client) func(*Reactivation, error) (*platform.AppVersionEvent, error) {
+	return func(put *Reactivation, err error) (*platform.AppVersionEvent, error) {
+		if err != nil {
+			return nil, err
+		}
+		return put.Follow(context.Background(), client)
 	}
 }

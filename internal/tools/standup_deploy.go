@@ -49,7 +49,7 @@ import (
 // as the new container replaces the old one (the "common exit 255") under a
 // cross-deploy that may then dial a container still starting. After its dev
 // half, the stage deploys once that build succeeded and its new container
-// answered SSH (pollDeployBuild waits for it), reads what that build
+// answered SSH (followDeploy waits for it), reads what that build
 // deployed — the whole repository, deployFiles [.] — and is skipped when the
 // dev half failed, whose stage would only fail the same way. A half whose
 // wait ended with something it reads not standing says what it waited for.

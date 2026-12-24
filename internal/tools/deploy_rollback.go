@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -87,27 +88,22 @@ type appVersionSteps struct {
 // finishAppVersion follows the process that puts the version up to its end and
 // does the steps after it; takenUp is a call another zcp began.
 func finishAppVersion(ctx context.Context, d KeptCallDeps, steps appVersionSteps, takenUp bool) *mcp.CallToolResult {
-	attempt := steps.Attempt
-	result, err := steps.Put.Follow(ctx, d.Client)
-	if err != nil {
-		attempt.Error = err.Error()
-		recordEndedAttempt(d.StateDir, steps.Target, attempt, takenUp)
-		return convertError(err, WithRecoveryStatus())
-	}
-
+	result := steps.Put.Result
+	version, err := steps.Put.Follow(ctx, d.Client)
+	var running *ops.StillRunningError
 	switch {
-	case result.Status == platform.BuildStatusDeployed:
-		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-		if steps.Public {
-			ensurePublicAccess(ctx, d.Client, d.HTTPClient, d.ProjectID, d.StateDir, steps.Target, result)
-		}
-	case result.EndUnknown():
-		attempt.Error = deployBuildInFlightMsg
+	case errors.As(err, &running):
+		result.TimedOut, result.Message = true, running.Error()
+	case err != nil:
+		steps.Attempt.Error = err.Error()
+		recordEndedAttempt(d.StateDir, steps.Target, steps.Attempt, takenUp)
+		return convertError(err, WithRecoveryStatus())
+	case version.Status.Runs():
+		result.Status, result.Message = platform.BuildStatusDeployed, steps.Put.Done
 	default:
-		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
-		attempt.FailureClass = classifyDeployStatus(result.Status)
+		d.tellFailedEnd(ctx, result, version, "", 50)
 	}
-	recordEndedAttempt(d.StateDir, steps.Target, attempt, takenUp)
+	d.endDeploy(ctx, sentDeploy{Target: steps.Target, Result: result, Attempt: steps.Attempt, TakenUp: takenUp, Public: steps.Public})
 	return jsonResult(deploySSHResponse{
 		DeployResult:     result,
 		WorkSessionState: sessionAnnotationsForRuntime(d.StateDir, d.RtInfo),

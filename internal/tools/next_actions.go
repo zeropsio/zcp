@@ -116,23 +116,17 @@ func deployNextActionsFor(ctx context.Context, ssh ops.SSHDeployer, root string,
 	return b.String()
 }
 
-// deploySuggestionForStatus is the FALLBACK suggestion for a non-ACTIVE deploy
-// status the classifier did NOT classify — i.e. one with no mapped failure
-// phase (CANCELED, or an unknown status). Build / prepare / init guidance is
-// owned by the classifier baselines in `ops/deploy_failure.go` and sourced
-// into result.Suggestion by deploy_poll (P7 single-owner); this only handles
-// the no-classification tail so the response always carries something.
-func deploySuggestionForStatus(status platform.VersionStatus, _ bool) string {
+// deploySuggestionForStatus is the suggestion of a deploy that ended in status
+// with no failed phase, because then the classifier has none to give.
+func deploySuggestionForStatus(status platform.VersionStatus) string {
 	if status.Cancelled() {
 		return "Deploy was canceled. Re-run zerops_deploy."
 	}
 	return fmt.Sprintf("Deploy ended with status %s — inspect failedPhase + the logs in the response, then redeploy.", status)
 }
 
-// deployNextActionForStatus is the FALLBACK next-action for an unclassified
-// non-ACTIVE status (see deploySuggestionForStatus — classified failures are
-// sourced from the classifier owner by deploy_poll).
-func deployNextActionForStatus(status platform.VersionStatus, _ bool) string {
+// deployNextActionForStatus is the next action beside deploySuggestionForStatus.
+func deployNextActionForStatus(status platform.VersionStatus) string {
 	if status.Cancelled() {
 		return "Re-run zerops_deploy."
 	}

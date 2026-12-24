@@ -2,7 +2,6 @@ package ops
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -187,34 +186,26 @@ type Reactivation struct {
 	Done string `json:"done"`
 }
 
-// Follow waits for the process and answers the result with its end.
-func (r *Reactivation) Follow(ctx context.Context, client platform.Client) (*DeployResult, error) {
-	result := r.Result
+// Follow waits for the process and answers the version as its end left it. The
+// version's pipeline starts with the process, because no build ran.
+func (r *Reactivation) Follow(ctx context.Context, client platform.Client) (*platform.AppVersionEvent, error) {
 	TellStarted(ctx, r.Process)
 	final, err := FollowProcess(ctx, client, r.Process.ProcessID, nil)
-	var running *StillRunningError
-	if errors.As(err, &running) {
-		result.TimedOut = true
-		result.Message = running.Error()
-		return result, nil
-	}
 	if err != nil {
-		return nil, fmt.Errorf("put an app version up on %s: follow process %s: %w", result.TargetService, r.Process.ProcessID, err)
+		return nil, fmt.Errorf("put an app version up on %s: follow process %s: %w", r.Result.TargetService, r.Process.ProcessID, err)
 	}
-
-	if ProcessOutcomeOf(final.Status) == ProcessFinished {
-		result.Status = platform.BuildStatusDeployed
-		result.Message = r.Done
-		return result, nil
+	version := &platform.AppVersionEvent{
+		ID: r.Result.AppVersionID, ServiceStackID: r.Result.TargetServiceID, Build: &platform.BuildInfo{PipelineStart: &final.Created},
 	}
-
-	result.Status = platform.BuildStatusDeployFailed.String()
-	result.FailedPhase = string(PhaseInit)
-	result.FailureClassification = ClassifyDeployFailure(FailureInput{Phase: PhaseInit})
-	if result.FailureClassification != nil && result.FailureClassification.SuggestedAction != "" {
-		result.Suggestion = result.FailureClassification.SuggestedAction
+	switch ProcessOutcomeOf(final.Status) {
+	case ProcessFinished:
+		version.Status = platform.AppVersionStatusActive.Status()
+	case ProcessCanceled:
+		version.Status = platform.AppVersionStatusCanceled.Status()
+	case ProcessFailed, ProcessRunning, ProcessUnknown:
+		version.Status = platform.BuildStatusDeployFailed.Status()
 	}
-	return result, nil
+	return version, nil
 }
 
 // rollbackCandidateList renders the ids/statuses/sequence a caller can

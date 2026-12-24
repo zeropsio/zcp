@@ -2,11 +2,8 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +12,6 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -128,11 +124,6 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 		}, nil
 	}
 	m.warnings = deployed.Warnings
-	// The start replaces what the deleted keeper kept on host, as a start
-	// replaced it before.
-	if err := dropKeeperRecord(d.StateDir, host); err != nil {
-		m.warnings = append(m.warnings, err.Error())
-	}
 	say(fmt.Sprintf("%s redeployed in %s; starting its dev server under the supervisor", host, time.Since(began).Round(time.Second)))
 	started := time.Now()
 	result, err := ops.ExecuteDevServer(ctx, d.SSH, d.Client, d.ProjectID, p)
@@ -160,10 +151,6 @@ type devSetupMove struct {
 	// failedSentence replaces sentence on a deploy that did not succeed, when
 	// what sentence says the deploy does depends on its success.
 	failedSentence string
-	// keptServer: the deploy declared the server the deleted keeper kept on
-	// its target; the keeper record goes once the supervisor answers after
-	// the deploy.
-	keptServer bool
 }
 
 // told is what a deploy that ended in result (nil: it never reached the
@@ -176,92 +163,7 @@ func (m devSetupMove) told(result *ops.DeployResult) string {
 	return m.sentence
 }
 
-// settle drops the keeper record of a kept server the deploy carried once the
-// supervisor answers after it (listening is deployListener's word, nil when
-// no supervisor answered).
-func (m devSetupMove) settle(stateDir, target string, listening []bool, result *ops.DeployResult) {
-	if !m.keptServer || listening == nil {
-		return
-	}
-	if err := dropKeeperRecord(stateDir, target); err != nil {
-		result.Warnings = append(result.Warnings, err.Error())
-	}
-}
-
-// superviseDevSetup puts the dev setup a self-deploy from workingDir ("" is
-// /var/www) deploys under the supervisor when it is not there yet: carrying
-// the server an older zcp's keeper kept on the target, else on the dev
-// service's first deploy.
-func superviseDevSetup(ctx context.Context, say ops.ProgressCallback, client platform.Client, projectID string, ssh ops.SSHDeployer, stateDir string, src DevsupSource, source, target, setup, workingDir string) (devSetupMove, error) {
-	if source != "" && source != target {
-		return devSetupMove{}, nil
-	}
-	kept, ok, err := readKeeperRecord(stateDir, target)
-	if err != nil {
-		return devSetupMove{}, err
-	}
-	if ok {
-		return carryKeptServer(ctx, say, ssh, stateDir, src, target, setup, workingDir, kept)
-	}
-	return superviseNewDevSetup(ctx, say, client, projectID, ssh, stateDir, src, source, target, setup, workingDir)
-}
-
-// carryKeptServer makes a deploy of target bring back the dev server the
-// deleted keeper kept there (orchestrator decision B): without the
-// supervisor, the dev setup starts it from run.start and the kept server is
-// declared from the record, so the supervisor this deploy starts runs it. On
-// the supervisor already, the record has nothing left to bring back.
-func carryKeptServer(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHDeployer, stateDir string, src DevsupSource, target, setup, workingDir string, kept keeperRecord) (devSetupMove, error) {
-	if ssh == nil {
-		return devSetupMove{}, nil
-	}
-	root := supervisorRoot(stateDir, target)
-	_, err := ops.ReadDevServers(ctx, ssh, target, root)
-	var noSup *ops.NoSupervisorError
-	switch {
-	case err == nil:
-		return devSetupMove{}, dropKeeperRecord(stateDir, target)
-	case !errors.As(err, &noSup):
-		return devSetupMove{}, fmt.Errorf("the dev server zcp kept on %s: %w", target, err)
-	}
-	lost := func(err error) error {
-		return fmt.Errorf("the dev server zcp kept on %s does not come back after this deploy (start it with zerops_dev_server action=start hostname=%q): %w", target, target, err)
-	}
-	url, err := src.URL()
-	if err != nil {
-		return devSetupMove{}, lost(err)
-	}
-	if meta, _ := workflow.FindServiceMeta(stateDir, target); meta != nil && setup == "" {
-		setup = meta.SetupNameFor(target)
-	}
-	base := readOwnEditBase(ctx, ssh, target, workingDir)
-	name, err := ops.DeclareDevServerForStart(ctx, ssh, ops.DevServerParams{
-		Action: "start", Hostname: target, Root: root, Command: kept.Command, Port: kept.Port, HealthPath: kept.HealthPath,
-		WaitSeconds: kept.WaitSeconds, WorkDir: kept.WorkDir, NoHTTPProbe: kept.NoHTTPProbe,
-	})
-	if err != nil {
-		return devSetupMove{}, lost(err)
-	}
-	adopted, err := ops.AdoptSupervisorInDevSetup(ctx, ssh, target, setup, url, workingDir, root)
-	if err != nil {
-		return devSetupMove{}, lost(err)
-	}
-	// The declaration lands with the dev setup when both are in the folder
-	// the deploy runs from.
-	files := []string{adopted.File}
-	if repoDir(root) == repoDir(workingDir) {
-		files = append(files, devsup.DeclarationPath)
-	}
-	landed := landOwnEdit(ctx, ssh, say, base, supervisorEdit(target, workingDir, adopted.Setup, files,
-		fmt.Sprintf("It declares %q, the dev server an older zcp kept on %s, in %s, so the supervisor starts it.", name, target, devsup.DeclarationPath)))
-	return devSetupMove{
-		sentence: fmt.Sprintf("Before this deploy zcp put %s under the dev-server supervisor and declared %q, the dev server zcp kept there: setup %q in %s now runs zcp-devsup (run.start) and %s declares it, so the supervisor starts it after this deploy. %s",
-			target, name, adopted.Setup, adopted.File, devsup.DeclarationPath, landed),
-		keptServer: true,
-	}, nil
-}
-
-// superviseNewDevSetup makes zcp-devsup the run.start of the dev setup a dev
+// superviseDevSetup makes zcp-devsup the run.start of the dev setup a dev
 // service deploys for the first time (docs/spec-mate.md §2.8a.2), so its first
 // dev-server start finds the supervisor and redeploys nothing. A dev setup
 // deployed before stays as written, except its zcp-devsup download line
@@ -271,7 +173,7 @@ func carryKeptServer(ctx context.Context, say ops.ProgressCallback, ssh ops.SSHD
 // variant-B dev service's supervisor runs on its code volume; what it edits it
 // lands as a commit of its own before the push (landOwnEdit). It returns the
 // sentences saying what changed, none when nothing did.
-func superviseNewDevSetup(ctx context.Context, say ops.ProgressCallback, client platform.Client, projectID string, ssh ops.SSHDeployer, stateDir string, src DevsupSource, source, target, setup, workingDir string) (devSetupMove, error) {
+func superviseDevSetup(ctx context.Context, say ops.ProgressCallback, client platform.Client, projectID string, ssh ops.SSHDeployer, stateDir string, src DevsupSource, source, target, setup, workingDir string) (devSetupMove, error) {
 	if source != "" && source != target {
 		return devSetupMove{}, nil
 	}
@@ -368,24 +270,14 @@ func redeployForSupervisor(ctx context.Context, onProgress ops.ProgressCallback,
 	result, err := ops.DeploySSH(ctx, d.Client, d.ProjectID, d.SSH, *d.AuthInfo, host, host, setup, workingDir, "")
 	times.PushMillis = time.Since(pushed).Milliseconds()
 	if err != nil {
-		attempt.Error, attempt.FailureClass = err.Error(), topology.FailureClassNetwork
-		_ = workflow.RecordDeployAttempt(d.StateDir, host, attempt)
+		refusedPush(d.StateDir, host, attempt, err, "")
 		return &ops.DeployResult{TargetService: host, Status: err.Error()}
 	}
 	built := time.Now()
-	pollDeployBuild(ctx, d.Client, d.ProjectID, result, onProgress, d.LogFetcher, d.SSH, d.StateDir, "")
+	calls := KeptCallDeps{Client: d.Client, HTTPClient: d.HTTPClient, SSH: d.SSH, LogFetcher: d.LogFetcher, ProjectID: d.ProjectID, StateDir: d.StateDir, RtInfo: d.RtInfo}
+	calls.followDeploy(ctx, result, "", onProgress)
 	times.BuildMillis, times.BuildDuration = time.Since(built).Milliseconds(), result.BuildDuration
-	switch {
-	case result.Status == platform.BuildStatusDeployed:
-		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result.EndUnknown():
-		attempt.Error = deployBuildInFlightMsg
-	default:
-		attempt.Error = "deploy status " + result.Status
-		attempt.FailureClass = classifyDeployStatus(result.Status)
-	}
-	attempt.SHA, attempt.AppVersionID, attempt.Dirty = result.SHA, result.AppVersionID, result.Dirty
-	_ = workflow.RecordDeployAttempt(d.StateDir, host, attempt)
+	calls.endDeploy(ctx, sentDeploy{Target: host, Result: result, Attempt: attempt})
 	return result
 }
 
@@ -423,89 +315,9 @@ func deployListener(ctx context.Context, ssh ops.SSHDeployer, stateDir, hostname
 // zcp container (zerops@devservers-<hash>).
 const keeperUnitPrefix = "devservers-"
 
-// keeperRecordFile is the deleted keeper's record in the state directory:
-// hostname → the server it kept there.
-const keeperRecordFile = "dev-servers.json"
-
-// keeperRecord is the part of the deleted keeper's record that declares the
-// server it kept: the start the agent last made on that dev service.
-type keeperRecord struct {
-	Command     string `json:"command"`
-	Port        int    `json:"port,omitempty"`
-	HealthPath  string `json:"healthPath,omitempty"`
-	WorkDir     string `json:"workDir,omitempty"`
-	WaitSeconds int    `json:"waitSeconds,omitempty"`
-	NoHTTPProbe bool   `json:"noHttpProbe,omitempty"`
-}
-
-// readKeeperRecords reads the keeper record whole (raw entries, so the hosts
-// zcp does not touch are written back as they were); empty when there is none.
-func readKeeperRecords(stateDir string) (map[string]json.RawMessage, error) {
-	none := map[string]json.RawMessage{}
-	if stateDir == "" {
-		return none, nil
-	}
-	data, err := os.ReadFile(filepath.Join(stateDir, keeperRecordFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return none, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read the kept dev servers: %w", err)
-	}
-	var records map[string]json.RawMessage
-	if err := json.Unmarshal(data, &records); err != nil {
-		return nil, fmt.Errorf("read the kept dev servers: %w", err)
-	}
-	return records, nil
-}
-
-// readKeeperRecord is the server the deleted keeper kept on hostname; ok is
-// false when it kept none.
-func readKeeperRecord(stateDir, hostname string) (rec keeperRecord, ok bool, err error) {
-	records, err := readKeeperRecords(stateDir)
-	if err != nil || records[hostname] == nil {
-		return rec, false, err
-	}
-	if err := json.Unmarshal(records[hostname], &rec); err != nil {
-		return rec, false, fmt.Errorf("read the dev server kept on %s: %w", hostname, err)
-	}
-	return rec, strings.TrimSpace(rec.Command) != "", nil
-}
-
-// dropKeeperRecord forgets the server kept on hostname once the supervisor
-// runs it; the file goes with its last entry. Only this zcp writes the file
-// now (the keeper is retired), and a lost race leaves an entry the next
-// deploy of that host drops.
-func dropKeeperRecord(stateDir, hostname string) error {
-	records, err := readKeeperRecords(stateDir)
-	if err != nil || records[hostname] == nil {
-		return err
-	}
-	delete(records, hostname)
-	path := filepath.Join(stateDir, keeperRecordFile)
-	if len(records) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("forget the dev server kept on %s: %w", hostname, err)
-		}
-		return nil
-	}
-	data, err := json.MarshalIndent(records, "", "  ")
-	if err != nil {
-		return fmt.Errorf("forget the dev server kept on %s: %w", hostname, err)
-	}
-	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
-		return fmt.Errorf("forget the dev server kept on %s: %w", hostname, err)
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
-		return fmt.Errorf("forget the dev server kept on %s: %w", hostname, err)
-	}
-	return nil
-}
-
 // RetireDevServerKeeper removes the units an older zcp's dev-server keeper
 // left on this container: dev servers run under each dev service's supervisor
-// now, and one mechanism runs them. Its record stays until each host's deploy
-// carries the kept server onto the supervisor (carryKeptServer).
+// now, and one mechanism runs them.
 func RetireDevServerKeeper(ctx context.Context, units ops.UnitRemover) error {
 	if units == nil {
 		return nil

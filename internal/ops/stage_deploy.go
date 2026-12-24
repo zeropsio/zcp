@@ -2,7 +2,9 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -28,33 +30,31 @@ func PrepareDeploy(ctx context.Context, client platform.Client, projectID string
 	return nil
 }
 
-// A prior writer's bounded wait may have ended while its deploy continued.
+// stageVersionsWait is how long a deploy waits for the earlier ones of its service.
+const stageVersionsWait = 20 * time.Minute
+
+// waitStageVersions waits until no other process changes which version the
+// service runs. An earlier deploy can outlive the zcp that followed it.
 func waitStageVersions(ctx context.Context, client platform.Client, projectID, serviceID string) error {
-	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
-	defer cancel()
-	processes, err := client.GetProjectProcessesDirect(waitCtx, projectID)
-	if err != nil {
-		return fmt.Errorf("read stage builds: %w", err)
-	}
-	ids, err := stageVersionProcessIDs(processes, serviceID)
-	if err != nil {
-		return fmt.Errorf("wait for stage versions: %w", err)
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	for {
-		result, err := WaitProcesses(waitCtx, client, ids, nil)
+	read := func(ctx context.Context) ([]string, bool, error) {
+		processes, err := client.GetProjectProcessesDirect(ctx, projectID)
 		if err != nil {
-			return fmt.Errorf("wait for stage builds: %w", err)
+			return nil, false, fmt.Errorf("read the service's deploys: %w", err)
 		}
-		if err := waitCtx.Err(); err != nil {
-			return fmt.Errorf("wait for stage builds: %w", err)
-		}
-		if !result.TimedOut {
-			return nil
-		}
+		ids, err := stageVersionProcessIDs(processes, serviceID)
+		return ids, len(ids) == 0, err
 	}
+	ids, err := wait[[]string]{timeout: stageVersionsWait, pushes: client.Pushes, read: read}.await(ctx)
+	if !errors.Is(err, errWaitUp) {
+		return err
+	}
+	running := ""
+	if len(ids) > 0 {
+		running = " (process " + strings.Join(ids, ", ") + ")"
+	}
+	return platform.NewPlatformError(platform.ErrAPITimeout,
+		fmt.Sprintf("zcp waited %s for the earlier deploys of this service%s to end%s", stageVersionsWait, running, silentClause(err)),
+		"Read them with zerops_process, then deploy again.")
 }
 
 func stageVersionProcessIDs(processes []platform.Process, serviceID string) ([]string, error) {

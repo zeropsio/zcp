@@ -270,7 +270,7 @@ func TestPollDeployBuild_NamesTheBuildItFollowed(t *testing.T) {
 					defer cancel()
 				}
 				result := &ops.DeployResult{Status: "BUILD_TRIGGERED", TargetService: "app", TargetServiceID: "svc-1"}
-				pollDeployBuild(ctx, client, "proj-1", result, nil, nil, nil, "", "")
+				KeptCallDeps{Client: client, ProjectID: "proj-1"}.followDeploy(ctx, result, "", nil)
 				if result.AppVersionID != "av-ours" {
 					t.Errorf("AppVersionID = %q, want av-ours", result.AppVersionID)
 				}

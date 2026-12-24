@@ -20,37 +20,6 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// classifyDeployStatus maps a non-DEPLOYED platform status into the
-// topology.FailureClass that best names the failure shape:
-//
-//   - BUILD_FAILED            — build pipeline failed (compile, install,
-//     buildCommands). FailureClassBuild.
-//   - PREPARING_RUNTIME_FAILED — runtime prep failed (initCommands,
-//     prepareCommands, runtime image). The
-//     container never reached the start phase.
-//     FailureClassStart, because the recovery
-//     action is the same as a start failure
-//     (review prepareCommands / initCommands,
-//     not the build pipeline).
-//   - DEPLOY_FAILED           — generic deploy-stage failure (runtime
-//     init / startup). FailureClassStart so
-//     the LLM gets actionable wording in
-//     BuildPlan rationale rather than the
-//     content-free "Last attempt failed".
-//
-// Unknown statuses fall through to FailureClassOther — Reason still
-// carries the raw status string so the LLM has the diagnostic content.
-func classifyDeployStatus(status string) topology.FailureClass {
-	switch platform.ReadVersionStatus(status).FailedPhase() {
-	case platform.VersionPhaseBuild:
-		return topology.FailureClassBuild
-	case platform.VersionPhasePrepare, platform.VersionPhaseInit:
-		return topology.FailureClassStart
-	default:
-		return topology.FailureClassOther
-	}
-}
-
 // deployStrategyGitPush is the deploy tool strategy for git-push deploys.
 const deployStrategyGitPush = "git-push"
 
@@ -288,7 +257,7 @@ func RegisterDeploySSH(
 			if err := PrepareMateDeploy(ctx, client, projectID, stateDir, input.TargetService, rtInfo.MateEnabled); err != nil {
 				return convertError(err, WithRecoveryStatus()), nil, nil
 			}
-			return runAppVersion(ctx, KeptCallDeps{Client: client, HTTPClient: httpClient, ProjectID: projectID, StateDir: stateDir, RtInfo: rtInfo},
+			return runAppVersion(ctx, KeptCallDeps{Client: client, HTTPClient: httpClient, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rtInfo},
 				input.TargetService, input.Setup, input.AppVersion, "ssh"), nil, nil
 		}
 
@@ -515,15 +484,7 @@ func runDeploySSHZCLIPush(
 	result, err := ops.DeploySSHFromListing(ctx, client, projectID, sshDeployer, leaseDeployGit(sshDeployer, httpClient, rtInfo), *authInfo, stateDir, services,
 		input.SourceService, input.TargetService, input.Setup, input.WorkingDir, input.SHA)
 	if err != nil {
-		attempt.Error = err.Error()
-		// SSH/transport-layer failure — we never reached the build.
-		classification := classifyTransportError(err, deployStrategyZCLILabel, configFile)
-		if classification != nil {
-			attempt.FailureClass = classification.Category
-		} else {
-			attempt.FailureClass = topology.FailureClassNetwork
-		}
-		_ = workflow.RecordDeployAttempt(stateDir, input.TargetService, attempt)
+		classification := refusedPush(stateDir, input.TargetService, attempt, err, configFile)
 		// R2 (docs/spec-workflows.md §8): a self-deploy SSH failure
 		// against a never-activated buildFromGit target (no container
 		// to source from at all) can never succeed on retry — override
@@ -542,13 +503,14 @@ func runDeploySSHZCLIPush(
 	ctx = deployFollowUpContext(ctx)
 	input.RemoteURL = "" // it may carry a token, and nothing after the push needs it
 	steps := deploySSHSteps{Input: input, ConfigFile: configFile, Attempt: attempt,
-		Moved: move.sentence, MoveFailed: move.failedSentence, KeptServer: move.keptServer}
+		Moved: move.sentence, MoveFailed: move.failedSentence}
 	if superviseErr != nil {
 		steps.MoveError = superviseErr.Error()
 	}
 	kept := keepDeploySSH(ctx, result, &steps)
 	defer kept.done()
-	return finishDeploySSH(ctx, client, httpClient, sshDeployer, logFetcher, rtInfo, projectID, stateDir, steps, false, onProgress)
+	d := KeptCallDeps{Client: client, HTTPClient: httpClient, SSH: sshDeployer, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rtInfo}
+	return finishDeploySSH(ctx, d, steps, false, onProgress)
 }
 
 // keptDeploySSH is the tool of a kept deploy's record.
@@ -573,131 +535,44 @@ type deploySSHSteps struct {
 	Input      DeploySSHInput         `json:"input"`
 	ConfigFile string                 `json:"configFile,omitempty"`
 	Attempt    workflow.DeployAttempt `json:"attempt"`
-	// Moved, MoveFailed and KeptServer are the deploy's devSetupMove;
-	// MoveError is why there was none.
+	// Moved and MoveFailed are the deploy's devSetupMove; MoveError is why
+	// there was none.
 	Moved      string `json:"moved,omitempty"`
 	MoveFailed string `json:"moveFailed,omitempty"`
-	KeptServer bool   `json:"keptServer,omitempty"`
 	MoveError  string `json:"moveError,omitempty"`
+}
+
+// sent is the deploy as endDeploy takes it, once its build was followed.
+func (steps deploySSHSteps) sent(ssh ops.SSHDeployer) sentDeploy {
+	result := steps.Deploy.Result
+	shipped := sshShipped(ssh, steps.Input, result)
+	return sentDeploy{
+		Target: steps.Input.TargetService, Result: result, Attempt: steps.Attempt, Shipped: &shipped, Public: true,
+		Move: devSetupMove{sentence: steps.Moved, failedSentence: steps.MoveFailed}, MoveError: steps.MoveError,
+	}
 }
 
 // finishDeploySSH follows a pushed deploy's build to its end and does what a
 // deployed service needs after it; takenUp is a deploy another zcp began.
-func finishDeploySSH(
-	ctx context.Context,
-	client platform.Client,
-	httpClient ops.HTTPDoer,
-	sshDeployer ops.SSHDeployer,
-	logFetcher platform.LogFetcher,
-	rtInfo runtime.Info,
-	projectID, stateDir string,
-	steps deploySSHSteps,
-	takenUp bool,
-	onProgress ops.ProgressCallback,
-) *mcp.CallToolResult {
-	result, input, attempt := steps.Deploy.Result, steps.Input, steps.Attempt
-	move := devSetupMove{sentence: steps.Moved, failedSentence: steps.MoveFailed, keptServer: steps.KeptServer}
-
-	// A deploy to a pool, whatever its source, reaches only the containers
-	// the pool creates later (docs/spec-workflows.md §8 DP-7).
-	toPool := result.ReachesNewContainersOnly
-	pollTriggeredDeploy(ctx, client, projectID, result, onProgress, logFetcher, sshDeployer, stateDir, steps.ConfigFile)
-	if told := move.told(result); told != "" {
-		result.Message = told + " " + result.Message
-	}
-	if steps.MoveError != "" {
-		result.Warnings = append(result.Warnings, steps.MoveError)
-	}
-	if steer := codeVolumeSteerFor(stateDir, input.TargetService); steer != "" {
-		result.Warnings = append(result.Warnings, steer)
-	}
-
-	// L1 break-glass aftermath: a direct deploy on a push-delivering
-	// pair that shipped what the repo lacks leaves the container ahead of
-	// it — flag the standing reconcile push (spec-git-delivery-target §1.1).
-	if result.Status == platform.BuildStatusDeployed && !toPool {
-		if warn := repoDeliveryDivergenceWarning(ctx, stateDir, input.TargetService, sshShipped(sshDeployer, input, result)); warn != "" {
-			result.Warnings = append(result.Warnings, warn)
-		}
-	}
-
-	switch {
-	case result.Status == platform.BuildStatusDeployed && toPool:
-		// The pool is no app runtime (PS-1/PS-2): no public access is decided
-		// on it, no dev server asked for, no code volume filled.
-		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-	case result.Status == platform.BuildStatusDeployed:
-		attempt.SucceededAt = time.Now().UTC().Format(time.RFC3339)
-		// Plan 2: activate L7 subdomain for dev/stage/simple/standard/
-		// local-stage modes on first deploy (idempotent via ops.Subdomain's
-		// check-before-enable). Runs before RecordDeployAttempt so the
-		// result payload surfaces SubdomainAccessEnabled + SubdomainURL
-		// alongside the deploy outcome. Whether something listens is the
-		// dev-server supervisor's word when the target runs one.
-		listening := deployListener(ctx, sshDeployer, stateDir, input.TargetService, result)
-		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, input.TargetService, result, listening...)
-		move.settle(stateDir, input.TargetService, listening, result)
-		fillCodeVolumeAfterDeploy(ctx, sshDeployer, stateDir, input.TargetService, result)
-	case result.EndUnknown():
-		// In-flight (B23): the build is still running at poll timeout, not
-		// failed. Record without a FailureClass so the envelope doesn't
-		// say "last attempt failed" and direct a redeploy on top of it.
-		attempt.Error = deployBuildInFlightMsg
-	default:
-		attempt.Error = fmt.Sprintf("deploy status %s", result.Status)
-		attempt.FailureClass = classifyDeployStatus(result.Status)
-	}
-	recordEndedDeploy(stateDir, input.TargetService, attempt, result, takenUp)
-
-	// F10 fix (round-3 audit): default container SSH zerops_deploy was
-	// the sole deploy path returning raw *ops.DeployResult — the F5
-	// `WorkSessionState` lifecycle signal was already on every other
-	// deploy path (deploy_local, deploy_batch, deploy_git_push,
-	// deploy_local_git, verify, record-deploy) but not here. The
-	// asymmetry meant container agents had to call status after every
-	// deploy to discover whether auto-close fired; local agents got the
-	// signal inline. Wrap to match.
+func finishDeploySSH(ctx context.Context, d KeptCallDeps, steps deploySSHSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+	result := steps.Deploy.Result
+	d.followDeploy(ctx, result, steps.ConfigFile, onProgress)
+	sent := steps.sent(d.SSH)
+	sent.TakenUp = takenUp
+	d.endDeploy(ctx, sent)
 	return jsonResult(deploySSHResponse{
 		DeployResult:     result,
-		WorkSessionState: sessionAnnotationsForRuntime(stateDir, rtInfo),
-		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rtInfo),
-		Pages:            deployPages(ctx, sshDeployer, stateDir, rtInfo, input.SourceService),
+		WorkSessionState: sessionAnnotationsForRuntime(d.StateDir, d.RtInfo),
+		Envelope:         freshEnvelope(ctx, d.StateDir, d.Client, d.ProjectID, d.RtInfo),
+		Pages:            deployPages(ctx, d.SSH, d.StateDir, d.RtInfo, steps.Input.SourceService),
 	})
-}
-
-// pollTriggeredDeploy is pollDeployBuild for a triggered SSH deploy, single or
-// batched. A deploy to a pool, whatever its source, reaches only the
-// containers the pool creates later (docs/spec-workflows.md §8 DP-7): no
-// container of the pool is "the" pool, so nothing is probed by its service
-// hostname (PS-3), and the finished result says what the build changed
-// (sayPoolImageOnly), naming the source when it is a lease of that pool.
-func pollTriggeredDeploy(
-	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	result *ops.DeployResult,
-	onProgress ops.ProgressCallback,
-	logFetcher platform.LogFetcher,
-	sshDeployer ops.SSHDeployer,
-	stateDir, configFile string,
-) {
-	if !result.ReachesNewContainersOnly {
-		pollDeployBuild(ctx, client, projectID, result, onProgress, logFetcher, sshDeployer, stateDir, configFile)
-		return
-	}
-	pollDeployBuild(ctx, client, projectID, result, onProgress, logFetcher, nil, stateDir, configFile)
-	var ownLease string
-	if lease, fromLease := leaseOf(stateDir, result.SourceService); fromLease && lease.Pool == result.TargetService {
-		ownLease = lease.Alias
-	}
-	sayPoolImageOnly(result, result.TargetService, ownLease)
 }
 
 // sayPoolImageOnly rewrites what a finished deploy to a pool tells the agent,
 // whatever its source: the build changed the pool's image, it updated no
 // container, and existing ones — a lease the deploy came from included
 // (lease, empty for any other source) — keep their version until the pool is
-// rolled out. pollDeployBuild's own wording ("Successfully deployed", a
+// rolled out. followDeploy's own wording ("Successfully deployed", a
 // verify pointer) speaks of a running service and does not apply to a pool.
 // Releasing and acquiring again can hand back the same outdated container,
 // so only the rollout puts free containers on this version.

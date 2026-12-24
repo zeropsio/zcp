@@ -31,7 +31,7 @@ var versionWordAnswers = []struct {
 		var said string
 		synctest.Test(t, func(t *testing.T) {
 			result := &ops.DeployResult{Status: "BUILD_TRIGGERED", TargetService: versionWordService.Name, TargetServiceID: versionWordService.ID}
-			pollDeployBuild(t.Context(), versionWordClient(word, time.Now()), "proj-1", result, nil, versionWordLogs(time.Now()), nil, "", "")
+			KeptCallDeps{Client: versionWordClient(word, time.Now()), LogFetcher: versionWordLogs(time.Now()), ProjectID: "proj-1"}.followDeploy(t.Context(), result, "", nil)
 			class := ""
 			if c := result.FailureClassification; c != nil {
 				class = string(c.Category)
@@ -42,7 +42,7 @@ var versionWordAnswers = []struct {
 		return said
 	}},
 	{"attempt a deploy records", func(_ *testing.T, word platform.VersionStatus) string {
-		return string(classifyDeployStatus(word.String()))
+		return string(failedPhaseClass(ops.FailedPhase(&platform.AppVersionEvent{Status: word})))
 	}},
 	{"git push that followed its integration build", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()

@@ -10,8 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -685,92 +683,6 @@ func TestDeployListener_SupervisorReportsListener(t *testing.T) {
 	}
 }
 
-// TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor (orchestrator
-// decision B, review hole 4b): the dev server an older zcp's keeper kept on a
-// dev service still comes back after zcp deploys it. The deploy of a dev
-// service with a keeper record and no supervisor carries the move — the two
-// lines, the kept server declared from the record — so the supervisor starts
-// it with no extra redeploy; the record goes only after that, and a failed
-// deploy keeps it.
-func TestDeploy_KeptDevServer_ComesBackUnderTheSupervisor(t *testing.T) {
-	t.Parallel()
-	const record = `{
-  "appdev": {"hostname": "appdev", "command": "bun --watch index.ts", "port": 3000, "healthPath": "/health", "container": "c-1", "startedAt": "2026-10-13T10:00:00Z"},
-  "apidev": {"hostname": "apidev", "command": "go run .", "port": 8080, "container": "c-2", "startedAt": "2026-10-13T10:00:00Z"}
-}`
-	for _, tc := range []struct{ tool, build string }{
-		{"zerops_deploy", "ACTIVE"}, {"zerops_deploy", platform.BuildStatusBuildFailed.String()}, {"zerops_deploy_batch", "ACTIVE"},
-	} {
-		build := tc.build
-		t.Run(tc.tool+" "+build, func(t *testing.T) {
-			t.Parallel()
-			// The batch's pre-flight reads the dev setup from the source mount
-			// beside the state directory.
-			root := t.TempDir()
-			dir := filepath.Join(root, ".zcp", "state")
-			if err := os.MkdirAll(filepath.Join(root, "appdev"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(root, "appdev", "zerops.yml"), []byte(todaysDevSetup), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
-				Hostname: "appdev", Mode: topology.PlanModeDev, BootstrapSession: "sess1",
-				BootstrappedAt: "2026-10-13", PrimarySetupName: "dev", FirstDeployedAt: "2026-10-13T09:00:00Z",
-			}); err != nil {
-				t.Fatalf("WriteServiceMeta: %v", err)
-			}
-			recordPath := filepath.Join(dir, "dev-servers.json")
-			if err := os.WriteFile(recordPath, []byte(record), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
-					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
-				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.ReadVersionStatus(build), Sequence: 2}})
-			c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup}
-			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
-			src := DevsupSource{}
-			args := map[string]any{"targetService": "appdev", "setup": "dev"}
-			if tc.tool == "zerops_deploy" {
-				RegisterDeploySSH(srv, mock, okHTTP, "proj-1", c, authInfo, nil, runtime.Info{}, dir, testDeployEngine(t), nil, src)
-			} else {
-				RegisterDeployBatch(srv, mock, okHTTP, "proj-1", c, authInfo, nil, runtime.Info{InContainer: true}, dir, testDeployEngine(t), nil, src)
-				args = map[string]any{"targets": []any{args}}
-			}
-
-			text := getTextContent(t, callTool(t, srv, tc.tool, args))
-			if c.Deploys != 1 {
-				t.Fatalf("deploys = %d, want the one asked for: %s", c.Deploys, text)
-			}
-			d, err := devsup.ParseDeclaration([]byte(c.Declaration))
-			if err != nil || len(d.Servers) != 1 || d.Servers[0].Name != "appdev" || d.Servers[0].Command != "bun --watch index.ts" || d.Servers[0].Port != 3000 || d.Servers[0].Cwd != "." {
-				t.Fatalf("declaration = %s (%v), want the kept server", c.Declaration, err)
-			}
-			if !strings.Contains(c.YAML, "start: zcp-devsup run") || strings.Contains(c.YAML, ops.DevsupAsset) {
-				t.Errorf("the deploy did not put the dev setup under the supervisor:\n%s", c.YAML)
-			}
-			after, _ := os.ReadFile(recordPath)
-			if build == platform.BuildStatusBuildFailed.String() {
-				if string(after) != record {
-					t.Errorf("a failed deploy dropped the keeper record:\n%s", after)
-				}
-				return
-			}
-			if c.Status("appdev") != devsup.StatusRunning {
-				t.Errorf("kept server after the deploy = %q, want running under the supervisor", c.Status("appdev"))
-			}
-			if !strings.Contains(text, `declared \"appdev\", the dev server zcp kept there`) {
-				t.Errorf("the deploy does not say what changed: %s", text)
-			}
-			if strings.Contains(string(after), `"appdev"`) || !strings.Contains(string(after), `"apidev"`) {
-				t.Errorf("record after the deploy = %s, want appdev's entry gone and apidev's kept", after)
-			}
-		})
-	}
-}
-
 // recordingUnits records the unit prefixes removed.
 type recordingUnits struct {
 	removed []string
@@ -783,28 +695,12 @@ func (u *recordingUnits) RemoveUnits(_ context.Context, prefix string) error {
 }
 
 // TestRetireDevServerKeeper (TEST-PLAN E1 #14, orchestrator decision B): an
-// upgraded zcp removes the deleted keeper's devservers- units and nothing
-// else; its dev-servers.json record stays until each host's deploy moves the
-// kept server onto the supervisor.
+// upgraded zcp removes the deleted keeper's devservers- units and nothing else.
 func TestRetireDevServerKeeper(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	kept := filepath.Join(dir, "dev-servers.json")
-	other := filepath.Join(dir, "services.json")
-	for _, f := range []string{kept, other} {
-		if err := os.WriteFile(f, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	units := &recordingUnits{}
 	if err := RetireDevServerKeeper(context.Background(), units); err != nil {
 		t.Fatalf("RetireDevServerKeeper: %v", err)
-	}
-	if _, err := os.Stat(kept); err != nil {
-		t.Errorf("startup removed the keeper record of hosts not on the supervisor yet: %v", err)
-	}
-	if _, err := os.Stat(other); err != nil {
-		t.Errorf("another state file went with it: %v", err)
 	}
 	if !slices.Equal(units.removed, []string{"devservers-"}) {
 		t.Errorf("units removed = %q, want the keeper's devservers- units", units.removed)

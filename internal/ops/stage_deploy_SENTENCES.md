@@ -1,6 +1,7 @@
 # Stage deploys and the preview probe
 
 - SL-PENDING — A stage writer waits for any live build or version deployment of that service, including one a previous writer's wait left running.
+- SL-UNANSWERED — A deploy waiting for an earlier one of its service waits on when Zerops does not answer a read, and names that deploy's process if it never ends. Breaks: one lost read refuses a deploy that only had to wait.
 - SL-HEALTH — A preview's probe through its private hostname passes only with an HTTP 2xx or 3xx response from its readiness path. Breaks: a preview answering 404 passes its check.
 - SL-VERSION — A preview's probe is unavailable when its candidate was not active throughout the request or its active version could not be read. Breaks: a check passes on another version than the one it built.
 - SL-PRIVATE — A part with no HTTP port passes on its active candidate with no request. Breaks: a worker's preview fails for want of an address it never serves.

@@ -6,7 +6,6 @@
  "cmd/zcp-devsup": 7.3,
  "cmd/zcp-ingest": 0,
  "cmd/zcp-launch-live": 0,
- "cmd/zcp-recipe-patch": 0,
  "cmd/zcp-recipe-sim": 1.7,
  "cmd/zcp/analyze": 0,
  "e2e": 1,

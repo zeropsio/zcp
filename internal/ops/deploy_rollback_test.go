@@ -28,21 +28,22 @@ func TestReactivateAppVersion_Backup_Reactivates(t *testing.T) {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})
 
-	result, err := reactivated(client)(ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-old"))
+	put, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-old")
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion: %v", err)
 	}
-	if result.Status != platform.BuildStatusDeployed {
-		t.Errorf("Status = %q, want %q", result.Status, platform.BuildStatusDeployed)
+	version, err := put.Follow(context.Background(), client)
+	if err != nil {
+		t.Fatalf("Follow: %v", err)
 	}
-	if result.AppVersionID != "av-old" {
-		t.Errorf("AppVersionID = %q, want av-old", result.AppVersionID)
+	if !version.Status.Runs() || version.ID != "av-old" {
+		t.Errorf("version = %s %s, want av-old running", version.ID, version.Status)
 	}
-	if result.TargetService != "appstage" {
-		t.Errorf("TargetService = %q, want appstage", result.TargetService)
+	if put.Result.AppVersionID != "av-old" || put.Result.TargetService != "appstage" {
+		t.Errorf("result names %q on %q, want av-old on appstage", put.Result.AppVersionID, put.Result.TargetService)
 	}
-	if !strings.Contains(result.Message, "av-old") || !strings.Contains(result.Message, "appstage") || !strings.Contains(result.Message, "without a rebuild") {
-		t.Errorf("Message = %q, want it to name the appVersion, target, and without-a-rebuild", result.Message)
+	if !strings.Contains(put.Done, "av-old") || !strings.Contains(put.Done, "appstage") || !strings.Contains(put.Done, "without a rebuild") {
+		t.Errorf("Done = %q, want it to name the appVersion, target, and without-a-rebuild", put.Done)
 	}
 
 	if len(client.CapturedRedeployAppVersion) != 1 {
@@ -228,15 +229,5 @@ func TestAppVersionCandidates_PropagatesError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "boom") {
 		t.Errorf("err = %q, want it to wrap the underlying platform error", err.Error())
-	}
-}
-
-// reactivated follows what a started re-activation answered to its end.
-func reactivated(client platform.Client) func(*Reactivation, error) (*DeployResult, error) {
-	return func(put *Reactivation, err error) (*DeployResult, error) {
-		if err != nil {
-			return nil, err
-		}
-		return put.Follow(context.Background(), client)
 	}
 }

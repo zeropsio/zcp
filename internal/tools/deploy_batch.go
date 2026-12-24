@@ -14,7 +14,6 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
-	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -262,7 +261,7 @@ func (d batchDeployer) preflight(ctx context.Context, t ops.DeployBatchTarget) (
 // deploy runs the targets as one batch and applies each entry's post-deploy
 // steps: its deploy attempt, its supervisor's dev server, its public
 // access. An entry whose target is a pool takes none of the last two and says
-// it reaches only containers the pool creates later (pollTriggeredDeploy,
+// it reaches only containers the pool creates later (tellRunning,
 // docs/spec-workflows.md §8 DP-7); one whose source is a lease alias pushes
 // from that container (ops.DeployBatchSSH, DP-1). services is the call's one
 // listing the entries resolve from; nil: each entry lists them.
@@ -297,87 +296,49 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 		}
 	}
 
+	calls := KeptCallDeps{Client: d.client, HTTPClient: d.httpClient, SSH: d.sshDeployer, LogFetcher: d.logFetcher, ProjectID: d.projectID, StateDir: d.stateDir, RtInfo: d.rtInfo}
+	steps := func(t ops.DeployBatchTarget, attemptedAt string) deploySSHSteps {
+		return deploySSHSteps{
+			Input:      DeploySSHInput{SourceService: t.SourceService, TargetService: t.TargetService, Setup: t.Setup, WorkingDir: t.WorkingDir, SHA: t.SHA},
+			ConfigFile: t.ConfigFile,
+			Attempt:    workflow.DeployAttempt{AttemptedAt: attemptedAt, Setup: t.Setup, Strategy: deployStrategyZCLILabel},
+			Moved:      moves[t.TargetService].sentence, MoveFailed: moves[t.TargetService].failedSentence, MoveError: warnings[t.TargetService],
+		}
+	}
 	var keptMu sync.Mutex
 	kept := map[string]*keptCall{}
-	pollFn := func(c context.Context, r *ops.DeployResult, cb ops.ProgressCallback, lf platform.LogFetcher, s ops.SSHDeployer) {
-		t := byTarget[r.TargetService]
+	follow := func(ctx context.Context, sent *ops.DeployResult, onProgress ops.ProgressCallback) {
+		t := byTarget[sent.TargetService]
 		if d.keep {
-			c = keptAlone(c)
-			move := moves[t.TargetService]
-			call := keepDeploySSH(c, r, &deploySSHSteps{
-				Input:      DeploySSHInput{SourceService: t.SourceService, TargetService: t.TargetService, Setup: t.Setup, WorkingDir: t.WorkingDir, SHA: t.SHA},
-				ConfigFile: t.ConfigFile,
-				Attempt:    workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Setup: t.Setup, Strategy: deployStrategyZCLILabel},
-				Moved:      move.sentence, MoveFailed: move.failedSentence, KeptServer: move.keptServer, MoveError: warnings[t.TargetService],
-			})
+			ctx = keptAlone(ctx)
+			keep := steps(t, time.Now().UTC().Format(time.RFC3339))
+			call := keepDeploySSH(ctx, sent, &keep)
 			keptMu.Lock()
 			kept[t.TargetService] = call
 			keptMu.Unlock()
 		}
-		pollTriggeredDeploy(c, d.client, d.projectID, r, cb, lf, s, d.stateDir, t.ConfigFile)
+		calls.followDeploy(ctx, sent, t.ConfigFile, onProgress)
 	}
 
 	result := ops.DeployBatchSSH(
 		ctx, d.client, d.projectID, d.sshDeployer, leaseDeployGit(d.sshDeployer, d.httpClient, d.rtInfo), authVal, d.stateDir, services,
-		targets, d.logFetcher, onProgress, pollFn,
+		targets, onProgress, follow,
 	)
 
-	// Record one DeployAttempt per entry (parity with every other deploy
-	// path) AND auto-enable subdomain for successes. Without the attempt
-	// recording the auto-close gate, FirstDeployedAt, and needsDeploy were
-	// all blind to batch deploys (P0-5). Best-effort, per-target.
+	// One entry after another, because entries can share a repository and its code volume.
 	for i := range result.Entries {
 		entry := &result.Entries[i]
-		attempt := workflow.DeployAttempt{
-			AttemptedAt: entry.StartedAt,
-			Setup:       entry.Target.Setup,
-			Strategy:    deployStrategyZCLILabel,
+		ended := steps(entry.Target, entry.StartedAt)
+		if entry.Err != nil {
+			refusedPush(d.stateDir, entry.Target.TargetService, ended.Attempt, entry.Err, entry.Target.ConfigFile)
+			continue
 		}
-		switch {
-		case entry.Error != "":
-			// Kickoff/transport failure (build never started).
-			attempt.Error = entry.Error
-			classification := classifyTransportError(entry.Err, deployStrategyZCLILabel, entry.Target.ConfigFile)
-			if classification != nil {
-				attempt.FailureClass = classification.Category
-			} else {
-				attempt.FailureClass = topology.FailureClassNetwork
-			}
-		case entry.Result != nil && entry.Result.Status == platform.BuildStatusDeployed && entry.Result.ReachesNewContainersOnly:
-			// The pool is no app runtime (PS-1/PS-2): no public access is
-			// decided on it and no dev server asked for (DP-7).
-			attempt.SucceededAt = entry.EndedAt
-		case entry.Result != nil && entry.Result.Status == platform.BuildStatusDeployed:
-			attempt.SucceededAt = entry.EndedAt
-			// Whether something listens is the dev-server supervisor's
-			// word when the target runs one.
-			listening := deployListener(ctx, d.sshDeployer, d.stateDir, entry.Result.TargetService, entry.Result)
-			ensurePublicAccess(ctx, d.client, d.httpClient, d.projectID, d.stateDir, entry.Result.TargetService, entry.Result, listening...)
-			moves[entry.Target.TargetService].settle(d.stateDir, entry.Target.TargetService, listening, entry.Result)
-		case entry.Result != nil && entry.Result.EndUnknown():
-			// In-flight (B23): the build is still running — record the
-			// attempt without a FailureClass so the gate doesn't read it
-			// as failed and direct a redeploy on top of an in-flight build.
-			attempt.Error = deployBuildInFlightMsg
-		case entry.Result != nil:
-			attempt.Error = fmt.Sprintf("deploy status %s", entry.Result.Status)
-			attempt.FailureClass = classifyDeployStatus(entry.Result.Status)
-		}
-		if entry.Result != nil {
-			if told := moves[entry.Target.TargetService].told(entry.Result); told != "" {
-				entry.Result.Message = told + " " + entry.Result.Message
-			}
-			if w := warnings[entry.Target.TargetService]; w != "" {
-				entry.Result.Warnings = append(entry.Result.Warnings, w)
-			}
-			attempt.SHA = entry.Result.SHA
-			attempt.AppVersionID = entry.Result.AppVersionID
-			attempt.Dirty = entry.Result.Dirty
-		}
-		_ = workflow.RecordDeployAttempt(d.stateDir, entry.Target.TargetService, attempt)
+		ended.Deploy.Result = entry.Result
+		sent := ended.sent(d.sshDeployer)
+		sent.EndedAt, sent.StandUp = entry.EndedAt, !d.keep
+		calls.endDeploy(ctx, sent)
 		kept[entry.Target.TargetService].done()
 	}
-
 	return result
 }
 

@@ -382,8 +382,9 @@ func putUp(version string, takenUp bool) func(*testing.T, *deployEndProject) any
 			p.client.WithError("RedeployAppVersion", platform.NewPlatformError(platform.ErrInvalidZeropsYml, "run.start: unknown field", "Fix zerops.yaml."))
 		}
 		if !takenUp {
-			return resultText(t, runAppVersion(t.Context(), KeptCallDeps{Client: p.client, HTTPClient: okHTTP, LogFetcher: p.logs, ProjectID: "proj-1", StateDir: p.stateDir, RtInfo: runtime.Info{InContainer: true}},
-				"appstage", "prod", version, "ssh"))
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterDeploySSH(srv, p.client, okHTTP, "proj-1", p.ssh("appstage"), deployEndAuth, p.logs, runtime.Info{InContainer: true}, p.stateDir, testDeployEngine(t), nil, DevsupSource{})
+			return getTextContent(t, callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appstage", "setup": "prod", "appVersion": version}))
 		}
 		steps := appVersionSteps{Target: "appstage", Attempt: deployEndAttempt(deployStrategyRollbackLabel), Put: &ops.Reactivation{
 			Result:  &ops.DeployResult{Mode: "ssh", TargetService: "appstage", TargetServiceID: "svc-stage", AppVersionID: "av-old"},
@@ -467,7 +468,42 @@ func (door deployDoor) told(t *testing.T, end deployEnd) map[string]any {
 	return told
 }
 
-// witness: internal/tools/deploy_poll.go | result.FailedPhase = string(phase) → result.FailedPhase = ""
+// DE-CAUSE — Every door names the phase that failed and shows its log.
+// witness: internal/tools/deploy_git_push.go | ended.BuildLogs, ended.RuntimeLogs → ended.BuildLogs, nil
+func TestDeployEnds_DECause_EveryDoorNamesTheSame(t *testing.T) {
+	causes := map[string]string{
+		"BUILD_VALIDATION_FAILED": "class build, the build's log", "BUILD_FAILED": "class build, the build's log", "BUILDING, its pipeline marked failed": "class build, the build's log",
+		"PREPARING_RUNTIME_FAILED": "class start, the build's log", "DEPLOY_FAILED": "class start, the container's log", "CANCELED": "no class",
+	}
+	for _, end := range deployEnds {
+		want, fails := causes[end.name]
+		if !fails {
+			continue
+		}
+		for _, door := range deployDoors {
+			told := door.told(t, end)
+			if told["cannot"] != nil {
+				continue
+			}
+			cause := "no class"
+			if classified, _ := told["failureClassification"].(map[string]any); classified != nil {
+				cause = fmt.Sprintf("class %v", classified["category"])
+				if told["buildLogs"] != nil {
+					cause += ", the build's log"
+				}
+				if told["runtimeLogs"] != nil {
+					cause += ", the container's log"
+				}
+			}
+			if cause != want {
+				t.Errorf("%s, %s: %s, want %s", end.name, door.name, cause, want)
+			}
+		}
+	}
+}
+
+// DE-TABLE — Every door tells an end as stored.
+// witness: internal/tools/deploy_end.go | version.Status.String(), string(phase) → version.Status.String(), ""
 func TestDeployEnds_DETable_EveryDoorTellsAnEndAsStored(t *testing.T) {
 	const file = "testdata/deploy_ends.jsonl"
 	var now strings.Builder

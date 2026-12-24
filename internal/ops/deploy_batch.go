@@ -119,9 +119,8 @@ func DeployBatchSSH(
 	stateDir string,
 	services []platform.ServiceStack,
 	targets []DeployBatchTarget,
-	logFetcher platform.LogFetcher,
 	onProgress ProgressCallback,
-	pollBuild func(context.Context, *DeployResult, ProgressCallback, platform.LogFetcher, SSHDeployer),
+	pollBuild func(context.Context, *DeployResult, ProgressCallback),
 ) *DeployBatchResult {
 	startedAt := time.Now()
 	batchID := fmt.Sprintf("batch-%d", startedAt.UnixNano())
@@ -177,7 +176,7 @@ func DeployBatchSSH(
 				return
 			}
 			if pollBuild != nil {
-				pollBuild(ctx, result, onProgress, logFetcher, sshDeployer)
+				pollBuild(ctx, result, onProgress)
 			}
 			entry.Result = result
 		}(i, t)

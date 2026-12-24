@@ -218,7 +218,7 @@ own git CLI.
 
 ### Build Polling
 
-`pollDeployBuild()` is shared — extracted to `tools/deploy_poll.go`. Works identically for both modes. `sshDeployer` can be nil (WaitSSHReady skipped).
+`followDeploy()` (`tools/deploy_poll.go`) and `endDeploy()` (`tools/deploy_end.go`) are shared: every door that sends code follows its build and tells its end through them, in both modes. `sshDeployer` can be nil (WaitSSHReady skipped).
 
 ---
 

@@ -23,31 +23,21 @@ func deployFollowUpContext(ctx context.Context) context.Context {
 
 const buildContainerSource = "build_container"
 
-// pollDeployBuild polls build status after deploy trigger and updates result in-place.
-// sshDeployer can be nil (local mode) — WaitSSHReady is skipped when nil.
-// stateDir is used to resolve ServiceMeta for the target so the post-success
-// next-action pointer can branch on (mode, runtimeClass) — empty stateDir
-// is acceptable (recipe-authoring scaffolds, freshly-imported services
-// without a bootstrap session); next_actions falls back to generic
-// `zerops_verify` guidance in that path. configFile is the repo's config
-// file name the failure classification's text names ("" keeps it).
-func pollDeployBuild(
-	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	result *ops.DeployResult,
-	onProgress ops.ProgressCallback,
-	logFetcher platform.LogFetcher,
-	sshDeployer ops.SSHDeployer,
-	stateDir, configFile string,
-) {
+// followDeploy waits for the build of a sent deploy and tells in result how it
+// ended. An empty configFile keeps the config file's usual name in the advice.
+// A deploy to a pool reaches only the containers the pool creates later, so
+// none is probed by the pool's hostname (docs/spec-workflows.md §8 DP-7, PS-3).
+func (d KeptCallDeps) followDeploy(ctx context.Context, result *ops.DeployResult, configFile string, onProgress ops.ProgressCallback) {
 	if result.TargetServiceID == "" {
 		return
 	}
-
-	event, err := ops.PollBuild(ctx, client, result, onProgress)
+	version, err := ops.PollBuild(ctx, d.Client, result, onProgress)
+	if version != nil {
+		result.AppVersionID, result.BuildStatus = version.ID, version.Status.String()
+	}
 	var pushEnded *ops.PushEndedError
-	if errors.As(err, &pushEnded) {
+	switch {
+	case errors.As(err, &pushEnded):
 		// zcli's own exit, before Zerops showed a build: the deploy failed
 		// with zcli's words (BW-PUSH-END).
 		result.Status = deployStatusPushFailed
@@ -55,150 +45,75 @@ func pollDeployBuild(
 		result.Message = pushEnded.Error()
 		result.Suggestion = "Zerops showed no build of this deploy: fix what zcli names and deploy again. When zcli says Zerops did not answer, read zerops_events first: a build of this version may still start."
 		result.NextActions = result.Suggestion
-		if event != nil {
-			result.AppVersionID = event.ID
-			result.BuildStatus = event.Status.String()
-		}
-		return
-	}
-	if err != nil {
-		// Timeout, cancellation or a refused read — keep the BUILD_TRIGGERED status,
-		// naming the build that runs on so the client follows it.
+	case err != nil:
+		// The build runs on: the result keeps BUILD_TRIGGERED and names it, so
+		// the caller follows it.
 		build := "the build of this deploy"
-		if event != nil {
-			result.AppVersionID = event.ID
-			result.BuildStatus = event.Status.String()
-			build += " (app version " + event.ID + ")"
+		if version != nil {
+			build += " (app version " + version.ID + ")"
 		}
 		cut := waitCutBy(ctx, err, build, fmt.Sprintf(`zerops_process action="wait" service=%q`, result.TargetService))
 		result.TimedOut, result.Refused = cut.TimedOut, cut.Refused
+	case version.Status.Runs():
+		result.BuildDuration = calcBuildDuration(version)
+		d.tellRunning(ctx, result, version)
+	default:
+		result.BuildDuration = calcBuildDuration(version)
+		d.tellFailedEnd(ctx, result, version, configFile, 50)
+	}
+}
+
+// tellRunning writes into result that version runs on its target: only what
+// Zerops told, with no claim that the app answers. The next tool is named by
+// NextActions alone, because the message cannot tell a dev server that is
+// still to be started from an app that runs (invariant DS-01).
+func (d KeptCallDeps) tellRunning(ctx context.Context, result *ops.DeployResult, version *platform.AppVersionEvent) {
+	result.Status = platform.BuildStatusDeployed
+	result.MonitorHint = ""
+	switch {
+	case result.SHA != "" && result.Dirty:
+		// "deployed commit X" would claim exactly X's tree shipped
+		// (docs/spec-workflows.md §4.9).
+		result.Message = fmt.Sprintf("recorded: HEAD %s + uncommitted changes → %s (appVersion %s)",
+			shortSHA(result.SHA), result.TargetService, version.ID)
+	case result.SHA != "":
+		result.Message = fmt.Sprintf("deployed %s → %s (appVersion %s)",
+			shortSHA(result.SHA), result.TargetService, version.ID)
+	default:
+		result.Message = fmt.Sprintf("Successfully deployed to %s.", result.TargetService)
+	}
+	if result.SourceService == result.TargetService {
+		result.Message += " New container replaced old — prior SSH sessions are gone."
+	}
+	mode, class := resolveDeployTargetTopology(d.StateDir, result.TargetService, result.TargetServiceType)
+	result.NextActions = deploySuccessNextActions(result, mode, class)
+	if d.LogFetcher != nil {
+		// A build that runs can still have warned, for example of missing deployFiles.
+		if warnings := ops.FetchBuildWarnings(ctx, d.Client, d.LogFetcher, d.ProjectID, version, 100); len(warnings) > 0 {
+			result.BuildLogs, result.BuildLogsSource = warnings, buildContainerSource
+		}
+	}
+	if result.ReachesNewContainersOnly {
+		var ownLease string
+		if lease, fromLease := leaseOf(d.StateDir, result.SourceService); fromLease && lease.Pool == result.TargetService {
+			ownLease = lease.Alias
+		}
+		sayPoolImageOnly(result, result.TargetService, ownLease)
 		return
 	}
-
-	result.AppVersionID = event.ID
-	result.BuildStatus = event.Status.String()
-	result.BuildDuration = calcBuildDuration(event)
-
-	if event.Status.Runs() {
-		result.Status = platform.BuildStatusDeployed
-		result.MonitorHint = ""
-		// Post-deploy message is runtime-class-agnostic and strategy-agnostic
-		// (invariant DS-01, plans/dev-server-canonical-primitive.md):
-		// reports only what the platform told us, no liveness claims, no
-		// next-tool pointer. The next-tool pointer is OWNED exclusively by
-		// `result.NextActions` (set below via deploySuccessNextActions,
-		// which IS mode-aware: deferred-start runtimes are pointed at
-		// dev_server start first; everything else at the verify tool).
-		// The Message previously trailed a verify-tool pointer — that hint
-		// contradicted NextActions on dev-mode dynamic runtimes and
-		// produced the verify-before-dev-server 502 trap seen in 10+ eval
-		// runs across the 20260517-20260519 suite. Single source of truth
-		// for next-tool now lives on NextActions; pinned by
-		// TestDeployPostMessageHonesty.
-		// A dirty working tree is recorded as HEAD plus uncommitted changes.
-		// Deploy history is held in ZCP attempts, never in git tags.
-		switch {
-		case result.SHA != "" && result.Dirty:
-			// A dirty working-tree deploy never claims "deployed commit
-			// X" — that implies exactly X's tree shipped, which a dirty
-			// tree contradicts (docs/spec-workflows.md §4.9).
-			result.Message = fmt.Sprintf("recorded: HEAD %s + uncommitted changes → %s (appVersion %s)",
-				shortSHA(result.SHA), result.TargetService, event.ID)
-		case result.SHA != "":
-			result.Message = fmt.Sprintf("deployed %s → %s (appVersion %s)",
-				shortSHA(result.SHA), result.TargetService, event.ID)
-		default:
-			result.Message = fmt.Sprintf("Successfully deployed to %s.", result.TargetService)
-		}
-		if result.SourceService == result.TargetService {
-			// Strategy-agnostic fact: a self-deploy replaces the container,
-			// which drops any prior SSH sessions. Agents holding open sessions
-			// from before the deploy need to reconnect. Appended after every
-			// message shape — under GLC-1/2 a container self-deploy always
-			// has a repo, so SHA is set and the default branch never runs.
-			result.Message += " New container replaced old — prior SSH sessions are gone."
-		}
-		mode, class := resolveDeployTargetTopology(stateDir, result.TargetService, result.TargetServiceType)
-		result.NextActions = deploySuccessNextActions(result, mode, class)
-		// Fetch build warnings/errors even on success (best-effort).
-		// Surfaces issues like silent build failures, missing deployFiles output.
-		if logFetcher != nil {
-			// Limit=100: client-side tag filter is already scoping to this
-			// build; 100 is comfortable headroom for chatty builds.
-			buildWarnings := ops.FetchBuildWarnings(ctx, client, logFetcher, projectID, event, 100)
-			if len(buildWarnings) > 0 {
-				result.BuildLogs = buildWarnings
-				result.BuildLogsSource = buildContainerSource
-			}
-		}
-		if sshDeployer != nil {
-			if err := ops.WaitSSHReady(ctx, sshDeployer, result.TargetService); err != nil {
-				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Deployed, but %s", err.Error()))
-			} else {
-				result.SSHReady = true
-				root := ""
-				if meta, _ := workflow.FindServiceMeta(stateDir, result.TargetService); meta != nil {
-					root = meta.WorkingDirFor(result.TargetService)
-				}
-				result.NextActions = deployNextActionsFor(ctx, sshDeployer, root, result, mode, class)
-			}
-		}
-	} else {
-		// Any non-ACTIVE status is a failure — preserve actual API status.
-		result.Status = event.Status.String()
-		phase := event.Status.FailedPhase()
-		result.FailedPhase = string(phase)
-		if logFetcher != nil {
-			// Fetch logs from the right container based on failure phase.
-			// BUILD_FAILED + PREPARING_RUNTIME_FAILED: the build's log has the
-			// stderr (the prepare phase logs under the build's tag).
-			// DEPLOY_FAILED: runtime container has the initCommand stderr.
-			if event.Status.Is(platform.BuildStatusDeployFailed) {
-				// Anchor the runtime log fetch to the current container's
-				// creation so stale crashes from a previous deploy's
-				// container do not bleed in.
-				creation := containerCreationAnchor(event)
-				result.RuntimeLogs = ops.FetchRuntimeLogs(ctx, client, logFetcher, projectID, result.TargetServiceID, creation, 50)
-				if len(result.RuntimeLogs) > 0 {
-					result.RuntimeLogsSource = "runtime_container"
-				}
-			} else {
-				result.BuildLogs = ops.FetchBuildLogs(ctx, client, logFetcher, projectID, event, 50)
-				if len(result.BuildLogs) > 0 {
-					result.BuildLogsSource = buildContainerSource
-				}
-			}
-		}
-		hasLogs := len(result.BuildLogs) > 0 || len(result.RuntimeLogs) > 0
-		// Classifier reads phase + logs and emits the structured guidance.
-		// It is the SINGLE OWNER of deploy-failure guidance (P7) — agents read
-		// failureClassification FIRST (ticket E2). Best-effort: nil only when no
-		// phase maps (e.g. CANCELED). buildLogs / runtimeLogs / failedPhase
-		// remain on the response for diagnostic depth — classification is the
-		// hint, not a replacement.
-		if phase != "" {
-			result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
-				Phase:       ops.DeployFailurePhase(phase),
-				Strategy:    "", // strategy already drove which deploy path got us here; classifier only needs it for transport
-				BuildLogs:   result.BuildLogs,
-				RuntimeLogs: result.RuntimeLogs,
-				ConfigFile:  configFile,
-			})
-		}
-		// Suggestion / NextActions are sourced from the classifier owner when
-		// it produced a classification, so the three response fields never
-		// diverge (the buildLogs-contradiction class, eval 20260505-151844).
-		// The hand-authored fallback covers only the no-classification case
-		// (CANCELED / unknown status — no phase, hence no baseline).
-		if result.FailureClassification != nil && result.FailureClassification.SuggestedAction != "" {
-			result.Suggestion = result.FailureClassification.SuggestedAction
-			result.NextActions = result.FailureClassification.SuggestedAction
-		} else {
-			result.Suggestion = deploySuggestionForStatus(event.Status, hasLogs)
-			result.NextActions = deployNextActionForStatus(event.Status, hasLogs)
-		}
+	if d.SSH == nil {
+		return
 	}
+	if err := ops.WaitSSHReady(ctx, d.SSH, result.TargetService); err != nil {
+		result.Warnings = append(result.Warnings, fmt.Sprintf("Deployed, but %s", err.Error()))
+		return
+	}
+	result.SSHReady = true
+	root := ""
+	if meta, _ := workflow.FindServiceMeta(d.StateDir, result.TargetService); meta != nil {
+		root = meta.WorkingDirFor(result.TargetService)
+	}
+	result.NextActions = deployNextActionsFor(ctx, d.SSH, root, result, mode, class)
 }
 
 // deployStatusPushFailed is a deploy whose zcli push failed after its upload

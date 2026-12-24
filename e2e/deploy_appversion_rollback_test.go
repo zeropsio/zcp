@@ -162,12 +162,12 @@ func TestE2E_DeployAppVersionRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion(A): %v", err)
 	}
-	result, err := put.Follow(ctx, h.client)
+	version, err := put.Follow(ctx, h.client)
 	if err != nil {
 		t.Fatalf("follow the rollback: %v", err)
 	}
-	if result.Status != platform.BuildStatusDeployed {
-		t.Fatalf("rollback result.Status = %s, want %s", result.Status, platform.BuildStatusDeployed)
+	if !version.Status.Runs() {
+		t.Fatalf("the rollback ended %s, want the version running", version.Status)
 	}
 
 	// No stack.build process against this service created after T0 — a

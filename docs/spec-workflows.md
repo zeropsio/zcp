@@ -893,10 +893,11 @@ Deploy modes (self-deploy vs cross-deploy) are orthogonal to workflow modes and 
 
 **Simple mode**: Deploy → auto-starts → verify.
 
-**Deploy status classification** (`classifyDeployStatus` in `internal/tools/deploy_ssh.go` + `ClassifyDeployFailure` in `internal/ops/deploy_failure.go`):
+**Deploy status classification** (`tellFailedEnd` in `internal/tools/deploy_end.go` + `ClassifyDeployFailure` in `internal/ops/deploy_failure.go`):
 - `ACTIVE` → pass
-- `READY_TO_DEPLOY` → fail: "container didn't start — check start command, ports, env vars"
-- Other status → fail: "check zerops_logs severity=error"
+- `BUILD_FAILED`, `BUILD_VALIDATION_FAILED`, `PREPARING_RUNTIME_FAILED` → fail with the build's log
+- `DEPLOY_FAILED` → fail with the runtime log: the new container did not start
+- `CANCELED` → no failed phase and no log: a person stopped the deploy
 - Subdomain access check for services with ports
 
 `JavaScript heap out of memory` in build logs is a build memory failure
