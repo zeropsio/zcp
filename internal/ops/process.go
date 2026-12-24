@@ -397,9 +397,10 @@ func dedupeNonEmpty(ids []string) []string {
 }
 
 // isWaitTimeout reports whether an error means "still in flight, not a failure":
-// the PollProcess API_TIMEOUT or the total-budget context deadline.
+// the PollProcess API_TIMEOUT, the total-budget context deadline, or a caller
+// that ended its wait.
 func isWaitTimeout(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
 	}
 	var pe *platform.PlatformError

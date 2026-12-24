@@ -90,7 +90,7 @@ func TestWaitProcesses_BWEach_TellsEachEndAsItComes(t *testing.T) {
 	})
 }
 
-// witness: internal/ops/handback.go | if p.AppVersion != nil && p.AppVersion.ID == build.ID { → if p.AppVersion != nil {
+// witness: internal/ops/handback.go | if p.AppVersion == nil || p.AppVersion.ID != build.ID { → if p.AppVersion == nil {
 func TestPollBuild_BWBuildID_NamesTheProcessThatDrivesTheBuild(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -98,14 +98,15 @@ func TestPollBuild_BWBuildID_NamesTheProcessThatDrivesTheBuild(t *testing.T) {
 			WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuilding.Status(), Sequence: 2}}).
 			WithProjectProcesses([]platform.Process{
 				{ID: "p-other", ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: "av-9"}},
-				{ID: "p-ours", ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: "av-2"}},
+				{ID: "p-ours", ActionName: "stack.build", Status: "RUNNING", AppVersion: &platform.ProcessAppVersion{ID: "av-2"},
+					ServiceStacks: []platform.ServiceStackRef{{ID: "svc-build", Name: "buildapi"}, {ID: "svc-1", Name: "api"}}},
 			})
 		var told [][]StartedProcess
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		ctx = WithHandBack(ctx, func(p []StartedProcess) { told = append(told, p) })
 		_, _ = PollBuild(ctx, mock, &DeployResult{TargetServiceID: "svc-1", buildFrom: 2}, nil)
-		if len(told) != 1 || !slices.Equal(told[0], []StartedProcess{{ProcessID: "p-ours", Action: "stack.build"}}) {
+		if len(told) != 1 || !slices.Equal(told[0], []StartedProcess{{ProcessID: "p-ours", Action: "stack.build", Status: "RUNNING", Service: "api", AppVersionID: "av-2"}}) {
 			t.Errorf("told %v, want p-ours once", told)
 		}
 	})

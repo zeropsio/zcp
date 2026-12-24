@@ -487,7 +487,7 @@ func pollImportProcesses(
 		if proc := &result.Processes[i]; proc.ProcessID != "" {
 			ids = append(ids, proc.ProcessID)
 			followed = append(followed, proc)
-			started = append(started, ops.StartedProcess{ProcessID: proc.ProcessID, Action: strings.TrimSpace(proc.ActionName + " " + proc.Service)})
+			started = append(started, ops.StartedProcess{ProcessID: proc.ProcessID, Action: proc.ActionName, Status: proc.Status, Service: proc.Service})
 		}
 	}
 	ops.TellStarted(ctx, started...)

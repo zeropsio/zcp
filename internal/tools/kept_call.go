@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/ops"
 )
 
 const (
@@ -176,6 +178,19 @@ func (k *keptCall) steps(v any) error {
 		return fmt.Errorf("the record of this %s call does not read: %w", k.record.Tool, err)
 	}
 	return nil
+}
+
+// keptAlone has the next call kept in ctx named by its own processes: the calls
+// of a batch run beside each other in one call that hands all of them back.
+func keptAlone(ctx context.Context) context.Context {
+	if ctx.Value(handedCallKey{}) == nil {
+		return ctx
+	}
+	alone := &handedCall{}
+	return ops.WithHandBack(context.WithValue(ctx, handedCallKey{}, alone), func(processes []ops.StartedProcess) {
+		alone.name(processes)
+		ops.TellStarted(ctx, processes...)
+	})
 }
 
 // done drops the record: the call's last steps are over.

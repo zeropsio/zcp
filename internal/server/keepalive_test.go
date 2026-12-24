@@ -399,3 +399,35 @@ func TestKeepAlive_ObjectProgressToken_KeepsServing(t *testing.T) {
 		}
 	})
 }
+
+// witness: internal/server/keepalive.go | if stream.ended { → if false && stream.ended {
+func TestKeepAlive_KA1_ACallThatGoesOnAfterItsAnswerSendsNoProgress(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mcp.NewServer(&mcp.Implementation{Name: "zcp", Version: "test"}, nil)
+		serveKeepAlive(srv, time.Hour, 0)
+		goesOn := make(chan error, 1)
+		mcp.AddTool(srv, &mcp.Tool{Name: "hands_back"}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			building := &mcp.ProgressNotificationParams{ProgressToken: req.Params.GetProgressToken(), Message: "Build: BUILDING"}
+			_ = req.Session.NotifyProgress(ctx, building)
+			go func() {
+				time.Sleep(time.Second)
+				goesOn <- req.Session.NotifyProgress(context.WithoutCancel(ctx), building)
+			}()
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "started"}}}, nil, nil
+		})
+		session, log := connect(t, srv)
+		params := &mcp.CallToolParams{Name: "hands_back", Arguments: map[string]any{}}
+		params.SetProgressToken("deploy-4")
+		if _, err := session.CallTool(t.Context(), params); err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		if err := <-goesOn; err != nil {
+			t.Errorf("the call that goes on met %v", err)
+		}
+		synctest.Wait()
+		if sent := log.progressValues(); len(sent) != 1 {
+			t.Errorf("the client got %d notifications, want the one before the answer", len(sent))
+		}
+	})
+}

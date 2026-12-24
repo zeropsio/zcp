@@ -2,19 +2,25 @@ package ops
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// StartedProcess is a process a call started at Zerops and has not seen end.
+// StartedProcess is a process a call started at Zerops and has not seen end,
+// with the status it had when the call named it.
 type StartedProcess struct {
 	ProcessID string `json:"processId"`
-	Action    string `json:"action,omitempty"`
+	Action    string `json:"actionName,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Service   string `json:"service,omitempty"`
+	// AppVersionID is the version a build makes; a process that builds none has none.
+	AppVersionID string `json:"appVersionId,omitempty"`
 }
 
-// handBack is a call whose caller asked for the process ids instead of the
-// end: tell gets them once, as soon as they are known.
+// handBack is a call that may answer with its process ids instead of the end:
+// tell gets them once, as soon as they are known.
 type handBack struct {
 	mu   sync.Mutex
 	told bool
@@ -23,19 +29,14 @@ type handBack struct {
 
 type handBackKey struct{}
 
-// WithHandBack marks a call that hands its processes back
+// WithHandBack marks a call that may hand its processes back
 // (docs/spec-workflows.md §3.6): tell gets the processes of the call's action
 // once, and the call goes on to its end.
 func WithHandBack(ctx context.Context, tell func([]StartedProcess)) context.Context {
 	return context.WithValue(ctx, handBackKey{}, &handBack{tell: tell})
 }
 
-// HandsBack reports whether the call hands its processes back (WithHandBack).
-func HandsBack(ctx context.Context) bool {
-	return ctx.Value(handBackKey{}) != nil
-}
-
-// TellStarted names the processes of the call's action to a call that hands
+// TellStarted names the processes of the call's action to a call that may hand
 // them back. The first processes named are the answer; every other call, and
 // a later one, does nothing.
 func TellStarted(ctx context.Context, processes ...StartedProcess) {
@@ -50,6 +51,40 @@ func TellStarted(ctx context.Context, processes ...StartedProcess) {
 	if first {
 		h.tell(processes)
 	}
+}
+
+// handGroup has the parts of one call that run beside each other named
+// together: the call hears of their processes once each part has named its own
+// or ended.
+type handGroup struct {
+	mu    sync.Mutex
+	open  int
+	named [][]StartedProcess
+}
+
+func newHandGroup(parts int) *handGroup {
+	return &handGroup{open: parts, named: make([][]StartedProcess, parts)}
+}
+
+// part is the ctx of part i of the call ctx, and the func that says it ended.
+func (g *handGroup) part(ctx context.Context, i int) (context.Context, func()) {
+	if ctx.Value(handBackKey{}) == nil {
+		return ctx, func() {}
+	}
+	var once sync.Once
+	tell := func(processes []StartedProcess) {
+		once.Do(func() {
+			g.mu.Lock()
+			g.named[i] = processes
+			g.open--
+			last := g.open == 0
+			g.mu.Unlock()
+			if last {
+				TellStarted(ctx, slices.Concat(g.named...)...)
+			}
+		})
+	}
+	return WithHandBack(ctx, tell), func() { tell(nil) }
 }
 
 // tellBuildStarted is TellStarted for a build: a deploy sees its app version,
@@ -71,9 +106,16 @@ func tellBuildStarted(ctx context.Context, client platform.Client, build *platfo
 		return
 	}
 	for _, p := range processes {
-		if p.AppVersion != nil && p.AppVersion.ID == build.ID {
-			TellStarted(ctx, StartedProcess{ProcessID: p.ID, Action: p.ActionName})
-			return
+		if p.AppVersion == nil || p.AppVersion.ID != build.ID {
+			continue
 		}
+		started := StartedProcess{ProcessID: p.ID, Action: p.ActionName, Status: p.Status, AppVersionID: build.ID}
+		for _, s := range p.ServiceStacks {
+			if s.ID == build.ServiceStackID {
+				started.Service = s.Name
+			}
+		}
+		TellStarted(ctx, started)
+		return
 	}
 }

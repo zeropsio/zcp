@@ -9,8 +9,9 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// processWaitAnswer bounds one action="wait" call: a message from the person
-// reaches the agent only between two calls, so a longer wait would hold it.
+// processWaitAnswer bounds one action="wait" call where no server says that the
+// person wrote: a message reaches the agent only between two calls, so a longer
+// wait would hold it (HandedCalls.holdWait).
 var processWaitAnswer = time.Minute
 
 // ProcessInput is the input type for zerops_process.
@@ -25,7 +26,7 @@ type ProcessInput struct {
 func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_process",
-		Description: "Check, wait for, or cancel async work. Mutating tools wait unless follow=false. action=\"wait\": service=<hostname> waits its running processes, or names its last one once all ended, also for a call cut off before its answer; processId/processIds: specific ones. timedOut=true: still running after a minute, wait again. action=\"cancel\" stops a pending, uploading, waiting or building process; action=\"status\" (default) reads one.",
+		Description: "Check, wait for, or cancel async work. Mutating tools wait unless follow=false. action=\"wait\": service=<hostname> waits its running processes, or names its last one once all ended, also for a call cut off before its answer; processId/processIds: specific ones. timedOut=true: still running when the wait ended, wait again. action=\"cancel\" stops a pending, uploading, waiting or building process; action=\"status\" (default) reads one.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Wait for, check, or cancel async process",
 			IdempotentHint:  true,
@@ -54,8 +55,8 @@ func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) 
 				result *ops.WaitResult
 				err    error
 			)
-			wctx, cancel := context.WithTimeout(ctx, processWaitAnswer)
-			defer cancel()
+			wctx, end := handedCallsOf(ctx).holdWait(ctx)
+			defer end()
 			if input.Service != "" {
 				result, err = ops.WaitServiceSettled(wctx, client, projectID, input.Service, onProgress)
 			} else {
@@ -68,7 +69,7 @@ func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) 
 			if err != nil {
 				return convertError(err), nil, nil
 			}
-			return waitWithHanded(ctx, result), nil, nil
+			return waitWithHanded(wctx, result), nil, nil
 		case "cancel":
 			result, err := ops.CancelProcess(ctx, client, input.ProcessID)
 			if err != nil {

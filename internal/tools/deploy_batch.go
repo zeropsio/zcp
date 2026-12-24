@@ -70,7 +70,7 @@ func RegisterDeployBatch(
 		"Per-target failures do NOT cancel siblings — each target runs to completion independently. " +
 		"Response aggregates per-target results so you can apply targeted fixes without rolling back the cluster."
 
-	mcp.AddTool(srv, &mcp.Tool{
+	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_deploy_batch",
 		Description: desc,
 		Annotations: &mcp.ToolAnnotations{
@@ -302,6 +302,7 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 	pollFn := func(c context.Context, r *ops.DeployResult, cb ops.ProgressCallback, lf platform.LogFetcher, s ops.SSHDeployer) {
 		t := byTarget[r.TargetService]
 		if d.keep {
+			c = keptAlone(c)
 			move := moves[t.TargetService]
 			call := keepDeploySSH(c, r, &deploySSHSteps{
 				Input:      DeploySSHInput{SourceService: t.SourceService, TargetService: t.TargetService, Setup: t.Setup, WorkingDir: t.WorkingDir, SHA: t.SHA},

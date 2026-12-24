@@ -172,7 +172,7 @@ func ReactivateAppVersion(
 	}
 	return &Reactivation{
 		Result:  &DeployResult{TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: appVersionID},
-		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName},
+		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName, Status: proc.Status, Service: hostname},
 		Done:    fmt.Sprintf("re-activated appVersion %s on %s without a rebuild (stack.deploy.backup)", appVersionID, hostname),
 	}, nil
 }

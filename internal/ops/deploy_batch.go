@@ -135,10 +135,13 @@ func DeployBatchSSH(
 
 	entries := make([]DeployBatchEntryResult, len(targets))
 	var wg sync.WaitGroup
+	together := newHandGroup(len(targets))
 	for i, t := range targets {
 		wg.Add(1)
+		ctx, ended := together.part(ctx, i)
 		go func(idx int, tgt DeployBatchTarget) {
 			defer wg.Done()
+			defer ended()
 			entry := DeployBatchEntryResult{
 				Target:    tgt,
 				StartedAt: time.Now().UTC().Format(time.RFC3339),

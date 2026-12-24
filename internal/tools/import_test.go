@@ -144,7 +144,8 @@ func TestImportTool_PFHandBackAll_NamesEveryProcess(t *testing.T) {
 			"content": "services:\n  - hostname: api\n    type: nodejs@20\n  - hostname: db\n    type: postgresql@16\n"}))
 		var handed handedAnswer
 		if err := json.Unmarshal([]byte(text), &handed); err != nil || !slices.Equal(handed.Processes, []ops.StartedProcess{
-			{ProcessID: "hb-import-1", Action: "stack.create api"}, {ProcessID: "hb-import-2", Action: "stack.create db"},
+			{ProcessID: "hb-import-1", Action: "stack.create", Status: "PENDING", Service: "api"},
+			{ProcessID: "hb-import-2", Action: "stack.create", Status: "PENDING", Service: "db"},
 		}) {
 			t.Errorf("answer %s, want both processes", text)
 		}

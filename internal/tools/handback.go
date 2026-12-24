@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,7 +20,8 @@ const followArg = "follow"
 
 // addFollowedTool registers a tool whose action runs on in processes at
 // Zerops, in both modes of docs/spec-workflows.md §3.6: a call follows them to
-// their end, and one with follow=false hands their ids back (HandedCalls).
+// their end or to a message of the person's, and one with follow=false hands
+// their ids back at once (HandedCalls).
 func addFollowedTool[In any](srv *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, any]) {
 	schema, _ := tool.InputSchema.(*jsonschema.Schema)
 	if schema == nil {
@@ -30,7 +32,7 @@ func addFollowedTool[In any](srv *mcp.Server, tool *mcp.Tool, handler mcp.ToolHa
 		}
 		schema = inferred
 	}
-	schema.Properties[followArg] = flexBoolSchema("false: answer at once with the process ids; zerops_process action=wait brings the end. Default true: hold until the end.")
+	schema.Properties[followArg] = flexBoolSchema("false: answer at once with the process ids; zerops_process action=wait brings the end. Default true: hold until the end, or until the person writes.")
 	tool.InputSchema = schema
 	mcp.AddTool(srv, tool, handler)
 }
@@ -52,13 +54,31 @@ func followOf(req mcp.Request) (bool, error) {
 	return follow.Bool(), nil
 }
 
-// handedCall is a call that handed its processes back and goes on without its
+// handedCall is a call that may hand its processes back and go on without its
 // caller. answer is set once done is closed.
 type handedCall struct {
 	processIDs []string
 	done       chan struct{}
 	answer     *mcp.CallToolResult
 	kept       *keptCall
+}
+
+// name gives the call the ids by which a wait finds it.
+func (c *handedCall) name(processes []ops.StartedProcess) {
+	for _, p := range processes {
+		c.processIDs = append(c.processIDs, p.ProcessID)
+	}
+	c.kept.name(c.processIDs)
+}
+
+// over reports whether the call ended.
+func (c *handedCall) over() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
 }
 
 type handedCallKey struct{}
@@ -70,19 +90,24 @@ type HandedCalls struct {
 	// (keepCall); Finishers go on with a kept call, by its tool.
 	StateDir, ProjectID string
 	Finishers           map[string]Finisher
-	// Go runs a call that hands its processes back, off its caller's path:
-	// the server's background work, so its exit waits for the call's last
-	// steps too. nil is a goroutine nothing waits for.
+	// Go runs what goes on off a caller's path, a call that handed its
+	// processes back among it: the server's background work, so its exit waits
+	// for the call's last steps too. nil is a goroutine nothing waits for.
 	Go        func(func())
 	byProcess sync.Map
+	// Unread is the file where the Mate's server names a person's message its
+	// agent has not read yet (UnreadFile). Empty: nobody says that one waits.
+	Unread   string
+	answered answeredMessage
 }
 
 type handedCallsKey struct{}
 
-// Middleware answers a tool call with follow=false its processes and runs it
-// on (handBack), and gives every call the server's handed calls, so a later
-// wait on their processes brings their results. A middleware inside it sees
-// the whole call, its end included; one outside sees the hand-over.
+// Middleware answers a tool call its processes and runs it on (handBack): with
+// follow=false at once, else when the person writes meanwhile. It gives every
+// call the server's handed calls, so a later wait on their processes brings
+// their results. A middleware inside it sees the whole call, its end included;
+// one outside sees the hand-over.
 func (h *HandedCalls) Middleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		ctx = context.WithValue(ctx, handedCallsKey{}, h)
@@ -90,10 +115,10 @@ func (h *HandedCalls) Middleware(next mcp.MethodHandler) mcp.MethodHandler {
 		if err != nil {
 			return convertError(err), nil
 		}
-		if follow {
+		if _, call := req.(*mcp.CallToolRequest); follow && (h.Unread == "" || !call) {
 			return next(ctx, method, req)
 		}
-		return h.handBack(ctx, func(ctx context.Context) (mcp.Result, error) { return next(ctx, method, req) })
+		return h.handBack(ctx, follow, func(ctx context.Context) (mcp.Result, error) { return next(ctx, method, req) })
 	}
 }
 
@@ -107,9 +132,33 @@ func handedCallsOf(ctx context.Context) *HandedCalls {
 
 // handedAnswer is the answer of a call that handed its processes back.
 type handedAnswer struct {
+	// HandedBack is always true: by it a reader tells this answer from the
+	// call's own, which comes at the end.
+	HandedBack  bool                 `json:"handedBack"`
 	Processes   []ops.StartedProcess `json:"processes"`
 	Message     string               `json:"message"`
 	NextActions string               `json:"nextActions"`
+}
+
+// handedAnswerOf words a hand-back its caller asked for, or its person wrote
+// into. wait is the call that brings the end.
+func handedAnswerOf(processes []ops.StartedProcess, wait string, wrote bool) handedAnswer {
+	answer := handedAnswer{
+		HandedBack:  true,
+		Processes:   processes,
+		Message:     "Started, not ended. zcp follows it on and does what the change needs after it.",
+		NextActions: wait + " answers its end and this call's result.",
+	}
+	if wrote {
+		answer.Message = "The person wrote while this call ran. " + answer.Message
+		answer.NextActions = answerFirst + answer.NextActions
+	}
+	return answer
+}
+
+// waitCallFor is the call that brings the end of processes ids.
+func waitCallFor(ids []string) string {
+	return fmt.Sprintf(`zerops_process action="wait" processIds=["%s"]`, strings.Join(ids, `","`))
 }
 
 // run is Go, or a goroutine nothing waits for.
@@ -121,31 +170,36 @@ func (h *HandedCalls) run(f func()) {
 	h.Go(f)
 }
 
-// handBack runs call on and answers its processes as soon as they are
-// known. The rest of the call — the wait and what the change needs after it —
-// goes on in zcp, and its answer waits for zerops_process action=wait. A call
-// that ends before it names a process (refused, nothing to do) answers as any
-// other. A caller gone before a process is named ends the call with it.
-func (h *HandedCalls) handBack(ctx context.Context, call func(context.Context) (mcp.Result, error)) (mcp.Result, error) {
+// handBack runs call on and answers its processes once they are known: at
+// once, or with follow when a message of the person's comes before the end.
+// The rest of the call — the wait and what the change needs after it — goes on
+// in zcp, and its answer waits for zerops_process action=wait. A call that
+// ends first (refused, nothing to do, nobody wrote) answers as any other. A
+// caller gone before the hand-back ends the call with it.
+func (h *HandedCalls) handBack(ctx context.Context, follow bool, call func(context.Context) (mcp.Result, error)) (mcp.Result, error) {
 	handed := &handedCall{done: make(chan struct{})}
+	answered := h.answered.last()
 	started := make(chan []ops.StartedProcess, 1)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	unlink := context.AfterFunc(ctx, cancel)
-	runCtx = context.WithValue(runCtx, handedCallKey{}, handed)
-	runCtx = ops.WithHandBack(runCtx, func(processes []ops.StartedProcess) {
+	goOnAlone := func() {
 		unlink()
-		for _, p := range processes {
-			handed.processIDs = append(handed.processIDs, p.ProcessID)
-		}
-		handed.kept.name(handed.processIDs)
 		for _, id := range handed.processIDs {
 			h.byProcess.Store(id, handed)
+		}
+		h.run(func() { <-handed.done })
+	}
+	runCtx = context.WithValue(runCtx, handedCallKey{}, handed)
+	runCtx = ops.WithHandBack(runCtx, func(processes []ops.StartedProcess) {
+		handed.name(processes)
+		if !follow {
+			goOnAlone()
 		}
 		started <- processes
 	})
 	var result mcp.Result
 	var err error
-	h.run(func() {
+	go func() {
 		defer cancel()
 		defer close(handed.done)
 		result, err = call(runCtx)
@@ -154,17 +208,20 @@ func (h *HandedCalls) handBack(ctx context.Context, call func(context.Context) (
 		} else if err != nil {
 			handed.answer = convertError(err)
 		}
-	})
+	}()
+	var processes []ops.StartedProcess
 	select {
-	case processes := <-started:
-		return jsonResult(handedAnswer{
-			Processes:   processes,
-			Message:     "Started, not ended. zcp follows it on and does what the change needs after it.",
-			NextActions: fmt.Sprintf("zerops_process action=\"wait\" processIds=[\"%s\"] answers its end and this call's result.", strings.Join(handed.processIDs, `","`)),
-		}), nil
+	case processes = <-started:
 	case <-handed.done:
+	}
+	if processes == nil || follow && !h.personWrote(ctx, answered, handed.done) {
+		<-handed.done
 		return result, err
 	}
+	if follow {
+		goOnAlone()
+	}
+	return jsonResult(handedAnswerOf(processes, waitCallFor(handed.processIDs), follow)), nil
 }
 
 // waitAnswer is the answer of zerops_process action=wait: the processes, and
@@ -176,11 +233,12 @@ type waitAnswer struct {
 
 // waitWithHanded adds to a settled wait the result of each call that handed
 // back processes, all of which the wait saw end. The call still has its last
-// steps to do then, so its result is waited for while the wait's call holds.
+// steps to do then, so its result is waited for until ctx ends; a wait that
+// ends before it names the processes to wait on again.
 func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolResult {
 	answer := waitAnswer{WaitResult: waited}
 	if !waited.Settled {
-		return jsonResult(answer)
+		return jsonResult(answer.cutBy(ctx))
 	}
 	ended := make([]string, 0, len(waited.Processes))
 	for _, p := range waited.Processes {
@@ -189,6 +247,7 @@ func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolRe
 	calls := handedCallsOf(ctx)
 	calls.TakeUp(ctx)
 	var seen []*handedCall
+	var goesOn []string
 	for _, id := range ended {
 		v, _ := calls.byProcess.Load(id)
 		handed, ok := v.(*handedCall)
@@ -199,11 +258,32 @@ func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolRe
 		seen = append(seen, handed)
 		select {
 		case <-handed.done:
-			answer.Results = append(answer.Results, answerText(handed.answer))
 		case <-ctx.Done():
 		}
+		if !handed.over() {
+			goesOn = append(goesOn, handed.processIDs...)
+			continue
+		}
+		answer.Results = append(answer.Results, answerText(handed.answer))
 	}
-	return jsonResult(answer)
+	if len(goesOn) > 0 {
+		waited.Settled, waited.TimedOut, waited.Pending = false, true, goesOn
+		waited.Message += " zcp still does the last steps of the call that started " + strings.Join(goesOn, ", ") + "; wait again for its result."
+	}
+	return jsonResult(answer.cutBy(ctx))
+}
+
+// cutBy has an unsettled wait that ended because the person wrote say so.
+func (a waitAnswer) cutBy(ctx context.Context) waitAnswer {
+	if a.Settled || !errors.Is(context.Cause(ctx), errPersonWrote) {
+		return a
+	}
+	again := "call this wait again."
+	if len(a.Pending) > 0 {
+		again = waitCallFor(a.Pending) + " waits on."
+	}
+	a.Message = "The person wrote during this wait; the work goes on. " + answerFirst + again
+	return a
 }
 
 // answerText is a tool result's text, as JSON.

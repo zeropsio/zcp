@@ -228,8 +228,7 @@ func boolPtr(b bool) *bool { return &b }
 // buildProgressCallback returns an ops.ProgressCallback wired to MCP progress
 // notifications if the client provided a progressToken. Returns nil otherwise.
 func buildProgressCallback(ctx context.Context, req *mcp.CallToolRequest) ops.ProgressCallback {
-	// A call that handed its processes back has answered: no progress after it.
-	if req == nil || req.Params == nil || ops.HandsBack(ctx) {
+	if req == nil || req.Params == nil {
 		return nil
 	}
 	token := req.Params.GetProgressToken()

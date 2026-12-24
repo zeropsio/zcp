@@ -29,7 +29,8 @@ const keepAliveGap = time.Second
 // passed since the stream's last notification. send numbers every progress
 // notification on the call's token — the keep-alive's, a build poll's
 // percentage, a tool's own — 1, 2, 3, so the values rise as MCP requires, and
-// records when the last one went out.
+// records when the last one went out. A call that handed its processes back
+// goes on after its answer: from then on send lets none of its progress out.
 func keepAlive(interval, gap time.Duration) (receive, send mcp.Middleware) {
 	receive = func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -46,7 +47,7 @@ func keepAlive(interval, gap time.Duration) (receive, send mcp.Middleware) {
 			beat := startHeartbeat(ctx, call.Session, token, interval)
 			result, err := next(ctx, method, req)
 			beat.stop()
-			if last := stream.lastSent(); !last.IsZero() {
+			if last := stream.end(); !last.IsZero() {
 				if wait := gap - time.Since(last); wait > 0 {
 					select {
 					case <-time.After(wait):
@@ -68,6 +69,9 @@ func keepAlive(interval, gap time.Duration) (receive, send mcp.Middleware) {
 			// Held across the send, so the wire order is the numbering order.
 			stream.mu.Lock()
 			defer stream.mu.Unlock()
+			if stream.ended {
+				return nil, nil // a notification has no result, and this one is not sent
+			}
 			stream.n++
 			numbered := *params
 			numbered.Progress, numbered.Total = stream.n, 0
@@ -83,20 +87,22 @@ func keepAlive(interval, gap time.Duration) (receive, send mcp.Middleware) {
 const methodProgress = "notifications/progress"
 
 // progressStream is one tools/call's progress notifications: how many went
-// out and when the last one did.
+// out, when the last one did, and whether the call is answered.
 type progressStream struct {
-	mu   sync.Mutex
-	n    float64
-	last time.Time
+	mu    sync.Mutex
+	n     float64
+	last  time.Time
+	ended bool
 }
 
 type progressStreamKey struct{}
 
-// lastSent is when the stream's last notification went out, zero when none
-// did.
-func (s *progressStream) lastSent() time.Time {
+// end lets no further notification out and answers when the last one went,
+// zero when none did.
+func (s *progressStream) end() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ended = true
 	return s.last
 }
 

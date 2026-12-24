@@ -24,7 +24,7 @@ func handBackServer(client platform.Client) *mcp.Server {
 	return srv
 }
 
-// witness: internal/tools/handback.go | if follow { → if follow || !follow {
+// witness: internal/tools/handback.go | if !follow { → if follow {
 // witness: internal/tools/handback.go | answer.Results = append(answer.Results, answerText(handed.answer)) → _ = answerText(handed.answer)
 func TestHandBack_PFHandBack_AnswersTheIdsAndTheWaitBringsTheResult(t *testing.T) {
 	t.Parallel()
