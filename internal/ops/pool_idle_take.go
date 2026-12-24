@@ -79,7 +79,7 @@ func (e *LeasePoolFullError) releaseIdle(ctx context.Context, d LeaseDeps) (Idle
 	since := u.now.Add(-leaseIdleAfter)
 	for _, v := range u.yours {
 		liveness := livenessOf(v)
-		if v.Unverified || v.Repo == "" || !liveness.idle(u.now) || !releasable(v) || !v.onlyHere.none() {
+		if v.Unverified || v.Repo == "" || !liveness.idle(u.now) || !releasable(v) {
 			continue
 		}
 		idle := agoText(u.now.Sub(liveness.last))

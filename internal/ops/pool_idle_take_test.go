@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -82,7 +81,7 @@ func daysAgo(n float64) time.Time {
 }
 
 // witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && facts.onlyHere.none() → return releasable(v)
-// witness: internal/ops/pool_idle_take.go | || !releasable(v) || !v.onlyHere.none() { → || !releasable(v) {
+// witness: internal/ops/pool_idle_take.go | && facts.onlyHere.none() → && facts.onlyHere != nil
 func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -94,7 +93,6 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 		connections int
 		here        []string // what only the copy holds, as its read answers it
 		hereExit    int
-		later       []string // here, once the acquire read it a first time
 		unread      bool
 		talks       bool
 		unknown     bool
@@ -108,7 +106,6 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 		{name: "unpushed commit", changed: daysAgo(3), unpushed: 1},
 		{name: "stash", changed: daysAgo(3), here: []string{"refs/stash"}},
 		{name: "uploads git ignores", changed: daysAgo(3), here: []string{"!! uploads/"}},
-		{name: "uploads put there meanwhile", changed: daysAgo(3), later: []string{"!! uploads/"}},
 		{name: "what git ignores was not read", changed: daysAgo(3), hereExit: 128},
 		{name: "ignored, and an install or a build writes it again", changed: daysAgo(3), take: true, here: []string{
 			"!! node_modules/", "!! apps/web/node_modules/", "!! next-env.d.ts", "!! .next/", "!! storage/cache/", "!! public/app/",
@@ -134,7 +131,6 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 						return !tt.talks && lease.AcquiredAt != "" && since.Equal(daysAgo(1))
 					}
 				}
-				var reads atomic.Int32
 				p.deps.SSH = &ctxSSH{fn: func(_ context.Context, host, command string) ([]byte, error) {
 					changed := tt.changed
 					if host == "apipool-9" {
@@ -146,12 +142,8 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 					case tt.unread:
 						return nil, errors.New("checkout unavailable")
 					case command == leaseActivityCommand():
-						here := tt.here
-						if reads.Add(1) > 1 && tt.later != nil {
-							here = tt.later
-						}
 						answer := idleAnswer(changed, tt.files, tt.unpushed, time.Time{}, tt.connections)
-						return []byte(strings.Replace(answer, onlyHerePart(0), onlyHerePart(tt.hereExit, here...), 1)), nil
+						return []byte(strings.Replace(answer, onlyHerePart(0), onlyHerePart(tt.hereExit, tt.here...), 1)), nil
 					case command == leaseUnpushedCommand():
 						return []byte("0"), nil
 					}

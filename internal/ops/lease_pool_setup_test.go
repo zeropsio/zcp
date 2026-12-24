@@ -167,8 +167,8 @@ func (h *heldBack) run() {
 
 // witness: internal/ops/lease_pool_setup.go | if len(lag) == 0 { → if len(lag) != 0 {
 // witness: internal/ops/lease_pool_setup.go | d.Warm.spawn(func() { → func(run func()) { run() }(func() {
-// witness: internal/ops/lease_pool_setup.go | if kept.Version != active.ID { → if false {
-// witness: internal/ops/lease_pool_setup.go | if kept.Version != active.ID { → if true {
+// witness: internal/ops/lease_pool_setup.go | rollOut := func() { rollOutPool(context.WithoutCancel(ctx), d, rp) } → rollOut := func() {}
+// witness: internal/ops/lease_pool_setup.go | writePoolSetupCheck(d.StateDir, pool, poolSetupCheck{Main: head, Version: active.ID}) → _ = head
 func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

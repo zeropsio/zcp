@@ -75,8 +75,8 @@ func writePoolSetupCheck(stateDir, pool string, c poolSetupCheck) {
 // deployed. When they differ it starts the pool's rebuild from main's head in
 // the background and answers what the acquire's lease says of it. A rebuild
 // that failed is not started again until main moves or the pool is deployed. A
-// version zcp compares for the first time may be of a rebuild that outlived
-// the zcp that started it, so its free containers are rolled out.
+// version that sets what main does may be of a rebuild that outlived the zcp
+// that started it, so its free containers are rolled out.
 func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL, app, repo string) string {
 	pool, active := rp.svc.Name, rp.svc.ActiveAppVersion
 	if d.Warm == nil || d.PoolMain.Head == nil || d.PoolMain.ZeropsYaml == nil || active == nil || active.ID == "" {
@@ -114,10 +114,8 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 	}
 	lag := poolSetupLag(main, deployed)
 	if len(lag) == 0 {
-		if kept.Version != active.ID {
-			rollOut := func() { rollOutPool(context.WithoutCancel(ctx), d, rp) }
-			d.Warm.spawn(rollOut)
-		}
+		rollOut := func() { rollOutPool(context.WithoutCancel(ctx), d, rp) }
+		d.Warm.spawn(rollOut)
 		writePoolSetupCheck(d.StateDir, pool, poolSetupCheck{Main: head, Version: active.ID})
 		return ""
 	}
