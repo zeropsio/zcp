@@ -874,7 +874,7 @@ func TestHQPass_ChangesTakeTheirTurnWithNoWiredPair(t *testing.T) {
 // turn's where) carries what a change whose branch on GitHub holds work Mate
 // did not put there, or that took a person's push through HQ's Git, asks of
 // the agent, while it stands, and nothing for a change in step.
-// witness: internal/tools/hq_change_status.go | step.Asks() && !strings.Contains(answer, w) → !step.Asks() && !strings.Contains(answer, w)
+// witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(line.Number) { → if true {
 func askedWordsOnEveryRead(t *testing.T) {
 	t.Parallel()
 	decode := func(name string) hq.MateChange {

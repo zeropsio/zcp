@@ -46,7 +46,9 @@ func TestBrowserTool_LREndedPage_SaysTheCopyEnded(t *testing.T) {
 	open := map[string]any{"url": "http://" + lease.ContainerHostname + ":3000/"}
 
 	during := callTool(t, srv, "zerops_browser", open)
-	var result struct{ Message string }
+	var result struct {
+		Message string `json:"message"`
+	}
 	if err := json.Unmarshal([]byte(getTextContent(t, during)), &result); err != nil || during.IsError {
 		t.Fatalf("the call the copy ended in: %v, %v", err, getTextContent(t, during))
 	}
