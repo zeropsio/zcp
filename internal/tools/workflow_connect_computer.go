@@ -65,6 +65,9 @@ type personsComputer struct {
 	Confined bool     `json:"confined"`
 	Apps     string   `json:"apps"`
 	Missing  []string `json:"missing"`
+	// Allow is what to ask the person for while apps are blocked, in the
+	// Mate's words: it knows the name and the lists their system shows.
+	Allow string `json:"allow,omitempty"`
 }
 
 // connectComputerResult is connect-computer's answer: the Mate's status as
@@ -259,13 +262,11 @@ func computerAppsMessage(c *personsComputer) string {
 	case computerAppsAsking:
 		return "The computer is asking the person whether you may see and click apps there. " + noNeed
 	default: // blocked
-		permissions := strings.Join(c.Missing, " and ") + " permission"
-		if len(c.Missing) > 1 {
-			permissions += "s"
+		allow := c.Allow
+		if allow == "" { // a Mate from before it said this
+			allow = "open System Settings > Privacy & Security and, under " + strings.Join(c.Missing, " and under ") + ", turn on `node`."
 		}
-		return "The person allowed you to see and click apps, but the system has not given `node` the " + permissions + ". " +
-			"Ask them to open System Settings > Privacy & Security and, under " + strings.Join(c.Missing, " and under ") + ", turn on `node`. " +
-			noNeed
+		return "The person allowed you to see and click apps, but the system has not let you yet. Ask them to " + allow + " " + noNeed
 	}
 }
 

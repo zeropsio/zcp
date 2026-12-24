@@ -68,6 +68,13 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			want: []string{"Accessibility", "Screen Recording", again},
 		},
 		{
+			name: "apps blocked: the person is asked for what the Mate says, never for `node`",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "blocked", `["Accessibility"]`), `"missing":`, `"allow":"turn on Fixture App under Switches.","missing":`, 1))},
+			want:    []string{"Ask them to turn on Fixture App under Switches.", again},
+			notWant: []string{"`node`"},
+		},
+		{
 			name: "apps asking: to call again",
 			run:  computerRun{stdout: computerStatusFixture(computerFixture("Studio", true, "mac", "asking", "[]"))},
 			want: []string{again},

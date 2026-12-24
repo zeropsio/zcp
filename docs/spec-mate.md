@@ -3626,7 +3626,8 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   "computers": [{"name": "<name>", "system": "mac | windows | linux", "version": "<version>",
                  "here": true | false, "confined": true | false,
                  "apps": "none | off | asking | blocked | on",
-                 "missing": ["Accessibility", "Screen Recording"]}]
+                 "missing": ["Accessibility", "Screen Recording"],
+                 "allow": "<what to ask the person for>"}]
 }
 ```
 
@@ -3642,10 +3643,13 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   person has not allowed it, `asking` while the computer asks them, `blocked` when they allowed it and
   the system withholds the permissions in `missing`, and `on` when it works. `apps` other than `on`
   never stops running commands there.
+- `allow` comes with `blocked`: what the person does about it, in one sentence that zcp puts after
+  "Ask them to". Only the Mate knows what their system calls its program and its lists. A Mate that
+  does not send it is older, and its program is listed as `node` under each list in `missing`.
 - With more than one computer, every `computer` command names the one it is for right after its first
   word, `--on "<name>"`; without it the command is refused, never sent to one of them.
 
-zcp repeats the `connect` lines verbatim and never composes one: the project and the Mate in them are
+zcp repeats the `connect` lines and `allow` verbatim and never composes one: the project and the Mate in them are
 Mate's. A non-zero exit, output that is not this object, an unknown system or `apps` value, a missing
 `connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
 guessed into an answer.
