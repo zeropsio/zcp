@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -196,7 +197,9 @@ func newIdleTakePool(t *testing.T) idleTakePool {
 // non-parallel: the conversation is named in the process environment.
 // witness: internal/ops/lease_ended.go | e.Untold = slices.Delete(e.Untold, i, i+1) → _ = i
 // witness: internal/ops/lease_ended.go | words += ", to make room for branch " + e.For → _ = e.For
-// witness: internal/tools/lease.go | takenLeaseWords(stateDir, views) → ""
+// witness: internal/ops/lease_ended.go | !slices.Contains(ended.Untold, conversation) || !changeEndedLease( → !changeEndedLease(
+// witness: internal/tools/lease.go | takenLeaseWords(stateDir, nil) → ""
+// witness: internal/tools/lease.go | takenLeaseWords(stateDir, nil) → takenLeaseWords(stateDir, views)
 // witness: internal/tools/lease.go | takenLeaseWords(deps.StateDir, change.Leases) → ""
 // witness: internal/tools/workflow.go | taken := takenLeaseWords(engine.StateDir(), nil); taken != "" → taken := ""; taken != ""
 // witness: internal/tools/lease_sessions.go | s.Serving != "" && s.Serving != own && → s.Serving != "" && own != "-" &&
@@ -245,6 +248,14 @@ func TestLeaseTool_LATakenTold_TheConversationIsToldOnce(t *testing.T) {
 				t.Fatalf("the pool in use gave a copy: %s", getTextContent(t, res))
 			}
 		}},
+		{name: "after a third conversation took the branch", by: "quiet", taker: "taker", call: status, want: takeAgain, before: func(t *testing.T, p idleTakePool) {
+			t.Helper()
+			t.Setenv(servingFileEnv, filepath.Join(p.stateDir, "third"))
+			if res := again(t, p); res.IsError {
+				t.Fatalf("the third conversation's acquire: %s", getTextContent(t, res))
+			}
+			t.Setenv(servingFileEnv, filepath.Join(p.stateDir, "quiet"))
+		}},
 		{name: "the taker's status", by: "taker", taker: "taker", call: status},
 		{name: "a third conversation's", by: "third", taker: "taker", call: status},
 		{name: "the conversation took its own copy", by: "quiet", taker: "quiet", call: status},
@@ -274,6 +285,11 @@ func TestLeaseTool_LATakenTold_TheConversationIsToldOnce(t *testing.T) {
 			if res := pool.acquire(t, "new-work"); res.IsError || strings.Contains(getTextContent(t, res), gone) {
 				t.Fatalf("the taking acquire: %s", getTextContent(t, res))
 			}
+			// An ended lease that owes nobody anything.
+			settled := filepath.Join(pool.stateDir, "leases-ended", "devpool-9.1.json")
+			if err := os.WriteFile(settled, fmt.Appendf(nil, `{"alias":"devpool-9","pool":"devpool","branch":"old","state":"released","at":%q}`, time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			as(tt.by)
 			if tt.before != nil {
 				tt.before(t, pool)
@@ -296,6 +312,9 @@ func TestLeaseTool_LATakenTold_TheConversationIsToldOnce(t *testing.T) {
 			}
 			if text := getTextContent(t, status(t, pool)); strings.Contains(text, gone) {
 				t.Errorf("told twice:\n%s", text)
+			}
+			if locks, _ := filepath.Glob(filepath.Join(pool.stateDir, "locks", "*devpool-9*")); len(locks) > 0 {
+				t.Errorf("a status locked an ended lease that owes nothing: %v", locks)
 			}
 		})
 	}

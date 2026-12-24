@@ -198,7 +198,7 @@ func oweTakenLeases(stateDir string, take ops.IdleTake, branch string) {
 }
 
 // takenLeaseWords tell this conversation, once, of each copy another acquire
-// took from it (LA-TAKENTOLD); held are the leases the answer holds.
+// took from it (LA-TAKENTOLD); held are the leases an acquire answers.
 func takenLeaseWords(stateDir string, held []ops.LeaseView) string {
 	own, _ := os.LookupEnv(servingFileEnv)
 	return strings.Join(ops.TellTakenLeases(stateDir, own, held), " ")

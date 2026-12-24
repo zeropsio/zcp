@@ -140,9 +140,9 @@ func NameLeaseEnd(stateDir string, views []LeaseView, why string) {
 	}
 }
 
-// changeEndedLease writes what change made of the ended lease alias had from
-// acquiredAt, under its record lock. It is true only when change said so and
-// the record was there.
+// changeEndedLease changes one ended lease's record, under its lock: the lease
+// that alias named and that was acquired at acquiredAt. It is false when there
+// is no such record or change answers false, and then nothing is written.
 func changeEndedLease(stateDir, alias, acquiredAt string, change func(*endedLease) bool) bool {
 	unlock, err := lockLeaseRecord(stateDir, alias)
 	if err != nil {
@@ -169,14 +169,15 @@ func OweTakenLease(stateDir string, v LeaseView, branch string, conversations []
 
 // TellTakenLeases says of each lease taken from conversation, once, which
 // branch took it, that its pushed work is safe and how to take a copy again.
-// held are the leases the call that tells it answers with.
+// held are the leases an acquire that tells it answers with.
 func TellTakenLeases(stateDir, conversation string, held []LeaseView) []string {
 	if stateDir == "" || conversation == "" {
 		return nil
 	}
 	var told []string
 	for _, ended := range readEndedLeases(stateDir) {
-		if !changeEndedLease(stateDir, ended.Alias, ended.AcquiredAt, func(e *endedLease) bool {
+		// Only a record that owes it costs a lock and a second read.
+		if !slices.Contains(ended.Untold, conversation) || !changeEndedLease(stateDir, ended.Alias, ended.AcquiredAt, func(e *endedLease) bool {
 			i := slices.Index(e.Untold, conversation)
 			if i >= 0 {
 				e.Untold = slices.Delete(e.Untold, i, i+1)
