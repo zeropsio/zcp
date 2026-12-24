@@ -15,7 +15,8 @@ import (
 // Mate's engine keeps it open until the person saves or declines it, and
 // keys it by the call that asked, so a second request for the same key and
 // vault would open a second prompt. zcp keeps this record of its own to
-// refuse that second request while the ask is open. It holds the key, the
+// refuse that second request while the ask is open, and a declined one's until
+// the agent asks again on purpose. It holds the key, the
 // vault, when it was asked and the row the vault held under the key then —
 // never a value.
 type VaultAsk struct {
@@ -26,6 +27,9 @@ type VaultAsk struct {
 	AskedAt         time.Time       `json:"askedAt"`
 	HeldID          string          `json:"heldId,omitempty"`
 	HeldChanged     time.Time       `json:"heldChanged,omitzero"`
+	// DeclinedAt is when the person declined it, as the Mate's server told
+	// (DeclineVaultAsk); zero while it is open.
+	DeclinedAt time.Time `json:"declinedAt,omitzero"`
 }
 
 // vaultAsksDir holds one record per open ask, by key and vault.
@@ -80,15 +84,15 @@ func ReadVaultAsk(stateDir string, req *EnvRequestResult) (ask VaultAsk, found b
 	return ask, ok, nil
 }
 
-// SharedAsks are the keys of the project's vault an ask was recorded for,
-// sorted. One a person answered since stays recorded until the next request
-// for its key, so a reader drops those the project holds.
-func SharedAsks(stateDir string) ([]string, error) {
+// SharedAsks are the asks recorded for the project's vault, by key: the open
+// and the declined ones. One a person answered since stays recorded until the
+// next request for its key, so a reader drops those the project holds.
+func SharedAsks(stateDir string) ([]VaultAsk, error) {
 	paths, err := filepath.Glob(filepath.Join(stateDir, vaultAsksDir, "shared.*.json"))
 	if err != nil {
 		return nil, fmt.Errorf("list the open asks: %w", err)
 	}
-	var keys []string
+	var asks []VaultAsk
 	for _, path := range paths {
 		key := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "shared."), ".json")
 		data, err := os.ReadFile(path)
@@ -98,11 +102,11 @@ func SharedAsks(stateDir string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read the open ask: %w", err)
 		}
-		if _, ok := parseVaultAsk(data, key); ok {
-			keys = append(keys, key)
+		if ask, ok := parseVaultAsk(data, key); ok {
+			asks = append(asks, ask)
 		}
 	}
-	return keys, nil
+	return asks, nil
 }
 
 // parseVaultAsk decodes a record of the ask for key; ok is false for one
@@ -158,6 +162,33 @@ func ClaimVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) (held V
 		}
 	}
 	return VaultAsk{}, false, fmt.Errorf("record the open ask: %s keeps a record that does not parse", path)
+}
+
+// DeclineVaultAsk records the person's decline, made at the time at, of the
+// ask for req's key and vault. False when no ask was open then: none is recorded, it is declined
+// already, or the agent asked anew since, which the decline does not answer.
+func DeclineVaultAsk(stateDir string, req *EnvRequestResult, at time.Time) (bool, error) {
+	if err := validateRequestKey(req.Key); err != nil {
+		return false, err
+	}
+	ask, found, err := ReadVaultAsk(stateDir, req)
+	if err != nil || !found || !ask.DeclinedAt.IsZero() || ask.AskedAt.After(at) {
+		return false, err
+	}
+	ask.DeclinedAt = at.UTC()
+	data, err := json.Marshal(ask)
+	if err != nil {
+		return false, fmt.Errorf("encode the declined ask: %w", err)
+	}
+	path := vaultAskPath(stateDir, req)
+	tmp := path + ".declined"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return false, fmt.Errorf("record the declined ask: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return false, fmt.Errorf("record the declined ask: %w", err)
+	}
+	return true, nil
 }
 
 // ForgetVaultAsk removes the record of the ask for req's key and vault: it

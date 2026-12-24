@@ -152,7 +152,8 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	if err != nil {
 		return valuesUnread("the recipe repository's tiers", err), nil
 	}
-	names, err := d.names(ctx, comp, tiers)
+	declined := declinedValues(comp.stateDir, comp.inputs.ProjectEnvs)
+	names, err := d.names(ctx, comp, tiers, declined)
 	if err != nil {
 		return valuesUnread("which services and variables the Draft's code names", err), nil
 	}
@@ -175,7 +176,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the push of the variables to "+d.branch+" of the recipe repository", err), nil
 		}
 	}
-	carry.line = wrote.words(carry.brings(), names, tiers)
+	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers) + " " + names.leftOpen(comp, tiers, declined))
 	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.brought); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
@@ -443,14 +444,20 @@ func (n draftNames) mainNeeds(host, key string) bool {
 }
 
 // names reads the Draft's code in each repository it touches for the keys the
-// tiers lack.
-func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tiers valueTiers) (draftNames, error) {
+// tiers lack, those they leave a person to set, and declined.
+func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tiers valueTiers, declined []string) (draftNames, error) {
 	lacking := map[string]bool{}
+	for _, key := range declined {
+		lacking[key] = true
+	}
 	for _, tier := range tiers.of {
 		for _, keys := range tier.lacks() {
 			for _, key := range keys {
 				lacking[key] = true
 			}
+		}
+		for _, unset := range comp.tierToSet[tier.path] {
+			lacking[unset.Key] = true
 		}
 		for _, host := range tier.services {
 			lacking[serviceRead(host)] = true
@@ -778,6 +785,40 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 	}
 	if unread := names.unread(tiers); len(unread) > 0 {
 		said = append(said, fmt.Sprintf("Runs here and is read by no zerops.yaml of this Draft or of main: %s. If this change needs it, read its address there as ${<service>_hostname}, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unread)))
+	}
+	return strings.Join(said, " ")
+}
+
+// leftOpen is what the hand-over's answer says of the values the merged code
+// may run without in another environment, which nothing brings there, "" for
+// none: one main names in its code alone, one set by hand on a service of its
+// own, which no tier carries, and one of declined the Draft's code names.
+func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, declined []string) string {
+	reads := recipeMainReads(comp)
+	mains, own := map[string]bool{}, map[branchEntry]bool{}
+	for _, tier := range tiers.of {
+		for _, key := range tier.lacks()[""] {
+			if n.onMain[key] && !n.newly[key] && !reads[key] && !tier.tookOut(branchEntry{key: key}) {
+				mains[key] = true
+			}
+		}
+		for _, unset := range comp.tierToSet[tier.path] {
+			if unset.Host != "" && n.carries(tier, unset.Host, unset.Key) && !bundle.TierHoldsValue(tier.held, unset.Host, unset.Key) {
+				own[branchEntry{unset.Host, unset.Key}] = true
+			}
+		}
+	}
+	var said []string
+	if len(mains) > 0 {
+		said = append(said, fmt.Sprintf("Set here and named in main's code, while the app's environments lack it and nothing brings it to them: %s. If they need one, read it in zerops.yaml's run.envVariables as ${<name>}, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(slices.Sorted(maps.Keys(mains)))))
+	}
+	for _, entry := range slices.SortedFunc(maps.Keys(own), func(a, b branchEntry) int {
+		return cmp.Or(cmp.Compare(a.host, b.host), cmp.Compare(a.key, b.key))
+	}) {
+		said = append(said, fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so Stage, Production and every other Mate run the merged code without it until a person sets it there. Tell the person that. After the merge ask for Stage's, and once Production has the service for Production's, with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", namedKeys([]string{entry.key}), entry.host, entry.host, entry.key))
+	}
+	if named := slices.DeleteFunc(slices.Clone(declined), func(key string) bool { return !n.newly[key] }); len(named) > 0 {
+		said = append(said, fmt.Sprintf("The person declined %s, which this Draft's code still names: no environment gets it and nobody is asked for it. Make sure the code runs without it; if it cannot, ask again with again=true and say what fails.", namedKeys(named)))
 	}
 	return strings.Join(said, " ")
 }

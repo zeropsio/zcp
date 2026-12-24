@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -67,17 +68,22 @@ type SecretAsk struct {
 	Generate string `json:"generate,omitempty"`
 }
 
-// SecretAskResult is zerops_propose_env's answer for a secret.
+// SecretAskResult is zerops_propose_env's answer for a secret: Requested when
+// the person is asked, AlreadySet when the environment holds the key, which
+// opens no card.
 type SecretAskResult struct {
-	Requested   SecretAsk `json:"requested"`
-	NextActions string    `json:"nextActions"`
+	Requested   *SecretAsk `json:"requested,omitempty"`
+	AlreadySet  *SecretAsk `json:"alreadySet,omitempty"`
+	NextActions string     `json:"nextActions"`
 }
 
 // ProposeSecretAsk checks an ask for a secret in the Mate's application's
 // stage or production against HQ's observation and returns the ask Mate's
-// engine opens a card on. It writes nothing and reads nothing of the vault
-// there: the person's card writes the value as them and restarts what reads
-// it, and the engine tells the agent only saved or declined. A value, a key
+// engine opens a card on. It writes nothing: the person's card writes the
+// value as them and restarts what reads it, and the engine tells the agent
+// only saved or declined. A key the environment holds is asked of nobody,
+// since an answer would replace a value something there may live by (an
+// encryption key); names that could not be read ask as if it were not held. A value, a key
 // that is no name or a reason holding a value is refused before anything is
 // observed, without repeating it.
 func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
@@ -146,7 +152,40 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	}
 	ask.NotRunning = notRunning
 	ask.Generate = generate
-	return &SecretAskResult{Requested: ask, NextActions: secretAskWords(ask)}, nil
+	if held, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held {
+		return &SecretAskResult{AlreadySet: &ask, NextActions: secretHeldWords(ask)}, nil
+	}
+	return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
+}
+
+// environmentHolds reports whether the environment projectID holds key: the
+// service hostname's own, the project's for "". Case aside, as the platform
+// compares keys.
+func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (bool, error) {
+	serviceID := ""
+	if hostname != "" {
+		services, err := src.Services(ctx, projectID)
+		if err != nil {
+			return false, err
+		}
+		i := slices.IndexFunc(services, func(s platform.ServiceStack) bool { return s.Name == hostname })
+		if i < 0 {
+			return false, invalid(fmt.Sprintf("no service %q there", hostname), "")
+		}
+		serviceID = services[i].ID
+	}
+	keys, err := src.VariableKeys(ctx, projectID, serviceID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(keys, func(held string) bool { return strings.EqualFold(held, key) }), nil
+}
+
+// secretHeldWords: nothing was asked, since the environment holds the key.
+func secretHeldWords(ask SecretAsk) string {
+	return fmt.Sprintf("%s is already set in %s, so nobody was asked: an answer would replace a value in use. "+
+		"If that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. "+
+		"A service reads a value set since it started only after a restart or its next deploy.", ask.Key, ask.Environment.Name, ask.Environment.Name)
 }
 
 // The preprocessor directives a person's browser expands exactly as zParser

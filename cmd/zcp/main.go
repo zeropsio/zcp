@@ -113,6 +113,7 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		"hq":           func(rest []string, _ telemetry.Config) int { return runHQCmd(rest) },
 		"lease":        func(rest []string, _ telemetry.Config) int { return runLeaseCmd(rest, os.Stdout, resolveLiveLeaseDeps) },
 		"where":        func(rest []string, _ telemetry.Config) int { return runWhereCmd(rest) },
+		"ask":          func(rest []string, _ telemetry.Config) int { return runAskCmd(rest, os.Stdout, liveAskDeps) },
 		"origin":       func(rest []string, _ telemetry.Config) int { return runOriginCmd(rest, os.Stdout, liveOriginStateDir) },
 		"repo":         func(rest []string, _ telemetry.Config) int { return runRepoCmd(rest) },
 		tierRepairVerb: func(rest []string, _ telemetry.Config) int { return runTierRepairCmd(rest) },

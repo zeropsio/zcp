@@ -180,11 +180,17 @@ const mateCapabilityServingAsk = "serving-ask"
 // person's answer to an origin ask outside GitHub only once zcp lists it.
 const mateCapabilityOriginAnswered = "origin-answered"
 
+// mateCapabilityValueAsks says this zcp has `zcp ask held` and `zcp ask
+// declined` (docs/mate-contract.md, The value asks): a Mate server asks
+// whether an open card's value is there, and tells a decline, only once zcp
+// lists it.
+const mateCapabilityValueAsks = "value-asks"
+
 // mateCapabilities is the one list of what this zcp offers the Mate and HQ:
 // mate status reports it, and zcp capabilities gives it to the release
 // workflow, which signs it into the zcp manifest (loader design C10, row L2).
 func mateCapabilities() []string {
-	return append(append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsHandover, mateCapabilityStageHold}, mateCapabilityChangeNewParts), mateCapabilityServingAsk, mateCapabilityOriginAnswered)
+	return append(append([]string{inventoryVerb, mateCapabilityPreviews, mateCapabilityPreviewsWake, mateCapabilityChangeRepos, mateCapabilityChangeNext, mateCapabilityPoolsSleep, mateCapabilityPreviewsHandover, mateCapabilityStageHold}, mateCapabilityChangeNewParts), mateCapabilityServingAsk, mateCapabilityOriginAnswered, mateCapabilityValueAsks)
 }
 
 // capabilitiesAnswer is zcp capabilities --json.

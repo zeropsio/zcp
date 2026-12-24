@@ -1,0 +1,101 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+)
+
+// AskDeps is what the Mate server's questions and tells about its open asks
+// are answered from.
+type AskDeps struct {
+	Client   platform.Client
+	HTTP     ops.HTTPDoer
+	RT       runtime.Info
+	StateDir string
+}
+
+// AskedValue names an ask of the Mate's for a value: Key of Service, of the
+// project's Shared vault for "". Environment is the project of the stage or
+// production a secret was asked for, "" for the Mate's own. Replace marks an
+// ask for a new value over a held one.
+type AskedValue struct {
+	Key, Service, Environment string
+	Replace                   bool
+}
+
+func (a AskedValue) request() *ops.EnvRequestResult {
+	if a.Service == "" {
+		return &ops.EnvRequestResult{Key: a.Key, Scope: ops.EnvRequestScopeShared}
+	}
+	return &ops.EnvRequestResult{Key: a.Key, Scope: ops.EnvRequestScopeService, ServiceHostname: a.Service}
+}
+
+// AskHeldResult answers whether the asked value is there, never the value.
+type AskHeldResult struct {
+	Held bool `json:"held"`
+}
+
+// AskHeld answers the Mate server's question whether an open ask's value has
+// been set meanwhile, by whomever (docs/mate-contract.md, The value asks). An
+// ask to replace a held value of the Mate's own is met once the vault holds one
+// written since. What did not answer is an error, never "not held".
+func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult, error) {
+	if asked.Environment != "" {
+		app := observedApp{doer: deps.HTTP, projectID: deps.RT.ProjectID, rt: deps.RT}
+		places, err := app.KeysByName(ctx, asked.Environment)
+		if err != nil {
+			return AskHeldResult{}, err
+		}
+		keys, listed := places[asked.Service]
+		if !listed {
+			return AskHeldResult{}, errVariablesUnlisted
+		}
+		return AskHeldResult{Held: slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, asked.Key) })}, nil
+	}
+	now, err := ops.EnvRequest(ctx, deps.Client, deps.RT.ProjectID, ops.EnvRequestInput{
+		Hostname: asked.Service, Project: asked.Service == "", Key: asked.Key, Why: "whether it is set",
+	})
+	if err != nil {
+		return AskHeldResult{}, err
+	}
+	if !asked.Replace {
+		return AskHeldResult{Held: now.AlreadySet}, nil
+	}
+	ask, found, err := ops.ReadVaultAsk(deps.StateDir, now)
+	if err != nil {
+		return AskHeldResult{}, err
+	}
+	return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil
+}
+
+// AskDeclinedResult answers the Mate server's tell of a decline: whether an ask
+// open then took it (false: none was, a tell repeated, or the agent asked anew
+// since).
+type AskDeclinedResult struct {
+	Key      string `json:"key"`
+	Declined bool   `json:"declined"`
+}
+
+// AskDeclined applies the Mate server's tell that the person declined, at the
+// time at, the ask for a value of the Mate's own (docs/mate-contract.md, The value asks):
+// no Draft handed over after it brings the value to another environment
+// (declinedValues), and a repeat asks nobody until the agent asks again on
+// purpose.
+func AskDeclined(stateDir string, asked AskedValue, at time.Time) (AskDeclinedResult, error) {
+	if strings.ContainsAny(asked.Service, "/\\\x00") {
+		return AskDeclinedResult{}, errors.New("the service is no hostname")
+	}
+	declined, err := ops.DeclineVaultAsk(stateDir, asked.request(), at)
+	if err != nil {
+		return AskDeclinedResult{}, fmt.Errorf("the decline of %s: %w", asked.Key, err)
+	}
+	return AskDeclinedResult{Key: asked.Key, Declined: declined}, nil
+}

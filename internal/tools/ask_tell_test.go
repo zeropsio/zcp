@@ -1,0 +1,182 @@
+// Tests for: tools/ask_tell.go, tools/draft_values.go: what the Mate server
+// asks and tells zcp of its open value cards, and what a hand-over says of the
+// values it leaves behind (recipe_parts_SENTENCES.md).
+package tools
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+)
+
+// witness: internal/tools/ask_tell.go | return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil → return AskHeldResult{Held: found || ask.AnsweredBy(now)}, nil
+// witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
+func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
+	const key = "KIOSK_GOOGLE_CLIENT_ID"
+	fake, _ := appObserveHQ(t)
+	hqtest.Link(t, fake.URL, "P_MATE", "good")
+	observeTestProfile(t)
+	stateDir := t.TempDir()
+	deps := AskDeps{Client: kioskMock(), HTTP: fake.Client(), RT: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "P_MATE"}, StateDir: stateDir}
+	replaced := &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared, AlreadySet: true, HeldID: "p-kiosk", HeldChanged: kioskChangedAt}
+	if _, _, err := ops.ClaimVaultAsk(stateDir, replaced, ops.NewVaultAsk(replaced, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name  string
+		asked AskedValue
+		held  bool
+		fails bool
+	}{
+		{"the Mate's own, set", AskedValue{Key: key}, true, false},
+		{"the Mate's own, not set", AskedValue{Key: "OTHER"}, false, false},
+		{"a new value over the one it replaces", AskedValue{Key: key, Replace: true}, false, false},
+		{"an environment's", AskedValue{Key: "log_level", Environment: "P_PROD"}, true, false},
+		{"an environment service's", AskedValue{Key: "DATABASE_PASSWORD", Service: "api", Environment: "P_PROD"}, true, false},
+		{"not the service's", AskedValue{Key: "LOG_LEVEL", Service: "api", Environment: "P_PROD"}, false, false},
+		{"a service not listed", AskedValue{Key: "LOG_LEVEL", Service: "web", Environment: "P_PROD"}, false, true},
+	} {
+		got, err := AskHeld(t.Context(), deps, tt.asked)
+		if got.Held != tt.held || (err != nil) != tt.fails {
+			t.Errorf("%s = %+v, %v; want held %t, failing %t", tt.name, got, err, tt.held, tt.fails)
+		}
+	}
+}
+
+// witness: internal/ops/vault_ask.go | || ask.AskedAt.After(at) { → {
+// witness: internal/tools/env_request.go | if declined { → if false {
+func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(srv, platform.NewMock(), "proj-1", "", WithVaultAsks(stateDir))
+	before := time.Now().Add(-time.Minute)
+	callTool(t, srv, "zerops_env", kioskRequest(nil))
+	asked := AskedValue{Key: "KIOSK_GOOGLE_CLIENT_ID"}
+	tell := func(at time.Time, want bool) {
+		t.Helper()
+		if got, err := AskDeclined(stateDir, asked, at); err != nil || got.Declined != want {
+			t.Fatalf("the decline = %+v, %v, want it taken %t", got, err, want)
+		}
+	}
+
+	tell(before, false) // of an ask before this one
+	tell(time.Now(), true)
+	tell(time.Now(), false)
+
+	var answer envRequestResult
+	if err := json.Unmarshal([]byte(resultText(t, callTool(t, srv, "zerops_env", kioskRequest(nil)))), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Requested != nil || answer.Declined == "" || !strings.Contains(answer.NextActions, "again=true") {
+		t.Errorf("a repeat after the decline = %+v, want nobody asked", answer)
+	}
+	if got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(map[string]any{"again": true}))); got.Requested == nil || got.AlreadyAsked != "" {
+		t.Errorf("again=true = %+v, want a fresh ask", got)
+	}
+	if _, err := AskDeclined(stateDir, AskedValue{Key: "K", Service: "../x"}, time.Now()); err == nil {
+		t.Error("a service that is a path was taken")
+	}
+}
+
+// witness: internal/tools/hq_recipe_inputs.go | if ask.DeclinedAt.IsZero() { → if true {
+// witness: internal/tools/draft_values.go | return !n.newly[key] }); len(named) > 0 { → return true }); len(named) > 0 {
+func TestDraftValues_DVDeclinedTold_ATellAloneTakesTheValueFromTheDraft(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	main := lab.hq.recipeFiles("main")
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
+	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
+		t.Fatal(text)
+	}
+	req := &ops.EnvRequestResult{Key: "MAIL_API_KEY", Scope: ops.EnvRequestScopeShared}
+	if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	lab.handOverWith(client)
+	if got, err := AskDeclined(lab.stateDir, AskedValue{Key: "MAIL_API_KEY"}, time.Now()); err != nil || !got.Declined {
+		t.Fatalf("the decline = %+v, %v", got, err)
+	}
+
+	answer := lab.handOverWith(client)
+
+	if got := lab.hq.recipeFiles("words"); !maps.Equal(got, main) {
+		t.Error("the Draft still brings a value the person declined")
+	}
+	if !strings.Contains(answer.Message, "The person declined `MAIL_API_KEY`, which this Draft's code still names") {
+		t.Errorf("answer = %q, want the declined value the code names said", answer.Message)
+	}
+}
+
+// witness: internal/tools/draft_values.go | if n.onMain[key] && !n.newly[key] → if false && !n.newly[key]
+// witness: internal/tools/draft_values.go | if unset.Host != "" && n.carries( → if false && n.carries(
+func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
+	t.Parallel()
+	lab, _ := draftValuesLab(t)
+	client := recipeReconcileClient(workerStage).WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+	}).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
+		{Key: "SMTP_PASSWORD", Content: draftValueOwn, Type: platform.ServiceEnvUser, Sensitive: true},
+	})
+	lab.hq.landOnMain("appdev", map[string]string{"index.js": "sign(process.env.API_SHARED_SECRET)\n"})
+	lab.pushBranch("words", map[string]string{
+		"index.js": "sign(process.env.API_SHARED_SECRET, 1)\n",
+		"mail.js":  "send(process.env.SMTP_PASSWORD)\n",
+	})
+	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client).Message
+
+	for _, want := range []string{
+		"named in main's code, while the app's environments lack it and nothing brings it to them: `API_SHARED_SECRET`.",
+		"The value of `SMTP_PASSWORD` is set by hand on the service app itself and is copied nowhere",
+		"zerops_propose_env secret=true scope=\"service\" service=\"app\" key=\"SMTP_PASSWORD\"",
+	} {
+		if strings.Count(answer, want) != 1 {
+			t.Errorf("answer = %q, want once %q", answer, want)
+		}
+	}
+	if strings.Contains(answer, draftValueOwn) {
+		t.Error("the answer holds a value")
+	}
+	if body := lab.hq.recipeFiles("main")[hq.RecipeTierPaths[hq.RecipeTierStage]]; !strings.Contains(body, "hostname: app\n") {
+		t.Errorf("the Stage tier names the service otherwise:\n%s", body)
+	}
+}
+
+// witness: internal/tools/hq_recipe_unset.go | return slices.Contains(declined, key) || → return
+func TestGroupRecipeFollow_NPUnsetDeclined_NoStepAsksForADeclinedValue(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	lab.proposeRecipe(recipeReconcileClient().WithProjectEnv([]platform.ProjectEnvVar{
+		{ID: "row-1", Key: "PARTNER_TOKEN", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+	}))
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	req := &ops.EnvRequestResult{Key: "PARTNER_TOKEN", Scope: ops.EnvRequestScopeShared}
+	if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AskDeclined(lab.stateDir, AskedValue{Key: "PARTNER_TOKEN"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	lab.followRecipe(recipeReconcileClient(), "zerops_env", json.RawMessage(`{"action":"set"}`))
+
+	if steps := readRecipeRecord(lab.stateDir).Required; slices.ContainsFunc(steps, func(step string) bool { return strings.Contains(step, "PARTNER_TOKEN") }) {
+		t.Errorf("required = %q, want a declined value asked for no more", steps)
+	}
+}

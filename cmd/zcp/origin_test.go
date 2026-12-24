@@ -47,7 +47,7 @@ func TestOriginCmd_OriginTell_TheTellAnswersByExitCode(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/mate.go | mateCapabilityServingAsk, mateCapabilityOriginAnswered) → mateCapabilityServingAsk)
+// witness: cmd/zcp/mate.go | mateCapabilityServingAsk, mateCapabilityOriginAnswered, → mateCapabilityServingAsk,
 func TestCapabilities_CapOriginAnswered_ListsTheOriginTell(t *testing.T) {
 	t.Parallel()
 	found := false

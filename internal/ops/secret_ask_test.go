@@ -7,6 +7,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -140,6 +141,39 @@ func TestProposeSecretAsk_RefusesWhatIsNotThere(t *testing.T) {
 	}
 	if !slices.Equal(app.read, nil) {
 		t.Errorf("services read for %v with nothing to restart, want none", app.read)
+	}
+}
+
+// TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody: a card's answer would replace
+// the value the environment runs on, so a key it holds opens none; names that
+// could not be read ask as if it were not held.
+// witness: internal/ops/secret_ask.go | err == nil && held { → err != nil && held {
+// witness: internal/ops/secret_ask.go | keys, err := src.VariableKeys(ctx, projectID, serviceID) → keys, err := src.VariableKeys(ctx, projectID, serviceID[:0])
+func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
+	t.Parallel()
+	project := SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}
+	service := SecretAskInput{Project: "pStage", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"}
+	for _, tt := range []struct {
+		name string
+		in   SecretAskInput
+		keys map[string][]string
+		err  error
+		held bool
+	}{
+		{"the project holds it", project, map[string][]string{"pProd": {"auth_secret"}}, nil, true},
+		{"the service holds it", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, true},
+		{"the project holds it, the service does not", service, map[string][]string{"pStage": {"AUTH_SECRET"}}, nil, false},
+		{"unread", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, errors.New("refused"), false},
+	} {
+		app := newTestApp()
+		app.keys, app.keysErr = tt.keys, tt.err
+		got, err := ProposeSecretAsk(context.Background(), app, tt.in)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if held := got.AlreadySet != nil; held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
+			t.Errorf("%s: %+v, want held %t", tt.name, got, tt.held)
+		}
 	}
 }
 

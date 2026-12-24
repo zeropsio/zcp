@@ -16,8 +16,9 @@ import (
 // names each empty: a person set it in another Mate, whose value goes to no
 // other project, so the stand-up adds nothing (ops.TierProjectVariablesToAdd)
 // and code reading it breaks here once main carries it. The person is asked
-// before that, by the card that writes this project's vault.
-func recipeUnsetHere(ctx context.Context, main recipeMain, own []bundle.ProjectEnvVar) (string, error) {
+// before that, by the card that writes this project's vault, and not again for
+// one of declined.
+func recipeUnsetHere(ctx context.Context, main recipeMain, own []bundle.ProjectEnvVar, declined []string) (string, error) {
 	path := hq.RecipeTierPaths[hq.RecipeTierMate]
 	if !slices.Contains(main.paths, path) {
 		return "", nil
@@ -27,7 +28,7 @@ func recipeUnsetHere(ctx context.Context, main recipeMain, own []bundle.ProjectE
 		return "", fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
 	}
 	unset, err := ops.TierProjectVariablesToSet(body, func(key string) bool {
-		return slices.ContainsFunc(own, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, key) })
+		return slices.Contains(declined, key) || slices.ContainsFunc(own, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, key) })
 	})
 	if err != nil || len(unset) == 0 {
 		return "", err

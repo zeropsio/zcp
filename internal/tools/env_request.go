@@ -43,6 +43,8 @@ func noAskCard(key string) *mcp.CallToolResult {
 
 // envRequestResult is the answer to action=request: Requested when the
 // person was asked, AlreadySet when the key is in that vault already.
+// Declined (RFC 3339) is when the person declined this key and vault, on a
+// repeat without again: nothing was asked.
 // AlreadyAsked (RFC 3339) is when the open ask for this key and vault was
 // made, on a repeat while it is open: the person's prompt is that one — Mate
 // opens no second card for a key and vault whose card is open.
@@ -52,6 +54,7 @@ type envRequestResult struct {
 	Requested        *ops.EnvRequestResult `json:"requested,omitempty"`
 	AlreadySet       *ops.EnvRequestResult `json:"alreadySet,omitempty"`
 	AlreadyAsked     string                `json:"alreadyAsked,omitempty"`
+	Declined         string                `json:"declined,omitempty"`
 	Readers          []string              `json:"readers,omitempty"`
 	RestartAfterSave []string              `json:"restartAfterSave,omitempty"`
 	NextActions      string                `json:"nextActions"`
@@ -88,12 +91,18 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 			}
 		}
 	}
-	if open != nil && req.AlreadySet {
+	declined := open != nil && !open.DeclinedAt.IsZero()
+	if open != nil && !declined && req.AlreadySet {
 		// The open ask replaces the held value: a repeat names that ask.
 		req.AlreadySet, req.Replace = false, true
 	}
 	if req.AlreadySet {
 		return jsonResult(envRequestResult{AlreadySet: req, NextActions: alreadySetWords(req, input.Mate.Bool())})
+	}
+	if declined {
+		at := open.DeclinedAt.UTC().Format(time.RFC3339)
+		return jsonResult(envRequestResult{Declined: at, NextActions: fmt.Sprintf("The person declined the %s (%s) at %s, so nothing was asked. "+
+			"Go on without it. If the app cannot run without it, or they now want to give it, ask with again=true and say in the why what fails without it.", req.Label, req.Key, at)})
 	}
 	plan := planRestart(ctx, client, projectID, input, selfHostname, []string{req.Key}, false)
 	if open == nil && options.stateDir != "" {
@@ -123,8 +132,11 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 	if stateDir == "" || !input.Project.Bool() {
 		return input.Variables
 	}
-	asked, _ := ops.SharedAsks(stateDir)
-	if !slices.ContainsFunc(input.Variables, func(key string) bool { return slices.Contains(asked, key) }) {
+	asks, _ := ops.SharedAsks(stateDir)
+	asked := func(key string) bool {
+		return slices.ContainsFunc(asks, func(ask ops.VaultAsk) bool { return ask.Key == key })
+	}
+	if !slices.ContainsFunc(input.Variables, asked) {
 		return input.Variables
 	}
 	held, err := inventory.FetchProjectEnvs(ctx, client, projectID)
@@ -133,7 +145,7 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 	}
 	var left []string
 	for _, key := range input.Variables {
-		isAsked := slices.Contains(asked, key) &&
+		isAsked := asked(key) &&
 			ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}) == nil
 		if !isAsked || slices.ContainsFunc(held, func(env platform.ProjectEnvVar) bool { return env.Key == key }) {
 			left = append(left, key)

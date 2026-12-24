@@ -55,7 +55,8 @@ func tierManagedServices(tierYAML string) ([]string, error) {
 // addTierServices creates the managed services the tier gained since this Mate
 // last took it and the project lacks, waits until they run, and names them.
 // The first tier a Mate takes is the one it was made from, or the one it stood
-// at when zcp began to keep this record: it creates none.
+// at when zcp began to keep this record: it creates none. A Mate that saw its
+// application without a recipe has a record already (standsOnNoTier).
 func addTierServices(ctx context.Context, client platform.Client, projectID, stateDir, bearerOn, tierYAML string) ([]string, error) {
 	listed, err := tierManagedServices(tierYAML)
 	if err != nil {
@@ -96,6 +97,17 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 		}
 	}
 	return gained, writeTierServices(path, listed)
+}
+
+// standsOnNoTier records that this Mate took no service of the recipe while its
+// application has none, so the first tier another Mate's work brings to main
+// gives it that tier's services; a Mate that took one keeps its record.
+func standsOnNoTier(stateDir string) error {
+	path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return writeTierServices(path, []string{})
 }
 
 // importTierServices imports hosts as the tier writes them and waits until

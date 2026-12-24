@@ -4,11 +4,15 @@
 package tools
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -66,5 +70,44 @@ func TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach(t *testing.
 	mock.WithServices([]platform.ServiceStack{service("svc-db", "db", "ACTIVE"), service("svc-queue", "queue", "ACTIVE")})
 	if got, err := take(tier("db", "gone", "cache", "queue")); err != nil || len(got) != 0 {
 		t.Errorf("the queue runs = %v, %v, want the tier taken", got, err)
+	}
+}
+
+// A Mate that saw its application without a recipe takes the services of the
+// first tier another Mate's work brings; one that took a tier keeps its record.
+//
+// witness: internal/tools/tier_values.go | standsOnNoTier(d.stateDir) → error(nil)
+// witness: internal/tools/tier_services.go | !errors.Is(err, fs.ErrNotExist) { → false {
+func TestTierValues_MRServicesFirst_TheFirstMainsServicesComeToAMateOlderThanIt(t *testing.T) {
+	t.Parallel()
+	main := strings.Repeat("c", 40)
+	app := "app"
+	code := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+	for _, tt := range []struct {
+		name  string
+		taken []string
+		want  []string
+	}{
+		{"none taken yet", nil, []string{}},
+		{"a tier taken", []string{"db"}, []string{"db"}},
+	} {
+		stateDir := t.TempDir()
+		path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
+		if tt.taken != nil {
+			if err := writeTierServices(path, tt.taken); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := (&tierValues{}).bring(t.Context(), devGitDeps{stateDir: stateDir}, code, nil); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		var got []string
+		if err := json.Unmarshal(data, &got); err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: recorded %s (%v), want %q", tt.name, data, err, tt.want)
+		}
 	}
 }

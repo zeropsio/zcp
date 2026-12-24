@@ -681,14 +681,34 @@ func groupRecipeProjectEnvs(envs []platform.ProjectEnvVar, stateDir string) ([]b
 // so a Draft handed over before the save still brings it to the environments.
 // Asks that cannot be read bring none, and the next hand-over reads them again.
 func askedValues(stateDir string, held []bundle.ProjectEnvVar) []bundle.ProjectEnvVar {
-	keys, _ := ops.SharedAsks(stateDir)
 	var asked []bundle.ProjectEnvVar
-	for _, key := range keys {
-		if !isControlPlaneEnv(key) && !slices.ContainsFunc(held, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, key) }) {
-			asked = append(asked, bundle.ProjectEnvVar{Key: key, Sensitive: true})
+	for _, ask := range unsavedAsks(stateDir, held) {
+		if ask.DeclinedAt.IsZero() {
+			asked = append(asked, bundle.ProjectEnvVar{Key: ask.Key, Sensitive: true})
 		}
 	}
 	return asked
+}
+
+// declinedValues are the keys of the project's variables a person declined to
+// give, which held lacks: no hand-over brings one, no step asks for it again.
+func declinedValues(stateDir string, held []bundle.ProjectEnvVar) []string {
+	var declined []string
+	for _, ask := range unsavedAsks(stateDir, held) {
+		if !ask.DeclinedAt.IsZero() {
+			declined = append(declined, ask.Key)
+		}
+	}
+	return declined
+}
+
+// unsavedAsks are the recorded asks for the project's variables held lacks.
+func unsavedAsks(stateDir string, held []bundle.ProjectEnvVar) []ops.VaultAsk {
+	asks, _ := ops.SharedAsks(stateDir)
+	return slices.DeleteFunc(asks, func(ask ops.VaultAsk) bool {
+		return isControlPlaneEnv(ask.Key) ||
+			slices.ContainsFunc(held, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, ask.Key) })
+	})
 }
 
 // groupRecipeServiceEnvs reads a runtime's own user-set variables — the

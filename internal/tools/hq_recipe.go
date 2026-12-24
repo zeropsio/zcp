@@ -460,6 +460,9 @@ type groupRecipeComposition struct {
 	// tierHosts is, by tier import file, the composer's hostname for each
 	// service of the Mate's project that tier renames (recipe.Tier.Hostnames).
 	tierHosts map[string]map[string]string
+	// tierToSet is, by tier import file, what it leaves for a person to set
+	// (recipe.Tier.ToSet).
+	tierToSet map[string][]recipe.Unset
 	warnings  []string
 	validator *schema.ImportValidator
 }
@@ -762,7 +765,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	outcome.Required = append(outcome.Required, recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name), environmentKeys)...)
-	unset, err := recipeUnsetHere(ctx, main, held)
+	unset, err := recipeUnsetHere(ctx, main, held, declinedValues(stateDir, held))
 	if err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
@@ -779,8 +782,10 @@ func composeGroupRecipePass(
 	}
 	comp.inputs, comp.warnings = inputs, outcome.Warnings
 	comp.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
+	comp.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
 	for _, tier := range layout.Tiers {
 		comp.tierHosts[tier.ImportPath()] = tier.Hostnames
+		comp.tierToSet[tier.ImportPath()] = tier.ToSet
 	}
 	return comp, outcome, true
 }

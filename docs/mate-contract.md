@@ -231,6 +231,31 @@ ask is never ended by it: HQ's record of the person's pick ends that one.
 - Exit 1 answers `{"error":"…","code":"…"}` for bad usage, an address with credentials, a query or
   a fragment, or an ask record that did not read.
 
+## The value asks
+
+The server owns the cards that ask a person for a value: `zerops_env action=request` for the Mate's own
+vaults, `zerops_propose_env secret=true` for its stage or production. Once zcp lists `value-asks`, it
+asks and tells zcp two things about them. No value is in either.
+
+`zcp ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json` answers
+whether an open ask's value is there now, whoever set it: the service's own with `--service`, else the
+project's; in the stage or production `--environment` names, as HQ observes it, else in the Mate's
+own project. `--replace` marks an ask for a new value over a held one of the Mate's own: held is then a value
+written since the ask. It writes nothing.
+
+- Exit 0 answers `{"held":true}` or `{"held":false}`.
+- Exit 1 answers `{"error":"…","code":"…"}` for bad usage or a place that could not be read, which is
+  never "not held".
+
+`zcp ask declined --key <KEY> [--service <hostname>] --at <RFC 3339> --json` tells zcp that the person
+declined, at that time, the ask for a value of the Mate's own. zcp keeps it on the ask's record: no Draft
+handed over after it brings the value, no required step asks for it, and a repeat of the request asks nobody
+until the agent asks again on purpose. The tell is safe to repeat.
+
+- Exit 0 answers `{"key":"…","declined":true}`; `declined` is false when no ask was open at that
+  time (the tell repeated, or the agent asked anew since).
+- Exit 1 answers `{"error":"…","code":"…"}` for bad usage or a record that could not be written.
+
 ## Touchpoints
 
 The Mate and zcp meet at these points and no others; anything else is a violation and needs this
@@ -273,6 +298,8 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json` | a crew writer's copy at removal when the Mate recorded no id for it (DP-40) | the zcp release that has it |
 | `lease task --lease-id <id> --task <taskId> --json` | a task's lease at binding (The lease tell) | the zcp release that has it |
 | `origin answered --repo <repo> --url <address> --json` | the person's answer to an origin ask outside GitHub (The origin tell) | `origin-answered` |
+| `ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json` | whether an open card's value was set meanwhile (The value asks) | `value-asks` |
+| `ask declined --key <KEY> [--service <hostname>] --at <RFC 3339> --json` | the person's decline of a value of the Mate's own (The value asks) | `value-asks` |
 | `where [--lease <alias>]... --json` | a run's start (§2.8c) | W-5 |
 | `inventory --json` | §2.8d | `inventory` |
 | `node-heap <host>` | Node's heap for a crewmate's setup and check (§6.9); any other end than exit 0 is an unread one | the zcp release that has it |

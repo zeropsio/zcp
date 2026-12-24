@@ -51,7 +51,10 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 			fmt.Fprintf(&mains, "%s %s\n", repo.Name, *repo.MainHead)
 		}
 	}
-	if !recipe || mains.String() == v.mains {
+	if !recipe {
+		return nil, nil, standsOnNoTier(d.stateDir)
+	}
+	if mains.String() == v.mains {
 		return nil, nil, nil
 	}
 	hqc, linked := openHQ(d.httpClient, d.rt)
