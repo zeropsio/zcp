@@ -48,7 +48,8 @@ const lookBound = platform.DefaultAPITimeout
 // again. Any other error ends the wait.
 type wait[T any] struct {
 	timeout time.Duration
-	pushes  func(context.Context) (<-chan struct{}, error)
+	// pushes makes the next read sooner at each push. It may be nil.
+	pushes func(context.Context) (<-chan struct{}, error)
 	// also makes the next read sooner once, when it closes. It may be nil.
 	also <-chan struct{}
 	// read answers the thing and whether it has ended. Its ctx ends at lookBound.
@@ -157,8 +158,10 @@ func (w wait[T]) await(ctx context.Context) (T, error) {
 		if !opened {
 			opened = true
 			w.journal("followed by its reads")
-			if wakes, err = w.pushes(session); err != nil {
-				watch.Journal(fmt.Sprintf("the project's pushes did not open, the wait goes on by its reads: %v", err))
+			if w.pushes != nil {
+				if wakes, err = w.pushes(session); err != nil {
+					watch.Journal(fmt.Sprintf("the project's pushes did not open, the wait goes on by its reads: %v", err))
+				}
 			}
 		}
 		if w.waiting != nil {

@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -306,6 +307,31 @@ func FetchRuntimeLogs(
 		Since:     containerCreationStart,
 		Limit:     limit,
 	})
+}
+
+// startLogWait bounds the wait for a failed start's log. Zerops served its last
+// lines up to 11 s after the version's end.
+const startLogWait = 20 * time.Second
+
+// FetchFailedStartLogs reads the last limit lines of a version whose container,
+// created at containerCreationStart, did not start. The lines of the version
+// that still serves are left out where the log tells them apart.
+func FetchFailedStartLogs(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, serviceID string, containerCreationStart time.Time, limit int) []string {
+	read := func(ctx context.Context) ([]string, bool, error) {
+		lines, err := FetchVersionRuntimeLogs(ctx, client, fetcher, projectID, serviceID, containerCreationStart)
+		if err != nil {
+			lines = FetchRuntimeLogs(ctx, client, fetcher, projectID, serviceID, containerCreationStart, limit)
+		}
+		return lines, slices.ContainsFunc(lines, initCommandsEnded), nil
+	}
+	lines, _ := wait[[]string]{timeout: startLogWait, read: read}.await(ctx)
+	return lines[max(0, len(lines)-limit):]
+}
+
+// initCommandsEnded reports a line Zerops writes when the init commands of a
+// container have ended, or when its start command follows.
+func initCommandsEnded(line string) bool {
+	return strings.Contains(line, "RUN.INIT COMMANDS FINISHED") || strings.Contains(line, "RUNNING RUN.START COMMAND")
 }
 
 // FetchDeployRuntimeErrors reads errors on this version's runtime stack.

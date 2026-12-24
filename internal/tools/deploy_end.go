@@ -136,9 +136,7 @@ func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResul
 	switch {
 	case d.LogFetcher == nil:
 	case phase == platform.VersionPhaseInit:
-		// The log starts with this version's container, so a crash of an earlier
-		// one is not read as this deploy's.
-		result.RuntimeLogs = ops.FetchRuntimeLogs(ctx, d.Client, d.LogFetcher, d.ProjectID, result.TargetServiceID, containerCreationAnchor(version), lines)
+		result.RuntimeLogs = ops.FetchFailedStartLogs(ctx, d.Client, d.LogFetcher, d.ProjectID, result.TargetServiceID, containerCreationAnchor(version), lines)
 		if len(result.RuntimeLogs) > 0 {
 			result.RuntimeLogsSource = "runtime_container"
 		}

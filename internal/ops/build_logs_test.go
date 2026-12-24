@@ -4,7 +4,9 @@ package ops
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -392,6 +394,50 @@ func TestFetchVersionRuntimeLogs_VBLSkew_AContainerStampedBeforeItsCreationIsRea
 	if len(lines) != 2 || lines[1] != "i: line 1: exec: gunicorn: not found" {
 		t.Errorf("runtime lines = %q, want the version container's two lines", lines)
 	}
+}
+
+// lateLogFetcher serves an entry once the clock is late past its time.
+type lateLogFetcher struct {
+	entries []platform.LogEntry
+	late    time.Duration
+}
+
+func (f lateLogFetcher) FetchLogs(ctx context.Context, access *platform.LogAccess, params platform.LogFetchParams) ([]platform.LogEntry, error) {
+	var served []platform.LogEntry
+	for _, e := range f.entries {
+		if at, err := time.Parse(time.RFC3339, e.Timestamp); err != nil || !at.Add(f.late).After(time.Now()) {
+			served = append(served, e)
+		}
+	}
+	return platform.NewMockLogFetcher().WithEntries(served).FetchLogs(ctx, access, params)
+}
+
+// VBL-LATE — The log of a version that did not start is read until it tells how
+// the init commands ended, without the lines of the version still serving.
+// witness: internal/ops/build_logs.go | return lines, slices.ContainsFunc(lines, initCommandsEnded), nil → return lines, len(lines) > 0, nil
+func TestFetchFailedStartLogs_VBLLate_AFailedMigrationIsReadWhole(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		created := time.Now()
+		line := func(after time.Duration, container, message string) platform.LogEntry {
+			return platform.LogEntry{Timestamp: created.Add(after).UTC().Format(time.RFC3339), Facility: "local0", ContainerID: container, Message: message}
+		}
+		serving := make([]platform.LogEntry, 100)
+		for i := range serving {
+			serving[i] = line(time.Duration(i-10)*time.Second, "serving", "GET / 200")
+		}
+		entries := slices.Concat(serving, []platform.LogEntry{
+			line(35*time.Second, "version", "RUNNING RUN.INIT COMMANDS"),
+			line(60*time.Second, "version", "relation users exists"),
+			line(60*time.Second, "version", "RUN.INIT COMMANDS FINISHED WITH ERROR"),
+		})
+		time.Sleep(time.Minute)
+
+		mock := platform.NewMock().WithLogAccess(&platform.LogAccess{URL: "https://logs"})
+		lines := FetchFailedStartLogs(t.Context(), mock, lateLogFetcher{entries: entries, late: 11 * time.Second}, "proj-1", "stage-1", created, 2)
+		if want := []string{"relation users exists", "RUN.INIT COMMANDS FINISHED WITH ERROR"}; !slices.Equal(lines, want) {
+			t.Errorf("runtime lines = %q, want %q", lines, want)
+		}
+	})
 }
 
 func TestFetchBuildLogs_GetProjectLogError_ReturnsNil(t *testing.T) {
