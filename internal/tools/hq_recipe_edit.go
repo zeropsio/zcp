@@ -150,7 +150,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	cancel()
 	var refused *hq.RefusedError
 	switch {
-	case errors.As(err, &refused) && refused.Reason == "branch_taken":
+	case errors.As(err, &refused) && refused.Reason == reasonBranchTaken:
 		return none, refuse(platform.ErrInvalidParameter, fmt.Sprintf("another open change holds the branch %q in %q.", branch, hq.RecipeRepo),
 			"Name a branch of your own under another name.")
 	case errors.As(err, &refused) && refused.Reason == "protected_ref":

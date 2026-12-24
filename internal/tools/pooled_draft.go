@@ -9,6 +9,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -27,8 +29,8 @@ import (
 // Draft's branch in the parts' repository, and their tier entries on the same
 // branch name in the recipe repository, which joins the Draft. The Draft is
 // the agent's current one, the branch the calling conversation's lease
-// holds; a conversation holding no lease gets the Mate's default change in
-// the repository. The parts' pools are born from the branch's head; their
+// holds; a conversation holding no lease gets a Draft of its own, never an
+// open one of other work (draftBranch). The parts' pools are born from the branch's head; their
 // stages come with the Draft's merge, when HQ's `merged` of the recipe
 // repository runs the stand-up. The agent never edits the recipe repository
 // for a new part.
@@ -41,8 +43,12 @@ type planDraft struct {
 	repository, branch string
 	number             int
 	// byDefault: the calling conversation holds no lease, and the branch is
-	// the Mate's default change in the repository, which HQ named.
+	// of a Draft of its own; apart are the Mate's Drafts of other work open
+	// in the repository then.
 	byDefault bool
+	apart     []hq.MateChange
+	// given: HQ answered one of apart instead of a Draft of their own.
+	given bool
 	// setups and tiers say what this plan wrote: the setups' commit on the
 	// branch, "" when the branch held them already; the tier edits, one
 	// line per tier, none when the recipe repository was left alone.
@@ -104,6 +110,134 @@ func conversationBranch(stateDir string) (string, error) {
 	return branch, nil
 }
 
+// bornDrafts is the Draft the plans of this zcp's conversation ride on while
+// it holds no lease, by repository: its next part joins it.
+type bornDrafts struct {
+	mu     sync.Mutex
+	branch map[string]string
+}
+
+func (b *bornDrafts) of(full string) string {
+	if b == nil {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.branch[full]
+}
+
+func (b *bornDrafts) keep(full, branch string) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.branch == nil {
+		b.branch = map[string]string{}
+	}
+	b.branch[full] = branch
+}
+
+// draftBranch is the branch the parts of a conversation holding no lease go
+// on: the open Draft this conversation's earlier plan opened, or the one an
+// earlier send of this plan did, by its title or, once it is retitled, by a
+// part's setups on a branch zcp named; with neither, a Draft of their own —
+// the Mate's default change ("") while no Draft is open in the repository,
+// else a new branch named after the first part that nothing stands on yet. A
+// branch names one open change in the whole application, so a change of any
+// repository holds its name, and so does one HQ said is another Mate's
+// (taken). drafted are the parts main lacks, whose setups on a branch tell
+// the plan's own Draft. apart are the open Drafts it does not join.
+func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository, title string, named, drafted []pooledPlanPart, taken map[string]bool) (branch string, apart []hq.MateChange, err error) {
+	state, err := repos.ReadMate(hq.MatePartChanges).State()
+	if err != nil {
+		return "", nil, pooledHQError("Could not read this Mate's changes in "+full, err)
+	}
+	everywhere, _ := state.ChangesRead()
+	changes, err := state.Changes(repository)
+	if err != nil {
+		return "", nil, pooledHQError("Could not read this Mate's changes in "+full, err)
+	}
+	var open []hq.MateChange
+	for _, c := range changes {
+		if hq.ChangeIsOpen(c.State) && c.Branch != "" && !c.Recipe() && (c.Title == nil || *c.Title != ops.SeedTitle) {
+			open = append(open, c)
+		}
+	}
+	if len(open) == 0 {
+		return "", nil, nil
+	}
+	born := b.d.born.of(full)
+	for _, c := range open {
+		if c.Branch == born {
+			return c.Branch, nil, nil
+		}
+	}
+	base := "add-" + named[0].part
+	for _, c := range open {
+		if c.Title != nil && *c.Title == title {
+			return c.Branch, nil, nil
+		}
+		if !strings.HasPrefix(c.Branch, "mate/") && !strings.HasPrefix(c.Branch, base) {
+			continue
+		}
+		carries, err := branchCarries(ctx, scratch, full, c.Branch, drafted)
+		if err != nil {
+			return "", nil, err
+		}
+		if carries {
+			return c.Branch, nil, nil
+		}
+	}
+	for n := 1; ; n++ {
+		branch = base
+		if n > 1 {
+			branch = fmt.Sprintf("%s-%d", base, n)
+		}
+		if taken[branch] || slices.ContainsFunc(everywhere, func(c hq.MateChange) bool { return hq.ChangeIsOpen(c.State) && c.Branch == branch }) {
+			continue
+		}
+		_, left, err := scratch.RemoteHead(ctx, branch)
+		if err != nil {
+			return "", nil, pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
+		}
+		if !left {
+			return branch, open, nil
+		}
+	}
+}
+
+// branchCarries is whether branch holds a pool setup of one of the parts,
+// which main lacks.
+func branchCarries(ctx context.Context, scratch *hq.Scratch, full, branch string, parts []pooledPlanPart) (bool, error) {
+	head, found, err := scratch.FetchTip(ctx, branch)
+	if err != nil {
+		return false, pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
+	}
+	if !found {
+		return false, nil
+	}
+	held, err := readSetupFiles(ctx, scratch, head)
+	if err != nil {
+		return false, pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
+	}
+	doc, err := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
+	if err != nil || doc == nil {
+		// A file that does not parse names no setup: nothing says it is theirs.
+		return false, nil //nolint:nilerr // ridingElsewhere reads it the same way
+	}
+	return slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return doc.FindEntry(p.pool) != nil }), nil
+}
+
+// draftNumbers names Drafts by their numbers.
+func draftNumbers(drafts []hq.MateChange) string {
+	said := make([]string, 0, len(drafts))
+	for _, c := range drafts {
+		said = append(said, fmt.Sprintf("#%d", c.Number))
+	}
+	return strings.Join(said, ", ")
+}
+
 // draftTitle is the title zcp opens a Draft for the parts with, when no
 // change is open on its branch yet: the agent's description retitles it.
 func draftTitle(parts []pooledPlanPart) string {
@@ -116,8 +250,8 @@ func draftTitle(parts []pooledPlanPart) string {
 
 // carryOnDraft writes the parts, whose setups main at mainHead (holding
 // held) lacks, onto the agent's current Draft: it opens the Draft in the
-// parts' repository (the branch of the conversation's lease, else the Mate's
-// default change), composes both halves, has the recipe repository join the
+// parts' repository (the branch of the conversation's lease, else a Draft of
+// its own, draftBranch), composes both halves, has the recipe repository join the
 // Draft where its tiers gain the parts, and only then pushes the setups on
 // the branch and the tier entries on the same branch in the recipe
 // repository. Setups a person wrote that a pool cannot run, in a
@@ -151,21 +285,51 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 			"Nothing was opened, written or imported. Send the same plan again.")
 	}
 	title := draftTitle(named)
-	b.progress.say("opening the Draft that carries the parts in " + full)
+	branch := leased
+	var apart []hq.MateChange
 	var opened hq.OpenedChange
-	if err := b.d.askHQ(ctx, b.progress, "the Draft", func(ctx context.Context) (err error) {
-		opened, err = repos.OpenChange(ctx, repository, title, leased)
-		return err
-	}); err != nil {
+	b.progress.say("opening the Draft that carries the parts in " + full)
+	for taken := map[string]bool{}; ; taken[branch] = true {
+		if leased == "" {
+			if branch, apart, err = b.draftBranch(ctx, repos, scratch, full, repository, title, named, drafted, taken); err != nil {
+				return err
+			}
+		}
+		err = b.d.askHQ(ctx, b.progress, "the Draft", func(ctx context.Context) (err error) {
+			opened, err = repos.OpenChange(ctx, repository, title, branch)
+			return err
+		})
+		// Another Mate's open change holds the name zcp chose: the next one is free to try.
+		var refused *hq.RefusedError
+		if leased != "" || branch == "" || taken[branch] || !errors.As(err, &refused) || refused.Reason != reasonBranchTaken {
+			break
+		}
+	}
+	if err != nil {
 		var refused *hq.RefusedError
 		if errors.As(err, &refused) && refused.Reason == reasonBranchInOtherRepo {
 			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("The branch %q of this conversation's lease holds this Mate's change of the recipe repository %q, which takes no code repository, so the plan's parts cannot ride on it (refused).", leased, hq.RecipeRepo),
 				"Nothing was written or imported. Acquire a lease of the work the parts belong to, on a branch of its own, then send the same plan again.")
 		}
+		if errors.As(err, &refused) && refused.Reason == reasonTooManyOpen {
+			const way = "Nothing was written or imported. Ask the person whether the part belongs with one of the open Drafts or waits until one of them is merged or closed. Acquire a lease on that Draft's branch, or let it end, then send the same plan again."
+			state, err := repos.ReadMate(hq.MatePartChanges).State()
+			if err != nil {
+				return pooledHQError("Could not read which Drafts this Mate has open, as many as HQ allows", err)
+			}
+			full := tooManyOpen(changeTarget{AppID: appID, Repo: repository}, cmp.Or(branch, title), state, time.Now())
+			full.Suggestion = way
+			return full
+		}
 		return pooledHQError("HQ did not open the Draft that carries the parts in "+full, err)
 	}
-	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == ""}
+	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == "", apart: apart}
+	// HQ gives a Mate working on a task its task's change, whatever branch is asked.
+	draft.given = slices.ContainsFunc(apart, func(c hq.MateChange) bool { return c.Number == draft.number })
+	if draft.byDefault {
+		b.d.born.keep(full, draft.branch)
+	}
 
 	// Both halves are composed before anything is written: a part another
 	// open Draft carries, what a person wrote that a pool cannot run and a
@@ -697,9 +861,16 @@ const draftPersonWords = " What to tell the person comes with the Draft's handov
 // where zcp wrote them, and what the parts have while it is a Draft.
 func (d *planDraft) words() string {
 	var said strings.Builder
-	if d.byDefault {
-		fmt.Fprintf(&said, "This conversation holds no lease, so the parts ride on this Mate's default change #%d in %s, branch %q.", d.number, d.repository, d.branch)
-	} else {
+	switch {
+	case d.given:
+		fmt.Fprintf(&said, "This conversation holds no lease, and HQ put the parts on this Mate's change #%d in %s, branch %q, beside the work it carries already.", d.number, d.repository, d.branch)
+	case d.byDefault:
+		fmt.Fprintf(&said, "This conversation holds no lease, so the parts ride on a Draft of their own, change #%d in %s, branch %q", d.number, d.repository, d.branch)
+		if len(d.apart) > 0 {
+			fmt.Fprintf(&said, ", apart from %s. If they belong with one of those, acquire a lease on its branch, close #%d and send the plan again before you build on it", draftNumbers(d.apart), d.number)
+		}
+		said.WriteString(".")
+	default:
 		fmt.Fprintf(&said, "The parts ride on this conversation's Draft, change #%d on branch %q.", d.number, d.branch)
 	}
 	if d.setups != "" {

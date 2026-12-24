@@ -371,7 +371,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 			return hq.OpenedChange{}, "", &setupHoldsBranchError{change: setup}
 		}
 		switch refused.Reason {
-		case "branch_taken", reasonBranchInOtherRepo:
+		case reasonBranchTaken, reasonBranchInOtherRepo:
 			where := fmt.Sprintf("in %q", target.Repo)
 			if refused.Reason == reasonBranchInOtherRepo {
 				// A branch names one open change in the whole application;
@@ -648,6 +648,10 @@ func numberList(numbers []int) string {
 
 // reasonTooManyOpen is HQ's reason for an open past its limit.
 const reasonTooManyOpen = "too_many_open"
+
+// reasonBranchTaken is HQ's reason for an open on a branch another open
+// change of the application holds.
+const reasonBranchTaken = "branch_taken"
 
 // reasonBranchInOtherRepo is HQ's reason for an open that would make the
 // recipe repository and a code repository share a change.

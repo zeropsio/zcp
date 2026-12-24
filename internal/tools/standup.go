@@ -101,6 +101,9 @@ type standupDeps struct {
 	// warm tops a pool up to its warm target once it can serve
 	// (ops.LeaseWarmPool); nil tops up none.
 	warm func(ctx context.Context, pool string)
+	// born is the Draft this conversation's plans opened without a lease, by
+	// repository (pooled_draft.go); nil remembers none.
+	born *bornDrafts
 	// readBearer replaces ops.PoolBearer in tests; nil reads it.
 	readBearer func(ctx context.Context, pool string) (string, error)
 }
@@ -134,6 +137,7 @@ func NewStandup(
 	devsup DevsupSource,
 ) *Standup {
 	d := standupDeps{
+		born: &bornDrafts{},
 		batch: batchDeployer{
 			client: client, httpClient: httpClient, projectID: projectID, sshDeployer: sshDeployer,
 			authInfo: authInfo, logFetcher: logFetcher, rtInfo: rtInfo, stateDir: stateDir, devsup: devsup,

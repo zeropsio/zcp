@@ -135,7 +135,7 @@ func (l *newPartLab) fileAt(repo, ref, path string) string {
 // NP-DRAFT — On a main holding code without a new part's setups, the plan
 // writes them on the branch of the Draft the calling conversation's lease
 // holds, opened there as the Mate's change; main is written nothing.
-// witness: internal/tools/pooled_draft.go | opened, err = repos.OpenChange(ctx, repository, title, leased) → opened, err = repos.OpenChange(ctx, repository, title, "")
+// witness: internal/tools/pooled_draft.go | opened, err = repos.OpenChange(ctx, repository, title, branch) → opened, err = repos.OpenChange(ctx, repository, title, "")
 func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false)
@@ -166,9 +166,10 @@ func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 	}
 }
 
-// NP-NO-LEASE — A conversation holding no lease gets the Mate's default
-// change in the repository: the setups go on the branch HQ names for it.
-// witness: internal/tools/pooled_draft.go | byDefault: leased == ""} → byDefault: false}
+// NP-NO-LEASE — A conversation holding no lease while no Draft is
+// open in the repository gets the Mate's default change: the setups go on the
+// branch HQ names for it.
+// witness: internal/tools/pooled_draft.go | byDefault: leased == "", apart → byDefault: false, apart
 func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false)
@@ -184,6 +185,159 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 	if !strings.Contains(lab.fileAt("app", "refs/heads/"+d.branch, "zerops.yaml"), "setup: sitepool") {
 		t.Errorf("the default change's branch %s lacks the pool's setup", d.branch)
 	}
+}
+
+// NP-OWN-DRAFT — A plan of a conversation holding no lease never joins an
+// open Draft of other work: its parts get a Draft of their own, cut from
+// main, on a branch named after the first of them that nothing stands on, and
+// the same plan sent again, by any conversation, finds that Draft; a part the
+// same conversation plans next goes onto the Draft it opened.
+// witness: internal/tools/pooled_draft.go | 	if len(open) == 0 { → 	if true {
+// witness: internal/tools/pooled_draft.go | 		if !left { → 		if !left || n > 0 {
+// witness: internal/tools/pooled_draft.go | c.Title != nil && *c.Title == title → false
+// witness: internal/tools/pooled_draft.go | if c.Branch == born { → if c.Branch == born && false {
+func TestPlanNewPart_NPOwnDraft_ANewConversationsPartNeverJoinsAnUnrelatedDraft(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true)
+	lab.birth.d.born = &bornDrafts{}
+	// Another conversation's work: the Mate's default change, open and pushed.
+	unrelated := lab.hq.openUnrelated(t)
+	lab.snapshotMate(t.Context())
+	before := lab.refHead("app", "refs/heads/"+unrelated)
+	// A closed Draft of an earlier try left its branch.
+	lab.hq.git(t.Context(), lab.hq.repoDir(labApp, "app"), "update-ref", "refs/heads/add-site", lab.refHead("app", "refs/heads/main"))
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	d := lab.birth.draft
+	if d == nil || d.branch != "add-site-2" || !strings.Contains(d.words(), "apart from #1") {
+		t.Fatalf("draft = %+v, want one of its own on add-site-2, said apart from #1", d)
+	}
+	if got := lab.refHead("app", "refs/heads/"+unrelated); got != before {
+		t.Errorf("the unrelated Draft moved from %s to %s", before, got)
+	}
+	number := d.number
+
+	// The same conversation's next part, no lease taken yet.
+	lab.snapshotMate(t.Context())
+	site := lab.parts
+	lab.parts = pooledPartsFromPlan(pooledParts("docs"))
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the conversation's next part: %v", err)
+	}
+	if d := lab.birth.draft; d.number != number {
+		t.Errorf("the conversation's next part went on #%d, want its own Draft #%d", d.number, number)
+	}
+
+	// The first plan again, from another conversation.
+	lab.parts, lab.birth.d.born = site, &bornDrafts{}
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the plan sent again: %v", err)
+	}
+	if d := lab.birth.draft; d.number != number || lab.hq.openCount("app") != 2 {
+		t.Errorf("the plan sent again went on #%d with %d open, want #%d and 2", d.number, lab.hq.openCount("app"), number)
+	}
+}
+
+// NP-OWN-DRAFT-FULL — With as many Drafts open as HQ keeps a Mate, a plan of
+// a conversation holding no lease is refused with nothing written, naming the
+// open Drafts of every repository and the two ways on: a lease of the Draft the part belongs
+// with, or one Draft merged or closed.
+// witness: internal/tools/pooled_draft.go | refused.Reason == reasonTooManyOpen → false
+func TestPlanNewPart_NPOwnDraftFull_NoRoomForADraftNamesTheWays(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false)
+	lab.hq.openUnrelated(t)
+	lab.hq.openElsewhere("web", "fix-docs")
+	lab.snapshotMate(t.Context())
+	lab.hq.refuseWith(http.StatusConflict, "conflict", reasonTooManyOpen, 1, func(r *http.Request) bool {
+		return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
+	})
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "#1") || !strings.Contains(refusal.Message, "#2") || !strings.Contains(refusal.Suggestion, "Acquire a lease") {
+		t.Fatalf("plan = %+v, want a refusal naming #1 and web's #2, and the lease of a Draft", err)
+	}
+}
+
+// NP-OWN-DRAFT-NAME — A branch names one open change in the whole
+// application, so the parts' Draft passes a name an open change holds: the
+// Mate's own in another repository, which HQ would join, and another Mate's,
+// which HQ refuses.
+// witness: internal/tools/pooled_draft.go | hq.ChangeIsOpen(c.State) && c.Branch == branch }) { → false }) {
+// witness: internal/tools/pooled_draft.go | refused.Reason != reasonBranchTaken { → true {
+func TestPlanNewPart_NPOwnDraftName_ANameHeldElsewhereIsPassed(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false)
+	lab.hq.openUnrelated(t)
+	lab.hq.openElsewhere("web", "add-site")
+	lab.hq.openForAnotherMate("app", "add-site-2")
+	lab.snapshotMate(t.Context())
+
+	if err := lab.plan(); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+
+	if d := lab.birth.draft; d == nil || d.branch != "add-site-3" || d.number == 2 {
+		t.Fatalf("draft = %+v, want one of its own on add-site-3", d)
+	}
+}
+
+// NP-OWN-DRAFT-REPAIR — A plan whose part's broken pool main holds asks for
+// the fix on a Draft of its own, never on an open Draft of other work, whose
+// branch holds that pool only as main does.
+// witness: internal/tools/pooled_draft.go | full, c.Branch, drafted) → full, c.Branch, named)
+func TestPlanNewPart_NPOwnDraftRepair_MainsBrokenPoolIsNotFixedOnOtherWork(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, false)
+	lab.birth.d.born = &bornDrafts{}
+	lab.hq.landAs("app", "Ada", "ada@example.invalid", "Ada's pool", map[string]string{"zerops.yaml": sitePoolYAML(t, lab.parts, true)})
+	lab.hq.openUnrelated(t)
+	lab.snapshotMate(t.Context())
+
+	// Sent twice: the second finds the Draft the first opened.
+	for range 2 {
+		err := lab.plan()
+		var refusal *platform.PlatformError
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "git push origin add-site") {
+			t.Fatalf("plan = %+v, want the fix named on the parts' own branch add-site", err)
+		}
+		lab.snapshotMate(t.Context())
+	}
+	if n := lab.hq.openCount("app"); n != 2 {
+		t.Errorf("%d changes are open, want the other work's and the repair's", n)
+	}
+}
+
+// openElsewhere is the Mate's own change #2, open in repo on branch.
+func (f *fakeHQ) openElsewhere(repo, branch string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := "2026-10-23T18:00:00Z"
+	f.changes = append(f.changes, labChange{Change: hq.Change{AppID: f.appID, Number: 2, MateProjectID: labMate, Title: "Another repository's work",
+		Branch: "refs/heads/" + branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now}, Repo: repo, Mergeability: "unknown"})
+	f.writeRefs()
+}
+
+// openUnrelated opens the Mate's default change in app with work pushed on
+// it, and answers its branch.
+func (f *fakeHQ) openUnrelated(t *testing.T) string {
+	t.Helper()
+	const title = "Fix the login"
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	branch := "mate/" + labMate + "/1"
+	now := "2026-10-23T18:00:00Z"
+	f.changes = append(f.changes, labChange{Change: hq.Change{AppID: f.appID, Number: 1, MateProjectID: labMate, Title: title,
+		Branch: "refs/heads/" + branch, State: hq.ChangeOpen, OpenedAt: now, UpdatedAt: now}, Repo: "app", Mergeability: "unknown"})
+	dir := f.repoDir(labApp, "app")
+	f.git(t.Context(), dir, "update-ref", "refs/heads/"+branch, strings.TrimSpace(f.git(t.Context(), dir, "commit-tree", "-p", "refs/heads/main", "-m", title, "refs/heads/main^{tree}")))
+	f.writeRefs()
+	return branch
 }
 
 // NP-EMPTY-KEPT — A repository kept on GitHub whose main is still HQ's

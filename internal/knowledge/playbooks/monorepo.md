@@ -47,7 +47,7 @@ repository of its own, which splits one repo into several — zcp refuses that s
    (`repository="<name>"`). Completing discover creates every pool and stage from
    that repository. When its `main` holds code without the pools' setups, discover
    writes them on this conversation's Draft — the branch of the lease it holds, or
-   with no lease the Mate's default change, whose branch its answer names to acquire —
+   with no lease a Draft of its own, whose branch its answer names to acquire —
    with the parts' entries in the recipe repository, and creates each new part's pool
    alone, built from that branch: its stage comes when the Draft merges. Its stage setups
    deploy a placeholder page, never the checkout: write each part's build there. A dev service is
