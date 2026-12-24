@@ -195,6 +195,10 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 		drop()
 		return
 	}
+	goWords := ""
+	if slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return ops.IsGoType(p.devType) }) {
+		goWords = goToolchainWords(b.goRelease(ctx))
+	}
 	// The app is written before the acquire that says what the containers note
 	// asks of its code.
 	var notes containersNotes
@@ -206,7 +210,7 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 	s := &handedStart{call: call, files: files, early: startedEarly{
 		Kind: status.Kind, SessionID: status.SessionID, Intent: status.Intent, Progress: status.Progress,
 		HandedBack: true, Processes: started, Checkout: files.Path,
-		Message:     joinNext(fmt.Sprintf("The repository %q and its services exist, and Zerops is making the containers; this start goes on by itself. %s is a checkout of the repository: write the whole app there now. Its zerops.yaml holds the setups %s: keep their names and fill them in for the app.", repository, files.Path, strings.Join(setups, ", ")), notes.words()),
+		Message:     joinNext(fmt.Sprintf("The repository %q and its services exist, and Zerops is making the containers; this start goes on by itself. %s is a checkout of the repository: write the whole app there now. Its zerops.yaml holds the setups %s: keep their names and fill them in for the app.", repository, files.Path, strings.Join(setups, ", ")), joinNext(goWords, notes.words())),
 		NextActions: fmt.Sprintf("Read zerops_knowledge uri=\"zerops://themes/dev-servers\" and uri=\"zerops://atoms/develop-dev-pool-mate\", then write the app in %s. Install, build and run nothing there: that is the container's. acquire installs what a package.json or a go.mod names before the dev servers start; for other dependencies declare the command as prepare in .zcp/dev-servers.json. Work that has to run first, a generator say, waits for the container: then acquire at once. When the app is written, call zerops_workflow action=\"start\" workflow=\"develop\" and zerops_lease action=\"acquire\" pools=[\"%s\"] branch=\"<your branch>\": they wait for the containers, and acquire brings your files in and says how this start ended.", files.Path, strings.Join(files.Pools, "\", \"")),
 	}}
 	calls.start.Store(s)
@@ -214,6 +218,15 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 		calls.start.CompareAndSwap(s, nil)
 		drop()
 	}
+}
+
+// goToolchainWords names the Go release a pool container compiles while the
+// app is written (docs/spec-workflows.md §8 DP-48), "" when it was not read.
+func goToolchainWords(release string) string {
+	if release == "" {
+		return ""
+	}
+	return fmt.Sprintf("Go: end go.mod with the line `toolchain %s` from the start. The container compiles the standard library of that release while you write. With another release, or when the line is added later, the first run compiles it again, which takes a minute or more.", release)
 }
 
 // codeBase is the directory checkouts and mounts are in.

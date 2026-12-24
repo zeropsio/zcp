@@ -247,7 +247,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 		newBranch = "exit " + strconv.Itoa(leaseStartUnverifiedExit)
 	}
 	lockWarm, settleWarm := leaseWarmCheckoutSteps(repo)
-	head = []string{"cd " + q(workDir), lockWarm}
+	head = []string{"cd " + q(workDir), leaseWarmGoStop, lockWarm}
 	cut = []string{
 		settleWarm,
 		"{ [ -d .git ] || git init -q; }",

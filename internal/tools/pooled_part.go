@@ -90,6 +90,8 @@ type pooledBirth struct {
 	// imported runs once Zerops took the parts' import, before anything is
 	// waited for.
 	imported func([]ops.ImportProcessOutput)
+	// goRelease reads Go's current release (ops.GoRelease).
+	goRelease func(context.Context) string
 	// namedSince is when the bootstrap started: an address let go of
 	// before it holds nothing back.
 	namedSince time.Time
@@ -178,7 +180,7 @@ func (s *Standup) birth(ctx context.Context, req *mcp.CallToolRequest, schemaCac
 	}
 	progress := newStandupProgress(buildProgressCallback(ctx, req))
 	progress.status = s.deps.status
-	return &pooledBirth{d: s.deps, progress: progress, schemaCache: schemaCache}
+	return &pooledBirth{d: s.deps, progress: progress, schemaCache: schemaCache, goRelease: ops.GoRelease}
 }
 
 // pooledPlanPart is one part of a Mate's plan.

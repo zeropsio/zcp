@@ -208,6 +208,28 @@ func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers
 	l.failImport()
 }
 
+// witness: internal/tools/start_checkout.go | goWords = goToolchainWords(b.goRelease(ctx)) → _ = b.goRelease
+func TestStartCheckout_WBEarly_NamesTheGoReleaseItsContainerCompiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, devType, release string
+		said                   bool
+	}{
+		{"a Go part", "ubuntu/go@1.22", "go1.27.5", true},
+		{"a Go part, release not read", "ubuntu/go@1.22", "", false},
+		{"a Node part", "ubuntu/nodejs@22", "go1.27.5", false},
+	} {
+		l := newStartLab(t)
+		l.parts[0].devType = tc.devType
+		l.birth.goRelease = func(context.Context) string { return tc.release }
+		text, _ := l.birthCall()
+		if got := strings.Contains(text, "toolchain go1.27.5"); got != tc.said || strings.Contains(text, "Go: ") != tc.said {
+			t.Errorf("%s: names the release = %t, want %t: %s", tc.name, got, tc.said, text)
+		}
+		l.failImport()
+	}
+}
+
 // witness: internal/tools/start_checkout.go | !b.seeded || → false ||
 // witness: internal/tools/start_checkout.go | b.draft != nil || → false ||
 // witness: internal/tools/start_checkout.go | len(processes) == 0 || → false ||

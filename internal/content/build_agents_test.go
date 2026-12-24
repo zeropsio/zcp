@@ -218,15 +218,12 @@ func TestBuildAgentsMD_HasCommandSafety(t *testing.T) {
 }
 
 // TestBuildAgentsMD_Container_HasEnvMechanics pins the container-delivery env
-// mechanics (single owner: agents_container.md): the project's vars — incl.
-// each managed service's connection vars — are in the zcp shell once the
-// service is provisioned, so ad-hoc ops run in place BY NAME; mask values
-// when inspecting; inside a runtime over ssh reference the name THAT runtime
-// wired (live after its first deploy), not a sibling's bare ${db_*}. Absorbs
-// the deleted develop-env-var-shell-usage atom's HOW. The pre-first-deploy
-// phrasing matters: this preamble fires before first deploy, so it must say
-// the runtime-ssh wired var is live AFTER deploy while the zcp shell carries
-// provisioned managed vars regardless.
+// mechanics (single owner: agents_container.md): the agent's shell keeps the
+// environment its process started with, so a managed service made later is
+// missing from it. The text loads the platform's current file in the same line,
+// and the connection string gets the database's name, which it lacks. Inside a
+// runtime over ssh the name THAT runtime wired is used (live after its first
+// deploy), not a sibling's bare ${db_*}.
 func TestBuildAgentsMD_Container_HasEnvMechanics(t *testing.T) {
 	t.Parallel()
 	out, _ := BuildAgentsMD(runtime.Info{InContainer: true, ServiceName: "zcp"}, false)
@@ -235,7 +232,9 @@ func TestBuildAgentsMD_Container_HasEnvMechanics(t *testing.T) {
 		"$DATABASE_URL",               // the name the runtime itself wired
 		"live after its first deploy", // pre-first-deploy-safe phrasing
 		"single-quoted body",          // the SSH exec-time expansion HOW
-		"sed 's/=.*/=<set>/'",         // mask-when-inspecting HOW
+		`. /etc/zerops-zembed/env; psql "$db_connectionString/$db_dbName" -c`, // works in a shell older than the service
+		"never another one of Stage or Production",
+		"never print a value from the file",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("container AGENTS.md missing env-mechanics fragment %q", want)

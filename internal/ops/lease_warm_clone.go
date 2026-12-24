@@ -407,9 +407,10 @@ func (w *LeaseWarm) cloneLater(ctx context.Context, d LeaseDeps, rp *resolvedPoo
 }
 
 // cloneInto prepares each container of ids still free. It renews the
-// supervisor, then starts the clone of the pool's recorded repository, each
-// within warmCloneBound, and records the clone outcome. A repository on the
-// Mate's HQ it hands, container by container, to a zcp process of its own
+// supervisor, starts the compile where the container has Go (compileGo), then
+// starts the clone of the pool's recorded repository, each within
+// warmCloneBound, and records the clone outcome. A repository on the Mate's
+// HQ it hands, container by container, to a zcp process of its own
 // (LeaseDeps.HoldWarmClone, which runs LeaseWarmCloneHeld), and records a
 // skip when none can answer its git (warmCloneHQSkip).
 func (w *LeaseWarm) cloneInto(ctx context.Context, d LeaseDeps, rp *resolvedPool, ids []string) {
@@ -423,6 +424,7 @@ func (w *LeaseWarm) cloneInto(ctx context.Context, d LeaseDeps, rp *resolvedPool
 	}
 	pool := rp.svc.Name
 	repo := warmCloneRepo(d, pool)
+	w.compileGo(ctx, d, rp, ids, repo != "")
 	if repo == "" {
 		return
 	}
