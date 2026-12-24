@@ -203,6 +203,18 @@ func HQOriginsKept(stateDir, url string) ([]HQOriginKept, error) {
 }
 
 func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unasked bool) error {
+	if err := repoRecordName(ask.Repo); err != nil {
+		return err
+	}
+	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("origin let-go record mkdir: %w", err)
+	}
+	unlock, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait)
+	if err != nil {
+		return fmt.Errorf("origin let-go record of %s: %w", ask.Repo, err)
+	}
+	defer unlock()
 	urls, err := HQOriginLetGo(stateDir, ask.Repo)
 	if err != nil {
 		return err
@@ -227,10 +239,6 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unas
 		}
 		return true
 	})
-	path := filepath.Join(stateDir, hqOriginLetGoDir, ask.Repo+".json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("origin let-go record mkdir: %w", err)
-	}
 	urls = append(urls, HQOriginLetGoRecord{URL: ask.URL, Ref: ref, At: at, Answered: answered, Unasked: unasked})
 	if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, urls); err != nil {
 		return fmt.Errorf("write origin let-go record: %w", err)
@@ -238,10 +246,18 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unas
 	return nil
 }
 
+// repoRecordName refuses a repository name that names no record of its own.
+func repoRecordName(repo string) error {
+	if repo == "" || repo == "." || repo == ".." || strings.ContainsAny(repo, `/\`+"\x00") {
+		return fmt.Errorf("origin let-go record: %q is no repository name", repo)
+	}
+	return nil
+}
+
 // HQOriginLetGo is the addresses the agent let go of for repo.
 func HQOriginLetGo(stateDir, repo string) ([]HQOriginLetGoRecord, error) {
-	if repo == "" || repo == "." || repo == ".." || strings.ContainsAny(repo, `/\`+"\x00") {
-		return nil, fmt.Errorf("origin let-go record: %q is no repository name", repo)
+	if err := repoRecordName(repo); err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(stateDir, hqOriginLetGoDir, repo+".json"))
 	switch {

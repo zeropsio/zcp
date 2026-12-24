@@ -1,9 +1,11 @@
 package workflow
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 )
 
 // OA-HELD — An origin ask is held per repository until ended; a record that does not
@@ -47,5 +49,63 @@ func TestHQOriginAsk_OAHeld_HeldUntilEnded(t *testing.T) {
 	}
 	if _, open, _ := ReadHQOriginAsk(dir, "app"); !open {
 		t.Fatal("a record that does not decode read as no ask")
+	}
+}
+
+// witness: internal/workflow/hq_origin_ask.go | unlock, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), hqChangeWriteWait) → unlock, err := func() {}, error(nil)
+func TestRecordHQOriginLetGo_OABothStand_TwoWritersOfOneRepositoryKeepEachOthersLine(t *testing.T) {
+	t.Parallel()
+	const asked, other = "https://github.com/acme/shop", "https://github.com/acme/later"
+	for _, tc := range []struct {
+		name string
+		// first is what the writer holding the record writes, second the one that came meanwhile.
+		first    HQOriginLetGoRecord
+		second   func(dir string) error
+		answered map[string]bool
+	}{
+		{"two addresses", HQOriginLetGoRecord{URL: other},
+			func(dir string) error { return RecordHQOriginLetGo(dir, HQOriginAsk{URL: asked, Repo: "app"}, true) },
+			map[string]bool{asked: false, other: false}},
+		{"an address the agent lets go of while the person answers it", HQOriginLetGoRecord{URL: asked},
+			func(dir string) error {
+				return RecordHQOriginAnswered(dir, HQOriginAsk{URL: asked, Repo: "app"}, true)
+			},
+			map[string]bool{asked: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, hqOriginLetGoDir, "app.json")
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				release, err := lockHQChangeFile(hqChangeLockPath(path, "lock"), 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				second := make(chan error, 1)
+				go func() { second <- tc.second(dir) }()
+				synctest.Wait()
+				if err := atomicWriteJSON(filepath.Dir(path), ".let-go-*.tmp", path, []HQOriginLetGoRecord{tc.first}); err != nil {
+					t.Fatal(err)
+				}
+				release()
+				if err := <-second; err != nil {
+					t.Fatal(err)
+				}
+				records, err := HQOriginLetGo(dir, "app")
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := map[string]bool{}
+				for _, l := range records {
+					got[l.URL] = l.Answered
+				}
+				if !maps.Equal(got, tc.answered) {
+					t.Errorf("the record holds %v, want %v (address: answered by the person)", got, tc.answered)
+				}
+			})
+		})
 	}
 }
