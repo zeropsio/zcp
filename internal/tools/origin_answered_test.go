@@ -125,7 +125,7 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 // or without it, takes back what zcp recorded, and the person's answer stays.
 // witness: internal/tools/origin.go | 		if err := workflow.RecordHQOriginKept( → 		if err := workflow.RecordHQOriginAsk(
 // witness: internal/tools/origin.go | 		if !k.Unasked { → 		if true {
-// witness: internal/tools/origin.go | k.Repo == req.Repo || !k.Unasked && → k.Repo == req.Repo || !k.Unasked ||
+// witness: internal/tools/origin.go | (k.Unasked || slices.ContainsFunc(repos, → (!k.Unasked || slices.ContainsFunc(repos,
 // witness: internal/tools/origin.go | if open && other.URL != "" && → if open && other.URL == "" &&
 // witness: internal/workflow/hq_origin_ask.go | if l.URL != ask.URL && !topology.SameRepoURL(l.URL, ask.URL) { → if l.URL != ask.URL {
 // witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil
