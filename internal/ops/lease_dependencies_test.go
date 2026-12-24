@@ -122,7 +122,7 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 	}
 }
 
-// witness: internal/ops/lease_dependencies.go | if !found { → if false {
+// witness: internal/ops/lease_dependencies.go | if !found { → if !found && false {
 func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *testing.T) {
 	t.Parallel()
 	const (
@@ -162,7 +162,7 @@ func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *
 }
 
 // witness: internal/ops/lease_dependencies.go | "}" + goSum + → "}" + goManifest +
-func TestLeaseDependenciesRead_LPDepsNew_NamesTheManifestsWithoutALockFile(t *testing.T) {
+func TestLeaseDependenciesRead_LPDepsName_NamesTheManifestsWithoutALockFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	for name, content := range map[string]string{

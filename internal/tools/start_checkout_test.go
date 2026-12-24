@@ -421,7 +421,7 @@ func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
 }
 
 // witness: internal/tools/start_checkout.go | !c.mine() || → false ||
-// witness: internal/tools/start_checkout.go | err == nil && !info.IsDir() { → false {
+// witness: internal/tools/start_checkout.go | err == nil && !info.IsDir() { → err == nil && !info.IsDir() && false {
 func TestStartCheckout_WBMine_OnlyItsConversationTakesACheckoutIn(t *testing.T) {
 	t.Parallel()
 	state, dir := t.TempDir(), t.TempDir()
