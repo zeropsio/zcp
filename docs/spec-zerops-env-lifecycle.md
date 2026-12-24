@@ -115,7 +115,7 @@ project rules unless it sets its own. `none` shares with all siblings and
 precedence over either grant. [Zerops isolation rules](https://docs.zerops.io/features/env-variables#isolation-rules).
 
 ZCP refuses `none` on a Swarm pool, set or imported: it would hand every service of the
-project the pool's `API_TOKEN` and `ADMIN_TOKEN` (`TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject`).
+project the pool's `API_TOKEN` and `ADMIN_TOKEN`.
 
 New Mate projects use `service service@<container>` to share with the Mate's
 container. [Mate contract C-14](spec-mate.md#28-the-zcpmate-contract).

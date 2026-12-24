@@ -53,7 +53,7 @@ func TestLeaseAcquireNext_LAReleases_AMateIsToldZcpReleases(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/lease.go | if inMate && len(views)+len(rewired) > 1 { → if inMate && len(views) > 1 {
+// witness: internal/tools/lease.go | if inMate && (len(views) > 1 || beside) { → if inMate && len(views) > 1 {
 // witness: internal/tools/lease.go | read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool-mate\" → read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool\"
 func TestLeaseAcquireNext_LAPartsCall_SaysWhereACallBetweenPartsIsDeclared(t *testing.T) {
 	t.Parallel()
@@ -69,6 +69,7 @@ func TestLeaseAcquireNext_LAPartsCall_SaysWhereACallBetweenPartsIsDeclared(t *te
 		{"one lease in a Mate", one, nil, true, false},
 		{"two leases in a Mate", two, nil, true, true},
 		{"one lease beside another part's in a Mate", one, []ops.LeaseRewire{{Alias: "apipool-1"}}, true, true},
+		{"one lease whose own rewire failed", one, []ops.LeaseRewire{{Alias: "webpool-1", Note: "unread"}}, true, false},
 		{"two leases elsewhere", two, nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

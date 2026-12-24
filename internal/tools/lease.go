@@ -772,7 +772,9 @@ func leaseAcquireNext(views []ops.LeaseView, rewired []ops.LeaseRewire, inMate b
 	default:
 		next = fmt.Sprintf("The containers are yours until you release them, each by its alias: zerops_lease action=release lease=<alias> for %s.", strings.Join(aliases, ", "))
 	}
-	if inMate && len(views)+len(rewired) > 1 {
+	// A rewire that failed for the leases just taken names them, no other part.
+	beside := slices.ContainsFunc(rewired, func(r ops.LeaseRewire) bool { return !slices.Contains(aliases, r.Alias) })
+	if inMate && (len(views) > 1 || beside) {
 		next += leasePartsCallNext
 	}
 	if len(reused) > 0 {
