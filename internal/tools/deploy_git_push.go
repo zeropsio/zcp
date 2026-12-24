@@ -1021,10 +1021,10 @@ func watchIntegrationBuildOn(
 		// Auto-record: the platform observation IS the record-deploy
 		// bridge (derivation over agent memory). Recorded on the BUILD
 		// TARGET hostname — the same target the manual bridge names.
-		landed := &ops.DeployResult{Status: platform.BuildStatusDeployed}
+		landed := &ops.DeployResult{Status: platform.BuildStatusDeployed, AppVersionID: watch.Event.ID}
 		recordEndedAttempt(d.StateDir, buildHost, endedAttempt(attempt, landed, time.Now().UTC().Format(time.RFC3339)), takenUp)
 	default:
-		ended := &ops.DeployResult{TargetService: buildHost, TargetServiceID: svc.ID}
+		ended := &ops.DeployResult{TargetService: buildHost, TargetServiceID: svc.ID, AppVersionID: watch.Event.ID}
 		d.tellFailedEnd(ctx, ended, watch.Event, steps.ConfigFile, 100)
 		result.BuildObserved = true
 		result.BuildStatus = ended.Status

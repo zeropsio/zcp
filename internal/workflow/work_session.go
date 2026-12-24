@@ -317,11 +317,15 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	if ws.Deploys == nil {
 		ws.Deploys = map[string][]DeployAttempt{}
 	}
-	// The in-flight attempt is the one source of what the build ships: the
-	// record that later settles it carries over its commit and dirty flag.
-	if prior := ws.Deploys[hostname]; attempt.SucceededAt != "" && attempt.SHA == "" && len(prior) > 0 && prior[len(prior)-1].InFlight() {
-		last := prior[len(prior)-1]
-		attempt.SHA, attempt.AppVersionID, attempt.Dirty = last.SHA, last.AppVersionID, last.Dirty
+	// A version is built from one tree: an attempt that names no commit has
+	// the one an earlier attempt named for the same version, and no other's.
+	if attempt.SHA == "" && attempt.AppVersionID != "" {
+		for _, earlier := range slices.Backward(ws.Deploys[hostname]) {
+			if earlier.AppVersionID == attempt.AppVersionID && earlier.SHA != "" {
+				attempt.SHA, attempt.Dirty = earlier.SHA, earlier.Dirty
+				break
+			}
+		}
 	}
 	ws.Deploys[hostname] = append(ws.Deploys[hostname], attempt)
 	if len(ws.Deploys[hostname]) > workSessionMaxHist {

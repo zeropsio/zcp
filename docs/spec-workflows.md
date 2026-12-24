@@ -992,7 +992,10 @@ it is deploying, zcli has read the tree by then and the temp directory is
 removed. Omitting `sha` ships the source working tree.
 
 Deploy responses carry `SHA`, `AppVersionID` and `Dirty`; Work Session deploy
-attempts retain these fields when a session is present. `AppVersionID` names the
+attempts retain these fields when a session is present. An attempt that knows
+only its version (`record-deploy`, a rollback, a push's integration build) takes
+`SHA` and `Dirty` from an attempt recorded for that same version, or names no
+commit. `AppVersionID` names the
 build the poll followed whatever it ended with — deployed, failed, or given up on
 while the build runs (`timedOut`, status still `BUILD_TRIGGERED`) — so a reader
 follows exactly that build. No automatic Git tag is

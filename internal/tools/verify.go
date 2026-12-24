@@ -184,7 +184,7 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 }
 
 // stageVersion is read from the platform, not from the caller's deploy record.
-// The process's version name may identify a commit when the platform retains it.
+// commit is what the version's name says of it, "" for nothing.
 type stageVersion struct {
 	id     string
 	commit string
@@ -213,29 +213,18 @@ func readStageVersions(ctx context.Context, client platform.Client, projectID, s
 	if err != nil {
 		return stages
 	}
-	for _, service := range services {
-		if _, stage := stages[service.Name]; stage && service.ActiveAppVersion != nil {
-			stages[service.Name] = stageVersion{id: service.ActiveAppVersion.ID}
+	for i := range services {
+		service := &services[i]
+		if _, stage := stages[service.Name]; !stage || service.ActiveAppVersion == nil {
+			continue
 		}
-	}
-	if !withCommits {
-		return stages
-	}
-	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
-	if err != nil {
-		return stages
-	}
-	commits := make(map[string]string)
-	for _, process := range processes {
-		if process.AppVersion != nil {
-			if commit := stageVersionCommit(process.AppVersion.Name); commit != "" {
-				commits[process.AppVersion.ID] = commit
-			}
+		version := stageVersion{id: service.ActiveAppVersion.ID}
+		if withCommits {
+			// A name Zerops did not answer leaves the commit unknown.
+			running, _ := ops.RunningVersion(ctx, client, projectID, service)
+			version.commit = stageVersionCommit(running.Name)
 		}
-	}
-	for host, version := range stages {
-		version.commit = commits[version.id]
-		stages[host] = version
+		stages[service.Name] = version
 	}
 	return stages
 }
