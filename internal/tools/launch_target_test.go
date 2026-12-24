@@ -176,7 +176,7 @@ func TestLaunchExistingProject_LTREFUSED_ARefusedWriteEndsTheLaunchAndLeavesNoth
 					t.Errorf("answer lacks %q:\n%s", want, answer)
 				}
 			}
-			if got := given.envs; len(got) != 1 || got[0].Key != "SHOP_MODE" {
+			if got := slices.Concat(given.envs, given.creating); len(got) != 1 || got[0].Key != "SHOP_MODE" {
 				t.Errorf("the project must hold its own variable and none of the launch, got %+v", got)
 			}
 			staged, err := source.GetServiceEnv(context.Background(), "svc-app")
