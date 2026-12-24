@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -108,6 +109,9 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 		},
 		InputSchema: browserInputSchema(inMate),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input BrowserInput) (*mcp.CallToolResult, any, error) {
+		if ended := ops.EndedCopyPage(stateDir, input.URL); ended != nil {
+			return convertError(ended), nil, nil
+		}
 		result, err := ops.BrowserBatch(ctx, ops.BrowserBatchInput{
 			URL:            input.URL,
 			Commands:       input.Commands,
@@ -123,6 +127,9 @@ func RegisterBrowser(srv *mcp.Server, stateDir string, inMate bool) {
 			return convertError(err), nil, nil
 		}
 		keepBrowserPicture(stateDir, result)
+		if ended := ops.EndedCopyPage(stateDir, input.URL); ended != nil {
+			result.Message = strings.TrimSpace(fmt.Sprintf("%s The copy ended during this call: %s. %s.", result.Message, ended.Message, ended.Suggestion))
+		}
 		return browserToolResult(result), nil, nil
 	})
 }

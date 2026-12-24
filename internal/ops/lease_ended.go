@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -30,6 +32,10 @@ type endedLease struct {
 	AcquiredAt string `json:"acquiredAt"`
 	// Why is what ended it when no call of the agent did: "#12's Accept passed".
 	Why string `json:"why,omitempty"`
+	// Hosts are the web hosts its pages were on, and StableNumber the slot of
+	// its container: the pool's next container on it answers the same hosts.
+	Hosts        []string `json:"hosts,omitempty"`
+	StableNumber int      `json:"stableNumber,omitempty"`
 }
 
 func endedLeaseDir(stateDir string) string { return filepath.Join(stateDir, "leases-ended") }
@@ -49,12 +55,34 @@ func keepEndedLease(stateDir string, rec leaseRecord, state string) {
 	writeEndedLease(stateDir, endedLease{
 		Alias: rec.alias(), Pool: rec.PoolHostname, Branch: recordBranch(rec), Repo: topology.RepoIdentity(recordRepo(rec)),
 		State: state, At: time.Now().UTC(), AcquiredAt: rec.AcquiredAt,
+		Hosts: leaseHosts(rec), StableNumber: rec.StableNumber,
 	})
 	for _, old := range readEndedLeases(stateDir) {
 		if time.Since(old.At) > endedLeaseKept {
 			_ = os.Remove(old.path(stateDir))
 		}
 	}
+}
+
+// leaseHosts are the hosts a page of rec's dev servers is on: its container's
+// own, and those zcp last read of them.
+func leaseHosts(rec leaseRecord) []string {
+	hosts := []string{rec.ContainerHostname}
+	status, err := mate.ReadStatus(mate.StatusFilePath())
+	if err != nil || status.Copies == nil {
+		return hosts
+	}
+	for _, held := range status.Copies.Leases {
+		if held.Alias != rec.alias() || held.AcquiredAt != rec.AcquiredAt || held.DevServers == nil {
+			continue
+		}
+		for _, server := range *held.DevServers {
+			if u, err := url.Parse(server.URL); err == nil && u.Hostname() != "" {
+				hosts = append(hosts, u.Hostname())
+			}
+		}
+	}
+	return hosts
 }
 
 func writeEndedLease(stateDir string, ended endedLease) {
@@ -129,12 +157,41 @@ func (e endedLease) view() LeaseView {
 	return LeaseView{Alias: e.Alias, Pool: e.Pool, Branch: e.Branch, Repo: e.Repo, State: e.State, Note: e.words()}
 }
 
+// refusal refuses a call on the ended lease; of says what the call named when
+// that was not its alias.
+func (e endedLease) refusal(of string) *platform.PlatformError {
+	return platform.NewPlatformError(platform.ErrInvalidParameter, of+e.words(),
+		fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s takes a copy of the branch again", e.Pool, e.Branch))
+}
+
+// EndedCopyPage says that page was on a copy that ended and that no copy
+// answers on its address now; nil for any other page, and while zcp cannot
+// tell whose the address is.
+func EndedCopyPage(stateDir, page string) *platform.PlatformError {
+	u, err := url.Parse(page)
+	if err != nil || u.Hostname() == "" {
+		return nil
+	}
+	leases := readEndedLeases(stateDir)
+	i := slices.IndexFunc(leases, func(e endedLease) bool { return slices.Contains(e.Hosts, u.Hostname()) })
+	if i < 0 {
+		return nil
+	}
+	ended := leases[i]
+	held, err := readLeaseRecords(stateDir)
+	if err != nil || slices.ContainsFunc(held, func(rec leaseRecord) bool {
+		return rec.PoolHostname == ended.Pool && (rec.StableNumber == ended.StableNumber || rec.StableNumber == 0)
+	}) {
+		return nil
+	}
+	return ended.refusal("no copy answers on " + u.Host + " now: ")
+}
+
 // noLeaseRecord is the answer about an alias that has no record: what became
 // of the lease when zcp remembers it, else that it knows none.
 func noLeaseRecord(stateDir, alias string) error {
 	if ended, ok := readEndedLease(stateDir, alias); ok {
-		return platform.NewPlatformError(platform.ErrInvalidParameter, ended.words(),
-			fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s takes a copy of the branch again", ended.Pool, ended.Branch))
+		return ended.refusal("")
 	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("No lease record for '%s'", alias),
