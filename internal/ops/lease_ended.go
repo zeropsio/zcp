@@ -32,6 +32,11 @@ type endedLease struct {
 	AcquiredAt string `json:"acquiredAt"`
 	// Why is what ended it when no call of the agent did: "#12's Accept passed".
 	Why string `json:"why,omitempty"`
+	// For is the branch whose acquire took its place, "" when none did.
+	For string `json:"for,omitempty"`
+	// Untold are the conversations that held it and were not told yet that it
+	// went to For, each by its serving file.
+	Untold []string `json:"untold,omitempty"`
 	// Hosts are the web hosts its pages were on, and StableNumber the slot of
 	// its container: the pool's next container on it answers the same hosts.
 	Hosts        []string `json:"hosts,omitempty"`
@@ -126,19 +131,67 @@ func readEndedLease(stateDir, alias string) (endedLease, bool) {
 // released just now.
 func NameLeaseEnd(stateDir string, views []LeaseView, why string) {
 	for _, v := range views {
-		if v.Error != "" {
-			continue
+		if v.Error == "" {
+			changeEndedLease(stateDir, v.Alias, v.AcquiredAt, func(ended *endedLease) bool {
+				ended.Why = why
+				return true
+			})
 		}
-		unlock, err := lockLeaseRecord(stateDir, v.Alias)
-		if err != nil {
-			continue
-		}
-		if ended, ok := readEndedLease(stateDir, v.Alias); ok && ended.AcquiredAt == v.AcquiredAt {
-			ended.Why = why
-			writeEndedLease(stateDir, ended)
-		}
-		unlock()
 	}
+}
+
+// changeEndedLease writes what change made of the ended lease alias had from
+// acquiredAt, under its record lock. It is true only when change said so and
+// the record was there.
+func changeEndedLease(stateDir, alias, acquiredAt string, change func(*endedLease) bool) bool {
+	unlock, err := lockLeaseRecord(stateDir, alias)
+	if err != nil {
+		return false
+	}
+	defer unlock()
+	leases := readEndedLeases(stateDir)
+	i := slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias && e.AcquiredAt == acquiredAt })
+	if i < 0 || !change(&leases[i]) {
+		return false
+	}
+	writeEndedLease(stateDir, leases[i])
+	return true
+}
+
+// OweTakenLease records that the lease v went to an acquire of branch, and the
+// conversations that held it, which TellTakenLeases tells.
+func OweTakenLease(stateDir string, v LeaseView, branch string, conversations []string) {
+	changeEndedLease(stateDir, v.Alias, v.AcquiredAt, func(ended *endedLease) bool {
+		ended.For, ended.Untold = branch, conversations
+		return true
+	})
+}
+
+// TellTakenLeases says of each lease taken from conversation, once, which
+// branch took it, that its pushed work is safe and how to take a copy again.
+// held are the leases the call that tells it answers with.
+func TellTakenLeases(stateDir, conversation string, held []LeaseView) []string {
+	if stateDir == "" || conversation == "" {
+		return nil
+	}
+	var told []string
+	for _, ended := range readEndedLeases(stateDir) {
+		if !changeEndedLease(stateDir, ended.Alias, ended.AcquiredAt, func(e *endedLease) bool {
+			i := slices.Index(e.Untold, conversation)
+			if i >= 0 {
+				e.Untold = slices.Delete(e.Untold, i, i+1)
+			}
+			return i >= 0
+		}) {
+			continue
+		}
+		again := fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s takes a copy of it again.", ended.Pool, ended.Branch)
+		if slices.ContainsFunc(held, func(v LeaseView) bool { return v.Pool == ended.Pool && v.Branch == ended.Branch }) {
+			again = "This call took a copy of it again."
+		}
+		told = append(told, fmt.Sprintf("This conversation's copy is gone: %s. All its work was pushed and is safe on branch %s. Tell the person this in one sentence. %s", ended.words(), ended.Branch, again))
+	}
+	return told
 }
 
 // words says that the lease ended, when, and why when zcp ended it itself.
@@ -149,6 +202,9 @@ func (e endedLease) words() string {
 		return fmt.Sprintf("%s (branch %s) ended outside zcp already, found at %s UTC", e.Alias, e.Branch, e.At.UTC().Format("2006-01-02 15:04"))
 	case e.Why != "":
 		words += ": zcp released it when " + e.Why
+		if e.For != "" {
+			words += ", to make room for branch " + e.For
+		}
 	}
 	return words
 }

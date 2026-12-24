@@ -61,11 +61,12 @@ func (f *fakeHQ) matePush(base, branch, path string, edit func(string) string) (
 	f.git(f.t.Context(), "", "clone", "-q", f.repoDir(labApp, hq.RecipeRepo), work)
 	f.git(f.t.Context(), work, "checkout", "-q", "-B", "work", "origin/"+base)
 	file := filepath.Join(work, path)
-	body, readErr := os.ReadFile(file)
-	if readErr != nil {
-		f.t.Fatal(readErr)
+	// Read through git and its directory made here: a replayed clone writes no file.
+	body := f.git(f.t.Context(), work, "show", "HEAD:"+path) + "\n"
+	if mkErr := os.MkdirAll(filepath.Dir(file), 0o700); mkErr != nil {
+		f.t.Fatal(mkErr)
 	}
-	if writeErr := os.WriteFile(file, []byte(edit(string(body))), 0o600); writeErr != nil {
+	if writeErr := os.WriteFile(file, []byte(edit(body)), 0o600); writeErr != nil {
 		f.t.Fatal(writeErr)
 	}
 	f.git(f.t.Context(), work, "add", "-A")
@@ -84,7 +85,7 @@ func leanProduction(body string) string {
 	return strings.ReplaceAll(body, "cpuMode: SHARED", "cpuMode: DEDICATED")
 }
 
-// TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone
+// TestGroupRecipeEdit_RPMatesTier_ACorrectedTierIsLeftAlone
 // is the kiosk's Small Production (2026-10-25): zcp drafted it with the
 // production floors, a person merged it, and the Mate's correction had no way
 // in — a push to the merged change's branch was refused (change_closed), one
@@ -93,7 +94,8 @@ func leanProduction(body string) string {
 // floors applied. The agent opens a change of its own in the recipe
 // repository on its branch; zcp pushes nothing onto it, a scaling proposal
 // waits for it, and once it lands no pass proposes over the tier it edited.
-func TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone(t *testing.T) {
+// witness: internal/tools/hq_recipe_own.go | owned[path] = intact && mate == mateID → owned[path] = mate == mateID
+func TestGroupRecipeEdit_RPMatesTier_ACorrectedTierIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	const title = "Lean production at s.kiosk.example"
 	const wantBranch = "recipe/lean-production"

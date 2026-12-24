@@ -1407,7 +1407,7 @@ and what it reads from HQ about the Mate.
   `TestGitCredential_AnswersOnlyTheLinkedHQ`, `TestRunHQGitCredential`,
   `TestBrokeredGit_Relay_HQFrame_AnsweredWithTheProjectKeyAnyPath`,
   `TestRelayedSSH_ZcpsScriptReachesHQWithTheProjectKey`,
-  `TestRelayOnly_ADevServicesPushToHQIsAnsweredThroughTheRelayWithTheProjectKey`).
+  `TestRelayOnly_HWRelayOnly_ADevServicesPushToHQLandsWithTheProjectKeyAlone`).
 
 The Observe child credential belongs to the normal ZCP authorization context: Mate writes it and zcp
 reads it (`docs/mate-contract.md`; zcp `internal/hq/observation.go`, `internal/hq/observe_credential.go`).
@@ -4194,7 +4194,7 @@ a span attribute.
 | MS1-7 | `exec:operate` is granted only to a connection HQ's ticket opened, and a failing command is a successful RPC. |
 | MS1-8 | Outside a Zerops project every seam above is inert. |
 | TC-3  | The key travels only in the link's first frame or zcp's header, never in a URL, and no log line carries it. Test to be written (HQ link, zcp client). |
-| TC-10 | The dev service stores no git credential; its git reaches HQ only through the relay, which carries the project key over its ssh session only and is never written into the dev service (§2.8). `TestRelayOnly_ADevServicesPushToHQIsAnsweredThroughTheRelayWithTheProjectKey`. |
+| TC-10 | The dev service stores no git credential; its git reaches HQ only through the relay, which carries the project key over its ssh session only and is never written into the dev service (§2.8). `TestRelayOnly_HWRelayOnly_ADevServicesPushToHQLandsWithTheProjectKeyAlone`. |
 | TC-11 | zcp's Chief reads its organisation through HQ with its project key, and HQ reads Zerops' private API for it under its own identity, not the registered person's kept token; the client reads Zerops with the person's token (§2.11, §3.11). mate-hq `spec/protocol.md`, Chief (S19c). |
 | TC-18 | When the `chief` of the link's `state` frame starts or stops naming the Mate's own project, the Mate's server restarts zcp with the background-work loss of §3.11; any other change of it restarts nothing. z3 test RH-CHIEFSAME. |
 | TC-21 | When the Mate sends `key-refused`, HQ drops the key and closes the link. When zcp asks `POST /api/mate/key-recheck`, HQ verifies the key itself, at most once per key per minute, and cuts it off on a definite refusal. zcp `internal/hq/keyrecheck.go`. Test to be written (Mate server, zcp client, HQ link). |
@@ -6139,7 +6139,7 @@ container.
   the group's — its squash carries the agent's title, and an edit of a marked tier breaks the mark —
   so no pass proposes zcp's composition over it again, a project that changed shape included. Every
   recipe call that finds nothing to propose over the tiers on main names this call
-  (`hq_recipe_edit.go`; `TestGroupRecipeEdit_AMergedTierCorrectedOnTheMatesOwnChange_ZcpLeavesItAlone`,
+  (`hq_recipe_edit.go`; `TestGroupRecipeEdit_RPMatesTier_ACorrectedTierIsLeftAlone`,
   `TestGroupRecipeEdit_TheMatesRecipeChangeOpen_GoesOnIt`, `TestGroupRecipeEdit_Refusals`,
   `TestGroupRecipe_NothingToPropose_NamesTheTierEdit`). Named limit: a scaling proposal of a host
   the edited tier names still composes the floors, and is made only when the agent asks.

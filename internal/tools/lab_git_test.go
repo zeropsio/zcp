@@ -37,10 +37,10 @@ import (
 // ZCP_LAB_GIT=record runs real git and writes the recordings of the cases it
 // runs; ZCP_LAB_GIT=live runs real git and writes nothing — the seam check
 // that zcp's cases still hold against real git, run outside CI, zcp's own
-// scratch git as the process it is in production. ZCP_LAB_GIT=replay, as T1
-// runs, replays and fails a case with no recording. Unset, a case with a
-// recording replays it and one without runs real git. A command
-// the recording does not hold fails the case naming it: re-record.
+// scratch git as the process it is in production. Unset, or replay as T1 sets
+// it, a case replays its recording and one with none fails: run live, it would
+// pass where nobody sees that its recording is missing. A command the
+// recording does not hold fails the case naming it: re-record.
 
 const labGitEnv = "ZCP_LAB_GIT"
 
@@ -160,14 +160,9 @@ func newLabGit(t *testing.T) *labGit {
 		g.mode = labGitRecord
 	case "live":
 		g.mode = labGitLive
-	case "replay":
-		// T1's mode: a case without its recording fails, never runs git
+	case "", "replay":
+		// a case without its recording fails, never runs git
 		g.mode = labGitReplay
-	case "":
-		g.mode = labGitLive
-		if _, err := os.Stat(g.path); err == nil {
-			g.mode = labGitReplay
-		}
 	default:
 		t.Fatalf("%s=%q: record, live, replay or unset", labGitEnv, os.Getenv(labGitEnv))
 	}

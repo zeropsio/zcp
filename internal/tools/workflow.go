@@ -1312,6 +1312,9 @@ func handleLifecycleStatus(ctx context.Context, engine *workflow.Engine, client 
 	if extra := codeVolumeStatusAddendum(engine.StateDir()); extra != "" {
 		guidance = append(guidance, extra)
 	}
+	if taken := takenLeaseWords(engine.StateDir(), nil); taken != "" {
+		guidance = append([]string{taken}, guidance...)
+	}
 	return statusResult(workflow.Response{
 		Envelope: envelope,
 		Guidance: guidance,

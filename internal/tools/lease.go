@@ -550,7 +550,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 	acquire := func(start ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
 		out, err := ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
 		for _, take := range out.Took {
-			forgetLeaseSessions(deps.StateDir, take.Leases)
+			oweTakenLeases(deps.StateDir, take, input.Branch)
 		}
 		idle = append(idle, out.Took...)
 		return out, err
@@ -583,7 +583,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(idleTakeWords(idle), mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
@@ -652,7 +652,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				views = []ops.LeaseView{}
 			}
 			return jsonResult(leaseToolResult{
-				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(leaseStatusNext(views, rt.MateEnabled), leaseGroupChanges(stateDir, views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
+				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(takenLeaseWords(stateDir, views), leaseStatusNext(views, rt.MateEnabled), leaseGroupChanges(stateDir, views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
 			}), nil, nil
 		case leaseActionRelease:
 			// The change on each released branch, as lease status names it

@@ -17,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/testhttp"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // non-parallel: the conversation is named in the process environment.
@@ -80,11 +81,69 @@ func TestConversationsSilent_LASilent_ReadsEachConversationsLastTurn(t *testing.
 }
 
 // non-parallel: the conversation is named in the process environment.
-// witness: internal/tools/lease.go | next := joinNext(idleTakeWords(idle), → next := joinNext("",
-// witness: internal/tools/lease.go | forgetLeaseSessions(deps.StateDir, take.Leases) → _ = take
+// witness: internal/tools/lease.go | idleTakeWords(idle), mateTookWords(took) → "", mateTookWords(took)
+// witness: internal/tools/lease_sessions.go | forgetLeaseSessions(stateDir, take.Leases) → _ = take
 // witness: internal/tools/lease_sessions.go | removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt == v.AcquiredAt }) → removeLeaseSessions(dir, func(string) bool { return true })
 func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
-	const repo, acquired = "https://github.com/acme/web", "2026-10-23T18:00:00Z"
+	const next = "2026-12-24T08:00:00Z"
+	pool := newIdleTakePool(t)
+	stateDir := pool.stateDir
+	t.Setenv(servingFileEnv, pool.quiet)
+	recordLeaseSessions(stateDir, []ops.LeaseView{{Alias: "devpool-4", AcquiredAt: idleTakeAcquired}})
+	// Another conversation acquired the container's next lease meanwhile.
+	nextRaw, err := json.Marshal(leaseSession{PID: 1, AcquiredAt: next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, leaseSessionsDir, "devpool-4", "1.json"), nextRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := pool.acquire(t, "new-work")
+
+	text := getTextContent(t, res)
+	if res.IsError {
+		t.Fatalf("acquire: %s", text)
+	}
+	got := leaseResultOf(t, text)
+	if len(got.Leases) != 1 || got.Leases[0].Branch != "new-work" {
+		t.Fatalf("leases = %+v, want one of new-work", got.Leases)
+	}
+	for _, want := range []string{"Pool devpool was full, so zcp released devpool-4 of office-hours: nobody had used it for ", " and all its work is pushed.",
+		"zerops_lease action=acquire pool=devpool branch=office-hours takes a copy of it again."} {
+		if !strings.Contains(got.NextActions, want) {
+			t.Errorf("nextActions lack %q:\n%s", want, got.NextActions)
+		}
+	}
+	if sessions := readLeaseSessions(stateDir, "devpool-4"); len(sessions) != 1 || sessions[0].AcquiredAt != next {
+		t.Errorf("sessions of devpool-4 = %+v, want the next lease's alone", sessions)
+	}
+}
+
+// idleTakePool is a full pool whose one copy, devpool-4 of office-hours, zcp
+// leased and nobody has used since.
+type idleTakePool struct {
+	orch     *warmPoolOrchestrator
+	srv      *mcp.Server
+	mock     *platform.Mock
+	stateDir string
+	// quiet is the serving file of a conversation silent for two days.
+	quiet string
+}
+
+const (
+	idleTakeRepo     = "https://github.com/acme/web"
+	idleTakeAcquired = "2026-10-23T18:00:00Z"
+)
+
+func (p idleTakePool) acquire(t *testing.T, branch string) *mcp.CallToolResult {
+	t.Helper()
+	return callTool(t, p.srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": idleTakeRepo, "branch": branch})
+}
+
+func newIdleTakePool(t *testing.T) idleTakePool {
+	t.Helper()
+	const repo, acquired = idleTakeRepo, idleTakeAcquired
 	orch := &warmPoolOrchestrator{max: 1}
 	orch.add(4)
 	orch.containers[0].lock, orch.containers[0].lease = "reserved", leaseTestLease
@@ -121,17 +180,6 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	if err := os.Chtimes(quiet, time.Time{}, time.Now().Add(-48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(servingFileEnv, quiet)
-	recordLeaseSessions(stateDir, []ops.LeaseView{{Alias: "devpool-4", AcquiredAt: acquired}})
-	// Another conversation acquired the container's next lease meanwhile.
-	const next = "2026-12-24T08:00:00Z"
-	nextRaw, err := json.Marshal(leaseSession{PID: 1, AcquiredAt: next})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stateDir, leaseSessionsDir, "devpool-4", "1.json"), nextRaw, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	deps := leaseDeps(mock, "proj-1", stateDir, func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }, nil, ssh)
 	deps.ConversationsSilent = conversationsSilent(stateDir, "own")
@@ -140,23 +188,115 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	t.Cleanup(background.Wait)
 	registerLease(srv, deps, testhttp.Own(t), runtime.Info{}, serverWork{})
 
-	res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": repo, "branch": "new-work"})
+	return idleTakePool{orch: orch, srv: srv, mock: mock, stateDir: stateDir, quiet: quiet}
+}
 
-	text := getTextContent(t, res)
-	if res.IsError {
-		t.Fatalf("acquire: %s", text)
+// LA-TAKENTOLD: each row is a call after another conversation's acquire took
+// the idle copy; a conversation told once is not told again.
+// non-parallel: the conversation is named in the process environment.
+// witness: internal/ops/lease_ended.go | e.Untold = slices.Delete(e.Untold, i, i+1) → _ = i
+// witness: internal/ops/lease_ended.go | words += ", to make room for branch " + e.For → _ = e.For
+// witness: internal/tools/lease.go | takenLeaseWords(stateDir, views) → ""
+// witness: internal/tools/lease.go | takenLeaseWords(deps.StateDir, change.Leases) → ""
+// witness: internal/tools/workflow.go | taken := takenLeaseWords(engine.StateDir(), nil); taken != "" → taken := ""; taken != ""
+// witness: internal/tools/lease_sessions.go | s.Serving != "" && s.Serving != own && → s.Serving != "" && own != "-" &&
+func TestLeaseTool_LATakenTold_TheConversationIsToldOnce(t *testing.T) {
+	const (
+		gone  = "This conversation's copy is gone: devpool-4 (branch office-hours) is released already, since "
+		whose = "nobody had used the copy for "
+		room  = ", to make room for branch new-work. All its work was pushed and is safe on branch office-hours. Tell the person this in one sentence. "
+	)
+	status := func(t *testing.T, p idleTakePool) *mcp.CallToolResult {
+		t.Helper()
+		return callTool(t, p.srv, "zerops_lease", map[string]any{"action": "status"})
 	}
-	got := leaseResultOf(t, text)
-	if len(got.Leases) != 1 || got.Leases[0].Branch != "new-work" {
-		t.Fatalf("leases = %+v, want one of new-work", got.Leases)
-	}
-	for _, want := range []string{"Pool devpool was full, so zcp released devpool-4 of office-hours: nobody had used it for ", " and all its work is pushed.",
-		"zerops_lease action=acquire pool=devpool branch=office-hours takes a copy of it again."} {
-		if !strings.Contains(got.NextActions, want) {
-			t.Errorf("nextActions lack %q:\n%s", want, got.NextActions)
+	lifecycle := func(t *testing.T, p idleTakePool) *mcp.CallToolResult {
+		t.Helper()
+		res, _, err := handleLifecycleStatus(t.Context(), workflow.NewEngine(p.stateDir, workflow.EnvContainer, nil), p.mock, "proj-1", runtime.Info{InContainer: true}, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return res
 	}
-	if sessions := readLeaseSessions(stateDir, "devpool-4"); len(sessions) != 1 || sessions[0].AcquiredAt != next {
-		t.Errorf("sessions of devpool-4 = %+v, want the next lease's alone", sessions)
+	again := func(t *testing.T, p idleTakePool) *mcp.CallToolResult {
+		t.Helper()
+		p.orch.mu.Lock()
+		p.orch.max = 2
+		p.orch.add(5)
+		p.orch.mu.Unlock()
+		return p.acquire(t, "office-hours")
+	}
+	const takeAgain = "zerops_lease action=acquire pool=devpool branch=office-hours takes a copy of it again."
+	for _, tt := range []struct {
+		name string
+		// by is the conversation that calls: the one that held the copy, the
+		// taker, or a third.
+		by, taker string
+		before    func(*testing.T, idleTakePool)
+		call      func(*testing.T, idleTakePool) *mcp.CallToolResult
+		want      string // how the telling ends; "" for none
+	}{
+		{name: "its lease status", by: "quiet", taker: "taker", call: status, want: takeAgain},
+		{name: "its workflow status", by: "quiet", taker: "taker", call: lifecycle, want: takeAgain},
+		{name: "its acquire of the branch", by: "quiet", taker: "taker", call: again, want: "This call took a copy of it again."},
+		{name: "after an acquire refused", by: "quiet", taker: "taker", call: status, want: takeAgain, before: func(t *testing.T, p idleTakePool) {
+			t.Helper()
+			if res := p.acquire(t, "office-hours"); !res.IsError {
+				t.Fatalf("the pool in use gave a copy: %s", getTextContent(t, res))
+			}
+		}},
+		{name: "the taker's status", by: "taker", taker: "taker", call: status},
+		{name: "a third conversation's", by: "third", taker: "taker", call: status},
+		{name: "the conversation took its own copy", by: "quiet", taker: "quiet", call: status},
+		{name: "no conversation named", by: "", taker: "taker", call: status},
+		{name: "the record of the end not readable", by: "quiet", taker: "taker", call: status, before: func(t *testing.T, p idleTakePool) {
+			t.Helper()
+			paths, err := filepath.Glob(filepath.Join(p.stateDir, "leases-ended", "devpool-4.*.json"))
+			if err != nil || len(paths) != 1 {
+				t.Fatalf("records of the end = %v, %v", paths, err)
+			}
+			if err := os.WriteFile(paths[0], []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := newIdleTakePool(t)
+			as := func(name string) {
+				if name != "" {
+					name = filepath.Join(pool.stateDir, name)
+				}
+				t.Setenv(servingFileEnv, name)
+			}
+			as("quiet")
+			recordLeaseSessions(pool.stateDir, []ops.LeaseView{{Alias: "devpool-4", AcquiredAt: idleTakeAcquired}})
+			as(tt.taker)
+			if res := pool.acquire(t, "new-work"); res.IsError || strings.Contains(getTextContent(t, res), gone) {
+				t.Fatalf("the taking acquire: %s", getTextContent(t, res))
+			}
+			as(tt.by)
+			if tt.before != nil {
+				tt.before(t, pool)
+			}
+			res := tt.call(t, pool)
+			text := getTextContent(t, res)
+			if res.IsError {
+				t.Fatalf("the call: %s", text)
+			}
+			if tt.want == "" {
+				if strings.Contains(text, gone) {
+					t.Errorf("told of the copy:\n%s", text)
+				}
+				return
+			}
+			for _, want := range []string{gone, whose, room + tt.want} {
+				if !strings.Contains(text, want) {
+					t.Errorf("lacks %q:\n%s", want, text)
+				}
+			}
+			if text := getTextContent(t, status(t, pool)); strings.Contains(text, gone) {
+				t.Errorf("told twice:\n%s", text)
+			}
+		})
 	}
 }

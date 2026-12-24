@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -176,6 +177,31 @@ func readLeaseSessions(stateDir, alias string) []leaseSession {
 	}
 	slices.SortFunc(out, func(a, b leaseSession) int { return a.PID - b.PID })
 	return out
+}
+
+// oweTakenLeases records which conversations lost the leases an acquire of
+// branch released to take their place, for each to be told once
+// (LA-TAKENTOLD), and forgets their sessions. The conversation that acquires
+// is told by its answer.
+func oweTakenLeases(stateDir string, take ops.IdleTake, branch string) {
+	own, _ := os.LookupEnv(servingFileEnv)
+	for _, v := range take.Leases {
+		var held []string
+		for _, s := range readLeaseSessions(stateDir, v.Alias) {
+			if s.AcquiredAt == v.AcquiredAt && s.Serving != "" && s.Serving != own && !slices.Contains(held, s.Serving) {
+				held = append(held, s.Serving)
+			}
+		}
+		ops.OweTakenLease(stateDir, v, branch, held)
+	}
+	forgetLeaseSessions(stateDir, take.Leases)
+}
+
+// takenLeaseWords tell this conversation, once, of each copy another acquire
+// took from it (LA-TAKENTOLD); held are the leases the answer holds.
+func takenLeaseWords(stateDir string, held []ops.LeaseView) string {
+	own, _ := os.LookupEnv(servingFileEnv)
+	return strings.Join(ops.TellTakenLeases(stateDir, own, held), " ")
 }
 
 // forgetLeaseSessions removes, best-effort, the session records of each lease
