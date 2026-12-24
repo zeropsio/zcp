@@ -147,6 +147,10 @@ type MateRepo struct {
 	// StageHead is the commit HQ names for the repository's main's preview
 	// (docs/spec-mate.md §2.8e Main's preview); read it through Stage.
 	StageHead StageHead `json:"stageHead,omitzero"`
+	// Landing is HQ's word that the repository's main waits for a change to
+	// land whole: its merge reached some of its repositories and not all. No
+	// delivery moves it, so ask it of a read made for the question.
+	Landing bool `json:"landing,omitempty"`
 }
 
 // Stage is the commit the repository's main's preview runs as HQ names it: its

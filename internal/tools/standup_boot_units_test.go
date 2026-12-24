@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -277,7 +278,7 @@ func TestStandup_NPStageMove_APushAnUpdateAndFollowingAgainEachRunTheStandup(t *
 
 // witness: internal/tools/standup_pooled.go | if stage != "" && repo.MainHead != nil && stage == *repo.MainHead { → if stage != "" {
 // witness: internal/tools/standup_pooled.go | if repo == nil || !repo.StageHead.Named { → if repo == nil {
-// witness: internal/tools/standup_pooled.go | return !repo.StageHead.Named }) { → return repo.StageHead.Named }) {
+// witness: internal/tools/standup_pooled.go | return repo.Landing }) { → return false && repo.Landing }) {
 // witness: internal/tools/standup_pooled.go | if s.kind != mate.RowStage || draft != "" { → if draft != "" {
 func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing.T) {
 	t.Parallel()
@@ -315,16 +316,21 @@ func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing
 			t.Errorf("%s: built at %q, want %q", r.name, got, r.want)
 		}
 	}
-	null := hq.StageHead{Named: true}
-	for _, w := range []struct {
-		name  string
-		group hq.StageHead
-		want  string
-	}{
-		{"a Mate that holds its stage", null, "Update on its merged app builds it"},
-		{"a change landed in app and not in group", hq.StageHead{}, "Merge again on that change finishes it"},
+	// As HQ answers them: app first, its stage without a commit.
+	for _, w := range []struct{ name, repos, want string }{
+		{"a held stage, nothing landing",
+			`[{"name":"app","mainHead":"a2","stageHead":null},{"name":"group","mainHead":"b1","stageHead":null}]`, "Update on its merged app builds it"},
+		{"a held stage, a change landed in app and not in group",
+			`[{"name":"app","mainHead":"a2","stageHead":null,"landing":true},{"name":"group","mainHead":"b1","stageHead":null}]`, "Merge again on that change finishes it"},
+		{"a held stage, a change landed in web and not in app",
+			`[{"name":"app","mainHead":"a2","stageHead":null},{"name":"web","mainHead":"c2","stageHead":null,"landing":true}]`, "Merge again on that change finishes it"},
+		{"a following stage, a change landed in app and not in group",
+			`[{"name":"app","mainHead":"a2","stageHead":null,"landing":true},{"name":"group","mainHead":"b1"}]`, "Merge again on that change finishes it"},
 	} {
-		repos := []hq.MateRepo{*held, {Name: hq.RecipeRepo, MainHead: &main, StageHead: w.group}}
+		var repos []hq.MateRepo
+		if err := json.Unmarshal([]byte(w.repos), &repos); err != nil {
+			t.Fatal(err)
+		}
 		if got := stageWithoutCommit("appstage", repos); !strings.Contains(got, w.want) {
 			t.Errorf("%s: said %q, want %q in it", w.name, got, w.want)
 		}

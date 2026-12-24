@@ -2954,7 +2954,8 @@ copy before Accept and its preview after, never both (HQ's `open`).
 **Main's preview.** zcp commit-deploys each stage half with the commit HQ's state names for it
 (`repos[].stageHead`): the repository's `main` while the Mate's main's preview follows main, the
 Mate's default; the commit a person last brought it to (Update) while the Mate holds it; null while
-it holds it with no commit pinned, or while a change has landed in some of its repositories and not in all, when zcp leaves the
+it holds it with no commit pinned, or while a change has landed in some of its repositories and not in all (`repos[].landing`, which is how zcp tells the two apart: the person
+merges that change again first, since HQ refuses an Update until then), when zcp leaves the
 born stage as it runs. An HQ that names no
 `stageHead` is read as following, `repos[].mainHead`. A `merged` delivery carries the Mate's
 `stageHead` with the moved `main` (one naming none is read as following: the moved `main`), and a `stage` delivery `{repo, stageHead}` moves it alone
