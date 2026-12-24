@@ -17,7 +17,7 @@ INPUT CHANNELS (sources of env state)            OUTPUT (sink)
  │  Zerops project state, cross-service │
  │  Persistent across deploys           │
  │  Writers: import.yml, zerops_env     │
- │           action=set scope=project   │
+ │           action=set project=true    │
  │                                      │
  ├─ zerops.yaml run.envVariables        ├──→  .env  (CWD, ZCP-rendered)
  │  Per-service deployed runtime        │
@@ -263,12 +263,12 @@ guidance for each common case. Each row below corresponds to an atom in
 
 | Event | Action | Channel | Result after regen |
 |---|---|---|---|
-| Add shared secret | `zerops_env action=set scope=project key=X value=Y` | project | Appears in `.env` |
+| Add shared secret | `zerops_env action="set" project=true variables=["X=Y"]` | project | Appears in `.env` |
 | Add deployed-only var | edit `zerops.yaml run.envVariables` | zerops.yaml | Appears in `.env` (and deployed on push) |
 | Add local-only override | edit `.env.local` | overlay | Persists across regens |
 | Override ZCP-managed key locally | put key in `.env.local` | overlay | User value wins in `.env` |
 | Add managed service (e.g. redis) | `zerops_import` extension + edit zerops.yaml `${redis_*}` ref | zerops.yaml | REDIS_URL resolves into `.env` |
-| Rotate secret | `zerops_env action=set scope=project` | project | New value in `.env`; warn if `.env.local` masks |
+| Rotate secret | `zerops_env action="set" project=true` | project | New value in `.env`; warn if `.env.local` masks |
 | Retake ZCP-managed key | delete from `.env.local` | (release) | Base value resumes |
 
 ---

@@ -441,11 +441,8 @@ func TestBootstrapGuide_ProvisionEnvPresteps_ExecutableKV(t *testing.T) {
 
 	guide := bs.buildGuide(StepProvision, EnvContainer)
 
-	if !strings.Contains(guide, `key="APP_KEY"`) {
-		t.Errorf("provision guide should render the pre-step with the real key, got:\n%s", guide)
-	}
-	if !strings.Contains(guide, `value="<@generateRandomString(<32>)>"`) {
-		t.Errorf("provision guide should render the pre-step with the real literal value, got:\n%s", guide)
+	if !strings.Contains(guide, `project=true variables=["APP_KEY=<@generateRandomString(<32>)>"]`) {
+		t.Errorf("provision guide should render the pre-step as a call zerops_env takes, got:\n%s", guide)
 	}
 	if !strings.Contains(guide, "zerops_preprocess") {
 		t.Errorf("provision guide should note zerops_preprocess for expanding generator expressions, got:\n%s", guide)
@@ -473,9 +470,9 @@ func TestBootstrapGuide_ProvisionEnvPresteps_ReadTheProjectVault(t *testing.T) {
 	guide := bs.buildGuide(StepProvision, EnvContainer)
 
 	for _, want := range []string{
-		`key="APP_KEY" value="<@generateRandomString(<32>)>" sensitive=true`,
-		`key="ADMIN_PASSWORD" value="<@generateRandomString(<16>)>" sensitive=false`,
-		"key=\"APP_NAME\" value=\"Laravel\"\n",
+		`variables=["APP_KEY=<@generateRandomString(<32>)>"] sensitive=true`,
+		`variables=["ADMIN_PASSWORD=<@generateRandomString(<16>)>"] sensitive=false`,
+		"variables=[\"APP_NAME=Laravel\"]\n",
 	} {
 		if !strings.Contains(guide, want) {
 			t.Errorf("provision guide should carry %s, got:\n%s", want, guide)

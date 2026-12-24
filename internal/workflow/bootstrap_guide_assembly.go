@@ -342,7 +342,7 @@ func formatRecipeImportYAMLForGuide(match *RecipeMatch, step string) string {
 				sb.WriteString("1. **Project-level env vars.** Set these BEFORE `zerops_import` — extracted from the recipe's project vault as executable pre-steps so a generated secret (e.g. Laravel's `APP_KEY`) is never lost:\n\n")
 				sb.WriteString("```\n")
 				for _, ev := range envVars {
-					fmt.Fprintf(&sb, "zerops_env action=\"set\" scope=\"project\" key=%q value=%q", ev.Key, ev.Value)
+					fmt.Fprintf(&sb, "zerops_env action=\"set\" project=true variables=[%q]", ev.Key+"="+ev.Value)
 					if ev.Sensitive != nil {
 						fmt.Fprintf(&sb, " sensitive=%t", *ev.Sensitive)
 					}
@@ -358,7 +358,7 @@ func formatRecipeImportYAMLForGuide(match *RecipeMatch, step string) string {
 			}
 		} else {
 			sb.WriteString("Provision the recipe's services from the YAML below (already rewritten with any hostname/resolution choices from your plan):\n\n")
-			sb.WriteString("1. If the YAML has a `project:` block with a `vault` (or `envVariables`), set those at the project level FIRST: `zerops_env action=\"set\" scope=\"project\" ...`.\n")
+			sb.WriteString("1. If the YAML has a `project:` block with a `vault` (or `envVariables`), set those at the project level FIRST: `zerops_env action=\"set\" project=true variables=[\"KEY=value\"]`.\n")
 			sb.WriteString("2. Call `zerops_import` with the `services:` section ONLY — the import tool rejects YAML that includes any other `project.*` key.\n")
 			sb.WriteString("3. Poll `zerops_discover` until every service reports `ACTIVE`. Recipes build from `buildFromGit`, so first provision can take 2–5 minutes while Zerops clones and builds.\n\n")
 		}

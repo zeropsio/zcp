@@ -581,7 +581,7 @@ func applyProjectBlock(
 			return nil, false, platform.NewPlatformError(
 				platform.ErrImportHasProject,
 				fmt.Sprintf("import YAML project.%s is not supported at import time — zerops_import operates within the existing project", key),
-				"Remove project."+key+" — only project.vault (and the deprecated project.envVariables) is supported inline (applied automatically before services are created). Other project.* fields belong to project creation (zcli or web UI). To set them on the existing project first, use `zerops_env action=\"set\" scope=\"project\" key=\"<KEY>\" value=\"<value>\"` (preprocessor directives like `<@generateRandomString(<32>)>` are passed literally and evaluated server-side).",
+				"Remove project."+key+" — only project.vault (and the deprecated project.envVariables) is supported inline (applied automatically before services are created). Other project.* fields belong to project creation (zcli or web UI). To set them on the existing project first, use `zerops_env action=\"set\" project=true variables=[\"<KEY>=<value>\"]` (preprocessor directives like `<@generateRandomString(<32>)>` are passed literally and evaluated server-side).",
 			)
 		}
 	}

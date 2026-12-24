@@ -110,9 +110,9 @@ services:
 		t.Errorf("expected code %s, got %s", platform.ErrImportHasProject, pe.Code)
 	}
 	for _, want := range []string{
-		"zerops_env",      // names the recovery tool
-		`scope="project"`, // names the right scope (raw string — actual hint is unescaped)
-		"preprocessor",    // explains directives are passed literally
+		"zerops_env", // names the recovery tool
+		`project=true variables=["<KEY>=<value>"]`, // a call the tool takes
+		"preprocessor", // explains directives are passed literally
 	} {
 		if !strings.Contains(pe.Suggestion, want) {
 			t.Errorf("suggestion missing %q; got %q", want, pe.Suggestion)

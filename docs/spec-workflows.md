@@ -1460,7 +1460,7 @@ repo `zerops.yaml`) stay resolvable.
   ("call `zerops_import` with the `services:` section ONLY") and the YAML
   beneath it must agree. The recipe's `project.vault` (or the deprecated
   `project.envVariables`) is not dropped silently — they render as EXECUTABLE pre-steps (key AND value,
-  e.g. `zerops_env action="set" scope="project" ...`), with generator
+  e.g. `zerops_env action="set" project=true variables=["KEY=value"]`), with generator
   expressions (`<@generateRandomString(...)>`) flagged for expansion via
   `zerops_preprocess` first, so generated secrets (Laravel `APP_KEY`) are
   never lost; a vault item's own `sensitive` flag rides along. Note the

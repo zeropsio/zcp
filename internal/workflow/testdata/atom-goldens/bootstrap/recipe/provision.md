@@ -17,7 +17,7 @@ Run them BEFORE `zerops_import`. The importer itself accepts
 which is why the services YAML below never carries a `project:` block.
 
 ```
-zerops_env action="set" scope="project" key="APP_KEY" value="<@generateRandomString(<32>)>" sensitive=true
+zerops_env action="set" project=true variables=["APP_KEY=<@generateRandomString(<32>)>"] sensitive=true
 ```
 
 Preprocessor directives (`<@...>`) evaluate server-side; pass the literal

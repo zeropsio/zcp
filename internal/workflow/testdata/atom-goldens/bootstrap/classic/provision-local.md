@@ -148,7 +148,7 @@ calling `zerops_import`. If it carried project-level env vars, set
 them at project scope FIRST via:
 
 ```
-zerops_env action="set" scope="project" key="<KEY>" value="<value-or-preprocessor-directive>"
+zerops_env action="set" project=true variables=["<KEY>=<value-or-preprocessor-directive>"]
 ```
 
 Preprocessor directives (e.g. `<@generateRandomString(<32>)>`)
