@@ -277,6 +277,9 @@ func WithDeploymentVariant(serviceType, variant string) string {
 func TypeFamily(t string) string {
 	t = strings.ToLower(stripKnownOSPrefix(t))
 	base, _, _ := strings.Cut(t, "@")
+	if base == "golang" { // the platform's other name for go: it resolves golang@latest to go@1.22
+		return "go"
+	}
 	return base
 }
 
