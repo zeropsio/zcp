@@ -3019,11 +3019,21 @@ Before each build zcp sets the containers from the file of the commit it builds 
 Two containers is where an app that keeps something in memory shows it while the person tries the
 change. A main's preview held at one stays at one after its note turns to `several`, until somebody
 scales it. A scaling that fails is logged and the build goes on. The seed gives every part `several` (SC-SEED);
-code that a person brought gets no note at its birth, since nobody has read it for this. An acquire asks
-the agent for a missing note, and so does each hand-over while it is missing (SC-ASK, SC-HANDOVER). In a Mate the plan of a new app says what two containers need (BG-CONTAINERS), and outside a Mate nothing asks for the note, as nothing reads it there.
-A hand-over refuses a change that loses a note its base has, or that puts a setup in one container without a
+code that a person brought gets no note at its birth, since nobody has read it for this. The note is written with the code
+and never costs a change of its own. Only an acquire speaks of it (SC-ASK), before the code is written:
+
+| The part's note on main | What the acquire says |
+|---|---|
+| none | write it in the same commit if this change writes the first build or changes the program; leave it out of a change of texts or styles, of a clash with main, and where the code does not tell |
+| `several` | what no copy may keep to itself; code a person brought that does is not reworked, the line becomes `one` |
+| `one` | the line becomes `several` with the change that removes its reason |
+| any, on a part that serves static files | nothing |
+
+What an app shares through its database has one list, `topology.SharedRows`, that the acquire and the plan of a new app both say;
+an app that needs no database takes a Valkey for it. In a Mate the plan of a new app says what two containers need (BG-CONTAINERS), and outside a Mate nothing asks for the note, as nothing reads it there.
+A hand-over does not ask for a missing note, since that would cost a second hand-over. It refuses a change that loses the note of a part that runs a program, or that puts a setup in one container without a
 reason. A setup the change turns to one is said in the agent's reply and by one line of the change's
-description (SC-HANDOVER, SC-DESCRIPTION). The hand-over whose build takes the seed's placeholder's place asks whether `several` is true of the code, and any such hand-over is refused where its parts leave that part out (SC-FIRSTBUILD). A base that does not read compares nothing (SC-HANDOVERUNREAD). The reason is a Mate's text, so every surface shows it as text.
+description (SC-HANDOVER, SC-DESCRIPTION). The hand-over whose build takes the seed's placeholder's place is refused where its parts leave that part out (SC-FIRSTBUILD). A base that does not read compares nothing (SC-HANDOVERUNREAD). The reason is a Mate's text, so every surface shows it as text.
 
 **No build before Accept.** A Draft ends with a commit and a handover; the build runs once, at
 Accept (§2.8a.6), and the repository's tests in its CI on the pull request (§2.8a *Tests*).

@@ -42,8 +42,9 @@ deploy replaces them all: what must last or be shared lives in a service of
 service more than this:
 
 - files people upload: `{"hostname": "storage", "type": "object-storage"}`;
-- sign-ins, counters, who is online, what may happen only once: rows in the
-  database;
+- sign-ins, counters, limits per minute, who is online or in a room,
+  what may happen only once: rows in the database. An app that needs none takes
+  `valkey:single@9.0` for them, even for a limit per minute alone;
 - what appears at once on everybody's screen: PostgreSQL's LISTEN/NOTIFY, on
   port `5432`, never `6432` (another database: `valkey:single@9.0`);
 - code the app does not write itself (snippets, submissions, an agent's tool

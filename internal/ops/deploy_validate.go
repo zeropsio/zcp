@@ -302,6 +302,12 @@ func (e ZeropsYmlEntry) HasImplicitWebServer() bool {
 	return hasImplicitWebServer(e.Run.Base, e.Build.BaseStrings())
 }
 
+// RunsStaticFiles reports whether the setup runs no program of the app: its web
+// server only serves the files the build made.
+func (e ZeropsYmlEntry) RunsStaticFiles() bool {
+	return topology.RuntimeClassFor(e.Run.Base) == topology.RuntimeStatic
+}
+
 // WorksIn reports whether the setup's run treats dir — a folder under
 // /var/www, a volume's mount — as its working dir, read from the file alone:
 // every run.initCommands and run.start command is a `zsc noop` or names dir

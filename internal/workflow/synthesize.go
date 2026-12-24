@@ -891,6 +891,7 @@ func LoadAtomCorpus() ([]KnowledgeAtom, error) {
 				errCorpus = fmt.Errorf("parse atom %s: %w", f.Name, err)
 				return
 			}
+			atom.Body = strings.ReplaceAll(atom.Body, "{shared-rows}", topology.SharedRows)
 			corpus = append(corpus, atom)
 		}
 		corpusVal = corpus

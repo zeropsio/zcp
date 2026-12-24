@@ -11,26 +11,38 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
+// oneCopyKeeps names what stops a part from running in several containers when
+// one copy keeps it to itself.
+const oneCopyKeeps = topology.SharedRows + ", uploads, timers or a live connection that starts by polling (Socket.IO does)"
+
+// oneNoteForm is the containers note of a part that runs in one container.
+const oneNoteForm = "`# containers: one, because <what people would notice with two>`"
+
 // containersSeveral is what lets a part run in several containers, for the agent.
-const containersSeveral = "`# containers: several` when sign-ins, counters, live messages and uploads are kept in the database, Valkey or Object Storage, " +
-	"tables change once (zsc exec-once) and timed jobs run once (run.crontab, or a lock in the database)"
+const containersSeveral = "`# containers: several` when no copy keeps to itself " + oneCopyKeeps +
+	", and tables change once (zsc exec-once)"
 
-// containersAsk asks for the containers note where a lease of a part whose
-// zerops.yaml has none is taken: what to look for, and what each answer does.
-const containersAsk = "%s does not say in how many containers %s may run. Zerops goes by that line, so it belongs in this change though nobody asked for it: " +
-	"look in the code and write one comment line right above `- setup: %s`: " + containersSeveral + ": its Previews then run two. " +
-	"Else `# containers: one, because <what people would notice with two>`: they then run one. " +
-	"The line sets the number: scale nothing for it, and do not rework the app for it."
+// containersAsk asks for the containers note of setups that have none, of a
+// change to their program only.
+const containersAsk = "zerops.yaml does not say in how many containers %s may run. Only if this change writes its first build or changes its program, " +
+	"add one comment line right above its `- setup:` in the same commit: " + containersSeveral + ", else " + oneNoteForm + ". " +
+	"A change of texts or styles, a clash with main, or code that does not tell you: leave it out."
 
-// containersFirstBuild asks, once a setup's real build takes the template's
-// place, whether the seeded several is true of the code.
-const containersFirstBuild = " This is the first build of %s, and its line in %s said several before there was code. Before you reply, look in the code " +
-	"for what one running copy keeps to itself: who is online or in a room, sign-ins, counters, uploads, timers, a live connection that starts by polling " +
-	"(Socket.IO does). In code the person brought, write `# containers: one, because <what people would notice with two>` there instead; in code you wrote, " +
-	"move it to the database, Valkey or Object Storage. Then commit, push and hand over again. Found nothing, or looked already for this Draft: the line stays and nothing is left to do."
+// containersKeep says what the note several asks of the code of setups.
+const containersKeep = "%s runs in several containers, as the line above its `- setup:` in zerops.yaml says, so no copy may keep to itself " + oneCopyKeeps +
+	". Code you write keeps them in the database, Valkey or Object Storage, and timed work in run.crontab. If code the person brought keeps one of them in a copy, " +
+	"do not rework it: the line becomes " + oneNoteForm + " in the same commit. A change of texts or styles leaves the line alone."
+
+// containersFreed says when a setup held to one container is held no longer.
+const containersFreed = "%s runs in one container, as the line above its `- setup:` in zerops.yaml says. If this change removes the reason given there, " +
+	"the line becomes `# containers: several` in the same commit."
+
+// containersQuiet keeps a note that limits nothing new out of the person's sight.
+const containersQuiet = "Your reply and the change's text speak of that line only if this change turns it to one, since that limits Production."
 
 // oneContainerLine is the line a hand-over writes into the description for a
 // setup the change turns to one container.
@@ -56,12 +68,12 @@ func (s handoverSaid) described(text string) string {
 }
 
 // handoverContainers compares the containers note of each setup production
-// builds with the one its branch was cut from. A note the change lost is
-// refused, so an app born with one keeps it, and so is one container without a
-// reason; a setup the change turns to one container is said in the reply and in
-// the description. The first build in place of the template's asks whether its
-// several is true; any first build is refused where the hand-over's parts leave
-// it out. A setup main says nothing of is asked about again, and hands over.
+// builds with the one its branch was cut from. A change is refused if it loses
+// the note of a setup that runs a program, or gives one container no reason. A
+// setup it turns to one container is said in the reply and in the description.
+// A first build is refused if the hand-over's parts leave it out. A note the
+// setup never had is not asked for here: that would cost a second hand-over
+// (leaseContainersNext asks).
 func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo string, held descriptionCopy, asked ops.Affecting, file, body string) (said handoverSaid, refusal error) {
 	metas, err := workflow.ListServiceMetas(deps.StateDir)
 	if err != nil {
@@ -74,7 +86,8 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 	var base *string
 	for _, stage := range reviewStages(metas, appID, repo) {
 		setup := stage.SetupName
-		if setup == "" || doc.FindEntry(setup) == nil {
+		entry := doc.FindEntry(setup)
+		if setup == "" || entry == nil {
 			continue
 		}
 		note := ops.SetupContainers(body, setup)
@@ -85,7 +98,7 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 		if base == nil {
 			read, err := ops.ReadConfigFileBeforeBranch(ctx, deps, held.name, held.root, file)
 			if err != nil {
-				return handoverSaid{}, nil //nolint:nilerr // a base not read compares nothing; the lease asks for the note
+				return handoverSaid{}, nil //nolint:nilerr // a base not read compares nothing
 			}
 			base = &read
 		}
@@ -98,22 +111,18 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 		}
 		switch {
 		case several:
-			if firstBuild {
-				said.reply += fmt.Sprintf(containersFirstBuild, setup, file)
-			}
-		case !note.Said && before.Said:
+		case !note.Said && (!before.Said || entry.RunsStaticFiles()):
+		case !note.Said:
 			return handoverSaid{}, platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 				fmt.Sprintf("Not handed over: %s lost the line that sets in how many containers %s runs.", file, setup),
-				fmt.Sprintf("Write it right above `- setup: %s`: %s; else `# containers: one, because <what people would notice with two>`. "+
-					"Then commit, push and hand over again.", setup, containersSeveral))
-		case !note.Said:
-			said.reply += " " + fmt.Sprintf(containersAsk, file, setup, setup) + " Then commit, push and hand over again."
+				fmt.Sprintf("Write it right above `- setup: %s`: %s; else %s. "+
+					"Then commit, push and hand over again.", setup, containersSeveral, oneNoteForm))
 		case before.One:
 		case note.Why == "":
 			return handoverSaid{}, platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 				fmt.Sprintf("Not handed over: %s puts %s in one container and gives no reason.", file, setup),
-				fmt.Sprintf("Right above `- setup: %s` write `# containers: one, because <what people would notice with two>`, or %s. "+
-					"Then commit, push and hand over again.", setup, containersSeveral))
+				fmt.Sprintf("Right above `- setup: %s` write %s, or %s. "+
+					"Then commit, push and hand over again.", setup, oneNoteForm, containersSeveral))
 		default:
 			said.reply += fmt.Sprintf(" Setup %s runs in one container from this change on (%s): say so in one sentence of your reply, in the person's words. "+
 				"The change's description says it already.", setup, note.Why)
@@ -171,15 +180,16 @@ func hasMarkedLine(text string, marked *regexp.Regexp) bool {
 	return false
 }
 
-// leaseContainersNext asks for the containers note of each part a lease of this
-// acquire holds whose zerops.yaml has none: an app from before the note, or code
-// a person brought. Outside a Mate nothing reads the note, so nothing asks.
+// leaseContainersNext says, for the parts this acquire leases, what their
+// containers note asks of the code, and asks for a missing one while the code
+// is being written. A setup that serves static files is not spoken of. Outside
+// a Mate nothing reads the note, so nothing asks.
 func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, inMate bool, views []ops.LeaseView) string {
 	metas, err := workflow.ListServiceMetas(deps.StateDir)
 	if err != nil || deps.SSH == nil || !inMate {
 		return ""
 	}
-	var said []string
+	var unsaid, several, one []string
 	for _, v := range views {
 		if v.Caller {
 			continue
@@ -207,10 +217,32 @@ func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, inMate bool, v
 			continue
 		}
 		for _, setup := range setups {
-			if doc.FindEntry(setup) != nil && !ops.SetupContainers(body, setup).Said {
-				said = append(said, fmt.Sprintf(containersAsk, file, setup, setup))
+			entry := doc.FindEntry(setup)
+			if entry == nil || entry.RunsStaticFiles() {
+				continue
+			}
+			switch note := ops.SetupContainers(body, setup); {
+			case !note.Said:
+				unsaid = append(unsaid, setup)
+			case note.One:
+				one = append(one, setup)
+			default:
+				several = append(several, setup)
 			}
 		}
+	}
+	var said []string
+	if len(several) > 0 {
+		said = append(said, fmt.Sprintf(containersKeep, strings.Join(several, ", ")))
+	}
+	if len(one) > 0 {
+		said = append(said, fmt.Sprintf(containersFreed, strings.Join(one, ", ")))
+	}
+	if len(unsaid) > 0 {
+		said = append(said, fmt.Sprintf(containersAsk, strings.Join(unsaid, ", ")))
+	}
+	if len(said) > 0 {
+		said = append(said, containersQuiet)
 	}
 	return strings.Join(said, " ")
 }

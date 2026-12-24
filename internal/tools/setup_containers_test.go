@@ -19,6 +19,7 @@ const (
 	severalYAML = "zerops:\n  # containers: several\n  - setup: web\n"
 	oneYAML     = "zerops:\n  # containers: one, because rooms live in the app's memory_map.\n  - setup: web\n"
 	unsaidYAML  = "zerops:\n  - setup: web\n"
+	staticYAML  = unsaidYAML + "    run:\n      base: static\n"
 	seededYAML  = severalYAML + "    build:\n      base: nodejs@22\n      deployFiles: .zcp/stage-placeholder/~\n"
 	builtYAML   = severalYAML + "    build:\n      base: nodejs@22\n      deployFiles: ./\n"
 )
@@ -36,18 +37,17 @@ func webPart(t *testing.T) string {
 	return stateDir
 }
 
-// witness: internal/tools/setup_containers.go | case !note.Said && before.Said: → case note.Said && before.Said:
-// witness: internal/tools/setup_containers.go | case !note.Said: → case !note.Said && before.One:
+// witness: internal/tools/setup_containers.go | case !note.Said && (!before.Said || entry.RunsStaticFiles()): → case !note.Said && entry.RunsStaticFiles():
+// witness: internal/tools/setup_containers.go | (!before.Said || entry.RunsStaticFiles()) → !before.Said
 func TestHandover_SCHandover_TheContainersNote_IsKeptAndATurnedOneIsSaid(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, base, body, wantRefuse, wantLine string
-		stated                                 []hq.PartRef
-		wantAsk                                bool
 	}{
 		{name: "kept", base: severalYAML, body: severalYAML},
 		{name: "lost", base: severalYAML, body: unsaidYAML, wantRefuse: "lost the line that sets in how many containers web runs"},
-		{name: "never said", base: unsaidYAML, body: unsaidYAML, wantAsk: true},
+		{name: "never said", base: unsaidYAML, body: unsaidYAML},
+		{name: "lost by a static page", base: severalYAML, body: staticYAML},
 		{name: "turned to one", base: severalYAML, body: oneYAML, wantLine: `Setup web runs in one container from this change on: rooms live in the app's memory\_map.`},
 		{name: "first said as one", base: "", body: oneYAML, wantLine: `Setup web runs in one container from this change on: rooms live in the app's memory\_map.`},
 		{name: "one before it too", base: oneYAML, body: oneYAML},
@@ -56,7 +56,7 @@ func TestHandover_SCHandover_TheContainersNote_IsKeptAndATurnedOneIsSaid(t *test
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			said, err := handoverContainers(context.Background(), ops.LeaseDeps{StateDir: webPart(t), SSH: catSSH{tt.base}}, "app-1", "web",
-				descriptionCopy{name: "web-1", root: "/var/www"}, ops.Affecting{Touched: []string{"web"}, Stated: tt.stated}, "zerops.yaml", tt.body)
+				descriptionCopy{name: "web-1", root: "/var/www"}, ops.Affecting{Touched: []string{"web"}}, "zerops.yaml", tt.body)
 			if tt.wantRefuse != "" {
 				var pe *platform.PlatformError
 				if !errors.As(err, &pe) || !strings.Contains(pe.Message, tt.wantRefuse) || !strings.Contains(pe.Suggestion, "hand over again") {
@@ -70,7 +70,7 @@ func TestHandover_SCHandover_TheContainersNote_IsKeptAndATurnedOneIsSaid(t *test
 			if got := strings.Join(said.lines, "\n"); got != tt.wantLine {
 				t.Errorf("the description gets %q, want %q", got, tt.wantLine)
 			}
-			if told := said.reply != ""; told != (tt.wantLine != "" || tt.wantAsk) {
+			if told := said.reply != ""; told != (tt.wantLine != "") {
 				t.Errorf("the reply says %q", said.reply)
 			}
 		})
@@ -79,15 +79,15 @@ func TestHandover_SCHandover_TheContainersNote_IsKeptAndATurnedOneIsSaid(t *test
 
 // witness: internal/tools/setup_containers.go | firstBuild := !seeded && slices.Contains( → firstBuild := !seeded && !slices.Contains(
 // witness: internal/tools/setup_containers.go | if firstBuild && !asked.Changed( → if firstBuild && several && !asked.Changed(
-func TestHandover_SCFirstBuild_TheSeededSeveralIsAskedAbout(t *testing.T) {
+func TestHandover_SCFirstBuild_IsRefusedWhereThePartsLeaveItOut(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, base, body string
 		stated           []hq.PartRef
-		asked, refused   bool
+		refused          bool
 	}{
-		{name: "the first build", base: seededYAML, body: builtYAML, asked: true},
-		{name: "the first build named", base: seededYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "webstage"}}, asked: true},
+		{name: "the first build", base: seededYAML, body: builtYAML},
+		{name: "the first build named", base: seededYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "webstage"}}},
 		{name: "the first build left out of parts", base: seededYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}, refused: true},
 		{name: "a first build in one container left out of parts", base: seededYAML, body: strings.Replace(builtYAML, "several", "one, because the bot connects once.", 1), stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}, refused: true},
 		{name: "a later change that leaves it out", base: builtYAML, body: builtYAML, stated: []hq.PartRef{{Repo: "web", Part: "apistage"}}},
@@ -104,11 +104,8 @@ func TestHandover_SCFirstBuild_TheSeededSeveralIsAskedAbout(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || len(said.lines) != 0 {
-				t.Fatalf("want a hand-over with no line of its own, got %q, %v", said.lines, err)
-			}
-			if asked := strings.Contains(said.reply, "This is the first build of web"); asked != tt.asked {
-				t.Errorf("the reply says %q", said.reply)
+			if err != nil || len(said.lines) != 0 || said.reply != "" {
+				t.Fatalf("want a hand-over that says nothing of containers, got %q, %q, %v", said.reply, said.lines, err)
 			}
 		})
 	}
@@ -141,16 +138,21 @@ func TestHandover_SCDescription_ATurnedPartsLine_StandsOnceAboveThePictures(t *t
 
 // witness: internal/tools/setup_containers.go | if v.Caller { → if !v.Caller {
 // witness: internal/tools/setup_containers.go | deps.SSH == nil || !inMate { → deps.SSH == nil {
-func TestAcquireLease_SCAsk_APartWithoutTheNote_IsAskedForIt(t *testing.T) {
+// witness: internal/tools/setup_containers.go | if entry == nil || entry.RunsStaticFiles() { → if entry == nil {
+// witness: internal/tools/setup_containers.go | case note.One: → case !note.One:
+func TestAcquireLease_SCAsk_APartsNote_IsAskedForOrKept(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, body string
 		caller     bool
 		outside    bool
-		want       bool
+		want       string
 	}{
-		{name: "nothing said", body: unsaidYAML, want: true},
-		{name: "said", body: severalYAML},
+		{name: "nothing said", body: unsaidYAML, want: "does not say in how many containers web may run"},
+		{name: "several", body: severalYAML, want: "web runs in several containers"},
+		{name: "one", body: oneYAML, want: "web runs in one container"},
+		{name: "a static page that says nothing", body: staticYAML},
+		{name: "a static page that says several", body: severalYAML + "    run:\n      base: static\n"},
 		{name: "a caller's copy, whose code this work does not change", body: unsaidYAML, caller: true},
 		{name: "outside a Mate", body: unsaidYAML, outside: true},
 		{name: "a file without the part's setup", body: "zerops:\n  - setup: other\n"},
@@ -159,8 +161,8 @@ func TestAcquireLease_SCAsk_APartWithoutTheNote_IsAskedForIt(t *testing.T) {
 			t.Parallel()
 			next := leaseContainersNext(context.Background(), ops.LeaseDeps{StateDir: webPart(t), SSH: catSSH{"@@zcp-file zerops.yaml\n" + tt.body}}, !tt.outside,
 				[]ops.LeaseView{{Pool: "webpool", Alias: "web-1", Caller: tt.caller}})
-			if asked := strings.Contains(next, "right above `- setup: web`"); asked != tt.want {
-				t.Errorf("asked %v, want %v: %q", asked, tt.want, next)
+			if tt.want == "" && next != "" || !strings.Contains(next, tt.want) {
+				t.Errorf("want %q said, got %q", tt.want, next)
 			}
 		})
 	}

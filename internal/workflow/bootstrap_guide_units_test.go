@@ -7,6 +7,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // witness: internal/workflow/bootstrap_guide_assembly.go | stage: main's preview, runs main → stage: preview
@@ -88,6 +89,7 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 }
 
 // witness: internal/workflow/bootstrap_guide_assembly.go | step == StepDiscover && b.inMate && → step == StepDiscover &&
+// witness: internal/workflow/synthesize.go | "{shared-rows}", topology.SharedRows) → "{shared-rows}", "")
 func TestBootstrapStart_BGContainers_OnlyAMatesPlanIsForTwoContainers(t *testing.T) {
 	t.Parallel()
 	const said = "Every part runs in two or more containers"
@@ -106,6 +108,9 @@ func TestBootstrapStart_BGContainers_OnlyAMatesPlanIsForTwoContainers(t *testing
 			}
 			if got := strings.Contains(resp.Current.DetailedGuide, said); got != tc.want {
 				t.Errorf("the plan speaks of two containers: %v, want %v", got, tc.want)
+			}
+			if got := strings.Contains(resp.Current.DetailedGuide, topology.SharedRows); got != tc.want {
+				t.Errorf("the plan names what is shared: %v, want %v", got, tc.want)
 			}
 		})
 	}
