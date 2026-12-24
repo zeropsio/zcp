@@ -1311,7 +1311,10 @@ func (r *previewRun) readKinds(ctx context.Context, parts []previewPart) {
 // vault is what b's preview gets of its part's own vault values, wired
 // (ops.PreviewVault): its main's preview's variables, and those the change's
 // merge brings it (previewValues.brought), beside the names its setup's
-// run.envVariables gives where it is built from.
+// run.envVariables gives where it is built from; of a part whose main's preview
+// comes with the merge, the calls that one is born with too
+// (previewValues.calls), and of any part the project's variables that point at a
+// part of the change (previewValues.sharedCalls).
 func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.PreviewVaultValue, error) {
 	if r.values == nil {
 		return nil, nil
@@ -1327,11 +1330,32 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 	vault := ops.PreviewVault(b.part.Part, rows, keys, r.wire)
 	group, _ := repoOf(r.repos, hq.RecipeRepo)
 	tier, err := r.values.mergeTier(ctx, b.part.Part, group.Head)
-	if err != nil || tier == "" {
+	if err != nil {
 		return vault, err
 	}
-	brought, err := r.values.brought(ctx, b.part.Part, tier, rows, keys, r.wire)
-	return append(vault, brought...), err
+	if tier != "" {
+		brought, err := r.values.brought(ctx, b.part.Part, tier, rows, keys, r.wire)
+		if err != nil {
+			return vault, err
+		}
+		vault = append(vault, brought...)
+	}
+	if r.values.standsIn[b.part.Part] {
+		calls, err := r.values.calls(ctx, b.part, r.from(b), tier, r.subdomainHost, r.wire)
+		if err != nil {
+			return vault, err
+		}
+		vault = append(vault, calls...)
+	}
+	given := map[string]bool{}
+	for key := range keys {
+		given[key] = true
+	}
+	for _, value := range vault {
+		given[value.Key] = true
+	}
+	shared, err := r.values.sharedCalls(ctx, given, r.wire)
+	return append(vault, shared...), err
 }
 
 // deleteUntaken deletes the change's previews of parts a passing build did

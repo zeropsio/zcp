@@ -47,6 +47,10 @@ type previewValues struct {
 	// and poolSetups the setup that pool deploys: a pair migrated onto a
 	// pool keeps its dev setup's name (PrimarySetupName).
 	pools, poolSetups map[string]string
+	// parts are the main's previews of the application's pairs, and project
+	// the project's variables (projectVars).
+	parts   []string
+	project []inventory.ProjectEnvVar
 	// subdomainHost is the project's, which a part's address is written with.
 	subdomainHost string
 }
@@ -60,7 +64,7 @@ func newPreviewValues(d devGitDeps, app string, metas []*workflow.ServiceMeta) *
 		}
 	}
 	return &previewValues{d: d, app: app, yaml: map[hq.BuildRepo]string{}, vault: map[string][]platform.ServiceEnvVar{},
-		tiers: map[string]string{}, standsIn: map[string]bool{}, pools: pools, poolSetups: setups}
+		tiers: map[string]string{}, standsIn: map[string]bool{}, pools: pools, poolSetups: setups, parts: appParts(metas, app)}
 }
 
 // zeropsYaml is the zerops.yaml of r's repository at r.Main, with r.Head
@@ -151,22 +155,21 @@ func bornTier(ctx context.Context, recipe hq.BuildRepo, hostname string, read fu
 }
 
 // bornVariables are the variables hostname is born with (bornTier), a secret
-// each environment draws as its tier writes it; lists is false where no entry
-// names it.
-func bornVariables(ctx context.Context, hqc hq.Client, app string, recipe hq.BuildRepo, hostname string) (rows []platform.ServiceEnvVar, lists bool, err error) {
+// each environment draws as its tier writes it; none where no entry names it.
+func bornVariables(ctx context.Context, hqc hq.Client, app string, recipe hq.BuildRepo, hostname string) (rows []platform.ServiceEnvVar, err error) {
 	tier, err := bornTier(ctx, recipe, hostname, func(ctx context.Context, commit string) (string, error) { return agentTierAt(ctx, hqc, app, commit) })
 	if err != nil || tier == "" {
-		return nil, false, err
+		return nil, err
 	}
 	pairs, sensitive, err := ops.TierServiceVariablesToAdd(tier, hostname, nil, nil)
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	for _, pair := range pairs {
 		key, value, _ := strings.Cut(pair, "=")
 		rows = append(rows, platform.ServiceEnvVar{Key: key, Content: value, Sensitive: sensitive[key]})
 	}
-	return rows, true, nil
+	return rows, nil
 }
 
 // mergeTier is the AI Agent tier by which the change's merge gives part's
@@ -306,7 +309,7 @@ func (p *previewValues) read(ctx context.Context, part hq.PreviewPart, repos []h
 // is shared from the part's pool, where the agent set it; a part that stands
 // in draws one its pool does not hold, as its birth does.
 func (p *previewValues) brought(ctx context.Context, part, tier string, own []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) ([]ops.PreviewVaultValue, error) {
-	project, err := inventory.FetchProjectEnvs(ctx, p.d.client, p.d.rt.ProjectID)
+	project, err := p.projectVars(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the project's variables: %w", err)
 	}

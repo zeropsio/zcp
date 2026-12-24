@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -623,6 +624,61 @@ func TestPreviewTake_NPBornValues_AStandInHasTheVariablesItsMergeGivesIt(t *test
 			}
 			if err != nil || len(held) != 2 || held["API_URL"].Value != "http://webstage:3000" || !drawn || !secret.Sensitive {
 				t.Errorf("the site's variables = %+v, %v; want its entry's address and a hidden secret, and none still to be set", got, err)
+			}
+		})
+	}
+}
+
+// NP-BORN-CALLS — A part standing in for a main's preview the project does not
+// run yet gets the calls its dev pool's setup declares, with the recipe holding
+// no entry of it, and a project's variable that points at a part of the change
+// reaches its preview as that part's preview; a name the stage's setup declares
+// itself stays the setup's.
+// witness: internal/tools/review_build_run.go | 		vault = append(vault, calls...) → 		_ = calls
+// witness: internal/tools/review_build_run.go | return append(vault, shared...), err → return append(vault, shared[:0]...), err
+// witness: internal/tools/stage_calls.go | value != row.Content { → true || value != row.Content {
+// witness: internal/tools/stage_calls.go | row.IsSystem() || given[row.Key] || → row.IsSystem() ||
+func TestPreviewVault_NPBornCalls_AStandInHasTheCallsItsPoolDeclares(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	const body = "zerops:\n  - setup: sitepool\n    run:\n      envVariables:\n        API_URL: http://webstage:3000\n      start: zcp-devsup run\n  - setup: site\n    run:\n" + bunSiteRun
+	for _, tt := range []struct {
+		name, setup string // setup: the lines of setup site's run.envVariables
+		want        map[string]string
+	}{
+		{"nothing else names the part", "", map[string]string{"API_URL": "http://webc1:3000", "WEB_ADDRESS": "http://webc1:3000"}},
+		{"the stage's setup declares the project's name", "        WEB_ADDRESS: https://example.com\n", map[string]string{"API_URL": "http://webc1:3000"}},
+		{"the stage's setup reads the project's value", "        API_URL: ${WEB_ADDRESS}\n", map[string]string{"WEB_ADDRESS": "http://webc1:3000"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newNewPartPreviewLab(t, nil, bunSiteRun)
+			lab.client.WithProjectEnv([]platform.ProjectEnvVar{{Key: "WEB_ADDRESS", Content: "http://webstage:3000"}, {Key: "MODE", Content: "demo"}})
+			yaml := body
+			if tt.setup != "" {
+				yaml += "      envVariables:\n" + tt.setup
+			}
+			repos := []hq.BuildRepo{{Repo: "app", Head: lab.push("calls", map[string]string{"zerops.yaml": yaml})}}
+			prepared := lab.prepare(1, repos)
+			i := slices.IndexFunc(prepared.bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" })
+			if i < 0 {
+				t.Fatalf("bindings = %+v, want the site", prepared.bindings)
+			}
+			repos[0].Main = lab.appMain
+			web := hq.PreviewPart{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller}
+			run := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 1}}, app: labApp, repos: repos, values: prepared.values,
+				set: []hq.PreviewPart{web}, view: previewView{previews: []ops.PreviewService{{
+					Service: platform.ServiceStack{Name: "webc1"}, Mark: topology.PreviewMark{Number: 1, Part: "webstage", Role: topology.PreviewCaller},
+				}}}}
+
+			got, err := run.vault(t.Context(), prepared.bindings[i])
+
+			held := map[string]string{}
+			for _, value := range got {
+				held[value.Key] = value.Value
+			}
+			if err != nil || !maps.Equal(held, tt.want) {
+				t.Errorf("the site's variables = %v, %v; want %v", held, err, tt.want)
 			}
 		})
 	}

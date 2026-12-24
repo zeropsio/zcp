@@ -18,6 +18,7 @@ import (
 // witness: internal/tools/handover_preview.go | setup, named := bundle.StageNamesInSetup(body, at.SetupName, names) → setup, named := at.SetupName, []string(nil)
 // witness: internal/tools/handover_preview.go | return slices.Contains(held, line) → return false && slices.Contains(held, line)
 // witness: internal/tools/handover_preview.go | if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) { → if false {
+// witness: internal/tools/handover_preview.go | 	if born { → 	if false {
 // witness: internal/ops/bundle/group_reads.go | names.PointsAt(v.value)) → names.PointsAt(""))
 // witness: internal/ops/bundle/group_reads.go | return GroupPromotedHostname(host) == host → return false && GroupPromotedHostname(host) == host
 func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T) {
@@ -38,7 +39,7 @@ func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T)
 		{name: "a line the setup held before the branch", web: own, before: own},
 		{name: "a setup before the branch that did not read", web: own, unread: true},
 		{name: "a part the hand-over leaves out", web: own, stated: "apistage"},
-		{name: "a part with no stage to hold a variable yet", web: own, notRunning: true},
+		{name: "a part the change adds, whose stage does not run yet", web: own, notRunning: true, refused: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -80,8 +81,12 @@ func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T)
 				}
 				return
 			}
+			way := "serviceHostname=\"webstage\""
+			if tt.notRunning {
+				way = "in run.envVariables of setup webpool, the dev pool's, and take the line out of setup web"
+			}
 			var pe *platform.PlatformError
-			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "run.envVariables.API_URL names \"apistage\"") || !strings.Contains(pe.Suggestion, "serviceHostname=\"webstage\"") {
+			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "run.envVariables.API_URL names \"apistage\"") || !strings.Contains(pe.Suggestion, way) {
 				t.Fatalf("got %v, want a refusal naming the variable, the part and the stage that holds it instead", err)
 			}
 		})

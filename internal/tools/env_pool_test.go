@@ -88,7 +88,7 @@ func TestEnvChange_EPDeleted_AHeldLeaseGetsMainsValueThroughItsBranch(t *testing
 // project does not run yet, is refused with where the merge takes it from; a
 // name no pair has is refused with the services there are.
 // witness: internal/tools/env.go | convertError(unbornStageError(err, options.stateDir, input.ServiceHostname)) → convertError(err)
-// witness: internal/tools/unborn_stage.go | slices.Contains(meta.StageHostnames(), host) → !slices.Contains(meta.StageHostnames(), "")
+// witness: internal/tools/unborn_stage.go | || at < 0 { → {
 func TestEnvChange_EPUnborn_AStageADraftAddsTakesItsVariablesFromItsEntry(t *testing.T) {
 	t.Parallel()
 	for host, want := range map[string]string{

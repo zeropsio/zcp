@@ -167,6 +167,7 @@ func composeGroupRecipeInputs(
 		if err = cmp.Or(devEnvsErr, stagesErr, err); err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
 		}
+		giveStageCalls(stages, m, metas, live, yamlBody, dev.setup, project.SubdomainHost)
 		for i, stage := range m.Stages {
 			if stages[i].SubdomainEnabled, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, dev, live, yamlBody); err != nil {
 				return bundle.GroupRecipeInputs{}, nil, err

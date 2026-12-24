@@ -1,0 +1,101 @@
+package tools
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// SC-CALLS — A part's stage the project does not run yet is given every
+// variable its dev pool's setup points at another part with, and none that its
+// own setup or entry reaches or names already.
+// witness: internal/tools/stage_calls.go | reached := map[string]bool{at.Hostname: true} → reached := map[string]bool{}
+// witness: internal/tools/stage_calls.go | if declared || held || given { → if declared || given {
+// witness: internal/tools/stage_calls.go | 		if _, declared := stageRun[name]; !declared { → 		if _, declared := stageRun[name]; declared {
+func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T) {
+	t.Parallel()
+	const api = "http://apistage:3000"
+	for _, tt := range []struct {
+		name, pool, stage string
+		own, want         map[string]string
+	}{
+		{name: "a call", pool: "API_URL: " + api, want: map[string]string{"API_URL": api}},
+		{name: "two variables of one part", pool: "API_URL: " + api + "\n        SSR_API: " + api, want: map[string]string{"API_URL": api, "SSR_API": api}},
+		{name: "no part of the application", pool: "DB: postgresql://db:5432"},
+		{name: "itself", pool: "SELF: http://webstage:3000"},
+		{name: "the stage's setup reaches it", pool: "API_URL: " + api, stage: "BACKEND: " + api},
+		{name: "the stage's setup names it otherwise", pool: "API_URL: " + api, stage: "API_URL: ${SHARED_API}"},
+		{name: "its entry reaches it", pool: "API_URL: " + api, own: map[string]string{"BACKEND": api}},
+		{name: "its entry's name of it is the setup's", pool: "API_URL: " + api, stage: "BACKEND: x", own: map[string]string{"BACKEND": api}, want: map[string]string{"API_URL": api}},
+		{name: "its entry holds the name", pool: "API_URL: " + api, own: map[string]string{"API_URL": "x"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			body := "zerops:\n  - setup: webpool\n    run:\n      envVariables:\n        " + tt.pool + "\n  - setup: web\n    run:\n      base: nodejs@22\n"
+			if tt.stage != "" {
+				body += "      envVariables:\n        " + tt.stage + "\n"
+			}
+			got := stageCalls(body, "webpool", topology.StageRef{Hostname: "webstage", SetupName: "web"}, wiring.Names{Parts: []string{"apistage", "webstage"}}, tt.own)
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("calls = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// RC-STAGE-CALLS — The recipe gives a stage the project does not run yet the
+// calls its dev pool's setup declares, in every environment with that
+// environment's own name of the part.
+// witness: internal/tools/stage_calls.go | if _, running := live[stage.Hostname]; running { → if _, running := live[stage.Hostname]; !running {
+func TestGroupRecipeInputs_RCStageCalls_AStageNotRunYetIsBornWithItsCalls(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	services := make([]platform.ServiceStack, 0, 3)
+	services = append(services, liveRuntime("svc-zcp", "zcp", "zcp@1"))
+	for _, part := range []string{"web", "api"} {
+		if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+			Hostname: part + "pool", Mode: topology.PlanModeStandard, BootstrapSession: "test", BootstrappedAt: "2026-12-24", PrimarySetupName: part + "pool",
+			Stages:       []topology.StageRef{{Hostname: part + "stage", SetupName: part}},
+			GitPushState: topology.GitPushConfigured, RemoteURL: testHQAddress + "/git/" + testHQOrg + "/" + labApp + "/app.git",
+			HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"}, DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		services = append(services, liveRuntime("svc-"+part, part+"pool", "swarm@1"))
+	}
+	metas, err := workflow.ListServiceMetas(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const body = "zerops:\n  - setup: webpool\n    run:\n      base: nodejs@22\n      envVariables:\n        API_URL: http://apistage:3000\n  - setup: web\n    run:\n      base: nodejs@22\n      start: node .\n" +
+		"  - setup: apipool\n    run:\n      base: nodejs@22\n  - setup: api\n    run:\n      base: nodejs@22\n      start: node .\n"
+	client := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).WithServices(services)
+
+	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), client, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas,
+		func(context.Context, string) (recipeMainSetup, error) { return recipeMainSetup{ZeropsYAML: body}, nil }, nil, nil)
+	if err != nil {
+		t.Fatalf("composeGroupRecipeInputs: %v (warnings %v)", err, warnings)
+	}
+	layout, _, err := bundle.BuildGroupRecipe(inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for place, want := range map[string]string{hq.RecipeTierMate: "API_URL: http://apistage:3000", hq.RecipeTierStage: "API_URL: http://api:3000", hq.RecipeTierProduction: "API_URL: http://api:3000"} {
+		i := slices.IndexFunc(layout.Tiers, func(tier recipe.Tier) bool {
+			return strings.Contains(hq.RecipeTierPaths[place], " — "+tier.Title+"/")
+		})
+		if i < 0 || !strings.Contains(layout.Tiers[i].ImportYAML, want) {
+			t.Errorf("the %s tier misses %q: %+v", place, want, layout.Tiers)
+		}
+	}
+}

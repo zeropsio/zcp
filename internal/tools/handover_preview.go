@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -40,16 +41,15 @@ type handoverCopy struct {
 	// names says whether the copy's committed code holds word.
 	names func(ctx context.Context, word string) (bool, error)
 	// born are the variables the merge gives a main's preview the project does
-	// not run yet; lists is false where no tier has an entry for it
-	// (bornVariables).
+	// not run yet by its tier entry (bornVariables).
 	born bornReader
 }
 
-type bornReader func(ctx context.Context, stage string) (rows []platform.ServiceEnvVar, lists bool, err error)
+type bornReader func(ctx context.Context, stage string) ([]platform.ServiceEnvVar, error)
 
 // stageGiven is what a main's preview reads beside its setup's: its service's
 // own variables and the project's, each by name. unborn: the project does not
-// run it yet, and own are the ones the merge gives it.
+// run it yet, and own are the ones the merge gives it (bornStageValues).
 type stageGiven struct {
 	own, shared map[string]string
 	unborn      bool
@@ -135,9 +135,12 @@ func (c handoverCopy) previewRefusal(ctx context.Context, body string, at topolo
 // reaches a part of the application (names) by its name in this Mate's
 // project: every Stage and Production runs the part under another name, so its
 // caller would not reach it there, while the Draft and its Preview show nothing
-// wrong. What the setup held before the branch is no work of this change's, and
-// a read of it that failed refuses nothing.
-func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, at topology.StageRef, names wiring.Names) error {
+// wrong. The value belongs on the stage's service instead: a running stage's is
+// set there, and one the change adds, born not running, is created with those its
+// dev pool's setup (dev) declares (stageCalls). What the setup held before the
+// branch is no work of this change's, and a read of it that failed refuses
+// nothing.
+func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body, dev string, born bool, at topology.StageRef, names wiring.Names) error {
 	if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) {
 		return nil
 	}
@@ -154,11 +157,16 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body string, 
 	if len(named) == 0 {
 		return nil
 	}
+	way := fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"] sensitive=false. This Draft carries it: when it merges, every other Mate, Stage and Production gets it, with its own name for the part. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line.",
+		at.Hostname, at.Hostname, setup)
+	if born {
+		way = fmt.Sprintf("Declare the value in run.envVariables of setup %s, the dev pool's, and take the line out of setup %s: zcp creates %s with the variable when this change merges, and gives its Preview, every other Mate, Stage and Production the same variable with their own address. The running app reads it from its environment; a build that needs it reads ${RUNTIME_<NAME>} in build.envVariables.",
+			cmp.Or(dev, "<the part's dev pool>"), setup, at.Hostname)
+	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s on this branch calls a part by the name it has only in this Mate's project: %s. A Stage and a Production made from this application run every part under another name, so the call would fail there, and trying this Draft does not show it.",
 			setup, file, strings.Join(named, "; ")),
-		fmt.Sprintf("Give %s a variable holding the value the setup has now, under a name the setup does not use: zerops_env action=\"set\" serviceHostname=%q variables=[\"<NAME>=<that value>\"] sensitive=false. This Draft carries it: when it merges, every other Mate, Stage and Production gets it, with its own name for the part. In setup %s read it instead: ${<NAME>} in run.envVariables, ${RUNTIME_<NAME>} in build.envVariables. The dev pool's setup keeps its line. Then commit, push and hand over again.",
-			at.Hostname, at.Hostname, setup))
+		way+" Then commit, push and hand over again.")
 }
 
 // callerRefusal refuses a changed part whose dev pool's setup (dev), in body
@@ -245,13 +253,24 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 	way := fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s] sensitive=false.%s zcp writes each Preview, Stage and Production its own address there, which it cannot do in a hidden value.",
 		at.Hostname, strings.Join(set, ", "), taken)
 	if values.unborn {
-		way = unbornStageWay(at.Hostname, c.branch, strings.Join(set, ", ")) + taken
+		way = fmt.Sprintf("%s runs once this change merges, and zcp gives it, its Preview, Stage and Production each their own address of every part setup %s calls, by the variable declared there, unless setup %s declares one of that name in run.envVariables or its entry in %q holds one. So take %s out of there; or, where it holds something else, declare the address in setup %s under a name neither uses and read that one.",
+			at.Hostname, dev, at.SetupName, hq.RecipeRepo, strings.Join(callNames(calls), ", "), dev)
 	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: setup %s in %s calls %s, and nothing gives %s, which the Preview, Stage and Production run as, that address. The Draft works, and the Preview could not reach the part.",
 			dev, file, strings.Join(said, ", "), at.Hostname),
 		fmt.Sprintf("%s A running app reads the variable from its environment; a build that bakes it into the page reads it through build.envVariables of setup %s, as <NAME>: ${RUNTIME_<NAME>}. Then commit and push what you changed and hand over again.",
 			way, at.SetupName))
+}
+
+// callNames are the variables of calls, each once, sorted.
+func callNames(calls map[string]setupCall) []string {
+	names := make([]string, 0, len(calls))
+	for _, call := range calls {
+		names = append(names, call.name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // buildMisses says that the build of setup in body misses name, a variable of
@@ -279,11 +298,9 @@ func buildReadError(file, part, name string, at topology.StageRef) error {
 // part of the application in this Mate's project: the change's Preview, every
 // Stage and Production run the part at another address, so a page there calls
 // this project's copy or nothing. pools maps each dev pool to its stages, and
-// body, then services, says a stage's port. A part that may call it and does not
-// run yet, one the change adds, has no service to hold the variable, so the
-// address refuses nothing there. An address the file held
-// where the branch left main is no work of this change's, and a read that
-// failed refuses nothing.
+// body, then services, says a stage's port; an address of a part neither says one
+// of refuses nothing. An address the file held where the branch left main is no
+// work of this change's, and a read that failed refuses nothing.
 func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stages []topology.StageRef, names wiring.Names, pools map[string][]string, services []platform.ServiceStack) error {
 	if c.addresses == nil || c.before == nil {
 		return nil
@@ -312,11 +329,13 @@ func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stage
 			if len(callers) == 0 {
 				callers = stages // the part's own code holds its own address
 			}
-			if slices.ContainsFunc(callers, func(stage topology.StageRef) bool {
-				return !slices.ContainsFunc(services, func(s platform.ServiceStack) bool { return s.Name == stage.Hostname })
-			}) {
+			running := func(host string) bool {
+				return slices.ContainsFunc(services, func(s platform.ServiceStack) bool { return s.Name == host })
+			}
+			if !running(called) && !slices.ContainsFunc(stages, func(stage topology.StageRef) bool { return stage.Hostname == called }) {
 				continue
 			}
+			callers = slices.DeleteFunc(callers, func(stage topology.StageRef) bool { return !running(stage.Hostname) })
 			_, domain, _ := strings.Cut(address, ".")
 			value := ops.PublicAddressValue(called, stagePort(called, body, stages, services), domain)
 			return codeAddressError(file, address, called, value, callers)
@@ -348,16 +367,22 @@ func stagePort(called, body string, stages []topology.StageRef, services []platf
 
 // codeAddressError says a file's address of the part called and the way out: a
 // variable every place gets with its own address of the part, value here.
+// callers are the running stages that may call it: one the change adds gets the
+// variable from its dev pool's setup (stageCalls).
 func codeAddressError(file, address, called, value string, callers []topology.StageRef) error {
 	caller := "<the stage of the part that calls>"
 	if len(callers) == 1 {
 		caller = callers[0].Hostname
 	}
+	places := fmt.Sprintf("in two places: run.envVariables of the calling part's dev pool setup, and zerops_env action=\"set\" serviceHostname=%q variables=[%q].", caller, "API_URL="+value)
+	if len(callers) == 0 {
+		places = "in run.envVariables of the calling part's dev pool setup, which its stage is created with when this change merges."
+	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 		fmt.Sprintf("Not handed over: %s holds %s, an address only this Mate's project has. The change's Preview, every Stage and Production run %s at another address, so the app there would call this copy or nothing. The Draft does not show it.",
 			file, address, called),
-		fmt.Sprintf("Take the address out of the code, and never work it out from the page's own host. Give it as a variable, for example API_URL, with the value %s, in two places: run.envVariables of the calling part's dev pool setup, and zerops_env action=\"set\" serviceHostname=%q variables=[%q]. zcp writes each Draft, Preview, Stage and Production its own address there. A server reads the variable from its environment. A page without a server gets it from a file written by a command, for example `echo \"window.API_URL='$API_URL'\" > config.js` in the page's folder: in buildCommands of the stage's setup, with build.envVariables API_URL: ${RUNTIME_API_URL}, and in front of the dev server's command in .zcp/dev-servers.json, joined with &&. Take that file out of git and add it to .gitignore. Then commit, push and hand over again.",
-			value, caller, "API_URL="+value))
+		fmt.Sprintf("Take the address out of the code, and never work it out from the page's own host. Give it as a variable, for example API_URL, with the value %s, %s zcp writes each Draft, Preview, Stage and Production its own address there. A server reads the variable from its environment. A page without a server gets it from a file written by a command, for example `echo \"window.API_URL='$API_URL'\" > config.js` in the page's folder: in buildCommands of the stage's setup, with build.envVariables API_URL: ${RUNTIME_API_URL}, and in front of the dev server's command in .zcp/dev-servers.json, joined with &&. Take that file out of git and add it to .gitignore. Then commit, push and hand over again.",
+			value, places))
 }
 
 // setupCall is a variable of a setup whose value points at a part.

@@ -4031,7 +4031,7 @@ func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.
 	}
 }
 
-// witness: internal/tools/review_build_run.go | return append(vault, brought...), err → return append(vault, brought[:0]...), err
+// witness: internal/tools/review_build_run.go | vault = append(vault, brought...) → vault = append(vault, brought[:0]...)
 // witness: internal/tools/review_build_values.go | held = append(held, row.Key) → held = append(held, row.Key[:0])
 // witness: internal/tools/review_build_values.go | shared = append(shared, row.Key) → shared = append(shared, row.Key[:0])
 // witness: internal/tools/review_build_values.go | return bundle.SetupRunKeys(body, setup), nil → return bundle.SetupRunKeys(body, "-"+setup), nil

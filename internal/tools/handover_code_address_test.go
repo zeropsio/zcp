@@ -17,8 +17,9 @@ import (
 // project has is refused, with the value every place can be given instead.
 // witness: internal/tools/handover_preview.go | err != nil || strings.Contains(before, address) → err != nil || strings.Contains(before[:0], address)
 // witness: internal/tools/handover_preview.go | called = served[0] → _ = served
-// witness: internal/tools/handover_preview.go | return stage.Hostname == called }) → return stage.Hostname == "" })
-// witness: internal/tools/handover_preview.go | return s.Name == stage.Hostname }) → return s.Name != "" })
+// witness: internal/tools/handover_preview.go | callers := slices.DeleteFunc(slices.Clone(stages), func(stage topology.StageRef) bool { return stage.Hostname == called }) → callers := slices.DeleteFunc(slices.Clone(stages), func(stage topology.StageRef) bool { return stage.Hostname == "" })
+// witness: internal/tools/handover_preview.go | if !running(called) && !slices.ContainsFunc( → if false && !slices.ContainsFunc(
+// witness: internal/tools/handover_preview.go | return !running(stage.Hostname) }) → return running("") })
 // witness: internal/tools/handover_preview.go | callers = stages // → callers = nil //
 // witness: internal/tools/handover_preview.go | return port.Port → return 80
 // witness: internal/ops/lease_overlay.go | if port != 80 { → if port != 0 {
@@ -32,6 +33,7 @@ func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *test
 		unread, refused       bool
 		only                  string // the one stage of this repository, "" for both
 		runs                  string // the one part that runs, "" for both
+		bornCaller            bool   // the refusal names the pool's setup alone
 		caller                string // the stage to set it on, "" for webstage
 		port                  int    // the port apistage runs on, 0 for 3000
 	}{
@@ -40,7 +42,9 @@ func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *test
 		{name: "a part of another repository", address: "https://apistage-3ca5-3000.prg1.zerops.app", only: "webstage", refused: true},
 		{name: "a part of another repository on port 80", address: "https://apistage-3ca5.prg1.zerops.app", only: "webstage", port: 80, refused: true},
 		{name: "the part's own address", address: "https://apistage-3ca5-3000.prg1.zerops.app", only: "apistage", caller: "apistage", refused: true},
-		{name: "a caller the change adds, with no service yet", address: "https://apistage-3ca5-3000.prg1.zerops.app", runs: "apistage"},
+		{name: "a caller the change adds, with no service yet", address: "https://apistage-3ca5-3000.prg1.zerops.app", runs: "apistage", refused: true, bornCaller: true},
+		{name: "both parts added", address: "https://apistage-3ca5-3000.prg1.zerops.app", runs: "none", refused: true, bornCaller: true},
+		{name: "a part of another repository that does not run yet", address: "https://apistage-3ca5-3000.prg1.zerops.app", only: "webstage", runs: "webstage"},
 		{name: "a service that is no part", address: "https://mailer-3ca5.prg1.zerops.app"},
 		{name: "main held it already", address: "https://apistage-3ca5.prg1.zerops.app", before: "x = 'https://apistage-3ca5.prg1.zerops.app'"},
 		{name: "a file before the branch that did not read", address: "https://apistage-3ca5.prg1.zerops.app", unread: true},
@@ -78,10 +82,13 @@ func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *test
 			if tt.port == 80 {
 				value = strings.Replace(value, "-3000", "", 1)
 			}
+			way := "serviceHostname=\"" + cmp.Or(tt.caller, "webstage") + "\" variables=[\"API_URL=" + value + "\"]"
+			if tt.bornCaller {
+				way = "with the value " + value + ", in run.envVariables of the calling part's dev pool setup, which its stage is created with when this change merges."
+			}
 			var pe *platform.PlatformError
-			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "web/config.js holds "+tt.address) ||
-				!strings.Contains(pe.Suggestion, "serviceHostname=\""+cmp.Or(tt.caller, "webstage")+"\" variables=[\"API_URL="+value+"\"]") {
-				t.Fatalf("got %v, want a refusal naming the file, the address and the variable for webstage", err)
+			if !errors.As(err, &pe) || !strings.Contains(pe.Message, "web/config.js holds "+tt.address) || !strings.Contains(pe.Suggestion, way) {
+				t.Fatalf("got %v, want a refusal naming the file, the address and %q", err, way)
 			}
 		})
 	}

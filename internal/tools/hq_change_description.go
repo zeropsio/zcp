@@ -905,7 +905,7 @@ func handedOverAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state
 	}
 	checked, err := handoverCopiesRefusal(ctx, deps, target, number, copies,
 		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts},
-		func(ctx context.Context, stage string) ([]platform.ServiceEnvVar, bool, error) {
+		func(ctx context.Context, stage string) ([]platform.ServiceEnvVar, error) {
 			return bornVariables(ctx, hqc, target.AppID, recipe, stage)
 		})
 	if err != nil {
@@ -1108,21 +1108,21 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 }
 
 // bornStageValues are the values a main's preview the project does not run yet
-// reads beside its setup's once the merge creates it from its tier entry. With
-// no entry read there is nothing to hold an address, which is an error.
-func bornStageValues(ctx context.Context, deps ops.LeaseDeps, stage string, born bornReader) (stageGiven, error) {
-	if born == nil {
-		return stageGiven{}, errors.New("no recipe to read")
-	}
-	own, lists, err := born(ctx, stage)
-	if err != nil {
-		return stageGiven{}, err
-	}
-	if !lists {
-		return stageGiven{}, fmt.Errorf("no tier has an entry for %s", stage)
+// reads beside its setup's once the merge creates it: its tier entry's, none
+// while the application's recipe has no tier, and the calls zcp gives it by its
+// dev pool's setup (dev) in body (stageCalls).
+func bornStageValues(ctx context.Context, deps ops.LeaseDeps, body, dev string, at topology.StageRef, names wiring.Names, born bornReader) (stageGiven, error) {
+	var own []platform.ServiceEnvVar
+	if born != nil {
+		read, err := born(ctx, at.Hostname)
+		if err != nil {
+			return stageGiven{}, err
+		}
+		own = read
 	}
 	given, err := givenBeside(ctx, deps, own)
 	given.unborn = true
+	maps.Copy(given.own, stageCalls(body, dev, at, names, given.own))
 	return given, err
 }
 
@@ -1150,12 +1150,11 @@ func givenBeside(ctx context.Context, deps ops.LeaseDeps, own []platform.Service
 // the change adds has no main's preview yet and an unrecorded setup is no
 // hostname-shaped guess: the Accept build checks both. What the Accept build
 // itself would refuse of held refuses here too (previewRefusal), for an added
-// part as for any other, and so does a call its dev pool makes and its tier
-// entry has no address for (bornStageValues); a call only this Mate's project answers refuses for a
-// part that runs, whose stage can hold the variable instead (stageNamesRefusal),
-// and so does one its dev pool calls and its stage has no address of, or has
-// one its build misses (callerRefusal). An address of this project in the code
-// refuses while every part that may call it runs (codeAddressRefusal).
+// part as for any other. A call only this Mate's project answers refuses
+// (stageNamesRefusal), and so does one its dev pool makes and its stage has no
+// address of, or has one its build misses (callerRefusal), where what the merge
+// gives an added part's stage counts as its own (bornStageValues), and an
+// address of this project in the code (codeAddressRefusal).
 func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, file, body string, held handoverCopy) (string, error) {
 	if deps.Client == nil {
 		return "", nil
@@ -1223,14 +1222,17 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 			added := held
 			added.asked.Added = append(slices.Clone(held.asked.Added), hq.PartRef{Repo: repo, Part: stage.Hostname})
 			given := func(ctx context.Context) (stageGiven, error) {
-				return bornStageValues(ctx, deps, stage.Hostname, held.born)
+				return bornStageValues(ctx, deps, body, poolSetupOf(metas, pool), stage, names, held.born)
+			}
+			if err := added.stageNamesRefusal(ctx, file, body, poolSetupOf(metas, pool), true, stage, names); err != nil {
+				return "", err
 			}
 			if err := added.callerRefusal(ctx, file, body, poolSetupOf(metas, pool), stage, names, given); err != nil {
 				return "", err
 			}
 			continue
 		}
-		if err := held.stageNamesRefusal(ctx, file, body, stage, names); err != nil {
+		if err := held.stageNamesRefusal(ctx, file, body, poolSetupOf(metas, pool), false, stage, names); err != nil {
 			return "", err
 		}
 		given := func(ctx context.Context) (stageGiven, error) {

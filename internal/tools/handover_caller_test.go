@@ -23,8 +23,9 @@ import (
 // witness: internal/tools/hq_change_description.go | for _, row := range shared { → for _, row := range shared[:0] {
 // witness: internal/tools/handover_preview.go | name = "<NAME>" → name += ""
 // witness: internal/tools/hq_change_description.go | if err := added.callerRefusal( → if err := held.callerRefusal(
-// witness: internal/tools/hq_change_description.go | 	if !lists { → 	if !lists && stage == "" {
 // witness: internal/tools/handover_preview.go | 	if values.unborn { → 	if false {
+// witness: internal/tools/hq_change_description.go | maps.Copy(given.own, stageCalls(body, dev, at, names, given.own)) → _ = maps.Copy[map[string]string, map[string]string]
+// witness: internal/tools/stage_calls.go | if declared || held || given { → if held || given {
 func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 	t.Parallel()
 	const public = "https://apistage-${zeropsSubdomainHost}-3000.prg1.zerops.app"
@@ -34,9 +35,10 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 		key, set                  string // the service variable's name, "" for OTHER; the name the refusal says to set, "" for API_URL
 		unread, refused           bool
 		// born: the Draft adds webstage, so no service of it runs; entry is
-		// API_URL in the variables its tier gives it, "none" without an entry.
+		// API_URL in the variables its tier gives it, "" without an entry.
 		born  bool
 		entry string
+		way   string // what the refusal of a born stage says to do
 	}{
 		{name: "nothing gives the stage the address", pool: public, refused: true},
 		{name: "a call from a server", pool: "http://apistage:3000", refused: true},
@@ -49,9 +51,10 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 		{name: "the pool calls no part", pool: "http://db:5432"},
 		{name: "a call the pool had before the branch", pool: public, before: "http://apistage:3000"},
 		{name: "a setup before the branch that did not read", pool: public, unread: true},
-		{name: "a stage the Draft adds, no address in its entry", pool: public, born: true, refused: true},
+		{name: "a stage the Draft adds, whose recipe has no entry of it", pool: public, born: true},
 		{name: "a stage the Draft adds, its entry names the part", pool: public, born: true, entry: public},
-		{name: "a stage the Draft adds, no entry to write in", pool: public, born: true, entry: "none"},
+		{name: "a stage the Draft adds, its entry holds something else there", pool: public, born: true, entry: "https://api.example.com", refused: true, way: "its entry in \"group\" holds one. So take API_URL out of there"},
+		{name: "a stage the Draft adds, whose setup declares the variable itself", pool: public, stage: "https://api.example.com", born: true, refused: true, way: "unless setup web declares one of that name in run.envVariables"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -84,11 +87,14 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 			stated, way := "webstage", "serviceHostname=\"webstage\" variables=[\""+cmp.Or(tt.set, "API_URL")+"="+tt.pool+"\"] sensitive=false"
 			if tt.born {
 				client.WithServices(nil)
-				stated, way = "apistage", "write \"API_URL="+tt.pool+"\" there, on branch \"change/7\" of the recipe repository \"group\": under `vault:` of service webstage in \"0 — AI Agent/import.yaml\", and under `vault:` of service web in"
+				stated, way = "apistage", tt.way
 			}
 			held := handoverCopy{pool: "webpool", repo: "app", branch: "change/7", asked: ops.Affecting{Touched: []string{"app"}, Stated: []hq.PartRef{{Repo: "app", Part: stated}}},
-				born: func(context.Context, string) ([]platform.ServiceEnvVar, bool, error) {
-					return []platform.ServiceEnvVar{{Key: "API_URL", Content: tt.entry}}, tt.entry != "none", nil
+				born: func(context.Context, string) ([]platform.ServiceEnvVar, error) {
+					if tt.entry == "" {
+						return nil, nil
+					}
+					return []platform.ServiceEnvVar{{Key: "API_URL", Content: tt.entry}}, nil
 				},
 				status: func(context.Context, int, string) int { return 200 },
 				before: func(context.Context, string) (string, error) {
