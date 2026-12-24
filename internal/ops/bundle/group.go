@@ -118,7 +118,8 @@ type GroupStage struct {
 	// ServiceEnvs is the stage's user-set service variables. The AI Agent
 	// tier's stage carries them, and so does its part's runtime in every
 	// group environment, which runs what the stage runs; a pair with no stage
-	// gives its dev half's.
+	// gives its dev half's. A hand-over adds the dev half's it lacks
+	// (GroupRecipeInputs.DevValues).
 	ServiceEnvs []ProjectEnvVar
 }
 
@@ -159,7 +160,11 @@ type GroupRecipeInputs struct {
 	// carries it in every tier. Either wins over zcp's own rules (the
 	// address rule, the dev tooling); a hostname it does not name is left to
 	// them.
-	MateOnly        map[string]bool
+	MateOnly map[string]bool
+	// DevValues also gives each stage the values its pair's dev half holds
+	// and it lacks (carryDevValues): a hand-over's composition, whose Draft
+	// takes of them what its code names.
+	DevValues       bool
 	Runtimes        []GroupRuntime
 	ManagedServices []ManagedServiceEntry
 	// ProjectEnvs is the project's user-set variables, the platform's own and
@@ -385,6 +390,10 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 	mateHosts := mateOwnHosts(inputs)
 	utilityWires := wiredUtilities(inputs.Utilities, mateHosts, mateLabel, inputs.MateOnly)
 	wiredStages, ruled, stageWarnings := markMateWiredStages(runtimes, parts, mateHosts, mateLabel, inputs.MateOnly)
+	var devOnly []recipe.DevValue
+	if inputs.DevValues {
+		devOnly = carryDevValues(runtimes, parts, inputs.ProjectEnvs, mateHosts, mateLabel)
+	}
 	boxes, boxWarnings := groupBoxes(inputs.Boxes)
 	// Every service the project runs is what a tier's runtimes may read: a
 	// Box a tier carries where they read it, anything else it must carry
@@ -440,6 +449,8 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		Name:  inputs.Name,
 		Title: firstNonBlank(inputs.Title, inputs.Name),
 		Intro: inputs.Intro,
+
+		DevOnly: devOnly,
 	}
 	withheld := map[string][]string{}
 	carriedBoxes := map[string]bool{}

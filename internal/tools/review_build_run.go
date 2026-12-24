@@ -1309,8 +1309,9 @@ func (r *previewRun) readKinds(ctx context.Context, parts []previewPart) {
 }
 
 // vault is what b's preview gets of its part's own vault values, wired
-// (ops.PreviewVault): its main's preview's variables beside the names its
-// setup's run.envVariables gives where it is built from.
+// (ops.PreviewVault): its main's preview's variables, and those the change's
+// merge brings it (previewValues.brought), beside the names its setup's
+// run.envVariables gives where it is built from.
 func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.PreviewVaultValue, error) {
 	if r.values == nil {
 		return nil, nil
@@ -1323,7 +1324,13 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 	if err != nil {
 		return nil, err
 	}
-	return ops.PreviewVault(b.part.Part, rows, keys, r.wire), nil
+	vault := ops.PreviewVault(b.part.Part, rows, keys, r.wire)
+	group, covered := repoOf(r.repos, hq.RecipeRepo)
+	if !covered || group.Head == "" {
+		return vault, nil
+	}
+	brought, err := r.values.brought(ctx, b.part.Part, group.Head, rows, keys, r.wire)
+	return append(vault, brought...), err
 }
 
 // deleteUntaken deletes the change's previews of parts a passing build did

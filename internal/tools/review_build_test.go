@@ -4002,7 +4002,7 @@ var previewTestVault = []platform.ServiceEnvVar{
 }
 
 // witness: internal/ops/preview_service.go | for _, v := range vault { → for _, v := range vault[:0] {
-// witness: internal/tools/review_build_run.go | return ops.PreviewVault(b.part.Part, rows, keys, r.wire), nil → return ops.PreviewVault(b.part.Part, rows, keys, func(v string) string { return v }), nil
+// witness: internal/tools/review_build_run.go | vault := ops.PreviewVault(b.part.Part, rows, keys, r.wire) → vault := ops.PreviewVault(b.part.Part, rows, keys, func(v string) string { return v })
 // witness: internal/ops/preview_service.go | Value: "${" + host + "_" + row.Key + "}" → Value: ""
 // witness: internal/ops/preview_service.go | strings.HasPrefix(row.Key, "ZCP_") || setupKeys[row.Key] { → strings.HasPrefix(row.Key, "ZCP_") {
 func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.T) {
@@ -4028,6 +4028,56 @@ func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.
 		Vault:        map[string]previewVaultItem{"WEB_URL": {Value: "http://webc7"}, "TOKEN": {Value: "${apistage_TOKEN}", Sensitive: true}}}}
 	if !reflect.DeepEqual(project.imports, want) {
 		t.Errorf("imports %+v, want %+v", project.imports, want)
+	}
+}
+
+// witness: internal/tools/review_build_run.go | return append(vault, brought...), err → return append(vault, brought[:0]...), err
+// witness: internal/tools/review_build_values.go | held = append(held, row.Key) → held = append(held, row.Key[:0])
+// witness: internal/tools/review_build_values.go | shared = append(shared, row.Key) → shared = append(shared, row.Key[:0])
+// witness: internal/tools/review_build_values.go | return bundle.SetupRunKeys(body, setup), nil → return bundle.SetupRunKeys(body, "-"+setup), nil
+// witness: internal/tools/review_build_values.go | if !strings.Contains(value, "<@") { → if true {
+func TestPreviewVault_RBPool_AValueTheMergeBringsReachesThePreview(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	mock := d.client.(*platform.Mock)
+	pool := previewTestMain()
+	pool.ID, pool.Name, pool.ServiceStackTypeInfo.ServiceStackTypeVersionName = "pool", "apipool", "swarm@1"
+	mock.WithServices(append([]platform.ServiceStack{previewTestMain(), pool}, previewTestWebstage(mock)...)).
+		WithProjectEnv([]platform.ProjectEnvVar{{Key: "SHARED", Content: "project"}}).
+		WithServiceEnv("pool", []platform.ServiceEnvVar{
+			{Key: "RETURN_DAYS", Content: "30"},
+			{Key: "MAIL_KEY", Content: platform.MaskedEnvValue, Sensitive: true},
+			{Key: "GIT_TOKEN", Content: platform.MaskedEnvValue, Sensitive: true},
+			{Key: "ONLY_HERE", Content: "x"},
+		})
+	tier := `#zeropsPreprocessor=on
+services:
+  - hostname: apistage
+    type: nodejs@22
+    vault:
+      RETURN_DAYS: 30
+      WEB_URL: http://elsewhere
+      SHARED: tier
+      PORT: 1
+      MAIL_KEY: <@generateRandomString(<32>)>
+      NOT_HERE: <@generateRandomString(<32>)>
+`
+	report := previewReport{buildID: "build-1"}
+	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
+	previewTestValues(&run, mock, []platform.ServiceEnvVar{{Key: "WEB_URL", Content: "http://webstage"}}, "zerops: [{setup: api, run: {envVariables: {PORT: 3000}}}]")
+	run.values.pools = map[string]string{"apistage": "apipool"}
+	run.values.tiers = map[string]string{"group-head": tier}
+	run.repos = append(slices.Clone(run.repos), hq.BuildRepo{Repo: hq.RecipeRepo, Head: "group-head"})
+
+	got, err := run.vault(t.Context(), previewTestBinding())
+
+	want := []ops.PreviewVaultValue{
+		{Key: "WEB_URL", Value: run.wire("http://webstage")},
+		{Key: "MAIL_KEY", Value: "${apipool_MAIL_KEY}", Sensitive: true, Shared: true},
+		{Key: "RETURN_DAYS", Value: "30"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("the preview's vault = %+v, %v, want %+v", got, err, want)
 	}
 }
 

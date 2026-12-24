@@ -72,7 +72,7 @@ func (b *pooledBirth) composeRecipe(ctx context.Context, draft []bundle.GroupRun
 		return b.composeDraft(ctx, draft)
 	}
 	d := b.d.batch
-	comp, outcome, ok := composeGroupRecipePass(ctx, d.client, d.httpClient, d.rtInfo, d.stateDir, b.schemaCache, false, false, draft)
+	comp, outcome, ok := composeGroupRecipePass(ctx, d.client, d.httpClient, d.rtInfo, d.stateDir, b.schemaCache, false, nil, draft)
 	if !ok {
 		return draftComposition{}, errors.New(strings.TrimSuffix(cmp.Or(outcome.Line, outcome.Blocked, "the recipe did not compose"), "."))
 	}

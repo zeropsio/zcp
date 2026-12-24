@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -30,6 +33,8 @@ type previewValues struct {
 	// services, the project's list read once.
 	vault    map[string][]platform.ServiceEnvVar
 	services []platform.ServiceStack
+	// tiers is the AI Agent tier by the recipe repository's commit (agentTier).
+	tiers map[string]string
 	// pools names each part's pool, every repository's of the application,
 	// and poolSetups the setup that pool deploys: a pair migrated onto a
 	// pool keeps its dev setup's name (PrimarySetupName).
@@ -47,7 +52,7 @@ func newPreviewValues(d devGitDeps, app string, metas []*workflow.ServiceMeta) *
 		}
 	}
 	return &previewValues{d: d, app: app, yaml: map[hq.BuildRepo]string{}, vault: map[string][]platform.ServiceEnvVar{},
-		pools: pools, poolSetups: setups}
+		tiers: map[string]string{}, pools: pools, poolSetups: setups}
 }
 
 // zeropsYaml is the zerops.yaml of r's repository at r.Main, with r.Head
@@ -215,18 +220,84 @@ func (p *previewValues) read(ctx context.Context, part hq.PreviewPart, repos []h
 	return p.of(ctx, part, from)
 }
 
+// brought is what the change's merge brings part's stage, wired: the
+// variables the AI Agent tier writes on it at group, the change's head in the
+// recipe repository, and it lacks (ops.TierServiceVariablesToAdd, the rule by
+// which the merge gives them out), own its own and setupKeys its setup's. A
+// secret each environment draws anew is shared from the part's pool, where the
+// agent set it.
+func (p *previewValues) brought(ctx context.Context, part, group string, own []platform.ServiceEnvVar, setupKeys map[string]bool, wire func(string) string) ([]ops.PreviewVaultValue, error) {
+	tier, err := p.agentTier(ctx, group)
+	if err != nil {
+		return nil, err
+	}
+	project, err := inventory.FetchProjectEnvs(ctx, p.d.client, p.d.rt.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("read the project's variables: %w", err)
+	}
+	held, shared := slices.Collect(maps.Keys(setupKeys)), make([]string, 0, len(project))
+	for _, row := range own {
+		held = append(held, row.Key)
+	}
+	for _, row := range project {
+		shared = append(shared, row.Key)
+	}
+	pairs, sensitive, err := ops.TierServiceVariablesToAdd(tier, part, held, shared)
+	if err != nil || len(pairs) == 0 {
+		return nil, err
+	}
+	pool := p.pools[part]
+	poolRows, err := p.serviceVault(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	var out []ops.PreviewVaultValue
+	for _, pair := range pairs {
+		key, value, _ := strings.Cut(pair, "=")
+		if !strings.Contains(value, "<@") {
+			out = append(out, ops.PreviewVaultValue{Key: key, Value: wire(value), Sensitive: sensitive[key]})
+			continue
+		}
+		if slices.ContainsFunc(poolRows, func(row platform.ServiceEnvVar) bool { return row.Key == key }) {
+			out = append(out, ops.PreviewVaultValue{Key: key, Value: "${" + pool + "_" + key + "}", Sensitive: true, Shared: true})
+		}
+	}
+	return out, nil
+}
+
+// agentTier is the AI Agent tier the recipe repository holds at head, "" for
+// none.
+func (p *previewValues) agentTier(ctx context.Context, head string) (string, error) {
+	if body, ok := p.tiers[head]; ok {
+		return body, nil
+	}
+	hqc, ok := openHQ(p.d.httpClient, p.d.rt)
+	if !ok {
+		return "", errors.New("read the change's environments: this Mate has no HQ to ask")
+	}
+	scratch, err := hqc.OpenScratch(ctx, p.app, hq.RecipeRepo)
+	if err != nil {
+		return "", fmt.Errorf("read the change's environments: %w", err)
+	}
+	defer scratch.Close()
+	if err := scratch.FetchCommits(ctx, head); err != nil {
+		return "", fmt.Errorf("read the change's environments: %w", err)
+	}
+	body, _, err := scratch.File(ctx, head, hq.RecipeTierPaths[hq.RecipeTierMate])
+	if err != nil {
+		return "", fmt.Errorf("read the change's environments: %w", err)
+	}
+	p.tiers[head] = body
+	return body, nil
+}
+
 // runKeys is the names setup's run.envVariables gives at from, which beat a
-// vault value of the same name.
+// vault value of the same name; none for no file or a setup it lacks, whose
+// part fails at its submit.
 func (p *previewValues) runKeys(ctx context.Context, from hq.BuildRepo, setup string) (map[string]bool, error) {
 	body, err := p.zeropsYaml(ctx, from)
 	if err != nil {
 		return nil, err
 	}
-	// No file, or a setup it lacks, names none: the part fails at its submit.
-	run, _, _ := ops.SetupLists(body, setup)
-	keys := make(map[string]bool, len(run))
-	for name := range run {
-		keys[name] = true
-	}
-	return keys, nil
+	return bundle.SetupRunKeys(body, setup), nil
 }

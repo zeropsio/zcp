@@ -106,13 +106,8 @@ func (sr *serviceReader) reads(body, setup string) []serviceRead {
 // (`run.envVariables.BOX_API_URL`) and its value.
 type setupVariable struct{ name, value string }
 
-// setupVariables is setup's build.envVariables, then its run.envVariables,
-// each with those of the setups it extends, by key. None for a body that does
-// not parse or a setup it does not declare.
-func setupVariables(body, setup string) []setupVariable {
-	if strings.TrimSpace(body) == "" || strings.TrimSpace(setup) == "" {
-		return nil
-	}
+// readSetups is body's setups by name, none for one that does not parse.
+func readSetups(body string) map[string]buildReadSetup {
 	var doc struct {
 		Zerops []buildReadSetup `yaml:"zerops"`
 	}
@@ -123,6 +118,27 @@ func setupVariables(body, setup string) []setupVariable {
 	for _, s := range doc.Zerops {
 		bySetup[s.Setup] = s
 	}
+	return bySetup
+}
+
+// SetupRunKeys is the names setup's run.envVariables gives in body, those of
+// the setups it extends among them, whatever each value's type.
+func SetupRunKeys(body, setup string) map[string]bool {
+	keys := map[string]bool{}
+	for key := range inheritedVars(readSetups(body), setup, func(x buildReadSetup) map[string]any { return x.Run.EnvVariables }, map[string]bool{}) {
+		keys[key] = true
+	}
+	return keys
+}
+
+// setupVariables is setup's build.envVariables, then its run.envVariables,
+// each with those of the setups it extends, by key. None for a body that does
+// not parse or a setup it does not declare.
+func setupVariables(body, setup string) []setupVariable {
+	if strings.TrimSpace(body) == "" || strings.TrimSpace(setup) == "" {
+		return nil
+	}
+	bySetup := readSetups(body)
 	if _, declared := bySetup[setup]; !declared {
 		return nil
 	}

@@ -113,6 +113,15 @@ type Layout struct {
 	// carries a runtime that reads a service zcp's own rule leaves out of
 	// it. main keeps its own of each. Composed upstream; no file carries it.
 	HeldBack []HeldTier
+	// DevOnly are the values no tier's stage gets, since each names an address
+	// only this Mate has. Composed upstream; no file carries it.
+	DevOnly []DevValue
+}
+
+// DevValue is a variable the dev half Dev holds and its stage Stage lacks,
+// whose value names Address, a service only this Mate runs.
+type DevValue struct {
+	Dev, Stage, Key, Address string
 }
 
 // HeldTier is a tier the composer does not propose (Layout.HeldBack): its

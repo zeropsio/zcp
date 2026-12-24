@@ -131,7 +131,7 @@ func TestGroupRecipe_RPBoxTier_EveryTierCarriesTheBox(t *testing.T) {
 		return recipeMainSetup{}, nil
 	}
 	inputs, readWarnings, err := composeGroupRecipeInputs(context.Background(), queueRunnerProject(liveBox("svc-box", "box")),
-		"p1", "queue", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas, readMain, nil)
+		"p1", "queue", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas, readMain, nil, nil)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestComposeGroupRecipeInputs_BoxKeyedOnType_NotHostname(t *testing.T) {
 	metas := writeQueueRunnerMeta(t, t.TempDir())
 	static := publicBuildRuntime("svc-box", "box", "alpine/static", "https://github.com/zerops-recipe-apps/box-app")
 	inputs, _, err := composeGroupRecipeInputs(context.Background(), queueRunnerProject(static, liveBox("svc-sandbox", "sandbox")),
-		"p1", "queue", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas, nil, nil)
+		"p1", "queue", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v", err)
 	}

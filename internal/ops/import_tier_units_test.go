@@ -166,7 +166,7 @@ services: []
 	}
 }
 
-// witness: internal/ops/import_tier.go | if !doc.Project.declares(v.Key) { → if doc.Project.declares(v.Key) {
+// witness: internal/ops/import_tier.go | if !doc.Project.declares(key) { → if doc.Project.declares(key) {
 // witness: internal/ops/import_tier.go | if ProcessOutcomeOf(stored.Status) != ProcessFinished { → if ProcessOutcomeOf(stored.Status) == ProcessFinished {
 func TestTierServiceVariables_IMTierSvc_AServiceGetsOnlyWhatItLacks(t *testing.T) {
 	t.Parallel()

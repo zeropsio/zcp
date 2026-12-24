@@ -270,7 +270,7 @@ func groupRecipePass(
 			return outcome
 		}
 	}
-	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, false, nil)
+	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, nil, nil)
 	if !ok {
 		if early.decided {
 			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required})
@@ -463,6 +463,9 @@ type groupRecipeComposition struct {
 	// tierToSet is, by tier import file, what it leaves for a person to set
 	// (recipe.Tier.ToSet).
 	tierToSet map[string][]recipe.Unset
+	// devOnly are the values a stage lacks of its dev half's, which name what
+	// only this Mate runs (recipe.Layout.DevOnly).
+	devOnly []recipe.DevValue
 	// environmentKeys is, by tier import file, the keys the environment made
 	// from it holds by service, the project's under "" (recipeEnvironmentKeys).
 	environmentKeys map[string]map[string][]string
@@ -603,7 +606,7 @@ func composeGroupRecipe(
 	stateDir string,
 	schemas *schema.Cache,
 ) (groupRecipeComposition, recipeOutcome, bool) {
-	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false, false, nil)
+	return composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, false, nil, nil)
 }
 
 // recipeWiredPairs are the pairs with a repository in the recipe's application,
@@ -622,9 +625,12 @@ func recipeWiredPairs(metas []*workflow.ServiceMeta, appID string) []*workflow.S
 // composeGroupRecipePass is composeGroupRecipe; for an unasked pass the same
 // read of the Mate's state first says whether a person declined the proposal
 // (recipeDeclinedAtStart), and then nothing composes and the outcome is empty.
-// withAsked composes the Shared variables a person was asked for and has not
-// saved beside those the project holds, for a hand-over (askedValues); a pass
-// by itself proposes none, since the person may have declined it.
+// handOver is the Draft a hand-over composes for, nil for a pass: the new parts
+// it adds are composed, the Shared variables a person was asked for and has not
+// saved beside those the project holds (askedValues), and the values set on a
+// dev half alone (bundle.GroupRecipeInputs.DevValues); a pass by itself
+// proposes none, since a new part rides on its Draft, the person may have
+// declined the value, and one on the dev half may be the dev loop's.
 // draft are a plan's new parts the Mate's project does not run yet, composed
 // beside its own runtimes for their tier entries on the Draft that adds them
 // (pooled_draft.go); none for a pass.
@@ -635,7 +641,8 @@ func composeGroupRecipePass(
 	rt runtime.Info,
 	stateDir string,
 	schemas *schema.Cache,
-	unasked, withAsked bool,
+	unasked bool,
+	handOver *draftValues,
 	draft []bundle.GroupRuntime,
 ) (composed groupRecipeComposition, result recipeOutcome, ok bool) {
 	hqc, metas, blocked, ready := recipePassReady(client, httpClient, rt, stateDir)
@@ -692,7 +699,7 @@ func composeGroupRecipePass(
 	mainRead.Go(func() { open(repo.AppID) })
 	keysRead.Go(func() { environmentKeys = recipeEnvironmentKeys(ctx, app) })
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
-		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), app)
+		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), handOver.setups(hqc, repo.AppID), app)
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
 	if err != nil {
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
@@ -739,8 +746,9 @@ func composeGroupRecipePass(
 	// one itself: config as written, a secret as a generator — never its value.
 	inputs.ImportServiceTypes = recipeImportServiceTypes(ctx, schemas)
 	held := inputs.ProjectEnvs
-	if withAsked {
+	if handOver != nil {
 		inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
+		inputs.DevValues = true
 	}
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
@@ -783,7 +791,7 @@ func composeGroupRecipePass(
 		outcome.Line = err.Error() + "."
 		return groupRecipeComposition{}, outcome, false
 	}
-	comp.inputs, comp.warnings = inputs, outcome.Warnings
+	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
 	comp.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
 	comp.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
 	comp.environmentKeys = make(map[string]map[string][]string, len(layout.Tiers))

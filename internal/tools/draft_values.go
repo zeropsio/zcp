@@ -18,6 +18,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -137,7 +138,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	}
 	ctx, cancel := context.WithTimeout(ctx, draftValuesBound)
 	defer cancel()
-	comp, outcome, ok := composeGroupRecipePass(ctx, deps.Client, httpClient, rt, deps.StateDir, work.schemas, false, true, nil)
+	comp, outcome, ok := composeGroupRecipePass(ctx, deps.Client, httpClient, rt, deps.StateDir, work.schemas, false, &d, nil)
 	switch {
 	case !ok && outcome.Blocked != "":
 		return draftCarry{}, nil // a Mate with no recipe yet has no tier to bring a variable to
@@ -161,7 +162,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	if err != nil {
 		return valuesUnread("the zerops.yaml main of the app's repositories holds", err), nil
 	}
-	wrote := draftWrite{files: map[string]string{}, brought: map[string]bool{}, byHand: map[string]bool{}, services: map[string]bool{}}
+	wrote := draftWrite{files: map[string]string{}, brought: map[string]bool{}, byHand: map[string]bool{}, services: map[string]bool{}, drawn: map[string]bool{}}
 	for i := range tiers.of {
 		if err := wrote.tier(comp, tiers.of[i], names); err != nil {
 			return valuesUnread("the recipe repository's tiers", err), nil
@@ -180,11 +181,38 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the push of the variables to "+d.branch+" of the recipe repository", err), nil
 		}
 	}
-	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers) + " " + names.leftOpen(comp, tiers, reads, declined))
+	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp) + " " + names.leftOpen(comp, tiers, reads, declined))
 	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.brought); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
 	return carry, nil
+}
+
+// setups reads a repository's setup files off the Draft's branch there; none
+// for a repository the Draft does not touch, and nil with no Draft.
+func (d *draftValues) setups(hqc hq.Client, appID string) recipeRepoSetup {
+	if d == nil {
+		return nil
+	}
+	return func(ctx context.Context, repo string) (recipeMainSetup, error) {
+		if _, touched := d.heads[repo]; !touched {
+			return recipeMainSetup{}, nil
+		}
+		scratch, err := hqc.OpenScratch(ctx, appID, repo)
+		if err != nil {
+			return recipeMainSetup{}, fmt.Errorf("%s of %s: %w", d.branch, repo, err)
+		}
+		defer scratch.Close()
+		tip, found, err := scratch.FetchTip(ctx, d.branch)
+		if err != nil || !found {
+			return recipeMainSetup{}, err
+		}
+		setup, err := recipeSetupAt(ctx, scratch, tip)
+		if err != nil {
+			return recipeMainSetup{}, fmt.Errorf("%s of %s: %w", d.branch, repo, err)
+		}
+		return setup, nil
+	}
 }
 
 // valuesUnread is a hand-over whose variables were not brought: it goes on, and
@@ -211,6 +239,10 @@ type valueTier struct {
 	// branch (peoples): one they hold stays as it is, one they took out
 	// stays out.
 	theirs map[branchEntry]bool
+}
+
+func compareEntries(a, b branchEntry) int {
+	return cmp.Or(cmp.Compare(a.host, b.host), cmp.Compare(a.key, b.key))
 }
 
 // branchEntry is one entry of a tier: the variable key of the service host, of
@@ -411,10 +443,13 @@ func (t valueTier) lacks() map[string][]string {
 // Draft names in a file main does not, atAll those it names anywhere, onMain
 // those main names in the same repositories. A managed service is named as
 // serviceRead(host), in a zerops.yaml. on is the branch each of newly was first
-// found on.
+// found on. files is the Draft's zerops.yaml by repository, and gives the keys
+// its run.envVariables give each service: such a value travels in the code, and
+// Zerops refuses the service's own beside it.
 type draftNames struct {
 	newly, atAll, onMain map[string]bool
-	on                   map[string]string
+	on, files            map[string]string
+	gives                map[string]map[string]bool
 }
 
 // carriesService reports whether the Draft brings the managed service host,
@@ -438,7 +473,32 @@ func (n draftNames) onlyDraft(key string) bool { return n.newly[key] && !n.onMai
 // carries reports whether the Draft brings key to host's entry of t. A service
 // main's tier does not list comes with the Draft, so its variables do too.
 func (n draftNames) carries(t valueTier, host, key string) bool {
-	return n.newly[key] || n.atAll[key] && host != "" && !bundle.TierListsService(t.main, host)
+	return !n.gives[host][key] && (n.newly[key] || n.atAll[key] && host != "" && !bundle.TierListsService(t.main, host))
+}
+
+// givenIn is the keys the merged zerops.yaml gives each runtime of comp's in
+// its setup's run.envVariables, by the hostname each tier runs it under: files,
+// the Draft's by repository, else the one the runtime is composed from.
+func (c groupRecipeComposition) givenIn(files map[string]string) map[string]map[string]bool {
+	gives := map[string]map[string]bool{}
+	for _, r := range c.inputs.Runtimes {
+		_, repo, ok := hq.RepoOf(r.RepoURL, c.hqc.Address(), c.appID)
+		if !ok {
+			continue
+		}
+		r.ZeropsYAMLBody = cmp.Or(files[repo], r.ZeropsYAMLBody)
+		gives[r.DevHostname] = bundle.SetupRunKeys(r.ZeropsYAMLBody, r.SetupName)
+		onStage := bundle.StageRunKeys(r)
+		for _, stage := range r.Stages {
+			gives[stage.Hostname] = onStage[stage.Hostname]
+			for _, hosts := range c.tierHosts {
+				if host := hosts[stage.Hostname]; host != "" {
+					gives[host] = gives[stage.Hostname]
+				}
+			}
+		}
+	}
+	return gives
 }
 
 // mainNeeds reports whether main's code needs host's key: it names it, and for
@@ -453,6 +513,9 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 	lacking := map[string]bool{}
 	for _, key := range declined {
 		lacking[key] = true
+	}
+	for _, value := range comp.devOnly {
+		lacking[value.Key] = true
 	}
 	for _, tier := range tiers.of {
 		for _, keys := range tier.lacks() {
@@ -473,7 +536,9 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 	for repo := range d.heads {
 		branches[repo] = []string{d.branch}
 	}
-	return readDraftNames(ctx, comp, branches, slices.Sorted(maps.Keys(lacking)))
+	names, err := readDraftNames(ctx, comp, branches, slices.Sorted(maps.Keys(lacking)), map[string]string{})
+	names.gives = comp.givenIn(names.files)
+	return names, err
 }
 
 // namesInCode reads the app's code on main, and on this Mate's open Drafts,
@@ -499,13 +564,13 @@ func namesInCode(ctx context.Context, comp groupRecipeComposition, keys []string
 			branches[in.Repo] = append(branches[in.Repo], change.Branch)
 		}
 	}
-	return readDraftNames(ctx, comp, branches, keys)
+	return readDraftNames(ctx, comp, branches, keys, nil)
 }
 
 // readDraftNames reads main and the given branches of each code repository for
-// keys.
-func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches map[string][]string, keys []string) (draftNames, error) {
-	names := draftNames{newly: map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, on: map[string]string{}}
+// keys, and fills files, unless nil, with each branch's zerops.yaml.
+func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches map[string][]string, keys []string, files map[string]string) (draftNames, error) {
+	names := draftNames{newly: map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, on: map[string]string{}, files: files}
 	if len(keys) == 0 {
 		return names, nil
 	}
@@ -539,6 +604,18 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		tip, found, err := scratch.FetchTip(ctx, branch)
 		if err != nil || !found {
 			return nil, err
+		}
+		if n.files != nil && branch != hqBase {
+			for _, name := range []string{"zerops.yaml", "zerops.yml"} {
+				body, found, err := scratch.File(ctx, tip, name)
+				if err != nil {
+					return nil, err
+				}
+				if found {
+					n.files[repo] = body
+					break
+				}
+			}
 		}
 		named, err := scratch.Naming(ctx, tip, words)
 		if err != nil {
@@ -587,7 +664,8 @@ type draftWrite struct {
 	brought        map[string]bool
 	byHand         map[string]bool
 	services       map[string]bool
-	drawn          bool
+	// drawn are those of brought whose value each environment draws anew.
+	drawn map[string]bool
 	// left is each entry the Draft would bring that someone took out of its
 	// tier on the branch, as the answer names it.
 	left []string
@@ -637,9 +715,12 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			if !bundle.TierHoldsValue(edited.body, host, key) {
 				continue
 			}
-			w.brought[cmp.Or(host, draftProject)+"/"+key] = true
+			entry := cmp.Or(host, draftProject) + "/" + key
+			w.brought[entry] = true
 			w.byHand[key] = w.byHand[key] || host == "" && slices.Contains(byHand, key)
-			w.drawn = w.drawn || strings.Contains(bundle.TierVaultValue(edited.body, host, key), "<@")
+			if strings.Contains(bundle.TierVaultValue(edited.body, host, key), "<@") {
+				w.drawn[entry] = true
+			}
 		}
 	}
 	body := edited.body
@@ -767,14 +848,29 @@ func (w *draftWrite) message() string {
 
 // words is what the hand-over's answer says of what the Draft brings (brings),
 // "" when it brings nothing and nothing is left to do.
-func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) string {
+func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, comp groupRecipeComposition) string {
 	var said []string
 	if brings != "" {
 		keys := w.carried()
 		line := fmt.Sprintf("The Draft brings %s: it is written for the app's environments on the Draft's branch, and the description names it. Until it merges no other Mate, Stage or Production has it; the merge gives it to each before the merged code runs there.", strings.TrimSuffix(brings, ","))
-		if w.drawn {
+		if len(w.drawn) > 0 {
 			line += " A secret drawn at random is drawn anew in each."
 		}
+		fromDev := map[[2]string][]string{}
+		for _, held := range slices.Sorted(maps.Keys(w.brought)) {
+			if w.drawn[held] {
+				continue
+			}
+			host, key, _ := strings.Cut(held, "/")
+			if dev := comp.devHolding(branchEntry{host, key}); dev != "" {
+				fromDev[[2]string{dev, host}] = append(fromDev[[2]string{dev, host}], key)
+			}
+		}
+		var more strings.Builder
+		for _, half := range slices.SortedFunc(maps.Keys(fromDev), func(a, b [2]string) int { return slices.Compare(a[:], b[:]) }) {
+			fmt.Fprintf(&more, " Of these, %s is set here on %s and not on %s, so what runs as %s gets the value %s holds, in every environment: if that is a value for development only, set the right one on %s and hand over again.", namedKeys(fromDev[half]), half[0], half[1], half[1], half[0], half[1])
+		}
+		line += more.String()
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !w.byHand[key] }); len(byHand) > 0 {
 			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either. If they decline one you asked for here, hand over again.", namedKeys(byHand))
 		}
@@ -798,12 +894,22 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 // leftOpen is what the hand-over's answer says of the values the merged code
 // may run without in another environment, which nothing brings there, "" for
 // none: one main names in its code and reads in no zerops.yaml (reads), one
-// set by hand on a service of its own, which no tier carries, and one of
-// declined the Draft's code names.
+// main names that a dev half alone holds, one set by hand on a service of its
+// own, which no tier carries, and one of declined the Draft's code names.
 func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, reads map[string]bool, declined []string) string {
-	mains, own := map[string]bool{}, map[branchEntry]bool{}
+	mains, own, here := map[string]bool{}, map[branchEntry]bool{}, map[branchEntry]bool{}
+	onDev := map[branchEntry]bool{}
 	for _, tier := range tiers.of {
-		for _, key := range tier.lacks()[""] {
+		lacks := tier.lacks()
+		for host, keys := range lacks {
+			for _, key := range keys {
+				entry := branchEntry{host, key}
+				if n.atAll[key] && n.onMain[key] && !n.newly[key] && !n.gives[host][key] && !tier.tookOut(entry) && comp.devHolding(entry) != "" {
+					onDev[entry] = true
+				}
+			}
+		}
+		for _, key := range lacks[""] {
 			if n.onMain[key] && !n.newly[key] && !reads[key] && !tier.tookOut(branchEntry{key: key}) {
 				mains[key] = true
 			}
@@ -811,6 +917,11 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 		for _, unset := range comp.tierToSet[tier.path] {
 			if unset.Host != "" && n.carries(tier, unset.Host, unset.Key) && !bundle.TierHoldsValue(tier.held, unset.Host, unset.Key) {
 				own[branchEntry{unset.Host, unset.Key}] = true
+				for stage, host := range comp.tierHosts[tier.path] {
+					if entry := (branchEntry{stage, unset.Key}); host == unset.Host && comp.devHolding(entry) != "" {
+						here[entry] = true
+					}
+				}
 			}
 		}
 	}
@@ -818,11 +929,29 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 	if len(mains) > 0 {
 		said = append(said, fmt.Sprintf("Set here and named in main's code, while the app's environments lack it and nothing brings it to them: %s. If they need one, read it in zerops.yaml's run.envVariables as ${<name>}, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(slices.Sorted(maps.Keys(mains)))))
 	}
-	for _, entry := range slices.SortedFunc(maps.Keys(own), func(a, b branchEntry) int {
-		return cmp.Or(cmp.Compare(a.host, b.host), cmp.Compare(a.key, b.key))
-	}) {
+	for _, entry := range slices.SortedFunc(maps.Keys(onDev), compareEntries) {
+		said = append(said, fmt.Sprintf("%s holds %s and %s does not. Main's code already names it, so this Draft does not bring it, and %s, Stage and Production run without it: if they need it, write its name in a comment in zerops.yaml, commit, push and hand over again, and this Draft brings it.", comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, entry.host))
+	}
+	for _, entry := range slices.SortedFunc(maps.Keys(own), compareEntries) {
 		said = append(said, ownValueWords(entry, comp))
 	}
+	for _, entry := range slices.SortedFunc(maps.Keys(here), compareEntries) {
+		said = append(said, fmt.Sprintf("%s holds %s in this Mate and its main preview %s lacks it, so that runs the merged code without it: ask the person for it there too, with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, entry.host, entry.key))
+	}
+	lone := map[recipe.DevValue][]string{}
+	for _, value := range comp.devOnly {
+		if n.newly[value.Key] && !n.gives[value.Stage][value.Key] {
+			of := recipe.DevValue{Dev: value.Dev, Key: value.Key, Address: value.Address}
+			lone[of] = append(lone[of], value.Stage)
+		}
+	}
+	for _, value := range slices.SortedFunc(maps.Keys(lone), func(a, b recipe.DevValue) int {
+		return cmp.Or(cmp.Compare(a.Dev, b.Dev), cmp.Compare(a.Key, b.Key))
+	}) {
+		stages := strings.Join(slices.Sorted(slices.Values(lone[value])), " or ")
+		said = append(said, fmt.Sprintf("%s is set on %s and not on %s, and its value names %s, which only this Mate runs. So no environment gets it there and the merged code runs without it: set it on %s with the address to read, and hand over again.", namedKeys([]string{value.Key}), value.Dev, stages, value.Address, stages))
+	}
+
 	if named := slices.DeleteFunc(slices.Clone(declined), func(key string) bool { return !n.newly[key] || tiers.hold(key) }); len(named) > 0 {
 		said = append(said, fmt.Sprintf("The person declined %s, which this Draft's code still names: no environment gets it and nobody is asked for it. Make sure the code runs without it; if it cannot, ask again with again=true and say what fails.", namedKeys(named)))
 	}
@@ -859,6 +988,23 @@ func ownValueWords(entry branchEntry, comp groupRecipeComposition) string {
 		words += fmt.Sprintf(" In %s the service reads the Shared %s there: if it needs another value, tell the person to add one on the service itself in Zerops.", strings.Join(shared, " and "), namedKeys([]string{entry.key}))
 	}
 	return words
+}
+
+// devHolding is the dev half that holds entry's key while its stage entry.host
+// does not, whose value the composition gave the stage
+// (bundle.GroupRecipeInputs.DevValues); "" for none.
+func (c groupRecipeComposition) devHolding(entry branchEntry) string {
+	holds := func(envs []bundle.ProjectEnvVar) bool {
+		return slices.ContainsFunc(envs, func(env bundle.ProjectEnvVar) bool { return env.Key == entry.key })
+	}
+	for _, r := range c.inputs.Runtimes {
+		for _, stage := range r.Stages {
+			if stage.Hostname == entry.host && holds(r.ServiceEnvs) && !holds(stage.ServiceEnvs) {
+				return r.DevHostname
+			}
+		}
+	}
+	return ""
 }
 
 // environmentHolds reports whether the environment made from tier holds entry

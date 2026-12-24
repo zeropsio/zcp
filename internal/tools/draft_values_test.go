@@ -126,6 +126,101 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 	}
 }
 
+// An agent sets a variable where its code runs, on the dev half: main's
+// preview, Stage and Production get it with the merge as they get a stage's.
+// A value the Draft's zerops.yaml gives travels in the code, one naming what
+// only this Mate runs is said, and so is a secret, for this Mate's stage too.
+//
+// witness: internal/tools/hq_recipe.go | inputs.DevValues = true → inputs.DevValues = false
+// witness: internal/tools/draft_values.go | return !n.gives[host][key] && ( → return (
+// witness: internal/tools/draft_values.go | if n.newly[value.Key] && !n.gives → if false && !n.gives
+// witness: internal/tools/draft_values.go | host == unset.Host && comp.devHolding(entry) != "" { → host == unset.Host && comp.devHolding(entry) == "-" {
+// witness: internal/tools/draft_values.go | if w.drawn[held] { → if false {
+func TestDraftValues_DVDev_AValueSetOnTheDevHalfAloneReachesEachStage(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	client.(*platform.Mock).WithServiceEnv("svc-appdev", []platform.ServiceEnvVar{
+		{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser},
+		{Key: "WORKER_URL", Content: "http://elsewhere", Type: platform.ServiceEnvUser},
+		{Key: "GIVEN", Content: "dev", Type: platform.ServiceEnvUser},
+		{Key: "DEV_LOOP", Content: "http://appdev:3000", Type: platform.ServiceEnvUser},
+		{Key: "SMTP_PASSWORD", Content: draftValueOwn, Type: platform.ServiceEnvUser, Sensitive: true},
+		{Key: "SESSION_SECRET", Content: draftValueOwn, Type: platform.ServiceEnvUser, Sensitive: true},
+		{Key: "DEV_NOTE", Content: "x", Type: platform.ServiceEnvUser},
+	})
+	lab.pushBranch("words", map[string]string{
+		"zerops.yaml": strings.ReplaceAll(labZeropsYAMLReading("OTHER"), "envVariables:\n", "envVariables:\n        GIVEN: 1\n"),
+		"returns.js":  "days(process.env.RETURN_DAYS, process.env.GIVEN, process.env.DEV_LOOP, process.env.SMTP_PASSWORD, process.env.SESSION_SECRET, process.env.WORKER_URL)\n",
+	})
+	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client).Message
+
+	for tier, host := range map[string]string{hq.RecipeTierMate: "appstage", hq.RecipeTierStage: "app", hq.RecipeTierProduction: "app"} {
+		path := hq.RecipeTierPaths[tier]
+		body := lab.hq.recipeFiles("words")[path]
+		if got := bundle.TierVaultValue(body, host, "RETURN_DAYS"); got != "30" {
+			t.Errorf("%s gives %s RETURN_DAYS %q, want the dev half's:\n%s", path, host, got, body)
+		}
+		if got := bundle.TierVaultValue(body, host, "SESSION_SECRET"); !strings.Contains(got, "<@") {
+			t.Errorf("%s gives %s SESSION_SECRET %q, want one drawn anew", path, host, got)
+		}
+		if got := bundle.TierVaultValue(body, host, "WORKER_URL"); !strings.HasPrefix(got, "http://worker") {
+			t.Errorf("%s gives %s WORKER_URL %q, want the stage's own", path, host, got)
+		}
+		for _, key := range []string{"GIVEN", "DEV_LOOP", "SMTP_PASSWORD", "DEV_NOTE"} {
+			if bundle.TierHoldsValue(body, host, key) {
+				t.Errorf("%s gives %s %s:\n%s", path, host, key, body)
+			}
+		}
+	}
+	for _, want := range []string{
+		"Of these, `RETURN_DAYS` is set here on appdev and not on appstage, so what runs as appstage gets the value appdev holds",
+		"`DEV_LOOP` is set on appdev and not on appstage or workerstage, and its value names appdev, which only this Mate runs",
+		"The value of `SMTP_PASSWORD` is set by hand on the service app itself",
+		"appdev holds `SMTP_PASSWORD` in this Mate and its main preview appstage lacks it",
+	} {
+		if strings.Count(answer, want) != 1 {
+			t.Errorf("answer = %q, want once %q", answer, want)
+		}
+	}
+	if strings.Contains(answer, "is set by hand on the service appdev") || strings.Contains(answer, "is set by hand on the service appstage") || strings.Contains(answer, draftValueOwn) {
+		t.Errorf("answer = %q, want the secret said for what every environment runs, and no value", answer)
+	}
+}
+
+// Main's code already names what an agent then set on the dev half alone: the
+// hand-over says main's preview, Stage and Production run without it, and the
+// way it names brings it.
+//
+// witness: internal/tools/draft_values.go | !tier.tookOut(entry) && comp.devHolding(entry) != "" { → false {
+// witness: internal/tools/draft_values.go | r.ZeropsYAMLBody = cmp.Or(files[repo], r.ZeropsYAMLBody) → r.ZeropsYAMLBody = files[repo]
+func TestDraftValues_DVDevMain_AValueMainNamesAndTheDevHalfAloneHoldsIsSaid(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	client.(*platform.Mock).WithServiceEnv("svc-appdev", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
+	lab.hq.landOnMain("appdev", map[string]string{"returns.js": "days(process.env.RETURN_DAYS)\n"})
+	lab.pushBranch("words", map[string]string{"returns.js": "days(process.env.RETURN_DAYS, 1)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
+		t.Fatal(text)
+	}
+	const said = "appdev holds `RETURN_DAYS` and appstage does not. Main's code already names it"
+
+	if answer := lab.handOverWith(client).Message; strings.Count(answer, said) != 1 {
+		t.Errorf("answer = %q, want once %q", answer, said)
+	}
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("OTHER") + "# RETURN_DAYS\n"})
+	if answer := lab.handOverWith(client).Message; strings.Contains(answer, said) {
+		t.Errorf("answer = %q, want it brought", answer)
+	}
+	if got := bundle.TierVaultValue(lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierStage]], "app", "RETURN_DAYS"); got != "30" {
+		t.Errorf("Stage's RETURN_DAYS = %q, want the dev half's", got)
+	}
+}
+
 // A person writes their own value into a tier on the Draft's branch: every
 // hand-over after that leaves it, also one that changes the rest.
 //
@@ -239,7 +334,7 @@ func (l *hqLab) editRecipeBranch(path string, edit func(body string) (string, er
 // it.
 //
 // witness: internal/tools/draft_values.go | return n.onMain[key] && (host == "" || !n.newly[key]) → return true
-// witness: internal/tools/hq_recipe.go | 	if withAsked { → 	if true {
+// witness: internal/tools/hq_recipe.go | 	if handOver != nil { → 	if true {
 func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)

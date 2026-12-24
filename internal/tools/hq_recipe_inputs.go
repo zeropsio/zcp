@@ -74,6 +74,8 @@ func discoverWithoutPreviews(ctx context.Context, client platform.Client, projec
 // is developed is a fact of its repository, never of this Mate's project.
 // zcpHostname is this zcp service, the one a pool so written admits over SSH,
 // and stateDir holds which values zcp drew itself (ops.GeneratedEnv).
+// readDraft reads the setup files of the Draft a hand-over is of, nil for a
+// pass: a new part that Draft adds is composed as main's are.
 // production is HQ's observation of the application, which says what
 // production runs of a part taken out of the app.
 func composeGroupRecipeInputs(
@@ -81,7 +83,7 @@ func composeGroupRecipeInputs(
 	client platform.Client,
 	projectID, group, mountRoot, address, orgID, appID, zcpHostname, stateDir string,
 	metas, wired []*workflow.ServiceMeta,
-	readMain recipeRepoSetup,
+	readMain, readDraft recipeRepoSetup,
 	production ops.AppSource,
 ) (bundle.GroupRecipeInputs, []string, error) {
 	// Reads none of which waits for another's answer run side by side.
@@ -130,7 +132,7 @@ func composeGroupRecipeInputs(
 		ProjectHostnames: projectHostnames,
 	}
 	warnings := leftOut
-	mains := recipeMainsOfPass{read: readMain, setups: map[string]recipeMainRead{}}
+	pass := recipeMainsOfPass{read: readMain, draft: readDraft, setups: map[string]recipeMainRead{}}
 	productionOfPass := &recipeProductionOfPass{app: production}
 	for _, m := range wired {
 		dev, ok := groupRecipeDevHalf(m, live)
@@ -149,7 +151,7 @@ func composeGroupRecipeInputs(
 		pairReads.Go(func() { shape, _ = ops.FetchServiceShape(ctx, client, dev.svc.ServiceID) })
 		pairReads.Go(func() { devEnvs, devEnvsErr = groupRecipeServiceEnvs(ctx, client, dev.svc, stateDir) })
 		pairReads.Go(func() { stages, stagesErr = groupRecipeStages(ctx, client, m, live, stateDir) })
-		offMain, err := groupRecipePartOffMain(ctx, mains, productionOfPass, m, dev, live)
+		mains, offMain, err := groupRecipePartOffMain(ctx, pass, productionOfPass, m, dev, live)
 		pairReads.Wait()
 		if err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
@@ -197,14 +199,24 @@ func composeGroupRecipeInputs(
 		return bundle.GroupRecipeInputs{}, warnings, fmt.Errorf("no wired pair is still running in this project")
 	}
 
-	// Every managed dependency the project runs, as it runs: a recipe whose
-	// app has no database is not the app. Every other runtime is standalone
-	// by now (groupRecipeWaits): a utility built from a public repository,
-	// written as it runs, or left out and said.
+	others, err := groupRecipeOtherServices(ctx, client, discovered.Services, metas, wired, stateDir, &inputs)
+	if err != nil {
+		return bundle.GroupRecipeInputs{}, nil, err
+	}
+	return inputs, append(warnings, others...), nil
+}
+
+// groupRecipeOtherServices gives inputs what of services is no wired pair:
+// every managed dependency the project runs, as it runs, since a recipe whose
+// app has no database is not the app. Every other runtime is standalone by now
+// (groupRecipeWaits): a utility built from a public repository, written as it
+// runs, or left out and said.
+func groupRecipeOtherServices(ctx context.Context, client platform.Client, services []ops.ServiceInfo, metas, wired []*workflow.ServiceMeta, stateDir string, inputs *bundle.GroupRecipeInputs) ([]string, error) {
+	var warnings []string
 	haCatalog := schema.Embedded()
 	paired := workflow.ManagedRuntimeIndex(wired)
 	known := workflow.ManagedRuntimeIndex(metas)
-	for _, svc := range discovered.Services {
+	for _, svc := range services {
 		switch {
 		case paired[svc.Hostname] != nil && topology.IsPoolType(svc.Type):
 			// A dev pool keying a wired pair: carried as that pair's dev half.
@@ -228,7 +240,7 @@ func composeGroupRecipeInputs(
 		case svc.IsInfrastructure && topology.IsManagedService(svc.Type):
 			entry, entryWarnings, err := groupRecipeManaged(ctx, client, svc)
 			if err != nil {
-				return bundle.GroupRecipeInputs{}, nil, err
+				return nil, err
 			}
 			warnings = append(warnings, entryWarnings...)
 			inputs.ManagedServices = append(inputs.ManagedServices, entry)
@@ -242,7 +254,7 @@ func composeGroupRecipeInputs(
 		default:
 			utility, utilityWarnings, err := groupRecipeUtility(ctx, client, svc, stateDir)
 			if err != nil {
-				return bundle.GroupRecipeInputs{}, nil, err
+				return nil, err
 			}
 			warnings = append(warnings, utilityWarnings...)
 			if utility != nil {
@@ -250,7 +262,7 @@ func composeGroupRecipeInputs(
 			}
 		}
 	}
-	return inputs, warnings, nil
+	return warnings, nil
 }
 
 // groupRecipeMainPools is the parts of the wired pair m, one per stage in
@@ -353,10 +365,11 @@ func groupStageOpen(ctx context.Context, client platform.Client, projectID, stat
 }
 
 // recipeMainsOfPass asks each repository's main once per pass, its answer or
-// its failure kept for the pass; a nil read reads none.
+// its failure kept for the pass; a nil read reads none. draft reads the Draft
+// a hand-over is of, nil for a pass.
 type recipeMainsOfPass struct {
-	read   recipeRepoSetup
-	setups map[string]recipeMainRead
+	read, draft recipeRepoSetup
+	setups      map[string]recipeMainRead
 }
 
 // recipeMainRead is one read of a repository's main.
@@ -377,6 +390,23 @@ func (p recipeMainsOfPass) of(ctx context.Context, repo string) (recipeMainSetup
 	return got.setup, got.err
 }
 
+// forPart is what the wired pair m's part is composed from: main, or for a new
+// part of the Draft being handed over the setup files that Draft brings main.
+func (p recipeMainsOfPass) forPart(ctx context.Context, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (recipeMainsOfPass, error) {
+	if p.draft == nil {
+		return p, nil
+	}
+	off, err := partOffMainOf(ctx, p, m, dev, live)
+	if err != nil || !off.draft {
+		return p, err
+	}
+	setup, err := p.draft(ctx, m.HQ.Repo)
+	if err != nil {
+		return p, fmt.Errorf("whether the Draft declares the setup of %s cannot be told: %w", m.Hostname, err)
+	}
+	return recipeMainsOfPass{read: p.read, setups: map[string]recipeMainRead{m.HQ.Repo: {setup: setup}}}, nil
+}
+
 // groupRecipePartOffMain says why the dev pool keying the wired pair m is
 // a part main of its repository does not know, "" when main knows it. A
 // pool with no stage running whose setup main does not declare is a Draft's
@@ -390,17 +420,23 @@ func (p recipeMainsOfPass) of(ctx context.Context, repo string) (recipeMainSetup
 // what is left of it, said with what production runs of it as HQ read it
 // (takenOutProductionLine). A pair keyed by a dev service, or a pass reading
 // no main, is known.
-func groupRecipePartOffMain(ctx context.Context, mains recipeMainsOfPass, production *recipeProductionOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (string, error) {
+//
+// mains is what the pair is composed from (recipeMainsOfPass.forPart).
+func groupRecipePartOffMain(ctx context.Context, pass recipeMainsOfPass, production *recipeProductionOfPass, m *workflow.ServiceMeta, dev groupDevHalf, live map[string]ops.ServiceInfo) (mains recipeMainsOfPass, said string, err error) {
+	mains, err = pass.forPart(ctx, m, dev, live)
+	if err != nil {
+		return mains, "", err
+	}
 	off, err := partOffMainOf(ctx, mains, m, dev, live)
 	switch {
 	case err != nil:
-		return "", err
+		return mains, "", err
 	case off.draft:
-		return fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup), nil
+		return mains, fmt.Sprintf("%s is left out: main of %q has no setup %q yet, so the part rides on the Draft that adds it, which carries its tier entries.", m.Hostname, m.HQ.Repo, dev.setup), nil
 	case off.takenOut == nil:
-		return "", nil
+		return mains, "", nil
 	}
-	return fmt.Sprintf("%s is left out: main of %q no longer declares its stages' setups (%s), so its part was taken out of the app, and the change that took it out carried its tier entries' removal. Its dev pool %s and its stages %s are this Mate's own leftovers: ask the person, and with their consent delete each with zerops_delete, once no lease holds the pool — unless a Draft of yours adds the part back. %s",
+	return mains, fmt.Sprintf("%s is left out: main of %q no longer declares its stages' setups (%s), so its part was taken out of the app, and the change that took it out carried its tier entries' removal. Its dev pool %s and its stages %s are this Mate's own leftovers: ask the person, and with their consent delete each with zerops_delete, once no lease holds the pool — unless a Draft of yours adds the part back. %s",
 		m.Hostname, m.HQ.Repo, strings.Join(off.takenOut, ", "), m.Hostname, strings.Join(m.StageHostnames(), ", "), takenOutProductionLine(ctx, production, m.Stages)), nil
 }
 

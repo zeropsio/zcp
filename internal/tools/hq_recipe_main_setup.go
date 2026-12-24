@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 )
 
@@ -77,27 +76,19 @@ func recipeMainSetupReader(hqc hq.Client, appID, stateDir string) recipeRepoSetu
 		if !found {
 			return recipeMainSetup{}, nil
 		}
-		var setup recipeMainSetup
-		for _, name := range []string{"zerops.yaml", "zerops.yml"} {
-			file, ok, err := scratch.File(ctx, tip, name)
-			if err != nil {
-				return recipeMainSetup{}, fmt.Errorf("main of %s: %s: %w", repo, name, err)
-			}
-			if ok {
-				setup.ZeropsYAML = strings.TrimRight(file, "\n")
-				break
-			}
-		}
-		file, ok, err := scratch.File(ctx, tip, devsup.DeclarationPath)
+		setup, err := recipeSetupAt(ctx, scratch, tip)
 		if err != nil {
-			return recipeMainSetup{}, fmt.Errorf("main of %s: %s: %w", repo, devsup.DeclarationPath, err)
-		}
-		if ok {
-			setup.Declaration = file
+			return recipeMainSetup{}, fmt.Errorf("main of %s: %w", repo, err)
 		}
 		writeRecipeMainSetup(path, recipeMainSetupRecord{Head: tip, Setup: setup})
 		return setup, nil
 	}
+}
+
+// recipeSetupAt is the setup files scratch's commit tip holds.
+func recipeSetupAt(ctx context.Context, scratch *hq.Scratch, tip string) (recipeMainSetup, error) {
+	held, err := readSetupFiles(ctx, scratch, tip)
+	return recipeMainSetup{ZeropsYAML: strings.TrimRight(held.zeropsYaml, "\n"), Declaration: held.declaration}, err
 }
 
 func readRecipeMainSetup(path string) (recipeMainSetupRecord, bool) {
