@@ -513,9 +513,6 @@ func TestHandleLocalGitPush_RecordsServesHTTPFromSetup(t *testing.T) {
 	if meta == nil {
 		t.Fatal("expected service meta")
 	}
-	if meta.PrimarySetupName != "worker" {
-		t.Errorf("PrimarySetupName = %q, want worker", meta.PrimarySetupName)
-	}
 	serves := meta.ServesHTTPFor("myproject")
 	if serves == nil {
 		t.Fatal("ServesHTTP = nil, want recorded bool")

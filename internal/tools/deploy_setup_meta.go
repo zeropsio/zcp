@@ -22,7 +22,10 @@ func recordResolvedDeploySetupMeta(stateDir, targetHostname, setupName string, s
 				changed = true
 			}
 		case targetHostname == m.Hostname:
-			if setupName != "" && m.PrimarySetupName != setupName {
+			// A laptop's record is named after the project, where nothing is
+			// deployed: a push naming it says nothing about a setup of its own.
+			onLaptop := m.Mode == topology.PlanModeLocalStage || m.Mode == topology.PlanModeLocalOnly
+			if !onLaptop && setupName != "" && m.PrimarySetupName != setupName {
 				m.PrimarySetupName = setupName
 				changed = true
 			}

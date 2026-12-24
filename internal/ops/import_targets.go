@@ -98,6 +98,22 @@ func HoldsData(s platform.ServiceStack) bool {
 		!s.Status.Is(platform.ServiceStatusNew, platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed)
 }
 
+// EverRan is whether a version of the service was ever active, whatever its
+// status reads now: its active one, or one a newer version replaced. Only what
+// never ran is replaced without the person (docs/spec-workflows.md §8 DR-2).
+func EverRan(ctx context.Context, client platform.Client, s platform.ServiceStack) (bool, error) {
+	if s.ActiveAppVersion != nil {
+		return true, nil
+	}
+	versions, err := client.ListServiceAppVersions(ctx, s.ID)
+	if err != nil {
+		return false, fmt.Errorf("read whether %s ever ran: %w", s.Name, err)
+	}
+	return slices.ContainsFunc(versions, func(v platform.AppVersionEvent) bool {
+		return v.Status.Is(platform.AppVersionStatusActive, platform.BuildStatusBackup)
+	}), nil
+}
+
 // entryOverrides is whether a service entry asks to replace the service of
 // its name. Any value but a plain no counts, so no spelling slips past.
 func entryOverrides(entry map[string]any) bool {

@@ -23,8 +23,8 @@ reference: true
   build-only packages → `build.prepareCommands`. Build-time tools may
   not exist at run time; see `zerops_knowledge uri="zerops://docs/features/pipeline"`.
 - **`zerops_import override=true` is destructive** — replaces a service's
-  version and the files on its containers. A running service needs the
-  person's consent by name; a database is never replaced. Reserved for
+  version and the files on its containers. A service that ever ran needs
+  the person's consent by name; a database is never replaced. Reserved for
   config changes the person asked for that `zerops_deploy` can't handle.
   Never the default fix for hostname collisions, env drift, or unexpected
   state — pick a different hostname, adopt, or escalate. Back up first;

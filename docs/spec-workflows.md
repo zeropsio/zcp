@@ -1373,8 +1373,8 @@ Three things decide: who made the thing, whether it holds data, and who asked. A
 | ID | The thing | Who made it | Holds data | Who asked | What zcp may do |
 |----|-----------|-------------|------------|-----------|-----------------|
 | DR-1 | A service of the project zcp works in | anyone | either | the person, by name: `zerops_delete consent=<hostname>` | Delete it. Without the consent the call is refused. |
-| DR-2 | A failed service, or one that never started | anyone | no version that runs | the agent, once it read the diagnosis (`confirmDestructive`, R2) | Replace it with an override (`zerops_import`). |
-| DR-3 | A service that runs, or that a person stopped | anyone | files on its containers | the person, by name: `zerops_import consent=[<hostname>, …]` | Replace it with an override. The refusal before the consent names the service, its type, its state and what would be lost. An `override` written in the document's own entry counts as the argument does. |
+| DR-2 | A service no version of which was ever active, failed or never started | anyone | no | the agent, once it read the diagnosis (`confirmDestructive`, R2) | Replace it with an override (`zerops_import`). |
+| DR-3 | A service with a version that is or was active, whatever its status reads now, a stopped or a failed one included | anyone | files on its containers | the person, by name: `zerops_import consent=[<hostname>, …]` | Replace it with an override. The refusal before the consent names the service, its type, its state and what would be lost; a failed one is diagnosed first (R2), so the agent asks knowing the cause. An `override` written in the document's own entry counts as the argument does. |
 | DR-4 | A database, a store or a storage that started | anyone | yes | nobody can | Never replace it: its entry leaves an override's document and the answer says so; an import of nothing else is refused. |
 | DR-5 | A service of a production project a person gave | a person, or an earlier launch | either | nobody can | Never replace or delete it (P-LP-12). A person deletes it in the Zerops app. |
 | DR-6 | A service this launch imported into production | this launch, by the recorded id | either | the person, through the acknowledgment (`prod-ops delete-service`) | Delete it. |
@@ -1387,7 +1387,7 @@ Three things decide: who made the thing, whether it holds data, and who asked. A
 
 Zerops keeps the id, the variables and the subdomain of a runtime an override replaces, and leaves a database as it is while it answers success (measured 2026-12-24: the same type, another version and another type). zcp does not lean on the latter (DR-4).
 
-Pinned by `TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes`, `TestImportOverride_IMOverrideData_AServiceWithDataIsNeverReplaced`, `TestLaunchExistingProject_LTReplace_NeverReplacesAService`, `TestResetExistingProd_EPOwn_EmptiesOnlyItsOwnProject` and `TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted`.
+Pinned by `TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes`, `TestImportOverride_IMOverrideRan_AFailedServiceThatRanNeedsThePersonsYes`, `TestImportOverride_IMOverrideData_AServiceWithDataIsNeverReplaced`, `TestLaunchExistingProject_LTReplace_NeverReplacesAService`, `TestResetExistingProd_EPOwn_EmptiesOnlyItsOwnProject` and `TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted`.
 
 ### Git Lifecycle (container env)
 

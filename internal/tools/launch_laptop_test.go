@@ -112,3 +112,24 @@ func TestLaunchFromLaptop_LSLaptopActions_TheTokenIsReadFromTheLinkedStage(t *te
 		t.Errorf("the command reads from the project's name or a GitHub token zcp does not hold:\n%s", command)
 	}
 }
+
+// witness: internal/tools/deploy_setup_meta.go | if !onLaptop && setupName != "" && m.PrimarySetupName != setupName { → if (onLaptop || !onLaptop) && setupName != "" && m.PrimarySetupName != setupName {
+func TestLaptopPush_LSLaptopSetup_ThePushOfTheProjectRecordsNoSetup(t *testing.T) {
+	t.Parallel()
+	const zeropsYAML = "zerops:\n  - setup: dev\n    run:\n      base: nodejs@22\n  - setup: prod\n    run:\n      base: nodejs@22\n"
+	for _, own := range []string{"", "prod"} {
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+			Hostname: "myproject", Mode: topology.PlanModeLocalStage, PrimarySetupName: own,
+			Stages: []topology.StageRef{{Hostname: "app"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := recordDeploySetupMetaFromContent(stateDir, "myproject", "dev", zeropsYAML); err != nil {
+			t.Fatal(err)
+		}
+		if meta, err := workflow.FindServiceMeta(stateDir, "myproject"); err != nil || meta.PrimarySetupName != own {
+			t.Errorf("setup after the push = %q, %v, want %q", meta.PrimarySetupName, err, own)
+		}
+	}
+}

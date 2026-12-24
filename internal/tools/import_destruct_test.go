@@ -2,7 +2,7 @@
 // Pinned by these tests:
 //   - override=true on a service with failed appVersion history → first call
 //     refused with ErrDiagnosisRequired + structured WouldDestroy
-//   - an override of a running service → the person's consent by name
+//   - an override of a service that ever ran → the person's consent by name
 //   - matching confirmDestructive on second call → proceeds to ImportServices
 //   - partial / mismatched confirmDestructive → still refused
 //   - non-override import never gates regardless of failed history
@@ -11,6 +11,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -509,6 +511,79 @@ func TestImportOverride_IMOverrideData_AServiceWithDataIsNeverReplaced(t *testin
 	}
 	if mock.CapturedImportYAML != "" {
 		t.Errorf("a refused import was sent: %s", mock.CapturedImportYAML)
+	}
+}
+
+// A service whose version ran is the person's to give up whatever its status
+// reads now, and one whose versions never got that far is not. The agent
+// reads the failure first, so the person is asked by one that knows it.
+// witness: internal/tools/import.go | if ran && !slices.Contains(input.Consent, svc.Name) { → if false && ran {
+func TestImportOverride_IMOverrideRan_AFailedServiceThatRanNeedsThePersonsYes(t *testing.T) {
+	t.Parallel()
+	active := &platform.ActiveAppVersionDigest{ID: "av-1", Source: "CLI", Built: true}
+	tests := []struct {
+		name    string
+		status  string
+		active  *platform.ActiveAppVersionDigest
+		version string
+		asks    bool
+	}{
+		{"failed with an active version", "ACTION_FAILED", active, "ACTIVE", true},
+		{"failed with a version that was active", "READY_TO_DEPLOY", nil, "BACKUP", true},
+		{"failed before any version ran", "READY_TO_DEPLOY", nil, "BUILD_FAILED", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mock := platform.NewMock().
+				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus(tt.status), ActiveAppVersion: tt.active}}).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: platform.ReadVersionStatus(tt.version), Created: "2026-05-05T10:00:00Z"}}).
+				WithImportResult(&platform.ImportResult{ProjectID: "proj-1"})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
+			args := map[string]any{"content": "services:\n" + ovrAPI, "override": true}
+			call := func() (string, bool) {
+				result := callTool(t, srv, "zerops_import", args)
+				var wire ErrorWire
+				if result.IsError {
+					if err := json.Unmarshal([]byte(getTextContent(t, result)), &wire); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return wire.Code, mock.CapturedImportYAML != ""
+			}
+			if code, sent := call(); code != platform.ErrDiagnosisRequired || sent {
+				t.Fatalf("first call: code %q, sent %v, want the diagnosis", code, sent)
+			}
+			args["confirmDestructive"] = map[string]any{"operation": "import-override", "acknowledgedTargets": []string{"api"}}
+			if tt.asks {
+				if code, sent := call(); code != platform.ErrConsentRequired || sent {
+					t.Fatalf("diagnosed: code %q, sent %v, want the person's consent", code, sent)
+				}
+				args["consent"] = []string{"api"}
+			}
+			if code, sent := call(); code != "" || !sent {
+				t.Errorf("last call: code %q, sent %v, want the import sent", code, sent)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/import.go | args["filePath"] = filePath → args["filePath"] = input.FilePath
+func TestImportOverride_IMOverrideFile_TheRetryNamesTheCallersFile(t *testing.T) {
+	t.Parallel()
+	srv, _ := overrideFixture(t)
+	path := filepath.Join(t.TempDir(), "import.yaml")
+	if err := os.WriteFile(path, []byte("services:\n"+ovrIdle), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var wire ErrorWire
+	text := getTextContent(t, callTool(t, srv, "zerops_import", map[string]any{"filePath": path, "override": true}))
+	if err := json.Unmarshal([]byte(text), &wire); err != nil || wire.WouldDestroy == nil || wire.WouldDestroy.Retry == nil {
+		t.Fatalf("no retry in the answer: %s", text)
+	}
+	if got := wire.WouldDestroy.Retry.Args["filePath"]; got != path || strings.Contains(text, "Re-send the same") {
+		t.Errorf("retry filePath = %v, want %s and no word of an inline document: %s", got, path, text)
 	}
 }
 

@@ -56,7 +56,7 @@ func importInputSchema() *jsonschema.Schema {
 			Type:        "string",
 			Description: "Path to a YAML file containing the import definition. Provide either filePath or content.",
 		},
-		"override": flexBoolSchema("Replace the existing services the document names, for example to bring a READY_TO_DEPLOY service up with startWithoutCode: true. What runs in a replaced service and the files on its containers are lost; its variables and subdomain stay. Replacing a running service needs the person's consent, and a database, a store or a storage is never replaced."),
+		"override": flexBoolSchema("Replace the existing services the document names, for example to bring a READY_TO_DEPLOY service up with startWithoutCode: true. What runs in a replaced service and the files on its containers are lost; its variables and subdomain stay. Replacing a service that runs or ever ran needs the person's consent, and a database, a store or a storage is never replaced."),
 		"consent": {
 			Type:        "array",
 			Items:       &jsonschema.Schema{Type: "string"},
@@ -135,6 +135,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		// The document is read once: every check below and the import
 		// itself read the same bytes, so a file replaced between them
 		// changes none of them.
+		filePath := input.FilePath
 		if input.FilePath != "" {
 			resolved, err := ops.ResolveImportInput(input.Content, input.FilePath)
 			if err != nil {
@@ -160,7 +161,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 				return convertError(err), nil, nil
 			}
 		}
-		if blocked, gateErr := gateOverride(ctx, client, projectID, input, overridden); gateErr != nil {
+		if blocked, gateErr := gateOverride(ctx, client, projectID, input, filePath, overridden); gateErr != nil {
 			return convertError(gateErr, WithRecoveryStatus()), nil, nil
 		} else if blocked != nil {
 			return blocked, nil, nil
@@ -265,10 +266,11 @@ func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResu
 
 // gateOverride decides what an override may replace (docs/spec-workflows.md
 // §8 DR-3, R1, R2), by the one classification of each target,
-// ops.ComputeRecoveryState. A service that runs, or that a person stopped, is
-// replaced only with the person's consent to that name. One that failed or
-// never started needs the diagnosis acknowledged. A service that holds data
-// is no target: ops.Import leaves it as it is.
+// ops.ComputeRecoveryState. A service with a version that is or was active is
+// replaced only with the person's consent to that name, whatever its status
+// reads now. One that failed or never started needs the diagnosis
+// acknowledged first. A service that holds data is no target: ops.Import
+// leaves it as it is.
 //
 // blocked is the refusal, nil when the import may go on.
 func gateOverride(
@@ -276,6 +278,7 @@ func gateOverride(
 	client platform.Client,
 	projectID string,
 	input ImportInput,
+	filePath string,
 	overridden []platform.ServiceStack,
 ) (blocked *mcp.CallToolResult, err error) {
 	var unasked []platform.ServiceStack
@@ -298,6 +301,13 @@ func gateOverride(
 			continue
 		}
 
+		ran, ranErr := ops.EverRan(ctx, client, svc)
+		if ranErr != nil {
+			return nil, ranErr
+		}
+		if ran && !slices.Contains(input.Consent, svc.Name) {
+			unasked = append(unasked, svc)
+		}
 		failedTargets = append(failedTargets, svc.Name)
 		if len(failedTargets) == 1 {
 			firstFailedState = state
@@ -315,11 +325,15 @@ func gateOverride(
 		diagnoses = append(diagnoses, diag)
 	}
 
-	if len(unasked) > 0 {
-		return convertError(overrideConsentRequired(unasked, input.Consent)), nil
+	// The person is asked last, once the agent knows why a service failed.
+	askThePerson := func() *mcp.CallToolResult {
+		if len(unasked) == 0 {
+			return nil
+		}
+		return convertError(overrideConsentRequired(unasked, input.Consent))
 	}
 	if len(failedTargets) == 0 {
-		return nil, nil //nolint:nilnil // no refusal, no error: the import goes on
+		return askThePerson(), nil
 	}
 
 	expected := DiagnosedDestruction{
@@ -336,7 +350,7 @@ func gateOverride(
 		// for failed-build/stuck-building on a git-provisioned target with
 		// no container (nothing deployed is lost either — no version was
 		// ever activated; the platform has no in-place git rebuild route).
-		expected.Retry = buildImportRetryCall(input, failedTargets, diagnoses)
+		expected.Retry = buildImportRetryCall(input, filePath, failedTargets, diagnoses)
 		// Fresh-misconfigured carries no Then — the retry alone recovers,
 		// nothing to fix first. The git-no-container failed-build/stuck-
 		// building shape DOES: ComputeRecoveryState's Then names the
@@ -372,15 +386,15 @@ func gateOverride(
 			}),
 		), nil
 	}
-	return nil, nil //nolint:nilnil // no refusal, no error: the import goes on
+	return askThePerson(), nil
 }
 
-// overrideConsentRequired refuses to replace services that run before the
+// overrideConsentRequired refuses to replace services that ran before the
 // person agreed to each by name, and says what they would lose.
-func overrideConsentRequired(running []platform.ServiceStack, consented []string) error {
-	names := make([]string, 0, len(running))
-	described := make([]string, 0, len(running))
-	for _, svc := range running {
+func overrideConsentRequired(ran []platform.ServiceStack, consented []string) error {
+	names := make([]string, 0, len(ran))
+	described := make([]string, 0, len(ran))
+	for _, svc := range ran {
 		names = append(names, svc.Name)
 		described = append(described, fmt.Sprintf("%s (%s, %s)", svc.Name, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, svc.Status))
 	}
@@ -390,7 +404,7 @@ func overrideConsentRequired(running []platform.ServiceStack, consented []string
 	}
 	return platform.NewPlatformError(
 		platform.ErrConsentRequired,
-		fmt.Sprintf("Nothing was imported: it would replace %s, and that needs the person's explicit consent by name. Lost would be the version that runs there and every file on its containers, uncommitted work included; its variables and subdomain stay.", strings.Join(described, ", ")),
+		fmt.Sprintf("Nothing was imported: it would replace %s, and that needs the person's explicit consent by name. Lost would be its deployed version and every file on its containers, uncommitted work included; its variables and subdomain stay.", strings.Join(described, ", ")),
 		fmt.Sprintf("Tell the person what would be lost and ask whether to replace %s. Only after they agree, send the same call with consent=[%s]. To import without replacing, take the service or its override out of the document. A new version of its code goes out with zerops_deploy, its scale with zerops_scale.", strings.Join(names, ", "), strings.Join(all, ", ")),
 	)
 }
@@ -424,7 +438,7 @@ func retrySafeOnOverride(state ops.RecoveryState) bool {
 // the target's live status lacks an ACTIVE version). Pasted back with the named
 // edits applied, it clears the gate and reaches ACTIVE in one call rather than
 // re-landing in READY_TO_DEPLOY (the double-reimport the laravel agent hit).
-func buildImportRetryCall(input ImportInput, targets []string, diagnoses []TargetDiagnosis) *RetryCall {
+func buildImportRetryCall(input ImportInput, filePath string, targets []string, diagnoses []TargetDiagnosis) *RetryCall {
 	args := map[string]any{
 		"override": true,
 		"confirmDestructive": map[string]any{
@@ -441,8 +455,8 @@ func buildImportRetryCall(input ImportInput, targets []string, diagnoses []Targe
 	// into args (a placeholder string there would fail YAML parse if pasted
 	// literally) — the agent re-sends its own `content`, named in a patch hint
 	// outside the executable args.
-	if input.FilePath != "" {
-		args["filePath"] = input.FilePath
+	if filePath != "" {
+		args["filePath"] = filePath
 	} else {
 		hints = append(hints, "Re-send the same `content` import YAML you submitted, with the edits below applied.")
 	}
