@@ -22,10 +22,10 @@ reference: true
 - **Build ≠ runtime container.** Runtime packages → `run.prepareCommands`;
   build-only packages → `build.prepareCommands`. Build-time tools may
   not exist at run time; see `zerops_knowledge uri="zerops://docs/features/pipeline"`.
-- **`zerops_import override=true` is destructive** — REPLACES the
-  service stack (container, code, env vars, filesystem). Reserved for
-  explicit user-requested config changes (storage, scaling,
-  nginx) that `zerops_deploy` can't handle. Never the default fix for
-  hostname collisions, env drift, or unexpected state — pick a
-  different hostname, adopt, or escalate. Back up first; Warnings
-  name replaced hostnames.
+- **`zerops_import override=true` is destructive** — replaces a service's
+  version and the files on its containers. A running service needs the
+  person's consent by name; a database is never replaced. Reserved for
+  config changes the person asked for that `zerops_deploy` can't handle.
+  Never the default fix for hostname collisions, env drift, or unexpected
+  state — pick a different hostname, adopt, or escalate. Back up first;
+  Warnings name replaced hostnames.

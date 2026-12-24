@@ -49,7 +49,6 @@ func TestDestructiveAck_ShapeRoundTrip(t *testing.T) {
 			Targets:   []string{"appdev"},
 			Loss: DestructionLoss{
 				ServiceStacks: []string{"appdev"},
-				EnvVars:       []string{"DATABASE_URL", "CACHE_URL"},
 			},
 		},
 	}
@@ -70,9 +69,6 @@ func TestDestructiveAck_ShapeRoundTrip(t *testing.T) {
 	}
 	if len(back.WouldDestroy.Targets) != 1 || back.WouldDestroy.Targets[0] != "appdev" {
 		t.Errorf("Targets = %v", back.WouldDestroy.Targets)
-	}
-	if len(back.WouldDestroy.Loss.EnvVars) != 2 {
-		t.Errorf("Loss.EnvVars = %v", back.WouldDestroy.Loss.EnvVars)
 	}
 }
 

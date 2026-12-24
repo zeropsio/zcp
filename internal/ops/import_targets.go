@@ -13,56 +13,103 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// IdentifyOverrideTargets returns the subset of import-YAML hostnames that
-// already exist in the project — i.e. the services that override=true would
-// REPLACE. Used by tools.RegisterImport to feed the diagnose-before-destruct
-// gate (plan v4 §3.2): the gate only fires for services with failed
-// appVersion history, and the candidate set is exactly the would-replace
-// hostnames.
+// IdentifyOverrideTargets returns the project's services an import would
+// replace: those its document names again and overrides, every one of them
+// when all is set (the call's override argument), else each whose own entry
+// says `override` — Zerops honours either. Used by tools.RegisterImport for
+// the consent of what runs and the diagnosis of what failed
+// (docs/spec-workflows.md §8 DR-3).
 //
-// Returns an empty slice (not nil) when the YAML lists hostnames but none
-// match existing services. Errors propagate from the YAML parse and the
-// ListServicesDirect call; YAML structural issues (missing services list,
-// non-string hostnames) yield an empty result rather than an error so the
-// downstream Import call can produce its own structured error.
-func IdentifyOverrideTargets(
-	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	content string,
-	filePath string,
-) ([]string, error) {
-	yamlContent, err := resolveInput(content, filePath)
-	if err != nil {
-		return nil, err
-	}
-
+// A document that names no service yields none, so the import itself reports
+// what is wrong with it.
+func IdentifyOverrideTargets(ctx context.Context, client platform.Client, projectID, content string, all bool) ([]platform.ServiceStack, error) {
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(yamlContent), &doc); err != nil {
+	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
 		return nil, platform.NewPlatformError(
 			platform.ErrInvalidImportYml,
 			fmt.Sprintf("invalid YAML: %v", err),
 			"Check YAML syntax",
 		)
 	}
+	return overriddenServices(ctx, client, projectID, doc, all)
+}
 
-	yamlHostnames := extractHostnames(doc)
-	if len(yamlHostnames) == 0 {
-		return []string{}, nil
-	}
-
-	existing, err := listExistingHostnames(ctx, client, projectID)
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]string, 0, len(yamlHostnames))
-	for _, h := range yamlHostnames {
-		if existing[h] {
-			out = append(out, h)
+// overriddenServices is IdentifyOverrideTargets over a read document. The
+// project is read only when the document overrides something.
+func overriddenServices(ctx context.Context, client platform.Client, projectID string, doc map[string]any, all bool) ([]platform.ServiceStack, error) {
+	servicesList, _ := doc["services"].([]any)
+	var hostnames []string
+	for _, svc := range servicesList {
+		entry, _ := svc.(map[string]any)
+		hostname, _ := entry["hostname"].(string)
+		if hostname != "" && (all || entryOverrides(entry)) {
+			hostnames = append(hostnames, hostname)
 		}
 	}
-	return out, nil
+	if len(hostnames) == 0 {
+		return nil, nil
+	}
+	services, err := ListProjectServicesDirect(ctx, client, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list the services an override replaces: %w", err)
+	}
+	return slices.DeleteFunc(slices.Clone(services), func(s platform.ServiceStack) bool {
+		return !slices.Contains(hostnames, s.Name)
+	}), nil
+}
+
+// keepDataServices takes the entries of the overridden services that hold data
+// out of the document, and returns the names of those an import replaces and
+// of those it leaves as they are. A document left with no service is refused.
+func keepDataServices(doc map[string]any, overridden []platform.ServiceStack) (replaced, kept []string, err error) {
+	for _, s := range overridden {
+		if HoldsData(s) {
+			kept = append(kept, s.Name)
+		} else {
+			replaced = append(replaced, s.Name)
+		}
+	}
+	if len(kept) == 0 {
+		return replaced, nil, nil
+	}
+	entries, _ := doc["services"].([]any)
+	entries = slices.DeleteFunc(slices.Clone(entries), func(raw any) bool {
+		entry, _ := raw.(map[string]any)
+		hostname, _ := entry["hostname"].(string)
+		return slices.Contains(kept, hostname)
+	})
+	if len(entries) == 0 {
+		return nil, nil, platform.NewPlatformError(
+			platform.ErrInvalidUsage,
+			fmt.Sprintf("The import was not sent: %s holds data, and an override never replaces such a service", strings.Join(kept, ", ")),
+			"Change its scale with zerops_scale. For another type or version, import a new service under another hostname and move the data; the person decides about deleting the old one.",
+		)
+	}
+	doc["services"] = entries
+	return replaced, kept, nil
+}
+
+// HoldsData is whether a service is a database, a store or a storage that
+// Zerops brought up, so what is in it is somebody's. A state not known to be
+// before that counts.
+func HoldsData(s platform.ServiceStack) bool {
+	return topology.IsManagedService(s.ServiceStackTypeInfo.ServiceStackTypeVersionName) &&
+		!s.Status.Is(platform.ServiceStatusNew, platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed)
+}
+
+// entryOverrides is whether a service entry asks to replace the service of
+// its name. Any value but a plain no counts, so no spelling slips past.
+func entryOverrides(entry map[string]any) bool {
+	switch v := entry["override"].(type) {
+	case nil:
+		return false
+	case bool:
+		return v
+	case string:
+		return !strings.EqualFold(strings.TrimSpace(v), "false")
+	default:
+		return true
+	}
 }
 
 // zcpTypePrefix is every version of the zcp container's service type.

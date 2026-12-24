@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -25,17 +26,19 @@ import (
 // strings, and the raw-bool schema would reject those at the protocol
 // layer with a non-actionable error).
 //
-// ConfirmDestructive is the diagnose-before-destruct ack required when
-// override=true would REPLACE a service that has failed appVersion
-// history (plan v4 §3.2). Absent on the first call → handler returns
-// ErrDiagnosisRequired with a structured wouldDestroy payload describing
-// the targets and loss; second call must echo the operation +
-// acknowledgedTargets to proceed.
+// ConfirmDestructive is the diagnose-before-destruct ack an override of a
+// service that failed or never started needs: the first call is refused with
+// ErrDiagnosisRequired and a wouldDestroy payload, the second echoes its
+// operation and targets.
+//
+// Consent names the running services the person agreed to have replaced
+// (docs/spec-workflows.md §8 DR-3).
 type ImportInput struct {
 	Content            string          `json:"content,omitempty"`
 	FilePath           string          `json:"filePath,omitempty"`
 	Override           FlexBool        `json:"override,omitempty"`
 	ConfirmDestructive *DestructiveAck `json:"confirmDestructive,omitempty"`
+	Consent            []string        `json:"consent,omitempty"`
 }
 
 const importOverrideOperation = "import-override"
@@ -53,7 +56,12 @@ func importInputSchema() *jsonschema.Schema {
 			Type:        "string",
 			Description: "Path to a YAML file containing the import definition. Provide either filePath or content.",
 		},
-		"override": flexBoolSchema("Set override: true on every imported service so the API replaces existing service stacks with matching hostnames. DESTRUCTIVE: replacement tears down the previous container, deployed code, env vars, and the SSHFS mount on those services — back up any uncommitted work first. The response Warnings name the replaced hostnames so the destruction is never silent. Required when re-importing a service that already exists (e.g. to transition READY_TO_DEPLOY to ACTIVE by adding startWithoutCode: true)."),
+		"override": flexBoolSchema("Replace the existing services the document names, for example to bring a READY_TO_DEPLOY service up with startWithoutCode: true. What runs in a replaced service and the files on its containers are lost; its variables and subdomain stay. Replacing a running service needs the person's consent, and a database, a store or a storage is never replaced."),
+		"consent": {
+			Type:        "array",
+			Items:       &jsonschema.Schema{Type: "string"},
+			Description: "Hostnames of the running services the import replaces, only once the person agreed to replace each by name.",
+		},
 		"confirmDestructive": {
 			Type:        "object",
 			Description: "Acknowledgment that override=true may proceed. REQUIRED on the second call when the first call refused with code=DIAGNOSIS_REQUIRED + a structured wouldDestroy payload (services with failed appVersion history). Set operation to wouldDestroy.operation and acknowledgedTargets to the same hostname set wouldDestroy.targets carries. Read zerops_logs / zerops_events for the affected services before acknowledging.",
@@ -143,19 +151,26 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		if blocked := refuseBoxOutsideItsRegion(ctx, client, projectID, input); blocked != nil {
 			return blocked, nil, nil
 		}
-		if input.Override.Bool() {
-			if blocked, gateErr := gateOverrideOnFailedHistory(ctx, client, projectID, input); gateErr != nil {
-				return convertError(gateErr, WithRecoveryStatus()), nil, nil
-			} else if blocked != nil {
-				return blocked, nil, nil
+		overridden, err := ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.Override.Bool())
+		if err != nil {
+			return convertError(err, WithRecoveryStatus()), nil, nil
+		}
+		for _, svc := range overridden {
+			if err := refuseKeptService(ctx, client, projectID, stateDir, rt.MateEnabled, svc.Name, ""); err != nil {
+				return convertError(err), nil, nil
 			}
+		}
+		if blocked, gateErr := gateOverride(ctx, client, projectID, input, overridden); gateErr != nil {
+			return convertError(gateErr, WithRecoveryStatus()), nil, nil
+		} else if blocked != nil {
+			return blocked, nil, nil
 		}
 		result, err := ops.Import(ctx, client, projectID, input.Content, input.FilePath, input.Override.Bool(), bearerService(rt))
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 
-		steps := importSteps{Result: result, Override: input.Override.Bool()}
+		steps := importSteps{Result: result, Override: len(overridden) > 0}
 		steps.Boxes, _ = ops.ImportedBoxServices(input.Content, input.FilePath) // the import read it
 		if boxDeps != nil && len(steps.Boxes) > 0 {
 			ctx = context.WithoutCancel(ctx) // a caller gone leaves no step undone
@@ -248,95 +263,63 @@ func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResu
 		"Ask where the code is kept first: zerops_origin action=request url=<the repository's https address as the person gave it, without a token> repo=<the plan's repository> why=<one line>. Then plan the part with zerops_workflow bootstrap and bring the asked branch in through the repository."))
 }
 
-// gateOverrideOnFailedHistory enforces docs/spec-workflows.md §8 "Recovery
-// classification" R1/R2: when override=true would REPLACE a service whose
-// ops.ComputeRecoveryState shape is not healthy, refuse the first call with
-// ErrDiagnosisRequired + a structured wouldDestroy payload. Every target's
-// shape comes from the ONE classifier (R1: "none re-derives a recovery
-// branch from service.status alone") — the gate no longer re-derives its
-// own healthy/prior-attempt branch.
+// gateOverride decides what an override may replace (docs/spec-workflows.md
+// §8 DR-3, R1, R2), by the one classification of each target,
+// ops.ComputeRecoveryState. A service that runs, or that a person stopped, is
+// replaced only with the person's consent to that name. One that failed or
+// never started needs the diagnosis acknowledged. A service that holds data
+// is no target: ops.Import leaves it as it is.
 //
-// Returns (blocked, nil) when the gate fires (caller emits blocked verbatim);
-// (nil, nil) when the gate passes (no non-healthy targets OR matching ack);
-// (nil, err) when target identification itself fails.
-func gateOverrideOnFailedHistory(
+// blocked is the refusal, nil when the import may go on.
+func gateOverride(
 	ctx context.Context,
 	client platform.Client,
 	projectID string,
 	input ImportInput,
-) (*mcp.CallToolResult, error) {
-	overrideTargets, err := ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.FilePath)
-	if err != nil {
-		return nil, err
-	}
-
+	overridden []platform.ServiceStack,
+) (blocked *mcp.CallToolResult, err error) {
+	var unasked []platform.ServiceStack
 	var failedTargets []string
 	var diagnoses []TargetDiagnosis
-	envVarsByService := make(map[string][]string)
 	allRetrySafe := true
 	var firstFailedState ops.RecoveryState
-	for _, hostname := range overrideTargets {
-		// Look up the live service once — used for the recovery-state status
-		// input, the startWithoutCode verdict, and the env-var snapshot.
-		// Best-effort: a lookup error leaves svc nil and status "" (unknown),
-		// which ComputeRecoveryState treats as not-proven-healthy rather than
-		// failing OPEN on a destructive op (Codex review: a lookup error must
-		// not silently bypass the gate).
-		svc, _ := ops.LookupService(ctx, client, projectID, hostname)
-		var status platform.ServiceStatus
-		if svc != nil {
-			status = svc.Status
+	for _, svc := range overridden {
+		if ops.HoldsData(svc) {
+			continue
 		}
-		state, stateErr := ops.ComputeRecoveryState(ctx, client, nil, projectID, hostname, status)
+		state, stateErr := ops.ComputeRecoveryState(ctx, client, nil, projectID, svc.Name, svc.Status)
 		if stateErr != nil {
 			return nil, stateErr
 		}
 		if state.Shape == topology.RecoveryHealthy {
+			if !svc.Status.Is(platform.ServiceStatusNew) && !slices.Contains(input.Consent, svc.Name) {
+				unasked = append(unasked, svc)
+			}
 			continue
 		}
 
-		failedTargets = append(failedTargets, hostname)
+		failedTargets = append(failedTargets, svc.Name)
 		if len(failedTargets) == 1 {
 			firstFailedState = state
 		}
 		if !retrySafeOnOverride(state) {
 			allRetrySafe = false
 		}
-		// R6-P3: carry the gate's OWN per-target verdict so the agent never
-		// re-diagnoses what we already computed. NeedsStartWithoutCode is true
-		// when the target's live status lacks an ACTIVE version (override alone
-		// re-lands it in READY_TO_DEPLOY); an unknown status (svc==nil) assumes
-		// it needs the field rather than risk a re-land.
-		diag := TargetDiagnosis{Hostname: hostname}
+		// R6-P3: the gate's own verdict per target. Without an ACTIVE version
+		// an override alone lands the service in READY_TO_DEPLOY again.
+		diag := TargetDiagnosis{Hostname: svc.Name, NeedsStartWithoutCode: !svc.IsLive()}
 		if state.FailureClass != "" {
 			diag.FailureClass = string(state.FailureClass)
 			diag.Cause = state.Cause
 		}
-		diag.NeedsStartWithoutCode = svc == nil || !svc.IsLive()
 		diagnoses = append(diagnoses, diag)
-		// Snapshot the live env-var keys so wouldDestroy.envVars reflects
-		// what override would actually erase. Best-effort: a lookup or
-		// fetch failure leaves the key list empty for this host (the
-		// gate still fires on the non-healthy shape alone). Keys only —
-		// values stay on the platform.
-		if svc == nil {
-			continue
-		}
-		envs, fetchErr := ops.FetchServiceEnv(ctx, client, svc.ID)
-		if fetchErr != nil {
-			continue
-		}
-		keys := make([]string, 0, len(envs))
-		for _, e := range envs {
-			keys = append(keys, e.Key)
-		}
-		envVarsByService[hostname] = keys
 	}
 
+	if len(unasked) > 0 {
+		return convertError(overrideConsentRequired(unasked, input.Consent)), nil
+	}
 	if len(failedTargets) == 0 {
-		// Gate bypassed: all override targets are healthy. The standard B10
-		// warning in ops.Import still fires.
-		return nil, nil //nolint:nilnil // gate-passed sentinel: caller proceeds with import
+		return nil, nil //nolint:nilnil // no refusal, no error: the import goes on
 	}
 
 	expected := DiagnosedDestruction{
@@ -344,7 +327,6 @@ func gateOverrideOnFailedHistory(
 		Targets:   failedTargets,
 		Loss: DestructionLoss{
 			ServiceStacks: failedTargets,
-			EnvVars:       collectEnvVarKeys(envVarsByService, failedTargets),
 		},
 		Diagnoses: diagnoses,
 	}
@@ -390,7 +372,27 @@ func gateOverrideOnFailedHistory(
 			}),
 		), nil
 	}
-	return nil, nil //nolint:nilnil // gate-passed sentinel: matching ack, proceed with import
+	return nil, nil //nolint:nilnil // no refusal, no error: the import goes on
+}
+
+// overrideConsentRequired refuses to replace services that run before the
+// person agreed to each by name, and says what they would lose.
+func overrideConsentRequired(running []platform.ServiceStack, consented []string) error {
+	names := make([]string, 0, len(running))
+	described := make([]string, 0, len(running))
+	for _, svc := range running {
+		names = append(names, svc.Name)
+		described = append(described, fmt.Sprintf("%s (%s, %s)", svc.Name, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, svc.Status))
+	}
+	all := slices.Concat(consented, names)
+	for i, name := range all {
+		all[i] = strconv.Quote(name)
+	}
+	return platform.NewPlatformError(
+		platform.ErrConsentRequired,
+		fmt.Sprintf("Nothing was imported: it would replace %s, and that needs the person's explicit consent by name. Lost would be the version that runs there and every file on its containers, uncommitted work included; its variables and subdomain stay.", strings.Join(described, ", ")),
+		fmt.Sprintf("Tell the person what would be lost and ask whether to replace %s. Only after they agree, send the same call with consent=[%s]. To import without replacing, take the service or its override out of the document. A new version of its code goes out with zerops_deploy, its scale with zerops_scale.", strings.Join(names, ", "), strings.Join(all, ", ")),
+	)
 }
 
 // retrySafeOnOverride reports whether a target's RecoveryState shape is one
@@ -415,25 +417,6 @@ func retrySafeOnOverride(state ops.RecoveryState) bool {
 	return false
 }
 
-// collectEnvVarKeys flattens the per-service env-var keys for the wire
-// payload. Empty list when none of the targets had a usable env vars
-// snapshot — the gate fires regardless; this just enriches the
-// wouldDestroy payload when keys are available.
-func collectEnvVarKeys(envVarsByService map[string][]string, targets []string) []string {
-	seen := map[string]struct{}{}
-	var out []string
-	for _, t := range targets {
-		for _, k := range envVarsByService[t] {
-			if _, ok := seen[k]; ok {
-				continue
-			}
-			seen[k] = struct{}{}
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
 // buildImportRetryCall constructs the complete corrective for the import-override
 // gate (R6-P4): the SAME zerops_import call — referencing the agent's own
 // filePath/content, never regenerated YAML — with override=true + a pre-filled
@@ -448,6 +431,9 @@ func buildImportRetryCall(input ImportInput, targets []string, diagnoses []Targe
 			"operation":           importOverrideOperation,
 			"acknowledgedTargets": append([]string{}, targets...),
 		},
+	}
+	if len(input.Consent) > 0 {
+		args["consent"] = input.Consent
 	}
 	var hints []string
 	// NON-AUTHORING: reference the agent's own source, never re-emit YAML. A

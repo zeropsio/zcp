@@ -2,8 +2,7 @@
 // Pinned by these tests:
 //   - override=true on a service with failed appVersion history → first call
 //     refused with ErrDiagnosisRequired + structured WouldDestroy
-//   - override=true on a service with NO failed history → passes (gate
-//     bypassed, agent's standard override warning applies)
+//   - an override of a running service → the person's consent by name
 //   - matching confirmDestructive on second call → proceeds to ImportServices
 //   - partial / mismatched confirmDestructive → still refused
 //   - non-override import never gates regardless of failed history
@@ -27,10 +26,6 @@ func TestImport_OverrideOnFailedRequiresAck(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
-		}).
-		WithServiceEnv("s1", []platform.ServiceEnvVar{
-			{ID: "e1", Key: "DATABASE_URL", Content: "postgresql://..."},
-			{ID: "e2", Key: "APP_KEY", Content: "secret"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
@@ -64,22 +59,6 @@ func TestImport_OverrideOnFailedRequiresAck(t *testing.T) {
 	if len(wire.WouldDestroy.Targets) != 1 || wire.WouldDestroy.Targets[0] != "api" {
 		t.Errorf("Targets = %v", wire.WouldDestroy.Targets)
 	}
-	// envVars population was a Phase-7 fix: pre-fix the gate built an
-	// empty envVarsByService map and ALWAYS reported wouldDestroy.envVars=[]
-	// even when override would erase real keys.
-	if got := wire.WouldDestroy.Loss.EnvVars; len(got) != 2 {
-		t.Fatalf("WouldDestroy.Loss.EnvVars = %v, want 2 keys", got)
-	}
-	gotKeys := map[string]bool{}
-	for _, k := range wire.WouldDestroy.Loss.EnvVars {
-		gotKeys[k] = true
-	}
-	for _, want := range []string{"DATABASE_URL", "APP_KEY"} {
-		if !gotKeys[want] {
-			t.Errorf("WouldDestroy.Loss.EnvVars missing %q (got %v)", want, wire.WouldDestroy.Loss.EnvVars)
-		}
-	}
-
 	// R6-P3: the gate carries its OWN per-target verdict — class + the
 	// startWithoutCode-needed flag (READY_TO_DEPLOY lacks an ACTIVE version).
 	if len(wire.WouldDestroy.Diagnoses) != 1 {
@@ -188,64 +167,6 @@ func TestImport_RecoveryHint_NoFacilityArg(t *testing.T) {
 	}
 	if _, has := wire.Recovery.Args["facility"]; has {
 		t.Errorf("Recovery.Args includes forbidden 'facility' key (LogsInput has no Facility field): %v", wire.Recovery.Args)
-	}
-}
-
-// TestGateOverrideOnFailedHistory_PopulatesEnvVarLoss pins the multi-
-// service path: env vars on every failed target aggregate (dedup-by-key)
-// into wouldDestroy.envVars. Previously the gate built but never
-// populated envVarsByService — the Loss surface always reported zero env
-// vars regardless of how much state would actually disappear.
-func TestGateOverrideOnFailedHistory_PopulatesEnvVarLoss(t *testing.T) {
-	t.Parallel()
-	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
-			{ID: "s2", Name: "worker", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
-		}).
-		WithServiceEnv("s1", []platform.ServiceEnvVar{
-			{ID: "e1", Key: "DATABASE_URL", Content: "postgresql://..."},
-			{ID: "e2", Key: "SHARED", Content: "from-api"},
-		}).
-		WithServiceEnv("s2", []platform.ServiceEnvVar{
-			{ID: "e3", Key: "QUEUE_URL", Content: "nats://..."},
-			{ID: "e4", Key: "SHARED", Content: "from-worker"},
-		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
-			{ID: "av-2", ServiceStackID: "s2", Status: platform.BuildStatusDeployFailed, Created: "2026-05-05T11:00:00Z"},
-		})
-
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
-
-	yaml := "services:\n  - hostname: api\n    type: nodejs@22\n  - hostname: worker\n    type: nodejs@22\n"
-	result := callTool(t, srv, "zerops_import", map[string]any{
-		"content":  yaml,
-		"override": true,
-	})
-	if !result.IsError {
-		t.Fatalf("expected IsError, got success: %s", getTextContent(t, result))
-	}
-	var wire ErrorWire
-	if err := json.Unmarshal([]byte(getTextContent(t, result)), &wire); err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if wire.WouldDestroy == nil {
-		t.Fatalf("WouldDestroy missing")
-	}
-	got := map[string]bool{}
-	for _, k := range wire.WouldDestroy.Loss.EnvVars {
-		got[k] = true
-	}
-	want := []string{"DATABASE_URL", "SHARED", "QUEUE_URL"}
-	if len(got) != len(want) {
-		t.Errorf("Loss.EnvVars deduped count = %d, want %d (got %v)", len(got), len(want), wire.WouldDestroy.Loss.EnvVars)
-	}
-	for _, k := range want {
-		if !got[k] {
-			t.Errorf("Loss.EnvVars missing %q (got %v)", k, wire.WouldDestroy.Loss.EnvVars)
-		}
 	}
 }
 
@@ -480,36 +401,114 @@ func TestImport_OverrideOnFailedBuild_GitNoContainer_CarriesRetry(t *testing.T) 
 	}
 }
 
-func TestImport_OverrideOnHealthyPasses(t *testing.T) {
-	t.Parallel()
+// overrideFixture registers zerops_import over a project with a running app, a
+// running database and a service that never started.
+func overrideFixture(t *testing.T) (*mcp.Server, *platform.Mock) {
+	t.Helper()
+	service := func(id, name, typ, status string) platform.ServiceStack {
+		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus(status),
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
+	}
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
-			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")},
+			service("s1", "api", "nodejs@22", "ACTIVE"),
+			service("s2", "db", "postgresql:single@16", "ACTIVE"),
+			service("s3", "idle", "nodejs@22", "READY_TO_DEPLOY"),
 		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"},
-		}).
-		WithImportResult(&platform.ImportResult{
-			ProjectID:   "proj-1",
-			ProjectName: "myproject",
-			ServiceStacks: []platform.ImportedServiceStack{
-				{ID: "s1", Name: "api", Processes: []platform.Process{
-					{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"},
-				}},
-			},
-		}).
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"}}).
+		WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
+			{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"}}},
+		}}).
 		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
-
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
+	return srv, mock
+}
 
-	yaml := "services:\n  - hostname: api\n    type: nodejs@22\n"
+const (
+	ovrAPI  = "  - hostname: api\n    type: nodejs@22\n"
+	ovrDB   = "  - hostname: db\n    type: postgresql@16\n    mode: NON_HA\n"
+	ovrIdle = "  - hostname: idle\n    type: nodejs@22\n    startWithoutCode: true\n"
+)
+
+// A running service is replaced only once the person agreed to it by name,
+// whether the call or the document's own entry asks for the override.
+// witness: internal/tools/import.go | ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.Override.Bool()) → ops.IdentifyOverrideTargets(ctx, client, projectID, "", input.Override.Bool())
+func TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args map[string]any
+		want string // the refusal's code, "" for an import that went
+	}{
+		{"by the call", map[string]any{"content": "services:\n" + ovrAPI, "override": true}, platform.ErrConsentRequired},
+		{"by the entry", map[string]any{"content": "services:\n" + ovrAPI + "    override: true\n"}, platform.ErrConsentRequired},
+		{"consent to another", map[string]any{"content": "services:\n" + ovrAPI, "override": true, "consent": []string{"db"}}, platform.ErrConsentRequired},
+		{"consent by name", map[string]any{"content": "services:\n" + ovrAPI, "override": true, "consent": []string{"api"}}, ""},
+		{"a service that never started", map[string]any{"content": "services:\n" + ovrIdle, "override": true}, platform.ErrDiagnosisRequired},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv, mock := overrideFixture(t)
+			result := callTool(t, srv, "zerops_import", tt.args)
+			text := getTextContent(t, result)
+			if tt.want == "" {
+				if result.IsError || mock.CapturedImportYAML == "" {
+					t.Fatalf("the import did not go: %s", text)
+				}
+				return
+			}
+			var wire ErrorWire
+			if err := json.Unmarshal([]byte(text), &wire); err != nil {
+				t.Fatalf("parse %q: %v", text, err)
+			}
+			if wire.Code != tt.want {
+				t.Fatalf("code = %q, want %q: %s", wire.Code, tt.want, text)
+			}
+			if mock.CapturedImportYAML != "" {
+				t.Errorf("a refused import was sent: %s", mock.CapturedImportYAML)
+			}
+			if tt.want == platform.ErrConsentRequired {
+				for _, want := range []string{"api (nodejs@22, ACTIVE)", "every file on its containers", `\"api\"`} {
+					if !strings.Contains(text, want) {
+						t.Errorf("the refusal lacks %q: %s", want, text)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A database is never replaced: its entry leaves the import, which says so,
+// and an import of nothing else is refused. No consent changes that.
+// witness: internal/ops/import_targets.go | if HoldsData(s) { → if false {
+func TestImportOverride_IMOverrideData_AServiceWithDataIsNeverReplaced(t *testing.T) {
+	t.Parallel()
+	srv, mock := overrideFixture(t)
 	result := callTool(t, srv, "zerops_import", map[string]any{
-		"content":  yaml,
-		"override": true,
+		"content": "services:\n" + ovrAPI + ovrDB, "override": true, "consent": []string{"api", "db"},
 	})
+	text := getTextContent(t, result)
 	if result.IsError {
-		t.Fatalf("override of healthy service should pass; got error: %s", getTextContent(t, result))
+		t.Fatalf("import: %s", text)
+	}
+	if strings.Contains(mock.CapturedImportYAML, "postgresql") || !strings.Contains(mock.CapturedImportYAML, "api") {
+		t.Errorf("the import sent the database or lacks the app:\n%s", mock.CapturedImportYAML)
+	}
+	if !strings.Contains(text, "left db as it is") {
+		t.Errorf("the answer does not say the database stayed: %s", text)
+	}
+
+	srv, mock = overrideFixture(t)
+	result = callTool(t, srv, "zerops_import", map[string]any{
+		"content": "services:\n" + ovrDB, "override": true, "consent": []string{"db"},
+	})
+	if text := getTextContent(t, result); !result.IsError || !strings.Contains(text, "db holds data") {
+		t.Errorf("an import of the database alone = %s, want a refusal", text)
+	}
+	if mock.CapturedImportYAML != "" {
+		t.Errorf("a refused import was sent: %s", mock.CapturedImportYAML)
 	}
 }
 
@@ -678,7 +677,7 @@ func TestImport_OverrideSteersTheGroupRecipe(t *testing.T) {
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterImportSteered(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{}, steer)
 			result := callTool(t, srv, "zerops_import", map[string]any{
-				"content": "services:\n  - hostname: api\n    type: nodejs@22\n", "override": tt.override,
+				"content": "services:\n  - hostname: api\n    type: nodejs@22\n", "override": tt.override, "consent": []string{"api"},
 			})
 			if result.IsError {
 				t.Fatalf("import: %s", getTextContent(t, result))

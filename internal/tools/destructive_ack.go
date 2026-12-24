@@ -86,7 +86,6 @@ type RetryCall struct {
 // shape is compact.
 type DestructionLoss struct {
 	ServiceStacks   []string `json:"serviceStacks,omitempty"`
-	EnvVars         []string `json:"envVars,omitempty"`
 	LocalFiles      []string `json:"localFiles,omitempty"`
 	UncommittedCode bool     `json:"uncommittedCode,omitempty"`
 	// Projects are whole Zerops project IDs a destructive op deletes

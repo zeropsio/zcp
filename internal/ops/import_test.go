@@ -838,7 +838,7 @@ func TestImport_Override_ReplacementWarning(t *testing.T) {
 
 	var found string
 	for _, w := range result.Warnings {
-		if strings.Contains(w, "override=true REPLACED") {
+		if strings.Contains(w, "The import replaced") {
 			found = w
 			break
 		}
@@ -880,7 +880,7 @@ func TestImport_Override_NoExistingServices_NoWarning(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	for _, w := range result.Warnings {
-		if strings.Contains(w, "override=true REPLACED") {
+		if strings.Contains(w, "The import replaced") {
 			t.Errorf("must not emit destructive warning when no service was actually replaced, got: %s", w)
 		}
 	}

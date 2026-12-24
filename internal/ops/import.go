@@ -132,29 +132,23 @@ func Import(
 		return nil, err
 	}
 
-	// When override is requested, set `override: true` on each service so
-	// the API replaces existing service stacks instead of rejecting with
-	// serviceStackNameUnavailable. Replacement is destructive — the
-	// previous container, deployed code, env vars, and the SSHFS mount it
-	// backs are all lost on the replaced service. ZCP collects the list of
-	// pre-existing hostnames here (B10) so the response can name them in
-	// `Warnings` instead of letting the destruction be silent.
-	var overrideReplacements []string
+	// With override, every service of the document is marked, so Zerops
+	// replaces the one of its name instead of refusing the name. A service
+	// that holds data is never sent for it: its entry leaves the document
+	// (docs/spec-workflows.md §8 DR-4).
+	overridden, err := overriddenServices(ctx, client, projectID, doc, override)
+	if err != nil {
+		return nil, err
+	}
+	replaced, kept, err := keepDataServices(doc, overridden)
+	if err != nil {
+		return nil, err
+	}
 	if override {
-		existing, err := listExistingHostnames(ctx, client, projectID)
-		if err != nil {
-			return nil, err
-		}
-		if raw, ok := doc["services"].([]any); ok {
-			for _, svc := range raw {
-				svcMap, ok := svc.(map[string]any)
-				if !ok {
-					continue
-				}
-				svcMap["override"] = true
-				if hostname, ok := svcMap["hostname"].(string); ok && existing[hostname] {
-					overrideReplacements = append(overrideReplacements, hostname)
-				}
+		entries, _ := doc["services"].([]any)
+		for _, svc := range entries {
+			if entry, ok := svc.(map[string]any); ok {
+				entry["override"] = true
 			}
 		}
 	}
@@ -178,7 +172,7 @@ func Import(
 
 	// Serialize any mutations together and keep the preprocessor header,
 	// without which every `<@…>` would be stored as literal text.
-	if hasProject || override || secretsMarked || memoryRaised {
+	if hasProject || override || len(kept) > 0 || secretsMarked || memoryRaised {
 		remarshaled, err := yaml.Marshal(doc)
 		if err != nil {
 			return nil, platform.NewPlatformError(
@@ -195,15 +189,16 @@ func Import(
 		warnings = append(warnings, notice)
 	}
 
-	// B10: surface the destructive blast radius of override=true. Replacing
-	// a service stack tears down its container, deployed code, env vars,
-	// and the SSHFS mount path becomes empty as the new (often empty)
-	// container reattaches. Naming the affected hostnames keeps later
-	// agent reasoning honest about what just happened.
-	if len(overrideReplacements) > 0 {
+	if len(replaced) > 0 {
 		warnings = append(warnings, fmt.Sprintf(
-			"override=true REPLACED existing service stack(s) %v — the previous container, deployed code, env vars, and SSHFS mount contents (/var/www/<hostname>/) on those services are gone. Re-deploy any code that was on them; re-set any per-service env vars. Mount path now reflects the new (likely empty) container.",
-			overrideReplacements,
+			"The import replaced %s: what ran there and the files written to its containers, /var/www/<hostname>/ included, are gone. Deploy the code again; the service keeps its id, its variables and its subdomain.",
+			strings.Join(replaced, ", "),
+		))
+	}
+	if len(kept) > 0 {
+		warnings = append(warnings, fmt.Sprintf(
+			"The import left %s as it is: an override never replaces a service that holds data. Change its scale with zerops_scale.",
+			strings.Join(kept, ", "),
 		))
 	}
 
@@ -278,22 +273,6 @@ func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID
 			out.Warnings = append(out.Warnings, fmt.Sprintf("The pool %s was created, but its bearer reference %s was not written on this zcp service: %s. Its leases are refused until zcp writes it at its next start.", pool, key, platform.WordsOf(err)))
 		}
 	}
-}
-
-// listExistingHostnames returns the set of hostnames currently provisioned
-// in the project. Used by Import (override=true) to identify which target
-// services would be REPLACED — destructive — so the response can name
-// them explicitly instead of leaving the wipe silent (B10).
-func listExistingHostnames(ctx context.Context, client platform.Client, projectID string) (map[string]bool, error) {
-	services, err := client.ListServicesDirect(ctx, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("list services for override warning: %w", err)
-	}
-	out := make(map[string]bool, len(services))
-	for _, svc := range services {
-		out[svc.Name] = true
-	}
-	return out, nil
 }
 
 // extractHostnames parses service hostnames from the parsed import YAML document.
