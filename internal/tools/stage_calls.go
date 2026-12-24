@@ -19,7 +19,7 @@ import (
 // stageCalls are the variables a part's stage is born with so that it reaches
 // the parts it calls (docs/spec-mate.md §2.8e, "A stage has its own
 // variables"): each one the part's dev pool's setup (pool) in body declares
-// that points at another part of names and that nothing the stage at has
+// that points at a part of names, its own included, and that nothing the stage at has
 // reaches yet, neither its setup nor own, the variables its tier entry gives
 // it. The pool's setup is the one place such a call is declared, so nobody
 // writes it a second time for a stage that does not run yet. A name the stage's
@@ -35,7 +35,7 @@ func stageCalls(body, pool string, at topology.StageRef, names wiring.Names, own
 	if err != nil {
 		return nil
 	}
-	reached := map[string]bool{at.Hostname: true}
+	reached := map[string]bool{}
 	reach := func(value string) {
 		for _, part := range names.PointsAt(value) {
 			reached[part] = true

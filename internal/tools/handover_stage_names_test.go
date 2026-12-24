@@ -18,7 +18,8 @@ import (
 // witness: internal/tools/handover_preview.go | setup, named := bundle.StageNamesInSetup(body, at.SetupName, names) → setup, named := at.SetupName, []string(nil)
 // witness: internal/tools/handover_preview.go | return slices.Contains(held, line) → return false && slices.Contains(held, line)
 // witness: internal/tools/handover_preview.go | if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) { → if false {
-// witness: internal/tools/handover_preview.go | 	if born { → 	if false {
+// witness: internal/tools/handover_preview.go | 		way = fmt.Sprintf("Declare the value → 		_ = fmt.Sprintf("Declare the value
+// witness: internal/tools/handover_preview.go | return len(names.PointsAt(run[name])) == 0 && → return false && len(names.PointsAt(run[name])) == 0 &&
 // witness: internal/ops/bundle/group_reads.go | names.PointsAt(v.value)) → names.PointsAt(""))
 // witness: internal/ops/bundle/group_reads.go | return GroupPromotedHostname(host) == host → return false && GroupPromotedHostname(host) == host
 func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T) {
@@ -40,6 +41,7 @@ func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T)
 		{name: "a setup before the branch that did not read", web: own, unread: true},
 		{name: "a part the hand-over leaves out", web: own, stated: "apistage"},
 		{name: "a part the change adds, whose stage does not run yet", web: own, notRunning: true, refused: true},
+		{name: "a value of another part no pool's setup gives a new stage", web: "${apistage_TOKEN}", notRunning: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -546,9 +546,14 @@ func StartsAboveItsPart(body, setup, command, dir string) bool {
 	if entry == nil || strings.TrimSpace(entry.Run.Start) != strings.TrimSpace(command) {
 		return false
 	}
-	named := slices.Concat(entry.Build.deployFilesList(), yamlStrings(entry.Build.BuildCommands), yamlStrings(entry.Run.InitCommands))
-	if slices.ContainsFunc(named, func(s string) bool { return strings.Contains(s, dir+"/~") }) ||
-		slices.ContainsFunc(named[len(entry.Build.deployFilesList()):], func(s string) bool { return strings.Contains(s, dir) }) {
+	shipped := entry.Build.deployFilesList()
+	commands := slices.Concat(yamlStrings(entry.Build.BuildCommands), yamlStrings(entry.Run.InitCommands))
+	if slices.ContainsFunc(shipped, func(s string) bool { return strings.Contains(s, dir+"/~") }) ||
+		slices.ContainsFunc(commands, func(s string) bool { return strings.Contains(s, dir) }) ||
+		!slices.ContainsFunc(shipped, func(s string) bool {
+			file := strings.TrimPrefix(path.Clean(s), "/")
+			return file == "." || file == "~" || file == dir || strings.HasPrefix(file, dir+"/")
+		}) {
 		return false
 	}
 	return slices.ContainsFunc(strings.Fields(command), func(word string) bool {

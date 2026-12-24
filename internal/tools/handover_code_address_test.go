@@ -20,7 +20,9 @@ import (
 // witness: internal/tools/handover_preview.go | callers := slices.DeleteFunc(slices.Clone(stages), func(stage topology.StageRef) bool { return stage.Hostname == called }) → callers := slices.DeleteFunc(slices.Clone(stages), func(stage topology.StageRef) bool { return stage.Hostname == "" })
 // witness: internal/tools/handover_preview.go | if !running(called) && !slices.ContainsFunc( → if false && !slices.ContainsFunc(
 // witness: internal/tools/handover_preview.go | return !running(stage.Hostname) }) → return running("") })
-// witness: internal/tools/handover_preview.go | callers = stages // → callers = nil //
+// witness: internal/tools/handover_preview.go | callers = slices.Clone(stages) // → callers = nil //
+// witness: internal/tools/handover_preview.go | callers = slices.Clone(stages) // → callers = stages //
+// witness: internal/tools/handover_preview.go | if len(callers) == 1 && !born { → if len(callers) == 1 {
 // witness: internal/tools/handover_preview.go | return port.Port → return 80
 // witness: internal/ops/lease_overlay.go | if port != 80 { → if port != 0 {
 func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *testing.T) {
@@ -35,6 +37,7 @@ func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *test
 		runs                  string // the one part that runs, "" for both
 		bornCaller            bool   // the refusal names the pool's setup alone
 		caller                string // the stage to set it on, "" for webstage
+		added                 bool   // the change adds adminstage too, which may call it
 		port                  int    // the port apistage runs on, 0 for 3000
 	}{
 		{name: "the stage's address", address: "https://apistage-3ca5.prg1.zerops.app", refused: true},
@@ -44,6 +47,8 @@ func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *test
 		{name: "the part's own address", address: "https://apistage-3ca5-3000.prg1.zerops.app", only: "apistage", caller: "apistage", refused: true},
 		{name: "a caller the change adds, with no service yet", address: "https://apistage-3ca5-3000.prg1.zerops.app", runs: "apistage", refused: true, bornCaller: true},
 		{name: "both parts added", address: "https://apistage-3ca5-3000.prg1.zerops.app", runs: "none", refused: true, bornCaller: true},
+		{name: "the part's own address, before it runs", address: "https://apistage-3ca5-3000.prg1.zerops.app", only: "apistage", runs: "none", refused: true, bornCaller: true},
+		{name: "a caller that runs and one the change adds", address: "https://apistage-3ca5-3000.prg1.zerops.app", added: true, caller: "<the stage of the part that calls>", refused: true},
 		{name: "a part of another repository that does not run yet", address: "https://apistage-3ca5-3000.prg1.zerops.app", only: "webstage", runs: "webstage"},
 		{name: "a service that is no part", address: "https://mailer-3ca5.prg1.zerops.app"},
 		{name: "main held it already", address: "https://apistage-3ca5.prg1.zerops.app", before: "x = 'https://apistage-3ca5.prg1.zerops.app'"},
@@ -67,6 +72,9 @@ func TestHandover_HCCodeAddress_AnAddressOfThisProjectInTheCodeIsRefused(t *test
 			}
 			stages := slices.DeleteFunc([]topology.StageRef{{Hostname: "apistage", SetupName: "api"}, {Hostname: "webstage", SetupName: "web"}},
 				func(stage topology.StageRef) bool { return tt.only != "" && stage.Hostname != tt.only })
+			if tt.added {
+				stages = append(stages, topology.StageRef{Hostname: "adminstage", SetupName: "web"})
+			}
 			services := slices.DeleteFunc([]platform.ServiceStack{{Name: "apistage", Ports: []platform.Port{{Port: cmp.Or(tt.port, 3000), Scheme: "http"}}}, {Name: "webstage"}},
 				func(service platform.ServiceStack) bool { return tt.runs != "" && service.Name != tt.runs })
 			err := held.codeAddressRefusal(t.Context(), body, stages,

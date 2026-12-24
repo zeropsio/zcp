@@ -159,6 +159,16 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body, dev str
 	}
 	_, held := bundle.StageNamesInSetup(before, at.SetupName, names)
 	named = slices.DeleteFunc(named, func(line string) bool { return slices.Contains(held, line) })
+	if born {
+		// The pool's setup gives the stage a value that points at a part, and no
+		// other read of one (stageCalls), so only those have the way out below.
+		run, build, _ := ops.SetupLists(body, setup)
+		named = slices.DeleteFunc(named, func(line string) bool {
+			at, _, _ := strings.Cut(line, " names ")
+			name := at[strings.LastIndex(at, ".")+1:]
+			return len(names.PointsAt(run[name])) == 0 && len(names.PointsAt(build[name])) == 0
+		})
+	}
 	if len(named) == 0 {
 		return nil
 	}
@@ -332,7 +342,7 @@ func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stage
 			}
 			callers := slices.DeleteFunc(slices.Clone(stages), func(stage topology.StageRef) bool { return stage.Hostname == called })
 			if len(callers) == 0 {
-				callers = stages // the part's own code holds its own address
+				callers = slices.Clone(stages) // the part's own code holds its own address
 			}
 			running := func(host string) bool {
 				return slices.ContainsFunc(services, func(s platform.ServiceStack) bool { return s.Name == host })
@@ -340,10 +350,11 @@ func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stage
 			if !running(called) && !slices.ContainsFunc(stages, func(stage topology.StageRef) bool { return stage.Hostname == called }) {
 				continue
 			}
+			all := len(callers)
 			callers = slices.DeleteFunc(callers, func(stage topology.StageRef) bool { return !running(stage.Hostname) })
 			_, domain, _ := strings.Cut(address, ".")
 			value := ops.PublicAddressValue(called, stagePort(called, body, stages, services), domain)
-			return codeAddressError(file, address, called, value, callers)
+			return codeAddressError(file, address, called, value, callers, all > len(callers))
 		}
 	}
 	return nil
@@ -372,15 +383,19 @@ func stagePort(called, body string, stages []topology.StageRef, services []platf
 
 // codeAddressError says a file's address of the part called and the way out: a
 // variable every place gets with its own address of the part, value here.
-// callers are the running stages that may call it: one the change adds gets the
-// variable from its dev pool's setup (stageCalls).
-func codeAddressError(file, address, called, value string, callers []topology.StageRef) error {
+// callers are the running stages that may call it, and born says that one the
+// change adds may too, which gets the variable from its dev pool's setup
+// (stageCalls).
+func codeAddressError(file, address, called, value string, callers []topology.StageRef, born bool) error {
 	caller := "<the stage of the part that calls>"
-	if len(callers) == 1 {
+	if len(callers) == 1 && !born {
 		caller = callers[0].Hostname
 	}
 	places := fmt.Sprintf("in two places: run.envVariables of the calling part's dev pool setup, and zerops_env action=\"set\" serviceHostname=%q variables=[%q].", caller, "API_URL="+value)
-	if len(callers) == 0 {
+	switch {
+	case born && len(callers) > 0:
+		places = strings.TrimSuffix(places, ".") + ". A stage this change adds needs the first alone: it is created with it when the change merges."
+	case len(callers) == 0:
 		places = "in run.envVariables of the calling part's dev pool setup, which its stage is created with when this change merges."
 	}
 	return platform.NewPlatformError(platform.ErrInvalidZeropsYml,

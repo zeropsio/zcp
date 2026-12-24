@@ -24,6 +24,7 @@ import (
 // witness: internal/tools/handover_preview.go | c.status(ctx, server.Port, stage.Path) != 404 → c.status(ctx, server.Port, stage.Path) != 0
 // witness: internal/tools/handover_preview.go | ops.StartsAboveItsPart(body, setup, s.Command, s.Cwd) → false
 // witness: internal/ops/deploy_validate.go | strings.Contains(s, dir+"/~") → false
+// witness: internal/ops/deploy_validate.go | return file == "." || file == "~" → return true || file == "~"
 func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testing.T) {
 	t.Parallel()
 	const (
@@ -53,6 +54,7 @@ func TestHandover_HCPreviewCheck_WhatTheAcceptBuildRefusesIsRefusedNow(t *testin
 		{name: "the same in a part the change adds", body: run, declaration: vite, notRunning: true, want: "declares no HTTP port in run.ports"},
 		{name: "a start the copy runs in the part's folder", body: run + port, declaration: inFolder, notRunning: true, want: "deployFiles: web/~"},
 		{name: "the folder's contents shipped", body: strings.Replace(run, "./", "web/~", 1) + port, declaration: inFolder},
+		{name: "a build that ships another folder", body: strings.Replace(run, "./", "release/~", 1) + port, declaration: inFolder},
 		{name: "a build that moves the folder's files", body: strings.Replace(run, "      deployFiles", "      buildCommands:\n        - cp -r web/. .\n      deployFiles", 1) + port, declaration: inFolder},
 		{name: "a worker without a port", body: run, declaration: worker},
 		{name: "a readiness path the copy answers 404", body: run + port + health, declaration: vite, status: 404, want: "/health"},

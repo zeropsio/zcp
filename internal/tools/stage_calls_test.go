@@ -17,9 +17,9 @@ import (
 )
 
 // SC-CALLS — A part's stage the project does not run yet is given every
-// variable its dev pool's setup points at another part with, and none that its
+// variable its dev pool's setup points at a part with, its own included, and none that its
 // own setup or entry reaches or names already.
-// witness: internal/tools/stage_calls.go | reached := map[string]bool{at.Hostname: true} → reached := map[string]bool{}
+// witness: internal/tools/stage_calls.go | reached := map[string]bool{} → reached := map[string]bool{at.Hostname: true}
 // witness: internal/tools/stage_calls.go | if declared || held || given { → if declared && false || held || given {
 // witness: internal/tools/stage_calls.go | if declared || held || given { → if declared || held && false || given {
 // witness: internal/tools/stage_calls.go | 		if _, declared := stageRun[name]; !declared { → 		if _, declared := stageRun[name]; declared {
@@ -33,7 +33,7 @@ func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T
 		{name: "a call", pool: "API_URL: " + api, want: map[string]string{"API_URL": api}},
 		{name: "two variables of one part", pool: "API_URL: " + api + "\n        SSR_API: " + api, want: map[string]string{"API_URL": api, "SSR_API": api}},
 		{name: "no part of the application", pool: "DB: postgresql://db:5432"},
-		{name: "itself", pool: "SELF: http://webstage:3000"},
+		{name: "itself", pool: "SELF: http://webstage:3000", want: map[string]string{"SELF": "http://webstage:3000"}},
 		{name: "the stage's setup reaches it", pool: "API_URL: " + api, stage: "BACKEND: " + api},
 		{name: "the stage's setup names it otherwise", pool: "API_URL: " + api, stage: "API_URL: ${SHARED_API}"},
 		{name: "its entry reaches it", pool: "API_URL: " + api, own: map[string]string{"BACKEND": api}},
