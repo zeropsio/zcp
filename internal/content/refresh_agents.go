@@ -169,15 +169,19 @@ var writeManaged = func(f *os.File, b []byte) error {
 const rewriteTries = 3
 
 // RewriteManagedFile puts what change makes of the file at path in its place
-// (ReplaceManagedFile). change gets nil when there is no file. When a save
-// comes in between, change runs again on what was saved, so both stay.
-func RewriteManagedFile(path string, change func(old []byte) []byte) error {
+// (ReplaceManagedFile). change gets nil when there is no file; its error leaves
+// the file as it is. When a save comes in between, change runs again on what was
+// saved, so both stay.
+func RewriteManagedFile(path string, change func(old []byte) ([]byte, error)) error {
 	for try := 1; ; try++ {
 		old, err := readIfAny(path)
 		if err != nil {
 			return err
 		}
-		text := change(old)
+		text, err := change(old)
+		if err != nil {
+			return err
+		}
 		if old != nil && bytes.Equal(old, text) {
 			return nil
 		}

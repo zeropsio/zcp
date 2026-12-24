@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/capture"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/server"
 )
 
@@ -59,6 +61,33 @@ func newDefaultCaptureManager() (*capture.Manager, error) {
 			return terminateCaptureDaemon(ctx, executable, pid, captureID, true)
 		},
 	})
+}
+
+// endDeadCaptureAtBoot turns off a capture whose daemon went with the
+// container's last run (docs/spec-capture-inspector.md §3.4). `zcp init` runs at
+// every container start and keeps the rest of Claude's settings, so without it
+// Claude would send every request to a port nobody listens on.
+// Best-effort: a failure is reported and the start goes on.
+func endDeadCaptureAtBoot(ctx context.Context, rt runtime.Info, stderr io.Writer) {
+	if !rt.InContainer {
+		return
+	}
+	manager, err := newDefaultCaptureManager()
+	if err != nil {
+		fmt.Fprintf(stderr, "  ! capture: %v\n", err)
+		return
+	}
+	status, ended, err := manager.OffIfBroken(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "  ! capture: %v\n    (continuing — Claude may still ask the stopped capture proxy; run `zcp capture off`)\n", err)
+		return
+	}
+	if ended {
+		fmt.Fprintln(stderr, "  → Capture off: its daemon was not running, Claude's own settings are back")
+		for _, warning := range status.Warnings {
+			fmt.Fprintf(stderr, "    %s\n", warning)
+		}
+	}
 }
 
 func startCaptureDaemonProcess(ctx context.Context, executable, stateDir string, cfg capture.DaemonStartConfig) (capture.DaemonReady, error) {

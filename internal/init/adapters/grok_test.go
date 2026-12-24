@@ -166,9 +166,7 @@ func TestGrok_ContainerInit_PreservesConfig(t *testing.T) {
 			"github": map[string]any{"command": "github-mcp", "args": []any{}, "enabled": true},
 		},
 	}
-	if err := adapters.SaveTOMLFile(configPath, initial); err != nil {
-		t.Fatal(err)
-	}
+	saveTOML(t, configPath, initial)
 
 	if err := adapters.NewGrok().ContainerInit(env); err != nil {
 		t.Fatalf("ContainerInit: %v", err)
@@ -228,11 +226,8 @@ func TestGrok_ContainerInit_EmptyHomeReturnsError(t *testing.T) {
 
 func loadGrokConfig(t *testing.T, home string) map[string]any {
 	t.Helper()
-	data, err := adapters.LoadTOMLFile(filepath.Join(home, ".grok", "config.toml"))
-	if err != nil {
-		t.Fatalf("load grok config.toml: %v", err)
-	}
-	return data
+	table, _ := parseConfig(t, ".toml", configText(t, home, ".grok/config.toml")).(map[string]any)
+	return table
 }
 
 // rawGrokConfig returns the raw config.toml bytes as a string — used to assert

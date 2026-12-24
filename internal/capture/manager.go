@@ -326,6 +326,31 @@ func (m *Manager) Off(ctx context.Context) (ManagerStatus, error) {
 		return ManagerStatus{}, err
 	}
 	defer unlock()
+	return m.offLocked(ctx)
+}
+
+// OffIfBroken is Off for a capture that no longer records, and reports whether
+// it turned one off. A running capture stays, and where none was turned on it
+// creates nothing.
+func (m *Manager) OffIfBroken(ctx context.Context) (ManagerStatus, bool, error) {
+	if _, err := os.Lstat(filepath.Join(m.config.StateDir, managerStateFilename)); errors.Is(err, os.ErrNotExist) {
+		return ManagerStatus{State: ManagerStateOff}, false, nil
+	}
+	unlock, err := m.lock()
+	if err != nil {
+		return ManagerStatus{}, false, err
+	}
+	defer unlock()
+	if state, exists, err := m.readState(); err == nil && exists {
+		if status, err := m.statusLocked(ctx, state); err == nil {
+			return status, false, nil
+		}
+	}
+	status, err := m.offLocked(ctx)
+	return status, err == nil, err
+}
+
+func (m *Manager) offLocked(ctx context.Context) (ManagerStatus, error) {
 	state, exists, err := m.readState()
 	if err != nil {
 		return ManagerStatus{State: ManagerStateBroken, Problems: []string{err.Error()}}, err

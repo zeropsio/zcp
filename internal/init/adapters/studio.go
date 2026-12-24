@@ -1,11 +1,13 @@
 package adapters
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/dataconsole/extension"
 )
 
@@ -157,32 +159,10 @@ func InstallStudioExtensionContainer(home string) error {
 //     overwrite (the profile is already broken; masking it would own the blast
 //     radius) and return an error so the caller surfaces a repair hint.
 //   - Only our own identifier.id is replaced (dedupe across versions).
-//   - Atomic temp-file + rename; a rolling backup (.zcp-bak) of the prior file.
+//   - Atomic temp-file + rename that keeps a save made meanwhile
+//     (content.RewriteManagedFile); a rolling backup (.zcp-bak) of the prior file.
 func registerStudioInExtensionsIndex(extRoot, extDir string) error {
 	indexPath := filepath.Join(extRoot, "extensions.json")
-
-	var entries []json.RawMessage
-	raw, readErr := os.ReadFile(indexPath)
-	switch {
-	case readErr == nil:
-		if err := json.Unmarshal(raw, &entries); err != nil {
-			return fmt.Errorf("existing extensions.json is not a valid JSON array, refusing to overwrite: %w", err)
-		}
-	case os.IsNotExist(readErr):
-		entries = nil
-	default:
-		return fmt.Errorf("read extensions.json: %w", readErr)
-	}
-
-	// Drop any prior entry with our id; keep every other entry's exact bytes.
-	kept := make([]json.RawMessage, 0, len(entries)+1)
-	for _, e := range entries {
-		if rawEntryHasID(e, studioExtID) {
-			continue
-		}
-		kept = append(kept, e)
-	}
-
 	entry, err := json.Marshal(map[string]any{
 		"identifier":       map[string]any{"id": studioExtID},
 		"version":          studioExtVersion,
@@ -192,40 +172,29 @@ func registerStudioInExtensionsIndex(extRoot, extDir string) error {
 	if err != nil {
 		return fmt.Errorf("marshal studio index entry: %w", err)
 	}
-	kept = append(kept, entry)
-
-	out, err := json.MarshalIndent(kept, "", "\t")
-	if err != nil {
-		return fmt.Errorf("marshal extensions index: %w", err)
-	}
-	// Re-validate our own output parses as an array before touching disk.
-	var check []json.RawMessage
-	if err := json.Unmarshal(out, &check); err != nil {
-		return fmt.Errorf("internal: produced invalid extensions index: %w", err)
-	}
-
-	if len(raw) > 0 {
-		_ = os.WriteFile(indexPath+".zcp-bak", raw, 0o644) //nolint:gosec // G306: rolling backup mirrors the manifest's own perms
-	}
-	tmp, err := os.CreateTemp(extRoot, ".extensions-json-*")
-	if err != nil {
-		return fmt.Errorf("create temp index: %w", err)
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(out); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return fmt.Errorf("write temp index: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, indexPath); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("rename index into place: %w", err)
-	}
-	return nil
+	return content.RewriteManagedFile(indexPath, func(old []byte) ([]byte, error) {
+		var entries []json.RawMessage
+		if old != nil {
+			if err := json.Unmarshal(old, &entries); err != nil {
+				return nil, fmt.Errorf("existing extensions.json is not a valid JSON array, refusing to overwrite: %w", err)
+			}
+		}
+		// Drop any prior entry with our id; keep every other entry's exact bytes.
+		kept := make([]json.RawMessage, 0, len(entries)+1)
+		for _, e := range entries {
+			if !rawEntryHasID(e, studioExtID) {
+				kept = append(kept, e)
+			}
+		}
+		out, err := json.MarshalIndent(append(kept, entry), "", "\t")
+		if err != nil {
+			return nil, fmt.Errorf("marshal extensions index: %w", err)
+		}
+		if len(old) > 0 && !bytes.Equal(old, out) {
+			_ = os.WriteFile(indexPath+".zcp-bak", old, 0o644) //nolint:gosec // G306: rolling backup mirrors the manifest's own perms
+		}
+		return out, nil
+	})
 }
 
 // rawEntryHasID reports whether a raw extensions.json entry's identifier.id

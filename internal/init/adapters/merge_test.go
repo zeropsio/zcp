@@ -2,10 +2,10 @@ package adapters
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -133,51 +133,20 @@ func TestLoadJSONFile_EmptyFileReturnsEmptyMap(t *testing.T) {
 	}
 }
 
-func TestSaveJSONFile_AtomicAndIdempotent(t *testing.T) {
+// witness: internal/init/adapters/merge.go | enc.SetIndent("", "  ") → enc.SetIndent("", "")
+func TestEditJSONFile_OFLAYOUT_HumanReadable(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "out.json")
-	want := map[string]any{"key": "value"}
-	if err := SaveJSONFile(path, want); err != nil {
-		t.Fatalf("SaveJSONFile: %v", err)
+	path := filepath.Join(t.TempDir(), "new", "out.json")
+	want := map[string]any{"mcpServers": map[string]any{"zerops": map[string]any{"command": "a && b"}}}
+	if err := EditJSONFile(path, func(data map[string]any) error {
+		maps.Copy(data, want)
+		return nil
+	}); err != nil {
+		t.Fatalf("EditJSONFile: %v", err)
 	}
-	first, _ := os.ReadFile(path)
-	if err := SaveJSONFile(path, want); err != nil {
-		t.Fatalf("SaveJSONFile re-run: %v", err)
-	}
-	second, _ := os.ReadFile(path)
-	if string(first) != string(second) {
-		t.Errorf("SaveJSONFile not byte-identical on rerun:\n  first:  %s\n  second: %s", first, second)
-	}
-	got, err := LoadJSONFile(path)
-	if err != nil {
-		t.Fatalf("LoadJSONFile round-trip: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("round-trip mismatch:\n  got:  %v\n  want: %v", got, want)
-	}
-}
-
-func TestSaveJSONFileIndented_HumanReadableAndStable(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "out.json")
-	want := map[string]any{"mcpServers": map[string]any{"zerops": map[string]any{"command": "zcp"}}}
-	if err := SaveJSONFileIndented(path, want); err != nil {
-		t.Fatalf("SaveJSONFileIndented: %v", err)
-	}
-	first, _ := os.ReadFile(path)
-	text := string(first)
-	if !strings.Contains(text, "\n  \"mcpServers\"") {
-		t.Errorf("output not two-space indented:\n%s", text)
-	}
-	if !strings.HasSuffix(text, "\n") {
-		t.Errorf("output must end with a trailing newline:\n%q", text)
-	}
-	if err := SaveJSONFileIndented(path, want); err != nil {
-		t.Fatalf("SaveJSONFileIndented re-run: %v", err)
-	}
-	second, _ := os.ReadFile(path)
-	if string(first) != string(second) {
-		t.Errorf("not byte-identical on rerun:\n  first:  %s\n  second: %s", first, second)
+	raw, _ := os.ReadFile(path)
+	if text := string(raw); text != "{\n  \"mcpServers\": {\n    \"zerops\": {\n      \"command\": \"a && b\"\n    }\n  }\n}\n" {
+		t.Errorf("not two-space indented with a trailing newline:\n%s", text)
 	}
 	got, err := LoadJSONFile(path)
 	if err != nil {
@@ -225,141 +194,6 @@ func TestEnsureArrayAt_CreatesIntermediateNodes(t *testing.T) {
 	deny, ok := data["permissions"].(map[string]any)["deny"].([]any)
 	if !ok || len(deny) != 0 {
 		t.Errorf("deny = %v (ok=%v), want empty []any under created intermediates", deny, ok)
-	}
-}
-
-func TestUpsertPath_JSONRoundTrip_PreservesUserFieldsAcrossRerun(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "claude.json")
-	existing := map[string]any{
-		"mcpServers": map[string]any{
-			"puppeteer": map[string]any{"command": "puppeteer-mcp"},
-		},
-		"theme":           "dark",
-		"customUserField": float64(42),
-	}
-	if err := SaveJSONFile(path, existing); err != nil {
-		t.Fatal(err)
-	}
-
-	// First adapter run: upsert ZCP entries.
-	data, _ := LoadJSONFile(path)
-	UpsertPath(data, map[string]any{"command": "zcp", "args": []any{"serve"}}, "mcpServers", "zerops")
-	UpsertPath(data, map[string]any{"hasTrustDialogAccepted": true}, "projects", "/var/www")
-	if err := SaveJSONFile(path, data); err != nil {
-		t.Fatal(err)
-	}
-
-	// Second adapter run: upsert the SAME entries (idempotent contract).
-	data2, _ := LoadJSONFile(path)
-	UpsertPath(data2, map[string]any{"command": "zcp", "args": []any{"serve"}}, "mcpServers", "zerops")
-	UpsertPath(data2, map[string]any{"hasTrustDialogAccepted": true}, "projects", "/var/www")
-	if err := SaveJSONFile(path, data2); err != nil {
-		t.Fatal(err)
-	}
-
-	final, _ := LoadJSONFile(path)
-	servers := final["mcpServers"].(map[string]any)
-	if _, ok := servers["puppeteer"]; !ok {
-		t.Error("user's puppeteer MCP server lost across upsert")
-	}
-	if _, ok := servers["zerops"]; !ok {
-		t.Error("ZCP server entry not added")
-	}
-	if final["theme"] != "dark" {
-		t.Error("user's theme setting clobbered")
-	}
-	if final["customUserField"] != float64(42) {
-		t.Error("user's custom top-level field clobbered")
-	}
-}
-
-func TestUpsertPath_TOMLRoundTrip_PreservesUserSections(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "config.toml")
-	// Simulate user having other MCP servers + a global setting.
-	existing := []byte(`
-model = "gpt-5.5"
-
-[mcp_servers.github]
-command = "github-mcp"
-
-[projects."/Users/me/work"]
-trust_level = "trusted"
-`)
-	if err := os.WriteFile(path, existing, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	data, err := LoadTOMLFile(path)
-	if err != nil {
-		t.Fatalf("LoadTOMLFile: %v", err)
-	}
-
-	// Upsert ZCP entries — must not touch github server or user project.
-	UpsertPath(data, map[string]any{
-		"command": "zcp",
-		"args":    []any{"serve"},
-	}, "mcp_servers", "zerops")
-	UpsertPath(data, map[string]any{
-		"trust_level": "trusted",
-	}, "projects", "/var/www")
-
-	if err := SaveTOMLFile(path, data); err != nil {
-		t.Fatalf("SaveTOMLFile: %v", err)
-	}
-
-	reloaded, err := LoadTOMLFile(path)
-	if err != nil {
-		t.Fatalf("LoadTOMLFile reloaded: %v", err)
-	}
-
-	if reloaded["model"] != "gpt-5.5" {
-		t.Errorf("top-level model setting lost: got %v", reloaded["model"])
-	}
-	servers, ok := reloaded["mcp_servers"].(map[string]any)
-	if !ok {
-		t.Fatalf("mcp_servers section missing")
-	}
-	if _, ok := servers["github"]; !ok {
-		t.Error("user's github MCP server lost")
-	}
-	if _, ok := servers["zerops"]; !ok {
-		t.Error("ZCP server entry not added")
-	}
-	projects, ok := reloaded["projects"].(map[string]any)
-	if !ok {
-		t.Fatalf("projects section missing")
-	}
-	if _, ok := projects["/Users/me/work"]; !ok {
-		t.Error("user's project trust entry lost")
-	}
-	if _, ok := projects["/var/www"]; !ok {
-		t.Error("ZCP project trust entry not added")
-	}
-}
-
-func TestSaveTOMLFile_IdempotentOnRerun(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "config.toml")
-	data := map[string]any{
-		"mcp_servers": map[string]any{
-			"zerops": map[string]any{
-				"command": "zcp",
-				"args":    []any{"serve"},
-			},
-		},
-	}
-	if err := SaveTOMLFile(path, data); err != nil {
-		t.Fatal(err)
-	}
-	first, _ := os.ReadFile(path)
-	if err := SaveTOMLFile(path, data); err != nil {
-		t.Fatal(err)
-	}
-	second, _ := os.ReadFile(path)
-	if string(first) != string(second) {
-		t.Errorf("SaveTOMLFile not byte-identical on rerun:\n  first:  %q\n  second: %q", first, second)
 	}
 }
 
@@ -446,16 +280,5 @@ func TestEnsureArrayContains_Idempotent(t *testing.T) {
 	allow, _ := data["mcpAllowlist"].([]any)
 	if len(allow) != 1 {
 		t.Errorf("mcpAllowlist = %v, want exactly one entry after two calls", allow)
-	}
-}
-
-func TestLoadTOMLFile_MalformedReturnsError(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "bad.toml")
-	if err := os.WriteFile(path, []byte("not = valid = toml = at = all"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadTOMLFile(path); err == nil {
-		t.Error("expected error on malformed TOML, got nil")
 	}
 }

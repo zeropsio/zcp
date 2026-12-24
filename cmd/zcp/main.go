@@ -239,6 +239,7 @@ func runInitCmd(args []string) int {
 		log.Printf("init: %v", err)
 		return 1
 	}
+	endDeadCaptureAtBoot(context.Background(), rt, os.Stderr)
 	// `--vscode` installs the Zerops Studio (Managed Data) extension after
 	// the standard init (main's init behavior). InstallVSCodeStudio
 	// dispatches on rt.

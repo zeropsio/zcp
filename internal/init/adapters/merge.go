@@ -15,95 +15,155 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/zeropsio/zcp/internal/content"
 )
 
-// LoadJSONFile reads a JSON object from path into a map[string]any.
-// Missing file → empty map (not an error: first init is the common case).
-// Empty file → empty map. Malformed JSON returns an error so the caller
-// can decide whether to bail or overwrite.
+// EditJSONFile lets edit change the JSON object at path. The person and the
+// agent save the file too, so edit runs again on what was saved meanwhile
+// (content.RewriteManagedFile), and a file that says the same after it, whatever
+// its layout, is not written: a write that does not happen loses no save.
+// No file and an empty one are an empty object. A file that cannot be read as
+// one, or that edit refuses, stays as it is.
+func EditJSONFile(path string, edit func(data map[string]any) error) error {
+	return editFile(path, decodeObject, encodeJSON, edit)
+}
+
+// EditTOMLFile is EditJSONFile for a TOML file. A write encodes the file anew,
+// which drops its comments.
+func EditTOMLFile(path string, edit func(data map[string]any) error) error {
+	return editFile(path, func(raw []byte) (map[string]any, error) {
+		data := map[string]any{}
+		err := toml.Unmarshal(raw, &data)
+		return data, err
+	}, func(data map[string]any) ([]byte, error) { return toml.Marshal(data) }, edit)
+}
+
+// LoadJSONFile is the JSON object at path as EditJSONFile hands it to edit.
 func LoadJSONFile(path string) (map[string]any, error) {
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]any{}, nil
-		}
+	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if len(raw) == 0 {
-		return map[string]any{}, nil
+	data, err := decodeObject(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	var data map[string]any
+	return data, nil
+}
+
+// editFile is EditJSONFile for any encoding. encode writes equal data alike.
+func editFile[T any](path string, decode func([]byte) (T, error), encode func(T) ([]byte, error), edit func(T) error) error {
+	if err := EnsureDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	return content.RewriteManagedFile(path, func(old []byte) ([]byte, error) {
+		data, err := decode(old)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+		before, err := encode(data)
+		if err != nil {
+			return nil, fmt.Errorf("encode %s: %w", path, err)
+		}
+		if err := edit(data); err != nil {
+			return nil, err
+		}
+		after, err := encode(data)
+		if err != nil {
+			return nil, fmt.Errorf("encode %s: %w", path, err)
+		}
+		if old != nil && bytes.Equal(before, after) {
+			return old, nil
+		}
+		return after, nil
+	})
+}
+
+// editSettings lets edit bring own, zcp's text of a settings file, into the file
+// at path, which a person saves too. A file that then holds nothing else is own,
+// byte for byte.
+func editSettings(path, own string, edit func(data, own map[string]any)) error {
+	return editFile(path, decodeObject, func(data map[string]any) ([]byte, error) {
+		if start, err := decodeObject([]byte(own)); err != nil || reflect.DeepEqual(data, start) {
+			return []byte(own), err
+		}
+		return encodeJSON(data)
+	}, func(data map[string]any) error {
+		start, err := decodeObject([]byte(own))
+		if err != nil {
+			return err
+		}
+		edit(data, start)
+		return nil
+	})
+}
+
+func decodeObject(raw []byte) (map[string]any, error) {
+	data, err := decodeJSON[map[string]any](raw)
+	if data == nil {
+		data = map[string]any{}
+	}
+	return data, err
+}
+
+// decodeJSON reads the one JSON value in raw, nothing from an empty file. A
+// number stays as it is written: a float64 would change a long one.
+func decodeJSON[T any](raw []byte) (T, error) {
+	var data T
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return data, nil
+	}
 	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return data, err
 	}
-	if data == nil {
-		data = map[string]any{}
-	}
-	return data, nil
+	var exact T
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return exact, dec.Decode(&exact)
 }
 
-// SaveJSONFile marshals data as JSON and writes it atomically (temp +
-// rename) so a crash mid-write can't corrupt the user's config. Parent
-// dirs are created with 0o755; the file is written with 0o644 — same
-// permissions as the pre-merge writer.
-func SaveJSONFile(path string, data map[string]any) error {
-	out, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("marshal %s: %w", path, err)
-	}
-	return atomicWrite(path, out)
+// encodeJSON writes data as an agent does: indented by two spaces, with & < >
+// as they are.
+func encodeJSON[T any](data T) ([]byte, error) {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	err := enc.Encode(data)
+	return out.Bytes(), err
 }
 
-// SaveJSONFileIndented is SaveJSONFile with two-space indentation and a
-// trailing newline — for project-scope files users read, diff, and commit
-// (e.g. .mcp.json), where a compact single-line rewrite would churn git
-// diffs. Same atomic-write guarantees.
-func SaveJSONFileIndented(path string, data map[string]any) error {
-	out, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal %s: %w", path, err)
+// startWith gives an empty file zcp's starting values.
+func startWith(data, own map[string]any) {
+	if len(data) == 0 {
+		maps.Copy(data, own)
 	}
-	return atomicWrite(path, append(out, '\n'))
 }
 
-// LoadTOMLFile reads a TOML document from path into a map[string]any.
-// Same missing-file / empty-file semantics as LoadJSONFile.
-func LoadTOMLFile(path string) (map[string]any, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]any{}, nil
+// fillMissing gives data the keys of defaults it does not have.
+func fillMissing(data, defaults map[string]any) {
+	for key, value := range defaults {
+		if _, set := data[key]; !set {
+			data[key] = value
 		}
-		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if len(raw) == 0 {
-		return map[string]any{}, nil
-	}
-	var data map[string]any
-	if err := toml.Unmarshal(raw, &data); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if data == nil {
-		data = map[string]any{}
-	}
-	return data, nil
 }
 
-// SaveTOMLFile marshals data as TOML and writes it atomically. The
-// BurntSushi/toml encoder produces deterministic output for sorted map
-// keys (it walks reflect-discovered fields alphabetically) so re-saving
-// an unchanged map round-trips byte-for-byte — a precondition for
-// idempotent ContainerInit.
-func SaveTOMLFile(path string, data map[string]any) error {
-	out, err := toml.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("marshal %s: %w", path, err)
+// objectAt is the object at path in data, created where there is none.
+func objectAt(data map[string]any, path ...string) map[string]any {
+	for _, key := range path {
+		next, ok := data[key].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			data[key] = next
+		}
+		data = next
 	}
-	return atomicWrite(path, out)
+	return data
 }
 
 // UpsertPath sets data[path[0]][path[1]]…[path[n-1]] = value, creating
@@ -153,9 +213,9 @@ func UpsertPath(data map[string]any, value any, path ...string) map[string]any {
 //     existing target but not in value are preserved.
 //
 // Shallow only — nested maps in `value` replace nested maps in target
-// (no recursive merge). Sufficient for the current consumer (Claude's
-// projects[VSCodeWorkDir] entry where ZCP owns a flat set of booleans
-// + default arrays).
+// (no recursive merge). Sufficient for its consumers, whose entries are flat:
+// zcp's server in .mcp.json, .cursor/mcp.json and Codex's config, and a
+// project's trust there.
 func ShallowMergeAtPath(data map[string]any, value map[string]any, path ...string) map[string]any {
 	if len(path) == 0 {
 		panic("adapters.ShallowMergeAtPath: empty path")
@@ -305,26 +365,9 @@ func HasPath(data map[string]any, path ...string) bool {
 	return true
 }
 
-// atomicWrite writes data to path through the one writer of a person's file
-// (content.ReplaceManagedFile) and creates its directory. A file that holds data
-// already is not touched.
-func atomicWrite(path string, data []byte) error {
-	old, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-	if err == nil && bytes.Equal(old, data) {
-		return nil
-	}
-	if err := EnsureDir(filepath.Dir(path)); err != nil {
-		return err
-	}
-	return content.ReplaceManagedFile(path, data, old)
-}
-
-// writeConfigPreservingMode is atomicWrite for a config that can carry a
-// secret — code-server's config.yaml (its login password), OpenCode's
-// opencode.json (provider API keys). Unlike atomicWrite, whose new file is 0644
+// writeConfigPreservingMode writes a config that can carry a secret —
+// code-server's config.yaml (its login password), OpenCode's opencode.json
+// (provider API keys). Unlike content.ReplaceManagedFile, whose new file is 0644
 // and which writes a link to nothing at its target:
 //
 //   - an existing file keeps its exact mode; a brand-new one is 0600;

@@ -1,6 +1,7 @@
 // Package init implements the zcp init subcommand.
 // It generates project configuration files for Zerops + Claude Code integration.
-// All operations are idempotent — re-running overwrites with defaults.
+// All operations are idempotent: a re-run sets zcp's own entries again and leaves
+// a person's.
 package init
 
 import (
@@ -87,7 +88,8 @@ func buildOptions(opts []Option) options {
 }
 
 // Run executes the init subcommand, generating configuration files in baseDir.
-// All steps are idempotent — re-running resets to defaults.
+// All steps are idempotent: a re-run sets zcp's own entries again and leaves a
+// person's.
 func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 	o := buildOptions(opts)
 	// Ensure HOME is set — many tools (git, ssh) need it but Zerops
@@ -200,18 +202,6 @@ func writeInitCompleteMarker(baseDir string) error {
 	return nil
 }
 
-// writeTemplate reads a named template and writes it to path, creating parent dirs.
-func writeTemplate(templateName, path string) error {
-	tmpl, err := content.GetTemplate(templateName)
-	if err != nil {
-		return err
-	}
-	if err := adapters.EnsureDir(filepath.Dir(path)); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(tmpl), 0644) //nolint:gosec // G306: config files need to be readable
-}
-
 // generateAgentContext writes the env-rendered AGENTS.md (canonical
 // body, ZCP-managed marker section) and CLAUDE.md (thin @AGENTS.md
 // wrapper for Claude Code's @-include syntax).
@@ -288,15 +278,15 @@ func workspaceRepos(baseDir string, rt runtime.Info) []string {
 // dead text, because nothing tells where the person's lines begin.
 func writeManagedSection(path, body string) error {
 	block := mdMarkerBegin + "\n" + strings.TrimRight(body, "\n") + "\n" + mdMarkerEnd + "\n"
-	return content.RewriteManagedFile(path, func(old []byte) []byte {
+	return content.RewriteManagedFile(path, func(old []byte) ([]byte, error) {
 		text := string(old)
 		if from, to, ok := content.MarkerBlock(text, mdMarkerBegin, mdMarkerEnd); ok {
-			return []byte(text[:from] + block + text[to:])
+			return []byte(text[:from] + block + text[to:]), nil
 		}
 		if text == "" {
-			return []byte(block)
+			return []byte(block), nil
 		}
-		return []byte(block + "\n" + text)
+		return []byte(block + "\n" + text), nil
 	})
 }
 
@@ -465,17 +455,15 @@ func generateMCPConfig(baseDir string, _ runtime.Info) error {
 	}
 
 	path := filepath.Join(baseDir, ".mcp.json")
-	data, err := adapters.LoadJSONFile(path)
-	if err != nil {
-		return err
-	}
-	if err := ensureObjectShape(path, data, "mcpServers"); err != nil {
-		return err
-	}
-	for key, entryMap := range servers {
-		adapters.ShallowMergeAtPath(data, entryMap, "mcpServers", key)
-	}
-	return adapters.SaveJSONFileIndented(path, data)
+	return adapters.EditJSONFile(path, func(data map[string]any) error {
+		if err := ensureObjectShape(path, data, "mcpServers"); err != nil {
+			return err
+		}
+		for key, entryMap := range servers {
+			adapters.ShallowMergeAtPath(data, entryMap, "mcpServers", key)
+		}
+		return nil
+	})
 }
 
 // generateCursorProjectConfig writes project-scope Cursor IDE/CLI
@@ -497,84 +485,120 @@ func generateMCPConfig(baseDir string, _ runtime.Info) error {
 //
 // <key> and the mcp.json entry's command/args are derived from the
 // mcp-config.json template via parseMCPConfigTemplate — never a second
-// hardcoded "zerops" literal for the server identity. Malformed existing
-// JSON aborts the step (LoadJSONFile's error), never silently overwritten.
+// hardcoded "zerops" literal for the server identity.
+//
+// Malformed existing JSON, or a node of another type where ZCP writes (the merge
+// helpers would replace it: ensureObjectShape, ensureArraySlotShape), aborts
+// before the first of the three is written.
 func generateCursorProjectConfig(baseDir string, _ runtime.Info) error {
 	servers, err := parseMCPConfigTemplate()
 	if err != nil {
 		return err
 	}
-
 	cliPath := filepath.Join(baseDir, ".cursor", "cli.json")
-	cliData, err := adapters.LoadJSONFile(cliPath)
-	if err != nil {
-		return err
-	}
 	permPath := filepath.Join(baseDir, ".cursor", "permissions.json")
-	permData, err := adapters.LoadJSONFile(permPath)
-	if err != nil {
-		return err
-	}
-
 	mcpPath := filepath.Join(baseDir, ".cursor", "mcp.json")
-	mcpData, err := adapters.LoadJSONFile(mcpPath)
-	if err != nil {
-		return err
+	files := []struct {
+		path string
+		edit func(data map[string]any) error
+	}{
+		{cliPath, func(data map[string]any) error {
+			if err := ensurePermissionShape(cliPath, data, "allow", "deny"); err != nil {
+				return err
+			}
+			// permissions.deny is REQUIRED by Cursor's cli.json schema —
+			// live-verified 2026-07-03 (binary 2026.07.01-41b2de7): a cli.json
+			// without the key fails schema validation and cursor-agent refuses
+			// to start in the workspace entirely (even --version exits 1). ZCP
+			// owns no deny entries; the key is materialized empty and existing
+			// user entries are preserved.
+			adapters.EnsureArrayAt(data, "permissions", "deny")
+			for key := range servers {
+				adapters.EnsureArrayContains(data, fmt.Sprintf("Mcp(%s:*)", key), "permissions", "allow")
+			}
+			return nil
+		}},
+		{permPath, func(data map[string]any) error {
+			if err := ensureArraySlotShape(permPath, data, "mcpAllowlist"); err != nil {
+				return err
+			}
+			for key := range servers {
+				adapters.EnsureArrayContains(data, fmt.Sprintf("%s:*", key), "mcpAllowlist")
+			}
+			return nil
+		}},
+		{mcpPath, func(data map[string]any) error {
+			if err := ensureObjectShape(mcpPath, data, "mcpServers"); err != nil {
+				return err
+			}
+			for key, entry := range servers {
+				adapters.ShallowMergeAtPath(data, map[string]any{
+					"type":    "stdio",
+					"command": entry["command"],
+					"args":    entry["args"],
+				}, "mcpServers", key)
+			}
+			return nil
+		}},
 	}
-
-	// Wrong-TYPE nodes at ZCP-written paths abort before any write —
-	// the merge helpers would silently replace them (see
-	// ensureObjectShape / ensureArraySlotShape).
-	if err := ensureObjectShape(cliPath, cliData, "permissions"); err != nil {
-		return err
-	}
-	if perms, ok := cliData["permissions"].(map[string]any); ok {
-		if err := ensureArraySlotShape(cliPath, perms, "allow"); err != nil {
+	for _, f := range files {
+		data, err := adapters.LoadJSONFile(f.path)
+		if err != nil {
 			return err
 		}
-		if err := ensureArraySlotShape(cliPath, perms, "deny"); err != nil {
+		if err := f.edit(data); err != nil {
 			return err
 		}
 	}
-	if err := ensureArraySlotShape(permPath, permData, "mcpAllowlist"); err != nil {
-		return err
-	}
-	if err := ensureObjectShape(mcpPath, mcpData, "mcpServers"); err != nil {
-		return err
-	}
-
-	// permissions.deny is REQUIRED by Cursor's cli.json schema —
-	// live-verified 2026-07-03 (binary 2026.07.01-41b2de7): a cli.json
-	// without the key fails schema validation and cursor-agent refuses
-	// to start in the workspace entirely (even --version exits 1). ZCP
-	// owns no deny entries; the key is materialized empty and existing
-	// user entries are preserved.
-	adapters.EnsureArrayAt(cliData, "permissions", "deny")
-
-	for key, entry := range servers {
-		adapters.EnsureArrayContains(cliData, fmt.Sprintf("Mcp(%s:*)", key), "permissions", "allow")
-		adapters.EnsureArrayContains(permData, fmt.Sprintf("%s:*", key), "mcpAllowlist")
-		adapters.ShallowMergeAtPath(mcpData, map[string]any{
-			"type":    "stdio",
-			"command": entry["command"],
-			"args":    entry["args"],
-		}, "mcpServers", key)
-	}
-
-	if err := adapters.SaveJSONFileIndented(cliPath, cliData); err != nil {
-		return fmt.Errorf("write %s: %w", cliPath, err)
-	}
-	if err := adapters.SaveJSONFileIndented(permPath, permData); err != nil {
-		return fmt.Errorf("write %s: %w", permPath, err)
-	}
-	if err := adapters.SaveJSONFileIndented(mcpPath, mcpData); err != nil {
-		return fmt.Errorf("write %s: %w", mcpPath, err)
+	for _, f := range files {
+		if err := adapters.EditJSONFile(f.path, f.edit); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
+// ensurePermissionShape is ensureObjectShape for data's permissions and
+// ensureArraySlotShape for each of the lists in it.
+func ensurePermissionShape(file string, data map[string]any, lists ...string) error {
+	if err := ensureObjectShape(file, data, "permissions"); err != nil {
+		return err
+	}
+	perms, _ := data["permissions"].(map[string]any)
+	for _, list := range lists {
+		if err := ensureArraySlotShape(file, perms, list); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// generateSettingsLocal adds zcp's permissions to .claude/settings.local.json.
+// Claude Code saves a person's "always allow" and their own settings there too,
+// so the rest stays; a file of another shape aborts, as in generateMCPConfig.
 func generateSettingsLocal(baseDir string, _ runtime.Info) error {
-	return writeTemplate("settings-local.json", filepath.Join(baseDir, ".claude", "settings.local.json"))
+	tmpl, err := content.GetTemplate("settings-local.json")
+	if err != nil {
+		return err
+	}
+	var own struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(tmpl), &own); err != nil {
+		return fmt.Errorf("parse settings-local.json template: %w", err)
+	}
+	path := filepath.Join(baseDir, ".claude", "settings.local.json")
+	return adapters.EditJSONFile(path, func(data map[string]any) error {
+		if err := ensurePermissionShape(path, data, "allow"); err != nil {
+			return err
+		}
+		for _, rule := range own.Permissions.Allow {
+			adapters.EnsureArrayContains(data, rule, "permissions", "allow")
+		}
+		return nil
+	})
 }
 
 func generateSSHConfig(_ string, _ runtime.Info) error {
@@ -610,10 +634,10 @@ func generateTrustedDomains(_ string, _ runtime.Info) error {
 // one between beginMarker and endMarker (content.MarkerBlock), or at the end
 // when there is none.
 func upsertManagedSection(path, block, beginMarker, endMarker string) error {
-	return content.RewriteManagedFile(path, func(old []byte) []byte {
+	return content.RewriteManagedFile(path, func(old []byte) ([]byte, error) {
 		text := string(old)
 		if from, to, ok := content.MarkerBlock(text, beginMarker, endMarker); ok {
-			return []byte(text[:from] + block + text[to:])
+			return []byte(text[:from] + block + text[to:]), nil
 		}
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
@@ -621,7 +645,7 @@ func upsertManagedSection(path, block, beginMarker, endMarker string) error {
 		if text != "" {
 			text += "\n"
 		}
-		return []byte(text + block)
+		return []byte(text + block), nil
 	})
 }
 

@@ -3,12 +3,14 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,121 +82,112 @@ func (Claude) Detect(_ Env) bool { return true }
 // Validate has no version-gated features today. Returns ok.
 func (Claude) Validate(_ Env) ([]string, error) { return nil, nil }
 
-// ContainerInit writes ~/.claude.json (merge-aware: preserves user-added
-// fields), ~/.claude/settings.json (template overwrite — wholly
-// ZCP-managed), and — when ZCP_VSCODE=true — the VS Code Claude
-// extension + zcp-bootstrap extension + claude wrapper patch.
-//
-// Merge-aware ~/.claude.json behavior is a backward-compat improvement
-// over the previous overwrite: users who hand-added other MCP servers
-// (puppeteer, gmail, custom) or top-level fields keep them across
-// `zcp init` re-runs.
+// ContainerInit brings zcp's entries into ~/.claude.json and
+// ~/.claude/settings.json and, when ZCP_VSCODE=true, code-server's settings,
+// the VS Code Claude extension and the zcp-bootstrap extension. A person and
+// Claude Code itself save these files too: what is not zcp's stays, and a file
+// that cannot be read keeps no other from its entries.
 func (c Claude) ContainerInit(env Env) error {
-	if err := configureClaude(env); err != nil {
-		return err
-	}
+	err := configureClaude(env)
 	if os.Getenv("ZCP_VSCODE") == "true" {
-		if err := configureVSCode(env); err != nil {
-			return err
-		}
+		err = errors.Join(err, configureVSCode(env))
 	}
-	return nil
+	return err
 }
 
-// configureClaude merges ZCP-owned keys into ~/.claude.json and writes
-// ~/.claude/settings.json. The merge:
+// configureClaude edits zcp's entries in ~/.claude.json:
 //
-//   - mcpServers.zerops      — always upsert (our MCP server entry)
-//   - projects[VSCodeWorkDir]— always upsert (pre-accepted trust+onboarding)
-//   - customApiKeyResponses  — set when ANTHROPIC_API_KEY env present,
-//     deleted when absent (ZCP owns the field)
-//   - top-level template defaults (theme, hasCompletedOnboarding) —
-//     set ONLY if user hasn't customized them
+//   - mcpServers.zerops — always set
+//   - projects[VSCodeWorkDir] — trust and onboarding always accepted; the rest
+//     of an entry only where Claude Code has not written it
+//   - customApiKeyResponses — set while ANTHROPIC_API_KEY is in the environment,
+//     deleted while it is not (ZCP owns the field)
+//   - theme, hasCompletedOnboarding — set until the onboarding is done, then
+//     left alone: Claude Code moves the theme to settings.json, and a theme put
+//     back here would write this file at every start
 //
-// Without these injections the Claude CLI prompts for trust/onboarding
-// on first interactive launch and the VS Code Claude extension's
-// first-run flow shows a subscription/API-key entry screen that
-// overrides the bootstrap.
+// Without them the Claude CLI prompts for trust and onboarding on its first
+// interactive launch, and the VS Code Claude extension shows a
+// subscription/API-key screen over the bootstrap.
 func configureClaude(env Env) error {
-	path := filepath.Join(env.Home, ".claude.json")
-	data, err := LoadJSONFile(path)
-	if err != nil {
-		return fmt.Errorf("load ~/.claude.json: %w", err)
-	}
-
-	// Top-level defaults from claude.json template — only when user
-	// hasn't set them. Lets users override theme freely while a fresh
-	// container still lands the right defaults on first init.
-	baseTmpl, err := content.GetTemplate("claude.json")
-	if err != nil {
-		return err
-	}
-	var base map[string]any
-	if err := json.Unmarshal([]byte(baseTmpl), &base); err != nil {
-		return fmt.Errorf("parse claude.json template: %w", err)
-	}
-	for k, v := range base {
-		if !HasPath(data, k) {
-			data[k] = v
-		}
-	}
-
-	// ZCP-owned: MCP server entry. Always upsert (preserves any other
-	// mcpServers entries the user may have added).
-	mcpTmpl, err := content.GetTemplate("mcp-config.json")
-	if err != nil {
-		return err
-	}
-	var mcp map[string]any
-	if err := json.Unmarshal([]byte(mcpTmpl), &mcp); err != nil {
-		return fmt.Errorf("parse mcp-config.json template: %w", err)
-	}
-	servers, ok := mcp["mcpServers"].(map[string]any)
-	if !ok {
-		return fmt.Errorf("mcp-config.json: mcpServers not a map")
-	}
-	for key, entry := range servers {
-		UpsertPath(data, entry, "mcpServers", key)
-	}
-
-	// ZCP-owned: pre-trusted project entry under VSCodeWorkDir.
-	// Shallow-merge (not replace): ZCP keys overwrite their values
-	// every init (idempotent), but any extra keys Claude (or a future
-	// version) writes inside the entry — e.g. allowedTools augmented
-	// during interactive sessions, custom mcpServers added at runtime
-	// — survive across re-init.
 	vsDir := env.VSCodeWorkDir
 	if vsDir == "" {
 		vsDir = DefaultVSCodeWorkDir
 	}
-	ShallowMergeAtPath(data, claudeProjectEntry(), "projects", vsDir)
+	err := EditJSONFile(filepath.Join(env.Home, ".claude.json"), func(data map[string]any) error {
+		tmpl, err := content.GetTemplate("claude.json")
+		if err != nil {
+			return err
+		}
+		base, err := decodeObject([]byte(tmpl))
+		if err != nil {
+			return fmt.Errorf("parse claude.json template: %w", err)
+		}
+		if _, done := data["hasCompletedOnboarding"]; !done {
+			fillMissing(data, base)
+		}
+		if err := upsertClaudeServer(data); err != nil {
+			return err
+		}
+		project := objectAt(data, "projects", vsDir)
+		project["hasTrustDialogAccepted"] = true
+		project["hasCompletedProjectOnboarding"] = true
+		fillMissing(project, claudeProjectEntry())
 
-	// ZCP-owned: API-key pre-approval shim. Present only when env set;
-	// removed on re-init when env unset (preserves the original
-	// "no API key → no customApiKeyResponses" pinning contract).
-	if key := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")); key != "" {
-		last := key
-		if len(key) > 20 {
-			last = key[len(key)-20:]
+		key := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
+		if key == "" {
+			delete(data, "customApiKeyResponses")
+			return nil
 		}
 		data["customApiKeyResponses"] = map[string]any{
-			"approved": []string{last},
+			"approved": []string{key[max(0, len(key)-20):]},
 			"rejected": []string{},
 		}
-	} else {
-		delete(data, "customApiKeyResponses")
-	}
+		return nil
+	})
+	return errors.Join(err, configureClaudeSettings(env))
+}
 
-	if err := SaveJSONFile(path, data); err != nil {
-		return fmt.Errorf("write ~/.claude.json: %w", err)
-	}
-
-	// ~/.claude/settings.json is wholly ZCP-managed (template overwrite).
-	settings, err := renderClaudeSettings(env.RT.MateEnabled)
+// upsertClaudeServer sets zcp's MCP server in a ~/.claude.json, beside any
+// other server there.
+func upsertClaudeServer(data map[string]any) error {
+	tmpl, err := content.GetTemplate("mcp-config.json")
 	if err != nil {
 		return err
 	}
-	return writeFileEnsuringDir(filepath.Join(env.Home, ".claude", "settings.json"), settings)
+	mcp, err := decodeObject([]byte(tmpl))
+	if err != nil {
+		return fmt.Errorf("parse mcp-config.json template: %w", err)
+	}
+	maps.Copy(objectAt(data, "mcpServers"), objectAt(mcp, "mcpServers"))
+	return nil
+}
+
+// configureClaudeSettings brings zcp's entries into ~/.claude/settings.json: the
+// template's always, a Mate's skillOverrides where a skill has none. Of what an
+// older start left there, the effortLevel "max" zcp once set goes, and outside a
+// Mate so do its skillOverrides.
+func configureClaudeSettings(env Env) error {
+	own, err := renderClaudeSettings(env.RT.MateEnabled)
+	if err != nil {
+		return err
+	}
+	return editSettings(filepath.Join(env.Home, ".claude", "settings.json"), own, func(data, own map[string]any) {
+		if data["effortLevel"] == "max" {
+			delete(data, "effortLevel")
+		}
+		skills := objectAt(data, "skillOverrides")
+		if zcps, ok := own["skillOverrides"].(map[string]any); ok {
+			fillMissing(skills, zcps)
+		} else {
+			maps.DeleteFunc(skills, func(name string, value any) bool { return value == any(mateSkillOverrides[name]) })
+		}
+		maps.Copy(data, own)
+		data["skillOverrides"] = skills
+		if len(skills) == 0 {
+			delete(data, "skillOverrides")
+		}
+	})
 }
 
 // mateSkillOverrides is how a Mate's Claude Code lists the skills it brings
@@ -234,7 +227,7 @@ var mateSkillOverrides = map[string]string{
 	"anthropic-skills:iphone-widget-builder":  "off",
 }
 
-// renderClaudeSettings returns ~/.claude/settings.json: the
+// renderClaudeSettings returns zcp's part of ~/.claude/settings.json: the
 // claude-settings.json template verbatim, plus mateSkillOverrides in a Mate.
 func renderClaudeSettings(mateEnabled bool) (string, error) {
 	tmpl, err := content.GetTemplate("claude-settings.json")
@@ -254,38 +247,9 @@ func renderClaudeSettings(mateEnabled bool) (string, error) {
 // RefreshServer upserts only zcp's MCP server entry in ~/.claude.json, for a
 // running Mate, and adds a missing skillOverrides: the project entry, the
 // API-key approval and the rest of settings.json are the container start's,
-// since Claude Code and its person change them at run time. An entry already equal is not written, so Claude Code's own writes to
-// the file meet zcp's only once per changed entry.
+// since Claude Code and its person change them at run time.
 func (Claude) RefreshServer(env Env) error {
-	path := filepath.Join(env.Home, ".claude.json")
-	data, err := LoadJSONFile(path)
-	if err != nil {
-		return fmt.Errorf("load ~/.claude.json: %w", err)
-	}
-	mcpTmpl, err := content.GetTemplate("mcp-config.json")
-	if err != nil {
-		return err
-	}
-	var mcp struct {
-		MCPServers map[string]any `json:"mcpServers"`
-	}
-	if err := json.Unmarshal([]byte(mcpTmpl), &mcp); err != nil {
-		return fmt.Errorf("parse mcp-config.json template: %w", err)
-	}
-	current, _ := data["mcpServers"].(map[string]any)
-	changed := false
-	for key, entry := range mcp.MCPServers {
-		if !reflect.DeepEqual(current[key], entry) {
-			UpsertPath(data, entry, "mcpServers", key)
-			changed = true
-		}
-	}
-	if changed {
-		if err := SaveJSONFile(path, data); err != nil {
-			return fmt.Errorf("write ~/.claude.json: %w", err)
-		}
-	}
-	return addSkillOverrides(env)
+	return errors.Join(EditJSONFile(filepath.Join(env.Home, ".claude.json"), upsertClaudeServer), addSkillOverrides(env))
 }
 
 // addSkillOverrides gives a running Mate mateSkillOverrides when its
@@ -300,18 +264,12 @@ func addSkillOverrides(env Env) error {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil // the container start writes it whole
 	}
-	settings, err := LoadJSONFile(path)
-	if err != nil {
-		return fmt.Errorf("load ~/.claude/settings.json: %w", err)
-	}
-	if HasPath(settings, "skillOverrides") {
+	return EditJSONFile(path, func(settings map[string]any) error {
+		if !HasPath(settings, "skillOverrides") {
+			settings["skillOverrides"] = mateSkillOverrides
+		}
 		return nil
-	}
-	settings["skillOverrides"] = mateSkillOverrides
-	if err := SaveJSONFile(path, settings); err != nil {
-		return fmt.Errorf("write ~/.claude/settings.json: %w", err)
-	}
-	return nil
+	})
 }
 
 // claudeProjectEntry returns the per-project entry Claude Code writes
@@ -335,26 +293,44 @@ func claudeProjectEntry() map[string]any {
 	}
 }
 
-// configureVSCode writes code-server user settings, terminal config, and
-// installs the Claude Code extension + the zcp-bootstrap companion that
-// auto-opens Claude Code as a tab on workspace start. Only called when
-// ZCP_VSCODE=true.
+// configureVSCode brings zcp's entries into code-server's user settings and
+// terminal config, and installs the Claude Code extension + the zcp-bootstrap
+// companion that auto-opens Claude Code as a tab on workspace start. Only called
+// when ZCP_VSCODE=true.
+//
+// Both files start as zcp's templates and are the person's from then on: VS Code
+// deletes the key of a setting a person resets, so a key that is missing later
+// is a choice. Only git.enabled stays zcp's, in both directions
+// (mateGitSetting). A file that cannot be edited, one with comments among them,
+// stays as it is with a warning.
 func configureVSCode(env Env) error {
 	vsDir := env.VSCodeWorkDir
 	if vsDir == "" {
 		vsDir = DefaultVSCodeWorkDir
 	}
 
-	settingsPath := filepath.Join(env.Home, ".local", "share", "code-server", "User", "settings.json")
 	settings, err := renderVSCodeSettings(env.RT.MateEnabled)
 	if err != nil {
 		return err
 	}
-	if err := writeFileEnsuringDir(settingsPath, settings); err != nil {
+	terminals, err := content.GetTemplate("vscode-terminals.json")
+	if err != nil {
 		return err
 	}
-	if err := writeTemplateFile("vscode-terminals.json", filepath.Join(vsDir, ".vscode", "terminals.json")); err != nil {
-		return err
+	settingsPath := filepath.Join(env.Home, ".local", "share", "code-server", "User", "settings.json")
+	if err := errors.Join(
+		editSettings(settingsPath, settings, func(data, own map[string]any) {
+			startWith(data, own)
+			if data["git.enabled"] == false {
+				delete(data, "git.enabled")
+			}
+			if off, mate := own["git.enabled"]; mate {
+				data["git.enabled"] = off
+			}
+		}),
+		editSettings(filepath.Join(vsDir, ".vscode", "terminals.json"), terminals, startWith),
+	); err != nil {
+		fmt.Fprintf(os.Stderr, "    (warning: VS Code settings not updated: %v)\n", err)
 	}
 
 	run := env.CommandRunner
@@ -409,9 +385,8 @@ const mateGitSetting = `"git.enabled": false`
 
 // renderVSCodeSettings returns code-server's user settings: the
 // vscode-settings.json template verbatim, plus mateGitSetting when
-// ZCP_MATE_ENABLED is on. The file is rewritten whole at every `zcp init`, so
-// a container whose flag is turned off converges back to the template — the
-// OFF direction of the mate gate (docs/spec-mate.md §2.0). Changing the user
+// ZCP_MATE_ENABLED is on. Outside a Mate configureVSCode takes that setting out
+// again — the OFF direction of the mate gate (docs/spec-mate.md §2.0). Changing the user
 // settings needs no BootstrapExtVersion bump: they are not part of an
 // extension.
 func renderVSCodeSettings(mateEnabled bool) (string, error) {
@@ -572,21 +547,14 @@ func bootstrapUpToDate(entries []map[string]any, extDir string) bool {
 // installed yet — and reads back as a nil (empty) slice.
 func readExtensionsIndex(indexPath string) ([]map[string]any, error) {
 	raw, err := os.ReadFile(indexPath)
-	switch {
-	case err == nil:
-		if len(raw) == 0 {
-			return nil, nil
-		}
-		var entries []map[string]any
-		if err := json.Unmarshal(raw, &entries); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", indexPath, err)
-		}
-		return entries, nil
-	case os.IsNotExist(err):
-		return nil, nil
-	default:
+	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read %s: %w", indexPath, err)
 	}
+	entries, err := decodeJSON[[]map[string]any](raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", indexPath, err)
+	}
+	return entries, nil
 }
 
 // upsertExtensionsIndex idempotently registers a ZCP-owned extension
@@ -600,65 +568,41 @@ func readExtensionsIndex(indexPath string) ([]map[string]any, error) {
 // Other entries are round-tripped through []map[string]any so unknown
 // fields they carry (e.g. custom metadata written by `code-server
 // --install-extension`) survive the rewrite. On re-runs the entry's own
-// installedTimestamp is preserved — without that, every retry of `zcp
-// init` would churn it. A pre-existing index that is not a valid JSON
-// array is left untouched (parse error returned, no write). The write is
-// atomic (temp file + rename) so a crash mid-write can't corrupt the
-// index code-server reads on every start.
+// installedTimestamp and place are preserved — without that, every retry of
+// `zcp init` would churn it. A pre-existing index that is not a valid JSON
+// array is left untouched (parse error returned, no write).
 func upsertExtensionsIndex(indexPath, extID, extVersion, relativeLocation, extDir string) error {
-	raw, err := os.ReadFile(indexPath)
-	var entries []map[string]any
-	switch {
-	case err == nil:
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &entries); err != nil {
-				return fmt.Errorf("parse %s: %w", indexPath, err)
-			}
+	return editFile(indexPath, func(raw []byte) (*[]map[string]any, error) {
+		entries, err := decodeJSON[[]map[string]any](raw)
+		return &entries, err
+	}, encodeJSON, func(entries *[]map[string]any) error {
+		installed := time.Now().UnixMilli()
+		own := func(e map[string]any) bool { return extensionEntryID(e) == extID }
+		at := slices.IndexFunc(*entries, own)
+		if at < 0 {
+			at = len(*entries)
+		} else if was := extensionEntryTimestamp((*entries)[at]); was != 0 {
+			installed = was
 		}
-	case os.IsNotExist(err):
-		// empty index — start fresh
-	default:
-		return fmt.Errorf("read %s: %w", indexPath, err)
-	}
-
-	var existingTimestamp int64
-	filtered := make([]map[string]any, 0, len(entries))
-	for _, e := range entries {
-		if extensionEntryID(e) == extID {
-			existingTimestamp = extensionEntryTimestamp(e)
-			continue
-		}
-		filtered = append(filtered, e)
-	}
-	if existingTimestamp == 0 {
-		existingTimestamp = time.Now().UnixMilli()
-	}
-
-	fileURI := "file://" + extDir
-	filtered = append(filtered, map[string]any{
-		"identifier": map[string]any{"id": extID},
-		"version":    extVersion,
-		"location": map[string]any{
-			"$mid":     1,
-			"fsPath":   extDir,
-			"external": fileURI,
-			"path":     extDir,
-			"scheme":   "file",
-		},
-		"relativeLocation": relativeLocation,
-		"metadata": map[string]any{
-			"installedTimestamp": existingTimestamp,
-			"pinned":             true,
-			"source":             "vsix",
-		},
+		*entries = slices.Insert(slices.DeleteFunc(*entries, own), at, map[string]any{
+			"identifier": map[string]any{"id": extID},
+			"version":    extVersion,
+			"location": map[string]any{
+				"$mid":     1,
+				"fsPath":   extDir,
+				"external": "file://" + extDir,
+				"path":     extDir,
+				"scheme":   "file",
+			},
+			"relativeLocation": relativeLocation,
+			"metadata": map[string]any{
+				"installedTimestamp": installed,
+				"pinned":             true,
+				"source":             "vsix",
+			},
+		})
+		return nil
 	})
-
-	out, err := json.Marshal(filtered)
-	if err != nil {
-		return fmt.Errorf("marshal index: %w", err)
-	}
-	// atomicWrite creates the parent dir itself, so no explicit MkdirAll here.
-	return atomicWrite(indexPath, out)
 }
 
 // extensionEntryID extracts identifier.id from a generic extensions.json
@@ -672,16 +616,15 @@ func extensionEntryID(e map[string]any) string {
 	return s
 }
 
-// extensionEntryTimestamp extracts metadata.installedTimestamp as int64.
-// JSON numbers decode to float64 by default; values up to 2^53 (year
-// 287396) round-trip without precision loss.
+// extensionEntryTimestamp extracts metadata.installedTimestamp, 0 for none.
 func extensionEntryTimestamp(e map[string]any) int64 {
 	md, ok := e["metadata"].(map[string]any)
 	if !ok {
 		return 0
 	}
-	t, _ := md["installedTimestamp"].(float64)
-	return int64(t)
+	at, _ := md["installedTimestamp"].(json.Number)
+	ms, _ := at.Int64()
+	return ms
 }
 
 // writeTemplateFile fetches a named template from internal/content and
@@ -696,14 +639,8 @@ func writeTemplateFile(templateName, path string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileEnsuringDir(path, tmpl)
-}
-
-// writeFileEnsuringDir writes body to path verbatim, creating parent dirs as
-// needed.
-func writeFileEnsuringDir(path, body string) error {
 	if err := EnsureDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(body), 0o644) //nolint:gosec // G306: config files need to be readable
+	return os.WriteFile(path, []byte(tmpl), 0o644) //nolint:gosec // G306: extension files need to be readable
 }

@@ -167,9 +167,7 @@ func TestCodex_ContainerInit_PreservesUserAddedServers(t *testing.T) {
 		},
 	}
 	configPath := filepath.Join(home, ".codex", "config.toml")
-	if err := adapters.SaveTOMLFile(configPath, initial); err != nil {
-		t.Fatal(err)
-	}
+	saveTOML(t, configPath, initial)
 
 	if err := adapters.NewCodex().ContainerInit(env); err != nil {
 		t.Fatalf("ContainerInit: %v", err)
@@ -354,45 +352,6 @@ func TestCodex_MCPEntry_UsesEnvVarsNotEnv(t *testing.T) {
 				t.Errorf("env.ZCP_API_KEY contains unexpanded placeholder %q — use env_vars for shell pass-through", s)
 			}
 		}
-	}
-}
-
-// TestCodex_ContainerInit_ByteStableAfterReloadResave pins
-// byte-stability through the full load → upsert → save cycle (not
-// just decoded-map equality). BurntSushi/toml emits keys in stable
-// sorted order; this test catches any future regression where the
-// encoder loses determinism.
-func TestCodex_ContainerInit_ByteStableAfterReloadResave(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	env := newCodexEnv(t, home)
-
-	if err := adapters.NewCodex().ContainerInit(env); err != nil {
-		t.Fatal(err)
-	}
-	first, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
-
-	// Load + save cycle without ContainerInit (pure encoder round-trip).
-	data, err := adapters.LoadTOMLFile(filepath.Join(home, ".codex", "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := adapters.SaveTOMLFile(filepath.Join(home, ".codex", "config.toml"), data); err != nil {
-		t.Fatal(err)
-	}
-	second, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
-
-	if string(first) != string(second) {
-		t.Errorf("TOML not byte-stable through load+save round-trip:\n  first:  %s\n  second: %s", first, second)
-	}
-
-	// Now re-run ContainerInit — should also be byte-stable.
-	if err := adapters.NewCodex().ContainerInit(env); err != nil {
-		t.Fatal(err)
-	}
-	third, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
-	if string(first) != string(third) {
-		t.Errorf("ContainerInit not byte-stable across reruns:\n  first:  %s\n  third:  %s", first, third)
 	}
 }
 

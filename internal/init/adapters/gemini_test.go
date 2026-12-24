@@ -146,9 +146,7 @@ func TestGemini_ContainerInit_PreservesUserAddedServers(t *testing.T) {
 		"includeDirectories": []any{"/Users/me/docs"},
 	}
 	configPath := filepath.Join(home, ".gemini", "settings.json")
-	if err := adapters.SaveJSONFile(configPath, initial); err != nil {
-		t.Fatal(err)
-	}
+	saveJSON(t, configPath, initial)
 
 	if err := adapters.NewGemini().ContainerInit(env); err != nil {
 		t.Fatalf("ContainerInit: %v", err)

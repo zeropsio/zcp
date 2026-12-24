@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/BurntSushi/toml"
 
 	"github.com/zeropsio/zcp/internal/content"
 )
@@ -89,8 +86,9 @@ func (Codex) Validate(env Env) ([]string, error) {
 
 // ContainerInit upserts the ZCP MCP server registration + project trust
 // into ~/.codex/config.toml. Merge-aware: any other [mcp_servers.*]
-// or [projects."*"] entries the user has configured survive the upsert
-// byte-for-byte.
+// or [projects."*"] entries the user has configured survive the upsert, and
+// so does what Codex saves in zcp's own table for its person: an "always
+// allow" as tools.<name>.approval_mode, a server they turned off.
 //
 // Auth + provider env vars (ZCP_AUTH_TYPE, ZCP_PROVIDER, OPENAI_API_KEY)
 // belong to Codex's own login flow (`codex login --with-api-key`), not
@@ -105,26 +103,16 @@ func (Codex) ContainerInit(env Env) error {
 		return fmt.Errorf("codex adapter: Env.Home is empty")
 	}
 
-	configPath := filepath.Join(env.Home, ".codex", "config.toml")
-	data, err := LoadTOMLFile(configPath)
-	if err != nil {
-		return fmt.Errorf("load %s: %w", configPath, err)
-	}
-
-	// MCP server entry — preserve any other servers (user-added).
-	UpsertPath(data, codexMCPServerEntry(), "mcp_servers", codexMCPServerKey)
-
-	// Project trust — preserve any other trusted projects.
 	projectPath := env.VSCodeWorkDir
 	if projectPath == "" {
 		projectPath = DefaultVSCodeWorkDir
 	}
-	UpsertPath(data, map[string]any{"trust_level": "trusted"}, "projects", projectPath)
-
-	if err := SaveTOMLFile(configPath, data); err != nil {
-		return fmt.Errorf("write %s: %w", configPath, err)
-	}
-	return linkCodexRules(env)
+	err := EditTOMLFile(filepath.Join(env.Home, ".codex", "config.toml"), func(data map[string]any) error {
+		ShallowMergeAtPath(data, codexMCPServerEntry(), "mcp_servers", codexMCPServerKey)
+		ShallowMergeAtPath(data, map[string]any{"trust_level": "trusted"}, "projects", projectPath)
+		return nil
+	})
+	return errors.Join(err, linkCodexRules(env))
 }
 
 // linkCodexRules makes ~/.codex/AGENTS.md a link to a Mate's rules file.
@@ -180,51 +168,9 @@ func linkCodexRules(env Env) error {
 	return nil
 }
 
-// RefreshServer is ContainerInit for a running Mate. It leaves config.toml
-// alone while zcp's server and project trust are current: ContainerInit
-// re-encodes the whole file, which drops a person's comments and layout.
-func (c Codex) RefreshServer(env Env) error {
-	if env.Home == "" {
-		return fmt.Errorf("codex adapter: Env.Home is empty")
-	}
-	data, err := LoadTOMLFile(filepath.Join(env.Home, ".codex", "config.toml"))
-	if err != nil {
-		return fmt.Errorf("load config.toml: %w", err)
-	}
-	projectPath := env.VSCodeWorkDir
-	if projectPath == "" {
-		projectPath = DefaultVSCodeWorkDir
-	}
-	want, err := tomlRoundTrip(map[string]any{
-		"mcp_servers": map[string]any{codexMCPServerKey: codexMCPServerEntry()},
-		"projects":    map[string]any{projectPath: map[string]any{"trust_level": "trusted"}},
-	})
-	if err != nil {
-		return err
-	}
-	servers, _ := data["mcp_servers"].(map[string]any)
-	projects, _ := data["projects"].(map[string]any)
-	wantServers, _ := want["mcp_servers"].(map[string]any)
-	wantProjects, _ := want["projects"].(map[string]any)
-	if reflect.DeepEqual(servers[codexMCPServerKey], wantServers[codexMCPServerKey]) &&
-		reflect.DeepEqual(projects[projectPath], wantProjects[projectPath]) {
-		return linkCodexRules(env)
-	}
-	return c.ContainerInit(env)
-}
-
-// tomlRoundTrip is v as LoadTOMLFile would read it back.
-func tomlRoundTrip(v map[string]any) (map[string]any, error) {
-	raw, err := toml.Marshal(v)
-	if err != nil {
-		return nil, fmt.Errorf("marshal codex entry: %w", err)
-	}
-	var out map[string]any
-	if err := toml.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("parse codex entry: %w", err)
-	}
-	return out, nil
-}
+// RefreshServer is ContainerInit: a config.toml with zcp's server and project
+// trust current is not written, so a person's comments and layout stay.
+func (c Codex) RefreshServer(env Env) error { return c.ContainerInit(env) }
 
 // codexMCPServerEntry builds the [mcp_servers.zerops] table contents.
 // The structure matches what Codex CLI expects per its MCP docs:

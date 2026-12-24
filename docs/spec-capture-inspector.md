@@ -105,6 +105,11 @@ Capture fails closed: ZCP does not silently bypass an enabled recorder. A future
 supervisor may restart a daemon, but every process epoch and resulting evidence
 gap must remain explicit.
 
+A container's stop ends the daemon with everything else, and its next start is
+the one place ZCP ends a `BROKEN` window itself: `zcp init` there runs `off`,
+says so in its output, and leaves the evidence inventoried as unclean. On a
+person's own machine the window stays `BROKEN` until `zcp capture off`.
+
 ## 4. Client adapters
 
 The core owns daemon/storage lifecycle. An adapter owns only reversible client

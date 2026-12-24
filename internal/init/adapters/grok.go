@@ -83,31 +83,17 @@ func (Grok) Validate(env Env) ([]string, error) {
 
 // ContainerInit upserts the ZCP MCP server into ~/.grok/config.toml under
 // [mcp_servers.zerops]. Merge-aware: the [cli] section, any other user
-// [mcp_servers.*] tables, and unknown top-level keys survive. Idempotent: the
-// zerops table is replaced in place on re-runs (the TOML encoder is
-// deterministic — see SaveTOMLFile), never duplicated.
+// [mcp_servers.*] tables, and unknown top-level keys survive. A file whose
+// zerops table is current is not written.
 func (Grok) ContainerInit(env Env) error {
 	if env.Home == "" {
 		return fmt.Errorf("grok adapter: Env.Home is empty")
 	}
 
-	configPath := filepath.Join(env.Home, ".grok", "config.toml")
-	data, err := LoadTOMLFile(configPath)
-	if err != nil {
-		return fmt.Errorf("load %s: %w", configPath, err)
-	}
-
-	servers, _ := data["mcp_servers"].(map[string]any)
-	if servers == nil {
-		servers = map[string]any{}
-	}
-	servers[grokMCPServerKey] = grokMCPServerEntry()
-	data["mcp_servers"] = servers
-
-	if err := SaveTOMLFile(configPath, data); err != nil {
-		return fmt.Errorf("write %s: %w", configPath, err)
-	}
-	return nil
+	return EditTOMLFile(filepath.Join(env.Home, ".grok", "config.toml"), func(data map[string]any) error {
+		UpsertPath(data, grokMCPServerEntry(), "mcp_servers", grokMCPServerKey)
+		return nil
+	})
 }
 
 // grokMCPServerEntry builds the [mcp_servers.zerops] table grok consumes.

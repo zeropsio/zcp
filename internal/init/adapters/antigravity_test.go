@@ -152,16 +152,12 @@ func TestAntigravity_ContainerInit_PreservesUserAddedServersAndWorkspaces(t *tes
 			"playwright": map[string]any{"command": "npx", "args": []any{"-y", "@playwright/mcp"}},
 		},
 	}
-	if err := adapters.SaveJSONFile(filepath.Join(home, ".gemini", "config", "mcp_config.json"), mcpInit); err != nil {
-		t.Fatal(err)
-	}
+	saveJSON(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"), mcpInit)
 	settingsInit := map[string]any{
 		"trustedWorkspaces": []any{"/Users/me/other"},
 		"telemetryOptIn":    true,
 	}
-	if err := adapters.SaveJSONFile(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), settingsInit); err != nil {
-		t.Fatal(err)
-	}
+	saveJSON(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), settingsInit)
 
 	if err := adapters.NewAntigravity().ContainerInit(env); err != nil {
 		t.Fatalf("ContainerInit: %v", err)
@@ -204,12 +200,8 @@ func TestAntigravity_ContainerInit_TrustedWorkspaceAlreadyPresent_NoDuplicate(t 
 	home := t.TempDir()
 	env := newAntigravityEnv(t, home)
 
-	if err := adapters.SaveJSONFile(
-		filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
-		map[string]any{"trustedWorkspaces": []any{"/var/www"}},
-	); err != nil {
-		t.Fatal(err)
-	}
+	saveJSON(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
+		map[string]any{"trustedWorkspaces": []any{"/var/www"}})
 
 	if err := adapters.NewAntigravity().ContainerInit(env); err != nil {
 		t.Fatalf("ContainerInit: %v", err)
@@ -239,12 +231,8 @@ func TestAntigravity_ContainerInit_PreservesScalarTrustedWorkspaces(t *testing.T
 	home := t.TempDir()
 	env := newAntigravityEnv(t, home)
 
-	if err := adapters.SaveJSONFile(
-		filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
-		map[string]any{"trustedWorkspaces": "/Users/me/other"},
-	); err != nil {
-		t.Fatal(err)
-	}
+	saveJSON(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
+		map[string]any{"trustedWorkspaces": "/Users/me/other"})
 
 	if err := adapters.NewAntigravity().ContainerInit(env); err != nil {
 		t.Fatalf("ContainerInit: %v", err)

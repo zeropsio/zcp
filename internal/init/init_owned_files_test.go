@@ -371,3 +371,44 @@ func TestSSHConfig_OFSSH_PersonsPartStays(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/init/init.go | adapters.EnsureArrayContains(data, rule, "permissions", "allow") → data["permissions"] = map[string]any{"allow": []any{rule}}
+func TestSettingsLocal_OFLOCAL_PersonsPermissionsStay(t *testing.T) {
+	t.Parallel()
+	const own = "{\n  \"permissions\": {\n    \"allow\": [\n      \"mcp__zerops__*\"\n    ]\n  }\n}\n"
+	for _, tt := range []struct{ name, before, want string }{
+		{"no file", "", own},
+		{"zcp's own file", `{"permissions":{"allow":["mcp__zerops__*"]}}`, `{"permissions":{"allow":["mcp__zerops__*"]}}`},
+		{
+			"a person's permissions and settings",
+			`{"model":"opus","permissions":{"allow":["Bash(a && b)"],"deny":["Read(./.env)"]}}`,
+			"{\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(a && b)\",\n      \"mcp__zerops__*\"\n    ],\n    \"deny\": [\n      \"Read(./.env)\"\n    ]\n  }\n}\n",
+		},
+		{"a person's no to zcp", `{"permissions":{"allow":["mcp__zerops__*"],"deny":["mcp__zerops__*"]}}`, `{"permissions":{"allow":["mcp__zerops__*"],"deny":["mcp__zerops__*"]}}`},
+		{"a comment", "{} // mine", "{} // mine"},
+		{"another shape", `{"permissions":["Bash"]}`, `{"permissions":["Bash"]}`},
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, ".claude", "settings.local.json")
+		if tt.before != "" {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tt.before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for start := 1; start <= 2; start++ {
+			if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("%s, start %d: %s\nwant %s", tt.name, start, got, tt.want)
+			}
+		}
+	}
+}

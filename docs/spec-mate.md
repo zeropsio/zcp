@@ -393,7 +393,7 @@ flag off means
 | `zcp init` output | not one extra line — the step is not even registered (§2.1) |
 | readiness marker | not written |
 | git | untouched; zcp writes no `.gitignore` in any configuration (§6) |
-| code-server settings | the template, byte for byte — no `"git.enabled": false` (§6.8); a container whose flag is turned off converges back at its next `zcp init` (`TestConfigureVSCode_MateTurnedOff_GitSettingRemoved`) |
+| code-server settings | a missing or empty file gets the template, byte for byte, and from then on it is the person's — no `"git.enabled": false` (§6.8), which every `zcp init` outside a Mate removes, a person's own `false` too, so a container whose flag is turned off converges back |
 
 `zcp init` is the reconciler for all of it, and it converges **both** directions: turning the flag
 off and restarting is a supported operation, not a state zcp only knows how to enter.
@@ -5356,7 +5356,8 @@ that fails open, nor tells it to delete `index.lock` or force or prune a worktre
 (`TestRepoLint_RLMountGit_NoAgentTextRunsGitOnTheMount`, `TestAgentGitTexts_RenderedCommandsRunInTheService`). A binary
 older than `zcp git` given one starts an MCP server and hangs: only a downgrade, or a revert of the
 release that shipped `zcp git` after the guidance that names it, brings that back. In a Mate container code-server's user settings carry
-`"git.enabled": false`, so its Git never opens the `/var/www/<host>` mounts (§2.0). A remote side
+`"git.enabled": false`, so its Git never opens the `/var/www/<host>` mounts (§2.0); a settings file with
+comments stays as its person wrote it, `zcp init` warns, and Git there stays as it is set. A remote side
 killed before its traps run can leave an empty `/tmp/zcp-relay-<nonce>.lock` or a
 `/tmp/zcp-stdin.XXXXXX` holding the caller's own stdin, never a credential; a stopped call's
 `index.lock` clears when its git ends, and nothing tells an agent to delete it. After a `zcp git`

@@ -68,16 +68,11 @@ func (Gemini) ContainerInit(env Env) error {
 		return fmt.Errorf("gemini adapter: Env.Home is empty")
 	}
 
-	configPath := filepath.Join(env.Home, ".gemini", "settings.json")
-	data, err := LoadJSONFile(configPath)
-	if err != nil {
-		return fmt.Errorf("load %s: %w", configPath, err)
-	}
+	return EditJSONFile(filepath.Join(env.Home, ".gemini", "settings.json"), upsertGeminiServer)
+}
 
+// upsertGeminiServer sets zcp's MCP server beside any other in data.
+func upsertGeminiServer(data map[string]any) error {
 	UpsertPath(data, geminiFamilyMCPEntry(), "mcpServers", geminiFamilyMCPServerKey)
-
-	if err := SaveJSONFile(configPath, data); err != nil {
-		return fmt.Errorf("write %s: %w", configPath, err)
-	}
 	return nil
 }

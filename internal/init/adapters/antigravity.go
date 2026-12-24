@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,39 +94,24 @@ func (Antigravity) ContainerInit(env Env) error {
 		return fmt.Errorf("antigravity adapter: Env.Home is empty")
 	}
 
-	mcpPath := filepath.Join(env.Home, ".gemini", "config", "mcp_config.json")
-	mcpData, err := LoadJSONFile(mcpPath)
-	if err != nil {
-		return fmt.Errorf("load %s: %w", mcpPath, err)
-	}
-	UpsertPath(mcpData, geminiFamilyMCPEntry(), "mcpServers", geminiFamilyMCPServerKey)
-	if err := SaveJSONFile(mcpPath, mcpData); err != nil {
-		return fmt.Errorf("write %s: %w", mcpPath, err)
-	}
-
-	settingsPath := filepath.Join(env.Home, ".gemini", "antigravity-cli", "settings.json")
-	settings, err := LoadJSONFile(settingsPath)
-	if err != nil {
-		return fmt.Errorf("load %s: %w", settingsPath, err)
-	}
+	err := EditJSONFile(filepath.Join(env.Home, ".gemini", "config", "mcp_config.json"), upsertGeminiServer)
 	vsDir := env.VSCodeWorkDir
 	if vsDir == "" {
 		vsDir = DefaultVSCodeWorkDir
 	}
-	// AppendIfMissingString (merge.go) normalizes the historical schema
-	// shapes Antigravity has accepted for trustedWorkspaces (nil, []any,
-	// or a hand-set scalar path) into an idempotent array.
-	settings["trustedWorkspaces"] = AppendIfMissingString(settings["trustedWorkspaces"], vsDir)
-	if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" {
+	return errors.Join(err, EditJSONFile(filepath.Join(env.Home, ".gemini", "antigravity-cli", "settings.json"), func(settings map[string]any) error {
+		// AppendIfMissingString (merge.go) normalizes the historical schema
+		// shapes Antigravity has accepted for trustedWorkspaces (nil, []any,
+		// or a hand-set scalar path) into an idempotent array.
+		settings["trustedWorkspaces"] = AppendIfMissingString(settings["trustedWorkspaces"], vsDir)
+		if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
+			delete(settings, "modelProvider")
+			return nil
+		}
 		settings["modelProvider"] = "gemini"
 		if !HasPath(settings, "model") {
 			settings["model"] = antigravityAPIKeyModel
 		}
-	} else {
-		delete(settings, "modelProvider")
-	}
-	if err := SaveJSONFile(settingsPath, settings); err != nil {
-		return fmt.Errorf("write %s: %w", settingsPath, err)
-	}
-	return nil
+		return nil
+	}))
 }

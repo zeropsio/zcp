@@ -323,3 +323,59 @@ func TestManager_StatusReportsBrokenWhenConfiguredDaemonDied(t *testing.T) {
 		t.Fatalf("broken status has no problems: %+v", status)
 	}
 }
+
+// witness: internal/capture/manager.go | status, err := m.statusLocked(ctx, state); err == nil { → status, err := m.statusLocked(ctx, state); err == nil || true {
+func TestManager_CPBOOT_ADeadCaptureIsTurnedOff(t *testing.T) {
+	root := t.TempDir()
+	stateDir, settingsPath := filepath.Join(root, "state"), filepath.Join(root, "settings.json")
+	writeSettingsObject(t, settingsPath, map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": "https://gateway.example"}}, 0o600)
+	baseURL := func() any {
+		env, _ := readSettingsObject(t, settingsPath)["env"].(map[string]any)
+		return env["ANTHROPIC_BASE_URL"]
+	}
+	var alive atomic.Bool
+	var daemon *Runtime
+	manager, err := NewManager(ManagerConfig{
+		StateDir:           stateDir,
+		CaptureRoot:        filepath.Join(root, "captures"),
+		ClaudeSettingsPath: settingsPath,
+		ControlSocket:      filepath.Join(shortSocketDir(t), "manager.sock"),
+		DefaultUpstreamURL: "https://api.anthropic.com",
+		StartDaemon: func(ctx context.Context, cfg DaemonStartConfig) (DaemonReady, error) {
+			var err error
+			daemon, err = StartRuntime(ctx, RuntimeConfig{RootDir: cfg.CaptureRoot, CaptureID: cfg.CaptureID, UpstreamURL: cfg.UpstreamURL, ListenAddr: cfg.ListenAddr, ControlSocket: cfg.ControlSocket, ControlToken: cfg.ControlToken})
+			if err != nil {
+				return DaemonReady{}, err
+			}
+			alive.Store(true)
+			return DaemonReady{ProcessID: os.Getpid(), ProxyURL: daemon.ProxyURL(), SessionDir: daemon.SessionDir(), ControlSocket: daemon.ControlSocket()}, nil
+		},
+		ProcessAlive: func(int) bool { return alive.Load() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if status, ended, err := manager.OffIfBroken(t.Context()); err != nil || ended || status.State != ManagerStateOff {
+		t.Fatalf("without a capture: %+v, ended %v, %v", status, ended, err)
+	}
+	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
+		t.Errorf("without a capture %s was created (err %v)", stateDir, err)
+	}
+
+	if _, err := manager.On(t.Context(), ManagerOnOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if status, ended, err := manager.OffIfBroken(t.Context()); err != nil || ended || status.State != ManagerStateOn || baseURL() != daemon.ProxyURL() {
+		t.Fatalf("a running capture: %+v, ended %v, %v, Claude asks %v", status, ended, err, baseURL())
+	}
+
+	_, _ = daemon.Close(t.Context(), CaptureUnclean) // the container stops
+	alive.Store(false)
+	if status, ended, err := manager.OffIfBroken(t.Context()); err != nil || !ended || status.State != ManagerStateOff {
+		t.Errorf("a dead capture: %+v, ended %v, %v", status, ended, err)
+	}
+	if got := baseURL(); got != "https://gateway.example" {
+		t.Errorf("Claude asks %v, want the address set before the capture", got)
+	}
+}

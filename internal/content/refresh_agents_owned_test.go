@@ -94,7 +94,7 @@ func TestRewriteManagedFile_RARETRY_SaveAndChangeStay(t *testing.T) {
 			}
 			return orig(f, b)
 		}
-		err := RewriteManagedFile(path, func(old []byte) []byte { return []byte(string(old) + "+zcp") })
+		err := RewriteManagedFile(path, func(old []byte) ([]byte, error) { return []byte(string(old) + "+zcp"), nil })
 		if (err != nil) != tt.wantErr {
 			t.Errorf("%d saves: error %v, want one: %v", tt.saves, err, tt.wantErr)
 		}
