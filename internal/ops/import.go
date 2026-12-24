@@ -115,6 +115,18 @@ func Import(
 	// key is named where the person wrote it.
 	redacted := RedactedValues(doc)
 
+	// A service that holds data is never sent for an override: its entry
+	// leaves the document (docs/spec-workflows.md §8 DR-4). Decided before the
+	// project block below writes anything, so a refusal leaves nothing behind.
+	overridden, err := overriddenServices(ctx, client, projectID, doc, override)
+	if err != nil {
+		return nil, err
+	}
+	replaced, kept, err := keepDataServices(doc, overridden)
+	if err != nil {
+		return nil, err
+	}
+
 	// Process project: block if present — K12 in the validation-plumbing
 	// plan, extended by Fix B1. Whitelist policy: only `envVariables` is
 	// supported at import time — apply it via the existing project-env
@@ -133,17 +145,7 @@ func Import(
 	}
 
 	// With override, every service of the document is marked, so Zerops
-	// replaces the one of its name instead of refusing the name. A service
-	// that holds data is never sent for it: its entry leaves the document
-	// (docs/spec-workflows.md §8 DR-4).
-	overridden, err := overriddenServices(ctx, client, projectID, doc, override)
-	if err != nil {
-		return nil, err
-	}
-	replaced, kept, err := keepDataServices(doc, overridden)
-	if err != nil {
-		return nil, err
-	}
+	// replaces the one of its name instead of refusing the name.
 	if override {
 		entries, _ := doc["services"].([]any)
 		for _, svc := range entries {

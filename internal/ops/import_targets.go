@@ -35,7 +35,8 @@ func IdentifyOverrideTargets(ctx context.Context, client platform.Client, projec
 }
 
 // overriddenServices is IdentifyOverrideTargets over a read document. The
-// project is read only when the document overrides something.
+// project is read only when the document overrides something. A service being
+// deleted is none of them: the import waits until it is gone (IM-DELETING).
 func overriddenServices(ctx context.Context, client platform.Client, projectID string, doc map[string]any, all bool) ([]platform.ServiceStack, error) {
 	servicesList, _ := doc["services"].([]any)
 	var hostnames []string
@@ -54,7 +55,7 @@ func overriddenServices(ctx context.Context, client platform.Client, projectID s
 		return nil, fmt.Errorf("list the services an override replaces: %w", err)
 	}
 	return slices.DeleteFunc(slices.Clone(services), func(s platform.ServiceStack) bool {
-		return !slices.Contains(hostnames, s.Name)
+		return !slices.Contains(hostnames, s.Name) || platform.ServiceDeleting(s.Status)
 	}), nil
 }
 

@@ -532,6 +532,21 @@ func TestImport_IMDeleting_TheDeletionsProcessIsFollowedByItsID(t *testing.T) {
 	})
 }
 
+// A database being deleted holds nothing to keep: its new entry stays in an
+// overriding import, which waits for the deletion.
+// witness: internal/ops/import_targets.go | || platform.ServiceDeleting(s.Status) → || false && platform.ServiceDeleting(s.Status)
+func TestImport_IMOverrideDeleting_AnOverrideStillImportsTheNewService(t *testing.T) {
+	t.Parallel()
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{
+		ID: "svc-old", Name: "db", Status: platform.ReadServiceStatus("DELETING"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"},
+	}})
+	got, err := IdentifyOverrideTargets(context.Background(), mock, "proj-1", "services:\n  - hostname: db\n    type: postgresql@16\n", true)
+	if err != nil || len(got) != 0 {
+		t.Errorf("override targets = %v, %v, want none", got, err)
+	}
+}
+
 func TestImport_DeletingServiceNoConflict(t *testing.T) {
 	t.Parallel()
 
