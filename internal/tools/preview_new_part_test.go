@@ -59,6 +59,7 @@ func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *test
 // not serve, hold the pass back.
 // witness: internal/tools/review_build_run.go | tree = merged → tree = merged[:0]
 // witness: internal/tools/review_build_run.go | return previewReason("the change removes → tree = merged //
+// witness: internal/tools/review_build_run.go | repos[i].Repo, own.Main) → repos[i].Repo, own.Head)
 func TestPreviewFinish_RBNoYaml_ARepositoryWithNoZeropsYamlHasABuiltTree(t *testing.T) {
 	t.Parallel()
 	build := hq.PreviewBuild{ID: "build-1", Repos: []hq.BuildRepo{{Repo: "code", Head: twoReposCodeHead}, {Repo: "web", Head: twoReposWebHead}}}
@@ -70,8 +71,8 @@ func TestPreviewFinish_RBNoYaml_ARepositoryWithNoZeropsYamlHasABuiltTree(t *test
 		merged, main ops.DeploySource
 		tree, want   string
 	}{
-		{"neither has a zerops.yaml", reviewTestSource{err: none}, reviewTestSource{err: &ops.MissingDeployConfigError{Tree: twoReposWebMain}}, twoReposWebTree, ""},
-		{"the change removes it", reviewTestSource{err: none}, reviewTestSource{repository: "app/web", yaml: "zerops: []"}, "", "the change removes the zerops.yaml of the repository web"},
+		{"neither has a zerops.yaml", reviewTestSource{err: none}, reviewTestSource{commit: twoReposWebMain, err: &ops.MissingDeployConfigError{Tree: twoReposWebMain}}, twoReposWebTree, ""},
+		{"the change removes it", reviewTestSource{err: none}, reviewTestSource{repository: "app/web", commit: twoReposWebMain, yaml: "zerops: []"}, "", "the change removes the zerops.yaml of the repository web"},
 		{"the merge was not served", reviewTestSource{err: unanswered}, reviewTestSource{err: none}, "", unread},
 		{"main was not served", reviewTestSource{err: none}, reviewTestSource{err: unanswered}, "", unread},
 	} {

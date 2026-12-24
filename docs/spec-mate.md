@@ -2685,7 +2685,7 @@ Accepted version freezes `group`'s head beside the code repositories' and Merge 
 (`TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree`). A code repository with no
 `zerops.yaml`, on its `main` or with the change, builds no part either, and its built tree is that
 merge's; a change that removes the one its `main` has does not pass
-(`TestPreviewFinish_RBGroup_ARepositoryWithNoZeropsYamlHasABuiltTree`).
+(`TestPreviewFinish_RBNoYaml_ARepositoryWithNoZeropsYamlHasABuiltTree`).
 `TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain`,
 `TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain`,
 `TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree`.

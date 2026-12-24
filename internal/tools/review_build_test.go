@@ -1590,11 +1590,15 @@ type reviewTestSource struct {
 	devServers string
 	err        error
 	repository string // app/code when empty
+	commit     string // any when empty
 }
 
 const reviewTestTree = "cccccccccccccccccccccccccccccccccccccccc"
 
-func (s reviewTestSource) Open(_ context.Context, repository, _ string) (ops.CommitSource, error) {
+func (s reviewTestSource) Open(_ context.Context, repository, commit string) (ops.CommitSource, error) {
+	if s.commit != "" && commit != s.commit {
+		return ops.CommitSource{}, errors.New("wrong commit")
+	}
 	if s.err != nil {
 		return ops.CommitSource{}, s.err
 	}
