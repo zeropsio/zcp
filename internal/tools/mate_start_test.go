@@ -114,11 +114,14 @@ func TestMateStart_MSTakeOver_TheSamePartsOfAnInterruptedBootstrapStart(t *testi
 	}
 }
 
-// finishedStart is a Mate engine whose bootstrap of lfa and lfb has ended.
-func finishedStart(t *testing.T, dir string) *workflow.Engine {
+// finishedStart is a Mate engine whose bootstrap of lfa and lfb has ended, the
+// parts on draft unless it is "".
+func finishedStart(t *testing.T, dir, draft string) *workflow.Engine {
 	t.Helper()
 	engine := startedMateEngine(t, dir)
-	completedPooledDiscover(t, engine, pooledParts("lfa", "lfb"), "l2fmono")
+	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(pooledParts("lfa", "lfb")), "l2fmono", draft, nil, nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, step := range []string{workflow.StepProvision, workflow.StepClose} {
 		if _, err := engine.BootstrapComplete(context.Background(), step, "the parts stand", nil); err != nil {
 			t.Fatalf("complete %s: %v", step, err)
@@ -136,22 +139,22 @@ func servicesNamed(names ...string) []platform.ServiceStack {
 	return services
 }
 
-// witness: internal/tools/mate_start.go | 			if !live[h] { → 			if !live[h] && false {
-// witness: internal/tools/mate_start.go | if stand, err = plannedPartsStand(ctx, steps, targets); err != nil { → if stand, err = plannedPartsStand(ctx, steps, targets); false {
+// witness: internal/tools/mate_start.go | if !live[stage] && !onDraft { → if false {
+// witness: internal/tools/mate_start.go | if stand, err = plannedPartsStand(ctx, steps, targets, state.Bootstrap.Plan.Draft != ""); err != nil { → if stand, err = plannedPartsStand(ctx, steps, targets, state.Bootstrap.Plan.Draft != ""); false {
 func TestMateStart_MSGone_AFinishedStartIsNoAnswerForDeletedParts(t *testing.T) {
 	t.Parallel()
 	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Code: codeNew, Plan: shortParts("lfa", "lfb")}
 
 	f := newPooledPlanFixture(t)
 	f.client.WithServices(servicesNamed("lfapool", "lfastage", "lfbpool"))
-	text, isError := f.startCall(t, finishedStart(t, f.dir), call)
+	text, isError := f.startCall(t, finishedStart(t, f.dir, ""), call)
 	if hqCalls, _ := f.calls(); !isError || hqCalls == 0 {
 		t.Errorf("a stage deleted since: the birth did not run again (%d HQ calls):\n%s", hqCalls, text)
 	}
 
 	unread := newPooledPlanFixture(t)
 	unread.client.WithError("ListServicesDirect", errors.New("the platform did not answer"))
-	text, isError = unread.startCall(t, finishedStart(t, unread.dir), call)
+	text, isError = unread.startCall(t, finishedStart(t, unread.dir, ""), call)
 	if hqCalls, imports := unread.calls(); !isError || hqCalls != 0 || imports != 0 || !strings.Contains(text, "did not read") {
 		t.Errorf("services not read: %d HQ calls, %d imports, want a refusal that says so:\n%s", hqCalls, imports, text)
 	}
@@ -171,19 +174,28 @@ func TestMateStart_MSUnread_ABootstrapThatDoesNotReadIsNotNone(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_start.go | same := samePooledPlan(state.Bootstrap.Plan, targets, repository) → same := samePooledPlan(state.Bootstrap.Plan, targets, repository) && false
+// witness: internal/tools/mate_start.go | if !live[stage] && !onDraft { → if !live[stage] {
+// witness: internal/tools/mate_start.go | repository) && !namesFile(input.Code) → repository)
 func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
 	t.Parallel()
+	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
+	for draft, live := range map[string][]string{"": {"lfapool", "lfastage", "lfbpool", "lfbstage"}, "mate/draft": {"lfapool", "lfbpool"}} {
+		f := newPooledPlanFixture(t)
+		f.client.WithServices(servicesNamed(live...))
+		text, isError := f.startCall(t, finishedStart(t, f.dir, draft), call)
+		if isError || !strings.Contains(text, "lfapool") || strings.Contains(text, `"current":{`) {
+			t.Errorf("draft %q: the same start again is not the finished bootstrap:\n%s", draft, text)
+		}
+		if hqCalls, imports := f.calls(); hqCalls != 0 || imports != 0 {
+			t.Errorf("draft %q: the replay made %d HQ calls and %d imports, want none", draft, hqCalls, imports)
+		}
+	}
+
 	f := newPooledPlanFixture(t)
 	f.client.WithServices(servicesNamed("lfapool", "lfastage", "lfbpool", "lfbstage"))
-	engine := finishedStart(t, f.dir)
-
-	text, isError := f.startCall(t, engine, WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")})
-	if isError || !strings.Contains(text, "lfapool") || strings.Contains(text, `"current":{`) {
-		t.Fatalf("the same start again is not the finished bootstrap:\n%s", text)
-	}
-	if hqCalls, imports := f.calls(); hqCalls != 0 || imports != 0 {
-		t.Fatalf("the replay made %d HQ calls and %d imports, want none", hqCalls, imports)
+	call.Code = filepath.Join(f.dir, "attached.bundle")
+	if text, isError := f.startCall(t, finishedStart(t, f.dir, ""), call); !isError || !strings.Contains(text, "attached.bundle") {
+		t.Errorf("a history file named since is not looked at:\n%s", text)
 	}
 }
 
@@ -227,37 +239,111 @@ func TestMateStart_MSCode_AnAddressOutsideGitHubIsKeptWithoutAsking(t *testing.T
 	}
 
 	stateDir := t.TempDir()
+	repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "shop"}, {Name: "web"}}})}
+	take := func(repository, code string) error {
+		file, err := takeCode(stateDir, repos, repository, code)
+		if file != nil {
+			t.Errorf("%s of %s is taken for a file %+v", code, repository, file)
+		}
+		return err
+	}
 	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: outside, Repo: "shop"}); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := takeOutsideCode(stateDir, "shop", outside); err != nil {
+	// The newest call is what holds, the branch it names too.
+	const other = "https://gitlab.com/acme/old-shop"
+	for _, call := range []struct{ code, url, ref string }{
+		{outside, outside, ""}, {other, other, ""}, {outside + "/-/tree/develop", outside, "develop"}, {codeNew, "", ""}, {outside, outside, ""}, {model, "", ""}, {outside, outside, ""},
+	} {
+		if err := take("shop", call.code); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if kept, err := keptOutsideGitHub(stateDir, "acme/shop", "shop"); err != nil || kept == nil || kept.URL != outside {
-		t.Errorf("kept %+v: %v, want %s", kept, err, outside)
+		kept, err := keptOutsideGitHub(stateDir, "acme/shop", "shop")
+		if err != nil || (kept == nil) != (call.url == "") || kept != nil && (kept.URL != call.url || kept.Ref != call.ref) {
+			t.Errorf("code %s: kept %+v: %v, want %q at %q", call.code, kept, err, call.url, call.ref)
+		}
 	}
 	if _, open, _ := workflow.ReadHQOriginAsk(stateDir, "shop"); open {
 		t.Error("the person's card stayed open")
 	}
-	if err := takeOutsideCode(stateDir, "web", model); err != nil {
+	if err := workflow.RecordHQOriginAnswered(stateDir, workflow.HQOriginAsk{URL: other, Repo: "docs", Ref: "v2"}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{other, codeNew} {
+		if err := take("docs", code); err != nil {
+			t.Fatal(err)
+		}
+		if kept, err := keptOutsideGitHub(stateDir, "acme/docs", "docs"); err != nil || kept == nil || kept.Ref != "v2" {
+			t.Errorf("code %s: the person's answer became %+v: %v", code, kept, err)
+		}
+	}
+	if err := take("web", model); err != nil {
 		t.Errorf("an address on GitHub: %v", err)
 	}
 	if asks, err := workflow.HQOriginAsks(stateDir); err != nil || len(asks) != 0 {
 		t.Errorf("asks %v: %v, want none", asks, err)
 	}
 	var refused *platform.PlatformError
-	if err := takeOutsideCode(stateDir, "web", "the shop on GitLab"); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\"") {
+	if err := take("web", "the shop on GitLab"); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\"") {
 		t.Errorf("a code that is no address: %v", err)
 	}
 }
 
+// witness: internal/tools/mate_start.go | if holder := outsideHolder(kept, rows, req.Repo); holder != nil { → if holder := outsideHolder(kept, rows, req.Repo); holder != nil && false {
+// witness: internal/tools/origin.go | (k.Unasked || slices.ContainsFunc(repos, → (true || slices.ContainsFunc(repos,
+func TestMateStart_MSOneRepo_AnAddressComesIntoOneRepository(t *testing.T) {
+	t.Parallel()
+	const outside = "https://gitlab.com/acme/shop"
+	api := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}})
+	none := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{}})
+	for _, tt := range []struct {
+		name     string
+		answered bool
+		read     hq.MateRead
+		says     string
+	}{
+		{name: "named by an earlier start", read: api, says: "repository=\"api\""},
+		{name: "answered by the person", answered: true, read: api, says: "repository=\"api\""},
+		{name: "answered, its repository gone", answered: true, read: none},
+		{name: "HQ not read", read: hq.MateRead{Cause: errors.New("HQ did not answer")}, says: "Send the same plan again"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			record := workflow.RecordHQOriginKept
+			if tt.answered {
+				record = func(dir string, ask workflow.HQOriginAsk) error {
+					return workflow.RecordHQOriginAnswered(dir, ask, true)
+				}
+			}
+			if err := record(stateDir, workflow.HQOriginAsk{URL: outside, Repo: "api"}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := takeCode(stateDir, stateReadRepos{read: tt.read}, "worker", outside)
+			kept, keptErr := keptOutsideGitHub(stateDir, "acme/worker", "worker")
+			if keptErr != nil || (kept == nil) != (tt.says != "") {
+				t.Errorf("the second repository takes %+v: %v", kept, keptErr)
+			}
+			if tt.says == "" {
+				if err != nil {
+					t.Errorf("refused: %v", err)
+				}
+				return
+			}
+			var refused *platform.PlatformError
+			if !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, tt.says) {
+				t.Errorf("answered %v, want %s", err, tt.says)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/mate_start.go | if errors.As(err, &file) && file.NoHistory { → if errors.As(err, &file) && false {
-// witness: internal/tools/mate_start.go | if err := workflow.DropHQOriginFiles(stateDir, repository); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/mate_start.go | kind: kind}, letGoOfUnasked(stateDir, repository, "") → kind: kind}, nil
 func TestMateStart_MSFile_AnAttachedHistoryIsTheCode(t *testing.T) {
 	t.Parallel()
 	dir, stateDir := t.TempDir(), t.TempDir()
+	repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{}})}
 	bundle, page := filepath.Join(dir, "thread#1.bundle"), filepath.Join(dir, "page.zip")
 	for path, body := range map[string]string{bundle: "# v2 git bundle\n", page: "PK\x05\x06" + strings.Repeat("\x00", 18)} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -268,29 +354,23 @@ func TestMateStart_MSFile_AnAttachedHistoryIsTheCode(t *testing.T) {
 		t.Errorf("an attached file comes from %v", got)
 	}
 	var refused *platform.PlatformError
-	if err := takeOutsideCode(stateDir, "app", page); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\" and bring its files") {
+	if _, err := takeCode(stateDir, repos, "app", page); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "code=\"new\" and bring its files") {
 		t.Errorf("a zip without a history: %v", err)
 	}
-	if err := takeOutsideCode(stateDir, "app", filepath.Join(dir, "gone.bundle")); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "git bundle create") {
+	if _, err := takeCode(stateDir, repos, "app", filepath.Join(dir, "gone.bundle")); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "git bundle create") {
 		t.Errorf("a file that is not there: %v", err)
 	}
-	for code, ref := range map[string]string{bundle: "", bundle + "#pages": "pages"} {
-		if err := takeOutsideCode(stateDir, "app", code); err != nil {
-			t.Fatal(err)
-		}
-		kept, err := keptOutsideGitHub(stateDir, "acme/app", "app")
-		if err != nil || kept == nil {
-			t.Fatalf("%s: kept %+v: %v", code, kept, err)
-		}
-		if path, ok := kept.HistoryFile(); !ok || path != bundle || kept.Ref != ref {
-			t.Errorf("%s: kept %+v, want %s at %q", code, kept, bundle, ref)
-		}
-	}
-	if err := takeOutsideCode(stateDir, "app", codeNew); err != nil {
+	if _, err := takeCode(stateDir, repos, "app", "https://gitlab.com/acme/shop"); err != nil {
 		t.Fatal(err)
 	}
+	for code, ref := range map[string]string{bundle: "", bundle + "#pages": "pages"} {
+		file, err := takeCode(stateDir, repos, "app", code)
+		if err != nil || file == nil || *file != (historyFile{path: bundle, ref: ref, kind: hq.HistoryBundle}) {
+			t.Errorf("%s: %+v: %v, want %s at %q", code, file, err, bundle, ref)
+		}
+	}
 	if kept, err := keptOutsideGitHub(stateDir, "acme/app", "app"); err != nil || kept != nil {
-		t.Errorf("new code still comes from %+v: %v", kept, err)
+		t.Errorf("beside the file the code comes from %+v: %v", kept, err)
 	}
 }
 

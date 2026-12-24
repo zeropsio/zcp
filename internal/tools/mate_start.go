@@ -79,11 +79,12 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 		switch {
 		case !state.Bootstrap.Active:
 			// The answer of this very call was lost: nothing runs twice. Parts
-			// deleted since are born again.
-			same := samePooledPlan(state.Bootstrap.Plan, targets, repository)
+			// deleted since are born again, and only the birth can tell whether
+			// a history file is in.
+			same := samePooledPlan(state.Bootstrap.Plan, targets, repository) && !namesFile(input.Code)
 			stand := false
 			if same {
-				if stand, err = plannedPartsStand(ctx, steps, targets); err != nil {
+				if stand, err = plannedPartsStand(ctx, steps, targets, state.Bootstrap.Plan.Draft != ""); err != nil {
 					return convertError(platform.NewPlatformError(platform.ErrAPIError,
 						fmt.Sprintf("This start finished before, and whether its parts still stand did not read: %v", err),
 						"Nothing was opened, written or imported. Send the same call again."), WithRecoveryStatus())
@@ -116,9 +117,9 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 	return handleMatePooledPlan(ctx, engine, schemas, input, steps, birth)
 }
 
-// plannedPartsStand is whether the project still holds every pool and stage
-// of targets.
-func plannedPartsStand(ctx context.Context, steps bootstrapSteps, targets []workflow.BootstrapTarget) (bool, error) {
+// plannedPartsStand is whether the project still holds every pool of targets,
+// and every stage unless they were born on a Draft, whose merge brings it.
+func plannedPartsStand(ctx context.Context, steps bootstrapSteps, targets []workflow.BootstrapTarget, onDraft bool) (bool, error) {
 	services, err := listExistingServices(ctx, steps.client, steps.projectID, steps.rt)
 	if err != nil {
 		return false, err
@@ -128,8 +129,11 @@ func plannedPartsStand(ctx context.Context, steps bootstrapSteps, targets []work
 		live[s.Name] = true
 	}
 	for _, t := range targets {
-		for _, h := range append([]string{t.Runtime.DevHostname}, t.Runtime.StageHostnames()...) {
-			if !live[h] {
+		if !live[t.Runtime.DevHostname] {
+			return false, nil
+		}
+		for _, stage := range t.Runtime.StageHostnames() {
+			if !live[stage] && !onDraft {
 				return false, nil
 			}
 		}
@@ -241,58 +245,106 @@ func historyFileRefusal(path string, err error) error {
 		fmt.Sprintf("The file %s %v.", filepath.Base(path), err), "Nothing was opened, written or imported. "+next)
 }
 
-// takeOutsideCode records that repository's code comes from the address
-// outside GitHub or the history file code names, "" and codeNew for none: it
-// can be kept in Mate only, so nobody is asked, and the parts' birth lands its
-// history as main (keptOutsideGitHub). A file named before holds no more once
-// a call says otherwise. An address on GitHub waits for the person's answer
-// (originNamedFirst).
-func takeOutsideCode(stateDir, repository, code string) error {
+// historyFile is the file a call says the code comes from: a git bundle or a
+// zip with its .git, and the branch or tag of it to take ("" for its HEAD). It
+// is the call's alone: a later call names it again.
+type historyFile struct {
+	path, ref string
+	kind      hq.HistoryFileKind
+}
+
+func (f *historyFile) name() string { return "the file " + filepath.Base(f.path) }
+
+// takeCode records what the call's code says of where repository's code comes
+// from, "" for nothing said. An address outside GitHub can be kept in Mate
+// only, so nobody is asked, and the parts' birth lands its history as main
+// (keptOutsideGitHub); a history file is answered, for the birth to land; an
+// address on GitHub waits for the person's answer (originNamedFirst). What
+// zcp recorded for repository before without asking gives way to what this
+// call says; a person's answer stays.
+func takeCode(stateDir string, repos partRepositories, repository, code string) (*historyFile, error) {
 	code = strings.TrimSpace(code)
-	if code == "" {
-		return nil
-	}
-	if namesFile(code) {
+	switch {
+	case code == "":
+		return nil, nil //nolint:nilnil // no code said is no file and no failure
+	case namesFile(code):
 		path, ref := codeFile(code)
-		if _, err := hq.ReadHistoryFile(path); err != nil {
-			return historyFileRefusal(path, err)
+		kind, err := hq.ReadHistoryFile(path)
+		if err != nil {
+			return nil, historyFileRefusal(path, err)
 		}
-		return workflow.RecordHQOriginFile(stateDir, repository, path, ref)
-	}
-	if err := workflow.DropHQOriginFiles(stateDir, repository); err != nil {
-		return err
-	}
-	if code == codeNew {
-		return nil
+		return &historyFile{path: path, ref: ref, kind: kind}, letGoOfUnasked(stateDir, repository, "")
+	case code == codeNew:
+		return nil, letGoOfUnasked(stateDir, repository, "")
 	}
 	named := repositoryAddresses(code)
 	if len(named) != 1 {
-		return platform.NewPlatformError(platform.ErrInvalidParameter,
+		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("code=%q is no repository's address.", code),
 			"Nothing was opened, written or imported. Send the same call with code=\"new\" when you write the code, or with the https address of the one repository it comes from (one outside GitHub, GitLab, Bitbucket and Codeberg ends in .git), or the path of the git bundle or zip the person attached.")
 	}
 	if ops.IsGitHubRepository(named[0].URL) {
-		return nil
+		return nil, letGoOfUnasked(stateDir, repository, "")
 	}
 	req, err := ops.NewOriginRequest(named[0].Page, "", repository, "the task names it")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return nil, takeOutsideAddress(stateDir, repos, req)
+}
+
+// takeOutsideAddress records that the code of req's repository comes from its
+// address outside GitHub, unless another repository already takes it.
+func takeOutsideAddress(stateDir string, repos partRepositories, req ops.OriginRequest) error {
 	kept, err := workflow.HQOriginsKept(stateDir, req.URL)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(kept, func(k workflow.HQOriginKept) bool { return k.Repo == repository }) {
-		return nil
+	if len(kept) > 0 {
+		rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+		if err != nil {
+			return pooledHQError(fmt.Sprintf("Whether the code at %s already comes into another repository is unknown: HQ's state did not read. Nothing was opened, written or imported", req.URL), err)
+		}
+		if holder := outsideHolder(kept, rows, req.Repo); holder != nil {
+			next := fmt.Sprintf("Nothing was opened, written or imported. Send the same call with repository=%q, so the parts are built from that code.", holder.Repo)
+			if holder.Unasked {
+				next += fmt.Sprintf(" If that is the wrong repository for it and its code is not in yet, withdraw it (`zerops_origin action=\"withdraw\" url=%q repo=%q`) and send this call again.", req.URL, holder.Repo)
+			}
+			return waitsForCode(fmt.Sprintf("The code at %s already comes into repository %q, and one address comes into one repository, so nothing is built in %q", req.URL, holder.Repo, req.Repo), next)
+		}
 	}
-	ask, open, err := workflow.ReadHQOriginAsk(stateDir, repository)
+	if err := letGoOfUnasked(stateDir, req.Repo, req.URL); err != nil {
+		return err
+	}
+	ask, open, err := workflow.ReadHQOriginAsk(stateDir, req.Repo)
 	if err != nil {
 		return err
 	}
 	if open && topology.SameRepoURL(ask.URL, req.URL) {
-		if err := workflow.EndHQOriginAsk(stateDir, repository); err != nil {
+		if err := workflow.EndHQOriginAsk(stateDir, req.Repo); err != nil {
 			return err
 		}
 	}
-	return workflow.RecordHQOriginKept(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: repository, Ref: req.Ref})
+	if slices.ContainsFunc(kept, func(k workflow.HQOriginKept) bool { return k.Repo == req.Repo && !k.Unasked }) {
+		return nil
+	}
+	return workflow.RecordHQOriginKept(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: req.Repo, Ref: req.Ref})
+}
+
+// letGoOfUnasked takes back every address zcp recorded for repository without
+// asking the person, but for the one at except.
+func letGoOfUnasked(stateDir, repository, except string) error {
+	records, err := workflow.HQOriginLetGo(stateDir, repository)
+	if err != nil {
+		return err
+	}
+	for _, l := range records {
+		if !l.Unasked || topology.SameRepoURL(l.URL, except) {
+			continue
+		}
+		if err := workflow.RecordHQOriginLetGo(stateDir, workflow.HQOriginAsk{URL: l.URL, Repo: repository, Ref: l.Ref}, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }

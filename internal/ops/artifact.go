@@ -29,7 +29,7 @@ func artifactRefusal(format string, args ...any) error {
 func codeRefusal(path string) error {
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		path+" holds a repository with its history, and a public link shows it to anyone",
-		"Nothing was published. To start an app from it, pass its path as code to zerops_workflow action=\"start\" workflow=\"bootstrap\".")
+		"Nothing was published. To start an app from it, pass its path as code to zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\".")
 }
 
 // isGitDir is whether a folder is a bare repository, which hides nothing

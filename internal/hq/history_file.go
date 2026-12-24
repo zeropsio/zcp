@@ -60,12 +60,12 @@ func isBundle(head []byte) bool {
 	return slices.ContainsFunc(bundleMagics, func(magic []byte) bool { return bytes.HasPrefix(head, magic) })
 }
 
-// gitDirIn is the folder of a zip's names that is a repository's git
-// directory (".git" or "<name>.git", its trailing slash kept), the least deep
-// one, since a deeper one is a submodule's or a dependency's; several at that
-// depth are all returned.
-func gitDirIn(files []*zip.File) []string {
-	var dirs []string
+// gitDirIn is the git directory of the project a zip's names hold (its
+// trailing slash kept): .git at the zip's root or in a folder there, or a bare
+// "<name>.git" at the root, the least deep; several at that depth are all
+// returned. deep are the git directories further down, a dependency's or a
+// test's as likely as the project's.
+func gitDirIn(files []*zip.File) (dirs, deep []string) {
 	depth := 0
 	for _, f := range files {
 		dir, isHead := strings.CutSuffix(f.Name, ".git/HEAD")
@@ -74,6 +74,10 @@ func gitDirIn(files []*zip.File) []string {
 		}
 		dir += ".git/"
 		at := strings.Count(dir, "/")
+		if at > 2 || (at == 2 && !strings.HasSuffix(dir, "/.git/")) {
+			deep = append(deep, dir)
+			continue
+		}
 		if len(dirs) == 0 || at < depth {
 			dirs, depth = nil, at
 		}
@@ -81,17 +85,27 @@ func gitDirIn(files []*zip.File) []string {
 			dirs = append(dirs, dir)
 		}
 	}
-	return dirs
+	return dirs, deep
+}
+
+// backslashed is whether a zip names its files with backslashes, as some
+// tools on Windows do, a git directory among them.
+func backslashed(files []*zip.File) bool {
+	return slices.ContainsFunc(files, func(f *zip.File) bool { return strings.HasSuffix(f.Name, `.git\HEAD`) })
 }
 
 // HoldsHistory is whether data is a git bundle or a zip with a repository's
-// git directory in it: a person's code, not a page.
+// git directory anywhere in it: a person's code, not a page.
 func HoldsHistory(data []byte) bool {
 	if isBundle(data) {
 		return true
 	}
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	return err == nil && len(gitDirIn(archive.File)) > 0
+	if err != nil {
+		return false
+	}
+	dirs, deep := gitDirIn(archive.File)
+	return len(dirs)+len(deep) > 0 || backslashed(archive.File)
 }
 
 // ReadHistoryFile is what kind of history file name is, read without git; a
@@ -126,14 +140,18 @@ func ReadHistoryFile(name string) (HistoryFileKind, error) {
 	if err != nil {
 		return "", badHistory("is a zip that does not open (%v)", err)
 	}
-	switch dirs := gitDirIn(archive.File); len(dirs) {
-	case 0:
-		return "", noHistory("is a zip without a .git folder, so it holds files and no history")
-	case 1:
+	dirs, deep := gitDirIn(archive.File)
+	switch {
+	case len(dirs) == 1:
 		return HistoryZip, nil
-	default:
+	case len(dirs) > 1:
 		return "", badHistory("holds several repositories (%s)", strings.Join(dirs, ", "))
+	case backslashed(archive.File):
+		return "", badHistory("is a zip that names its files with backslashes, which Mate does not unpack")
+	case len(deep) > 0:
+		return "", badHistory("is a zip with no .git of its project's own, only one deep inside it (%s) that may be another project's", deep[0])
 	}
+	return "", noHistory("is a zip without a .git folder, so it holds files and no history")
 }
 
 // FetchFile takes the whole history of ref (its HEAD for "", else its only
@@ -220,7 +238,7 @@ func unpackGitDir(ctx context.Context, name, dir string) error {
 		return badHistory("is a zip that does not open (%v)", err)
 	}
 	defer archive.Close()
-	from := gitDirIn(archive.File)
+	from, _ := gitDirIn(archive.File)
 	if len(from) != 1 {
 		return badHistory("changed while it was read")
 	}
@@ -237,6 +255,9 @@ func unpackGitDir(ctx context.Context, name, dir string) error {
 		}
 		if rel == "shallow" && f.UncompressedSize64 > 0 {
 			return badHistory("holds only a part of the history: it is a shallow clone")
+		}
+		if strings.HasPrefix(rel, "reftable/") {
+			return badHistory("keeps its branches as a reftable, which Mate does not read from a zip")
 		}
 		if !gitDirKeeps(rel) {
 			continue

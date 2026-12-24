@@ -280,9 +280,9 @@ func TestPlanNewPart_NPEmptyApp_ANewRepositoryOfAStandingAppRidesOnTheDraft(t *t
 	}
 }
 
-// witness: internal/tools/pooled_part.go | 		case kept != nil: → 		case false:
+// witness: internal/tools/pooled_part.go | 		case b.file != nil || kept != nil: → 		case b.file != nil:
 // witness: internal/tools/pooled_part.go | 	_, landErr := repos.SeedChange(ctx, change.Number) → 	landErr := error(nil)
-// witness: internal/tools/pooled_part.go | 	if url == "" { → 	if true {
+// witness: internal/tools/pooled_part.go | 	if source == "" { → 	if true {
 func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLabOn(t, false, nil)
@@ -333,12 +333,12 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 	if parent := lab.refHead("app", head+"^"); parent != main {
 		t.Errorf("the Draft's setups sit on %s, want main %s", parent, main)
 	}
-	if said := historyLandedLine("app", lab.birth.history); !strings.Contains(said, outside) || !strings.Contains(said, "never bring it in again") {
+	if said := historyLandedLine("app", lab.birth.history, nil); !strings.Contains(said, outside) || !strings.Contains(said, "never bring it in again") {
 		t.Errorf("the plan's answer says %q of the history, want that %s is main's and never brought in again", said, outside)
 	}
 }
 
-// witness: internal/tools/pooled_part.go | if err := b.fileHistoryIn(ctx, scratch, full, repository); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/pooled_part.go | if err := b.fileHistoryIn(ctx, scratch, full); err != nil { → if err := error(nil); err != nil {
 // witness: internal/tools/pooled_part.go | 	if in { → 	if false {
 func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T) {
 	t.Parallel()
@@ -355,10 +355,7 @@ func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T
 	lab.hq.mu.Lock()
 	lab.hq.lands = true
 	lab.hq.mu.Unlock()
-	if err := takeOutsideCode(lab.stateDir, "app", bundle); err != nil {
-		t.Fatal(err)
-	}
-	lab.birth.fromFile = true
+	lab.birth.file = &historyFile{path: bundle, kind: hq.HistoryBundle}
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan with the attached history: %v", err)
 	}
@@ -366,7 +363,7 @@ func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T
 	if kept := lab.refHead("app", main+"^2"); kept != history {
 		t.Errorf("main %s holds %s, want the file's history %s", main, kept, history)
 	}
-	if said := historyLandedLine("app", lab.birth.history); !strings.Contains(said, "app.bundle") || strings.Contains(said, "file://") {
+	if said := historyLandedLine("app", lab.birth.history, lab.birth.file); !strings.Contains(said, "the file app.bundle") {
 		t.Errorf("the answer says %q of the history", said)
 	}
 	// The same call again, its answer lost: main holds the history already.
@@ -390,10 +387,7 @@ func TestPlanNewPart_PPFileOther_AMainWithOtherCodeRefusesTheFile(t *testing.T) 
 		t.Fatal(err)
 	}
 	lab := newNewPartLabOn(t, false, map[string]string{"index.html": "<p>ours</p>\n"})
-	if err := takeOutsideCode(lab.stateDir, "app", bundle); err != nil {
-		t.Fatal(err)
-	}
-	lab.birth.fromFile = true
+	lab.birth.file = &historyFile{path: bundle, kind: hq.HistoryBundle}
 	var refused *platform.PlatformError
 	if err := lab.plan(); !errors.As(err, &refused) || !strings.Contains(refused.Message, "already holds code of its own") {
 		t.Errorf("a file over other code: %v", err)

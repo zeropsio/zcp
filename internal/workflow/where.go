@@ -435,7 +435,7 @@ func mainRunWords(stage WhereStage) string {
 // WhereNoPart is where's line for a project with no part yet, the turn on
 // which an agent decides where the person's first app is built.
 const WhereNoPart = "No part of the app exists in this project yet, so there is no dev copy: what the person asks for is built on Zerops, " +
-	"and its part and dev copy come from one call, zerops_workflow action=\"start\" workflow=\"bootstrap\" with its plan."
+	"and its part and dev copy come from one call, zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\" with its plan."
 
 // whereProjectUnread is where's line when Zerops did not name the project's
 // services: what is missing below is not known, never absent.

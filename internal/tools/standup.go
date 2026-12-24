@@ -320,7 +320,7 @@ func noRecipeSuggestion(stateDir string) string {
 	if slices.ContainsFunc(metas, recipeComposable) {
 		return "Nothing was touched. The recipe is composed from the parts on main: once a change that brings a part merges, Mate proposes it to the recipe repository without asking, and its merge stands each stage up from main. Do not bootstrap the parts again. To propose the recipe now and read why it is not proposed: zerops_workflow action=\"group-recipe\"."
 	}
-	return "Nothing was touched. Set the application up from its code instead: zerops_workflow action=\"start\" workflow=\"bootstrap\" intent=\"<what the code is>\", whose plan creates each part as a dev pool beside its stage."
+	return "Nothing was touched. Set the application up from its code instead: zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\" intent=\"<what the code is>\", whose plan creates each part as a dev pool beside its stage."
 }
 
 // recipeRepoHasMain is whether the application's recipe repository has a

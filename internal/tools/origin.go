@@ -253,7 +253,7 @@ func outsideGitHubKept(req ops.OriginRequest, route repoRoute, noPart bool) stri
 	if !noPart {
 		return "take the code from HQ — " + originFromHQ(route) + " — then " + originFollowed(req, route)
 	}
-	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — its files as %[2]s serves them on the web, never a clone — never guess its stack or ask the person what it is written in, and send the start with its plan, zerops_workflow action=\"start\" workflow=\"bootstrap\" repository=%[1]q code=%[2]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
+	return fmt.Sprintf("no part of the app exists yet for %[1]q, so plan first: read what the code holds from its address itself — its files as %[2]s serves them on the web, never a clone — never guess its stack or ask the person what it is written in, and send the start with its plan, zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\" repository=%[1]q code=%[2]q. Its birth brings the address's history in as `main` itself, before anything of Mate's own, and the parts' setups ride on a Draft over it: never push that history yourself. Once the parts are born, %[3]s",
 		req.Repo, req.URL, originFollowedOnceIn(req, route))
 }
 
@@ -347,6 +347,19 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	}, nil
 }
 
+// outsideHolder is the repository, other than repository, that an address
+// outside GitHub kept for these already comes into, nil for none. A person's
+// answer cannot be withdrawn, so it holds the address only while its
+// repository is among the application's.
+func outsideHolder(kept []workflow.HQOriginKept, repos []hq.MateRepo, repository string) *workflow.HQOriginKept {
+	for i, k := range kept {
+		if k.Repo != repository && (k.Unasked || slices.ContainsFunc(repos, func(r hq.MateRepo) bool { return r.Name == k.Repo })) {
+			return &kept[i]
+		}
+	}
+	return nil
+}
+
 // originAnswerOutside answers a request for an address outside GitHub: kept
 // in Mate for req's repository, or the other repository it already comes into.
 func originAnswerOutside(req ops.OriginRequest, repos []hq.MateRepo, route repoRoute, noPart bool, stateDir string) (originAnswer, error) {
@@ -354,12 +367,7 @@ func originAnswerOutside(req ops.OriginRequest, repos []hq.MateRepo, route repoR
 	if err != nil {
 		return originAnswer{}, err
 	}
-	for _, k := range kept {
-		// A person's answer cannot be withdrawn, so it holds the address only
-		// while its repository exists.
-		if k.Repo == req.Repo || !k.Unasked && !slices.ContainsFunc(repos, func(r hq.MateRepo) bool { return r.Name == k.Repo }) {
-			continue
-		}
+	if k := outsideHolder(kept, repos, req.Repo); k != nil {
 		next := fmt.Sprintf("Nothing was recorded for %[3]q: the code at %[1]s already comes into repository %[2]q, and one address comes into one repository. Plan your parts into %[2]q.", req.URL, k.Repo, req.Repo)
 		if k.Unasked {
 			next += fmt.Sprintf(" If that is the wrong repository for it and its code is not in yet, withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and send this request again.", req.URL, k.Repo)

@@ -225,7 +225,7 @@ func TestPooledPlan_PPHeld_InterruptedSessionNamesItsResume(t *testing.T) {
 	if !isError {
 		t.Fatalf("a plan an interrupted bootstrap holds is not refused:\n%s", text)
 	}
-	for _, want := range []string{firstID, `zerops_workflow action=\"resume\" sessionId=\"` + firstID + `\"`, `zerops_workflow action=\"start\" workflow=\"bootstrap\"`} {
+	for _, want := range []string{firstID, `zerops_workflow action=\"resume\" sessionId=\"` + firstID + `\"`, `zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\"`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal lacks %s:\n%s", want, text)
 		}

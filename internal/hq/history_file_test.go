@@ -56,6 +56,9 @@ func zipDir(t *testing.T, dir, prefix string, extra map[string]string) string {
 // witness: internal/hq/history_file.go | if strings.Contains(err.Error(), "prerequisite") { → if false {
 // witness: internal/hq/history_file.go | if rel == "shallow" && f.UncompressedSize64 > 0 { → if false {
 // witness: internal/hq/history_file.go | !strings.HasPrefix(rel, "objects/info/")) → true)
+// witness: internal/hq/history_file.go | if at > 2 || (at == 2 && !strings.HasSuffix(dir, "/.git/")) { → if false {
+// witness: internal/hq/history_file.go | case backslashed(archive.File): → case false:
+// witness: internal/hq/history_file.go | if strings.HasPrefix(rel, "reftable/") { → if false {
 func TestFetchFile_SCFetchFile_ABundleOrAZipGivesItsWholeHistory(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -126,6 +129,9 @@ func TestFetchFile_SCFetchFile_ABundleOrAZipGivesItsWholeHistory(t *testing.T) {
 		{name: "zip of a shallow clone", file: zipDir(t, gitDir, ".git/", map[string]string{".git/shallow": tip}), says: "shallow"},
 		{name: "zip without .git", file: zipDir(t, "", "", map[string]string{"index.html": "<p>"}), says: "no history", noHistory: true},
 		{name: "zip of a new repository", file: zipDir(t, "", "", map[string]string{".git/HEAD": "ref: refs/heads/main\n"}), says: "without a commit", noHistory: true},
+		{name: "zip whose tests hold a repository", file: zipDir(t, "", "", map[string]string{"shop/index.html": "<p>", "shop/testdata/repo.git/HEAD": "ref: refs/heads/main\n"}), says: "deep inside it"},
+		{name: "zip with backslashes", file: zipDir(t, "", "", map[string]string{`shop\.git\HEAD`: "ref: refs/heads/main\n"}), says: "backslashes"},
+		{name: "zip of a reftable", file: zipDir(t, "", "", map[string]string{".git/HEAD": "ref: refs/heads/.invalid\n", ".git/reftable/tables.list": "x"}), says: "reftable"},
 		{name: "zip of two repositories", file: zipDir(t, "", "", map[string]string{"a/.git/HEAD": "x", "b/.git/HEAD": "x"}), says: "b/.git/"},
 		{name: "a text", file: text, says: "neither a git bundle nor a zip"},
 		{name: "a folder", file: work, says: "is a folder"},
