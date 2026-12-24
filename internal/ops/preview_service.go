@@ -232,10 +232,12 @@ func waitPreviewImport(ctx context.Context, client platform.Client, hostname str
 // SetupPorts are the ports a copy of a part serves on, from the setup it runs.
 // A static, nginx or PHP runtime keeps the platform's HTTP port 80, whether or
 // not its setup declares a port (§2.8a.6): it comes first, and a declared 80
-// is not listed again. Any other runtime serves on what it declares, HTTP where it says so.
-func SetupPorts(setup ZeropsYmlEntry) []platform.Port {
+// is not listed again. Any other runtime serves on what it declares, HTTP
+// where it says so. A setup that names no run.base runs on serviceType, its
+// service's type, "" where none is known.
+func SetupPorts(setup ZeropsYmlEntry, serviceType string) []platform.Port {
 	var ports []platform.Port
-	implicit := IsImplicitWebServerType(setup.Run.Base)
+	implicit := IsImplicitWebServerType(cmpOr(strings.TrimSpace(setup.Run.Base), serviceType))
 	if implicit {
 		ports = append(ports, platform.Port{Port: 80, Protocol: "tcp", Scheme: httpScheme})
 	}
@@ -252,9 +254,10 @@ func SetupPorts(setup ZeropsYmlEntry) []platform.Port {
 	return ports
 }
 
-// SetupHTTPPorts are the HTTP ports setup serves on in body, a zerops.yaml
-// (SetupPorts); none for a file that does not parse or does not hold it.
-func SetupHTTPPorts(body, setup string) []int {
+// SetupHTTPPorts are the HTTP ports setup serves on in body, a zerops.yaml, by
+// a service of serviceType (SetupPorts); none for a file that does not parse
+// or does not hold it.
+func SetupHTTPPorts(body, setup, serviceType string) []int {
 	doc, err := ParseZeropsYmlContent([]byte(body), "")
 	if err != nil || doc == nil {
 		return nil
@@ -264,7 +267,7 @@ func SetupHTTPPorts(body, setup string) []int {
 		return nil
 	}
 	var ports []int
-	for _, port := range SetupPorts(*entry) {
+	for _, port := range SetupPorts(*entry, serviceType) {
 		if IsHTTPPort(port) {
 			ports = append(ports, port.Port)
 		}
@@ -273,9 +276,10 @@ func SetupHTTPPorts(body, setup string) []int {
 }
 
 // SetupTakesAddress reports whether setup in body, a zerops.yaml, can have a
-// public address: it serves HTTP, or it still builds the template's page, whose
-// part is not written yet. declared is false when body does not hold it.
-func SetupTakesAddress(body, setup string) (takes, declared bool) {
+// public address in a service of serviceType: it serves HTTP (SetupPorts), or
+// it still builds the template's page, whose part is not written yet. declared
+// is false when body does not hold it.
+func SetupTakesAddress(body, setup, serviceType string) (takes, declared bool) {
 	doc, err := ParseZeropsYmlContent([]byte(body), "")
 	if err != nil || doc == nil {
 		return false, false
@@ -284,7 +288,7 @@ func SetupTakesAddress(body, setup string) (takes, declared bool) {
 	if entry == nil {
 		return false, false
 	}
-	return entry.deploysPlaceholder() || slices.ContainsFunc(SetupPorts(*entry), IsHTTPPort), true
+	return entry.deploysPlaceholder() || slices.ContainsFunc(SetupPorts(*entry, serviceType), IsHTTPPort), true
 }
 
 // SetupLists is setup's run.envVariables and build.envVariables in body, a

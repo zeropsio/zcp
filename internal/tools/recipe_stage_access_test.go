@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"errors"
 	"testing"
 
@@ -11,7 +12,8 @@ import (
 )
 
 // stageAccessYAML is a main that builds a part serving HTTP, one that serves
-// none, and one still on the template's page.
+// none, one still on the template's page, and one whose service's type says what
+// it runs on.
 const stageAccessYAML = `zerops:
   - setup: app
     run:
@@ -28,12 +30,17 @@ const stageAccessYAML = `zerops:
       deployFiles: .zcp/stage-placeholder/~
     run:
       base: nodejs@24
+  - setup: untyped
+    run:
+      documentRoot: public
 `
 
 // stageAt is what Zerops and the kept calls say of a part's stage.
 type stageAt struct {
 	name    string
-	stopped bool // the project does not run it
+	runs    string // its type, nodejs@24 when empty
+	dev     string // the type of a dev service beside it, a pool when empty
+	stopped bool   // the project does not run it
 	on      bool
 	noPort  bool
 	asked   string // the newest request in the project's history
@@ -49,7 +56,8 @@ func (s stageAt) opens(t *testing.T, setup string, rec *topology.PublicAccessRec
 	const id = "svc-appstage"
 	dir := t.TempDir()
 	m := &workflow.ServiceMeta{Hostname: "apppool", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: setup}}}
-	stack := liveRuntime(id, "appstage", "nodejs@24")
+	runs := cmp.Or(s.runs, "nodejs@24")
+	stack := liveRuntime(id, "appstage", runs)
 	stack.SubdomainAccess = s.on
 	if !s.noPort {
 		stack.Ports = []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}
@@ -79,9 +87,13 @@ func (s stageAt) opens(t *testing.T, setup string, rec *topology.PublicAccessRec
 	}
 	live := map[string]ops.ServiceInfo{}
 	if !s.stopped {
-		live["appstage"] = ops.ServiceInfo{Hostname: "appstage", ServiceID: id, SubdomainEnabled: s.on}
+		live["appstage"] = ops.ServiceInfo{Hostname: "appstage", ServiceID: id, Type: runs, SubdomainEnabled: s.on}
 	}
-	open, err := groupStageOpen(t.Context(), client, "p1", dir, m, m.Stages[0], live, stageAccessYAML)
+	dev := groupDevHalf{hostname: "app", svc: ops.ServiceInfo{Type: s.dev}, pool: s.dev == ""}
+	if dev.pool {
+		dev.svc.Type = "php-nginx-pool"
+	}
+	open, err := groupStageOpen(t.Context(), client, "p1", dir, m, m.Stages[0], dev, live, stageAccessYAML)
 	switch {
 	case err != nil:
 		return "not composed"
@@ -141,7 +153,9 @@ func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) 
 // the part as comes before its record.
 // witness: internal/tools/hq_recipe_inputs.go | if declared && !takesAddress { → if false && !takesAddress {
 // witness: internal/tools/hq_recipe_inputs.go | if portless && !declared { → if false {
-// witness: internal/ops/preview_service.go | return entry.deploysPlaceholder() || slices.ContainsFunc(SetupPorts(*entry), IsHTTPPort), true → return slices.ContainsFunc(SetupPorts(*entry), IsHTTPPort), true
+// witness: internal/tools/hq_recipe_inputs.go | runsOn := svc.Type → runsOn := ""
+// witness: internal/tools/hq_recipe_inputs.go | if !running && !dev.pool { → if false {
+// witness: internal/ops/preview_service.go | return entry.deploysPlaceholder() || slices.ContainsFunc(SetupPorts(*entry, serviceType), IsHTTPPort), true → return slices.ContainsFunc(SetupPorts(*entry, serviceType), IsHTTPPort), true
 func TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -156,6 +170,10 @@ func TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed(t *testing.T) {
 		{"unnamed", stageAt{stopped: true}, "open"},
 		{"unnamed", stageAt{noPort: true}, "closed"},
 		{"unnamed", stageAt{}, "open"},
+		{"untyped", stageAt{runs: "php-nginx@8.4", on: true}, "open"},
+		{"untyped", stageAt{runs: "nodejs@24"}, "closed"},
+		{"untyped", stageAt{stopped: true, dev: "php-nginx@8.4"}, "open"},
+		{"untyped", stageAt{stopped: true}, "closed"},
 	} {
 		if got := tc.stage.opens(t, tc.setup, nil); got != tc.want {
 			t.Errorf("setup %s with its stage %+v is composed %s, want %s", tc.setup, tc.stage, got, tc.want)

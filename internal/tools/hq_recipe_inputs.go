@@ -163,7 +163,7 @@ func composeGroupRecipeInputs(
 			return bundle.GroupRecipeInputs{}, nil, err
 		}
 		for i, stage := range m.Stages {
-			if stages[i].SubdomainEnabled, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, live, yamlBody); err != nil {
+			if stages[i].SubdomainEnabled, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, dev, live, yamlBody); err != nil {
 				return bundle.GroupRecipeInputs{}, nil, err
 			}
 		}
@@ -322,15 +322,21 @@ func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.
 // wired pair m's, to the internet. A setup zeropsYAML builds without an HTTP
 // port is closed. Else the part's recorded public access decides; a running
 // stage that is not as recorded has it reconciled first, as a deploy does,
-// and nothing is recorded here.
-func groupStageOpen(ctx context.Context, client platform.Client, projectID, stateDir string, m *workflow.ServiceMeta, stage topology.StageRef, live map[string]ops.ServiceInfo, zeropsYAML string) (bool, error) {
-	takesAddress, declared := ops.SetupTakesAddress(zeropsYAML, stage.SetupName)
+// and nothing is recorded here. A setup that names no run.base runs on its
+// stage's type, or its dev service's (dev) while the stage does not run, as
+// the composer types it; a pool's is no part's.
+func groupStageOpen(ctx context.Context, client platform.Client, projectID, stateDir string, m *workflow.ServiceMeta, stage topology.StageRef, dev groupDevHalf, live map[string]ops.ServiceInfo, zeropsYAML string) (bool, error) {
+	svc, running := live[stage.Hostname]
+	runsOn := svc.Type
+	if !running && !dev.pool {
+		runsOn = dev.svc.Type
+	}
+	takesAddress, declared := ops.SetupTakesAddress(zeropsYAML, stage.SetupName, runsOn)
 	if declared && !takesAddress {
 		return false, nil
 	}
 	rec := m.PublicAccessFor(stage.Hostname)
 	open := rec.Intent != topology.PublicAccessNone
-	svc, running := live[stage.Hostname]
 	if !running || svc.SubdomainEnabled == open {
 		return open, nil
 	}

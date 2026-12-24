@@ -316,7 +316,7 @@ func TestPreviewTake_NPUnbuilt_ANewPartPointsAtNothingOutsideItsDraft(t *testing
 // TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts: the
 // Draft's build of a part it adds carries the ports ops.SetupPorts
 // names for the setup the change adds (the runtimes: NP-IMPLICIT-PORT).
-// witness: internal/tools/review_build_take.go | ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup)} → ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
+// witness: internal/tools/review_build_take.go | ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup, setup.Run.Base)} → ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}}
 func TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartPreviewLab(t, nil, "      base: static\n")
@@ -330,35 +330,41 @@ func TestPreviewTake_NPPortsBuilt_TheBuildCarriesTheAddedSetupsPorts(t *testing.
 	}
 }
 
-// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(setup.Run.Base) → implicit := false
-// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(setup.Run.Base) → implicit := true
+// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(cmpOr(strings.TrimSpace(setup.Run.Base), serviceType)) → implicit := false
+// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(cmpOr(strings.TrimSpace(setup.Run.Base), serviceType)) → implicit := true
+// witness: internal/ops/preview_service.go | implicit := IsImplicitWebServerType(cmpOr(strings.TrimSpace(setup.Run.Base), serviceType)) → implicit := IsImplicitWebServerType(setup.Run.Base)
 // witness: internal/ops/preview_service.go | if implicit && port.Port == 80 { → if false {
 func TestNewPartPreviewPorts_NPImplicitPort_TheRuntimeDecidesThePlatformsPort(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		run    string
-		port80 bool
+		run     string
+		service string
+		port80  bool
 	}{
 		// A static, nginx or PHP runtime serves on the platform's port
 		// with no port declared.
-		{"      base: static\n", true},
-		{"      base: nginx@1.22\n", true},
-		{"      base: php-nginx@8.4\n", true},
-		{"      base: php-apache@8.3\n", true},
+		{"      base: static\n", "", true},
+		{"      base: nginx@1.22\n", "", true},
+		{"      base: php-nginx@8.4\n", "", true},
+		{"      base: php-apache@8.3\n", "", true},
 		// Whatever it declares: 80 comes first, and a declared 80 is not
 		// listed twice.
-		{"      base: php-nginx@8.4\n      ports:\n        - port: 8080\n          httpSupport: true\n        - port: 80\n          httpSupport: true\n", true},
+		{"      base: php-nginx@8.4\n      ports:\n        - port: 8080\n          httpSupport: true\n        - port: 80\n          httpSupport: true\n", "", true},
 		// A dynamic runtime serves on what it declares: none, no HTTP.
-		{"      base: bun@1.2\n      start: bun worker.js\n", false},
+		{"      base: bun@1.2\n      start: bun worker.js\n", "", false},
+		// A setup that names no base runs on its service's type.
+		{"      documentRoot: public\n", "php-nginx@8.4", true},
+		{"      start: node worker.js\n", "nodejs@24", false},
+		{"      base: bun@1.2\n      start: bun worker.js\n", "php-nginx@8.4", false},
 	} {
 		doc, err := ops.ParseZeropsYmlContent([]byte("zerops:\n  - setup: site\n    run:\n"+c.run), "")
 		if err != nil {
 			t.Fatalf("%q: %v", c.run, err)
 		}
-		ports := ops.SetupPorts(*doc.FindEntry("site"))
+		ports := ops.SetupPorts(*doc.FindEntry("site"), c.service)
 		port, _ := ops.PreferredHTTPPort(ports)
 		if served := port.Port == 80 && ops.IsHTTPPort(port); served != c.port80 {
-			t.Errorf("%q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, ports, c.port80)
+			t.Errorf("%q on %q: the new part's preview ports = %+v, want HTTP on the platform's port 80: %v", c.run, c.service, ports, c.port80)
 		}
 		if n := len(slices.DeleteFunc(slices.Clone(ports), func(p platform.Port) bool { return p.Port != 80 })); n > 1 {
 			t.Errorf("%q: the new part's preview lists port 80 %d times: %+v", c.run, n, ports)

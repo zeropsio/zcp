@@ -227,7 +227,8 @@ const overlayYAML = `zerops:
 // placeholder with no port, and a value written with the port the branch's own
 // setup declares still moves to the lease; one that names another port is left,
 // saying the port the part answers on.
-// witness: internal/ops/lease_overlay.go | r.ports = SetupHTTPPorts(body, setup) → r.ports = SetupHTTPPorts(body[:0], setup)
+// witness: internal/ops/lease_overlay.go | r.ports = SetupHTTPPorts(body, setup, types[f.parts[m.Pool]]) → r.ports = SetupHTTPPorts(body[:0], setup, types[f.parts[m.Pool]])
+// witness: internal/ops/lease_overlay.go | types[svc.Name] = svc.ServiceStackTypeInfo.ServiceStackTypeVersionName → _ = types
 // witness: internal/ops/lease_overlay.go | why = cmpOr(t.why[still[0]], t.unmoved(still[0])) → why = cmpOr(t.why[still[0]], "zcp could not move its address of "+still[0])
 func TestLeaseOverlay_WRFirstDraft_TheBranchsOwnSetupSaysThePorts(t *testing.T) {
 	t.Parallel()
@@ -251,5 +252,16 @@ func TestLeaseOverlay_WRFirstDraft_TheBranchsOwnSetupSaysThePorts(t *testing.T) 
 	}
 	if why := r.why["PORTLESS"]; !strings.Contains(why, "apistage answers on port 3000") {
 		t.Errorf("PORTLESS is left because %q, want the port the part answers on", why)
+	}
+	// A setup that names no base serves where its part's service type does.
+	o.ssh = zeropsYamlSSH{body: "zerops:\n  - setup: api\n    run:\n      documentRoot: public\n"}
+	client.WithServices([]platform.ServiceStack{
+		{ID: "svc-api", Name: "apipool", Ports: []platform.Port{{Port: 8002, Protocol: "tcp", HTTPSupport: true}}, SubdomainAccess: true},
+		{ID: "stage-api", Name: "apistage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "php-nginx@8.4"}},
+	})
+	r = o.readDraftTable(t.Context(), overlayGroup()[1:], map[string]*devsup.Declaration{"apipool-2": overlayFacts().declarations["apipool-2"]}).
+		reach(leaseValues{all: map[string]string{"PORTLESS": "https://apistage-${zeropsSubdomainHost}.prg1.zerops.app"}}, "feat")
+	if want := map[string]string{"PORTLESS": "https://apipool-abc1-8002.prg1.zerops.app"}; !maps.Equal(r.overlay, want) {
+		t.Errorf("a part typed by its service: overlay = %v (left: %v), want %v", r.overlay, r.why, want)
 	}
 }

@@ -314,16 +314,18 @@ func (c handoverCopy) codeAddressRefusal(ctx context.Context, body string, stage
 // else, for a part of another repository, its running service's; 80 where
 // neither says one.
 func stagePort(called, body string, stages []topology.StageRef, services []platform.ServiceStack) int {
+	var runs platform.ServiceStack // zero while the stage does not run
+	if i := slices.IndexFunc(services, func(s platform.ServiceStack) bool { return s.Name == called }); i >= 0 {
+		runs = services[i]
+	}
 	for _, stage := range stages {
-		if ports := ops.SetupHTTPPorts(body, stage.SetupName); stage.Hostname == called && len(ports) > 0 {
+		if ports := ops.SetupHTTPPorts(body, stage.SetupName, runs.ServiceStackTypeInfo.ServiceStackTypeVersionName); stage.Hostname == called && len(ports) > 0 {
 			return ports[0]
 		}
 	}
-	for _, service := range services {
-		for _, port := range service.Ports {
-			if service.Name == called && ops.IsHTTPPort(port) {
-				return port.Port
-			}
+	for _, port := range runs.Ports {
+		if ops.IsHTTPPort(port) {
+			return port.Port
 		}
 	}
 	return 80

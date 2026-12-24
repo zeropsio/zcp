@@ -359,10 +359,10 @@ func (b previewBinding) own(body string) previewBinding {
 	if found == nil {
 		return b
 	}
-	entry, stage := *found, *b.stage
-	entry.Run.Base = cmp.Or(strings.TrimSpace(entry.Run.Base), stage.ServiceStackTypeInfo.ServiceStackTypeVersionName)
-	stage.Ports, b.stage = ops.SetupPorts(entry), &stage
-	b.dynamic = !ops.IsImplicitWebServerType(entry.Run.Base)
+	stage := *b.stage
+	runsOn := cmp.Or(strings.TrimSpace(found.Run.Base), stage.ServiceStackTypeInfo.ServiceStackTypeVersionName)
+	stage.Ports, b.stage = ops.SetupPorts(*found, runsOn), &stage
+	b.dynamic = !ops.IsImplicitWebServerType(runsOn)
 	b.containers = ops.PreviewContainers(body, b.part.Setup)
 	b.http = slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)
 	return b
@@ -464,7 +464,7 @@ func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.Buil
 		return nil, false, fmt.Errorf("the setup %q the change adds for %s names no run.base, so nothing types its preview", part.Setup, part.Part)
 	}
 	stage = &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
-		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup)}
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup, setup.Run.Base)}
 	return stage, false, nil
 }
 

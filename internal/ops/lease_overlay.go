@@ -419,9 +419,11 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 		return draftTableOf(group, f)
 	}
 	var failed []string
+	types := map[string]string{} // each service's type
 	if o.client != nil {
 		if services, err := o.client.ListServicesDirect(ctx, o.projectID); err == nil {
 			for _, svc := range services {
+				types[svc.Name] = svc.ServiceStackTypeInfo.ServiceStackTypeVersionName
 				for _, port := range svc.Ports {
 					if IsHTTPPort(port) {
 						f.stagePorts[svc.Name] = append(f.stagePorts[svc.Name], port.Port)
@@ -476,7 +478,7 @@ func (o overlayReads) readDraftTable(ctx context.Context, group []LeaseTargetInf
 			r.failed = append(r.failed, "zerops.yaml in "+m.Alias)
 			return
 		}
-		r.ports = SetupHTTPPorts(body, setup)
+		r.ports = SetupHTTPPorts(body, setup, types[f.parts[m.Pool]])
 	})
 	for i, m := range members {
 		if reads[i].declaration != nil {
