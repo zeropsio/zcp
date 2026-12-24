@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,6 +43,7 @@ func settlementLeaseDeps(dir string, ssh ops.SSHDeployer) ops.LeaseDeps {
 
 // non-parallel: terminal release publishes through the process environment.
 // witness: internal/tools/hq_lease_completion.go | lease.AcquiredAfter(change.UpdatedAt) → false
+// witness: internal/tools/hq_lease_completion.go | return !lease.CutBranch → return false
 // witness: internal/ops/lease_group.go | return m.lost == "" && m.guard.lost == "" && !m.settled → return m.lost == "" && m.guard.lost == "" && false
 func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 	const repo, branch, alias = "appdev", "feature", "webpool-1"
@@ -50,7 +52,9 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 		name, answer, checkoutHead, checkoutBranch string
 		// settledAt is when HQ's change on the branch settled; the copy was
 		// taken at 10:00.
-		settledAt                             string
+		settledAt string
+		// tracked: the branch was on origin when the copy was taken.
+		tracked                               bool
 		hqDown, downAtConfirm, dirty, release bool
 	}{
 		{name: "merged beyond recent changes", answer: hq.ChangeMerged, release: true},
@@ -58,6 +62,8 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 		{name: "taken before its change merged", answer: hq.ChangeMerged, settledAt: "2026-10-25T10:00:00.5Z", release: true},
 		{name: "taken after its change merged", answer: hq.ChangeMerged, settledAt: "2026-10-25T09:59:59.5Z"},
 		{name: "taken after its change closed", answer: hq.ChangeClosed, settledAt: "2026-10-25T09:59:59.5Z"},
+		{name: "of a branch already there, merged beyond recent changes", answer: hq.ChangeMerged, tracked: true},
+		{name: "of a branch already there, before its change merged", answer: hq.ChangeMerged, tracked: true, settledAt: "2026-10-25T10:00:00.5Z", release: true},
 		{name: "later head", answer: hq.ChangeMerged, checkoutHead: "ffffffffffffffffffffffffffffffffffffffff"},
 		{name: "same head on another branch", answer: hq.ChangeMerged, checkoutBranch: "next"},
 		{name: "accepted and open", answer: hq.ChangeOpen},
@@ -72,6 +78,16 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 			t.Setenv("ZCP_MATE_ENABLED", "1")
 			t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
 			writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+			if tc.tracked {
+				path := filepath.Join(dir, "leases", alias+".json")
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(strings.Replace(string(raw), `"base":`, `"noBase":`, 1)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			state := hq.MateFacts{Rev: 12, AppID: &app}
 			if tc.answer == "" {
 				state.Changes = []hq.MateChange{{Branch: branch, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}}}

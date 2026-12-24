@@ -209,7 +209,7 @@ func releaseSettledLeases(
 				if lease.HQ == nil || lease.HQ.AppID != *appID || lease.HQ.Repo != group.repo {
 					return false
 				}
-				if change != nil && change.UpdatedAt != "" && !lease.Caller && lease.AcquiredAfter(change.UpdatedAt) {
+				if !lease.Caller && maybeTakenAfter(change, lease) {
 					return false
 				}
 			}
@@ -234,6 +234,16 @@ func releaseSettledLeases(
 		}
 	}
 	return append(lines, releaseOrphanCallers(ctx, stateDir, *appID, release)...)
+}
+
+// maybeTakenAfter reports whether the agent may have taken the copy when the
+// branch's settled change had ended already. A change past HQ's list (nil)
+// has no time, so only a copy that cut the branch is sure to be older.
+func maybeTakenAfter(change *hq.MateChange, lease ops.LeaseTargetInfo) bool {
+	if change == nil || change.UpdatedAt == "" {
+		return !lease.CutBranch
+	}
+	return lease.AcquiredAfter(change.UpdatedAt)
 }
 
 // releaseOrphanCallers releases the copies zcp holds for the callers of a

@@ -45,6 +45,9 @@ type LeaseTargetInfo struct {
 	AcquiredAt string
 	// Caller: zcp holds the lease for a Draft's caller (DP-44).
 	Caller bool
+	// CutBranch: the agent's acquire of the copy made the branch, so all that
+	// happened to the branch is younger than the copy.
+	CutBranch bool
 	// TakenOverAt is when an agent's acquire took a caller's copy over,
 	// "" for a copy acquired as the agent's.
 	TakenOverAt string
@@ -91,6 +94,7 @@ func (r leaseRecord) targetInfo() LeaseTargetInfo {
 		AppVersionID:      r.AppVersionID,
 		AcquiredAt:        r.AcquiredAt,
 		Caller:            r.Caller,
+		CutBranch:         r.Base != "" && r.TakenOverAt == "",
 		TakenOverAt:       r.TakenOverAt,
 		Calls:             r.Calls,
 	}

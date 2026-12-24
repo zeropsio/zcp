@@ -40,7 +40,7 @@ func writeHQLeaseRecord(t *testing.T, stateDir, pool string, number int, repo, b
 	raw, err := json.Marshal(map[string]any{
 		"poolHostname": pool, "poolServiceId": "svc-" + pool, "containerId": fmt.Sprintf("c-%s-%d", pool, number),
 		"containerNumber": number, "containerHostname": fmt.Sprintf("node-id-%d.runtime.%s.zerops", number, pool),
-		"lease": "lease-secret", "branch": branch, "repo": repo, "hq": placement, "acquiredAt": "2026-10-25T10:00:00Z",
+		"lease": "lease-secret", "branch": branch, "repo": repo, "hq": placement, "base": strings.Repeat("b", 40), "acquiredAt": "2026-10-25T10:00:00Z",
 	})
 	if err != nil {
 		t.Fatal(err)
