@@ -14,7 +14,7 @@ import (
 
 // sentence: HC-DECLUNREAD
 //
-// witness: internal/tools/handover_preview.go | unread:      unread, → unread:      nil,
+// witness: internal/ops/dev_server_migrate.go | return "", fmt.Errorf("read %s on %s: %w", devsup.DeclarationPath, hostname, err) → return "", nil
 // witness: internal/tools/hq_change_description.go | held.unread != nil && held.changes(stage.Hostname, target) → held.unread != nil
 // witness: internal/ops/dev_server_migrate.go | "if [ -e "+path+" ]; then cat "+path+"; fi" → "cat "+path
 func TestHandover_HCDeclUnread_AnUnreadDeclarationIsNotNone(t *testing.T) {

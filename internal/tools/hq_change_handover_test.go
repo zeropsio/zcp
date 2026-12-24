@@ -972,8 +972,7 @@ func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { re
 
 // Added work handed over while a build of the change is queued or running is
 // refused by HQ, which takes nothing of the hand-over: the agent waits for the
-// build's end and is told what the tiers were given before.
-// witness: internal/tools/hq_change_description.go | append(callerLines, carry.line)), nil, nil → callerLines), nil, nil
+// build's end.
 // witness: internal/tools/hq_change_description.go | refused.Reason == reasonBuildOpen { → refused.Reason == "" {
 func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T) {
 	t.Parallel()
@@ -990,31 +989,32 @@ func TestDescribeChange_HCScopeBuild_AddedWorkWaitsForTheOpenBuild(t *testing.T)
 			t.Fatalf("handover %v during a build = %s; want PREREQUISITE_MISSING saying to wait for the build", input["handoverScope"], body)
 		}
 	}
+}
 
-	t.Run("what the tiers were given is said", func(t *testing.T) {
-		t.Parallel()
-		lab, client := draftValuesLab(t)
-		lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
-		if _, text, failed := lab.openChangeFrom("words", "Show the words"); failed {
-			t.Fatal(text)
+// witness: internal/tools/hq_change_description.go | append(callerLines, carry.line)), nil, nil → callerLines), nil, nil
+func TestDescribeChange_HCBuildTiers_ARefusedHandoverSaysWhatTheTiersWereGiven(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
+	if _, text, failed := lab.openChangeFrom("words", "Show the words"); failed {
+		t.Fatal(text)
+	}
+	lab.snapshotMate(t.Context())
+	answered := lab.hq.http.Transport
+	lab.hq.http.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPatch {
+			return taskOpenAnswer(http.StatusConflict, hqtest.Change(t, "edit.scope-build-open")), nil
 		}
-		lab.snapshotMate(t.Context())
-		answered := lab.hq.http.Transport
-		lab.hq.http.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
-			if req.Method == http.MethodPatch {
-				return taskOpenAnswer(http.StatusConflict, hqtest.Change(t, "edit.scope-build-open")), nil
-			}
-			return cmp.Or(answered, http.DefaultTransport).RoundTrip(req)
-		})
-		res, _, err := handleDescribeChange(t.Context(), lab.hq.client(), ops.LeaseDeps{SSH: lab.ssh, StateDir: lab.stateDir, GitRelay: lab.gitRelay, Client: client}, lab.rt,
-			serverWork{schemas: lab.schemas}, WorkflowInput{Branch: "words", Description: describedWords, Handover: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if body := resultText(t, res); !res.IsError || !strings.Contains(body, "HQ took nothing of the hand-over") || !strings.Contains(body, "API_SHARED_SECRET") {
-			t.Fatalf("handover during a build = %s, want what the tiers were given", body)
-		}
+		return answered.RoundTrip(req)
 	})
+	res, _, err := handleDescribeChange(t.Context(), lab.hq.client(), ops.LeaseDeps{SSH: lab.ssh, StateDir: lab.stateDir, GitRelay: lab.gitRelay, Client: client}, lab.rt,
+		serverWork{schemas: lab.schemas}, WorkflowInput{Branch: "words", Description: describedWords, Handover: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := resultText(t, res); !res.IsError || !strings.Contains(body, "HQ took nothing of the hand-over") || !strings.Contains(body, "API_SHARED_SECRET") {
+		t.Fatalf("handover during a build = %s, want what the tiers were given", body)
+	}
 }
 
 // HC-CHECKEDCOPIES: a Draft over two repositories is checked in both copies,
