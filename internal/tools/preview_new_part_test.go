@@ -484,6 +484,7 @@ func TestPreviewTake_NPRepairedPair_ADraftRepairingMainsPairStandsInFromItsHead(
 // witness: internal/tools/review_build_take.go | if err == nil && body == "" { → if err == nil && body == "" && false {
 // witness: internal/tools/review_build_take.go | changes: !reflect.DeepEqual(setup, onMain) || → changes: setup != nil ||
 func TestPreviewTake_NPUnbornStage_ThePartIsBuiltFromTheSetupItsCopyRuns(t *testing.T) {
+	requireGitForLab(t)
 	t.Parallel()
 	site := func(bindings []previewBinding) *platform.ServiceStack {
 		if i := slices.IndexFunc(bindings, func(b previewBinding) bool { return b.part.Part == "sitestage" }); i >= 0 {

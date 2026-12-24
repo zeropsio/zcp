@@ -92,6 +92,7 @@ func TestHandoverTiers_HCIncludes_OneMergeLandsAnIncludedPartsEntries(t *testing
 // witness: internal/tools/draft_includes.go | numbers = *combine → numbers = []int{1}
 // witness: internal/tools/draft_includes.go | c.State == hq.ChangeOpen && → c.State != "" &&
 func TestHandoverIncludes_HCIncludes_EntriesStayWithAChangeTheDraftDoesNotBring(t *testing.T) {
+	requireGitForLab(t)
 	t.Parallel()
 	cases := []struct {
 		name string
