@@ -2,6 +2,7 @@
 
 - GL-NORECORD — A git call to an alias without a lease record is refused before reaching a container and leads with the acquire call for its pool and the caller's branch.
 - GL-RUNHERE — A `zcp run` made inside the very pool container its alias names runs the command there, in the caller's folder. Breaks: an agent working inside a copy is told nobody holds that copy, and repeats the call.
+- GL-GITHERE — A `zcp git` made inside the very pool container its alias names runs git there, in the caller's folder. Breaks: an agent working inside a copy is told nobody holds that copy, and repeats the call.
 - GL-LEASEBRANCH — A git call that would switch the lease checkout's branch is refused before reaching the container and names the acquire call for its pool. Explicit path checkouts and Git in classic dev services or temporary worktrees can still run. Breaks: the lease record and its checkout name different branches, so a draft cannot open for the new work.
 - GL-UNRELATED — A `zcp git` push HQ refuses as `unrelated_history` keeps git's own words and adds the way an existing history comes in: never pushed again, kept on GitHub by its connection and the Draft that joins both histories, elsewhere only as a new repository named before its first build. Breaks: the agent pushes the same history again, or gives up on a repository HQ would take once connected.
 - GL-TELLTASK — `zcp lease task` returns the task binding as JSON, and a missing lease or a different task is a refusal on exit 3.

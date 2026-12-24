@@ -45,6 +45,19 @@ type BrokeredGitArgs struct {
 	Rest []string
 }
 
+// Argv is git's arguments of the call.
+func (args BrokeredGitArgs) Argv() []string {
+	argv := make([]string, 0, 2+2*len(args.Config)+1+len(args.Rest))
+	if args.Dir != "" {
+		argv = append(argv, "-C", args.Dir)
+	}
+	for _, c := range args.Config {
+		argv = append(argv, "-c", c)
+	}
+	argv = append(argv, args.Subcommand)
+	return append(argv, args.Rest...)
+}
+
 // brokeredGitDirRoot is the only tree a `-C` may name: dev-side worktrees
 // live below it, and the checkout itself is reached without -C.
 const brokeredGitDirRoot = "/tmp/"
@@ -137,15 +150,6 @@ const brokeredGitScrubbedEnv = "" +
 // ash on alpine), so the script runs under /bin/sh, ShellQuoted whole as its
 // one -c argument: the login shell only splits those three words.
 func BuildBrokeredGitCommand(dir string, args BrokeredGitArgs) string {
-	argv := make([]string, 0, 2+2*len(args.Config)+1+len(args.Rest))
-	if args.Dir != "" {
-		argv = append(argv, "-C", args.Dir)
-	}
-	for _, c := range args.Config {
-		argv = append(argv, "-c", c)
-	}
-	argv = append(argv, args.Subcommand)
-	argv = append(argv, args.Rest...)
 	var b strings.Builder
 	b.WriteString(ownScopeStep(ownScopeGit))
 	b.WriteString("unset ")
@@ -153,7 +157,7 @@ func BuildBrokeredGitCommand(dir string, args BrokeredGitArgs) string {
 	b.WriteString("; cd ")
 	b.WriteString(ShellQuote(dir))
 	b.WriteString(" && GIT_TERMINAL_PROMPT=0 exec git")
-	for _, a := range argv {
+	for _, a := range args.Argv() {
 		b.WriteByte(' ')
 		b.WriteString(ShellQuote(a))
 	}

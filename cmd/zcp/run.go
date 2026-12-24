@@ -84,13 +84,8 @@ func runRun(args []string) int {
 	if err != nil {
 		cwd = ""
 	}
-	// An unread hostname names no pool container.
-	machine, err := os.Hostname()
-	if err != nil {
-		machine = ""
-	}
 	return runRunCmd(ctx, args, cwd, gitCmdDeps{
-		self:      platform.LeaseAliasOf(machine),
+		self:      thisCopy(),
 		runHere:   runHere,
 		verb:      runHostVerb(),
 		rt:        runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)),
@@ -102,13 +97,6 @@ func runRun(args []string) int {
 		stdout:    os.Stdout,
 		stderr:    os.Stderr,
 	})
-}
-
-// runHere turns this process into argv, in the caller's folder and on its
-// environment and streams. It goes through a shell because a builtin
-// (`command -v`) is a command too, as over ssh. It returns only a failure.
-func runHere(argv []string) error {
-	return syscall.Exec("/bin/sh", append([]string{"sh", "-c", `"$@"`, "sh"}, argv...), os.Environ()) //nolint:gosec // the caller's own command, each argument passed as data
 }
 
 // runRunCmd runs `zcp run` with args — everything after "run" — from cwd on
@@ -137,13 +125,8 @@ func runRunCmd(ctx context.Context, args []string, cwd string, d gitCmdDeps) int
 	if host == d.rt.ServiceName {
 		return refuse(fmt.Sprintf("%q is this container itself; %s", host, d.hostVerb().elsewhere))
 	}
-	if host == d.self {
-		// An agent inside the copy, or a script that also runs in the Mate.
-		if err := d.runHere(argv); err != nil {
-			fmt.Fprintf(d.stderr, "zcp run: start the command in %s: %v\n", host, err)
-			return gitExitFailed
-		}
-		return 0
+	if code, here := ranHere(host, argv, d); here {
+		return code
 	}
 	if d.leaseDeps != nil {
 		// The lease check and the heap ask with one client, built within the

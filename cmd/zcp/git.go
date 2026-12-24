@@ -92,7 +92,7 @@ type gitCmdDeps struct {
 	// leaseEnv is `zcp run`'s ops.LeaseEnv; nil gives a lease nothing.
 	leaseEnv func(context.Context, ops.LeaseDeps, string) (map[string]string, []string, error)
 	// self is the lease alias of the pool container this process runs in, ""
-	// anywhere else; `zcp run` runs a command for it with runHere.
+	// anywhere else; a call to it runs with runHere (ranHere).
 	self    string
 	runHere func(argv []string) error
 	stdin   io.Reader
@@ -132,6 +132,8 @@ func runGit(args []string) int {
 	defer stop()
 	lookup := mate.LiveLookup(mate.LiveEnvStorePath)
 	return runGitCmd(ctx, args, gitCmdDeps{
+		self:       thisCopy(),
+		runHere:    runHere,
 		rt:         runtime.DetectFrom(lookup),
 		stateDir:   brokeredGitStateDir(),
 		ssh:        platform.NewSystemSSHDeployer(),
@@ -201,7 +203,8 @@ func brokeredGitStateDir() string {
 // pool (a lease holds the checkout). A host the records name runs git in the
 // directory its deploys run in (a variant-B dev service: the code volume's
 // mount); a service they do not name — an unadopted one — in /var/www. A
-// lease alias is asked about first (gitLeaseTarget).
+// lease alias is asked about first (gitLeaseTarget), but the alias of the
+// very container the call is made in runs git right there (ranHere).
 //
 // In a Mate container a call to an HQ-wired pair — or to a lease of a
 // repository on the Mate's HQ, or of a pool pair wired to HQ — is relayed (ops.RunBrokeredGitRelayed): zcp answers
@@ -232,6 +235,11 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	if gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil {
 		pool, _, _ := strings.Cut(host, "-")
 		return refuse(fmt.Sprintf("Lease %s keeps the branch it was acquired for. For another branch, use zerops_lease action=acquire pool=%q branch=<branch>. To check out files, pass -- before the paths.", host, pool))
+	}
+	// HQ's git answers only from the Mate; the copy's own credential helper
+	// says so to a call that needs it.
+	if code, here := ranHere(host, append([]string{"env", "GIT_TERMINAL_PROMPT=0", "git"}, gitArgs.Argv()...), d); here {
+		return code
 	}
 	target, stop, stopped := gitTargetOf(ctx, host, d)
 	if stopped {

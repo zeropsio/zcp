@@ -102,7 +102,7 @@ func TestRunRunCmd_NoCommand_RefusedBeforeSSH(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/run.go | if host == d.self { → if false {
+// witness: cmd/zcp/this_copy.go | if host != d.self { → if true {
 func TestRunRunCmd_GLRUNHERE_InsideTheCopyItself_RunsTheCommandThere(t *testing.T) {
 	t.Parallel()
 	ssh := &fakeGitSSH{}
@@ -118,5 +118,27 @@ func TestRunRunCmd_GLRUNHERE_InsideTheCopyItself_RunsTheCommandThere(t *testing.
 	ran = nil
 	if code := runRunCmd(t.Context(), []string{"apppool-24", "npm", "test"}, "/", deps); code != gitExitRefused || ran != nil {
 		t.Errorf("another copy: exit %d, ran here %q; want a refusal", code, ran)
+	}
+}
+
+// witness: cmd/zcp/git.go | here := ranHere(host, append( → here := ranHere("", append(
+func TestRunGitCmd_GLGITHERE_InsideTheCopyItself_RunsGitThere(t *testing.T) {
+	t.Parallel()
+	ssh := &fakeGitSSH{}
+	deps, _, stderr := gitTestDeps(t.TempDir(), ssh)
+	deps.rt.ServiceName = "apppool"
+	deps.self = platform.LeaseAliasOf("node-id-23.runtime.apppool.zerops")
+	var ran []string
+	deps.runHere = func(argv []string) error { ran = argv; return nil }
+	code := runGitCmd(t.Context(), []string{"apppool-23", "-C", "/tmp/wt", "-c", "a.b=c d", "log", "-1"}, deps)
+	want := []string{"env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/tmp/wt", "-c", "a.b=c d", "log", "-1"}
+	if code != 0 || !slices.Equal(ran, want) || len(ssh.calls) != 0 {
+		t.Errorf("exit %d, ran here %q, ssh calls %+v, stderr %q; want %q here and no ssh", code, ran, ssh.calls, stderr.String(), want)
+	}
+	for _, refused := range [][]string{{"apppool-24", "status"}, {"apppool-23", "switch", "other"}} {
+		ran = nil
+		if code := runGitCmd(t.Context(), refused, deps); code != gitExitRefused || ran != nil {
+			t.Errorf("%q: exit %d, ran here %q; want a refusal", refused, code, ran)
+		}
 	}
 }
