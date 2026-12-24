@@ -136,10 +136,10 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo) (mirrorAnswer, er
 	return mirrorAnswer{
 		Requested: &mirrorRequested{Mirror: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate shows a card where they pick the GitHub account and the repository %[1]s connects to, or have a new private one made there. "+
-			"Say one sentence — that you asked them to connect %[1]s to GitHub, in the card above — and nothing about how they pick; never ask for a token or a repository address in the chat. "+
+			"Say one sentence — that you asked them to connect %[1]s to GitHub, in the card — and nothing about how they pick; never ask for a token or a repository address in the chat. "+
 			"Once connected, HQ pushes the repository to GitHub itself: never push to GitHub yourself. "+
 			"Should you no longer need it — re-planned, asked by mistake — withdraw it (`zerops_mirror action=\"withdraw\" repo=%[1]q`): Mate closes its card; never say in chat that it is outdated. "+
-			"End your turn.", req.Repo),
+			"End your turn.", req.Repo) + ops.CardPlace,
 	}, nil
 }
 

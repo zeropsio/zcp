@@ -1,0 +1,30 @@
+
+ RUN  v2.1.9 /build/source
+
+ ❯ a.test.js (1 test | 1 failed) 3ms
+   × adds the postage 3ms
+     → expected 3 to be 4 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  a.test.js > adds the postage
+AssertionError: expected 3 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ a.test.js:1:80
+      1| import {expect,test} from "vitest"; test("adds the postage", () => { e…
+       |                                                                                ^
+      2| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  23:41:04
+   Duration  199ms (transform 10ms, setup 0ms, collect 5ms, tests 3ms, environment 0ms, prepare 41ms)
+

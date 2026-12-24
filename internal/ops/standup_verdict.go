@@ -152,35 +152,31 @@ func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string
 	return cause, rebuildStep(in, leasable)
 }
 
+// failureLogDetail is the row's evidence: the line of a failed build that says
+// why, or the last lines of a container that did not start.
 func failureLogDetail(in StandupRowInput) string {
-	name := "build log"
-	lines := in.FailureLogs
+	const maxLines, maxBytes = 5, 300
+	name, lines := "runtime log", in.FailureLogs
 	if in.AppVersionStatus.Is(platform.BuildStatusDeployFailed) {
-		name = "runtime log"
+		lines = lines[max(0, len(lines)-maxLines):]
 	} else {
-		var marked []string
-		for _, line := range lines {
-			if strings.Contains(line, "❌") {
-				marked = append(marked, line)
-			}
-		}
-		if len(marked) > 0 {
-			lines = marked
+		name, lines = "build log", nil
+		if line := BuildFailureLine(in.FailureLogs); line != "" {
+			lines = []string{line}
 		}
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	const maxLines, maxBytes = 5, 300
-	var tail []string
-	for _, line := range lines[max(0, len(lines)-maxLines):] {
+	var quoted []string
+	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if len(line) > maxBytes {
 			line = strings.ToValidUTF8(line[:maxBytes], "") + "…"
 		}
-		tail = append(tail, line)
+		quoted = append(quoted, line)
 	}
-	return name + ": " + strings.Join(tail, " | ")
+	return name + ": " + strings.Join(quoted, " | ")
 }
 
 // rerunStep ends every step that changes main: no agent tool commit-deploys

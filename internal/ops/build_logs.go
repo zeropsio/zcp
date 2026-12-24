@@ -128,9 +128,11 @@ func stageServiceIDs(ctx context.Context, client platform.Client, projectID, sta
 }
 
 // FetchBuildLogTail returns the build log FetchBuildLogs returns and its last
-// n lines, with the build container's alerts kept even when they come earlier:
-// a builder the platform stopped for memory starts again in the same container,
-// and that second run's output fills the tail after the alert that says why.
+// n lines, with what says why kept even when it comes earlier: the build
+// container's alerts, since a builder the platform stopped for memory starts
+// again in the same container and its output fills the tail, and the line that
+// names the cause (BuildFailureLine), since a package manager can print its
+// whole manual after it.
 func FetchBuildLogTail(
 	ctx context.Context,
 	client platform.Client,
@@ -144,13 +146,15 @@ func FetchBuildLogTail(
 	if entries == nil {
 		return nil, nil
 	}
+	logs = messagesOf(entries)
+	_, cause := buildFailure(logs)
 	start := max(0, len(entries)-n)
 	for i, e := range entries {
-		if i >= start || e.Tag != tag {
+		if i >= start || e.Tag != tag || i == cause {
 			tail = append(tail, e.Message)
 		}
 	}
-	return messagesOf(entries), tail
+	return logs, tail
 }
 
 // fetchBuildLog is FetchBuildLogs' entries in time order, with the build's tag:

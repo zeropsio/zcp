@@ -1,0 +1,8 @@
+> php b.php
+building
+
+Fatal error: Uncaught RuntimeException: APP_KEY is not set in /build/source/b.php:1
+Stack trace:
+#0 {main}
+  thrown in /build/source/b.php on line 1
+Script php b.php handling the build event returned with error code 255

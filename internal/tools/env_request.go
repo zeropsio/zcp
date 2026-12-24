@@ -217,7 +217,7 @@ func requestedWords(req *ops.EnvRequestResult, restart string) string {
 	}
 	return fmt.Sprintf("%s Tell them in one sentence why you need it, and nothing about how they give it. Never ask for the value in the chat. "+
 		"A message of its own tells you how it ended: saved to %s, or declined. %s%s Continue with what does not need it, or end your turn.",
-		waiting, vaultPlace(req), declinedWords(req), restart)
+		waiting, vaultPlace(req), declinedWords(req), restart) + ops.CardPlace
 }
 
 // alreadyAskedWords is the agent's next step on a repeat while the ask is
@@ -227,7 +227,7 @@ func alreadyAskedWords(req *ops.EnvRequestResult, askedAt, restart string) strin
 		"Tell them in one sentence that it waits for them, never how they give it. Never ask for the value in the chat. "+
 		"A message of its own tells you how it ended: saved to %s, or declined; if one already said declined and they now want to give it, ask again with again=true. "+
 		"%s%s Continue with what does not need it, or end your turn.",
-		req.Label, req.Key, askedAt, vaultPlace(req), declinedWords(req), restart)
+		req.Label, req.Key, askedAt, vaultPlace(req), declinedWords(req), restart) + ops.CardPlace
 }
 
 // ownVaultAskWords stand where a request names what restarts once the

@@ -96,7 +96,7 @@ func TestProposeMcp_McpWoken_FinishingTheCardWakesTheAgent(t *testing.T) {
 	t.Parallel()
 	const head = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. "
 	const woken = head + "Once they finish, you are woken with which of this Mate's agents have it, so end your turn here without asking them to message you."
-	const scope = " Only this Mate is set up for now; the card tells the person so."
+	const scope = CardPlace + " Only this Mate is set up for now; the card tells the person so."
 	in := McpProposalInput{Name: "linear", Why: "w", Transport: "http", URL: "https://mcp.linear.app/mcp", Auth: "oauth"}
 	project := in
 	project.Scope = "project"
@@ -105,7 +105,7 @@ func TestProposeMcp_McpWoken_FinishingTheCardWakesTheAgent(t *testing.T) {
 		in   McpProposalInput
 		want string
 	}{
-		{name: "Mate scope", in: in, want: woken},
+		{name: "Mate scope", in: in, want: woken + CardPlace},
 		{name: "project scope", in: project, want: woken + scope},
 	}
 	for _, tt := range tests {

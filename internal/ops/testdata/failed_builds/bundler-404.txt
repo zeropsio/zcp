@@ -1,0 +1,3 @@
+Fetching gem metadata from https://rubygems.org/.
+Could not find gem 'no-such-gem-9f2c' in rubygems repository
+https://rubygems.org/ or installed locally.

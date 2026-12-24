@@ -307,9 +307,9 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 		into += " Hand work added to a Draft over with " + workflow.HandoverAddedCall("", "", "") + "."
 	}
 	if first == "" {
-		return "Say one sentence that you asked where to start in the card, then end your turn. " + answers + into
+		return "Say one sentence that you asked where to start in the card, then end your turn. " + answers + into + ops.CardPlace
 	}
-	return first + "Say that in one sentence; the card asks where the work goes. End your turn. " + answers + into
+	return first + "Say that in one sentence; the card asks where the work goes. End your turn. " + answers + into + ops.CardPlace
 }
 
 // The places of a placed card (ops.LeaseStartPlace).

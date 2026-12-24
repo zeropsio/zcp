@@ -595,3 +595,19 @@ func TestDeployEnds_DETable_EveryDoorTellsAnEndAsStored(t *testing.T) {
 	}
 	t.Logf("%s as the doors tell now:\n%s", file, now.String())
 }
+
+// witness: internal/tools/deploy_end.go | version, wholeBuildLog, lines) → version, lines, lines)
+func TestTellFailedEnd_DEWhy_ABuildsCauseIsTold(t *testing.T) {
+	t.Parallel()
+	started := "2026-12-24T22:00:00Z"
+	entry := func(line string) platform.LogEntry {
+		return platform.LogEntry{Facility: "local0", Tag: "zbuilder@av", Message: line}
+	}
+	entries := []platform.LogEntry{entry("npm error Missing: left-pad@1.3.0 from lock file"), entry("npm error Usage: npm ci"), entry("npm error Run npm help ci")}
+	d := KeptCallDeps{Client: platform.NewMock().WithLogAccess(&platform.LogAccess{URL: "https://log.example.com"}), LogFetcher: platform.NewMockLogFetcher().WithEntries(entries), ProjectID: "p1"}
+	var result ops.DeployResult
+	d.tellFailedEnd(t.Context(), &result, &platform.AppVersionEvent{ID: "av", Status: platform.BuildStatusBuildFailed.Status(), Build: &platform.BuildInfo{PipelineStart: &started}}, "", 1)
+	if want := []string{entries[0].Message, entries[2].Message}; !slices.Equal(result.BuildLogs, want) {
+		t.Errorf("build log = %q, want %q", result.BuildLogs, want)
+	}
+}

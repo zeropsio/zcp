@@ -1,0 +1,4 @@
+    Updating crates.io index
+error: no matching package named `no-such-crate-9f2c` found
+location searched: crates.io index
+required by package `a v0.1.0 (/build/source)`

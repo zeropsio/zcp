@@ -129,8 +129,11 @@ func refusedPush(stateDir, target string, attempt workflow.DeployAttempt, err er
 }
 
 // tellFailedEnd writes into result how a version that does not run ended: the
-// phase that failed, up to lines of that phase's log, and what to do next.
+// phase that failed, the last lines of that phase's log with the one that names the
+// cause, and what to do next.
 func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResult, version *platform.AppVersionEvent, configFile string, lines int) {
+	const wholeBuildLog = 200
+	var logs []string
 	phase := ops.FailedPhase(version)
 	result.Status, result.FailedPhase = version.Status.String(), string(phase)
 	switch {
@@ -141,14 +144,14 @@ func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResul
 			result.RuntimeLogsSource = "runtime_container"
 		}
 	default:
-		result.BuildLogs = ops.FetchBuildLogs(ctx, d.Client, d.LogFetcher, d.ProjectID, version, lines)
+		logs, result.BuildLogs = ops.FetchBuildLogTail(ctx, d.Client, d.LogFetcher, d.ProjectID, version, wholeBuildLog, lines)
 		if len(result.BuildLogs) > 0 {
 			result.BuildLogsSource = buildContainerSource
 		}
 	}
 	if phase != "" {
 		result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
-			Phase: ops.DeployFailurePhase(phase), BuildLogs: result.BuildLogs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
+			Phase: ops.DeployFailurePhase(phase), BuildLogs: logs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
 		})
 	}
 	result.Suggestion = deploySuggestionForStatus(version.Status)

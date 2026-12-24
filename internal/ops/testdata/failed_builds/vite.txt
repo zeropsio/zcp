@@ -1,0 +1,15 @@
+
+> a@1.0.0 build
+> npx -y vite@5 build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 3 modules transformed.
+x Build failed in 14ms
+error during build:
+Could not resolve "./gone.js" from "main.js"
+file: /build/source/main.js
+    at getRollupError (file:///home/zerops/.npm/_npx/f0388034ba404cb8/node_modules/rollup/dist/es/shared/parseAst.js:356:41)
+    at error (file:///home/zerops/.npm/_npx/f0388034ba404cb8/node_modules/rollup/dist/es/shared/parseAst.js:352:42)
+    at ModuleLoader.handleInvalidResolvedId (file:///home/zerops/.npm/_npx/f0388034ba404cb8/node_modules/rollup/dist/es/shared/node-entry.js:24041:24)
+    at file:///home/zerops/.npm/_npx/f0388034ba404cb8/node_modules/rollup/dist/es/shared/node-entry.js:24001:26

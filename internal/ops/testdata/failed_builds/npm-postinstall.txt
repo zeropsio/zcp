@@ -1,0 +1,6 @@
+npm error code 1
+npm error path /build/source/b
+npm error command failed
+npm error command sh -c node p.js
+npm error Error: the binary for linux-musl is not available
+npm error A complete log of this run can be found in: /home/zerops/.npm/_logs/2026-12-24T22_41_01_404Z-debug-0.log

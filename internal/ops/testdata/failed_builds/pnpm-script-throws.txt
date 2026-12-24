@@ -1,0 +1,22 @@
+
+> a@1.0.0 build /build/source
+> node build.js
+
+building
+/build/source/build.js:1
+console.log("building"); throw new Error("DATABASE_URL is not set")
+                         ^
+
+Error: DATABASE_URL is not set
+    at Object.<anonymous> (/build/source/build.js:1:32)
+    at Module._compile (node:internal/modules/cjs/loader:1872:14)
+    at Object..js (node:internal/modules/cjs/loader:2003:10)
+    at Module.load (node:internal/modules/cjs/loader:1594:32)
+    at Module._load (node:internal/modules/cjs/loader:1396:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.19.0
+ ELIFECYCLE  Command failed with exit code 1.
+ WARN   Local package.json exists, but node_modules missing, did you mean to install?

@@ -1,0 +1,5 @@
+ERROR: Could not find a version that satisfies the requirement no-such-package-9f2c==1.0 (from versions: none)
+
+[notice] A new release of pip is available: 26.2.1 -> 26.3.1
+[notice] To update, run: /build/source/v/bin/python3.14 -m pip install --upgrade pip
+ERROR: No matching distribution found for no-such-package-9f2c==1.0

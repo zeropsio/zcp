@@ -1128,13 +1128,13 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 	if !status.Is(platform.BuildStatusDeployFailed) {
 		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, part.svc.Name, versionID, 200)
 		if err == nil {
-			line = reviewFailureLine(lines)
+			line = ops.BuildFailureLine(lines)
 		}
 	} else {
 		created := containerCreationAnchor(&platform.AppVersionEvent{Build: part.found.build})
 		lines, err := ops.FetchVersionRuntimeLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, part.svc.ID, created)
 		if err == nil {
-			line, _ = reviewLogLines(lines)
+			line = ops.RuntimeFailureLine(lines)
 		}
 	}
 	if line != "" {
@@ -1352,60 +1352,6 @@ func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBindin
 			r.report.log(fmt.Sprintf("Preview build %s: delete %s, a part it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
 		}
 	}
-}
-
-// A build's failure can go unmarked: a line of its commands then stands for it.
-func reviewFailureLine(entries []string) string {
-	diagnostic, last := reviewLogLines(entries)
-	if diagnostic != "" {
-		return diagnostic
-	}
-	return last
-}
-
-// Build and runtime output is unstructured: the last recognizable diagnostic,
-// and the last line that is not the builder's own progress. The builder's
-// generic final wrapper is that line only when nothing else is.
-func reviewLogLines(entries []string) (diagnostic, last string) {
-	lines := strings.Split(strings.Join(entries, "\n"), "\n")
-	fallback, wrapper := "", ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if line == "" {
-			continue
-		}
-		lower := strings.ToLower(line)
-		if lower == "[build error] running build commands failed" {
-			wrapper = line
-			continue
-		}
-		if strings.HasPrefix(lower, "npm notice") || strings.HasPrefix(lower, "at ") || reviewProgressLine(line) {
-			continue
-		}
-		if fallback == "" {
-			fallback = line
-		}
-		if ops.IsErrorLogLine(line) {
-			return line, ""
-		}
-		for _, marker := range []string{"not found", "undefined", "permission denied", "out of memory", "oom alert", "oom-kill", "killed"} {
-			if strings.Contains(lower, marker) {
-				return line, ""
-			}
-		}
-	}
-	if fallback != "" {
-		return "", fallback
-	}
-	return "", wrapper
-}
-
-// reviewProgressLine names the builder's own frames, separators, command
-// headings and success marks.
-func reviewProgressLine(line string) bool {
-	return slices.ContainsFunc([]string{"✅", "━━", "┏", "┃", "┗", "▒"}, func(mark string) bool {
-		return strings.HasPrefix(line, mark)
-	})
 }
 
 // Use the existing process wait's observation of deploy so it is visible even

@@ -1,0 +1,21 @@
+
+> a@1.0.0 build
+> next build
+
+⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+   ▲ Next.js 15.1.6
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully
+   Linting and checking validity of types ...
+
+   We detected TypeScript in your project and created a tsconfig.json file for you.
+Failed to compile.
+
+./app/page.tsx:1:7
+Type error: Type 'string' is not assignable to type 'number'.
+
+[0m[31m[1m>[22m[39m[90m 1 |[39m [36mconst[39m n[33m:[39m number [33m=[39m [32m"a"[39m[33m;[39m [36mexport[39m [36mdefault[39m [36mfunction[39m [33mP[39m() { [36mreturn[39m [33m<[39m[33mp[39m[33m>[39m{n}[33m<[39m[33m/[39m[33mp[39m[33m>[39m }[0m
+[0m [90m   |[39m       [31m[1m^[22m[39m[0m
+[0m [90m 2 |[39m[0m
+Static worker exited with code: 1 and signal: null

@@ -23,7 +23,7 @@ const (
 )
 
 // ProposalNote is what every proposal result says about itself.
-const ProposalNote = "Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."
+const ProposalNote = "Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran." + CardPlace
 
 // The scopes a variable lives at.
 const (

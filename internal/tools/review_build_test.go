@@ -2018,7 +2018,7 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 		private         bool
 		runtime         []platform.LogEntry
 	}{
-		{name: "build command exits", log: "running build commands\nexit 1", want: "exit 1"},
+		{name: "build command exits", log: "┃   RUNNING BUILD.BUILDCOMMANDS    ┃\nchecking the size\nnpm error A complete log of this run can be found in: /home/zerops/.npm/_logs/debug-0.log\n━━━━  ❌ npm run build  ━━━━\n[BUILD ERROR] running build commands failed", want: "npm run build failed: checking the size"},
 		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "Error: build command returned exit 1"},
 		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "Error: " + strings.Repeat("é", 293)},
 		{name: "both environment scopes", log: "Error: " + stageValue + " and " + sharedValue + " (" + url.QueryEscape(sharedValue) + ") with " + managed + " refused",

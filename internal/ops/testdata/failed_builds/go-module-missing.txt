@@ -1,0 +1,2 @@
+main.go:3:8: no required module provides package github.com/gorilla/mux; to add it:
+	go get github.com/gorilla/mux

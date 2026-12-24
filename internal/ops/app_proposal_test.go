@@ -84,42 +84,42 @@ func TestProposeAppAction_Shape(t *testing.T) {
 			name: "an exact projectId picks one of two stages",
 			more: []AppEnvironment{{ProjectID: "pQA", Name: "qa", Kind: "stage"}},
 			in:   OrgActionInput{Kind: ProposalServiceStop, Project: "pStage", Service: "api", Reason: "unused this week"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.stop","summary":"Stop api in Client demo","reason":"unused this week","projectId":"pStage","projectName":"Client demo","serviceId":"sStageApi","serviceName":"api","params":{}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.stop","summary":"Stop api in Client demo","reason":"unused this week","projectId":"pStage","projectName":"Client demo","serviceId":"sStageApi","serviceName":"api","params":{}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "service.restart by the environment's title",
 			in:   OrgActionInput{Kind: ProposalServiceRestart, Project: "Production", Service: "api", Reason: "502s since the release"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.restart","summary":"Restart api in Production","reason":"502s since the release","projectId":"pProd","projectName":"Production","serviceId":"sApi","serviceName":"api","params":{}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.restart","summary":"Restart api in Production","reason":"502s since the release","projectId":"pProd","projectName":"Production","serviceId":"sApi","serviceName":"api","params":{}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "service.start by project and service id",
 			in:   OrgActionInput{Kind: ProposalServiceStart, Project: "pProd", Service: "sWorker", Reason: "the queue backs up"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.start","summary":"Start worker in Production","reason":"the queue backs up","projectId":"pProd","projectName":"Production","serviceId":"sWorker","serviceName":"worker","params":{}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.start","summary":"Start worker in Production","reason":"the queue backs up","projectId":"pProd","projectName":"Production","serviceId":"sWorker","serviceName":"worker","params":{}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "service.stop on stage, by its kind",
 			in:   OrgActionInput{Kind: ProposalServiceStop, Project: "stage", Service: "api", Reason: "unused this week"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.stop","summary":"Stop api in Client demo","reason":"unused this week","projectId":"pStage","projectName":"Client demo","serviceId":"sStageApi","serviceName":"api","params":{}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.stop","summary":"Stop api in Client demo","reason":"unused this week","projectId":"pStage","projectName":"Client demo","serviceId":"sStageApi","serviceName":"api","params":{}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "env.set on a service",
 			in:   OrgActionInput{Kind: ProposalEnvSet, Project: "production", Service: "api", Scope: "service", Key: "LOG_LEVEL", Value: "debug", Reason: "find the 502s"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set LOG_LEVEL on api in Production","reason":"find the 502s","projectId":"pProd","projectName":"Production","serviceId":"sApi","serviceName":"api","params":{"scope":"service","key":"LOG_LEVEL","value":"debug","secret":false,"restart":[{"serviceId":"sApi","hostname":"api"}]}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set LOG_LEVEL on api in Production","reason":"find the 502s","projectId":"pProd","projectName":"Production","serviceId":"sApi","serviceName":"api","params":{"scope":"service","key":"LOG_LEVEL","value":"debug","secret":false,"restart":[{"serviceId":"sApi","hostname":"api"}]}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "env.set on the project, by HQ's name",
 			in:   OrgActionInput{Kind: ProposalEnvSet, Project: "shop-production", Scope: "project", Key: "APP_URL", Value: "https://shop.example.com", Reason: "the new domain"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set APP_URL in Production","reason":"the new domain","projectId":"pProd","projectName":"Production","params":{"scope":"project","key":"APP_URL","value":"https://shop.example.com","secret":false}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set APP_URL in Production","reason":"the new domain","projectId":"pProd","projectName":"Production","params":{"scope":"project","key":"APP_URL","value":"https://shop.example.com","secret":false}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "env.set on the project restarts the running readers named, and names the stopped ones",
 			in:   OrgActionInput{Kind: ProposalEnvSet, Project: "production", Scope: "project", Key: "AUTH_HOSTS", Value: "shop.example.com", Reason: "sign-in on the new domain", Restart: []string{"api", "worker", " api "}},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set AUTH_HOSTS in Production","reason":"sign-in on the new domain","projectId":"pProd","projectName":"Production","params":{"scope":"project","key":"AUTH_HOSTS","value":"shop.example.com","secret":false,"restart":[{"serviceId":"sApi","hostname":"api"}],"notRunning":["worker"]}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set AUTH_HOSTS in Production","reason":"sign-in on the new domain","projectId":"pProd","projectName":"Production","params":{"scope":"project","key":"AUTH_HOSTS","value":"shop.example.com","secret":false,"restart":[{"serviceId":"sApi","hostname":"api"}],"notRunning":["worker"]}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "env.set on a stopped service restarts nothing",
 			in:   OrgActionInput{Kind: ProposalEnvSet, Project: "production", Service: "worker", Scope: "service", Key: "QUEUE", Value: "jobs", Reason: "r"},
-			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set QUEUE on worker in Production","reason":"r","projectId":"pProd","projectName":"Production","serviceId":"sWorker","serviceName":"worker","params":{"scope":"service","key":"QUEUE","value":"jobs","secret":false,"notRunning":["worker"]}},"note":"Nothing has run. The person approves or declines it on the card, which carries your reason and how it ends: never restate it or ask them to approve, and don't propose it again unless they ask. You are not told the outcome: read the state again before saying it ran."}`,
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"env.set","summary":"Set QUEUE on worker in Production","reason":"r","projectId":"pProd","projectName":"Production","serviceId":"sWorker","serviceName":"worker","params":{"scope":"service","key":"QUEUE","value":"jobs","secret":false,"notRunning":["worker"]}},"note":"` + ProposalNote + `"}`,
 		},
 	}
 	for _, tt := range tests {

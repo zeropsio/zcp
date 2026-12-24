@@ -18,7 +18,7 @@ import (
 const ProposalMcpAdd = "mcp.add"
 
 // McpProposeNote tells the agent that finishing the card wakes the conversation.
-const McpProposeNote = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. Once they finish, you are woken with which of this Mate's agents have it, so end your turn here without asking them to message you."
+const McpProposeNote = "Nothing is set up yet. The person adds it on the card and types any key there: never ask for a key in chat. Once they finish, you are woken with which of this Mate's agents have it, so end your turn here without asking them to message you." + CardPlace
 
 // McpScopeNote follows a proposal for more than this Mate: only the Mate is
 // set up for now.

@@ -1,0 +1,5 @@
+
+> a@1.0.0 build
+> echo checking the assets && exit 3
+
+checking the assets

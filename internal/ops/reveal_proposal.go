@@ -21,7 +21,7 @@ const AppEnvironmentMate = "mate"
 
 // RevealNote is what a reveal's result says: the agent never sees the value
 // and is never told it was shown.
-const RevealNote = "Nothing is shown to you, now or later: the person reveals the value on the card, on their own screen and with their own access, and you are not told they did. Never restate it, never ask them to paste the value into the chat, and don't propose it again unless they ask."
+const RevealNote = "Nothing is shown to you, now or later: the person reveals the value on the card, on their own screen and with their own access, and you are not told they did. Never restate it, never ask them to paste the value into the chat, and don't propose it again unless they ask." + CardPlace
 
 // mateProjectTitle names the Mate's own project on a card.
 const mateProjectTitle = "This Mate"

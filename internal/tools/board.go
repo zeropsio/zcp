@@ -102,7 +102,7 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 			return jsonResult(boardProposeAnswer{
 				Proposed: boardProposed{Board: proposal},
 				NextActions: proposedForWords(proposal.For.MateName) +
-					" Never start that work yourself, on no branch, and go on with what the person asked for.",
+					" Never start that work yourself, on no branch, and go on with what the person asked for." + ops.CardPlace,
 			}), nil, nil
 		}
 		if proposal.Plan == nil {
@@ -110,14 +110,14 @@ func RegisterBoard(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) {
 				Proposed: boardProposed{Board: proposal},
 				NextActions: "Nothing was written: Mate shows the task in a card in this conversation, where the person can edit the brief and put it on the board. " +
 					"Say one sentence — that you proposed it for the board, in its card — and never start that work yourself, on no branch. " +
-					"Then go on with what the person asked for.",
+					"Then go on with what the person asked for." + ops.CardPlace,
 			}), nil, nil
 		}
 		return jsonResult(boardProposeAnswer{
 			Proposed: boardProposed{Board: proposal},
 			NextActions: "Nothing was written: Mate shows the plan in one card in this conversation — its tasks, their order and what each needs — where the person can put them on the board together. " +
 				"Say one sentence — that you proposed the plan for the board, in its card — and start none of its tasks yourself, on no branch. " +
-				"Then go on with what the person asked for.",
+				"Then go on with what the person asked for." + ops.CardPlace,
 		}), nil, nil
 	})
 

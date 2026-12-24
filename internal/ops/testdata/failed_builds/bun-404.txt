@@ -1,0 +1,5 @@
+bun install v1.5.0 (9749a871a)
+Resolving dependencies
+Resolved, downloaded and extracted [1]
+error: GET https://registry.npmjs.org/no-such-package-9f2c - 404
+error: no-such-package-9f2c@^1.0.0 failed to resolve

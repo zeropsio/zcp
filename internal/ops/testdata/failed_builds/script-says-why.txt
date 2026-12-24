@@ -1,0 +1,2 @@
+checking the size
+bundle is 3 MB, the limit is 2 MB

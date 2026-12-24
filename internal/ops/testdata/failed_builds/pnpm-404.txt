@@ -1,0 +1,7 @@
+ ERR_PNPM_FETCH_404  GET https://registry.npmjs.org/no-such-package-9f2c: Not Found - 404
+
+This error happened while installing a direct dependency of /build/source
+
+no-such-package-9f2c is not in the npm registry, or you have no permission to fetch it.
+
+No authorization header was set for the request.
