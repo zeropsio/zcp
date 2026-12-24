@@ -7,3 +7,4 @@
 - WD-PAIRPUSH — A Mate's refused pair push names the stage rule; a standalone refusal keeps its direct-deploy advice.
 - WD-LEASEPUSH — A Mate's refused lease push names the stage rule and pushes through `zcp git`; a standalone refusal keeps its stage-check advice.
 - WD-TRIM — A Mate's container registers a zerops_workflow schema that accepts exactly what the full one accepts, without the clauses that offer actions a Mate refuses; every other runtime registers the full schema's bytes. Breaks: a recorded call is refused by the schema before its handler, or a Mate's agent reads offers of launch and git-push it can never use.
+- WD-RECIPE — Only a Mate's zerops_workflow description offers group-recipe and connect-computer, and it calls a scale or a new service the Mate's recipe change, never one a person reviews. Breaks: an agent in a Mate tells the person to review a change HQ lands by itself, or an agent outside a Mate calls an action that refuses.

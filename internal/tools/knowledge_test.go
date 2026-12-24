@@ -755,7 +755,7 @@ func TestKnowledgeTool_QueryCache_DeduplicatesCalls(t *testing.T) {
 }
 
 // witness: internal/tools/knowledge.go | if engine.InMate() { → if false {
-func TestKnowledgeTool_KSScope_OnlyAMatesSearchFindsAMatesPages(t *testing.T) {
+func TestKnowledgeTool_KSMate_OnlyAMatesSearchFindsAMatesPages(t *testing.T) {
 	t.Parallel()
 	store, err := knowledge.GetEmbeddedStore()
 	if err != nil {

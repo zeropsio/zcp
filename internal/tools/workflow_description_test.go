@@ -279,12 +279,13 @@ func withoutDescriptions(t *testing.T, js string) string {
 	return string(b)
 }
 
-// TestWorkflowTool_GroupRecipeDescription_NamesTheMatesRecipeChange: the
+// witness: internal/tools/workflow.go | inMate := "" → inMate := "action=\"connect-computer\""
+// TestWorkflowDescription_WDRecipe_OnlyAMateIsOfferedItsRecipeChange: the
 // description offers group-recipe's scale and service proposals as the
 // Mate's recipe change, never as a change a person reviews — HQ lands a
 // recipe change by itself unless its merge would change an environment made
 // from a tier, and the call's own answer says which.
-func TestWorkflowTool_GroupRecipeDescription_NamesTheMatesRecipeChange(t *testing.T) {
+func TestWorkflowDescription_WDRecipe_OnlyAMateIsOfferedItsRecipeChange(t *testing.T) {
 	t.Parallel()
 
 	description := workflowDescription(runtime.Info{InContainer: true, MateEnabled: true})
