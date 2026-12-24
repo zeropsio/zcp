@@ -6576,7 +6576,9 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   `startCandidates` and `newWorkStart` for the repository from the Mate's state HQ answers (§2.8).
   An explicit base decides. Otherwise no candidates or `main` starts from main, `newest` takes the
   first candidate, and `ask` takes the sole candidate when it is the author's and merges by itself.
-  The other `ask` cases return the choices in §2.8. A Mate's state HQ does not answer or a Git read that
+  The other `ask` cases return the choices in §2.8, each with the files it changes where HQ counted
+  them (HC-STARTFILES). A hand-over names the accepted changes of other Mates that share a file with
+  it (HC-SHAREDFILES). A Mate's state HQ does not answer or a Git read that
   does not answer produces no question or checkout. A branch already on origin keeps its head.
   The new branch starts from the Accepted head at its kept ref. Opening it sends `base: {number,
   version}` with the branch to HQ. If the base moved at acquire, or HQ refuses the open with
@@ -6630,8 +6632,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   derivation), says nothing was closed and that calling again will not help until the access is
   back, and never advises a retry. A change another open change holds (`409 conflict/change_held`)
   or a task holds (`change_on_task`) is a final answer too: the first names the holder from the
-  Mate's state and says HQ closes the change as carried when the holder is merged, the second links
-  to the review for a person (HC-HELDCLOSE)
+  refusal, else the Mate's state, says HQ closes the change as carried when the holder is merged and
+  offers a person's drop only while the holder is not accepted; the second links to the review for a person (HC-HELDCLOSE)
   (`TestCloseChange_RefusedKey_SaysSoAndNoRetry`, `TestCloseChange_OwnByBranch`,
   `TestCloseChange_NamesItsBranch`,
   `TestClient_CloseChange_PostsTheCloseOfTheMatesOwnChange`). The refusal past five open changes

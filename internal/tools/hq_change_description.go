@@ -748,7 +748,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// The ledger is only as fresh as the last read of the Mate's state, and
 	// words are never put on a change that merged or closed in between:
 	// they were written for it, and the next change is another.
-	read := hqc.ReadMate(hq.MatePartChanges, hq.MatePartRepos)
+	read := hqc.ReadMate(describeParts(input.Handover.Bool())...)
 	state, stateErr := target.readState(read)
 	if stateErr != nil {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(describedWhere(target), stateErr)}), nil, nil
@@ -889,7 +889,11 @@ func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	}
 	checked, err := handoverCopiesRefusal(ctx, deps, target, number, copies,
 		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts})
-	return ask, checked, err
+	if err != nil {
+		return ask, checked, err
+	}
+	checked.reply += sharedFilesWords(ctx, deps, state, number, copies)
+	return ask, checked, nil
 }
 
 // handoverCopiesRefusal runs handoverConfigRefusal on the copy of each

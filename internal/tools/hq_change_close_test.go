@@ -208,17 +208,21 @@ func TestCloseChange_HCSlotOpen_OpensTheWaitingBranchInTheFreedSlot(t *testing.T
 // #5, which holds it, so HQ refuses the close change_held; a change on a
 // task HQ refuses change_on_task. Each answer closes nothing and says what
 // holds the change, with no retry advised.
+// witness: internal/tools/hq_change_close.go | cmp.Or(refused.HeldBy, changeHolder(state, pick.Number)) → changeHolder(state, pick.Number)
+// witness: internal/tools/hq_change_close.go | case *accepted: → case !*accepted:
 // witness: internal/tools/hq_change_close.go | if c.State == hq.ChangeOpen && slices.ContainsFunc(c.Holds, → if false && slices.ContainsFunc(c.Holds,
 func TestCloseChange_HCHeldClose_AHeldChangeIsAFinalAnswer(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		reason string
-		want   string
+		name, reason, fields string
+		want                 string
 	}{
-		{"change_held", `#5 carries the work of draft #4 on "fix-login", and HQ closes it as carried when #5 is merged`},
-		{"change_on_task", "It belongs to a task, which a person decides with the task. Ask the person to close draft #4"},
+		{"an HQ that names no holder", "change_held", "", `#5 carries the work of draft #4 on "fix-login", and HQ closes it as carried when #5 is merged: leave it open, as asking again closes nothing.`},
+		{"holder not accepted", "change_held", `,"heldBy":6,"heldByAccepted":false`, "the person can drop it in its card and its work stays in #6, but only until #6 is accepted"},
+		{"holder accepted", "change_held", `,"heldBy":6,"heldByAccepted":true`, "Do not ask the person to drop it: that would block the Merge of #6"},
+		{"on a task", "change_on_task", "", "It belongs to a task, which a person decides with the task. Ask the person to close draft #4"},
 	} {
-		t.Run(tc.reason, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
 			writeWiredPair(t, stateDir, "appdev", "appdev")
@@ -227,7 +231,7 @@ func TestCloseChange_HCHeldClose_AHeldChangeIsAFinalAnswer(t *testing.T) {
 				`{"number":5,"repos":[{"repo":"appdev","head":null,"mergedSha":null,"landedHead":null}],"title":"Sign-in","state":"open","branch":"sign-in","holds":[{"number":4,"admitted":"2026-12-16T10:00:00Z"}]}]}`
 			rt := runtime.Info{OrgID: labOrg, HQ: &runtime.HQLink{Origin: "https://hq.example.invalid", ProjectID: labMate, Key: labKey,
 				StatePath: filepath.Join(t.TempDir(), "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
-			refusing := refusingDoer{status: http.StatusConflict, body: `{"code":"conflict","reason":"` + tc.reason + `"}`}
+			refusing := refusingDoer{status: http.StatusConflict, body: `{"code":"conflict","reason":"` + tc.reason + `"` + tc.fields + `}`}
 
 			res, _, err := handleCloseChange(context.Background(), refusing, ops.LeaseDeps{StateDir: stateDir}, rt, serverWork{}, WorkflowInput{Branch: "fix-login"})
 			if err != nil {

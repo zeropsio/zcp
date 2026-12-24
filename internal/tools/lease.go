@@ -202,7 +202,13 @@ type leaseStartCandidate struct {
 	Title        string  `json:"title"`
 	AuthorUserID *string `json:"authorUserId"`
 	AcceptedAt   string  `json:"acceptedAt"`
+	// Files and FilesCut answer the agent alone: the card carries neither.
+	Files    []string `json:"files,omitempty"`
+	FilesCut bool     `json:"filesCut,omitempty"`
 }
+
+// startFilesShown is how many paths of a candidate its answer lists.
+const startFilesShown = 40
 
 type leaseStartChoices struct {
 	Repo       string                `json:"repo"`
@@ -214,15 +220,19 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 		return leaseIntoAnswer(*offer.Into)
 	}
 	choices := leaseStartChoices{Repo: offer.Repo, Candidates: make([]leaseStartCandidate, 0, len(offer.Candidates))}
+	toAgent := offer.Ask == nil
 	for _, c := range offer.Candidates {
-		choices.Candidates = append(choices.Candidates, leaseStartCandidate{
-			Number: c.Number, Version: c.AcceptedVersion, Title: c.Title, AuthorUserID: c.AuthorUserID, AcceptedAt: c.AcceptedAt,
-		})
+		choice := leaseStartCandidate{Number: c.Number, Version: c.AcceptedVersion, Title: c.Title, AuthorUserID: c.AuthorUserID, AcceptedAt: c.AcceptedAt}
+		if toAgent {
+			shown := min(len(c.Files), startFilesShown)
+			choice.Files, choice.FilesCut = c.Files[:shown], c.FilesTruncated || shown < len(c.Files)
+		}
+		choices.Candidates = append(choices.Candidates, choice)
 	}
 	if offer.Ask == nil {
 		return jsonResult(map[string]any{
 			"candidates":  map[string]leaseStartChoices{"start": choices},
-			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask and name the new work in a few words as work. For a listed change that touches the same files, give its number as likely and same-files as reason: the person is asked. For unrelated work, give main as likely and nothing-in-common as reason: the lease starts from main without asking anyone.`,
+			"nextActions": `If the person named the starting base, acquire again with base="main" or base={"change":number,"version":version}. Otherwise acquire again with ask and name the new work in a few words as work. A candidate's files are the paths it changes: filesCut means there are more, and no files that they were not counted. For a listed change that touches the same files, give its number as likely and same-files as reason: the person is asked. For unrelated work, give main as likely and nothing-in-common as reason: the lease starts from main without asking anyone.`,
 		})
 	}
 	likely := json.RawMessage(`"main"`)

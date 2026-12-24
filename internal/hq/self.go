@@ -114,6 +114,10 @@ type StartCandidate struct {
 	// revision past its Accepted version: building on the version misses
 	// that newer work (absent from an older HQ, read false).
 	NewerThanAccepted bool `json:"newerThanAccepted,omitempty"`
+	// Files are the paths the version changes, nil where HQ counted none;
+	// FilesTruncated is a version that changes more than Files names.
+	Files          []string `json:"files,omitempty"`
+	FilesTruncated bool     `json:"filesTruncated,omitempty"`
 }
 
 // ReleaseOffer is the release a Mate may ask its person for

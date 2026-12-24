@@ -29,6 +29,10 @@ type RefusedError struct {
 	Item *int
 	// BuildID is the open build a 409 build_open names.
 	BuildID string
+	// HeldBy is the change a 409 change_held names as the holder, 0 for none.
+	HeldBy int
+	// HeldByAccepted is whether that holder is Accepted, nil where HQ does not say.
+	HeldByAccepted *bool
 	// Said is the sentence HQ gives with the refusal where it gives one
 	// (forbidden/project_not_reached: who lacks access and the way on).
 	Said string
@@ -269,7 +273,8 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			return retryAfter(resp.Header.Get("Retry-After")), &UnavailableError{Code: refusal.Code, Reason: refusal.Reason}
 		}
-		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID, Said: refusal.Words}
+		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID,
+			HeldBy: refusal.HeldBy, HeldByAccepted: refusal.HeldByAccepted, Said: refusal.Words}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return 0, fmt.Errorf("hq %s: malformed answer: %w", path, err)
@@ -308,7 +313,9 @@ type refusalBody struct {
 	Reason string `json:"reason"`
 	State  string `json:"state"`
 	// Item is the index of the Try item HQ refuses (reason try_*).
-	Item    *int   `json:"item"`
-	BuildID string `json:"buildId"`
-	Words   string `json:"words"`
+	Item           *int   `json:"item"`
+	BuildID        string `json:"buildId"`
+	HeldBy         int    `json:"heldBy"`
+	HeldByAccepted *bool  `json:"heldByAccepted"`
+	Words          string `json:"words"`
 }

@@ -219,6 +219,20 @@ func ReadConfigFileBeforeBranch(ctx context.Context, d LeaseDeps, hostname, dir,
 	return string(out), nil
 }
 
+// BranchFiles are the paths commit head of the HQ repository checked out in
+// hostname's dir changes against main where its branch left it; none where
+// the two share no history, and an error where the read did not run.
+func BranchFiles(ctx context.Context, d LeaseDeps, hostname, dir, head string) ([]string, error) {
+	g := leaseGitRead + shellQuote(cmp.Or(dir, LeaseWorkDir))
+	out, err := d.gitSSH(true).ExecSSH(ctx, hostname,
+		"start=$("+g+" merge-base "+shellQuote(head)+" refs/remotes/origin/main); case $? in 0) ;; 1) exit 0;; *) exit 3;; esac; "+
+			g+" -c core.quotePath=false diff --name-only --no-renames \"$start\" "+shellQuote(head))
+	if err != nil {
+		return nil, fmt.Errorf("read the files the branch changes on %s: %w", hostname, err)
+	}
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' }), nil
+}
+
 // PublicAddressesInCode are the public addresses under label, a project's
 // subdomain label, that the files committed in hostname's dir hold: file by
 // file, each once. The zerops.yaml, the .zcp folder and Markdown are no code.
