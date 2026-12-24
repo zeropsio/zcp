@@ -68,6 +68,11 @@ func (m TierMend) In(body string) (string, error) {
 	return setTierVaultValue(body, m.from, m.Host, m.Key)
 }
 
+// Undone is body with the value main holds where the mend was made.
+func (m TierMend) Undone(body, main string) (string, error) {
+	return setTierVaultValue(body, main, m.Host, m.Key)
+}
+
 // Made reports whether body holds what the mend leaves.
 func (m TierMend) Made(body string) bool {
 	return TierVaultValue(body, m.Host, m.Key) == TierVaultValue(m.from, m.Host, m.Key) &&

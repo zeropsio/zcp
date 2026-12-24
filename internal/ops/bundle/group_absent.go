@@ -17,8 +17,8 @@ import (
 // — by a reference, an address on the project network or a public one, or the
 // hostname alone, which stands for the service here since the project runs one
 // of that name (SMTP_HOST: mailpit). A list of addresses keeps the others; any
-// other text is left whole, since a piece of a JSON text or of a connection
-// string is a value nobody wrote.
+// other text is left to the person whole, since a piece of a JSON text or of a
+// connection string is a value nobody wrote.
 //
 // A value that is nothing but the public address of what only this Mate runs is
 // the exception that asks for nothing: a link to a page of the Mate's own (the

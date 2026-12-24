@@ -252,8 +252,9 @@ type valueTier struct {
 	// stays out.
 	theirs map[branchEntry]bool
 	// mends are the values main's body holds that name a service the tier
-	// does not run (bundle.TierMends).
-	mends []bundle.TierMend
+	// does not run (bundle.TierMends); undone are those an earlier hand-over
+	// mended that are right again (tierMends).
+	mends, undone []bundle.TierMend
 }
 
 func compareEntries(a, b branchEntry) int {
@@ -330,7 +331,7 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			}
 		}
 		tier.services = lackedServices(comp, main, file.Body)
-		if tier.mends, err = tierMends(main, held, comp.tierWithout[file.Path]); err != nil {
+		if tier.mends, tier.undone, err = tierMends(main, held, file.Body, comp.tierWithout[file.Path]); err != nil {
 			return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 		}
 		for _, host := range services {
@@ -347,20 +348,44 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 }
 
 // tierMends are what main's tier holds of a service that neither it nor held,
-// the same tier on the Draft's branch, runs.
-func tierMends(main, held string, without func(string, []string) (string, string, bool)) ([]bundle.TierMend, error) {
+// the same tier on the Draft's branch, runs. undone are the values held has
+// mended although main's is right: the tier runs the service since, or composed
+// carries that value now.
+func tierMends(main, held, composed string, without func(string, []string) (string, string, bool)) (mends, undone []bundle.TierMend, err error) {
 	if without == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	branch := bundle.TierHostnames(held)
-	return bundle.TierMends(main, func(value string, runs []string) (rest, names string, public bool) {
+	mends, err = bundle.TierMends(main, func(value string, runs []string) (rest, names string, public bool) {
 		return without(value, slices.Concat(runs, branch))
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	// Each value as it would be mended if the tier ran nothing more.
+	all, err := bundle.TierMends(main, func(value string, _ []string) (rest, names string, public bool) {
+		if rest, names, public = without(value, nil); rest == value {
+			return "", "", false
+		}
+		return rest, names, public
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range all {
+		stands := slices.ContainsFunc(mends, func(other bundle.TierMend) bool { return other.Host == m.Host && other.Key == m.Key })
+		onMain := bundle.TierVaultValue(main, m.Host, m.Key)
+		rest, _, _ := without(onMain, nil)
+		if !stands && m.Made(held) && (rest != onMain || bundle.TierVaultValue(composed, m.Host, m.Key) == onMain) {
+			undone = append(undone, m)
+		}
+	}
+	return mends, undone, nil
 }
 
 // entries are the entries a hand-over may write to the tier: the variables
 // brought names, each variable and service the tier lacks, and each value main's
-// holds that it mends.
+// holds that it mends or mended.
 func (t valueTier) entries(brought map[string][]string) []branchEntry {
 	entries := map[branchEntry]bool{}
 	for _, keys := range []map[string][]string{brought, t.lacks()} {
@@ -370,7 +395,7 @@ func (t valueTier) entries(brought map[string][]string) []branchEntry {
 			}
 		}
 	}
-	for _, mend := range t.mends {
+	for _, mend := range slices.Concat(t.mends, t.undone) {
 		entries[branchEntry{mend.Host, mend.Key}] = true
 	}
 	for _, lacked := range t.services {
@@ -801,22 +826,37 @@ type draftWrite struct {
 	// mends is, by the tier's title, what main's holds that names a service
 	// the tier does not run and the Draft corrects.
 	mends map[string][]draftMend
+	// returned are the variables given back the value main holds, by tier.
+	returned []string
 }
 
-// draftMend is one value the Draft corrects in main's tier: kept is whether the
-// environment made from it holds the key, whose value then stays, written
-// whether this hand-over wrote it, and failed why zcp could not.
+// draftMend is one value the Draft corrects in main's tier.
 type draftMend struct {
 	bundle.TierMend
-	kept, written bool
-	failed        error
+	// kept: the environment made from the tier holds the key, and its value stays.
+	kept bool
+	// written: this hand-over wrote the correction, no earlier one.
+	written bool
+	// failed is why zcp could not write it.
+	failed error
 }
 
 // mend corrects in body what main's t holds of a service t does not run, and
 // keeps each for the answer: a value the branch already corrected is one, and
 // one a person wrote there is theirs. A service the branch no longer lists took
-// its values with it.
+// its values with it. A value mended before that is right again is main's.
 func (w *draftWrite) mend(t valueTier, body string, environment map[string][]string) string {
+	for _, m := range t.undone {
+		_, _, placed := (branchEntry{m.Host, m.Key}).in(body)
+		if t.theirs[branchEntry{m.Host, m.Key}] || !placed || !m.Made(body) {
+			continue
+		}
+		// An edit it refuses leaves the value for the person, as it stood.
+		if back, err := m.Undone(body, t.main); err == nil {
+			body = back
+			w.returned = append(w.returned, namedKeys([]string{m.Key})+" in "+tierTitle(t.path))
+		}
+	}
 	for _, m := range t.mends {
 		entry := branchEntry{m.Host, m.Key}
 		stands, _, placed := entry.in(body)
@@ -842,8 +882,8 @@ func (w *draftWrite) mend(t valueTier, body string, environment map[string][]str
 	return body
 }
 
-// mendedKeys are the variables the Draft corrects, by name, those this hand-over
-// wrote alone for written.
+// mendedKeys are the variables the Draft corrects, by name. With written, only
+// those this hand-over wrote.
 func (w *draftWrite) mendedKeys(written bool) []string {
 	keys := map[string]bool{}
 	for _, mends := range w.mends {
@@ -878,8 +918,10 @@ func (w *draftWrite) mendWords() string {
 				line += ": this Draft takes that address out and keeps the others."
 			case m.Public:
 				line += ": this Draft takes it out, and nobody is asked for one."
+			case m.kept && m.Host != "":
+				line += ": this Draft takes it out."
 			case m.kept:
-				line += ": this Draft takes it out, and nobody is asked for one there."
+				line += ": this Draft leaves it empty, so only an environment made later asks the person for one."
 			case m.Host != "":
 				line += fmt.Sprintf(": this Draft takes it out. Tell the person what to set there: %s. After the merge ask with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", absentInstead, m.Host, m.Key)
 			default:
@@ -890,6 +932,9 @@ func (w *draftWrite) mendWords() string {
 			}
 			said = append(said, line)
 		}
+	}
+	if len(w.returned) > 0 {
+		said = append(said, "An earlier hand-over took these out, and the environment runs the service they name now, so each is again as main holds it: "+strings.Join(w.returned, ", ")+".")
 	}
 	return strings.Join(said, " ")
 }
@@ -1068,6 +1113,8 @@ func (w *draftWrite) message() string {
 		mended = "Main's tiers gave " + strings.Join(keys, ", ") + " the address of a service the environment does not run."
 	}
 	switch {
+	case len(w.brought) == 0 && mended == "" && len(w.returned) > 0:
+		return zcpTierMessage("Give the app's environments back what main holds\n\nThe environment runs the service its value names now: " + strings.Join(w.returned, ", ") + ".")
 	case len(w.brought) == 0 && mended != "":
 		return zcpTierMessage("Take the address of a missing service out of the app's environments\n\n" + mended)
 	case len(w.brought) == 0:

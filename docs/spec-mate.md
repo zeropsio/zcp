@@ -6311,7 +6311,7 @@ A value left out is written and asked for as a secret set by hand is, empty in t
 and left out of a service's, and the header says which service it names, that it takes the address of
 what the environment uses in its place, and which variables beside it (a port, a user) were set for
 the service left out and are carried as they are. A list of addresses keeps the others; any other text
-with commas (JSON, a connection string to several hosts) is left whole. A variable
+with commas (JSON, a connection string to several hosts) is never cut: the person sets it whole. A variable
 holding only the public address of what the Mate alone runs, a link to its UI, is left out and said,
 and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
 the person (`bundle.vaultWriter.without`).
@@ -6327,6 +6327,8 @@ The answer and the change's description say what is corrected. The correction le
 - a service the tier lists itself, on `main` or on the Draft's branch, whatever this Mate's
   composition says;
 - a part the Draft takes out of the tier.
+
+The next hand-over gives a corrected value back as `main` holds it once the tier runs that service.
 
 A lone word equal to the name of a service the tier leaves out reads as its address here too, so a
 word a person puts back and merges is left for a person again by the next Draft.
