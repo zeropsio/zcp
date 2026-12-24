@@ -6324,7 +6324,8 @@ the service left out and are carried as they are. A list of addresses keeps the 
 with commas (JSON, a connection string to several hosts) is never cut: the person sets it whole. A variable
 holding only the public address of what the Mate alone runs, a link to its UI, is left out and said,
 and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
-the person (`bundle.vaultWriter.without`).
+the person (`bundle.vaultWriter.without`). It promises Mate's question only for Stage or Production that
+holds no value of that variable yet: one set there before stays, and the person is told to check it.
 
 A tier on `main` that already holds such a value, written before this rule, is corrected by the next
 hand-over of any Draft of that application, on that Draft's branch and by the same table

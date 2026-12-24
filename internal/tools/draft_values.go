@@ -1161,12 +1161,17 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 		absent := comp.sharedAbsent()
 		for _, key := range keys {
 			if value, names := absent[key]; w.byHand[key] && names {
-				fmt.Fprintf(&more, " %s names %s, a service missing in %s, so the Mates get its value and nothing is carried there. After the merge Mate itself asks the person for %s: tell the person that, and what to set there: %s.", namedKeys([]string{key}), value.names, strings.Join(value.in, " and "), strings.Join(value.asks, ", and for "), absentInstead)
+				fmt.Fprintf(&more, " %s names %s, a service missing in %s, so the Mates get its value and nothing is carried there.", namedKeys([]string{key}), value.names, strings.Join(value.in, " and "))
+				if asks, held := comp.askedAfterMerge(key, value.in); len(asks) > 0 {
+					fmt.Fprintf(&more, " After the merge Mate itself asks the person for %s: tell the person that, and what to set there: %s.%s", strings.Join(asks, ", and for "), absentInstead, ownStaysWords(held))
+				} else {
+					more.WriteString(ownStaysWords(held))
+				}
 			}
 		}
 		line += more.String()
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { _, names := absent[key]; return !w.byHand[key] || names }); len(byHand) > 0 {
-			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either. If they decline one you asked for here, hand over again.", namedKeys(byHand))
+			line += comp.byHandWords(byHand)
 		}
 		said = append(said, line)
 	}
@@ -1285,25 +1290,74 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 // run takes there.
 const absentInstead = "the address of what that environment uses in its place (for a mail catcher, a real mail service, whose port and sign-in differ too)"
 
+// byHandWords says that keys, the project's variables a person set by hand,
+// are copied nowhere, and where Mate asks for them after the merge.
+func (c groupRecipeComposition) byHandWords(keys []string) string {
+	var words strings.Builder
+	fmt.Fprintf(&words, " The value of %s is set by hand and is copied nowhere.", namedKeys(keys))
+	alike := map[string][]string{}
+	for _, key := range keys {
+		asks, held := c.askedAfterMerge(key, []string{"Stage", "Production"})
+		said := ownStaysWords(held)
+		if len(asks) > 0 {
+			said = fmt.Sprintf(" After the merge Mate itself asks the person for %s: tell the person that, and promise no card.%s", strings.Join(asks, ", and for "), said)
+		}
+		alike[said] = append(alike[said], key)
+	}
+	for _, said := range slices.Sorted(maps.Keys(alike)) {
+		if len(alike) > 1 {
+			fmt.Fprintf(&words, " Of %s:", namedKeys(alike[said]))
+		}
+		words.WriteString(said)
+	}
+	words.WriteString(" If they decline one you asked for here, hand over again.")
+	return words.String()
+}
+
+// askedAfterMerge is where Mate asks the person for each of the environments
+// in's value of the project's key, and those of them that hold one already,
+// which nobody is asked for.
+func (c groupRecipeComposition) askedAfterMerge(key string, in []string) (asks, held []string) {
+	for _, of := range []struct{ tier, name, asks string }{
+		{hq.RecipeTierStage, "Stage", "Stage's, on Stage"},
+		{hq.RecipeTierProduction, "Production", "Production's in the release review, which waits for it"},
+	} {
+		if !slices.Contains(in, of.name) {
+			continue
+		}
+		if holds, _ := c.environmentHolds(of.tier, branchEntry{key: key}); holds {
+			held = append(held, of.name)
+			continue
+		}
+		asks = append(asks, of.asks)
+	}
+	return asks, held
+}
+
+// ownStaysWords says that the environments held keep their own value, "" for
+// none.
+func ownStaysWords(held []string) string {
+	if len(held) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" The value set on %s before stays and nobody is asked for it: tell the person to check it in Zerops.", strings.Join(held, " and on "))
+}
+
 // sharedAbsentValue is a project's variable whose value names the service names,
-// which the environments in do not run, and where Mate asks for each one's.
+// which the environments in do not run.
 type sharedAbsentValue struct {
-	names    string
-	in, asks []string
+	names string
+	in    []string
 }
 
 // sharedAbsent is the project's variables a group tier leaves for a person to
 // set because their value names a service it does not run, by key.
 func (c groupRecipeComposition) sharedAbsent() map[string]sharedAbsentValue {
 	absent := map[string]sharedAbsentValue{}
-	for _, of := range []struct{ tier, name, asks string }{
-		{hq.RecipeTierStage, "Stage", "Stage's, on Stage"},
-		{hq.RecipeTierProduction, "Production", "Production's in the release review, which waits for it"},
-	} {
+	for _, of := range []struct{ tier, name string }{{hq.RecipeTierStage, "Stage"}, {hq.RecipeTierProduction, "Production"}} {
 		for _, u := range c.tierToSet[hq.RecipeTierPaths[of.tier]] {
 			if u.Host == "" && u.Names != "" {
-				value := absent[u.Key]
-				absent[u.Key] = sharedAbsentValue{u.Names, append(value.in, of.name), append(value.asks, of.asks)}
+				absent[u.Key] = sharedAbsentValue{u.Names, append(absent[u.Key].in, of.name)}
 			}
 		}
 	}

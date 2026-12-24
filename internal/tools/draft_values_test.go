@@ -17,6 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // draftValueOwn is a secret this Mate's project holds, which no tier may.
@@ -72,6 +73,48 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 	} {
 		if !strings.Contains(answer.Message, want) {
 			t.Errorf("answer = %q, want %q in it", answer.Message, want)
+		}
+	}
+}
+
+// witness: internal/tools/draft_values.go | if holds, _ := c.environmentHolds(of.tier, branchEntry{key: key}); holds { → if holds, _ := c.environmentHolds(of.tier, branchEntry{key: key}); holds && false {
+// witness: internal/tools/draft_values.go | asks, held := comp.askedAfterMerge(key, value.in); → asks, held := (groupRecipeComposition{}).askedAfterMerge(key, value.in);
+// witness: internal/tools/draft_values.go | 		if !slices.Contains(in, of.name) { → 		if false {
+func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.T) {
+	t.Parallel()
+	const stage, production = "Mate itself asks the person for Stage's, on Stage", "Production's in the release review"
+	const names = "a service missing in "
+	for name, tt := range map[string]struct {
+		held      []string
+		in        []string // the tiers whose value names a service they lack
+		want, not []string
+	}{
+		"nobody holds it":              {want: []string{stage, production}, not: []string{"before stays"}},
+		"Stage holds it":               {held: []string{hq.RecipeTierStage}, want: []string{"asks the person for " + production, "set on Stage before stays"}, not: []string{stage}},
+		"both hold it":                 {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{"set on Stage and on Production before stays"}, not: []string{"Mate itself asks"}},
+		"an address, nobody holds it":  {in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names + "Stage and Production", stage, production, absentInstead}, not: []string{"before stays"}},
+		"an address, Stage holds it":   {held: []string{hq.RecipeTierStage}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "asks the person for " + production, "set on Stage before stays"}, not: []string{stage}},
+		"an address, both hold it":     {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "set on Stage and on Production before stays"}, not: []string{"Mate itself asks"}},
+		"an address Stage alone lacks": {in: []string{hq.RecipeTierStage}, want: []string{names + "Stage,", stage}, not: []string{production}},
+	} {
+		comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{}, tierToSet: map[string][]recipe.Unset{}}
+		for _, tier := range tt.held {
+			comp.environmentKeys[hq.RecipeTierPaths[tier]] = map[string][]string{"": {"smtp_host"}}
+		}
+		for _, tier := range tt.in {
+			comp.tierToSet[hq.RecipeTierPaths[tier]] = []recipe.Unset{{Key: "SMTP_HOST", Names: "mailpit"}}
+		}
+		write := draftWrite{brought: map[string]bool{draftProject + "/SMTP_HOST": true}, byHand: map[string]bool{"SMTP_HOST": true}}
+		said := write.words("`SMTP_HOST`", draftNames{}, valueTiers{}, comp)
+		for _, want := range tt.want {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: the answer says %q, want %q in it", name, said, want)
+			}
+		}
+		for _, not := range tt.not {
+			if strings.Contains(said, not) {
+				t.Errorf("%s: the answer says %q, want no %q", name, said, not)
+			}
 		}
 	}
 }
