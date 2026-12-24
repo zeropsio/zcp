@@ -39,6 +39,7 @@ func TestToolsList_UF1_AMateIsNotOfferedFieldsItRefuses(t *testing.T) {
 		mock := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "test"}).WithServices(nil)
 		authInfo := &auth.Info{ProjectID: "p1", Key: func() string { return "test" }, APIHost: "localhost"}
 		srv := New(context.Background(), mock, authInfo, store, platform.NewMockLogFetcher(), nil, nil, tc.rt, nil)
+		t.Cleanup(srv.Stop)
 		st, ct := mcp.NewInMemoryTransports()
 		if _, err := srv.MCPServer().Connect(t.Context(), st, nil); err != nil {
 			t.Fatalf("%s: server connect: %v", tc.name, err)

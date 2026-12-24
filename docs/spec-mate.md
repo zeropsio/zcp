@@ -402,9 +402,8 @@ off and restarting is a supported operation, not a state zcp only knows how to e
 A Mate's container (`InContainer` and `MateEnabled`) sends its agent a shorter tool surface than a standalone
 zcp.
 
-- `tools/list` leaves out the zerops_workflow fields that only launch-production, prod-ops, confirm-production,
-  git-push-setup, build-integration, the recipe route and the release and pool-env outside a Mate read
-  (`UnofferedFields` in `workflow_input_trim.go`, UF-1). The registered schema keeps them, because the SDK refuses
+- `tools/list` leaves out the zerops_workflow fields that only launch-production's start, git-push-setup, build-integration, the
+  recipe route and the release and pool-env outside a Mate read (`UnofferedFields` in `workflow_input_trim.go`, UF-1). The registered schema keeps them, because the SDK refuses
   an unknown field before the handler that explains the refusal. The clauses of the kept fields that offer those
   actions go too (WD-TRIM).
 - A tool stays listed even if agents never use it: an agent does not look for a tool it cannot see. Only what a

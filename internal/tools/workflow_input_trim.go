@@ -8,9 +8,10 @@ import (
 )
 
 // mateRefusedFields are the zerops_workflow fields that only actions a Mate
-// refuses read: launch-production, prod-ops, confirm-production,
-// git-push-setup, build-integration, the recipe route, and release and
-// pool-env outside a Mate.
+// refuses read: launch-production's start, git-push-setup, build-integration,
+// the recipe route, and release and pool-env outside a Mate. prod-ops,
+// confirm-production and a launch's reset run in a Mate whose project launched
+// before it had one, so their fields stay offered.
 var mateRefusedFields = []string{
 	"launchKey",
 	"existingProdToken",
@@ -23,14 +24,11 @@ var mateRefusedFields = []string{
 	"runtimeScaling",
 	"existingProjectId",
 	"skipPipelineSetup",
-	"productionProjectName",
 	"skipStageRecommendation",
 	"managedDeps",
 	"pipelineTagRegex",
 	"keepNonHa",
 	"region",
-	"confirmFunctional",
-	"prodOperation",
 	"gitToken",
 	"remoteUrl",
 	"trackedRef",

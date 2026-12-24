@@ -43,14 +43,14 @@ previews, and the card opens your new copy until the next Accept builds it.
 
 A failed Accept calls you: its dev copies stay, so fix what the failure
 names in the Draft's dev copy (acquire the branch again when you hold none),
-verify on the dev server, commit, push and hand over. An Accept that Zerops
-did not answer ends `unavailable` and calls nobody: nothing of yours failed. The failure
+verify on the dev server, commit, push and hand over. The failure
 keeps the Accept: your handover builds the repair with no new Accept, for the
 same person, and describe-change's answer says so. A third failed build in a
 row gives the change back to the person, and a person who sends it back ends
 the kept Accept: then the handover waits for a new Accept. A handover of the
 same revision builds nothing: a cause outside the repository is repaired
-there, then handed over as an empty commit.
+there, then handed over as an empty commit. An Accept that Zerops did not
+answer ends `unavailable` and calls nobody: nothing of yours failed.
 
 A clash with `main` of a handed-over Draft or an accepted change is yours: HQ
 tells this Mate as soon as it finds it, with nobody pressing anything. In a
