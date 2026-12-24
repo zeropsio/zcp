@@ -148,7 +148,7 @@ func TestAcquireLease_SCAsk_APartsNote_IsAskedForOrKept(t *testing.T) {
 		outside    bool
 		want       string
 	}{
-		{name: "nothing said", body: unsaidYAML, want: "does not say in how many containers web may run"},
+		{name: "nothing said", body: unsaidYAML, want: "says in how many containers web may run"},
 		{name: "several", body: severalYAML, want: "web runs in several containers"},
 		{name: "one", body: oneYAML, want: "web runs in one container"},
 		{name: "a static page that says nothing", body: staticYAML},

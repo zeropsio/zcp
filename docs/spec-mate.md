@@ -3020,9 +3020,9 @@ Two containers is where an app that keeps something in memory shows it while the
 change. A main's preview held at one stays at one after its note turns to `several`, until somebody
 scales it. A scaling that fails is logged and the build goes on. The seed gives every part `several` (SC-SEED);
 code that a person brought gets no note at its birth, since nobody has read it for this. The note is written with the code
-and never costs a change of its own. Only an acquire speaks of it (SC-ASK), before the code is written:
+and never costs a change of its own. It is spoken of before the code is written: by an acquire (SC-ASK), and by the early answer of a new app's start (WB-EARLY), whose checkout is written in before any acquire:
 
-| The part's note on main | What the acquire says |
+| The part's note on main | What they say |
 |---|---|
 | none | write it in the same commit if this change writes the first build or changes the program; leave it out of a change of texts or styles, of a clash with main, and where the code does not tell |
 | `several` | what no copy may keep to itself; code a person brought that does is not reworked, the line becomes `one` |

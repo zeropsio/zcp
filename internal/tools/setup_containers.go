@@ -17,7 +17,7 @@ import (
 
 // oneCopyKeeps names what stops a part from running in several containers when
 // one copy keeps it to itself.
-const oneCopyKeeps = topology.SharedRows + ", uploads, timers or a live connection that starts by polling (Socket.IO does)"
+const oneCopyKeeps = topology.SharedRows + ", messages to other open pages, uploads, timers or a live connection that starts by polling (Socket.IO does)"
 
 // oneNoteForm is the containers note of a part that runs in one container.
 const oneNoteForm = "`# containers: one, because <what people would notice with two>`"
@@ -28,17 +28,17 @@ const containersSeveral = "`# containers: several` when no copy keeps to itself 
 
 // containersAsk asks for the containers note of setups that have none, of a
 // change to their program only.
-const containersAsk = "zerops.yaml does not say in how many containers %s may run. Only if this change writes its first build or changes its program, " +
-	"add one comment line right above its `- setup:` in the same commit: " + containersSeveral + ", else " + oneNoteForm + ". " +
+const containersAsk = "No line above its `- setup:` says in how many containers %s may run. Only if this change writes its first build or changes its program, " +
+	"add that comment line in the same commit: " + containersSeveral + ", else " + oneNoteForm + ". " +
 	"A change of texts or styles, a clash with main, or code that does not tell you: leave it out."
 
 // containersKeep says what the note several asks of the code of setups.
-const containersKeep = "%s runs in several containers, as the line above its `- setup:` in zerops.yaml says, so no copy may keep to itself " + oneCopyKeeps +
+const containersKeep = "%s runs in several containers, as the line above its `- setup:` says, so no copy may keep to itself " + oneCopyKeeps +
 	". Code you write keeps them in the database, Valkey or Object Storage, and timed work in run.crontab. If code the person brought keeps one of them in a copy, " +
 	"do not rework it: the line becomes " + oneNoteForm + " in the same commit. A change of texts or styles leaves the line alone."
 
 // containersFreed says when a setup held to one container is held no longer.
-const containersFreed = "%s runs in one container, as the line above its `- setup:` in zerops.yaml says. If this change removes the reason given there, " +
+const containersFreed = "%s runs in one container, as the line above its `- setup:` says. If this change removes the reason given there, " +
 	"the line becomes `# containers: several` in the same commit."
 
 // containersQuiet keeps a note that limits nothing new out of the person's sight.

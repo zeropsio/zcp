@@ -348,7 +348,9 @@ Markdown. Rendered as-is (after placeholder substitution). Length per atom targe
 
 ### 4.4 Placeholders
 
-Two categories:
+Three categories:
+
+**Corpus-filled** (by `LoadAtomCorpus`, the same in every answer): `{shared-rows}`, the list `topology.SharedRows`.
 
 **Envelope-filled** (substituted by the synthesizer from `StateEnvelope`):
 
