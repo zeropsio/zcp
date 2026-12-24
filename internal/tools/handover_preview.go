@@ -117,6 +117,11 @@ func (c handoverCopy) previewRefusal(ctx context.Context, body string, at topolo
 	if err != nil {
 		return err.Error() + "."
 	}
+	if i := slices.IndexFunc(servers, func(s devsup.Server) bool { return ops.StartsAboveItsPart(body, setup, s.Command, s.Cwd) }); i >= 0 {
+		dir := strings.Trim(servers[i].Cwd, "/")
+		return fmt.Sprintf("setup %s starts %q in the repository's root, and dev server %s runs it in %s/. Ship that folder's contents with `deployFiles: %s/~`, or name the folder in run.start.",
+			setup, servers[i].Command, servers[i].Name, dir, dir)
+	}
 	server, ok := devsup.PreviewServer(servers)
 	if i := slices.IndexFunc(servers, func(s devsup.Server) bool { return s.Port == stage.HTTPPort }); i >= 0 {
 		server, ok = servers[i], true

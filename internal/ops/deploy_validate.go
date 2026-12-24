@@ -531,6 +531,31 @@ func (b zeropsYmlBuild) BaseStrings() []string {
 	return yamlStrings(b.Base)
 }
 
+// StartsAboveItsPart says that setup in body starts exactly the command a dev
+// server runs in the folder dir, while its build ships dir as a folder: Zerops
+// starts it in /var/www, above the files it names. A build, init or start command
+// that names dir, and a start that names no script file (npm start, which a
+// repository's root may answer), say nothing.
+func StartsAboveItsPart(body, setup, command, dir string) bool {
+	doc, err := ParseZeropsYmlContent([]byte(body), "")
+	dir = strings.Trim(path.Clean(strings.TrimSpace(dir)), "/")
+	if err != nil || dir == "." || dir == "" {
+		return false
+	}
+	entry := doc.FindEntry(setup)
+	if entry == nil || strings.TrimSpace(entry.Run.Start) != strings.TrimSpace(command) {
+		return false
+	}
+	named := slices.Concat(entry.Build.deployFilesList(), yamlStrings(entry.Build.BuildCommands), yamlStrings(entry.Run.InitCommands))
+	if slices.ContainsFunc(named, func(s string) bool { return strings.Contains(s, dir+"/~") }) ||
+		slices.ContainsFunc(named[len(entry.Build.deployFilesList()):], func(s string) bool { return strings.Contains(s, dir) }) {
+		return false
+	}
+	return slices.ContainsFunc(strings.Fields(command), func(word string) bool {
+		return !strings.HasPrefix(word, "/") && slices.Contains([]string{".js", ".mjs", ".cjs", ".ts", ".py", ".rb", ".php"}, path.Ext(word))
+	})
+}
+
 // hasZscNoop returns true if buildCommands contains "zsc noop".
 func (b zeropsYmlBuild) hasZscNoop() bool {
 	switch v := b.BuildCommands.(type) {
