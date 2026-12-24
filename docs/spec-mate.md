@@ -1589,9 +1589,11 @@ New envelope keys follow the field order in §2.8a.3.
 
 The file sits beside `zerops.yml` in the repo root (variant A: `/var/www`; variant B: the shared
 volume, e.g. `/var/www/ws`). It changes only when the **declared set** or one of its specs changes.
-Starting or stopping an existing entry never writes it; a classic first start may add its first
-entry. A lease's undeclared start adds its pool's first Preview server; once that server is declared,
-other servers started in its leases are container-local runtime entries.
+A start or stop of an entry as it is declared never writes it; on a classic dev service a start with
+another command, port or folder does. A lease's start writes it in one case, to add its pool's first
+Preview server. Any other server a lease starts is a container-local runtime entry, and another
+command for a declared one is that copy's own run (*`run`* below), so trying a command dirties no
+tracked file (`TestDevServer_DSLeaseRun_ACommandStaysInItsCopy`).
 
 ```json
 {
@@ -1765,6 +1767,8 @@ lost on a redeploy — which is exactly the start-up rule below.
 }
 ```
 
+- `replaces`, on a declared server, is the entry this copy runs its own `command`, `cwd` and
+  `healthPath` instead of (`run` below). It is gone once the copy runs the declaration again.
 - `desired` (`running|stopped`) is the agent's last word; `restarts` counts starts after the first
   in this state file's life; `exit` is the last end the agent did not ask for `{code, signal, at}`
   or `null`: the server ending on its own (`code` -1 and `signal` such as `SIGKILL` when a signal
@@ -1909,9 +1913,9 @@ verb is idempotent, so the caller asks `status` again.
 | `start <name>` / `stop <name>` / `restart <name>` | sets `desired` and acts; never writes the declaration. `start` and `restart` first re-read it as `reload` does, so an edited entry runs as edited; a server that re-read already restarted is not restarted again (`TestSupervisor_StartAndRestartRunTheDeclarationAsEditedWithoutAReload`) |
 | `reload` | same as `SIGHUP` |
 | `logs <name> [--lines N] [--since <cursor>]` | the tail of `logs/<name>.log`. With `--since` (capability `logs-since`): `{name, lines, cursor, dropped}`, the complete lines the log gained after an earlier `--since` answer's `cursor`, the newest `N` of them, `dropped` counting the others among its last 256 KiB; the next read starts at `cursor`, past the last complete line, so a line still being written comes whole later. A cursor of another file — empty, a log rotated away, a new `$HOME` behind the same alias — reads the log from its start (`TestLogSince_LGSince_OnlyCompleteLinesAfterTheCursor`, `TestLogSince_LGOtherFile_ReadFromItsStart`) |
-| `run --name <n> --cwd <d> [--port <p>] [--health-path <path>] -- <command>` / `rm <name>` | add / remove a `runtime` entry. Its command, cwd, port and health path live in `$HOME/.zcp/devsup/state.json`, survive a container restart and disappear with that container. A caller sends `run` or `--health-path` only when capability `run` is listed |
+| `run --name <n> --cwd <d> [--port <p>] [--health-path <path>] -- <command>` / `rm <name>` | add / remove a `runtime` entry. Its command, cwd, port and health path live in `$HOME/.zcp/devsup/state.json`, survive a container restart and disappear with that container. A caller sends `run` or `--health-path` only when capability `run` is listed. With capability `run-declared`, `run` of a declared name keeps the entry and gives this copy its own command, cwd and health path for it (`replaces`), on the entry's port alone; an edit of the entry, or a `run` equal to it, ends that (`TestOwnRun_ORCopy_ADeclaredServersRunStaysInTheCopy`, `TestOwnRun_ORNewer_TheDeclarationComesBack`, `TestOwnRun_ORPort_AnotherPortIsRefused`) |
 | `env (--set NAME=VALUE)…` / `env --clear` | replaces the env overlay with exactly the `--set` pairs (`--clear` alone: none) — it never merges, so a full set also drops whatever a previous holder left; neither flag is refused (`status` shows the overlay). A name that does not match `^[A-Za-z_][A-Za-z0-9_]*$`, or is `ZEROPS_*`, `hostname`, `serviceId`, `projectId`, `PATH` or `HOME`, is refused and changes nothing. The answer — the state, `env` included — comes as soon as the overlay is stored in `state.json`; every server started from then on (boot, `start`, `restart`, `reload`, `run`, a watched change, a retry) gets the service's environment plus the overlay. The live servers whose group started under another overlay are then restarted by the supervisor itself, one at a time a stagger apart, each with `lastRestartReason: "env changed"` — a stop's grace of up to 10 s per server could outlast `ctl`'s 60 s wait. A stopped or crashed server is not started by it, and an identical overlay restarts nothing (`TestCtl_Env_AnswersBeforeTheRestarts`, `TestCtl_Env_ReplacesTheOverlay`, `TestCtl_Env_RejectsReservedAndMalformedKeys`, `TestSupervisor_EnvOverlay_AppliedAtEveryStart`, `TestSupervisor_EnvOverlay_ChangeRestartsRunningServersOnce`, `TestSupervisor_EnvOverlay_SameOverlay_NoRestart`) |
-| `version` | `{"version":"vX.Y.Z","formats":[1],"capabilities":["env","activity","hold","logs-since","start-phase","wait","copy-state","copy-servers","run","copy-processes"],"running":{…}}`; `running` holds the same three of the supervisor that answers, absent when none does or it is too old to say; `capabilities` names the verbs, flags and answer fields an older supervisor lacks, and the behaviours a client reads off it: `env` the verb, `activity` the preview server's `previewLastConnAt`/`previewOpenConns` in `status`, `hold` the preview port of *Preview port* above, `logs-since` the `logs --since` flag, `start-phase` a starting server's `startPhase` in `status`, `wait` the bounded start wait, `copy-state` the copy state snapshot and transition wait, `copy-servers` the `copy-state --after-servers` flag, `run` the runtime entry plus its health-path flag, and `copy-processes` the copy state of a copy whose declared servers have no port read from its declared processes. An older `ctl` fails on a verb or flag it does not know, so a caller sends one only when `version` lists it, and reads such a field only then (`TestCtl_VersionNamesCapabilities`, `TestCapabilities_IncludeActivity`) |
+| `version` | `{"version":"vX.Y.Z","formats":[1],"capabilities":["env","activity","hold","logs-since","start-phase","wait","copy-state","copy-servers","run","copy-processes","run-declared"],"running":{…}}`; `running` holds the same three of the supervisor that answers, absent when none does or it is too old to say; `capabilities` names the verbs, flags and answer fields an older supervisor lacks, and the behaviours a client reads off it: `env` the verb, `activity` the preview server's `previewLastConnAt`/`previewOpenConns` in `status`, `hold` the preview port of *Preview port* above, `logs-since` the `logs --since` flag, `start-phase` a starting server's `startPhase` in `status`, `wait` the bounded start wait, `copy-state` the copy state snapshot and transition wait, `copy-servers` the `copy-state --after-servers` flag, `run` the runtime entry plus its health-path flag, `copy-processes` the copy state of a copy whose declared servers have no port read from its declared processes, and `run-declared` a `run` of a declared name. An older `ctl` fails on a verb or flag it does not know, so a caller sends one only when `version` lists it, and reads such a field only then (`TestCtl_VersionNamesCapabilities`, `TestCapabilities_IncludeActivity`) |
 
 Exit codes: `0` done, `2` no supervisor (socket absent or refused), `3` unknown name, `4` invalid
 declaration, `5` supervisor not answering (the dial timed out or found the backlog full, or no answer
@@ -1931,7 +1935,11 @@ A file missing from the checkout removed nothing by hand: no `reload` is sent an
 every server running (`TestDevServer_StatusAndLogsWithoutADeclarationFileLeaveTheRunningServersAlone`).
 On a lease whose pool already declares a Preview server, `zerops_dev_server` starts another
 undeclared server with `ctl run`, leaving the repository unchanged; later calls reuse its runtime
-command, cwd, port and health path. A supervisor that does not list capability `run` is refused with
+command, cwd, port and health path. A declared server started there with another command, cwd or
+health path runs so in that copy alone, through the same `ctl run`, and the reply names what the file
+declares; another port is refused, because the branch's other copies and its Preview call the declared
+one. A supervisor that does not list capability `run`, or `run-declared` for a declared server, is
+refused before anything changes (`TestDevServer_DSLeaseRunRefused_NothingChanges`), with
 the release and reacquire that renews it. Without a declared Preview server, the first start
 adds the server to the file under its pool (then `reload`, then `start`), as an undeclared start on a
 classic dev service does. On a

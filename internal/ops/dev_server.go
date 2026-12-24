@@ -1000,6 +1000,11 @@ func wantedServer(p DevServerParams, name string, existing devsup.Server, isDecl
 			fmt.Sprintf("Use a dev-server port outside %d through %d and open this Draft at %s.",
 				p.previewPortBase+1, p.previewPortBase+devsup.PoolContainerCeiling, address))
 	}
+	if p.lease != nil && isDeclared && want.Port != existing.Port {
+		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("Dev server %s is declared in %s on port %d, not %d", name, devsup.DeclarationPath, existing.Port, want.Port),
+			"Leave the port out, or change it in "+devsup.DeclarationPath+" and restart the server: the branch's other copies and its Preview expect it there.")
+	}
 	if want.Port == 0 && !p.NoHTTPProbe && (!isKnown || existing.Port != 0) {
 		return devsup.Server{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Invalid port %d", p.Port),
@@ -1010,10 +1015,9 @@ func wantedServer(p DevServerParams, name string, existing devsup.Server, isDecl
 
 // startDevServer asks the supervisor to start the server and waits for its
 // health probe — or, for a server without HTTP, for status after a short
-// settle. An undeclared lease server is a runtime entry in that container once
-// its pool has a declared Preview server; otherwise the first one becomes that
-// declaration. Classic and explicitly declared servers keep the repository
-// declaration.
+// settle. What a lease starts stays in its copy, so a start edits the
+// repository's declaration only on a classic dev service, or to give a pool
+// its first Preview server.
 func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID string, p DevServerParams, ds *DevServers) (*DevServerResult, error) {
 	action := strings.ToLower(p.Action)
 	if err := declarationProblem(ds); err != nil {
@@ -1048,6 +1052,10 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 	if runtimeEntry && !ds.Supervisor.Supports(devsup.CapabilityRun) {
 		return nil, leaseRuntimeUnsupported(*p.lease, ds.Supervisor)
 	}
+	ownRun := p.lease != nil && isDeclared && !existing.SameRun(want)
+	if ownRun && !ds.Supervisor.Supports(devsup.CapabilityRunDeclared) {
+		return nil, ownRunUnsupported(*p.lease, ds.Supervisor, name)
+	}
 	// A lease's servers get their values wired to the branch's leases
 	// through the supervisor's overlay before anything starts or reloads
 	// them (DP-22).
@@ -1061,19 +1069,13 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		wiring = &w
 	}
 	begun := time.Now()
-	var st devsup.State
-	if runtimeEntry {
-		args := runtimeRunArgs(want)
-		// `run` replaces a changed spec and starts a stopped runtime entry. A
-		// restart of the same spec still needs the explicit restart verb unless
-		// the overlay already restarted it in this call.
-		if action == devServerActionRestart && isKnown && existing.SameRun(want) && (wiring == nil || !wiring.restarted[name]) {
-			args = []string{devServerActionRestart, name}
-		}
-		st, err = supervisorCtl(ctx, ssh, p.Hostname, args...)
-	} else {
-		decl, changed := DeclareDevServer(ds.Declared, want)
-		if changed {
+	args := []string{devServerActionStart, name}
+	switch {
+	case runtimeEntry || ownRun:
+		args = runtimeRunArgs(want)
+	case p.lease != nil && isDeclared:
+	default:
+		if decl, changed := DeclareDevServer(ds.Declared, want); changed {
 			if err := WriteDevDeclaration(ctx, ssh, p.Hostname, p.Root, decl); err != nil {
 				return nil, err
 			}
@@ -1081,15 +1083,13 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 				return nil, err
 			}
 		}
-		// A reload restarts a server whose run changed and starts a new one, and
-		// a changed overlay one that ran under the old; a restart of any other is
-		// the supervisor's own.
-		verb := devServerActionStart
-		if action == devServerActionRestart && isDeclared && existing.SameRun(want) && (wiring == nil || !wiring.restarted[name]) {
-			verb = devServerActionRestart
-		}
-		st, err = supervisorCtl(ctx, ssh, p.Hostname, verb, name)
 	}
+	// `run` and a reload restart a server whose run changed, a changed overlay
+	// one that ran under the old; any other restart needs its own verb.
+	if action == devServerActionRestart && isKnown && existing.SameRun(want) && (wiring == nil || !wiring.restarted[name]) {
+		args = []string{devServerActionRestart, name}
+	}
+	st, err := supervisorCtl(ctx, ssh, p.Hostname, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1102,6 +1102,9 @@ func startDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client
 		}
 	} else {
 		result, err = probeStarted(ctx, ssh, ds, result, p, name, want.Port, begun)
+	}
+	if err == nil {
+		result.Message += ownRunNote(ds, name)
 	}
 	if err == nil && memoryNote != "" {
 		result.Message += "\n" + memoryNote
@@ -1136,6 +1139,26 @@ func leaseRuntimeUnsupported(lease LeaseTargetInfo, v SupervisorVersion) error {
 		fmt.Sprintf("Not starting an undeclared dev server on lease %s: pool %s runs zcp-devsup %s, whose `ctl version` does not list run.",
 			lease.Alias, lease.Pool, cmp.Or(v.Version, "of unknown version")),
 		fmt.Sprintf("Release lease %q and acquire the branch again, which runs the newest zcp-devsup its container has, then start the server.", lease.Alias))
+}
+
+// ownRunUnsupported refuses a start only a newer supervisor can keep out of
+// the branch's declaration, before any lease state changes.
+func ownRunUnsupported(lease LeaseTargetInfo, v SupervisorVersion, name string) error {
+	return platform.NewPlatformError(platform.ErrPreflightFailed,
+		fmt.Sprintf("Not starting %s with its own command on lease %s: pool %s runs zcp-devsup %s, whose `ctl version` does not list %s.",
+			name, lease.Alias, lease.Pool, cmp.Or(v.Version, "of unknown version"), devsup.CapabilityRunDeclared),
+		fmt.Sprintf("Change %s in %s and restart it, which changes it for the whole branch; or release lease %q and acquire the branch again, which runs the newest zcp-devsup its container has.", name, devsup.DeclarationPath, lease.Alias))
+}
+
+// ownRunNote tells that this copy runs name otherwise than the branch
+// declares it, and how to go back or keep it; "" when it runs the declaration.
+func ownRunNote(ds *DevServers, name string) string {
+	entry := ds.State.Servers[name].Replaces
+	if entry == nil {
+		return ""
+	}
+	return fmt.Sprintf(" Only this copy runs it so: %s is unchanged and declares `%s` in %s. Start it with that command to go back; change the file to give the branch this one.",
+		devsup.DeclarationPath, entry.Command, entry.Cwd)
 }
 
 // leaseDraftPort is the forward the supervisor reports for its preview
@@ -1511,6 +1534,7 @@ func statusDevServer(ctx context.Context, ssh SSHDeployer, p DevServerParams, ds
 	result.LogFile, result.PID, result.Restarts = server.LogPath, server.Pid, server.Restarts
 	result.LastRestartReason = server.LastRestartReason
 	defer func() {
+		result.Message += ownRunNote(ds, name)
 		if result.Restarts > 0 {
 			result.Message += fmt.Sprintf(" The supervisor has restarted it %d times.", result.Restarts)
 		}

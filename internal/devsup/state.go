@@ -137,14 +137,18 @@ type ServerState struct {
 	Source  Source  `json:"source"`
 	Desired Desired `json:"desired"`
 	Status  Status  `json:"status"`
-	// Command, Cwd, Port and HealthPath are set for runtime entries only; a declared
-	// server's are in the declaration.
+	// Command, Cwd and HealthPath are set for a runtime entry and beside
+	// Replaces, Port for a runtime entry only; another declared server's are
+	// in the declaration.
 	Command    string `json:"command,omitempty"`
 	Cwd        string `json:"cwd,omitempty"`
 	Port       int    `json:"port,omitempty"`
 	HealthPath string `json:"healthPath,omitempty"`
-	Pid        int    `json:"pid"`
-	Pgid       int    `json:"pgid"`
+	// Replaces is the declared entry this copy's own run stands in for, until
+	// that entry changes (CapabilityRunDeclared).
+	Replaces *Server `json:"replaces,omitempty"`
+	Pid      int     `json:"pid"`
+	Pgid     int     `json:"pgid"`
 	// LeaderStart is the leader's start time (/proc/<pid>/stat field 22),
 	// the identity a stop checks before it signals the group.
 	LeaderStart int64      `json:"leaderStart"`

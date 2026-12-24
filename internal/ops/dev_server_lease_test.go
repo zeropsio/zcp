@@ -597,20 +597,69 @@ func TestDevServer_LeaseDeclaresItsPoolAsService(t *testing.T) {
 	}
 }
 
-func TestDevServer_LeaseLeavesADeclaredEntryWithoutServiceAsIs(t *testing.T) {
+// witness: internal/ops/dev_server.go | case runtimeEntry || ownRun: → case runtimeEntry:
+// witness: internal/ops/dev_server.go | case p.lease != nil && isDeclared: → case false:
+// witness: internal/ops/dev_server_supervisor.go | own.Replaces != nil && own.Replaces.SameRun(s) → false
+func TestDevServer_DSLeaseRun_ACommandStaysInItsCopy(t *testing.T) {
 	t.Parallel()
 	c := devservertest.NewSupervised(previewDeclaration)
+	state := leaseState(t)
+	own := "pnpm dev --host"
+	for _, call := range []struct {
+		action, command, runs string
+		restarts              int
+	}{
+		{"start", own, own, 1},
+		{"status", "", own, 1},
+		{"start", "", own, 1},
+		{"restart", own, own, 2},
+		{"restart", "pnpm dev", "", 3},
+	} {
+		result, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
+			DevServerParams{Action: call.action, Hostname: "devpool-3", Name: "web", Command: call.command, StateDir: state})
+		if err != nil {
+			t.Fatalf("%s %q: %v", call.action, call.command, err)
+		}
+		if c.Declaration != previewDeclaration {
+			t.Fatalf("%s %q edited the repository's declaration: %s", call.action, call.command, c.Declaration)
+		}
+		if web := c.Servers["web"]; web.Command != call.runs || web.Restarts != call.restarts {
+			t.Errorf("%s %q left web on its own %q after %d restarts, want %q after %d", call.action, call.command, web.Command, web.Restarts, call.runs, call.restarts)
+		}
+		if told := strings.Contains(result.Message, devsup.DeclarationPath+" is unchanged and declares `pnpm dev`"); told != (call.runs != "") {
+			t.Errorf("%s %q answered %q; it names the declaration while the copy runs its own command, and only then", call.action, call.command, result.Message)
+		}
+	}
+}
 
-	if _, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1",
-		DevServerParams{Action: "start", Hostname: "devpool-3", Name: "web", Command: "pnpm dev --host", StateDir: leaseState(t)}); err != nil {
-		t.Fatal(err)
-	}
-	d, err := devsup.ParseDeclaration([]byte(c.Declaration))
-	if err != nil || len(d.Servers) != 1 {
-		t.Fatalf("declaration = %s (%v)", c.Declaration, err)
-	}
-	if got := d.Servers[0]; got.Command != "pnpm dev --host" || got.Service != "" {
-		t.Errorf("web = %+v, want its new command and still no service", got)
+// witness: internal/ops/dev_server.go | if ownRun && !ds.Supervisor.Supports(devsup.CapabilityRunDeclared) { → if false {
+// witness: internal/ops/dev_server.go | if p.lease != nil && isDeclared && want.Port != existing.Port { → if false {
+func TestDevServer_DSLeaseRunRefused_NothingChanges(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		older bool
+		p     DevServerParams
+	}{
+		{"an older supervisor", true, DevServerParams{Command: "pnpm dev --host"}},
+		{"another port", false, DevServerParams{Command: "pnpm dev --port 4000", Port: 4000}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := devservertest.NewSupervised(previewDeclaration)
+			if tt.older {
+				c.Capabilities = slices.DeleteFunc(c.Capabilities, func(s string) bool { return s == "run-declared" })
+			}
+			tt.p.Action, tt.p.Hostname, tt.p.Name, tt.p.StateDir = "start", "devpool-3", "web", leaseState(t)
+			_, err := ExecuteDevServer(context.Background(), c, poolClient(0), "p1", tt.p)
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || !strings.Contains(pe.Suggestion, devsup.DeclarationPath) {
+				t.Fatalf("answered %v, want a refusal whose next step is the declaration", err)
+			}
+			if web := c.Servers["web"]; c.Declaration != previewDeclaration || web.Replaces != nil || web.Restarts != 0 {
+				t.Errorf("the refused start changed the copy: %s, %+v", c.Declaration, web)
+			}
+		})
 	}
 }
 

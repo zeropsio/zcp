@@ -427,11 +427,17 @@ func (ds *DevServers) CannotRunWhatZcpWrites() string {
 	return ""
 }
 
-// Servers are the declared entries this dev service's supervisor runs: in
-// variant B the code volume's declaration also holds the other dev services',
-// and a lease's repository every part's.
+// Servers are the declared entries this dev service's supervisor runs, each as
+// this copy runs it (ServerState.Replaces). In variant B the code volume's
+// declaration also holds the other dev services', and a lease's every part's.
 func (ds *DevServers) Servers() []devsup.Server {
-	return ds.Declared.ForService(cmp.Or(ds.Service, ds.Hostname))
+	servers := ds.Declared.ForService(cmp.Or(ds.Service, ds.Hostname))
+	for i, s := range servers {
+		if own := ds.State.Servers[s.Name]; own.Replaces != nil && own.Replaces.SameRun(s) {
+			servers[i].Command, servers[i].Cwd, servers[i].HealthPath = own.Command, own.Cwd, own.HealthPath
+		}
+	}
+	return servers
 }
 
 // Server returns the declared entry named name this dev service runs:

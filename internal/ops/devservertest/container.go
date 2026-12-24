@@ -662,8 +662,12 @@ func (c *Container) ctl(command string) string {
 		if err != nil {
 			return fail(1, err.Error())
 		}
-		if state := c.Servers[spec.Name]; state != nil && state.Source == devsup.SourceDeclared {
-			return fail(1, spec.Name+" is declared")
+		if entry, ok := declared[spec.Name]; ok {
+			if !slices.Contains(c.Capabilities, devsup.CapabilityRunDeclared) || spec.Port != entry.Port {
+				return fail(1, spec.Name+" is declared")
+			}
+			c.runDeclared(entry, spec)
+			break
 		}
 		state := c.Servers[spec.Name]
 		restart := state != nil && (state.Command != spec.Command || state.Cwd != spec.Cwd || state.Port != spec.Port || state.HealthPath != spec.HealthPath)
@@ -684,6 +688,19 @@ func (c *Container) ctl(command string) string {
 		return fmt.Sprintf("zcp-devsup %s pid 1\n@@zcp-devsup ctl 0\n", c.SupervisorVersion)
 	}
 	return encode(c.state(only)) + "\n@@zcp-devsup ctl 0\n"
+}
+
+// runDeclared starts entry with the copy's own spec, dropped when it is what
+// the entry runs already.
+func (c *Container) runDeclared(entry, spec devsup.Server) {
+	own := entry
+	own.Command, own.Cwd, own.HealthPath = spec.Command, spec.Cwd, spec.HealthPath
+	c.start(entry.Name, true)
+	state := c.Servers[entry.Name]
+	state.Command, state.Cwd, state.HealthPath, state.Replaces = "", "", "", nil
+	if !own.SameRun(entry) {
+		state.Command, state.Cwd, state.HealthPath, state.Replaces = own.Command, own.Cwd, own.HealthPath, &entry
+	}
 }
 
 // runtimeSpec reads the complete `ctl run` spec from its already unquoted

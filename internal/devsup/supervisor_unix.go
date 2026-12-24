@@ -100,9 +100,13 @@ const logRotateSize = 10 << 20
 const answerProbeWait = 30 * time.Second
 
 type server struct {
-	name     string
-	spec     Server
-	source   Source
+	name   string
+	spec   Server
+	source Source
+	// entry is a declared server's entry as last read, empty until then; own
+	// is what this copy runs instead of it, nil when it runs the entry.
+	entry    Server
+	own      *ownRun
 	desired  Desired
 	g        *group
 	starting bool
@@ -251,6 +255,8 @@ func New(cfg Config) (*Supervisor, error) {
 			}
 			if p.Source == SourceRuntime {
 				sv.spec = Server{Name: name, Command: p.Command, Cwd: p.Cwd, Port: p.Port, HealthPath: p.HealthPath}
+			} else if p.Replaces != nil {
+				sv.own = &ownRun{command: p.Command, cwd: p.Cwd, healthPath: p.HealthPath, over: *p.Replaces}
 			}
 			s.servers[name] = sv
 		}
@@ -371,7 +377,7 @@ func (s *Supervisor) reconcile(boot bool) map[string]action {
 			want[name] = wanted{server: sv.spec, desired: sv.desired}
 		}
 	}
-	declared := map[string]bool{}
+	declared := map[string]Server{}
 	if err != nil {
 		s.decl.Error = err.Error()
 		s.logf("declaration: %v", err)
@@ -387,12 +393,17 @@ func (s *Supervisor) reconcile(boot bool) map[string]action {
 			s.previewName = p.Name
 		}
 		for _, spec := range mine {
-			declared[spec.Name] = true
-			desired := spec.FirstDesired()
-			if sv, ok := s.servers[spec.Name]; ok && sv.desired != "" {
-				desired = sv.desired
+			declared[spec.Name] = spec
+			desired, run := spec.FirstDesired(), spec
+			if sv, ok := s.servers[spec.Name]; ok {
+				if sv.desired != "" {
+					desired = sv.desired
+				}
+				if run, ok = sv.own.of(spec); !ok {
+					sv.own = nil
+				}
 			}
-			want[spec.Name] = wanted{server: spec, desired: desired}
+			want[spec.Name] = wanted{server: run, desired: desired}
 		}
 	}
 	have := map[string]held{}
@@ -408,8 +419,8 @@ func (s *Supervisor) reconcile(boot bool) map[string]action {
 			sv = &server{name: name}
 			s.servers[name] = sv
 		}
-		if declared[name] {
-			sv.source = SourceDeclared
+		if entry, ok := declared[name]; ok {
+			sv.source, sv.entry = SourceDeclared, entry
 		} else if sv.source == "" {
 			sv.source = SourceRuntime
 		}
@@ -1044,8 +1055,8 @@ func (s *Supervisor) Restart(name string) error {
 	return nil
 }
 
-// RunEntry adds (or replaces) a runtime entry — a server the declaration does
-// not hold, such as a crew app — and starts it.
+// RunEntry re-reads the declaration and starts spec in this copy alone: as a
+// runtime entry, or for a declared name as this copy's own run of it.
 func (s *Supervisor) RunEntry(spec Server) error {
 	norm, err := normalizeServer(spec)
 	if err != nil {
@@ -1056,24 +1067,34 @@ func (s *Supervisor) RunEntry(spec Server) error {
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
+	s.reconcile(false)
 	s.mu.Lock()
 	if s.reservesPreviewPort(norm.Port) {
 		s.mu.Unlock()
 		return fmt.Errorf("%q cannot listen on port %d reserved for a copy's preview forward", norm.Name, norm.Port)
 	}
 	sv, ok := s.servers[norm.Name]
-	if ok && sv.source == SourceDeclared {
-		s.mu.Unlock()
-		return fmt.Errorf("%q is declared in %s; it cannot also be a runtime entry", norm.Name, DeclarationPath)
-	}
-	if !ok {
+	switch {
+	case !ok:
 		sv = &server{name: norm.Name, source: SourceRuntime}
 		s.servers[norm.Name] = sv
+	case sv.source == SourceDeclared && sv.entry.Command == "":
+		s.mu.Unlock()
+		return fmt.Errorf("%q is declared in %s, which cannot be read: %s", norm.Name, DeclarationPath, s.decl.Error)
+	case sv.source == SourceDeclared:
+		own, err := newOwnRun(norm, sv.entry)
+		if err != nil {
+			s.mu.Unlock()
+			return err
+		}
+		sv.own = own
+		norm, _ = own.of(sv.entry)
 	}
 	restart := sv.g != nil && !sv.spec.SameRun(norm)
-	sv.desired = DesiredRunning
+	sv.desired, sv.starting = DesiredRunning, sv.starting || restart
 	s.mu.Unlock()
 	if restart {
+		s.persist()
 		s.stopAll([]string{norm.Name})
 	}
 	s.mu.Lock()
@@ -1087,6 +1108,7 @@ func (s *Supervisor) RunEntry(spec Server) error {
 		}
 		s.start(norm.Name, reason)
 	}
+	s.syncWatches()
 	s.persist()
 	return nil
 }
@@ -1299,6 +1321,8 @@ func (s *Supervisor) serverState(name string, sv *server, preview int) ServerSta
 	}
 	if sv.source == SourceRuntime {
 		ss.Command, ss.Cwd, ss.Port, ss.HealthPath = sv.spec.Command, sv.spec.Cwd, sv.spec.Port, sv.spec.HealthPath
+	} else if sv.own != nil {
+		ss.Command, ss.Cwd, ss.HealthPath, ss.Replaces = sv.own.command, sv.own.cwd, sv.own.healthPath, &sv.own.over
 	}
 	if sv.g != nil {
 		ss.Pid, ss.Pgid, ss.LeaderStart = sv.g.pgid, sv.g.pgid, sv.g.leaderStart

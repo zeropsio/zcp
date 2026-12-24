@@ -741,8 +741,13 @@ func TestSupervisor_ControlSocketDrivesTheServers(t *testing.T) {
 		t.Fatalf("run: %+v", resp)
 	}
 	eventually(t, "the crew app to listen", func() bool { return listening(crew) })
-	if resp := call(Request{Verb: VerbRun, Server: &Server{Name: "web", Command: "true"}}); resp.Code != CodeFailed {
-		t.Fatalf("a runtime entry replaced a declared server: %+v", resp)
+	own := r.listener("web", web).Command + " # tried here"
+	if resp := call(Request{Verb: VerbRun, Server: &Server{Name: "web", Command: own}}); resp.Code != CodeOK || mustServer(t, resp.State, "web").Command != own || mustServer(t, resp.State, "web").Replaces == nil {
+		t.Fatalf("a run of a declared server: %+v", resp)
+	}
+	eventually(t, "web to listen under its own run", func() bool { return listening(web) })
+	if resp := call(Request{Verb: VerbRun, Server: &Server{Name: "web", Command: own, Port: crew}}); resp.Code != CodeFailed {
+		t.Fatalf("a run moved a declared server's port: %+v", resp)
 	}
 	if resp := call(Request{Verb: VerbRm, Name: "crew-ada"}); resp.Code != CodeOK {
 		t.Fatalf("rm: %+v", resp)
