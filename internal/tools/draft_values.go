@@ -776,7 +776,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 			line += " A secret drawn at random is drawn anew in each."
 		}
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !w.byHand[key] }); len(byHand) > 0 {
-			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either.", namedKeys(byHand))
+			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either. If they decline one you asked for here, hand over again.", namedKeys(byHand))
 		}
 		said = append(said, line)
 	}
@@ -821,7 +821,7 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 	for _, entry := range slices.SortedFunc(maps.Keys(own), func(a, b branchEntry) int {
 		return cmp.Or(cmp.Compare(a.host, b.host), cmp.Compare(a.key, b.key))
 	}) {
-		said = append(said, ownValueWords(entry, comp.environmentHolds(hq.RecipeTierStage, entry), comp.environmentHolds(hq.RecipeTierProduction, entry)))
+		said = append(said, ownValueWords(entry, comp))
 	}
 	if named := slices.DeleteFunc(slices.Clone(declined), func(key string) bool { return !n.newly[key] || tiers.hold(key) }); len(named) > 0 {
 		said = append(said, fmt.Sprintf("The person declined %s, which this Draft's code still names: no environment gets it and nobody is asked for it. Make sure the code runs without it; if it cannot, ask again with again=true and say what fails.", namedKeys(named)))
@@ -830,8 +830,11 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 }
 
 // ownValueWords says that entry, set by hand on a service of its own, reaches
-// no other environment, and how the person is asked for it where it is not set.
-func ownValueWords(entry branchEntry, onStage, onProduction bool) string {
+// no other environment, how the person is asked for it where it is not set, and
+// where the service runs with a Shared value of that name instead.
+func ownValueWords(entry branchEntry, comp groupRecipeComposition) string {
+	onStage, sharedOnStage := comp.environmentHolds(hq.RecipeTierStage, entry)
+	onProduction, sharedOnProduction := comp.environmentHolds(hq.RecipeTierProduction, entry)
 	without, ask := "Stage, Production and every other Mate run", "After the merge ask for Stage's, and once Production has the service for Production's, with"
 	switch {
 	case onStage && onProduction:
@@ -845,13 +848,23 @@ func ownValueWords(entry branchEntry, onStage, onProduction bool) string {
 	if ask != "" {
 		words += fmt.Sprintf(" %s zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", ask, entry.host, entry.key)
 	}
+	var shared []string
+	if sharedOnStage {
+		shared = append(shared, "Stage")
+	}
+	if sharedOnProduction {
+		shared = append(shared, "Production")
+	}
+	if len(shared) > 0 {
+		words += fmt.Sprintf(" In %s the service reads the Shared %s there: if it needs another value, tell the person to add one on the service itself in Zerops.", strings.Join(shared, " and "), namedKeys([]string{entry.key}))
+	}
 	return words
 }
 
 // environmentHolds reports whether the environment made from tier holds entry
-// already; one that could not be read does not.
-func (c groupRecipeComposition) environmentHolds(tier string, entry branchEntry) bool {
-	return slices.ContainsFunc(c.environmentKeys[hq.RecipeTierPaths[tier]][entry.host], func(key string) bool { return strings.EqualFold(key, entry.key) })
+// already, as a Shared value with shared; one that could not be read does not.
+func (c groupRecipeComposition) environmentHolds(tier string, entry branchEntry) (holds, shared bool) {
+	return bundle.EnvironmentHolds(c.environmentKeys[hq.RecipeTierPaths[tier]], entry.host, entry.key)
 }
 
 // hold reports whether a tier on main holds the Shared value key.

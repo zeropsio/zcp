@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -54,12 +54,11 @@ func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult
 		if err != nil {
 			return AskHeldResult{}, err
 		}
-		keys, listed := places[asked.Service]
-		if !listed {
+		if _, listed := places[asked.Service]; !listed {
 			return AskHeldResult{}, errVariablesUnlisted
 		}
-		// A service reads the environment's Shared variables too.
-		return AskHeldResult{Held: slices.ContainsFunc(slices.Concat(keys, places[""]), func(key string) bool { return strings.EqualFold(key, asked.Key) })}, nil
+		held, _ := bundle.EnvironmentHolds(places, asked.Service, asked.Key)
+		return AskHeldResult{Held: held}, nil
 	}
 	now, err := ops.EnvRequest(ctx, deps.Client, deps.RT.ProjectID, ops.EnvRequestInput{
 		Hostname: asked.Service, Project: asked.Service == "", Key: asked.Key, Label: "Asked value", Why: "whether it is set",

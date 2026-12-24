@@ -22,7 +22,7 @@ import (
 
 // witness: internal/tools/ask_tell.go | return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil → return AskHeldResult{Held: found || ask.AnsweredBy(now)}, nil
 // witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
-// witness: internal/tools/ask_tell.go | slices.Concat(keys, places[""]) → keys
+// witness: internal/tools/ask_tell.go | bundle.EnvironmentHolds(places, asked.Service, asked.Key) → bundle.EnvironmentHolds(map[string][]string{asked.Service: places[asked.Service]}, asked.Service, asked.Key)
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	const key = "KIOSK_GOOGLE_CLIENT_ID"
 	fake, _ := appObserveHQ(t)
@@ -129,6 +129,7 @@ func TestDraftValues_DVDeclinedTold_ATellAloneTakesTheValueFromTheDraft(t *testi
 
 // witness: internal/tools/draft_values.go | if n.onMain[key] && !n.newly[key] → if false && !n.newly[key]
 // witness: internal/tools/draft_values.go | if unset.Host != "" && n.carries( → if false && n.carries(
+// witness: internal/tools/draft_values.go | if sharedOnStage { → if false && sharedOnStage {
 // witness: internal/tools/draft_values.go | case onStage: → case onStage && onProduction:
 func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
 	t.Parallel()
@@ -167,9 +168,13 @@ func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
 
 	password := branchEntry{"app", "SMTP_PASSWORD"}
 	comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{hq.RecipeTierPaths[hq.RecipeTierStage]: {"app": {"smtp_password"}}}}
-	set := ownValueWords(password, comp.environmentHolds(hq.RecipeTierStage, password), comp.environmentHolds(hq.RecipeTierProduction, password))
+	set := ownValueWords(password, comp)
 	if strings.Contains(set, "Stage") || !strings.Contains(set, "ask for Production's") {
 		t.Errorf("set on Stage since = %q, want only Production's asked for", set)
+	}
+	comp.environmentKeys[hq.RecipeTierPaths[hq.RecipeTierStage]] = map[string][]string{"app": {}, "": {"SMTP_PASSWORD"}}
+	if set := ownValueWords(password, comp); !strings.Contains(set, "In Stage the service reads the Shared") || strings.Contains(set, "ask for Stage's") {
+		t.Errorf("Shared on Stage = %q, want that value said and nobody asked for Stage's", set)
 	}
 }
 

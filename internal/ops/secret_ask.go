@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -159,14 +160,10 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 }
 
 // environmentHolds reports whether the environment projectID holds key for the
-// service hostname, or for the project with "": the service's own, or a Shared
-// one, which every service reads too (shared) and which one of the service's
-// own would replace for it. Case aside, as the platform compares keys.
+// service hostname, or for the project with "" (bundle.EnvironmentHolds). The
+// service's own keys are read first: one found there settles it.
 func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (held, shared bool, err error) {
-	in := func(serviceID string) (bool, error) {
-		keys, err := src.VariableKeys(ctx, projectID, serviceID)
-		return slices.ContainsFunc(keys, func(held string) bool { return strings.EqualFold(held, key) }), err
-	}
+	names := map[string][]string{}
 	if hostname != "" {
 		services, err := src.Services(ctx, projectID)
 		if err != nil {
@@ -176,28 +173,34 @@ func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, k
 		if i < 0 {
 			return false, false, invalid(fmt.Sprintf("no service %q there", hostname), "")
 		}
-		if own, err := in(services[i].ID); err != nil || own {
-			return own, false, err
+		if names[hostname], err = src.VariableKeys(ctx, projectID, services[i].ID); err != nil {
+			return false, false, err
+		}
+		if own, _ := bundle.EnvironmentHolds(names, hostname, key); own {
+			return true, false, nil
 		}
 	}
-	held, err = in("")
-	return held, held, err
+	if names[""], err = src.VariableKeys(ctx, projectID, ""); err != nil {
+		return false, false, err
+	}
+	held, shared = bundle.EnvironmentHolds(names, hostname, key)
+	return held, shared, nil
 }
 
 // secretHeldWords: nothing was asked, since the environment holds the key,
 // among its Shared variables with shared.
 func secretHeldWords(ask SecretAsk, shared bool) string {
-	declared := ""
+	declared, wrong := "", fmt.Sprintf("If that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. ", ask.Environment.Name)
 	switch {
 	case ask.Scope != EnvRequestScopeService:
 	case shared:
 		declared = fmt.Sprintf("It is a Shared variable there, which %s reads too. ", ask.ServiceHostname)
+		wrong = fmt.Sprintf("If %s needs another value than that, tell the person why, and that they add %s on the service %s itself in Zerops and leave the Shared one, which other services may read. ", ask.ServiceHostname, ask.Key, ask.ServiceHostname)
 	default:
 		declared = fmt.Sprintf("HQ says only the name, which may be a line of %s's zerops.yaml: check that the line reads a value that is set. ", ask.ServiceHostname)
 	}
-	return fmt.Sprintf("%s is already set in %s, so nobody was asked: an answer would replace a value in use. "+
-		"%sIf that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. "+
-		"A service reads a value set since it started only after a restart or its next deploy.", ask.Key, ask.Environment.Name, declared, ask.Environment.Name)
+	return fmt.Sprintf("%s is already set in %s, so nobody was asked: an answer would replace a value in use. %s%s"+
+		"A service reads a value set since it started only after a restart or its next deploy.", ask.Key, ask.Environment.Name, declared, wrong)
 }
 
 // The preprocessor directives a person's browser expands exactly as zParser

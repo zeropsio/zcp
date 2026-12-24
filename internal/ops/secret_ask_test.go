@@ -148,8 +148,8 @@ func TestProposeSecretAsk_RefusesWhatIsNotThere(t *testing.T) {
 // the value the environment runs on, so a key it holds opens none; names that
 // could not be read ask as if it were not held.
 // witness: internal/ops/secret_ask.go | err == nil && held { → err != nil && held {
-// witness: internal/ops/secret_ask.go | own, err := in(services[i].ID); → own, err := in("");
-// witness: internal/ops/secret_ask.go | held, err = in("") → held = hostname == ""
+// witness: internal/ops/secret_ask.go | src.VariableKeys(ctx, projectID, services[i].ID); → src.VariableKeys(ctx, projectID, "");
+// witness: internal/ops/secret_ask.go | names[""], err = src.VariableKeys(ctx, projectID, ""); → _, err = src.VariableKeys(ctx, projectID, "");
 func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 	t.Parallel()
 	project := SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}
@@ -181,6 +181,8 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 		}
 		if ofShared := tt.held && tt.keys["pStage"] != nil; ofShared != strings.Contains(got.NextActions, "a Shared variable there, which api reads too") {
 			t.Errorf("%s: %q, want a Shared key said to be one the service reads", tt.name, got.NextActions)
+		} else if ofShared == strings.Contains(got.NextActions, "change it themselves") && tt.held {
+			t.Errorf("%s: %q, want a Shared value other services read left alone", tt.name, got.NextActions)
 		}
 	}
 }

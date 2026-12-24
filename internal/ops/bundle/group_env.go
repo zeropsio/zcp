@@ -481,8 +481,7 @@ func unsetParagraph(unset []unsetValue, mate string) string {
 
 // UnsetStep is the step a pass names of the values a tier leaves for a
 // person to set (recipe.Tier.ToSet) that its environment does not hold yet
-// (held: the environment's keys by hostname, "" for the project's, matched
-// case aside as the platform compares keys; nil when nothing was read, which
+// (held, as EnvironmentHolds reads it; nil when nothing was read, which
 // keeps every value), "" when none is left: the
 // tier's header says them to whoever creates the environment, the agent asks
 // for each once the application lists it. mate names the Mate they were set
@@ -490,7 +489,7 @@ func unsetParagraph(unset []unsetValue, mate string) string {
 func UnsetStep(tier recipe.Tier, mate string, held map[string][]string) string {
 	var unset []unsetValue
 	for _, u := range tier.ToSet {
-		if !slices.ContainsFunc(held[u.Host], func(key string) bool { return strings.EqualFold(key, u.Key) }) {
+		if holds, _ := EnvironmentHolds(held, u.Host, u.Key); !holds {
 			unset = append(unset, unsetValue{owner: u.Owner, host: u.Host, key: u.Key})
 		}
 	}
@@ -499,6 +498,21 @@ func UnsetStep(tier recipe.Tier, mate string, held map[string][]string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", tier.Title, line)
+}
+
+// EnvironmentHolds reports whether an environment holds key for its service
+// host, or for its project with "": the service's own, or a Shared one, which
+// a service reads too (shared) and one of its own would replace for it. held
+// is the environment's keys by hostname, "" for the Shared ones, matched case
+// aside as the platform compares keys. Every "is it set there" asks this.
+func EnvironmentHolds(held map[string][]string, host, key string) (holds, shared bool) {
+	in := func(place string) bool {
+		return slices.ContainsFunc(held[place], func(name string) bool { return strings.EqualFold(name, key) })
+	}
+	if in(host) {
+		return true, false
+	}
+	return in(""), in("")
 }
 
 // joinAnd joins words as a sentence lists them: `A`, `A and B`, `A, B and C`.
