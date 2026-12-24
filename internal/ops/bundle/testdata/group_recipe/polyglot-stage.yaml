@@ -1,6 +1,12 @@
 # The Stage tier. One shared environment per group, fed by a branch — the
 # shape a person shows a client.
 #
+# Set SMTP_HOST in the project before this environment can work: in the Mate
+# "Queue - Kit" it names "mailpit", a service this environment does not run, so
+# its value is no use there. It takes the address of what this environment uses
+# in its place (for a mail catcher, a real mail service). Carried as set for
+# "mailpit": SMTP_PORT; correct what the replacement needs otherwise.
+#
 # zcp wrote this file from the Mate "Queue - Kit". It is the group's now: a
 # person may edit it. zcp adds only a whole tier the group repo lacks; into a
 # tier it already carries, zcp proposes only a service's scale (group-recipe
@@ -19,14 +25,14 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-kit sha256=5fc757668ce59037e6684e999a236da7c6e21cb95bc00d74b4c10177004c7d79
+# zcp-recipe: p-kit sha256=4bf982f60d714a64fbbd4d8d03a6b51968fc8b839fca5bfae744faeb5d2adc1e
 
 project:
   name: queue stage
   corePackage: LIGHT
   vault:
     API_INTERNAL_URL: http://api:3000
-    SMTP_HOST: mailpit
+    SMTP_HOST: {value: "", sensitive: true}
     SMTP_PORT: "1025"
 
 services:

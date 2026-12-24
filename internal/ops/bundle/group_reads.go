@@ -35,9 +35,8 @@ import (
 // Box nowhere — and a read by a setup the tier builds of any other service
 // the Mate's project runs that the tier does not carry refuses the whole
 // recipe (groupTierClosure): a tier on the group repository stays there. A
-// runtime's own variables never refuse it — a value the composer carries
-// knowing it points nowhere until a person sets it, such as one naming the
-// Mate's dev tooling, stays a warning. Only a hostname the project runs is a
+// runtime's own variables never refuse it: one naming a service the tier
+// leaves out is left for a person to set (group_absent.go). Only a hostname the project runs is a
 // service, so a project variable (`${zeropsSubdomainHost}`) or a group
 // environment's own runtime under its own name never is.
 //

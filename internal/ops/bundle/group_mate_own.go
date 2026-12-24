@@ -117,7 +117,7 @@ func (w mateWire) warning(host string) string {
 		why = "the person said it serves only this Mate"
 	}
 	return fmt.Sprintf(
-		"runtime %q stays on the AI Agent tier only: %s, which a stage or a production is not — a value there naming it points nowhere until a person sets it",
+		"runtime %q stays on the AI Agent tier only: %s, which a stage or a production is not — a variable naming it is left there for a person to set",
 		host, why)
 }
 

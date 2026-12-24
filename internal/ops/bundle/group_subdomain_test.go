@@ -316,21 +316,6 @@ func TestBuildGroupRecipe_MateAddress_WrittenAsTheEnvironmentsReference(t *testi
 			said: []string{"KIOSK_SERVER", "${kiosk_zeropsSubdomain}", "5173 and 5174", "one per line", "https://kiosk-${zeropsSubdomainHost}-<port>.prg1.zerops.app", "Stage and Small Production"},
 		},
 		{
-			name: "a service the group environments do not carry: the Mate's mail catcher",
-			edit: func(in *GroupRecipeInputs) {
-				in.Utilities = []GroupUtility{{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}}
-				in.ProjectHostnames = append(in.ProjectHostnames, "mailpit")
-				in.Runtimes[0].Stages[0].ServiceEnvs = append(in.Runtimes[0].Stages[0].ServiceEnvs,
-					ProjectEnvVar{Key: "MAIL_UI", Value: "https://mailpit-a012-8025.prg1.zerops.app"})
-			},
-			agentHost: "kioskstage", groupHost: "kiosk", key: "MAIL_UI",
-			agentWant: "https://mailpit-a012-8025.prg1.zerops.app", groupWant: "https://mailpit-a012-8025.prg1.zerops.app",
-			// The AI Agent tier carries the mail catcher, whose ports the
-			// recipe does not read.
-			said:   []string{"MAIL_UI", "mailpit-a012-8025.prg1.zerops.app", "AI Agent"},
-			unsaid: []string{"Stage"},
-		},
-		{
 			name:      "a URL off Zerops",
 			edit:      server("https://s.kiosk.example/api"),
 			agentHost: "agentrunner", groupHost: "agentrunner", key: "KIOSK_SERVER",

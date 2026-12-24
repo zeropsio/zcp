@@ -500,6 +500,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			Hostnames:  tier.hosts,
 			LeftOut:    tier.leftOut,
 			ToSet:      tier.toSet,
+			Links:      tier.links,
 		})
 	}
 
@@ -899,7 +900,10 @@ type groupTier struct {
 	// (utilityOut): a warning, never a required step.
 	outside map[string]string
 	// toSet is what it leaves for a person to set (recipe.Tier.ToSet).
-	toSet    []recipe.Unset
+	toSet []recipe.Unset
+	// links are the links to a page of the Mate's own it leaves out
+	// (recipe.Tier.Links).
+	links    []recipe.Unset
 	warnings []string
 	boxes    []string
 	unclosed []string
@@ -921,7 +925,7 @@ func (plan groupPlan) addressWriter(policy groupTierPolicy, promote func(string)
 	_, domain, _ := strings.Cut(strings.TrimSpace(plan.inputs.MateSubdomainHost), ".")
 	t := &tierAddresses{
 		mate: plan.mate, domain: domain, title: policy.title, promote: promote,
-		builds: map[string]addressBuild{},
+		builds: map[string]addressBuild{}, services: plan.reader,
 	}
 	if promote != nil {
 		t.renames = plan.promoter.renames
@@ -1023,6 +1027,8 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 			for _, part := range plan.parts[r.DevHostname] {
 				if part.leftOut != "" {
 					leftOut[firstNonBlank(part.stage, r.DevHostname)] = part.leftOut
+				} else if part.mateWired {
+					addresses.leavesOut(part.stage, true)
 				}
 				if part.hostname != "" && !part.mateWired {
 					halves = append(halves, half{part.hostname, part.environmentSetup, part.envs, part.facts})
@@ -1056,6 +1062,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	for _, host := range slices.Sorted(maps.Keys(outside)) {
 		warnings = append(warnings, fmt.Sprintf("%s leaves %q out: %s", policy.title, host, outside[host]))
 	}
+	plan.leaveUtilitiesOut(policy, addresses)
 	ranked, readers = append(ranked, utilities...), append(readers, utilityReaders...)
 	for _, m := range plan.managed {
 		if !policy.pairs && plan.mateOnly[m.Hostname] {
@@ -1101,15 +1108,9 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	}
 	unclosed, heldBack, renamed := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, policy.title, out, addresses.renames)
 
-	project := []yamlField{{key: "name", value: groupTierProjectName(inputs, policy)}}
-	if core := strings.TrimSpace(inputs.CorePackage); core == "LIGHT" || core == "SERIOUS" {
-		project = append(project, yamlField{key: "corePackage", value: core})
-	}
-	if vault := groupVaultFields(inputs.ProjectEnvs, addresses.writer("", "")); len(vault) > 0 {
-		project = append(project, yamlField{key: "vault", value: vault})
-	}
-
+	project := groupProjectFields(inputs, policy, addresses.writer("", ""))
 	toSet := unsetValues(policy, addresses.unset)
+	warnings = append(warnings, addresses.linkWarnings()...)
 	body, err := tierDocument{
 		header:   groupTierHeader(inputs, policy, addresses.unset),
 		project:  project,
@@ -1118,7 +1119,30 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, renamed: renamed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, renamed: renamed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+}
+
+// groupProjectFields is a tier's project: its name, its core and its vault, the
+// variables written through w.
+func groupProjectFields(inputs GroupRecipeInputs, policy groupTierPolicy, w valueWriter) []yamlField {
+	project := []yamlField{{key: "name", value: groupTierProjectName(inputs, policy)}}
+	if core := strings.TrimSpace(inputs.CorePackage); core == "LIGHT" || core == "SERIOUS" {
+		project = append(project, yamlField{key: "corePackage", value: core})
+	}
+	if vault := groupVaultFields(inputs.ProjectEnvs, w); len(vault) > 0 {
+		project = append(project, yamlField{key: "vault", value: vault})
+	}
+	return project
+}
+
+// leaveUtilitiesOut tells t each utility policy's tier leaves out for good, not
+// one a step of the Mate's brings back.
+func (plan groupPlan) leaveUtilitiesOut(policy groupTierPolicy, t *tierAddresses) {
+	for _, u := range plan.utilities {
+		if left, why, lasting := plan.utilityOut(policy, u); left && (why == "" || lasting) {
+			t.leavesOut(u.Hostname, plan.mateOnly[u.Hostname])
+		}
+	}
 }
 
 // unsetValues are the values a group tier leaves for a person to set
@@ -1131,7 +1155,7 @@ func unsetValues(policy groupTierPolicy, unset []unsetValue) []recipe.Unset {
 	}
 	values := make([]recipe.Unset, 0, len(unset))
 	for _, u := range unset {
-		values = append(values, recipe.Unset{Owner: u.owner, Host: u.host, Key: u.key})
+		values = append(values, recipe.Unset{Owner: u.owner, Host: u.host, Key: u.key, Names: u.names, Beside: u.beside})
 	}
 	return values
 }
@@ -1314,7 +1338,7 @@ func groupUtilities(in []GroupUtility, runtimes []GroupRuntime, parts map[string
 		case devOnlyUtility(u):
 			mateOnly[u.Hostname] = true
 			warnings = append(warnings, fmt.Sprintf(
-				"utility %q stays on the AI Agent tier only: it is a Mate's own dev tooling (a mail catcher, a database admin UI), which a stage or a production does not run — a value there naming it points nowhere until a person sets it",
+				"utility %q stays on the AI Agent tier only: it is a Mate's own dev tooling (a mail catcher, a database admin UI), which a stage or a production does not run — a variable naming it is left there for a person to set",
 				u.Hostname))
 		case isWired:
 			mateOnly[u.Hostname] = true

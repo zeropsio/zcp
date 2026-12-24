@@ -52,8 +52,9 @@ import (
 // of another the tier carries — to a service whose setup declares several
 // HTTP ports is kept as written and said the same way, naming the form to
 // write for the one meant, and the order still orders it. An address of a
-// service the tier does not carry is kept as it is: an address written out
-// reads nothing (spec-workflows.md §8 PS-3), what a
+// service the tier leaves out is not carried at all (valueWriter.without);
+// one of a service a step of the Mate's brings back is kept as it is: an
+// address written out reads nothing (spec-workflows.md §8 PS-3), what a
 // tier's runtimes read is the closure check's (PS-3a), and the address the
 // rewrite writes names only what the tier carries, so it adds no read.
 //
@@ -219,13 +220,16 @@ func tierSecret(env ProjectEnvVar, mate mateAddressReader) (secret, setAgain boo
 
 // valueWriter writes the variables a tier carries: which of them are secrets
 // the tier generates or leaves for a person to set, what each other value is
-// written as, whether they are the project's, and it hears of each value left
-// for a person to set (unsetValue).
+// written as, what of a value names a service the tier leaves out, whether
+// they are the project's, and it hears of each value left for a person to set
+// (unsetValue).
 type valueWriter interface {
 	secret(env ProjectEnvVar) (secret, setAgain bool)
 	write(key, value string) string
 	project() bool
-	toSet(key string)
+	without(value string) (rest, names string, public bool)
+	leftPublic(key, host string)
+	toSet(unset unsetValue)
 }
 
 // vaultWriter is the valueWriter of one owner's variables in a tier
@@ -252,9 +256,10 @@ func (w vaultWriter) project() bool { return w.owner == "" }
 
 // toSet records a value the tier leaves for a person to set — once, on the
 // write that renders the tier, never on the dry run that orders it.
-func (w vaultWriter) toSet(key string) {
+func (w vaultWriter) toSet(unset unsetValue) {
 	if !w.tier.collecting {
-		w.tier.unset = append(w.tier.unset, unsetValue{owner: w.owner, host: w.own, key: key})
+		unset.owner, unset.host = w.owner, w.own
+		w.tier.unset = append(w.tier.unset, unset)
 	}
 }
 
@@ -296,6 +301,14 @@ type tierAddresses struct {
 	builds   map[string]addressBuild
 	carried  map[string]bool
 	refHosts map[string]string
+	// services reads the project's services in a value, and absent are those
+	// the tier leaves out for good, true for what only the Mate runs
+	// (leavesOut).
+	services *serviceReader
+	absent   map[string]bool
+	// linked are the variables left out for naming one of absent by its
+	// public address alone (leftPublic).
+	linked []unsetValue
 	// collecting has write collect the public-address reads of the values it
 	// writes (reads, projectReads) and say nothing of what it keeps: the dry
 	// run the tier orders its priorities from (orderSubdomainReads).
@@ -305,8 +318,8 @@ type tierAddresses struct {
 	// kept is what the tier kept as written for a person to set.
 	kept []keptAddress
 	// unset is what the tier leaves for a person to set, a secret no tier
-	// carries and no random value serves (groupVaultFields): its header names
-	// it.
+	// carries and no random value serves or a value naming a service it leaves
+	// out (groupVaultFields): its header names it.
 	unset []unsetValue
 }
 

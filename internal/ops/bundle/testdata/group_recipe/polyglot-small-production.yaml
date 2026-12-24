@@ -1,6 +1,12 @@
 # The Small Production tier. Production: every runtime replicated, every managed
 # service highly available, shared CPU.
 #
+# Set SMTP_HOST in the project before this environment can work: in the Mate
+# "Queue - Kit" it names "mailpit", a service this environment does not run, so
+# its value is no use there. It takes the address of what this environment uses
+# in its place (for a mail catcher, a real mail service). Carried as set for
+# "mailpit": SMTP_PORT; correct what the replacement needs otherwise.
+#
 # zcp wrote this file from the Mate "Queue - Kit". It is the group's now: a
 # person may edit it. zcp adds only a whole tier the group repo lacks; into a
 # tier it already carries, zcp proposes only a service's scale (group-recipe
@@ -19,14 +25,14 @@
 # proposes it anew when that Mate's project changes shape — a part added or
 # removed, a dev pool, a runtime's type; an edit of any line makes the file the
 # group's alone.
-# zcp-recipe: p-kit sha256=184707cf4cc8eaeca71a5d30d2b8f333be435f0fc63de4261225222c3fa65f68
+# zcp-recipe: p-kit sha256=4c58f814948b6ecc7451faac1e3acea9532266e73429ffa9e7fd15a971177919
 
 project:
   name: queue production
   corePackage: LIGHT
   vault:
     API_INTERNAL_URL: http://api:3000
-    SMTP_HOST: mailpit
+    SMTP_HOST: {value: "", sensitive: true}
     SMTP_PORT: "1025"
 
 services:

@@ -82,13 +82,19 @@ type Tier struct {
 	// whose values are the Mate's own. Composed upstream with ImportYAML; the
 	// tier's header says them too.
 	ToSet []Unset
+	// Links are the variables the tier leaves out and asks nobody for: each
+	// holds the public address of Names, which only the Mate runs. Composed
+	// upstream with ImportYAML; no file carries it.
+	Links []Unset
 }
 
 // Unset is a value a tier leaves for a person to set: its key, the variable's
 // owner as the tier's header names it (`runtime "api"`) and the hostname the
-// tier runs that service under — both "" for the project's own.
+// tier runs that service under — both "" for the project's own. Names is the
+// service of the Mate's project its value names and the tier does not run, ""
+// for a secret, and Beside the keys set beside it, as a sentence lists them.
 type Unset struct {
-	Owner, Host, Key string
+	Owner, Host, Key, Names, Beside string
 }
 
 // ImportPath is the tier's import file, relative to the recipe root.

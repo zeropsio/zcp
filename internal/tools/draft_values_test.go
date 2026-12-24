@@ -41,6 +41,73 @@ func draftValuesLab(t *testing.T) (*hqLab, platform.Client) {
 	})
 }
 
+// witness: internal/tools/draft_values.go | 				if unset.Names != "" { → 				if false {
+// witness: internal/tools/draft_values.go | if value, names := absent[key]; w.byHand[key] && names { → if value, names := absent[key]; names && false {
+// witness: internal/tools/draft_values.go | links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = true → links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = false; clear(links)
+func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *testing.T) {
+	t.Parallel()
+	lab, _ := draftValuesLab(t)
+	client := recipeReconcileClient(workerStage, publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app")).
+		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).
+		WithProjectEnv([]platform.ProjectEnvVar{{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser}, {Key: "INBOX_URL", Content: "https://mailpit-a012-8025.prg1.zerops.app", Type: platform.ProjectEnvUser}}).
+		WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "MAIL_URL", Content: "smtp://mailpit:1025", Type: platform.ServiceEnvUser}})
+	lab.pushBranch("words", map[string]string{"worker.js": "send(process.env.SMTP_HOST, process.env.MAIL_URL, process.env.INBOX_URL)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Send the words"); isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client)
+
+	for tier, path := range hq.RecipeTierPaths {
+		body := lab.hq.recipeFiles("words")[path]
+		if carries := strings.Contains(body, "mailpit:1025"); carries != (tier == hq.RecipeTierMate) {
+			t.Errorf("%s holds the mail catcher's address: %v, want it in a Mate alone:\n%s", path, carries, body)
+		}
+	}
+	for _, want := range []string{
+		"`SMTP_HOST` names mailpit, a service missing in Stage and Production",
+		"`MAIL_URL` on app names mailpit, a service missing in 3 — Stage and 4 — Small Production",
+		"`INBOX_URL` holds the public address of mailpit, which only this Mate runs",
+		absentInstead,
+	} {
+		if !strings.Contains(answer.Message, want) {
+			t.Errorf("answer = %q, want %q in it", answer.Message, want)
+		}
+	}
+}
+
+// witness: internal/tools/draft_values.go | if configFile.MatchString(line.File) || environmentWord.MatchString(line.Text) { → if configFile.MatchString(line.File) {
+func TestDraftValues_DVConstant_AConstantIsToldFromAReading(t *testing.T) {
+	t.Parallel()
+	const constant, read, unclear = "constant", "read", "unclear"
+	for _, tt := range []struct{ file, line, want string }{
+		{"pay.js", "const STRIPE_KEY = \"stripe\"", constant},
+		{"pay.ts", "export const STRIPE_KEY: string = 'stripe'", constant},
+		{"pay.go", "STRIPE_KEY string = \"stripe\"", constant},
+		{"pay.php", "define('STRIPE_KEY', 'stripe');", constant},
+		{"names.js", "STRIPE_KEY: 'stripe',", constant},
+		{"pay.js", "const STRIPE_KEY = process.env.STRIPE_KEY", read},
+		{"pay.py", "STRIPE_KEY = os.environ[\"STRIPE_KEY\"]", read},
+		{"pay.php", "$key = getenv('STRIPE_KEY');", read},
+		{"zerops.yaml", "STRIPE: ${STRIPE_KEY}", read},
+		{".env.example", "STRIPE_KEY=\"\"", read},
+		{"settings.py", "STRIPE_KEY: str", unclear},
+		{"pay.js", "charge(STRIPE_KEY)", unclear},
+		{"pay.php", "config('STRIPE_KEY', 'none')", unclear},
+	} {
+		got := unclear
+		switch fixed, reads := mainLine(hq.Line{File: tt.file, Text: tt.line}, "STRIPE_KEY"); {
+		case fixed:
+			got = constant
+		case reads:
+			got = read
+		}
+		if got != tt.want {
+			t.Errorf("%s: %s = %s, want %s", tt.file, tt.line, got, tt.want)
+		}
+	}
+}
+
 // handOverWith is describe-change with handover for the change on branch
 // "words", its variables read through client.
 func (l *hqLab) handOverWith(client platform.Client) changeDescriptionResult {

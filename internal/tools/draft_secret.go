@@ -11,11 +11,11 @@ import (
 )
 
 // ofDraft refuses a proposal to set key, of service host or the project's for
-// "", in Stage or Production while only an open Draft of this Mate names it:
+// "", in Stage or Production while an open Draft of this Mate brings its reading:
 // nothing of a Draft reaches either before it merges (docs/spec-mate.md §2.8b,
 // B-11), and a person asked now would give a secret for code that may never
-// come. nil once main's code names the key or its Stage or Production tier
-// holds it, and where HQ or the code did not answer: the person still decides
+// come. nil once that Draft merged or main's Stage or Production tier
+// holds the key, and where HQ or the code did not answer: the person still decides
 // on the card.
 func (a observedApp) ofDraft(ctx context.Context, host, key string) error {
 	hqc, ok := openHQ(a.doer, a.rt)
@@ -35,7 +35,7 @@ func (a observedApp) ofDraft(ctx context.Context, host, key string) error {
 		return nil
 	}
 	names, err := namesInCode(ctx, groupRecipeComposition{hqc: hqc, appID: *state.app, state: state}, []string{key})
-	if err != nil || !names.onlyDraft(key) {
+	if err != nil || !names.brings(key) {
 		return nil
 	}
 	for _, tier := range []string{hq.RecipeTierStage, hq.RecipeTierProduction} {
@@ -45,6 +45,6 @@ func (a observedApp) ofDraft(ctx context.Context, host, key string) error {
 		}
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Nothing was proposed: only %s names %s, and nothing of a Draft reaches Stage or Production before it merges (refused).", state.draftOn(names.on[key]), key),
+		fmt.Sprintf("Nothing was proposed: %s brings the code that reads %s, and nothing of a Draft reaches Stage or Production before it merges (refused).", state.draftOn(names.on[key]), key),
 		"Hand that Draft over as it is: its description names the variable it brings. Once it is merged, make this same call.")
 }

@@ -192,11 +192,13 @@ func TestGroupRecipeService_DVAlone_AServiceNoCodeReadsIsProposedOnlyWhenAsked(t
 	}
 }
 
-// witness: internal/tools/draft_secret.go | if err != nil || !names.onlyDraft(key) { → if true {
+// witness: internal/tools/draft_secret.go | if err != nil || !names.brings(key) { → if true {
+// witness: internal/tools/draft_values.go | n.constant[key] && !n.readOnMain[key] → n.constant[key] && false
 func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) {
 	t.Parallel()
 	lab, _ := draftValuesLab(t)
-	lab.pushBranch("words", map[string]string{"index.js": "send(process.env.SMTP_PASSWORD)\n"})
+	lab.hq.landOnMain("appdev", map[string]string{"names.js": "const STRIPE_KEY = \"stripe\"\nsign(process.env.SIGNING_KEY)\n"})
+	lab.pushBranch("words", map[string]string{"index.js": "send(process.env.SMTP_PASSWORD, process.env.STRIPE_KEY, process.env.SIGNING_KEY)\n"})
 	opened, text, isError := lab.openChangeFrom("words", "Send the words")
 	if isError {
 		t.Fatal(text)
@@ -209,6 +211,12 @@ func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "this Mate's Draft #") {
 		t.Errorf("a secret only a Draft names = %v, want it refused naming the Draft", err)
 	}
+	if err := app.ofDraft(t.Context(), "app", "STRIPE_KEY"); err == nil {
+		t.Error("a key main calls a constant by and a Draft reads goes to the person, want it asked for after the merge")
+	}
+	if err := app.ofDraft(t.Context(), "app", "SIGNING_KEY"); err != nil {
+		t.Errorf("a key main reads and a Draft reads too = %v, want the card", err)
+	}
 	if err := app.ofDraft(t.Context(), "app", "NOBODY_READS"); err != nil {
 		t.Errorf("a key no code names = %v, want the card", err)
 	}
@@ -219,17 +227,18 @@ func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/hq_recipe_required.go | return !bundle.TierListsService(body, u.Host) || names.onlyDraft(u.Key) → return false
+// witness: internal/tools/hq_recipe_required.go | return !bundle.TierListsService(body, u.Host) || names.brings(u.Key) → return false
 // witness: internal/tools/hq_recipe_required.go | return !bundle.TierHoldsValue(body, "", u.Key) → return false
 func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
 	stage := recipe.Tier{Index: 3, Title: "Stage", ToSet: []recipe.Unset{
-		{Key: "MAINS"}, {Key: "DRAFTS"}, {Host: "app", Key: "SMTP_PASSWORD"}, {Host: "app", Key: "STRIPE_KEY"}, {Host: "cache", Key: "CACHE_TOKEN"},
+		{Key: "MAINS"}, {Key: "DRAFTS"}, {Host: "app", Key: "SMTP_PASSWORD"}, {Host: "app", Key: "STRIPE_KEY"}, {Host: "app", Key: "MAIL_TOKEN"}, {Host: "app", Key: "SIGNING_KEY"}, {Host: "cache", Key: "CACHE_TOKEN"},
 	}}
 	body := lab.hq.recipeFiles("main")[stage.ImportPath()]
 	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage.ImportPath(): strings.Replace(body, "services:\n", "  vault:\n    MAINS: \"\"\nservices:\n", 1)})
-	lab.pushBranch("words", map[string]string{"index.js": "send(process.env.SMTP_PASSWORD, process.env.DRAFTS)\n"})
+	lab.hq.landOnMain("appdev", map[string]string{"names.js": "const MAIL_TOKEN = \"mail\"\nsign(process.env.SIGNING_KEY)\n"})
+	lab.pushBranch("words", map[string]string{"index.js": "send(process.env.SMTP_PASSWORD, process.env.DRAFTS, process.env.MAIL_TOKEN, process.env.SIGNING_KEY)\n"})
 	if _, text, isError := lab.openChangeFrom("words", "Send the words"); isError {
 		t.Fatal(text)
 	}
@@ -249,7 +258,7 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 	for _, u := range got.Tiers[0].ToSet {
 		keys = append(keys, u.Key)
 	}
-	if want := []string{"MAINS", "STRIPE_KEY"}; !slices.Equal(keys, want) {
+	if want := []string{"MAINS", "STRIPE_KEY", "SIGNING_KEY"}; !slices.Equal(keys, want) {
 		t.Errorf("asked for %q, want %q: a Draft's come with its merge", keys, want)
 	}
 }

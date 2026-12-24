@@ -136,7 +136,7 @@ func recipeToSetSteps(layout recipe.Layout, mate string, held func(recipe.Tier) 
 // set, less those that are not main's yet: a Draft's reach Stage and
 // Production with its merge, and are asked for then (docs/spec-mate.md §2.8b,
 // B-11). Main's tier writes a project's empty; a service's own it never
-// lists, so an open Draft that names one main does not is whose it is. A tier
+// lists, so it is the open Draft's that brings a line naming it. A tier
 // main lacks keeps all of its own: it comes with them.
 func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout recipe.Layout) (recipe.Layout, error) {
 	mains := map[string]string{}
@@ -173,7 +173,7 @@ func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout 
 			if u.Host == "" {
 				return !bundle.TierHoldsValue(body, "", u.Key)
 			}
-			return !bundle.TierListsService(body, u.Host) || names.onlyDraft(u.Key)
+			return !bundle.TierListsService(body, u.Host) || names.brings(u.Key)
 		})
 	}
 	return layout, nil

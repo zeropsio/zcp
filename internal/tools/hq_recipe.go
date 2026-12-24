@@ -463,6 +463,9 @@ type groupRecipeComposition struct {
 	// tierToSet is, by tier import file, what it leaves for a person to set
 	// (recipe.Tier.ToSet).
 	tierToSet map[string][]recipe.Unset
+	// tierLinks is, by tier import file, the links to a page of the Mate's own
+	// it leaves out (recipe.Tier.Links).
+	tierLinks map[string][]recipe.Unset
 	// devOnly are the values a stage lacks of its dev half's, which name what
 	// only this Mate runs (recipe.Layout.DevOnly).
 	devOnly []recipe.DevValue
@@ -794,11 +797,13 @@ func composeGroupRecipePass(
 	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
 	comp.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
 	comp.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
+	comp.tierLinks = make(map[string][]recipe.Unset, len(layout.Tiers))
 	comp.environmentKeys = make(map[string]map[string][]string, len(layout.Tiers))
 	for _, tier := range layout.Tiers {
 		comp.environmentKeys[tier.ImportPath()] = environmentKeys(tier)
 		comp.tierHosts[tier.ImportPath()] = tier.Hostnames
 		comp.tierToSet[tier.ImportPath()] = tier.ToSet
+		comp.tierLinks[tier.ImportPath()] = tier.Links
 	}
 	return comp, outcome, true
 }
