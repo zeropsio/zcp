@@ -42,29 +42,25 @@ func TestLaunchExistingProject_RecordsTheOrgOwningTheTargetProject(t *testing.T)
 
 // targetOrgAPI fakes the Zerops API behind a launch token for a target
 // project (prod-1, services app + db) owned by org-target: searches answer
-// only for the org they name, and the project delete finishes at once.
+// only for the org they name, and anything else, a delete too, is not found.
 func targetOrgAPI(t *testing.T, memberships ...string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		path := strings.TrimPrefix(r.URL.Path, "/api/rest/public/")
-		switch {
-		case path == "user/info":
+		switch path {
+		case "user/info":
 			entries := make([]string, 0, len(memberships))
 			for _, org := range memberships {
 				entries = append(entries, fmt.Sprintf(`{"id":"cu-%s","clientId":%q,"userId":"tok-1"}`, org, org))
 			}
 			fmt.Fprintf(w, `{"id":"tok-1","email":"a@b.com","fullName":"T","clientUserList":[%s]}`, strings.Join(entries, ","))
-		case path == "project/prod-1/service-stack":
+		case "project/prod-1/service-stack":
 			fmt.Fprint(w, `{"list":[`+
 				`{"id":"svc-app","name":"app","projectId":"prod-1","clientId":"org-target","status":"ACTIVE"},`+
 				`{"id":"svc-db","name":"db","projectId":"prod-1","clientId":"org-target","status":"ACTIVE"}]}`)
-		case path == "project/prod-1" && r.Method == http.MethodDelete:
-			fmt.Fprint(w, `{"id":"del-1","status":"RUNNING","actionName":"project.delete"}`)
-		case path == "project/prod-1":
+		case "project/prod-1":
 			fmt.Fprint(w, `{"id":"prod-1","clientId":"org-target","name":"myapp-prod","status":"ACTIVE"}`)
-		case path == "process/del-1":
-			fmt.Fprint(w, `{"id":"del-1","status":"FINISHED","actionName":"project.delete"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			fmt.Fprint(w, `{"error":{"code":"notFound","message":"not found"}}`)
@@ -119,17 +115,14 @@ func TestLaunchWindow_ExistingProjectInAnotherOrg_ProdOpsConfirmAndResetReachThe
 					t.Errorf("confirm must see app ACTIVE in the target, got: %s", body)
 				}
 			})
-			// witness: internal/tools/launch_state.go | 	return s.CreateSent && s.TargetClientID == "" → 	return true
-			t.Run("reset leaves the target project", func(t *testing.T) {
-				result, _, _ := handleLaunchReset(context.Background(), seed(t, topology.LaunchStatusFailed), "src-proj", source, WorkflowInput{
-					ProductionProjectName: "myapp-prod",
-					LaunchKey:             "lk",
-					ConfirmDestructive:    &DestructiveAck{Operation: launchResetOperation, AcknowledgedTargets: []string{"myapp-prod"}},
-				}, srv.URL)
-				if report := unmarshalResetReport(t, result); report.DeletedProjectID != "" || !strings.Contains(report.Note, "prod-1") {
-					t.Errorf("reset must leave prod-1 and say so, got %+v", report)
-				}
-			})
+			result, _, _ := handleLaunchReset(context.Background(), seed(t, topology.LaunchStatusFailed), "src-proj", source, WorkflowInput{
+				ProductionProjectName: "myapp-prod",
+				LaunchKey:             "lk",
+				ConfirmDestructive:    &DestructiveAck{Operation: launchResetOperation, AcknowledgedTargets: []string{"myapp-prod"}},
+			}, srv.URL)
+			if report := unmarshalResetReport(t, result); report.DeletedProjectID != "" || !strings.Contains(report.Note, "prod-1") {
+				t.Errorf("reset must leave prod-1 and say so, got %+v", report)
+			}
 		})
 	}
 }
