@@ -222,8 +222,10 @@ func whichCommitWhere(t *testing.T, at namedAt) string {
 	return cmp.Or(stage.Unread, stage.Version, "runs nothing")
 }
 
-// witness: internal/tools/standup_pooled.go | if commit := topology.AppVersionCommit(p.AppVersion.Name); commit != "" { → if commit := topology.AppVersionCommit(p.AppVersion.Name); commit == "" {
-// witness: internal/tools/preview_pass.go | if name := ops.BuildVersionNames(processes)[versionID]; name != "" { → if name := ""; name != "" {
+// witness: internal/ops/version_name.go | names[active.ID] = *active.Name → _ = active.Name
+// witness: internal/ops/version_name.go | if _, ok := v.names[id]; !ok { → if _, ok := v.names[id]; ok {
+// witness: internal/tools/standup_pooled.go | running, _ := ops.RunningVersion(ctx, d.batch.client, d.batch.projectID, svc) → running := ops.NamedVersion{}
+// witness: internal/tools/where.go | if i := g.service(event.host); event.err == nil { → if i := g.service(event.host); event.err != nil {
 func TestWhichCommit_WCReaders_EveryReaderAnswersEachCellAsStored(t *testing.T) {
 	t.Parallel()
 	const file = "testdata/which_commit.json"

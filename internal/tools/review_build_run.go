@@ -1548,19 +1548,10 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 	if err != nil {
 		return nil, reviewVersion{}, fmt.Errorf("read stage builds: %w", err)
 	}
-	names := make(map[string]string, len(versions))
-	for _, process := range processes {
-		if process.AppVersion != nil && process.AppVersion.Name != "" && reviewTouches(process, serviceID) {
-			names[process.AppVersion.ID] = process.AppVersion.Name
-		}
-	}
-	missing := false
+	names := ops.NewVersionNames(d.client, d.rt.ProjectID, svc, processes)
 	for i := range versions {
-		name, ok := names[versions[i].ID]
-		if !ok {
-			missing = true
-		}
-		versions[i].Name = name
+		listed, _ := names.Listed(versions[i].ID)
+		versions[i].Name = listed.Name
 	}
 	active := ""
 	if svc.ActiveAppVersion != nil {
@@ -1570,28 +1561,13 @@ func reviewReadStageVersion(ctx context.Context, d devGitDeps, serviceID, head s
 	if found.seen != seenAbsent {
 		return svc, found, nil
 	}
-	if missing {
-		indexed, err := d.client.ListServiceAppVersionNames(ctx, d.rt.ProjectID, serviceID)
-		if err != nil {
-			return nil, reviewVersion{}, fmt.Errorf("read stage version names: %w", err)
-		}
-		for id, name := range indexed {
-			if _, known := names[id]; !known {
-				names[id] = name
-			}
-		}
-		for i := range versions {
-			versions[i].Name = names[versions[i].ID]
-		}
-		found = reviewVersionOf(head, serviceID, active, versions, processes)
-		if found.seen != seenAbsent {
-			return svc, found, nil
-		}
-		for i := range versions {
-			if _, ok := names[versions[i].ID]; !ok {
-				return nil, reviewVersion{}, fmt.Errorf("stage version %s is %w", versions[i].ID, errNotNamed)
-			}
-		}
+	var unnamed error
+	for i := range versions {
+		version, err := names.Of(ctx, versions[i].ID)
+		versions[i].Name, unnamed = version.Name, cmp.Or(unnamed, err)
+	}
+	if found = reviewVersionOf(head, serviceID, active, versions, processes); found.seen == seenAbsent && unnamed != nil {
+		return nil, reviewVersion{}, fmt.Errorf("name the stage's versions: %w", unnamed)
 	}
 	return svc, found, nil
 }

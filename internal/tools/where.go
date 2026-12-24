@@ -290,7 +290,8 @@ func whereOwnStage(state *hq.MateState) *workflow.WhereOwnStage {
 func (g *whereGatherer) process(ctx context.Context, event whereEvent) {
 	switch event.kind {
 	case "preview":
-		g.havePreview, g.env, g.services = true, event.envelope, event.services
+		g.havePreview, g.env, g.services = true, event.envelope, slices.Clone(event.services)
+		g.startVersions(ctx)
 		for _, service := range g.env.Services {
 			if len(service.PairStageHostnames()) > 0 && !service.DevIsPool {
 				g.startDev(ctx, service.Hostname, service.HQRepo)
@@ -331,6 +332,13 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) {
 	case "hq":
 		g.pending--
 		g.hqReads[event.host] = event
+	case "stage-version":
+		g.pending--
+		if i := g.service(event.host); event.err == nil {
+			running := *g.services[i].ActiveAppVersion
+			running.Name = &event.value
+			g.services[i].ActiveAppVersion = &running
+		}
 	case "servers":
 		g.pending--
 		g.servers[event.host] = event.read
@@ -352,6 +360,30 @@ func (g *whereGatherer) startLeases(ctx context.Context) {
 			g.startChangeRead(ctx, lease.Alias, lease.HQ.Repo, lease.Branch)
 		}
 	}
+}
+
+// startVersions reads the version of each stage whose service names another,
+// as Zerops does while a newer version builds or after one failed.
+func (g *whereGatherer) startVersions(ctx context.Context) {
+	for _, service := range g.env.Services {
+		for _, stage := range service.WireStages {
+			i := g.service(stage.Hostname)
+			if ctx.Err() != nil || i < 0 || !g.services[i].HasDeployedCode() || g.services[i].ActiveAppVersion.Name != nil {
+				continue
+			}
+			svc := g.services[i]
+			g.pending++
+			go func() {
+				running, err := ops.RunningVersion(ctx, g.deps.Client, g.deps.ProjectID, &svc)
+				g.send(ctx, whereEvent{kind: "stage-version", host: svc.Name, value: running.Name, err: err})
+			}()
+		}
+	}
+}
+
+// service is the index in g.services of the one named host, -1 for none.
+func (g *whereGatherer) service(host string) int {
+	return slices.IndexFunc(g.services, func(svc platform.ServiceStack) bool { return svc.Name == host })
 }
 
 func (g *whereGatherer) startDev(ctx context.Context, host, repo string) {
@@ -554,18 +586,15 @@ func whereStandupSince(rt runtime.Info, statusPath string) string {
 }
 
 // stageVersionRead is the name of the version the stage host runs, from the
-// project's service list: "" when it runs no deployed one, or why it is not
-// known. While a newer version builds or after one failed Zerops names that
-// one; run, main's run zcp last stored, then has the running one's commit.
-func stageVersionRead(services []platform.ServiceStack, host string, run mate.Run) (version, unread string) {
+// project's services as startVersions named them: "" when it runs no deployed
+// one, or why it is not known.
+func stageVersionRead(services []platform.ServiceStack, host string) (version, unread string) {
 	i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == host })
 	switch {
 	case i < 0:
 		return "", "stage service not read"
 	case !services[i].HasDeployedCode():
 		return "", ""
-	case services[i].ActiveAppVersion.Name == nil && run.Commit != nil && run.AppVersionID == services[i].ActiveAppVersion.ID:
-		return ops.AppVersionName(*run.Commit), ""
 	case services[i].ActiveAppVersion.Name == nil:
 		return "", "Zerops did not name its version"
 	case *services[i].ActiveAppVersion.Name == "":
@@ -602,7 +631,7 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 		repos[service.Hostname] = service.HQRepo
 		for _, stage := range service.WireStages {
 			item := workflow.WhereStage{Hostname: stage.Hostname, Part: stage.Part}
-			item.Version, item.Unread = stageVersionRead(services, stage.Hostname, mainRuns[stage.Hostname])
+			item.Version, item.Unread = stageVersionRead(services, stage.Hostname)
 			if run, ok := mainRuns[stage.Hostname]; ok {
 				item.MainRun, item.MainFailed, item.MainAddress = run.State, run.FailedCommit, run.Address
 			}

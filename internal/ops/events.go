@@ -293,7 +293,7 @@ func Events(
 	if serviceHostname != "" {
 		appVersionCandidates = versionCandidates(appVersions)
 	}
-	names := BuildVersionNames(processes)
+	names := ProcessVersionNames(processes)
 	for i := range appVersionCandidates {
 		appVersionCandidates[i].Name = names[appVersionCandidates[i].ID]
 	}
@@ -373,19 +373,6 @@ func classifyFailedVersion(ctx context.Context, client platform.Client, fetcher 
 	// Parity with the deploy-poll path: carry the grounded next-step, not just
 	// category + cause (Wave-1 gap).
 	te.SuggestedAction = cls.SuggestedAction
-}
-
-// BuildVersionNames is the name of each app version processes build, by the
-// version's id. The direct version list has no names; a build process carries
-// its version's.
-func BuildVersionNames(processes []platform.Process) map[string]string {
-	names := map[string]string{}
-	for _, process := range processes {
-		if version := process.AppVersion; process.ActionName == actionStackBuild && version != nil && version.Name != "" {
-			names[version.ID] = version.Name
-		}
-	}
-	return names
 }
 
 // mapActionName normalizes a Zerops action name.

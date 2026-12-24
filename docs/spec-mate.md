@@ -3344,7 +3344,7 @@ pages?, pagesAt?}`:
 | `change` | `preview`: the change's number from its mark; `dev`: on a caller's copy (`docs/spec-workflows.md` §8 DP-44), the number of the change its branch's group serves (zcp's change ledger, DP-33), absent while the branch has none |
 | `role` | `preview`: `changed` or `caller` from its mark; `dev`: `caller` on a caller's copy, absent on any other |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); `null` when zcp cannot tell |
-| `failedCommit` | `main` only, while its `state` is `failed`: the full commit its newest version, the one that failed, was built from (a `zcp <full commit>` version, §2.8b B-1); absent when zcp cannot tell. `commit` stays the active version's, which still serves |
+| `failedCommit` | `main` only, while its `state` is `failed`: the full commit its newest version, which failed or was cancelled, was built from (a `zcp <full commit>` version, §2.8b B-1); absent when zcp cannot tell. `commit` stays the active version's, which still serves |
 | `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
 | `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
 | `serviceId` | the Zerops service it runs on: the pool's or dev service's (`dev`), the preview's, the stage's; absent while unread |

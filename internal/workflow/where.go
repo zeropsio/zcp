@@ -423,7 +423,7 @@ func mainRunWords(stage WhereStage) string {
 	case "building":
 		return "; main's new version is building" + at
 	case "failed":
-		words := "; main's newest build failed"
+		words := "; main's newest build failed or was cancelled"
 		if stage.MainFailed != "" {
 			words += " at " + stage.MainFailed[:min(7, len(stage.MainFailed))]
 		}

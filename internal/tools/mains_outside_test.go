@@ -225,9 +225,10 @@ func (w *mainsWorld) build(ctx context.Context) platform.Process {
 }
 
 // versions lists main's version with the status word, none without one, beside
-// the older one.
+// the older one and one before it, which only the name search names.
 func (w *mainsWorld) versions(word ...platform.VersionWord) {
-	versions := []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "main", Name: ops.AppVersionName(strings.Repeat("0", 40)), Status: platform.AppVersionStatusActive.Status()}}
+	versions := []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "main", Name: ops.AppVersionName(strings.Repeat("0", 40)), Status: platform.AppVersionStatusActive.Status()},
+		{ID: "v-older", ServiceStackID: "main", Name: ops.AppVersionName(strings.Repeat("1", 40)), Status: platform.BuildStatusBackup.Status()}}
 	for _, status := range word {
 		versions = append([]platform.AppVersionEvent{{ID: w.version(), ServiceStackID: "main", Name: ops.AppVersionName(w.main), Status: status.Status()}}, versions...)
 	}

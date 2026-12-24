@@ -2193,7 +2193,7 @@ func TestReviewStage_RBCut_InterruptedUpload_CleansBeforeBuild(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | return nil, reviewVersion{}, fmt.Errorf("stage version %s is %w", versions[i].ID, errNotNamed) → continue
+// witness: internal/tools/review_build_run.go | found.seen == seenAbsent && unnamed != nil { → found.seen == seenAbsent && unnamed != nil && false {
 func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)

@@ -459,14 +459,11 @@ func (e mainsEnd) failed(err error) mainsEnd {
 	return e
 }
 
-// errNotNamed is a version Zerops's name search, which lags, does not hold.
-var errNotNamed = errors.New("not yet in the name search")
-
 // unanswered is whether err leaves open what stands at Zerops or HQ, so only
 // asking again tells: no answer, a write whose answer was lost, a version
 // without its name, or zcp's own end. A refusal is an answer.
 func unanswered(err error) bool {
-	if platform.ClassOf(err).WaitedOn() || platform.IsUncertain(err) || errors.Is(err, errNotNamed) || errors.Is(err, context.Canceled) {
+	if platform.ClassOf(err).WaitedOn() || platform.IsUncertain(err) || errors.Is(err, ops.ErrVersionNotNamed) || errors.Is(err, context.Canceled) {
 		return true
 	}
 	var joined interface{ Unwrap() []error }
@@ -665,11 +662,11 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 		at.seen = mainNone
 		return at, nil
 	}
-	running, err := runningVersionName(ctx, d, s.svc)
+	running, err := ops.RunningVersion(ctx, d.client, d.rt.ProjectID, s.svc)
 	if err != nil {
 		return at, fmt.Errorf("could not tell which commit %s runs: %w", s.svc.Name, err)
 	}
-	if topology.VersionBuiltFrom(running, s.main) {
+	if topology.VersionBuiltFrom(running.Name, s.main) {
 		at.seen = mainRuns
 		return at, nil
 	}
@@ -762,40 +759,4 @@ func (s mainStage) open(ctx context.Context, d devGitDeps) error {
 		return fmt.Errorf("%s runs main; its public address: %s", s.svc.Name, strings.Join(warnings, "; "))
 	}
 	return nil
-}
-
-// runningVersionName is the name of the version svc runs, "" when it runs none.
-// svc's own read names it unless a newer version builds or failed to deploy.
-func runningVersionName(ctx context.Context, d devGitDeps, svc *platform.ServiceStack) (string, error) {
-	switch active := svc.ActiveAppVersion; {
-	case active == nil:
-		return "", nil
-	case active.Name != nil:
-		return *active.Name, nil
-	}
-	processes, err := d.client.GetProjectProcessesDirect(ctx, d.rt.ProjectID)
-	if err != nil {
-		return "", fmt.Errorf("read builds: %w", err)
-	}
-	return versionName(ctx, d.client, d.rt.ProjectID, svc.ID, svc.ActiveAppVersion.ID, processes)
-}
-
-// versionName is the name of a service's version its own read does not name:
-// from the build process, while Zerops still lists it, else from the name
-// search, the only read that has it then. The search's delay harms nobody: a
-// version whose build is no longer listed was named long before, and one the
-// search does not hold yet is an error, never a version without a name.
-func versionName(ctx context.Context, client platform.Client, projectID, serviceID, versionID string, processes []platform.Process) (string, error) {
-	if name := ops.BuildVersionNames(processes)[versionID]; name != "" {
-		return name, nil
-	}
-	names, err := client.ListServiceAppVersionNames(ctx, projectID, serviceID)
-	if err != nil {
-		return "", fmt.Errorf("read version names: %w", err)
-	}
-	name, ok := names[versionID]
-	if !ok {
-		return "", fmt.Errorf("version %s is %w", versionID, errNotNamed)
-	}
-	return name, nil
 }

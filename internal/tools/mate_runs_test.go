@@ -260,8 +260,8 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	})
 }
 
-// witness: internal/tools/preview_pass.go | name, ok := names[versionID] → name, ok := "", names != nil
-// witness: internal/tools/mate_runs.go | read.failures[svc.ID], _ = versionName(ctx, p.client, p.projectID, svc.ID, failedID, read.processes) → _ = failedID
+// witness: internal/ops/version_name.go | version, ok = v.Listed(id) → version, ok = NamedVersion{ID: id}, true
+// witness: internal/tools/mate_runs.go | failed, _ := names.Of(ctx, failedID) → failed := ops.NamedVersion{}
 func TestMateRuns_MRNameGone_NamesWhatRunsAndWhatFailedOnceTheirBuildsAreNotListed(t *testing.T) {
 	t.Parallel()
 	older, failed := strings.Repeat("a", 40), strings.Repeat("f", 40)
@@ -846,8 +846,8 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 // witness: internal/tools/preview_pass.go | if !s.svc.HasDeployedCode() { → if false {
 // witness: internal/tools/preview_pass.go | at.seen = mainEnded → at.seen = mainOther
 // witness: internal/tools/preview_pass.go | || slices.Contains(done, stage.Hostname) { → {
-// witness: internal/tools/preview_pass.go | if topology.VersionBuiltFrom(running, s.main) { → if topology.AppVersionCommit(running) == s.main {
-// witness: internal/tools/preview_pass.go | return versionName(ctx, d.client, d.rt.ProjectID, svc.ID, svc.ActiveAppVersion.ID, processes) → return "", fmt.Errorf("%d builds name no version", len(processes))
+// witness: internal/tools/preview_pass.go | if topology.VersionBuiltFrom(running.Name, s.main) { → if topology.AppVersionCommit(running.Name) == s.main {
+// witness: internal/ops/version_name.go | if processes, err = client.GetProjectProcessesDirect(ctx, projectID); err != nil { → if err == nil {
 func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	t.Parallel()
 	main := strings.Repeat("c", 40)
