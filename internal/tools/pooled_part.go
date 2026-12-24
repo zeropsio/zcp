@@ -81,6 +81,13 @@ type pooledBirth struct {
 	// history file it names, nil for none (takeCode).
 	code string
 	file *historyFile
+	// seeded is a main this very birth wrote its first setups on, and status
+	// the bootstrap as it stands: what a start may answer early by (handOver).
+	seeded bool
+	status func() (*workflow.BootstrapResponse, error)
+	// imported runs once Zerops took the parts' import, before anything is
+	// waited for.
+	imported func([]ops.ImportProcessOutput)
 	// namedSince is when the bootstrap started: an address let go of
 	// before it holds nothing back.
 	namedSince time.Time
@@ -351,6 +358,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 	defer birth.progress.quiesce(ctx)
 	birth.named = codeAddresses(state.Intent, input.Code)
 	birth.code = input.Code
+	birth.status = engine.BootstrapStatus
 	birth.namedSince, _ = time.Parse(time.RFC3339, state.CreatedAt)
 
 	begun := time.Now()
@@ -655,6 +663,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	}
 	b.main.trunk = trunkOf(ctx, hqc, appID, repository)
 	b.timings.SeedMs = time.Since(phase).Milliseconds()
+	b.imported = func(processes []ops.ImportProcessOutput) { b.handOver(ctx, hqc, appID, repository, parts, processes) }
 	if err := b.importParts(ctx, parts, deps); err != nil {
 		return standupResponse{}, err
 	}
@@ -860,6 +869,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	b.progress.say(fmt.Sprintf("asking HQ to land seed #%d of %s", change.Number, full))
 	_, seedErr := repos.SeedChange(ctx, change.Number)
 	if seedErr == nil {
+		b.seeded = true
 		return nil
 	}
 	// A refused ask is not a failure by itself: whoever wrote main meanwhile
@@ -1705,6 +1715,9 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 		return platform.NewPlatformError(platform.ErrInvalidImportYml,
 			fmt.Sprintf("The platform did not create every service of the import of %s: %s.", strings.Join(names, ", "), strings.Join(said, "; ")),
 			"The repository and its main stay. Fix what the platform names, then send the same plan again; it continues from here.")
+	}
+	if b.imported != nil {
+		b.imported(result.Processes)
 	}
 	var waitFor []string
 	for _, p := range result.Processes {

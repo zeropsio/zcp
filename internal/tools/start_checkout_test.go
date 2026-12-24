@@ -1,0 +1,456 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// startLab is a Mate whose new app "app" with the part "site" is being
+// started by a call of a conversation that is handed messages.
+type startLab struct {
+	*newPartLab
+	calls  *HandedCalls
+	unread string
+	path   string
+	pushes chan struct{}
+}
+
+const startImport = "proc-import-db"
+
+func newStartLab(t *testing.T) *startLab {
+	t.Helper()
+	lab := newNewPartLabOn(t, false, nil)
+	base := t.TempDir()
+	l := &startLab{newPartLab: lab, unread: filepath.Join(t.TempDir(), "serving.unread"), path: filepath.Join(base, "app-code"), pushes: make(chan struct{})}
+	writeUnread(t, l.unread, "")
+	lab.hq.lands = true
+	l.calls = &HandedCalls{Unread: l.unread, CodeBase: base}
+	lab.birth.status = func() (*workflow.BootstrapResponse, error) {
+		return &workflow.BootstrapResponse{Kind: "session-active", SessionID: "s1", Intent: "a site", Progress: workflow.BootstrapProgress{Total: 3, Completed: 0}}, nil
+	}
+	return l
+}
+
+func (l *startLab) ctx() context.Context {
+	return context.WithValue(l.t.Context(), handedCallsKey{}, l.calls)
+}
+
+// call is one tool call of the conversation: its answer's text.
+func (l *startLab) call(run func(context.Context) *mcp.CallToolResult) (text string, failed bool) {
+	l.t.Helper()
+	result, err := l.calls.handBack(l.ctx(), true, func(ctx context.Context) (mcp.Result, error) { return run(ctx), nil })
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	answer, ok := result.(*mcp.CallToolResult)
+	if !ok {
+		l.t.Fatalf("the call answered %T", result)
+	}
+	return getTextContent(l.t, answer), answer.IsError
+}
+
+// birthCall is the plan's whole birth, held at a database Zerops creates.
+func (l *startLab) birthCall() (text string, failed bool) {
+	l.t.Helper()
+	l.process(platform.ProcessStatusRunning)
+	l.mock.WithPushes(l.pushes).WithImportResult(&platform.ImportResult{ServiceStacks: []platform.ImportedServiceStack{
+		{ID: "svc-db", Name: "db", Processes: []platform.Process{{ID: startImport, ActionName: "stack.create", Status: platform.ProcessStatusPending}}},
+	}})
+	deps := []workflow.Dependency{{Hostname: "db", Type: "postgresql@18", Mode: "NON_HA", Resolution: workflow.ResolutionCreate}}
+	return l.call(func(ctx context.Context) *mcp.CallToolResult {
+		if _, err := l.birth.ensurePooledParts(ctx, l.parts, deps, "app", nil); err != nil {
+			return convertError(err)
+		}
+		return jsonResult("stood")
+	})
+}
+
+func (l *startLab) process(status string) {
+	l.mock.WithProcess(&platform.Process{ID: startImport, ActionName: "stack.create", Status: status})
+}
+
+// failImport has Zerops end the database's creation as failed.
+func (l *startLab) failImport() {
+	l.t.Helper()
+	l.process(platform.ProcessStatusFailed)
+	select {
+	case l.pushes <- struct{}{}:
+	case <-time.After(10 * time.Second):
+		l.t.Fatal("nobody follows the start that answered early")
+	}
+	<-l.calls.start.Load().call.done
+}
+
+// started is a start that answered early and then stood.
+func (l *startLab) started() {
+	l.t.Helper()
+	text, failed := l.call(func(ctx context.Context) *mcp.CallToolResult {
+		hqc := l.client()
+		if err := l.birth.seedOrCheckMain(ctx, hqc, labApp, "app", l.parts, nil); err != nil {
+			return convertError(err)
+		}
+		l.birth.handOver(ctx, hqc, labApp, "app", l.parts, l.importing())
+		return jsonResult(map[string]any{"sessionId": "s1", "message": "stood", "envelope": map[string]any{}})
+	})
+	if failed || !strings.Contains(text, l.path) {
+		l.t.Fatalf("the start answered %s, want its checkout", text)
+	}
+	<-l.calls.start.Load().call.done
+}
+
+func (l *startLab) importing() []ops.ImportProcessOutput {
+	return []ops.ImportProcessOutput{{ProcessID: startImport, ActionName: "stack.create", Status: "PENDING", Service: "sitepool"}}
+}
+
+func (l *startLab) client() hq.Client {
+	l.t.Helper()
+	hqc, err := hq.Open(l.hq.client(), l.birth.d.identity())
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return hqc
+}
+
+// stood records the parts' services as the finished bootstrap does.
+func (l *startLab) stood() {
+	l.t.Helper()
+	if err := workflow.WriteServiceMeta(l.stateDir, &workflow.ServiceMeta{Hostname: "sitepool", Mode: topology.PlanModeStandard,
+		Stages: []topology.StageRef{{Hostname: "sitestage"}}, BootstrapSession: "s1", BootstrappedAt: "2026-12-24"}); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// writes puts files in the checkout, as the agent does.
+func (l *startLab) writes(files map[string]string) {
+	l.t.Helper()
+	for name, body := range files {
+		path := filepath.Join(l.path, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+}
+
+// acquire is the tool's acquire of the part's pool as far as the files go: a
+// lab has no orchestrator, so one that reached the containers panics.
+func (l *startLab) acquire(branch string) (text string, failed bool) {
+	l.t.Helper()
+	result, _, err := acquireLease(l.ctx(), ops.LeaseDeps{StateDir: l.stateDir}, l.hq.client(), l.rt, serverWork{}, nil, LeaseInput{Action: "acquire", Pool: "sitepool", Branch: branch}, nil)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return getTextContent(l.t, result), result.IsError
+}
+
+func (l *startLab) made() bool {
+	info, err := os.Lstat(l.path)
+	return err == nil && info.IsDir()
+}
+
+// witness: internal/tools/pooled_part.go | b.imported(result.Processes) → _ = b.imported
+// witness: internal/tools/handback.go | own = answer → own = nil
+// witness: internal/tools/start_checkout.go | 		if !over { → 		if over {
+func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	text, failed := l.birthCall()
+	var early startedEarly
+	if err := json.Unmarshal([]byte(text), &early); err != nil || failed {
+		t.Fatalf("the start answered %s: %v", text, err)
+	}
+	if !early.HandedBack || early.SessionID != "s1" || early.Progress.Total != 3 || early.Checkout != l.path || len(early.Processes) != 1 || early.Processes[0].ProcessID != startImport {
+		t.Errorf("early answer %+v", early)
+	}
+	for _, want := range []string{"sitepool", "Install, build and run nothing there", "action=\"acquire\""} {
+		if !strings.Contains(early.Message+early.NextActions, want) {
+			t.Errorf("the early answer does not say %q: %s", want, text)
+		}
+	}
+	if !l.made() || l.calls.start.Load().call.over() {
+		t.Error("want a checkout there while the start goes on")
+	}
+	if again := workflowHeldByStart(l.ctx(), WorkflowInput{Action: "status"}, l.rt); again == nil || getTextContent(t, again) != text {
+		t.Errorf("a status meanwhile answered %v, want the start's own answer", again)
+	}
+	l.failImport()
+}
+
+// witness: internal/tools/start_checkout.go | !b.seeded || → false ||
+// witness: internal/tools/start_checkout.go | b.draft != nil || → false ||
+// witness: internal/tools/start_checkout.go | len(processes) == 0 || → false ||
+// witness: internal/tools/start_checkout.go | return strings.Contains(p.devType, "php") → return false
+// witness: internal/tools/handback.go | if _, call := req.(*mcp.CallToolRequest); follow && (h.Unread == "" || !call) { → if _, call := req.(*mcp.CallToolRequest); follow && !call {
+func TestStartCheckout_WBAtEnd_EveryOtherStartAnswersAtItsEnd(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	hqc := l.client()
+	if err := l.birth.seedOrCheckMain(t.Context(), hqc, labApp, "app", l.parts, nil); err != nil {
+		t.Fatal(err)
+	}
+	php := []pooledPlanPart{l.parts[0]}
+	php[0].devType = "php-nginx@8.4"
+	for name, tc := range map[string]struct {
+		change func(*pooledBirth)
+		parts  []pooledPlanPart
+		none   bool
+	}{
+		"main holds other code": {change: func(b *pooledBirth) { b.seeded = false }, parts: l.parts},
+		"on a Draft":            {change: func(b *pooledBirth) { b.draft = &planDraft{} }, parts: l.parts},
+		"a PHP part":            {change: func(*pooledBirth) {}, parts: php},
+		"nothing made":          {change: func(*pooledBirth) {}, parts: l.parts, none: true},
+	} {
+		birth := *l.birth
+		tc.change(&birth)
+		processes := l.importing()
+		if tc.none {
+			processes = nil
+		}
+		text, _ := l.call(func(ctx context.Context) *mcp.CallToolResult {
+			birth.handOver(ctx, hqc, labApp, "app", tc.parts, processes)
+			return jsonResult("the end")
+		})
+		if !strings.Contains(text, "the end") || l.made() || l.calls.start.Load() != nil {
+			t.Errorf("%s: answered %s, checkout there = %t", name, text, l.made())
+		}
+	}
+	quiet := &HandedCalls{CodeBase: l.calls.CodeBase}
+	if _, err := quiet.Middleware(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		if ops.CanHandOver(ctx) {
+			t.Error("a start nobody hands messages may answer early")
+		}
+		return jsonResult("the end"), nil
+	})(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "zerops_workflow"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// witness: internal/tools/handback.go | if !claim() { → if claim() && false {
+// witness: internal/tools/start_checkout.go | _ = os.RemoveAll(files.Path) → _ = files.Path
+func TestStartCheckout_WBWrote_ACutStartLeavesNoCheckout(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	hqc := l.client()
+	if err := l.birth.seedOrCheckMain(t.Context(), hqc, labApp, "app", l.parts, nil); err != nil {
+		t.Fatal(err)
+	}
+	cut, ended := make(chan struct{}), make(chan struct{})
+	text, _ := l.call(func(ctx context.Context) *mcp.CallToolResult {
+		defer close(ended)
+		ops.TellStarted(ctx, ops.StartedProcess{ProcessID: startImport})
+		writeUnread(t, l.unread, "message-1")
+		<-cut
+		l.birth.handOver(ctx, hqc, labApp, "app", l.parts, l.importing())
+		return jsonResult("the end")
+	})
+	close(cut)
+	<-ended
+	if !strings.Contains(text, "The person wrote") || strings.Contains(text, l.path) {
+		t.Errorf("the cut start answered %s", text)
+	}
+	if _, kept := startCheckoutFor(l.stateDir, []string{"sitepool"}); kept || l.made() || l.calls.start.Load() != nil {
+		t.Error("a checkout nobody was told of is left")
+	}
+}
+
+// witness: internal/tools/start_checkout.go | if s.failed() && s.tell() { → if s.failed() {
+// witness: internal/tools/start_checkout.go | return withFields(text, s.files.stay(), → return withFields(text, "",
+// witness: internal/tools/start_checkout.go | if over && startsMatePlan(input, rt) { → if !over && startsMatePlan(input, rt) {
+func TestStartCheckout_WBFailed_TheNextCallTellsTheFailureOnce(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	if text, failed := l.birthCall(); failed {
+		t.Fatalf("the start answered %s", text)
+	}
+	l.writes(map[string]string{"server.js": "ok\n"})
+	l.failImport()
+	text, failed := l.acquire("kanban")
+	for _, want := range []string{"did not finish creating", "What you wrote stays in " + l.path, "\"start\":{\"failed\":true,\"sessionId\":\"s1\"}"} {
+		if !failed || !strings.Contains(text, want) {
+			t.Errorf("the acquire answered %s, want an error with %q", text, want)
+		}
+	}
+	if text, _ = l.acquire("kanban"); strings.Contains(text, "did not finish creating") || !strings.Contains(text, "Send the same start again") {
+		t.Errorf("the second acquire answered %s, want the way on without the failure again", text)
+	}
+	if held := workflowHeldByStart(l.ctx(), WorkflowInput{Action: "start", Workflow: workflowBootstrap}, l.rt); held != nil || l.calls.start.Load() != nil {
+		t.Errorf("the same start again is held: %v", held)
+	}
+	if !l.made() {
+		t.Error("the files are gone")
+	}
+}
+
+// witness: internal/tools/start_checkout.go | case <-wait.Done(): → case <-ctx.Done():
+func TestStartCheckout_WBHeld_AWaitingCallIsLetGoWhenThePersonWrites(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	if text, failed := l.birthCall(); failed {
+		t.Fatalf("the start answered %s", text)
+	}
+	writeUnread(t, l.unread, "message-1")
+	answered := make(chan string, 1)
+	go func() {
+		text, _ := l.acquire("kanban")
+		answered <- text
+	}()
+	select {
+	case text := <-answered:
+		if !strings.Contains(text, "The person wrote") || !strings.Contains(text, "send this same call again") {
+			t.Errorf("the acquire answered %s", text)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the acquire still holds after the person wrote")
+	}
+	l.failImport()
+	if text, failed := l.acquire("kanban"); !failed || !strings.Contains(text, "did not finish creating") {
+		t.Errorf("the same call again answered %s, want the start's end", text)
+	}
+}
+
+// witness: internal/tools/handback.go | s.tell() → s.failed()
+// witness: internal/tools/start_checkout.go | delete(end, "envelope") → delete(end, "")
+func TestStartCheckout_WBWait_TheEndComesOnce(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	l.started()
+	s := l.calls.start.Load()
+	end := string(l.calls.startEnd())
+	if !strings.Contains(end, "\"message\":\"stood\"") || strings.Contains(end, "envelope") {
+		t.Errorf("the acquire carries %s, want the start's end without its envelope", end)
+	}
+	s.told.Store(false)
+	waited := waitWithHanded(l.ctx(), &ops.WaitResult{Settled: true, Processes: []ops.ProcessStatusResult{{ProcessID: startImport}}})
+	if text := getTextContent(t, waited); !strings.Contains(text, "stood") {
+		t.Errorf("the wait answered %s, want the start's end", text)
+	}
+	if again := l.calls.startEnd(); again != nil {
+		t.Errorf("the acquire repeats %s", again)
+	}
+}
+
+// witness: internal/hq/checkout.go | ":(exclude,glob)**/.env", → ":(exclude,glob)**/.environment",
+// witness: internal/tools/start_checkout.go | if err := os.Symlink(mount, j.files.Path); err != nil { → if err := os.Symlink(kept, j.files.Path); err != nil {
+// witness: internal/tools/start_checkout.go | checkout.Push(ctx, join.head, branch) → checkout.Push(ctx, join.head, "other")
+func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	l.started()
+	l.stood()
+	l.writes(map[string]string{"src/server.js": "ok\n", ".env": "KEY=1\n", "node_modules/x/index.js": "x\n"})
+	join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
+	if refused != nil || join == nil {
+		t.Fatalf("the join answered %v", refused)
+	}
+	if l.refHead("app", "refs/heads/kanban") != join.head || !strings.Contains(l.fileAt("app", "kanban", "src/server.js"), "ok") {
+		t.Error("the branch in HQ does not hold what was written")
+	}
+	if files := l.hq.git(t.Context(), l.hq.repoDir(labApp, "app"), "ls-tree", "-r", "--name-only", "kanban"); strings.Contains(files, ".env") || strings.Contains(files, "node_modules") {
+		t.Errorf("the commit took %s", files)
+	}
+	said := join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
+	if to, err := os.Readlink(l.path); err != nil || to != filepath.Join(l.calls.CodeBase, "sitepool-1") {
+		t.Errorf("the checkout's path leads to %q: %v", to, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(l.path+".left", ".env")); err != nil || string(raw) != "KEY=1\n" {
+		t.Errorf("the .env is not kept: %v", err)
+	}
+	if !strings.Contains(said, "No commit took .env: "+l.path+".left") || !strings.Contains(said, "write on there") {
+		t.Errorf("the acquire says %s", said)
+	}
+	if again, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); again != nil || refused != nil {
+		t.Error("a second acquire brings the files in again")
+	}
+}
+
+// witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → false {
+// witness: internal/tools/start_checkout.go | "No container was taken. "+files.stay()+" "+next → next
+// witness: internal/hq/checkout.go | return ErrBranchMoved → return err
+// witness: internal/hq/checkout.go | strings.HasPrefix(mode, "160000 ") → strings.HasPrefix(mode, "160001 ")
+func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
+	t.Parallel()
+	l := newStartLab(t)
+	l.started()
+	l.writes(map[string]string{"server.js": "ok\n"})
+	refused := func(why, branch string, words ...string) {
+		t.Helper()
+		text, failed := l.acquire(branch)
+		for _, want := range append(words, "No container was taken", "stays in "+l.path) {
+			if !failed || !strings.Contains(text, want) {
+				t.Errorf("%s: answered %s, want an error with %q", why, text, want)
+			}
+		}
+		if _, kept := startCheckoutFor(l.stateDir, []string{"sitepool"}); !kept || !l.made() {
+			t.Errorf("%s: the checkout is not as it was", why)
+		}
+	}
+	// the zcp that started it ended: the next one knows the checkout alone
+	l.calls.start.Store(nil)
+	refused("the start did not end", "kanban", "did not end", "Send the same start again")
+	l.stood()
+	nested := filepath.Join(l.path, "lib")
+	l.hq.git(t.Context(), "", "init", "-q", nested)
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l.hq.git(t.Context(), nested, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "--allow-empty", "-m", "own")
+	refused("a repository of its own", "kanban", "lib is a repository of its own", "Remove that .git")
+	if err := os.RemoveAll(nested); err != nil {
+		t.Fatal(err)
+	}
+	l.hq.answerWith(http.StatusServiceUnavailable, "unavailable", 1, func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/git/") })
+	refused("HQ did not answer", "kanban", "HQ did not take the files", "Send the same call again")
+	l.pushAsMate("taken", map[string]string{"other.js": "mine\n"})
+	refused("the branch moved", "taken", "holds other commits", "a branch name of its own")
+}
+
+// witness: internal/tools/start_checkout.go | !c.mine() || → false ||
+// witness: internal/tools/start_checkout.go | err == nil && !info.IsDir() { → false {
+func TestStartCheckout_WBMine_OnlyItsConversationTakesACheckoutIn(t *testing.T) {
+	t.Parallel()
+	state, dir := t.TempDir(), t.TempDir()
+	c := startCheckout{Repository: "app", Pools: []string{"sitepool"}, Path: filepath.Join(dir, "app-code"), Serving: "another conversation's"}
+	if err := os.Mkdir(c.Path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	found := func(pools ...string) bool {
+		t.Helper()
+		if err := c.keep(state); err != nil {
+			t.Fatal(err)
+		}
+		_, found := startCheckoutFor(state, pools)
+		return found
+	}
+	if found("sitepool") {
+		t.Error("another conversation's checkout is taken in")
+	}
+	c.Serving = os.Getenv(servingFileEnv)
+	if c.PID = os.Getpid(); !found("apipool", "sitepool") || found("apipool") {
+		t.Error("the conversation's own checkout is found by its pools alone")
+	}
+	if err := os.Remove(c.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, c.Path); err != nil {
+		t.Fatal(err)
+	}
+	if found("sitepool") {
+		t.Error("a checkout that leads to a lease is taken in again")
+	}
+}

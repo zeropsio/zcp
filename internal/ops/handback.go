@@ -25,6 +25,7 @@ type handBack struct {
 	mu   sync.Mutex
 	told bool
 	tell func([]StartedProcess)
+	over func(answer any, processes []StartedProcess) bool
 }
 
 type handBackKey struct{}
@@ -33,7 +34,28 @@ type handBackKey struct{}
 // (docs/spec-workflows.md §3.6): tell gets the processes of the call's action
 // once, and the call goes on to its end.
 func WithHandBack(ctx context.Context, tell func([]StartedProcess)) context.Context {
-	return context.WithValue(ctx, handBackKey{}, &handBack{tell: tell})
+	return WithHandOver(ctx, tell, nil)
+}
+
+// WithHandOver is WithHandBack for a call that may also answer by itself
+// before its end (HandOver): over takes that answer and says whether the
+// caller gets it.
+func WithHandOver(ctx context.Context, tell func([]StartedProcess), over func(answer any, processes []StartedProcess) bool) context.Context {
+	return context.WithValue(ctx, handBackKey{}, &handBack{tell: tell, over: over})
+}
+
+// HandOver answers the call now with answer, while the call goes on to its
+// end, which a wait on processes brings. False when nobody can take it: the
+// call then answers its end as any other.
+func HandOver(ctx context.Context, answer any, processes ...StartedProcess) bool {
+	h, ok := ctx.Value(handBackKey{}).(*handBack)
+	return ok && h.over != nil && len(processes) > 0 && h.over(answer, processes)
+}
+
+// CanHandOver is whether HandOver has a caller to answer.
+func CanHandOver(ctx context.Context) bool {
+	h, ok := ctx.Value(handBackKey{}).(*handBack)
+	return ok && h.over != nil
 }
 
 // TellStarted names the processes of the call's action to a call that may hand

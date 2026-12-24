@@ -7,7 +7,8 @@ description: "Fresh Mate, no part of the app yet: the one call that starts it."
 ### New parts start by one call
 
 It opens the repository in HQ, creates each part's dev pool and stage with the
-services they need, builds them and ends the bootstrap, in a minute or two:
+services they need, builds them and ends the bootstrap, in a minute or two. A
+new app's start answers before that, with a checkout to write the app in:
 
 ```
 zerops_workflow action="start" workflow="bootstrap" route="classic"

@@ -428,6 +428,8 @@ type leaseToolResult struct {
 	// Pages are, inside a Mate, the pages line of each lease's part as its
 	// checkout describes them (docs/spec-mate.md §2.8g).
 	Pages []string `json:"pages,omitempty"`
+	// Start is the end of the start this acquire waited for (startEnd).
+	Start json.RawMessage `json:"start,omitempty"`
 }
 
 // leasePages reads, inside a Mate, the checkout of each lease into the
@@ -539,7 +541,16 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 	if err != nil {
 		return convertError(err), nil, nil
 	}
+	var join *startJoin
 	if rt.MateEnabled {
+		var held *mcp.CallToolResult
+		if join, held = joinStart(ctx, deps.StateDir, httpClient, rt, pools, input.Branch); held != nil {
+			return held, nil, nil
+		}
+		if join != nil && join.ahead {
+			// The branch stands in HQ with the agent's work: no start is chosen.
+			request, input.From = ops.LeaseStartRequest{}, ""
+		}
 		// A first ask can arrive while the Mate stands up: its dev copy
 		// waits for the pools the stand-up makes, never builds beside it.
 		if err := awaitPooledStandup(ctx, mate.StatusFilePath(), standupWaitBound, standupWaitTick); err != nil {
@@ -558,7 +569,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 	change, err := acquire(request)
 	if err != nil {
 		// The refusal names every pool: it does not identify which token failed.
-		return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
+		return join.refused(convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...))), nil, nil
 	}
 	took := ""
 	if rt.MateEnabled && mateCardOffer(change.Offer) && answersMateAsk() {
@@ -583,12 +594,17 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	joined, started := "", json.RawMessage(nil)
+	if rt.MateEnabled && len(change.Leases) != 0 {
+		calls := handedCallsOf(ctx)
+		joined, started = join.into(ctx, deps.StateDir, calls.codeBase(), change.Leases[0]), calls.startEnd()
+	}
+	next := joinNext(joined, takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
 		// Stamp the dev servers this acquire read into the envelope (DP-30).
-		NextActions: next, Envelope: envelope(ctx, change.Leases...),
+		NextActions: next, Envelope: envelope(ctx, change.Leases...), Start: started,
 		Pages: leasePages(ctx, deps, rt, viewAliases(change.Leases)...),
 	}), nil, nil
 }

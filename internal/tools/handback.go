@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -99,6 +100,10 @@ type HandedCalls struct {
 	// agent has not read yet (UnreadFile). Empty: nobody says that one waits.
 	Unread string
 	cut    cutByMessage
+	// CodeBase is where a start's checkout is made, "" for /var/www, and
+	// start the start this process handed over last (handedStart).
+	CodeBase string
+	start    atomic.Pointer[handedStart]
 }
 
 type handedCallsKey struct{}
@@ -174,8 +179,9 @@ func (h *HandedCalls) run(f func()) {
 // once, or with follow when a message of the person's comes before the end.
 // The rest of the call — the wait and what the change needs after it — goes on
 // in zcp, and its answer waits for zerops_process action=wait. A call that
-// ends first (refused, nothing to do, nobody wrote) answers as any other. A
-// caller gone before the hand-back ends the call with it.
+// ends first (refused, nothing to do, nobody wrote) answers as any other, and
+// one that hands itself over (ops.HandOver) by its own words. A caller gone
+// before the hand-back ends the call with it.
 func (h *HandedCalls) handBack(ctx context.Context, follow bool, call func(context.Context) (mcp.Result, error)) (mcp.Result, error) {
 	handed := &handedCall{done: make(chan struct{})}
 	started := make(chan []ops.StartedProcess, 1)
@@ -189,17 +195,50 @@ func (h *HandedCalls) handBack(ctx context.Context, follow bool, call func(conte
 		h.run(func() { <-handed.done })
 	}
 	runCtx = context.WithValue(runCtx, handedCallKey{}, handed)
-	runCtx = ops.WithHandBack(runCtx, func(processes []ops.StartedProcess) {
+	// answered is the one answer before the end: the processes, or own, the
+	// call's own words. ended closes at own or at the call's end.
+	var mu sync.Mutex
+	answered := false
+	claim := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		first := !answered
+		answered = true
+		return first
+	}
+	var own any
+	overNow, ended := make(chan struct{}), make(chan struct{})
+	end := sync.OnceFunc(func() { close(ended) })
+	runCtx = ops.WithHandOver(runCtx, func(processes []ops.StartedProcess) {
+		select {
+		case <-overNow:
+			return // the caller has its answer, and waits on that one's processes
+		default:
+		}
 		handed.name(processes)
 		if !follow {
+			claim()
 			goOnAlone()
 		}
 		started <- processes
+	}, func(answer any, processes []ops.StartedProcess) bool {
+		if !claim() {
+			return false
+		}
+		if len(handed.processIDs) == 0 {
+			handed.name(processes)
+		}
+		goOnAlone()
+		own = answer
+		close(overNow)
+		end()
+		return true
 	})
 	var result mcp.Result
 	var err error
 	go func() {
 		defer cancel()
+		defer end()
 		defer close(handed.done)
 		result, err = call(runCtx)
 		if answer, ok := result.(*mcp.CallToolResult); ok && err == nil {
@@ -211,16 +250,21 @@ func (h *HandedCalls) handBack(ctx context.Context, follow bool, call func(conte
 	var processes []ops.StartedProcess
 	select {
 	case processes = <-started:
-	case <-handed.done:
+	case <-ended:
 	}
 	cut := func() bool {
 		watchCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		return h.personWrote(watchCtx, h.watchUnread(watchCtx), handed.processIDs, handed.done)
+		return h.personWrote(watchCtx, h.watchUnread(watchCtx), handed.processIDs, ended)
 	}
-	if processes == nil || follow && !cut() {
-		<-handed.done
-		return result, err
+	if processes == nil || follow && (!cut() || !claim()) {
+		<-ended
+		select {
+		case <-overNow:
+			return jsonResult(own), nil
+		default:
+			return result, err
+		}
 	}
 	if follow {
 		goOnAlone()
@@ -266,6 +310,11 @@ func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolRe
 		}
 		if !handed.over() {
 			goesOn = append(goesOn, handed.processIDs...)
+			continue
+		}
+		if s := calls.start.Load(); s != nil && s.call == handed {
+			s.tell()
+			answer.Results = append(answer.Results, s.end())
 			continue
 		}
 		answer.Results = append(answer.Results, answerText(handed.answer))
