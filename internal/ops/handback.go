@@ -89,7 +89,8 @@ func (g *handGroup) part(ctx context.Context, i int) (context.Context, func()) {
 
 // tellBuildStarted is TellStarted for a build: a deploy sees its app version,
 // so the process is the one of the project's processes that drives it. A
-// process not listed yet is looked for again at the wait's next read.
+// process not listed yet is looked for again at the wait's next read; one that
+// has ended is not handed back, the build's own end is the answer.
 func tellBuildStarted(ctx context.Context, client platform.Client, build *platform.AppVersionEvent) {
 	h, ok := ctx.Value(handBackKey{}).(*handBack)
 	if !ok {
@@ -108,6 +109,9 @@ func tellBuildStarted(ctx context.Context, client platform.Client, build *platfo
 	for _, p := range processes {
 		if p.AppVersion == nil || p.AppVersion.ID != build.ID {
 			continue
+		}
+		if ProcessOutcomeOf(p.Status).Ended() {
+			return
 		}
 		started := StartedProcess{ProcessID: p.ID, Action: p.ActionName, Status: p.Status, AppVersionID: build.ID}
 		for _, s := range p.ServiceStacks {

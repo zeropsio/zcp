@@ -90,6 +90,27 @@ func TestWaitProcesses_BWEach_TellsEachEndAsItComes(t *testing.T) {
 	})
 }
 
+// witness: internal/ops/handback.go | ProcessOutcomeOf(p.Status).Ended() → false
+func TestPollBuild_BWBuildEnded_AnEndedBuildIsNotHandedBack(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock := platform.NewMock().WithPushes(make(chan struct{})).
+			WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Build: &platform.BuildInfo{}, Sequence: 2}}).
+			WithProjectProcesses([]platform.Process{
+				{ID: "p-ours", ActionName: "stack.build", Status: platform.ProcessStatusFinished, AppVersion: &platform.ProcessAppVersion{ID: "av-2"}},
+			})
+		var told []StartedProcess
+		ctx := WithHandBack(t.Context(), func(p []StartedProcess) { told = append(told, p...) })
+		build, err := PollBuild(ctx, mock, &DeployResult{TargetServiceID: "svc-1", buildFrom: 2}, nil)
+		if err != nil || build == nil || !build.Status.Is(platform.AppVersionStatusActive) {
+			t.Fatalf("build = %+v, err %v; want av-2 ACTIVE", build, err)
+		}
+		if len(told) != 0 {
+			t.Errorf("handed back %v, want the build's own end", told)
+		}
+	})
+}
+
 // witness: internal/ops/handback.go | if p.AppVersion == nil || p.AppVersion.ID != build.ID { → if p.AppVersion == nil {
 func TestPollBuild_BWBuildID_NamesTheProcessThatDrivesTheBuild(t *testing.T) {
 	t.Parallel()

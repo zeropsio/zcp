@@ -411,9 +411,7 @@ func deploySSH(
 		warnings:   withUploadWarning(warnings, upload),
 		notCarried: notCarried, envFiles: envFiles, repoState: repoState, toPool: toPool, poolLease: poolLease,
 		upload: upload.size, buildFrom: buildFrom,
-	}
-	if pushDir != "" {
-		outcome.pushEnd = func(ctx context.Context) pushWord { return readPushEnd(ctx, sshDeployer, sourceName, pushDir) }
+		pushEnd: func(ctx context.Context) pushWord { return readPushEnd(ctx, sshDeployer, sourceName, pushDir) },
 	}
 	if err != nil {
 		// A self-deploy's build replaces the source, dropping the wait's
@@ -429,16 +427,16 @@ func deploySSH(
 	return outcome.result(fmt.Sprintf("Build triggered from %s to %s via SSH", sourceService, targetService)), nil
 }
 
-// pushWorkingTree runs a working-tree push in pushDir (buildSSHCommand) and
+// pushDetached runs a push detached into pushDir (detachedPush) and
 // returns once zcli said it is deploying: from there the build is a Zerops
 // process PollBuild follows on pushes, and zcli's exit is read beside it only
 // until the build appears (readPushEnd, BW-PUSH-END), never for the build's
 // length (an ssh call held the deploy up to 5 min with no progress said). The
-// detached zcli runs on to its end; buildSSHCommand's sweep removes its run
+// detached zcli runs on to its end; detachedPush's sweep removes its run
 // directory after an hour. uploaded is the push's output up to its upload,
 // output the failed call's. unlockGit runs once zcli's git work is done or
 // stopped.
-func pushWorkingTree(ctx context.Context, sshDeployer SSHDeployer, sourceName, pushDir, command string, key []byte, unlockGit func()) (uploaded, output []byte, err error) {
+func pushDetached(ctx context.Context, sshDeployer SSHDeployer, sourceName, pushDir, command string, key []byte, unlockGit func()) (uploaded, output []byte, err error) {
 	output, err = execPush(ctx, sshDeployer, sourceName, command, key)
 	if err != nil && !isSSHBuildTriggered(string(output)) {
 		// The detached zcli outlives the failed call and would still ask for
@@ -496,8 +494,7 @@ type sshDeployOutcome struct {
 	upload *UploadSize
 	// buildFrom is the first sequence the push's build can have.
 	buildFrom int
-	// pushEnd waits for the detached zcli's exit (nil for a push that is
-	// not detached).
+	// pushEnd waits for the detached zcli's exit.
 	pushEnd func(context.Context) pushWord
 }
 
@@ -895,25 +892,25 @@ type sshPushSource struct {
 	dirty                    bool
 }
 
-// sshPush runs zcli push on the source and names the version it builds.
-// pushDir is the detached push's run directory ("" for a commit's push,
-// which is not detached).
+// sshPush runs zcli push on the source, detached into pushDir
+// (pushDetached), and names the version it builds.
 func sshPush(ctx context.Context, sshDeployer SSHDeployer, authInfo auth.Info, src sshPushSource, targetID, workingDir, setup string, includeGit bool) (versionName, pushDir string, uploaded, output []byte, err error) {
+	pushDir = "/tmp/zcp-push-" + rand.Text()
+	var command string
 	if src.sha != "" {
 		headSHA, headBranch, _, _, _ := git.HeadStatus(ctx, src.gitRunner, src.workingDir)
 		versionName = commitVersionName(src.resolvedSHA, headSHA, headBranch)
 		// The commit's tree is already extracted and the push reads no git.
 		src.unlockGit()
-		output, err = execPush(ctx, sshDeployer, src.name, buildSSHCommandSHA(targetID, workingDir, setup, versionName), pushKeyInput(authInfo))
-		return versionName, "", nil, output, err
+		command = buildSSHCommandSHA(targetID, workingDir, setup, versionName, pushDir)
+	} else {
+		// GF-10: a plain working-tree deploy also passes --version-name when
+		// the source has a reachable HEAD — its branch and short sha, with a
+		// "-dirty" suffix on top of an uncommitted working tree.
+		versionName = versionNameFor(src.branch, src.resolvedSHA, src.dirty)
+		command = buildSSHCommand(targetID, workingDir, setup, includeGit, versionName, pushDir)
 	}
-	// GF-10: a plain working-tree deploy also passes --version-name when the
-	// source has a reachable HEAD — its branch and short sha, with a "-dirty"
-	// suffix on top of an uncommitted working tree (versionNameFor).
-	versionName = versionNameFor(src.branch, src.resolvedSHA, src.dirty)
-	pushDir = "/tmp/zcp-push-" + rand.Text()
-	uploaded, output, err = pushWorkingTree(ctx, sshDeployer, src.name, pushDir,
-		buildSSHCommand(targetID, workingDir, setup, includeGit, versionName, pushDir), pushKeyInput(authInfo), src.unlockGit)
+	uploaded, output, err = pushDetached(ctx, sshDeployer, src.name, pushDir, command, pushKeyInput(authInfo), src.unlockGit)
 	return versionName, pushDir, uploaded, output, err
 }
 
@@ -966,34 +963,41 @@ func buildSSHCommandWithin(targetServiceID, workingDir, setup string, includeGit
 		pushArgs += " -g"
 	}
 
-	// zcli push returns only when the build ends, but its git work — the
-	// archive, then the archiver's cleanup — is done once it says it is
-	// deploying. It runs detached into pushDir, and this command returns at
-	// that line with the output so far, or at zcli's exit before it with
-	// zcli's own exit status; PollBuild follows the build from there,
-	// outside the source's git lock. With its output and
-	// input redirected the background job outlives this session (a
-	// non-pty session signals nothing on close). The push rides as the
-	// wrapper's arguments, so its words keep the quoting above.
-	// zcli's PID lands in pushDir for pushStopCommand. Run directories go
-	// once their push has been finished for an hour.
+	// The key is read after zcp's own git setup, none of which reads stdin,
+	// and before the crew save, which then finds stdin at its end as before.
+	// The measurement reads no stdin either.
+	return fmt.Sprintf("%s && %s && %s && %s && %s", gitEnsure, pushKeyRead, crewSaveCommand,
+		uploadMeasureCommand(includeGit, budget), detachedPush(pushDir, pushArgs))
+}
+
+// detachedPush runs pushArgs, a zcli push of the shell's directory, detached
+// into pushDir with the key of pushKeyRead, and waits for its upload.
+//
+// zcli push returns only when the build ends, but its git work — the
+// archive, then the archiver's cleanup — is done once it says it is
+// deploying, and it reads no file of the directory after that (zcli v1.1.3
+// src/cmd/servicePush.go). The command returns at that line with the output
+// so far, or at zcli's exit before it with zcli's own exit status; PollBuild
+// follows the build from there, outside the source's git lock. With its
+// output and input redirected the background job outlives this session (a
+// non-pty session signals nothing on close). The push rides as the wrapper's
+// arguments, so its words keep the caller's quoting. zcli's PID lands in
+// pushDir for pushStopCommand. Run directories go once their push has been
+// finished for an hour.
+func detachedPush(pushDir, pushArgs string) string {
 	q := shellQuote(pushDir)
 	sweep := fmt.Sprintf(`for f in %s/zcp-push-*/rc; do [ -z "$(find "$f" -mmin +60 2>/dev/null)" ] || rm -rf "${f%%/rc}"; done`,
 		shellQuote(path.Dir(pushDir)))
 	spawn := fmt.Sprintf(`{ %[1]s; mkdir %[2]s; } && { %[3]s="$%[3]s" sh -c 'k=$%[3]s; unset %[3]s; d=$1; shift; ZEROPS_TOKEN="$k" "$@" & echo $! > "$d/pid"; wait $!; echo $? > "$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"' zcp-push %[2]s %[4]s > %[2]s/log 2>&1 < /dev/null & }`,
 		sweep, q, pushKeyName, pushArgs)
-	// The wait on the upload lasts zcp_budget seconds, set by the
-	// measurement before zcli starts (DM-9): an upload still running then
+	// The wait on the upload lasts zcp_budget seconds, set before zcli
+	// starts (DM-9): an upload still running then
 	// ends the call with uploadUnfinishedExit and its mark, for the caller to
 	// stop zcli, so no slow upload is taken for a broken connection.
 	waitUpload := fmt.Sprintf(`{ zcp_end=$(( $(date +%%s) + zcp_budget )); until [ -e %[1]s/rc ] || grep -qF %[2]s %[1]s/log 2>/dev/null; do `+
 		`[ "$(date +%%s)" -lt "$zcp_end" ] || { cat %[1]s/log; echo "%[3]s budget=$zcp_budget"; exit %[4]d; }; sleep 1; done; cat %[1]s/log; grep -qF %[2]s %[1]s/log || { zcp_rc=$(cat %[1]s/rc); [ "$zcp_rc" = 0 ] || exit "$zcp_rc"; }; }`,
 		q, shellQuote(zcliDeployingLine), uploadUnfinishedMark, uploadUnfinishedExit)
-	// The key is read after zcp's own git setup, none of which reads stdin,
-	// and before the crew save, which then finds stdin at its end as before.
-	// The measurement reads no stdin either.
-	return fmt.Sprintf("%s && %s && %s && %s && %s && %s", gitEnsure, pushKeyRead, crewSaveCommand,
-		uploadMeasureCommand(includeGit, budget), spawn, waitUpload)
+	return spawn + " && " + waitUpload
 }
 
 // pushKeyRead reads the Zerops key, the first line of the push call's stdin
@@ -1058,11 +1062,12 @@ const crewSaveFailedMarker = "ZCP_CREW_SAVE_FAILED"
 // with no .git of its own, so — unlike buildSSHCommand — there is no
 // GitEnsureRepoHeadCommand step and no -g flag; --no-git is unconditional
 // and --version-name (commitVersionName) records the commit the platform
-// can't otherwise see (docs/spec-workflows.md §4.9, P1).
-func buildSSHCommandSHA(targetServiceID, extractedDir, setup, versionName string) string {
+// can't otherwise see (docs/spec-workflows.md §4.9, P1). It measures nothing:
+// its upload gets the longest one's time (DM-9).
+func buildSSHCommandSHA(targetServiceID, extractedDir, setup, versionName, pushDir string) string {
 	// Same key discipline as buildSSHCommand: the key arrives on stdin
-	// (pushKeyRead) and reaches only zcli, which replaces the shell, through
-	// its environment — never `zcli login` (guide 0.9).
+	// (pushKeyRead) and reaches only zcli, through its environment — never
+	// `zcli login` (guide 0.9).
 	pushArgs := fmt.Sprintf(
 		"zcli push --service-id %s --no-git --version-name %s",
 		targetServiceID, shellQuote(versionName),
@@ -1070,5 +1075,6 @@ func buildSSHCommandSHA(targetServiceID, extractedDir, setup, versionName string
 	if setup != "" {
 		pushArgs += " --setup " + shellQuote(setup)
 	}
-	return fmt.Sprintf(`cd %s && %s && ZEROPS_TOKEN="$%s" exec %s`, shellQuote(extractedDir), pushKeyRead, pushKeyName, pushArgs)
+	return fmt.Sprintf(`cd %s && %s && { zcp_budget=%d; } && %s`, shellQuote(extractedDir), pushKeyRead,
+		int(uploadBudgetCap/time.Second), detachedPush(pushDir, pushArgs))
 }

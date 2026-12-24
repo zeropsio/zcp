@@ -48,6 +48,40 @@ func TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFail
 	})
 }
 
+// TestDeploySSH_BWCommitPush_ReadsTheExitOfACommitsDetachedPush: a commit's
+// push is detached as a working tree's is, so zcli's exit is read beside the
+// build and a push that got none started ends the deploy at once.
+// witness: internal/ops/deploy_ssh.go | int(uploadBudgetCap/time.Second), detachedPush(pushDir, pushArgs)) → int(uploadBudgetCap/time.Second), pushArgs)
+func TestDeploySSH_BWCommitPush_ReadsTheExitOfACommitsDetachedPush(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock := platform.NewMock().WithPushes(make(chan struct{})).
+			WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "builder"}, {ID: "svc-2", Name: "app"}})
+		ssh := &mockSSHDeployer{results: []sshResult{
+			{output: []byte("f0115ba1234567\n")},                    // resolve
+			{output: []byte(validCommitZeropsYaml)},                 // git show
+			{output: []byte("/tmp/zcp-extract-1\n")},                // mktemp -d
+			{output: []byte("")},                                    // extract
+			{output: []byte("0123456789abcdef\nZCP:BRANCH:main\n")}, // HEAD read
+			{output: []byte(zcliDeployingLine + "\n")},              // push
+			{output: []byte("")},                                    // cleanup
+			{output: []byte("ZCP_PUSH_RC=1\nError: the app version build could not be started\n")},
+		}}
+		result, err := DeploySSH(t.Context(), mock, "proj-1", ssh, testAuthInfo(), "builder", "app", "", "", "abc123")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if push := ssh.calls[5].command; !strings.Contains(push, "/pid") {
+			t.Errorf("push = %q, want zcli detached with its pid kept", push)
+		}
+		_, err = PollBuild(t.Context(), mock, result, nil)
+		var ended *PushEndedError
+		if !errors.As(err, &ended) || ended.ExitCode != 1 {
+			t.Fatalf("err = %v, want the push's exit 1 with zcli's words", err)
+		}
+	})
+}
+
 // TestPollBuild_BWPushCancel_TheBuildAppearingStopsThePushWait: once Zerops
 // shows the deploy's build, the wait on zcli's exit is stopped and the build
 // alone is followed to its end; zcli's later word changes nothing.

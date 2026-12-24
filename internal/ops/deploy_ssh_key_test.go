@@ -93,19 +93,17 @@ func TestPushCommands_KeyFromStdin_ReachesZcliOnlyThroughItsEnvironment(t *testi
 	tests := []struct {
 		name    string
 		command func(r *pushRig) string
-		wait    bool
 	}{
 		{
 			name: "working tree",
 			command: func(r *pushRig) string {
 				return buildSSHCommand("svc-1", r.dir, "prod", true, "main abc", r.pushDir)
 			},
-			wait: true,
 		},
 		{
 			name: "commit",
 			command: func(r *pushRig) string {
-				return buildSSHCommandSHA("svc-1", r.dir, "prod", "commit abc")
+				return buildSSHCommandSHA("svc-1", r.dir, "prod", "commit abc", r.pushDir)
 			},
 		},
 	}
@@ -127,10 +125,8 @@ echo 'Deploying service'
 			if out, code := r.run(ctx, command); code != 0 {
 				t.Fatalf("push = exit %d: %s", code, out)
 			}
-			if tt.wait {
-				if out, code := r.run(ctx, buildWaitCommand(r.pushDir)); code != 0 {
-					t.Fatalf("build wait = exit %d: %s", code, out)
-				}
+			if out, code := r.run(ctx, buildWaitCommand(r.pushDir)); code != 0 {
+				t.Fatalf("build wait = exit %d: %s", code, out)
 			}
 			raw, err := os.ReadFile(seen)
 			if err != nil {
@@ -182,7 +178,7 @@ func TestPushCommands_KeyInAPrivateName_OnlyZcliSeesIt(t *testing.T) {
 		},
 		{
 			name:    "commit",
-			command: func(r *pushRig) string { return buildSSHCommandSHA("svc-1", r.dir, "prod", "commit abc") },
+			command: func(r *pushRig) string { return buildSSHCommandSHA("svc-1", r.dir, "prod", "commit abc", r.pushDir) },
 		},
 	}
 	for _, tt := range tests {
@@ -210,15 +206,13 @@ func TestPushCommands_KeyInAPrivateName_OnlyZcliSeesIt(t *testing.T) {
 			if out, code := r.run(ctx, command); code != 0 {
 				t.Fatalf("push = exit %d: %s", code, out)
 			}
-			if tt.tree {
-				if out, code := r.run(ctx, buildWaitCommand(r.pushDir)); code != 0 {
-					t.Fatalf("build wait = exit %d: %s", code, out)
-				}
+			if out, code := r.run(ctx, buildWaitCommand(r.pushDir)); code != 0 {
+				t.Fatalf("build wait = exit %d: %s", code, out)
 			}
 			assertEnvKey(t, filepath.Join(seen, "zcli"), pushKey)
+			assertEnvKey(t, filepath.Join(seen, "mv"), containerToken)
 			if tt.tree {
 				assertEnvKey(t, filepath.Join(seen, "save"), containerToken)
-				assertEnvKey(t, filepath.Join(seen, "mv"), containerToken)
 			}
 		})
 	}

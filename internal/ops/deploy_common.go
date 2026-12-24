@@ -125,7 +125,7 @@ type DeployResult struct {
 	// a version from it on.
 	buildFrom int
 	// pushEnd waits for a detached push's exit, read until its build appears
-	// (BW-PUSH-END); nil for a push that is not detached.
+	// (BW-PUSH-END); nil for a deploy that has no push of its own to read.
 	pushEnd func(context.Context) pushWord
 	// buildID is the one version PollBuild follows, for a deploy taken up
 	// after its build was seen (KeptDeploy); "" follows by buildFrom.

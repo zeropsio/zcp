@@ -1462,6 +1462,7 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 	}
 	tests := []struct {
 		name      string
+		commit    bool   // the push of a commit's extracted tree
 		zcli      string // the fake zcli's body; it may wait for ./build-go
 		running   bool   // zcli still runs when the push command returns
 		wantOut   string
@@ -1491,6 +1492,14 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 			running:  true,
 			wantOut:  "BUILD ARTEFACTS READY TO DEPLOY",
 			wantCode: 0,
+		},
+		{
+			name:      "a commit uploaded, its build passes later",
+			commit:    true,
+			zcli:      "echo 'Deploying service'\nwhile [ ! -e build-go ]; do sleep 0.1; done\necho 'BUILD ARTEFACTS READY TO DEPLOY'\n",
+			running:   true,
+			wantOut:   "BUILD ARTEFACTS READY TO DEPLOY",
+			pushedOut: "Deploying service",
 		},
 	}
 	for _, tt := range tests {
@@ -1523,7 +1532,11 @@ func TestBuildSSHCommand_ReturnsOnUpload_BuildWaitReportsTheBuild(t *testing.T) 
 				return string(out), code
 			}
 
-			pushOut, pushCode := run(buildSSHCommand("svc-1", dir, "", false, "", pushDir))
+			push := buildSSHCommand("svc-1", dir, "", false, "", pushDir)
+			if tt.commit {
+				push = buildSSHCommandSHA("svc-1", dir, "", "commit abc", pushDir)
+			}
+			pushOut, pushCode := run(push)
 			if pushCode != tt.pushCode {
 				t.Fatalf("push command exit %d, want %d: %s", pushCode, tt.pushCode, pushOut)
 			}
