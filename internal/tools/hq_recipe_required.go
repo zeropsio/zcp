@@ -179,12 +179,10 @@ func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout 
 	return layout, nil
 }
 
-// recipeEnvironmentKeys reads the variable keys of the environment each tier
-// made — Stage's stage, Small Production's production, side by side —
-// through HQ's observation; nil for a tier that made no environment, for an
-// application with more than one of that kind (which of them the step is
-// for is not the tier's to say) and for a read that fails, so no value a
-// person may still have to set goes unasked.
+// recipeEnvironmentKeys reads the variable keys each environment made from a
+// tier holds — Stage's stages, Small Production's production, side by side —
+// through HQ's observation; nil for a tier that made no environment and for a
+// read that fails, so no value a person may still have to set goes unasked.
 func recipeEnvironmentKeys(ctx context.Context, app observedApp) func(recipe.Tier) map[string][]string {
 	envs, err := app.Environments(ctx)
 	if err != nil || envs.Truncated {
@@ -197,14 +195,18 @@ func recipeEnvironmentKeys(ctx context.Context, app observedApp) func(recipe.Tie
 				made = append(made, env.ProjectID)
 			}
 		}
-		if len(made) != 1 {
-			return nil
+		var every map[string][]string
+		for i, projectID := range made {
+			keys, err := app.KeysByName(ctx, projectID)
+			if err != nil {
+				return nil
+			}
+			if i == 0 {
+				every = keys
+			}
+			every = heldByBoth(every, keys)
 		}
-		keys, err := app.KeysByName(ctx, made[0])
-		if err != nil {
-			return nil
-		}
-		return keys
+		return every
 	}
 	var stage, production map[string][]string
 	var reads sync.WaitGroup
@@ -220,6 +222,18 @@ func recipeEnvironmentKeys(ctx context.Context, app observedApp) func(recipe.Tie
 		}
 		return nil
 	}
+}
+
+// heldByBoth is the keys two environments hold in the same place, matched case
+// aside as the platform compares keys.
+func heldByBoth(a, b map[string][]string) map[string][]string {
+	both := make(map[string][]string, len(a))
+	for place, keys := range a {
+		both[place] = slices.DeleteFunc(slices.Clone(keys), func(key string) bool {
+			return !slices.ContainsFunc(b[place], func(other string) bool { return strings.EqualFold(key, other) })
+		})
+	}
+	return both
 }
 
 // recipeHeldBackSteps are the required steps for the tiers the composer

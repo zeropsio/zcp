@@ -94,7 +94,7 @@ func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.
 		"both hold it":                 {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{"set on Stage and on Production before stays"}, not: []string{"Mate itself asks"}},
 		"an address, nobody holds it":  {in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names + "Stage and Production", stage, production, absentInstead}, not: []string{"before stays"}},
 		"an address, Stage holds it":   {held: []string{hq.RecipeTierStage}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "asks the person for " + production, "set on Stage before stays"}, not: []string{stage}},
-		"an address, both hold it":     {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "set on Stage and on Production before stays"}, not: []string{"Mate itself asks"}},
+		"an address, both hold it":     {held: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, in: []string{hq.RecipeTierStage, hq.RecipeTierProduction}, want: []string{names, "set on Stage and on Production before stays", absentInstead}, not: []string{"Mate itself asks"}},
 		"an address Stage alone lacks": {in: []string{hq.RecipeTierStage}, want: []string{names + "Stage,", stage}, not: []string{production}},
 	} {
 		comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{}, tierToSet: map[string][]recipe.Unset{}}
@@ -116,6 +116,34 @@ func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.
 				t.Errorf("%s: the answer says %q, want no %q", name, said, not)
 			}
 		}
+	}
+}
+
+// witness: internal/tools/draft_values.go | if host != draftProject || w.byHand[key] || w.drawn[entry] { → if host == draftProject || w.byHand[key] || w.drawn[entry] {
+// witness: internal/tools/draft_values.go | || w.byHand[key] || w.drawn[entry] { → || w.byHand[key] {
+func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
+	t.Parallel()
+	const leaves = " the merge leaves the value of "
+	comp := groupRecipeComposition{environmentKeys: map[string]map[string][]string{
+		hq.RecipeTierPaths[hq.RecipeTierProduction]: {"": {"price_limit", "SIGNING", "STRIPE_KEY"}},
+	}}
+	write := draftWrite{
+		brought: map[string]bool{draftProject + "/PRICE_LIMIT": true, draftProject + "/PAGE_SIZE": true, draftProject + "/SIGNING": true, draftProject + "/STRIPE_KEY": true, draftProject + "/MAIL_KEY": true},
+		byHand:  map[string]bool{"STRIPE_KEY": true, "MAIL_KEY": true},
+		drawn:   map[string]bool{draftProject + "/SIGNING": true},
+	}
+	said := write.words("what it needs", draftNames{}, valueTiers{}, comp)
+	for _, want := range []string{
+		"On Production" + leaves + "`PRICE_LIMIT` set there before",
+		"Of `MAIL_KEY`: After the merge Mate itself asks the person for Stage's, on Stage, and for Production's",
+		"Of `STRIPE_KEY`: After the merge Mate itself asks the person for Stage's, on Stage: tell",
+	} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the answer says %q, want %q in it", said, want)
+		}
+	}
+	if strings.Count(said, leaves) != 1 {
+		t.Errorf("the answer says %q, want one value left as it is", said)
 	}
 }
 

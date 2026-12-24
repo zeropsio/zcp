@@ -6325,7 +6325,8 @@ with commas (JSON, a connection string to several hosts) is never cut: the perso
 holding only the public address of what the Mate alone runs, a link to its UI, is left out and said,
 and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
 the person (`bundle.vaultWriter.without`). It promises Mate's question only for Stage or Production that
-holds no value of that variable yet: one set there before stays, and the person is told to check it.
+holds no Shared value of that variable yet (with more than one Stage, while any of them holds none): one
+set there before stays, a plain one too, and the person is told to check it.
 
 A tier on `main` that already holds such a value, written before this rule, is corrected by the next
 hand-over of any Draft of that application, on that Draft's branch and by the same table

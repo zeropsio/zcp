@@ -2,6 +2,10 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +57,35 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	}
 	if once := []string{"environments", "variables P_PROD", "variables P_STAGE"}; !slices.Equal(got, slices.Concat(once, once)) {
 		t.Errorf("observations = %v, want the environments once and each environment's keys once per pass", got)
+	}
+}
+
+// witness: internal/tools/hq_recipe_required.go | every = heldByBoth(every, keys) → _ = heldByBoth
+// witness: internal/tools/hq_recipe_required.go | return strings.EqualFold(key, other) }) → return key == other })
+func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
+	// non-parallel: the Mate's identity and profile are the process environment.
+	keys := map[string]string{"P_ONE": `["BOTH","ONLY_ONE"]`, "P_TWO": `["both"]`}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Action    string `json:"action"`
+			ProjectID string `json:"projectId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		body := `{"environments":[{"projectId":"P_ONE","name":"one","tier":"stage"},{"projectId":"P_TWO","name":"two","tier":"stage"}],"siblingMates":[]}`
+		if in.Action == "variables" {
+			body = `{"projectId":"` + in.ProjectID + `","variables":[{"serviceId":null,"name":null,"keys":` + keys[in.ProjectID] + `}]}`
+		}
+		_, _ = w.Write([]byte(observeTestWire(t, in.Action, body, http.StatusOK)))
+	}))
+	t.Cleanup(fake.Close)
+	hqtest.Link(t, fake.URL, "P_MATE", "good")
+	observeTestProfile(t)
+	app := observedApp{doer: fake.Client(), projectID: "P_MATE", rt: runtime.Info{InContainer: true, MateEnabled: true}}
+	held := recipeEnvironmentKeys(context.Background(), app)(recipe.Tier{Index: 3, Title: "Stage"})
+	if want := map[string][]string{"": {"BOTH"}}; !maps.EqualFunc(held, want, slices.Equal) {
+		t.Errorf("the Stages hold %v, want %v", held, want)
 	}
 }
 

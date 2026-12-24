@@ -1165,11 +1165,11 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 				if asks, held := comp.askedAfterMerge(key, value.in); len(asks) > 0 {
 					fmt.Fprintf(&more, " After the merge Mate itself asks the person for %s: tell the person that, and what to set there: %s.%s", strings.Join(asks, ", and for "), absentInstead, ownStaysWords(held))
 				} else {
-					more.WriteString(ownStaysWords(held))
+					more.WriteString(ownStaysWords(held) + " What belongs there: " + absentInstead + ".")
 				}
 			}
 		}
-		line += more.String()
+		line += more.String() + w.givenNowhereWords(comp)
 		if byHand := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { _, names := absent[key]; return !w.byHand[key] || names }); len(byHand) > 0 {
 			line += comp.byHandWords(byHand)
 		}
@@ -1289,6 +1289,27 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 // absentInstead is what a variable naming a service an environment does not
 // run takes there.
 const absentInstead = "the address of what that environment uses in its place (for a mail catcher, a real mail service, whose port and sign-in differ too)"
+
+// givenNowhereWords says of each of the project's plain values the Draft brings
+// that Stage or Production has its own value of it, which the merge leaves.
+func (w *draftWrite) givenNowhereWords(comp groupRecipeComposition) string {
+	stays := map[string][]string{}
+	for _, entry := range slices.Sorted(maps.Keys(w.brought)) {
+		host, key, _ := strings.Cut(entry, "/")
+		if host != draftProject || w.byHand[key] || w.drawn[entry] {
+			continue
+		}
+		if _, held := comp.askedAfterMerge(key, []string{"Stage", "Production"}); len(held) > 0 {
+			on := strings.Join(held, " and on ")
+			stays[on] = append(stays[on], key)
+		}
+	}
+	var words strings.Builder
+	for _, on := range slices.Sorted(maps.Keys(stays)) {
+		fmt.Fprintf(&words, " On %s the merge leaves the value of %s set there before: tell the person to check it in Zerops.", on, namedKeys(stays[on]))
+	}
+	return words.String()
+}
 
 // byHandWords says that keys, the project's variables a person set by hand,
 // are copied nowhere, and where Mate asks for them after the merge.
