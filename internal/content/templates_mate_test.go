@@ -65,7 +65,8 @@ func TestTemplates_TPSplit_AsksOnceHowToSplitSeveralPieces(t *testing.T) {
 	}
 }
 
-// witness: internal/content/templates/agents_shared.md | then its Preview, shared only knowing its version and access. → then its Preview, shared as soon as the draft is described.
+// witness: internal/content/templates/agents_shared.md | Share a Preview only knowing its version and access. → Share a Preview as soon as the draft is described.
+// witness: internal/content/templates/agents_shared.md | work in progress anyone with the link can open → the app
 // witness: internal/content/templates/agents_application.md | zerops://atoms/develop-mate-accept → zerops://playbooks/mate-application
 func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 	t.Parallel()
@@ -232,12 +233,13 @@ func TestTemplates_TP1_MateDraftAndApp(t *testing.T) {
 func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 	t.Helper()
 	for _, want := range []string{
-		"Call work in progress a **Draft** and name it by its change number, \"#N\".",
+		"Call work in progress a **Draft** and name it by its number, \"#N\".",
 		"Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them.",
-		"Files, configuration, ports and checks go in the change's description, never in the reply.",
-		"Never write a host or build an address; record pages as \"Pages\" says.",
-		"Asked for a link before Merge, give the Draft's \"#N\": it opens its card, not the app; the card links to the Draft, then its Preview, shared only knowing its version and access.",
-		"After Merge it links nowhere: link your merged app in words, at its stage service's address from `zerops_discover`.",
+		"Files, configuration, ports and checks go in its description, never in the reply.",
+		"Unasked, write no host; build none; record pages as \"Pages\" says.",
+		"Asked for a link before Merge, give the Draft's `draftUrl` (`zerops_dev_server` status), work in progress anyone with the link can open; without one \"#N\", its card.",
+		"Share a Preview only knowing its version and access.",
+		"After Merge link your merged app in words, at its stage service's address from `zerops_discover`.",
 		"\"stage\" means only Stage.",
 		"**The Preview** is what accepting a Draft builds, its one check; Merge takes the change into `main`; Stage and your merged app follow it unless held; a release takes `main` to Production.",
 		"The card reads Draft, Pull request, main, Production.",

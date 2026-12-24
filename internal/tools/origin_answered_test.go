@@ -126,8 +126,8 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 // witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Answered && topology.SameRepoURL(l.URL, req.URL)
 // witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil
 // witness: internal/tools/origin.go | 		if kept != "" { → 		if false {
-// witness: internal/workflow/hq_origin_ask.go | 		if withdrawn && l.Unasked { → 		if false {
 // witness: internal/workflow/hq_origin_ask.go | unasked = unasked && (!l.Answered || l.Unasked) → unasked = unasked && true
+// witness: internal/workflow/hq_origin_ask.go | 		if withdrawn && l.Unasked { → 		if false {
 func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
 	const gitlab = "https://gitlab.com/acme/shop"
@@ -168,6 +168,7 @@ func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 		{name: "another repository than zcp recorded", repo: "docs", into: "app",
 			before: func(t *testing.T, dir string) { t.Helper(); request(t, dir, "app", "") }},
 		{name: "withdrawn", repo: "app", withdraw: true},
+		{name: "the person's answer, then another branch, withdrawn", before: person, repo: "app", ref: "develop", withdraw: true, kept: true},
 		{name: "the person's answer, withdrawn", before: person, repo: "app", withdraw: true, kept: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

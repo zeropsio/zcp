@@ -7119,7 +7119,8 @@ HQ's standing and reports when the addressed Draft is ready. Its optional `draft
 addresses, which the Mate app shows on the change. Its `revision` is HQ's Draft revision of the
 described head as HQ answered it, `{heads,text}`, which the Mate app offers Accept on in the reply's
 head; open-change carries the same `revision` for the change it opened. The agent reports the rest by the change's
-number, never writes a Draft address, and leaves change actions to the Mate app. Agent guidance
+number, gives a Draft's address only when the person, or a Mate for someone, asks for the link (as work in
+progress: a zerops.app address asks nobody to sign in, and it ends with the copy), and leaves change actions to the Mate app. Agent guidance
 on Accept lives in the Mate reference atom reached with
 `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`.
 

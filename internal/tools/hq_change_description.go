@@ -470,7 +470,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case handedOver && current != nil &&
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
-		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so never write its address.", number, workflow.ShortEditHead(head), r.readyWords(born))
+		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so write its address only when the person asks for it, as work in progress%s.", number, workflow.ShortEditHead(head), r.readyWords(born), r.openToWords())
 		r.Message += " Its Preview builds only when the person accepts it in Mate."
 		if r.testedAfterAccept {
 			r.Message += " The repository's own tests run on GitHub only after that too: tell the person they have not run yet, and call nothing tested that you did not run here."
@@ -516,6 +516,15 @@ func (r *changeDescriptionResult) readyWords(born *workflow.BirthDraft) string {
 	}
 	return fmt.Sprintf("Their code runs here for the first time, so when you have not told the author about #%d yet, this is your whole message, in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and %q kept as they are, and with no list, heading, setting or build in it:\n\n%s\n\n%s"+
 		"Add at most one sentence of your own: what you changed in their code to make it run, or what they need to try it. A later message about #%d says what changed since, as your instructions' \"Words for the person\" say;", number, born.TrunkName(), workflow.Quoted(born.FirstWords()), seen, number)
+}
+
+// openToWords says who can open the ready Draft's address: a zerops.app
+// address asks nobody to sign in, and a Draft with none opens on its card.
+func (r *changeDescriptionResult) openToWords() string {
+	if len(r.DraftURLs) == 0 {
+		return ": no copy of it runs with an address now, so until one does give its card, which only people with access to the project open"
+	}
+	return " that anyone with the link can open, until its Preview passes"
 }
 
 // unrelatedIn reports whether HQ judges change's head in repo a history

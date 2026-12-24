@@ -107,7 +107,10 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		// witness: internal/tools/hq_change_description.go | if len(r.DraftURLs) == 0 { → if len(r.DraftURLs) != 0 {
 		{name: "ready, brought in, its server not read", answer: readyDraft, born: &workflow.BirthDraft{Number: 7}, wantMessage: "that you can send on.\n\nIts server did not read as running just now", wantTurnEnd: true},
 		{name: "ready, brought in, a part without a page", answer: readyDraft, born: &workflow.BirthDraft{Number: 7, Pageless: true}, wantMessage: "Once it is on main, it runs from there.\n\nAdd at most one sentence", wantTurnEnd: true},
-		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | so write its address only when the person asks for it, as work in progress%s. → so never write its address%s.
+		{name: "ready, its address asked for", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "write its address only when the person asks for it, as work in progress that anyone with the link can open, until its Preview passes.", wantTurnEnd: true},
+		// witness: internal/tools/hq_change_description.go | which only people with access to the project open → which anyone opens
+		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantMessage: "give its card, which only people with access to the project open", wantTurnEnd: true},
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
 		{name: "waiting while offline", answer: waitingDraft, wantTurnEnd: true},
