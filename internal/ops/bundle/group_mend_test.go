@@ -1,0 +1,47 @@
+package bundle
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+// witness: internal/ops/bundle/group_mend.go | 		delete(tier.absent, host) → 		_ = host
+// witness: internal/ops/bundle/group_mend.go | sensitive: sensitive || rest == ""} → sensitive: sensitive}
+// witness: internal/ops/bundle/group_mend.go | if mend.Rest || host == "" && !public { → if mend.Rest {
+func TestTierMends_GSMend_AValueMainHoldsIsLeftAsTheComposerWouldLeaveIt(t *testing.T) {
+	t.Parallel()
+	const services = "services:\n  - hostname: api\n    type: nodejs@22\n    vault:\n"
+	const before = "# a person's words\nproject:\n  vault:\n    # where mail goes\n    SMTP_HOST: mailpit\n    SMTP_PORT: \"1025\"\n    HOSTS: mailpit:1025,db:5432\n    CACHE: cache\n" +
+		"    PAIR:\n      value: smtp://mailpit:1025\n      sensitive: false\n    LIKE: mailpitish\n" + services + "      OWN: mailpit\n      MODE: live\n"
+	const after = "# a person's words\nproject:\n  vault:\n    # where mail goes\n    SMTP_HOST: {value: \"\", sensitive: true}\n    SMTP_PORT: \"1025\"\n    HOSTS: db:5432\n    CACHE: cache\n" +
+		"    PAIR: {value: \"\", sensitive: true}\n    LIKE: mailpitish\n" + services + "      MODE: live\n"
+	const cache = "  - hostname: cache\n    type: valkey@7.2\n"
+	hosts := []string{"api", "db", "cache", "mailpit"}
+	tier := &tierAddresses{services: newServiceReader(hosts), carried: map[string]bool{"api": true, "db": true}}
+	tier.leavesOut("mailpit", true)
+	tier.leavesOut("cache", false)
+
+	body := before + cache
+	mends, err := TierMends(body, tier.withoutRunning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, 0, len(mends))
+	for _, mend := range mends {
+		if mend.Made(body) {
+			t.Errorf("%s reads as made before it was", mend.Key)
+		}
+		if body, err = mend.In(body); err != nil {
+			t.Fatal(err)
+		}
+		if !mend.Made(body) {
+			t.Errorf("%s does not read as made", mend.Key)
+		}
+		keys = append(keys, mend.Key)
+	}
+	slices.Sort(keys)
+	if body != after+cache || !reflect.DeepEqual(keys, []string{"HOSTS", "OWN", "PAIR", "SMTP_HOST"}) {
+		t.Errorf("mended %q to\n%s\nwant\n%s", keys, body, after+cache)
+	}
+}

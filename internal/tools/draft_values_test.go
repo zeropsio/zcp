@@ -126,7 +126,7 @@ func (l *hqLab) handOverWith(client platform.Client) changeDescriptionResult {
 }
 
 // witness: internal/tools/draft_values.go | draftCarriesTrailer + strings.Join( → "Brought: " + strings.Join(
-// witness: internal/tools/draft_values.go | return withMarkedLines(text, draftValuesLine, lines) → return text
+// witness: internal/tools/draft_values.go | text = withMarkedLines(text, draftValuesLine, lines) → _ = lines
 func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)

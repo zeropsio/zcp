@@ -86,6 +86,11 @@ type Tier struct {
 	// holds the public address of Names, which only the Mate runs. Composed
 	// upstream with ImportYAML; no file carries it.
 	Links []Unset
+	// Without is a value of the tier as the rule of ToSet and Links leaves it
+	// in a tier that also runs the services runs: rest, or "" with the service
+	// it names, public for one of Links. It judges the tier main already
+	// holds, which was written before the rule.
+	Without func(value string, runs []string) (rest, names string, public bool)
 }
 
 // Unset is a value a tier leaves for a person to set: its key, the variable's

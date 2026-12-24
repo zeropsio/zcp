@@ -501,6 +501,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			LeftOut:    tier.leftOut,
 			ToSet:      tier.toSet,
 			Links:      tier.links,
+			Without:    tier.without,
 		})
 	}
 
@@ -903,7 +904,9 @@ type groupTier struct {
 	toSet []recipe.Unset
 	// links are the links to a page of the Mate's own it leaves out
 	// (recipe.Tier.Links).
-	links    []recipe.Unset
+	links []recipe.Unset
+	// without judges a value main's tier holds (recipe.Tier.Without).
+	without  func(value string, runs []string) (rest, names string, public bool)
 	warnings []string
 	boxes    []string
 	unclosed []string
@@ -1119,7 +1122,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, renamed: renamed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, without: addresses.withoutRunning, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, renamed: renamed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
 // groupProjectFields is a tier's project: its name, its core and its vault, the

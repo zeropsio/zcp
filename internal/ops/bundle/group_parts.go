@@ -251,8 +251,8 @@ type TierDispute struct {
 // KeepTierEdits returns mainBody, main's tier, with what a branch's tier
 // drafted changed since before, the version the two parted at: each service
 // it added or changed and the rest of the file as drafted writes them where
-// main left them alone, the vault values it added to a service main changed
-// too, and without a service it removed. What both changed or added
+// main left them alone, the vault values it added or changed in a service main
+// changed too, where main left the value alone or changed it alike, and without a service it removed. What both changed or added
 // differently, what one removed and the other changed by more than added
 // vault values, and what no edit here writes is a dispute: chosen, by Part,
 // settles it for a side, or TierWhole settles the file; one it does not
@@ -441,7 +441,7 @@ func keepTierPart(body, drafted, part string, was, now map[string]any) (edited s
 		edited, err := AddTierServiceVault(body, drafted, part, missing)
 		return edited, err == nil
 	case !reflect.DeepEqual(kept, was):
-		return body, false
+		return mergeTierVaults(body, drafted, part, was, now, kept)
 	}
 	edited, err := takeTierPart(body, drafted, part, now)
 	return edited, err == nil
@@ -874,13 +874,13 @@ func addTierServiceVault(mainBody, composedBody, host string, keys []string) (st
 	}
 	field := indentOf(lines[start]) + 2
 	at, keyIndent, header := end, field+2, []string{strings.Repeat(" ", field) + "vault:"}
-	if vFrom, vTo := fieldBlockRange(lines, start, end, "vault:"); vFrom >= 0 {
+	if vFrom, vTo := vaultBlockRange(lines, start, end); vFrom >= 0 {
 		at, header = vTo, nil
 		if vTo > vFrom+1 {
 			keyIndent = indentOf(lines[vFrom+1])
 		}
 	}
-	cFrom, cTo := fieldBlockRange(composed, from, to, "vault:")
+	cFrom, cTo := vaultBlockRange(composed, from, to)
 	if cFrom < 0 {
 		return mainBody, fmt.Errorf("the composed tier gives %s no vault", cmp.Or(host, "the project"))
 	}
@@ -954,7 +954,7 @@ func removeTierVaultValues(body, host string, keys []string) (string, error) {
 	if start < 0 {
 		return body, fmt.Errorf("the tier names no %s the edit reads", cmp.Or(host, "project"))
 	}
-	from, to := fieldBlockRange(lines, start, end, "vault:")
+	from, to := vaultBlockRange(lines, start, end)
 	if from < 0 {
 		return body, fmt.Errorf("%s writes no vault the edit reads", cmp.Or(host, "the project"))
 	}
@@ -1002,13 +1002,13 @@ func vaultHolderRange(lines []string, host string) (int, int) {
 	return start, end
 }
 
-// fieldBlockRange is the [from, to) lines of the field named name inside the
-// entry [start, end): its line and the lines indented under it, trailing
-// blank and comment lines left out; -1 when the entry has none.
-func fieldBlockRange(lines []string, start, end int, name string) (int, int) {
+// vaultBlockRange is the [from, to) lines of the vault inside the entry
+// [start, end): its line and the lines indented under it, trailing blank and
+// comment lines left out; -1 when the entry has none.
+func vaultBlockRange(lines []string, start, end int) (int, int) {
 	field := indentOf(lines[start]) + 2
 	for i := start + 1; i < end; i++ {
-		if indentOf(lines[i]) != field || strings.TrimSpace(lines[i]) != name {
+		if indentOf(lines[i]) != field || strings.TrimSpace(lines[i]) != "vault:" {
 			continue
 		}
 		to := i + 1

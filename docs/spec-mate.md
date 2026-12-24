@@ -6313,7 +6313,23 @@ what the environment uses in its place, and which variables beside it (a port, a
 the service left out and are carried as they are. A comma list keeps its other addresses. A variable
 holding only the public address of what the Mate alone runs, a link to its UI, is left out and said,
 and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
-the person (`bundle.vaultWriter.without`). A tier already on `main` is not rewritten.
+the person (`bundle.vaultWriter.without`).
+
+A tier on `main` that already holds such a value, written before this rule, is corrected by the next
+hand-over of any Draft of that application, on that Draft's branch and by the same table
+(`bundle.TierMends`), whether or not the Draft touches the variable; the person's Merge brings it.
+The answer and the change's description say what is corrected. The correction leaves alone:
+
+- a value a person wrote on the Draft's branch;
+- the value a running Stage or Production already holds: the tier is what an environment is made from,
+  and the answer says that the environment's own value stays;
+- a service the tier lists itself, whatever this Mate's composition says.
+
+Two open Drafts may both hold the correction. The one that merges second takes main's tier with its
+own values added, one vault value at a time (`bundle.KeepTierEdits`), so nobody is asked to choose
+between two equal corrections. A Mate that does not run the service itself cannot know the value is
+wrong and corrects nothing. An environment created from such a tier before any Draft corrected it is
+HQ's to stop: it asks for the value first (zeropsio/mate-hq:spec/delivery.md).
 
 The flag alone is not the rule: older
 secrets read back not sensitive, and a project variable's flag never persisted. A recipe's order

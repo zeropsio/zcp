@@ -466,6 +466,9 @@ type groupRecipeComposition struct {
 	// tierLinks is, by tier import file, the links to a page of the Mate's own
 	// it leaves out (recipe.Tier.Links).
 	tierLinks map[string][]recipe.Unset
+	// tierWithout is, by tier import file, what the tier leaves of a value
+	// main already holds (recipe.Tier.Without).
+	tierWithout map[string]func(value string, runs []string) (rest, names string, public bool)
 	// devOnly are the values a stage lacks of its dev half's, which name what
 	// only this Mate runs (recipe.Layout.DevOnly).
 	devOnly []recipe.DevValue
@@ -795,17 +798,25 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
-	comp.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
-	comp.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
-	comp.tierLinks = make(map[string][]recipe.Unset, len(layout.Tiers))
-	comp.environmentKeys = make(map[string]map[string][]string, len(layout.Tiers))
-	for _, tier := range layout.Tiers {
-		comp.environmentKeys[tier.ImportPath()] = environmentKeys(tier)
-		comp.tierHosts[tier.ImportPath()] = tier.Hostnames
-		comp.tierToSet[tier.ImportPath()] = tier.ToSet
-		comp.tierLinks[tier.ImportPath()] = tier.Links
-	}
+	comp.keepTiers(layout, environmentKeys)
 	return comp, outcome, true
+}
+
+// keepTiers keeps what layout composed each tier with and, through
+// environmentKeys, the keys its environment holds, by the tier's import file.
+func (c *groupRecipeComposition) keepTiers(layout recipe.Layout, environmentKeys func(recipe.Tier) map[string][]string) {
+	c.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
+	c.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
+	c.tierLinks = make(map[string][]recipe.Unset, len(layout.Tiers))
+	c.tierWithout = make(map[string]func(string, []string) (string, string, bool), len(layout.Tiers))
+	c.environmentKeys = make(map[string]map[string][]string, len(layout.Tiers))
+	for _, tier := range layout.Tiers {
+		c.environmentKeys[tier.ImportPath()] = environmentKeys(tier)
+		c.tierHosts[tier.ImportPath()] = tier.Hostnames
+		c.tierToSet[tier.ImportPath()] = tier.ToSet
+		c.tierLinks[tier.ImportPath()] = tier.Links
+		c.tierWithout[tier.ImportPath()] = tier.Without
+	}
 }
 
 // tellWhatItHolds gives comp the tiers of main this Mate wrote, and inputs

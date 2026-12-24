@@ -293,6 +293,8 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 // What a branch changed of a tier survives main's own changes beside it.
 // witness: internal/ops/bundle/group_parts.go | vaultOnly = vaultOnly && (part != "" || sameBesideProject(was, now)) → vaultOnly = vaultOnly && part != ""
 // witness: internal/ops/bundle/group_parts.go | 	case !reflect.DeepEqual(kept, was): → 	case false:
+// witness: internal/ops/bundle/group_mend.go | || same(onMain, drafts, key) { → {
+// witness: internal/ops/bundle/group_mend.go | 		if !same(onMain, stood, key) { → 		if false {
 // witness: internal/ops/bundle/group_parts.go | } else if !reflect.DeepEqual(kept, now[part]) { → } else if kept == nil {
 // witness: internal/ops/bundle/group_parts.go | addedVaultKeys(stood, kept); vaultOnly || → addedVaultKeys(stood, kept); true || vaultOnly ||
 // witness: internal/ops/bundle/group_parts.go | addedVaultKeys(stood, kept); vaultOnly || → addedVaultKeys(stood, kept); vaultOnly && false ||
@@ -317,6 +319,10 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 		{name: "a value each gave the project", main: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), drafted: swap(before, "name: shop\n", "name: shop\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n    C: c\n")},
 		{name: "a project value beside another setting", main: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), drafted: swap(before, "name: shop\n", "name: store\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), lost: []string{TierSettings}},
 		{name: "one value set two ways", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      B: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n"), lost: []string{"api"}},
+		{name: "a value both corrected alike, beside one the branch added", main: swap(before, "A: a", "A: b"), drafted: swap(before, "A: a\n", "A: b\n      C: c\n"), want: swap(before, "A: a\n", "A: b\n      C: c\n")},
+		{name: "a value both corrected alike, beside one main added", main: swap(before, "A: a\n", "A: b\n      C: c\n"), drafted: swap(before, "A: a", "A: b"), want: swap(before, "A: a\n", "A: b\n      C: c\n")},
+		{name: "a value the branch corrected, beside one main added", main: swap(before, "A: a\n", "A: a\n      C: c\n"), drafted: swap(before, "A: a", "A: b"), want: swap(before, "A: a\n", "A: b\n      C: c\n")},
+		{name: "a value corrected two ways", main: swap(before, "A: a", "A: c"), drafted: swap(before, "A: a", "A: b"), want: swap(before, "A: a", "A: c"), lost: []string{"api"}},
 		{name: "one service changed two ways", main: swap(before, "postgresql@18", "postgresql@17"), drafted: swap(before, ha...), want: swap(before, "postgresql@18", "postgresql@17"), lost: []string{"db"}},
 		{name: "a service both added alike", main: before + cache, drafted: before + cache, want: before + cache},
 		{name: "a service both added differently", main: before + cache, drafted: before + cacheInHA, want: before + cache, lost: []string{"cache"}},

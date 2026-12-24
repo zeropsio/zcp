@@ -77,7 +77,10 @@ const namedKeysForm = "`[^`]+`(?:(?:, | and )`[^`]+`)*"
 type draftCarry struct {
 	head, line     string
 	services, keys []string
-	read           bool
+	// mended are the variables the Draft corrects in main's tiers
+	// (draftWrite.mends).
+	mended []string
+	read   bool
 }
 
 // brings names what the Draft brings, "" for nothing.
@@ -105,8 +108,17 @@ func (c draftCarry) described(text string) string {
 	if brings := c.brings(); brings != "" {
 		lines = []string{"Brings " + brings + " to the app's environments when it merges."}
 	}
-	return withMarkedLines(text, draftValuesLine, lines)
+	text = withMarkedLines(text, draftValuesLine, lines)
+	lines = nil
+	if len(c.mended) > 0 {
+		lines = []string{"Corrects " + namedKeys(c.mended) + " in the app's environments, where it names a service they do not run."}
+	}
+	return withMarkedLines(text, draftMendsLine, lines)
 }
+
+// draftMendsLine is the line of the change's description naming the variables
+// the Draft corrects in main's tiers (draftCarry.mended).
+var draftMendsLine = regexp.MustCompile("^Corrects " + namedKeysForm + " in the app's environments, where it names a service they do not run\\.$")
 
 // namedKeys lists keys as a sentence names them, each in code.
 func namedKeys(keys []string) string {
@@ -168,7 +180,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the recipe repository's tiers", err), nil
 		}
 	}
-	carry := draftCarry{read: true, services: slices.Sorted(maps.Keys(wrote.services)), keys: wrote.carried()}
+	carry := draftCarry{read: true, services: slices.Sorted(maps.Keys(wrote.services)), keys: wrote.carried(), mended: wrote.mendedKeys()}
 	if len(wrote.files) > 0 {
 		if err := joinRecipeToDraft(ctx, comp.hqc, d.number, cmp.Or(d.title, "Add variables"), d.branch); err != nil {
 			var said *platform.PlatformError
@@ -239,6 +251,9 @@ type valueTier struct {
 	// branch (peoples): one they hold stays as it is, one they took out
 	// stays out.
 	theirs map[branchEntry]bool
+	// mends are the values main's body holds that name a service the tier
+	// does not run (bundle.TierMends).
+	mends []bundle.TierMend
 }
 
 func compareEntries(a, b branchEntry) int {
@@ -315,12 +330,15 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			}
 		}
 		tier.services = lackedServices(comp, main, file.Body)
+		if tier.mends, err = bundle.TierMends(main, comp.tierWithout[file.Path]); err != nil {
+			return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
+		}
 		for _, host := range services {
 			if bundle.TierListsService(held, host) && !bundle.TierListsService(main, host) {
 				tier.brought = append(tier.brought, host)
 			}
 		}
-		if tier.theirs, err = peoples(ctx, comp.scratch, commits, file.Path, tier.entries(brought)); err != nil {
+		if tier.theirs, err = peoples(ctx, comp.scratch, commits, file.Path, main, tier.entries(brought)); err != nil {
 			return valueTiers{}, err
 		}
 		out.of = append(out.of, tier)
@@ -329,7 +347,8 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 }
 
 // entries are the entries a hand-over may write to the tier: the variables
-// brought names, and each variable and service the tier lacks.
+// brought names, each variable and service the tier lacks, and each value main's
+// holds that it mends.
 func (t valueTier) entries(brought map[string][]string) []branchEntry {
 	entries := map[branchEntry]bool{}
 	for _, keys := range []map[string][]string{brought, t.lacks()} {
@@ -338,6 +357,9 @@ func (t valueTier) entries(brought map[string][]string) []branchEntry {
 				entries[branchEntry{host, key}] = true
 			}
 		}
+	}
+	for _, mend := range t.mends {
+		entries[branchEntry{mend.Host, mend.Key}] = true
 	}
 	for _, lacked := range t.services {
 		entries[branchEntry{host: lacked}] = true
@@ -391,11 +413,11 @@ func draftBrought(commits []hq.BranchCommit) (brought map[string][]string, servi
 	return brought, services
 }
 
-// peoples is which of entries in the tier at path the last of commits to
-// change it, a Draft's branch newest first, is not zcp's: taking one out is a
+// peoples is which of entries in the tier at path, main's body of it main, the
+// last of commits to change it, a Draft's branch newest first, is not zcp's: taking one out is a
 // change as writing one is. A merge changed what none of its parents holds,
 // and what one of them does is whose it was there.
-func peoples(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit, path string, entries []branchEntry) (map[branchEntry]bool, error) {
+func peoples(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit, path, main string, entries []branchEntry) (map[branchEntry]bool, error) {
 	type state struct {
 		value        string
 		held, theirs bool
@@ -403,6 +425,12 @@ func peoples(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit
 	theirs := map[branchEntry]bool{}
 	if len(entries) == 0 || len(commits) == 0 {
 		return theirs, nil
+	}
+	onMain := make(map[branchEntry]state, len(entries))
+	for _, entry := range entries {
+		if value, held, placed := entry.in(main); placed {
+			onMain[entry] = state{value: value, held: held}
+		}
 	}
 	at := make(map[string]map[branchEntry]state, len(commits))
 	for _, commit := range slices.Backward(commits) {
@@ -418,8 +446,8 @@ func peoples(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit
 			}
 		}
 		if len(parents) == 0 {
-			// It follows main, which lacks the entries.
-			parents = append(parents, nil)
+			// It follows main.
+			parents = append(parents, onMain)
 		}
 		at[commit.SHA] = make(map[branchEntry]state, len(entries))
 		for _, entry := range entries {
@@ -758,9 +786,96 @@ type draftWrite struct {
 	// left is each entry the Draft would bring that someone took out of its
 	// tier on the branch, as the answer names it.
 	left []string
+	// mends is, by the tier's title, what main's holds that names a service
+	// the tier does not run and the Draft corrects.
+	mends map[string][]draftMend
 }
 
-// tier writes the services and the variables the Draft brings to t.
+// draftMend is one value the Draft corrects in main's tier: kept is whether the
+// environment made from it holds the key, whose value then stays, and failed
+// why zcp could not write it.
+type draftMend struct {
+	bundle.TierMend
+	kept   bool
+	failed error
+}
+
+// mend corrects in body what main's t holds of a service t does not run, and
+// keeps each for the answer: a value the branch already corrected is one, and
+// one a person wrote there is theirs.
+func (w *draftWrite) mend(t valueTier, body string, environment map[string][]string) string {
+	for _, m := range t.mends {
+		entry := branchEntry{m.Host, m.Key}
+		stands, _, _ := entry.in(body)
+		onMain, _, _ := entry.in(t.main)
+		mend := draftMend{TierMend: m}
+		switch {
+		case m.Made(body):
+		case t.theirs[entry] || stands != onMain:
+			continue
+		default:
+			body, mend.failed = m.In(body)
+		}
+		mend.kept, _ = bundle.EnvironmentHolds(environment, m.Host, m.Key)
+		if w.mends == nil {
+			w.mends = map[string][]draftMend{}
+		}
+		w.mends[tierTitle(t.path)] = append(w.mends[tierTitle(t.path)], mend)
+	}
+	return body
+}
+
+// mendedKeys are the variables the Draft corrects, by name.
+func (w *draftWrite) mendedKeys() []string {
+	keys := map[string]bool{}
+	for _, mends := range w.mends {
+		for _, m := range mends {
+			if m.failed == nil {
+				keys[m.Key] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(keys))
+}
+
+// mendWords is what the hand-over's answer says of what the Draft corrects in
+// main's tiers, "" for nothing.
+func (w *draftWrite) mendWords() string {
+	var said []string
+	for _, title := range slices.Sorted(maps.Keys(w.mends)) {
+		for _, m := range w.mends[title] {
+			key := namedKeys([]string{m.Key})
+			if m.Host != "" {
+				key += " on " + m.Host
+			}
+			line := fmt.Sprintf("In %s main gives %s the address of a service that environment does not run", title, key)
+			if m.Names != "" {
+				line += ", " + m.Names
+			}
+			switch {
+			case m.failed != nil:
+				said = append(said, fmt.Sprintf("%s, and zcp could not correct it (%v): tell the person.", line, m.failed))
+				continue
+			case m.Rest:
+				line += ": this Draft takes that address out and keeps the others."
+			case m.Public:
+				line += ": this Draft takes it out, and nobody is asked for one."
+			case m.Host != "":
+				line += fmt.Sprintf(": this Draft takes it out. Tell the person what to set there: %s. After the merge ask with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", absentInstead, m.Host, m.Key)
+			default:
+				line += fmt.Sprintf(": this Draft leaves it for the person. After the merge Mate itself asks for it: tell the person that, and what to set there: %s.", absentInstead)
+			}
+			if m.kept {
+				line += " The environment that runs already has its own value of it, which stays: tell the person to check that one in Zerops."
+			}
+			said = append(said, line)
+		}
+	}
+	return strings.Join(said, " ")
+}
+
+// tier writes the services and the variables the Draft brings to t, and what it
+// corrects there.
 func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftNames) error {
 	values := t.lacks()
 	for host := range values {
@@ -812,7 +927,7 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			}
 		}
 	}
-	body := edited.body
+	body := w.mend(t, edited.body, comp.environmentKeys[t.path])
 	// The AI Agent tier names a part by its pair, which the others name as
 	// the app's people do.
 	if t.path != hq.RecipeTierPaths[hq.RecipeTierMate] {
@@ -928,10 +1043,17 @@ func (w *draftWrite) carried() []string {
 // message is the commit's: what each environment gains, for the person who
 // reviews the Draft, and the trailer.
 func (w *draftWrite) message() string {
-	if len(w.brought) == 0 {
+	mended := ""
+	if keys := w.mendedKeys(); len(keys) > 0 {
+		mended = "Main's tiers gave " + strings.Join(keys, ", ") + " the address of a service the environment does not run."
+	}
+	switch {
+	case len(w.brought) == 0 && mended != "":
+		return zcpTierMessage("Take the address of a missing service out of the app's environments\n\n" + mended)
+	case len(w.brought) == 0:
 		return zcpTierMessage("Take what the Draft brought out of the app's environments\n\nThe Draft's code no longer names it.")
 	}
-	return zcpTierMessage("Bring what the Draft needs to the app's environments\n\n"+strings.Join(w.edits, "\n"),
+	return zcpTierMessage("Bring what the Draft needs to the app's environments\n\n"+strings.TrimSpace(strings.Join(w.edits, "\n")+"\n"+mended),
 		slices.Sorted(maps.Keys(w.brought))...)
 }
 
@@ -970,6 +1092,9 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 			line += fmt.Sprintf(" The value of %s is set by hand and is copied nowhere. After the merge Mate itself asks the person for Stage's, on Stage, and for Production's in the release review, which waits for it: tell the person that, and promise no card for either. If they decline one you asked for here, hand over again.", namedKeys(byHand))
 		}
 		said = append(said, line)
+	}
+	if mended := w.mendWords(); mended != "" {
+		said = append(said, mended)
 	}
 	if len(w.unwired) > 0 {
 		said = append(said, "zcp could not write these into the tiers, so a person adds them, or an environment runs the merged code without them: "+strings.Join(w.unwired, "; ")+".")
