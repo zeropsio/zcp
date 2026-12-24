@@ -477,11 +477,19 @@ func (m *Mock) RestartService(_ context.Context, serviceID string) (*Process, er
 	if err := m.getError("RestartService"); err != nil {
 		return nil, err
 	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	of := ServiceStackRef{ID: serviceID}
+	for _, s := range m.services {
+		if s.ID == serviceID {
+			of.Name = s.Name
+		}
+	}
 	return &Process{
 		ID:            "proc-restart-" + serviceID,
 		ActionName:    "restart",
 		Status:        "PENDING",
-		ServiceStacks: []ServiceStackRef{{ID: serviceID}},
+		ServiceStacks: []ServiceStackRef{of},
 	}, nil
 }
 

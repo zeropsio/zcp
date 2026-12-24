@@ -59,8 +59,8 @@ func TestHandBack_PFWrote_TheCallIsHandedBackAndTheWaitBringsItsEnd(t *testing.T
 		t.Fatal("the call still holds after the person wrote")
 	}
 	var handed handedAnswer
-	if err := json.Unmarshal([]byte(text), &handed); err != nil || len(handed.Processes) != 1 || handed.Processes[0].ProcessID != id {
-		t.Fatalf("answer %s, want %s handed back while it runs", text, id)
+	if err := json.Unmarshal([]byte(text), &handed); err != nil || !slices.Equal(handed.Processes, []ops.StartedProcess{{ProcessID: id, Action: "restart", Status: "PENDING", Service: "api"}}) {
+		t.Fatalf("answer %s, want %s of api handed back while it runs", text, id)
 	}
 	if !strings.Contains(handed.Message, "The person wrote") || !strings.Contains(handed.NextActions, id) {
 		t.Errorf("answer %s does not say that the person wrote and how the end comes", text)
@@ -80,56 +80,72 @@ func TestHandBack_PFWrote_TheCallIsHandedBackAndTheWaitBringsItsEnd(t *testing.T
 	}
 }
 
-// answeredBy asks personWrote about the file as it stands, in a call begun
-// after the message answered.
-func answeredBy(h *HandedCalls, answered string, ended <-chan struct{}) bool {
+// cutOn asks personWrote about a call on what, with the file as it stands.
+func cutOn(h *HandedCalls, ended <-chan struct{}, what ...string) bool {
 	readOnce, cancel := context.WithCancel(context.Background())
 	cancel()
-	return h.personWrote(readOnce, answered, ended)
+	return h.personWrote(readOnce, nil, what, ended)
 }
 
-// witness: internal/tools/unread.go | if id != "" && id != answered { → if id != "" {
-func TestHandBack_PFWroteOnce_OneMessageCutsTheCallsThatRanWhenItCame(t *testing.T) {
+// witness: internal/tools/unread.go | return !c.on[w] → return c.id == id
+// witness: internal/tools/unread.go | return !c.on[w] → return len(c.on) == 0
+func TestHandBack_PFWroteOnce_OneMessageCutsEachCallAndNoneTwice(t *testing.T) {
 	t.Parallel()
 	h := &HandedCalls{Unread: filepath.Join(t.TempDir(), "serving.unread")}
-	if answeredBy(h, "", nil) {
+	if cutOn(h, nil, "p-1") {
 		t.Error("a call was cut where no message waits")
 	}
 	writeUnread(t, h.Unread, "message-1")
 	ended := make(chan struct{})
 	close(ended)
-	if answeredBy(h, "", ended) {
+	if cutOn(h, ended, "p-1") {
 		t.Error("a call that ended was handed back")
 	}
-	for _, call := range []string{"the first call", "the call beside it"} {
-		if !answeredBy(h, "", nil) {
-			t.Errorf("%s holds while message-1 waits", call)
-		}
+	if !cutOn(h, nil, "p-1") {
+		t.Error("the call on p-1 holds while message-1 waits")
 	}
-	if answeredBy(h, h.answered.last(), nil) {
-		t.Error("message-1 cut a call begun after it cut the others")
+	if !cutOn(h, nil, "p-2") {
+		t.Error("the next call of the same answer holds while message-1 waits")
+	}
+	if cutOn(h, nil, "p-1", "p-2") {
+		t.Error("message-1 cut the wait on calls it cut already")
 	}
 	writeUnread(t, h.Unread, "message-2")
-	if !answeredBy(h, h.answered.last(), nil) {
-		t.Error("the next call holds while message-2 waits")
+	if !cutOn(h, nil, "p-1", "p-2") {
+		t.Error("the wait holds while message-2 waits")
 	}
 }
 
 // witness: internal/tools/unread.go | end(errPersonWrote) → end(nil)
-// witness: internal/tools/unread.go | !fileStands(h.Unread) { → fileStands(h.Unread) {
+// witness: internal/tools/unread.go | if wakes == nil { → if h.Unread == "" {
 func TestProcessTool_PFWroteWait_AWaitHoldsUntilThePersonWrites(t *testing.T) {
 	t.Parallel()
 	h := &HandedCalls{Unread: filepath.Join(t.TempDir(), "serving.unread")}
-	unnamed, end := h.holdWait(t.Context())
+	unnamed, end := h.holdWait(t.Context(), []string{"proc-1"})
 	end()
 	if _, bounded := unnamed.Deadline(); !bounded {
 		t.Error("a wait has no bound where nothing says that the person wrote")
 	}
 	writeUnread(t, h.Unread, "")
-	held, end := h.holdWait(t.Context())
+	held, end := h.holdWait(t.Context(), []string{"proc-1"})
 	end()
 	if at, bounded := held.Deadline(); bounded {
 		t.Errorf("a wait ends at %s though the server names the person's messages", at)
+	}
+	if os.Geteuid() != 0 { // root watches any directory
+		blind := &HandedCalls{Unread: filepath.Join(t.TempDir(), "serving.unread")}
+		writeUnread(t, blind.Unread, "")
+		if err := os.Chmod(filepath.Dir(blind.Unread), 0o300); err != nil {
+			t.Fatal(err)
+		}
+		unwatched, end := blind.holdWait(t.Context(), []string{"proc-1"})
+		end()
+		if err := os.Chmod(filepath.Dir(blind.Unread), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, bounded := unwatched.Deadline(); !bounded {
+			t.Error("a wait has no bound where the file cannot be watched")
+		}
 	}
 
 	pushes := make(chan struct{})
@@ -171,6 +187,28 @@ func TestHandBack_PFWaitSteps_AWaitCutBeforeTheLastStepsNamesTheCall(t *testing.
 	close(handed.done)
 	if text := answer(); !strings.Contains(text, `"settled":true`) || !strings.Contains(text, `"results":[`) {
 		t.Errorf("wait answered %s, want the ended call's result", text)
+	}
+}
+
+// witness: internal/tools/handback.go | waitCallFor(a.asked()) → waitCallFor(a.Pending)
+func TestHandBack_PFWaitAll_ACutWaitNamesEveryProcessItWaitedOn(t *testing.T) {
+	t.Parallel()
+	calls := &HandedCalls{}
+	batch := &handedCall{processIDs: []string{"p-api", "p-web"}, done: make(chan struct{}), answer: jsonResult(map[string]string{"summary": "both deployed"})}
+	calls.byProcess.Store("p-api", batch)
+	calls.byProcess.Store("p-web", batch)
+	close(batch.done)
+	ctx, cut := context.WithCancelCause(context.WithValue(t.Context(), handedCallsKey{}, calls))
+	cut(errPersonWrote)
+	api, web := ops.ProcessStatusResult{ProcessID: "p-api"}, ops.ProcessStatusResult{ProcessID: "p-web"}
+	text := getTextContent(t, waitWithHanded(ctx, &ops.WaitResult{TimedOut: true, Processes: []ops.ProcessStatusResult{api}, Pending: []string{"p-web"}}))
+	var answer ops.WaitResult
+	if err := json.Unmarshal([]byte(text), &answer); err != nil || !strings.Contains(answer.Message, `processIds=["p-api","p-web"]`) {
+		t.Errorf("cut wait answered %s, want both processes to wait on again", text)
+	}
+	text = getTextContent(t, waitWithHanded(ctx, &ops.WaitResult{Settled: true, Processes: []ops.ProcessStatusResult{api, web}}))
+	if !strings.Contains(text, "both deployed") {
+		t.Errorf("wait on both answered %s, want the batch's result", text)
 	}
 }
 

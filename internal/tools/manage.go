@@ -142,7 +142,11 @@ func pollManageProcess(
 	if proc == nil || proc.ID == "" {
 		return proc, waitCut{}
 	}
-	ops.TellStarted(ctx, ops.StartedProcess{ProcessID: proc.ID, Action: proc.ActionName})
+	started := ops.StartedProcess{ProcessID: proc.ID, Action: proc.ActionName, Status: proc.Status}
+	if len(proc.ServiceStacks) > 0 {
+		started.Service = proc.ServiceStacks[0].Name
+	}
+	ops.TellStarted(ctx, started)
 	finalProc, err := ops.PollProcess(ctx, client, proc.ID, onProgress)
 	if err != nil {
 		return proc, waitCutBy(ctx, err, "process "+proc.ID, fmt.Sprintf(`zerops_process action="status" processId=%q`, proc.ID))

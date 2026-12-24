@@ -55,15 +55,19 @@ func RegisterProcess(srv *mcp.Server, client platform.Client, projectID string) 
 				result *ops.WaitResult
 				err    error
 			)
-			wctx, end := handedCallsOf(ctx).holdWait(ctx)
+			ids := input.ProcessIDs
+			if input.ProcessID != "" {
+				ids = append(ids, input.ProcessID)
+			}
+			on := ids
+			if input.Service != "" {
+				on = []string{input.Service}
+			}
+			wctx, end := handedCallsOf(ctx).holdWait(ctx, on)
 			defer end()
 			if input.Service != "" {
 				result, err = ops.WaitServiceSettled(wctx, client, projectID, input.Service, onProgress)
 			} else {
-				ids := input.ProcessIDs
-				if input.ProcessID != "" {
-					ids = append(ids, input.ProcessID)
-				}
 				result, err = ops.WaitProcesses(wctx, client, ids, onProgress)
 			}
 			if err != nil {

@@ -97,8 +97,8 @@ type HandedCalls struct {
 	byProcess sync.Map
 	// Unread is the file where the Mate's server names a person's message its
 	// agent has not read yet (UnreadFile). Empty: nobody says that one waits.
-	Unread   string
-	answered answeredMessage
+	Unread string
+	cut    cutByMessage
 }
 
 type handedCallsKey struct{}
@@ -178,7 +178,6 @@ func (h *HandedCalls) run(f func()) {
 // caller gone before the hand-back ends the call with it.
 func (h *HandedCalls) handBack(ctx context.Context, follow bool, call func(context.Context) (mcp.Result, error)) (mcp.Result, error) {
 	handed := &handedCall{done: make(chan struct{})}
-	answered := h.answered.last()
 	started := make(chan []ops.StartedProcess, 1)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	unlink := context.AfterFunc(ctx, cancel)
@@ -214,7 +213,12 @@ func (h *HandedCalls) handBack(ctx context.Context, follow bool, call func(conte
 	case processes = <-started:
 	case <-handed.done:
 	}
-	if processes == nil || follow && !h.personWrote(ctx, answered, handed.done) {
+	cut := func() bool {
+		watchCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		return h.personWrote(watchCtx, h.watchUnread(watchCtx), handed.processIDs, handed.done)
+	}
+	if processes == nil || follow && !cut() {
 		<-handed.done
 		return result, err
 	}
@@ -273,6 +277,21 @@ func waitWithHanded(ctx context.Context, waited *ops.WaitResult) *mcp.CallToolRe
 	return jsonResult(answer.cutBy(ctx))
 }
 
+// asked is every process the wait was on, the ended ones too: the result of a
+// call that started several comes only with all of them.
+func (a waitAnswer) asked() []string {
+	ids := make([]string, 0, len(a.Processes)+len(a.Pending))
+	for _, p := range a.Processes {
+		ids = append(ids, p.ProcessID)
+	}
+	for _, id := range a.Pending {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // cutBy has an unsettled wait that ended because the person wrote say so.
 func (a waitAnswer) cutBy(ctx context.Context) waitAnswer {
 	if a.Settled || !errors.Is(context.Cause(ctx), errPersonWrote) {
@@ -280,7 +299,7 @@ func (a waitAnswer) cutBy(ctx context.Context) waitAnswer {
 	}
 	again := "call this wait again."
 	if len(a.Pending) > 0 {
-		again = waitCallFor(a.Pending) + " waits on."
+		again = waitCallFor(a.asked()) + " waits on."
 	}
 	a.Message = "The person wrote during this wait; the work goes on. " + answerFirst + again
 	return a

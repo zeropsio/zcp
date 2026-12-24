@@ -121,7 +121,7 @@ func TestProcessTool_WaitProcess(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/unread.go | context.WithTimeout(ctx, processWaitAnswer) → context.WithCancel(ctx)
+// witness: internal/tools/unread.go | context.WithTimeout(wait, processWaitAnswer) → context.WithCancel(wait)
 func TestProcessTool_BWShort_AWaitOnRunningWorkAnswersSoonAsStillRunning(t *testing.T) {
 	// non-parallel: overrides the wait's bound.
 	defer func(was time.Duration) { processWaitAnswer = was }(processWaitAnswer)

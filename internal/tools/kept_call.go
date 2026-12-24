@@ -303,7 +303,8 @@ func (h *HandedCalls) takeUp(ctx context.Context, path string) {
 			}
 			kept.done()
 		}()
-		handed.answer = finish(context.WithoutCancel(ctx), kept)
+		// The wait that took the call up is on its processes, and starts none.
+		handed.answer = finish(ops.WithHandBack(context.WithoutCancel(ctx), func([]ops.StartedProcess) {}), kept)
 		fmt.Fprintf(os.Stderr, "zcp: the %s call of %s is over, failed: %t; its processes: %s\n", record.Tool,
 			record.KeptAt.Format(time.RFC3339), handed.answer != nil && handed.answer.IsError, strings.Join(record.ProcessIDs, ", "))
 	})

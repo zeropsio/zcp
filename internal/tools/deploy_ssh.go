@@ -252,7 +252,7 @@ func RegisterDeploySSH(
 	opts ...DeployOption,
 ) {
 	vouch := deployConfigOf(opts).leaseVouch(client, projectID, stateDir)
-	desc := "Deploy code via SSH — blocks until build completes. "
+	desc := "Deploy code via SSH. "
 	if rtInfo.InContainer {
 		desc += "Omit workingDir — container path is always /var/www. "
 	} else {

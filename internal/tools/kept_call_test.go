@@ -134,6 +134,23 @@ func TestKeptCall_PFKeptOne_OneZcpAtATimeGoesOnWithIt(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/kept_call.go | finish(ops.WithHandBack(context.WithoutCancel(ctx), func([]ops.StartedProcess) {}), kept) → finish(context.WithoutCancel(ctx), kept)
+func TestKeptCall_PFKeptTold_TheWaitThatTookItUpIsNotHandedBackForIt(t *testing.T) {
+	t.Parallel()
+	calls := &HandedCalls{StateDir: t.TempDir(), ProjectID: "proj-1", Go: func(f func()) { f() }, Finishers: map[string]Finisher{
+		"t": func(ctx context.Context, _ *keptCall) *mcp.CallToolResult {
+			ops.TellStarted(ctx, ops.StartedProcess{ProcessID: "proc-1"})
+			return nil
+		}}}
+	keepCall(context.WithValue(t.Context(), handedCallsKey{}, calls), "t", "its steps").release()
+	calls.TakeUp(ops.WithHandBack(t.Context(), func(processes []ops.StartedProcess) {
+		t.Errorf("the wait was told %v as its own processes", processes)
+	}))
+	if left := keptRecords(t, calls.StateDir); len(left) != 0 {
+		t.Errorf("the call was not gone on with: %v", left)
+	}
+}
+
 // witness: internal/tools/env_finish.go | ctx = context.WithoutCancel(ctx) // a caller → _ = ctx // a caller
 func TestKeptCall_PFKeptCut_ACallersLeavingCutsNoStep(t *testing.T) {
 	t.Parallel()
