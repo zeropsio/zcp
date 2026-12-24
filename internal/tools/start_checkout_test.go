@@ -87,13 +87,15 @@ func (l *startLab) process(status string) {
 // failImport has Zerops end the database's creation as failed.
 func (l *startLab) failImport() {
 	l.t.Helper()
+	over := l.calls.start.Load().call.done
 	l.process(platform.ProcessStatusFailed)
 	select {
 	case l.pushes <- struct{}{}:
+	case <-over: // its first read came after the failure and needed no push
 	case <-time.After(10 * time.Second):
 		l.t.Fatal("nobody follows the start that answered early")
 	}
-	<-l.calls.start.Load().call.done
+	<-over
 }
 
 // started is a start that answered early and then stood.
