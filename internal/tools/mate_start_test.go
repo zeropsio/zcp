@@ -139,7 +139,7 @@ func servicesNamed(names ...string) []platform.ServiceStack {
 	return services
 }
 
-// witness: internal/tools/mate_start.go | if !live[stage] && !onDraft { → if false {
+// witness: internal/tools/mate_start.go | if !live[stage] && !onDraft { → if !live[stage] && false {
 // witness: internal/tools/mate_start.go | if stand, err = plannedPartsStand(ctx, steps, targets, state.Bootstrap.Plan.Draft != ""); err != nil { → if stand, err = plannedPartsStand(ctx, steps, targets, state.Bootstrap.Plan.Draft != ""); false {
 func TestMateStart_MSGone_AFinishedStartIsNoAnswerForDeletedParts(t *testing.T) {
 	t.Parallel()
