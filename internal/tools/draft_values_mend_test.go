@@ -178,6 +178,7 @@ func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/bundle/group_mend.go | return len(taken) > 0 && !slices.ContainsFunc(taken, → return len(taken) > 0 || !slices.ContainsFunc(taken,
 // witness: internal/tools/draft_values.go | if back, err := m.Undone(body, t.main); err == nil { → if back, err := m.Undone(body, t.main); err == nil && false {
 // witness: internal/tools/draft_values.go | if t.theirs[branchEntry{m.Host, m.Key}] || !placed → if !placed
 // witness: internal/tools/draft_values.go | !stands && as(fork, main, m) && !as( → !stands && !as(
@@ -204,14 +205,16 @@ func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 		theirs, corrects bool
 		want             string
 	}{
-		"still wrong":                   {main: main, held: mended, fork: main, without: leavesOut, corrects: true, want: mended},
-		"the Draft adds the service":    {main: main, held: mended + mailpit, fork: main, without: leavesOut, want: main + mailpit},
-		"main has the service":          {main: main + mailpit, held: mended, fork: main, without: leavesOut, want: main},
-		"a person emptied it":           {main: main + mailpit, held: mended, fork: main, without: leavesOut, theirs: true, want: mended},
-		"a list that lost an address":   {main: list, held: cut, fork: list, without: runsIt, want: strings.TrimSuffix(list, mailpit)},
-		"this Mate dropped the service": {main: main, held: mended, fork: main, without: runsIt, want: mended},
-		"main holds a right one since":  {main: main + mailpit, held: without, fork: without, without: leavesOut, want: without},
-		"main holds a wrong one since":  {main: api + "    vault:\n      SMTP_HOST: mailpit\n", held: api, fork: api, without: leavesOut, want: api},
+		"still wrong":                        {main: main, held: mended, fork: main, without: leavesOut, corrects: true, want: mended},
+		"the Draft adds the service":         {main: main, held: mended + mailpit, fork: main, without: leavesOut, want: main + mailpit},
+		"main has the service":               {main: main + mailpit, held: mended, fork: main, without: leavesOut, want: main},
+		"a person emptied it":                {main: main + mailpit, held: mended, fork: main, without: leavesOut, theirs: true, want: mended},
+		"a list that lost an address":        {main: list, held: cut, fork: list, without: runsIt, want: strings.TrimSuffix(list, mailpit)},
+		"this Mate dropped a list's service": {main: strings.TrimSuffix(list, mailpit), held: cut, fork: strings.TrimSuffix(list, mailpit), without: runsIt, want: cut},
+		"the branch holds another value":     {main: list, held: strings.Replace(cut, "api:80", "api:81", 1), fork: list, without: runsIt, want: strings.Replace(cut, "api:80", "api:81", 1)},
+		"this Mate dropped the service":      {main: main, held: mended, fork: main, without: runsIt, want: mended},
+		"main holds a right one since":       {main: main + mailpit, held: without, fork: without, without: leavesOut, want: without},
+		"main holds a wrong one since":       {main: api + "    vault:\n      SMTP_HOST: mailpit\n", held: api, fork: api, without: leavesOut, want: api},
 	} {
 		mends, undone, err := tierMends(tt.main, tt.held, tt.fork, tt.without)
 		if err != nil {

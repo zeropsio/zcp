@@ -357,9 +357,9 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 
 // tierMends are what main's tier holds of a service that neither it nor held,
 // the same tier on the Draft's branch, runs. undone are the values the branch
-// changed whose service one of the two runs now. Both are of values fork, the
-// tier the branch started from, holds as main does: any other is main's change
-// since, which the merge brings.
+// lacks addresses of, each naming a service one of the two runs now. A value
+// that differs between main and fork, the tier the branch started from, is in
+// neither: main changed it since, and the merge brings that.
 func tierMends(main, held, fork string, without func(string, []string) (string, string, bool)) (mends, undone []bundle.TierMend, err error) {
 	if without == nil {
 		return nil, nil, nil
@@ -376,19 +376,13 @@ func tierMends(main, held, fork string, without func(string, []string) (string, 
 		return nil, nil, err
 	}
 	mends = slices.DeleteFunc(mends, func(m bundle.TierMend) bool { return !as(fork, main, m) })
-	// Every value of main's that names a service the environment runs.
-	all, err := bundle.TierMends(main, func(value string, _ []string) (rest, names string, public bool) {
-		if slices.ContainsFunc(runs, func(host string) bool { return strings.Contains(value, host) }) {
-			return "", "", false
-		}
-		return value, "", false
-	})
+	all, err := bundle.TierMends(main, func(string, []string) (rest, names string, public bool) { return "", "", false })
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, m := range all {
 		stands := slices.ContainsFunc(mends, func(other bundle.TierMend) bool { return other.Host == m.Host && other.Key == m.Key })
-		if !stands && as(fork, main, m) && !as(held, main, m) {
+		if !stands && as(fork, main, m) && !as(held, main, m) && m.RunsAgain(held, main, runs) {
 			undone = append(undone, m)
 		}
 	}

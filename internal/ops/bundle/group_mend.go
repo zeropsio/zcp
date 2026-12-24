@@ -73,6 +73,29 @@ func (m TierMend) Undone(body, main string) (string, error) {
 	return setTierVaultValue(body, main, m.Host, m.Key)
 }
 
+// RunsAgain reports whether body lacks only addresses of main's value that name
+// a service of runs: the value may be Undone. JSON with more than addresses in
+// it is none, for its other parts name no service.
+func (m TierMend) RunsAgain(body, main string, runs []string) bool {
+	addresses := func(tier string) []string {
+		vault := tierVaults(tier)[m.Host]
+		if m.Host == "" {
+			vault = tierProjectVault(tier)
+		}
+		return strings.FieldsFunc(vaultText(vault[m.Key]), func(r rune) bool { return strings.ContainsRune(" \t,;", r) })
+	}
+	left, taken := addresses(body), addresses(main)
+	for _, address := range left {
+		if !slices.Contains(taken, address) {
+			return false
+		}
+	}
+	taken = slices.DeleteFunc(taken, func(address string) bool { return slices.Contains(left, address) })
+	return len(taken) > 0 && !slices.ContainsFunc(taken, func(address string) bool {
+		return !slices.ContainsFunc(runs, func(host string) bool { return valueNamesHost(address, host) })
+	})
+}
+
 // Made reports whether body holds what the mend leaves.
 func (m TierMend) Made(body string) bool {
 	return TierVaultValue(body, m.Host, m.Key) == TierVaultValue(m.from, m.Host, m.Key) &&
