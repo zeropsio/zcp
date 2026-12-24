@@ -72,14 +72,15 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 		managers, locks, tracked, decl string
 		want                           string
 	}{
-		"npm in the root":                  {managers, "package-lock.json", "", declares(server("web", "")), npm},
-		"npm shrinkwrap beside its lock":   {managers, "npm-shrinkwrap.json package-lock.json", "", declares(server("web", "")), npm},
-		"pnpm workspace, server in a part": {managers, "pnpm-lock.yaml", "", declares(server("web", `,"cwd":"apps/web"`)), pnpm},
-		"yarn 1":                           {managers, "yarn.lock", "", declares(server("web", "")), yarn},
-		"yarn 4":                           {managers, ".yarnrc.yml yarn.lock", "", declares(server("web", "")), "yarn install --immutable"},
-		"bun":                              {"bun", "bun.lock", "", declares(server("web", "")), bun},
-		"composer and npm":                 {"composer npm", "composer.lock package-lock.json", "", declares(server("web", "")), composer + " && " + npm},
-		"the nearest of two":               {managers, "package-lock.json web/yarn.lock", "", declares(server("web", `,"cwd":"web/client"`)), "cd 'web' && " + yarn},
+		"npm in the root":                   {managers, "package-lock.json", "", declares(server("web", "")), npm},
+		"npm shrinkwrap beside its lock":    {managers, "npm-shrinkwrap.json package-lock.json", "", declares(server("web", "")), npm},
+		"pnpm workspace, server in a part":  {managers, "pnpm-lock.yaml", "", declares(server("web", `,"cwd":"apps/web"`)), pnpm},
+		"yarn 1":                            {managers, "yarn.lock", "", declares(server("web", "")), yarn},
+		"a lock file of yarn 4":             {managers, "yarn.lock", "", declares(server("web", "")), "yarn install --immutable"},
+		"bun":                               {"bun", "bun.lock", "", declares(server("web", "")), bun},
+		"composer and npm":                  {"composer npm", "composer.lock package-lock.json", "", declares(server("web", "")), "(" + composer + ") && (" + npm + ")"},
+		"each kind from its nearest folder": {"composer pnpm", "api/composer.lock pnpm-lock.yaml", "", declares(server("api", `,"cwd":"api"`)), "(cd 'api' && " + composer + ") && (" + pnpm + ")"},
+		"the nearest of two":                {managers, "package-lock.json web/yarn.lock", "", declares(server("web", `,"cwd":"web/client"`)), "cd 'web' && " + yarn},
 		"two folders": {
 			managers, "api/package-lock.json web/package-lock.json", "",
 			declares(server("api", `,"cwd":"api"`), server("web", `,"cwd":"web"`), server("docs", `,"cwd":"web/docs"`)),
@@ -96,7 +97,11 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			view := acquireOf(t, checkoutHolding(tt.managers, tt.locks, tt.tracked, tt.decl))
+			read := checkoutHolding(tt.managers, tt.locks, tt.tracked, tt.decl)
+			if strings.Contains(name, "yarn 4") {
+				read = "modern yarn.lock\n" + read
+			}
+			view := acquireOf(t, read)
 			var got string
 			if view.Prepare != nil {
 				got = view.Prepare.Command
@@ -111,12 +116,12 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 	}
 }
 
-// witness: internal/ops/lease_dependencies.go | if len(js) > 1 { → if len(js) > 2 {
+// witness: internal/ops/lease_dependencies.go | if len(locks) > 1 { → if len(locks) > 2 {
 func TestLeaseAcquire_LPDepsTwo_AsksWhichPackageManagerIsMeant(t *testing.T) {
 	t.Parallel()
-	view := acquireOf(t, checkoutHolding("npm yarn", "package-lock.json yarn.lock", "", ""))
-	if view.Prepare != nil {
-		t.Errorf("installed with %q, want nothing", view.Prepare.Command)
+	view := acquireOf(t, checkoutHolding("composer npm yarn", "composer.lock package-lock.json yarn.lock", "", ""))
+	if view.Prepare == nil || strings.Contains(view.Prepare.Command, "npm") || !strings.Contains(view.Prepare.Command, "composer") {
+		t.Errorf("installed with %+v, want Composer alone", view.Prepare)
 	}
 	for _, want := range []string{"package-lock.json", "yarn.lock", "`prepare`"} {
 		if !strings.Contains(view.Note, want) {
@@ -125,18 +130,21 @@ func TestLeaseAcquire_LPDepsTwo_AsksWhichPackageManagerIsMeant(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease_dependencies.go | sed 's|^|/|' | { → sed 's|^|#|' | {
-func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
-	t.Parallel()
-	bin, dir := t.TempDir(), t.TempDir()
-	npm := "#!/bin/sh\nmkdir -p node_modules/ms part/node_modules/ms && echo x > node_modules/ms/index.js && echo x > part/node_modules/ms/index.js\necho half >&2\nexit 1\n"
-	files := map[string]string{
-		filepath.Join(bin, "npm"):                       npm,
+// installedCheckout runs the acquire's read and install for real in a
+// repository whose web part's npm fails and whose api part has a lock file of
+// yarn 4; neither ignores its dependencies.
+func installedCheckout(t *testing.T) (dir string, p *LeasePrepare, note string, ssh *leaseSSH) {
+	t.Helper()
+	bin := t.TempDir()
+	dir = t.TempDir()
+	for name, content := range map[string]string{
+		filepath.Join(bin, "npm"):                       "#!/bin/sh\nmkdir -p node_modules/ms part/node_modules/ms && echo x > node_modules/ms/index.js && echo x > part/node_modules/ms/index.js\necho half >&2\nexit 1\n",
+		filepath.Join(bin, "yarn"):                      "#!/bin/sh\nmkdir node_modules && echo \"$@\" > node_modules/ran\necho whole\n",
 		filepath.Join(dir, "web", "package-lock.json"):  "{}",
 		filepath.Join(dir, "web", "part", "index.js"):   "x",
+		filepath.Join(dir, "api", "yarn.lock"):          "__metadata:\n  version: 8\n",
 		filepath.Join(dir, "docs", "vendor", "note.md"): "x",
-	}
-	for name, content := range files {
+	} {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +155,7 @@ func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-qm", "main")
-	ssh := &leaseSSH{}
+	ssh = &leaseSSH{}
 	ssh.setHandler(func(host, command string) ([]byte, error) {
 		cmd := exec.CommandContext(context.Background(), "sh", "-c", strings.ReplaceAll(command, shellQuote(LeaseWorkDir), shellQuote(dir))) //nolint:gosec // running the composed command is the test
 		cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"}
@@ -157,28 +165,45 @@ func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
 		}
 		return out, nil
 	})
-
-	read, note := readLeaseCheckout(context.Background(), ssh, "devpool-3", "")
-	if note != "" {
-		t.Fatal(note)
-	}
+	read, open := readLeaseCheckout(context.Background(), ssh, "devpool-3", "")
 	if !read.dependencies.tracked["docs/vendor"] {
 		t.Errorf("tracked = %v, want docs/vendor", read.dependencies.tracked)
 	}
-	read.declaration = &devsup.Declaration{Servers: []devsup.Server{{Name: "web", Cwd: "web/part"}}}
-	step, note := read.prepareStep("devpool")
-	if note != "" {
-		t.Fatal(note)
+	read.declaration = &devsup.Declaration{Servers: []devsup.Server{{Name: "web", Cwd: "web/part"}, {Name: "api", Cwd: "api"}}}
+	step, two := read.prepareStep("devpool")
+	if open != "" || two != "" || !step.chosen {
+		t.Fatalf("step = %+v, notes %q %q", step, open, two)
 	}
-	p, _ := runLeasePrepare(context.Background(), ssh, "devpool-3", step, nil)
+	p, note = runLeasePrepare(context.Background(), ssh, "devpool-3", "devpool", step, nil)
+	return dir, p, note, ssh
+}
+
+// witness: internal/ops/lease_dependencies.go | { zcp_failed=$?; → { exit $?;
+func TestLeaseInstall_LPDepsEach_AFailedInstallStopsNoOther(t *testing.T) {
+	t.Parallel()
+	dir, p, note, _ := installedCheckout(t)
 	if p.OK || p.ExitCode != 1 || p.Output != "half" {
-		t.Errorf("the failed install reports %+v, want exit 1 and its output", p)
+		t.Errorf("reported %+v, want exit 1 and the failed install's output alone", p)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "web", "node_modules", "ms", "index.js")); err != nil {
-		t.Error(err)
+	if !strings.Contains(note, "`prepare`") {
+		t.Errorf("note %q does not say how to declare another command", note)
 	}
+	if ran, err := os.ReadFile(filepath.Join(dir, "api", "node_modules", "ran")); err != nil || string(ran) != "install --immutable\n" {
+		t.Errorf("the other install ran %q (%v), want yarn 4's", ran, err)
+	}
+}
+
+// witness: internal/ops/lease_dependencies.go | printf '/%s\n' "$zcp_dir" >> → printf '#%s\n' "$zcp_dir" >>
+func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
+	t.Parallel()
+	_, _, note, ssh := installedCheckout(t)
 	unsaved, err := ssh.ExecSSH(context.Background(), "devpool-3", leaseUnsavedFilesCommand())
 	if err != nil || len(unsaved) != 0 {
 		t.Errorf("unsaved work = %q (%v), want none", unsaved, err)
+	}
+	for _, want := range []string{"api/node_modules", "web/node_modules", "web/part/node_modules", ".gitignore"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note %q lacks %q", note, want)
+		}
 	}
 }

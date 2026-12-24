@@ -27,8 +27,9 @@ import (
 // failure: the lease holds the branch either way, and the acquire result
 // reports it (docs/spec-workflows.md §8 DP-14).
 
-// leasePrepareTimeout bounds the repository's prepare command; an incremental
-// install takes seconds, a full one on a cold cache tens of seconds.
+// leasePrepareTimeout bounds what an acquire runs for the checkout's
+// dependencies (leasePrepareStep); an incremental install takes seconds, a
+// full one on a cold cache tens of seconds.
 const leasePrepareTimeout = 5 * time.Minute
 
 // leasePrepareOutputLines is how much of a failed prepare's output the result
@@ -41,8 +42,8 @@ const leasePrepareOutputLines = 20
 // minute of it means every acquire of the pool installs them again.
 const leasePrepareSlow = time.Minute
 
-// LeasePrepare is what the repository's prepare command did after an
-// acquire's checkout.
+// LeasePrepare is what the repository's prepare command, or zcp's install of
+// the checkout's dependencies, did after an acquire's checkout.
 type LeasePrepare struct {
 	Command string `json:"command"`
 	OK      bool   `json:"ok"`
@@ -55,11 +56,19 @@ type LeasePrepare struct {
 }
 
 // leasePrepareStep is what an acquire runs before the dev servers start: the
-// command it reports, the script that runs it and the words that name it.
+// command it reports and the script that runs it; chosen: zcp chose it from
+// the lock files, the repository declares none.
 type leasePrepareStep struct {
 	command string
 	script  string
-	named   string
+	chosen  bool
+}
+
+func (s leasePrepareStep) named() string {
+	if s.chosen {
+		return "zcp's install of the checkout's dependencies"
+	}
+	return "the repository's prepare command"
 }
 
 // prepareStep is the repository's own prepare command, or the install of the
@@ -68,13 +77,13 @@ type leasePrepareStep struct {
 func (r leaseCheckoutRead) prepareStep(pool string) (leasePrepareStep, string) {
 	if r.declaration != nil && strings.TrimSpace(r.declaration.Prepare) != "" {
 		prepare := r.declaration.Prepare
-		return leasePrepareStep{prepare, leasePrepareCommand(LeaseWorkDir, prepare), "the repository's prepare command"}, ""
+		return leasePrepareStep{command: prepare, script: leasePrepareCommand(LeaseWorkDir, prepare)}, ""
 	}
-	install, note := r.dependencies.install(r.declaration, pool)
-	if install == "" {
+	installs, note := r.dependencies.installs(r.declaration, pool)
+	if len(installs) == 0 {
 		return leasePrepareStep{}, note
 	}
-	return leasePrepareStep{install, leaseInstallCommand(LeaseWorkDir, install), "zcp's install of the checkout's dependencies"}, note
+	return leasePrepareStep{joinInstalls(installs), leaseInstallCommand(LeaseWorkDir, installs), true}, note
 }
 
 // afterLeaseCheckout runs what follows a successful checkout: the
@@ -97,9 +106,9 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 	if note == "" {
 		step, open := read.prepareStep(v.Pool)
 		if step.command != "" {
-			v.Prepare, note = runLeasePrepare(ctx, d.SSH, alias, step, secrets)
+			v.Prepare, note = runLeasePrepare(ctx, d.SSH, alias, v.Pool, step, secrets)
 		}
-		note = joinNotes(open, note, staleImageNote(v.Pool, alias, step.named, v.Prepare))
+		note = joinNotes(open, note)
 	}
 	supervisorBegun := d.now()
 	r, err := ensureLeaseSupervisor(ctx, d.SSH, alias)
@@ -184,10 +193,10 @@ func preCheckoutNote(alias string, left []string) string {
 		strings.Join(left, ", "), strings.Join(calls, "; "))
 }
 
-// staleImageNote is what an acquire says when the repository's prepare
-// command succeeded but took leasePrepareSlow or longer: the pool's image
-// most likely holds older dependencies than the branch, so each acquire pays
-// the install again, and a deploy of the pool from main followed by a rollout
+// staleImageNote is what an acquire says when what it ran for the
+// dependencies (named) succeeded but took leasePrepareSlow or longer: the
+// pool's image most likely holds older dependencies than the branch, so each
+// acquire pays the install again, and a deploy of the pool from main followed by a rollout
 // bakes the current ones (DP-14). "" for a prepare that failed or was quick.
 func staleImageNote(pool, alias, named string, p *LeasePrepare) string {
 	if p == nil || !p.OK || p.Millis < leasePrepareSlow.Milliseconds() {
@@ -268,15 +277,17 @@ func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdo
 
 // leaseCheckoutRead is what an acquire reads in the container after its
 // checkout: the checked-out declaration — nil when there is none or zcp could
-// not read it — and the version of the image's zcp-devsup, empty without one.
+// not read it — the version of the image's zcp-devsup, empty without one, and
+// what an install is chosen from.
 type leaseCheckoutRead struct {
 	declaration  *devsup.Declaration
 	supervisor   SupervisorVersion
 	dependencies checkoutDependencies
 }
 
-// leaseDeclarationCommand reads the image's zcp-devsup version and the
-// checked-out declaration, each closed by a devsup section: version with
+// leaseDeclarationCommand reads the image's zcp-devsup version, what an
+// install is chosen from (leaseDependenciesRead) and the checked-out
+// declaration, each closed by a devsup section: version with
 // `ctl version`'s exit (127 without the binary); declaration 0 with the file
 // above it, 1 when there is none.
 func leaseDeclarationCommand(workDir string) string {
@@ -328,21 +339,34 @@ func readLeaseCheckout(ctx context.Context, ssh SSHDeployer, alias, unread strin
 // runLeasePrepare runs step in the lease's work dir and reports it, a
 // failed one's output with secrets taken out before its tail is bounded, so
 // no fragment of one survives the cut.
-func runLeasePrepare(ctx context.Context, ssh SSHDeployer, alias string, step leasePrepareStep, secrets []string) (*LeasePrepare, string) {
+func runLeasePrepare(ctx context.Context, ssh SSHDeployer, alias, pool string, step leasePrepareStep, secrets []string) (*LeasePrepare, string) {
 	runCtx, cancel := context.WithTimeout(ctx, leasePrepareTimeout)
 	defer cancel()
 	begun := time.Now()
-	out, err := ssh.ExecSSH(runCtx, alias, step.script)
+	answer, err := ssh.ExecSSH(runCtx, alias, step.script)
 	p := &LeasePrepare{Command: step.command, OK: err == nil, Millis: time.Since(begun).Milliseconds()}
+	out, unignored := cutUnignored(string(answer))
+	ignore := unignoredNote(unignored)
 	if err == nil {
-		return p, ""
+		if ignore == "" {
+			return p, staleImageNote(pool, alias, step.named(), p)
+		}
+		return p, ignore
 	}
 	p.ExitCode = exitStatus(err)
-	p.Output = boundedTail(lastLines(scrubSecrets(string(out), secrets), leasePrepareOutputLines))
-	if p.Output == "" {
+	p.Output = boundedTail(lastLines(scrubSecrets(out, secrets), leasePrepareOutputLines))
+	switch {
+	case p.Output != "":
+	case len(unignored) > 0:
+		p.Output = "it printed nothing"
+	default:
 		p.Output = boundedText(scrubSecrets(sshFailureText(err), secrets))
 	}
 	rerun := shellQuote("cd " + LeaseWorkDir + " && " + step.command)
-	return p, fmt.Sprintf("%s failed (exit %d) — the branch is checked out and the lease is held, but its dev servers may miss what the command installs; run it again over SSH: ssh %s %s",
-		step.named, p.ExitCode, alias, rerun) + supervisorOutputClause(p.Output)
+	note := fmt.Sprintf("%s failed (exit %d) — the branch is checked out and the lease is held, but its dev servers may miss what the command installs; run it again over SSH: ssh %s %s",
+		step.named(), p.ExitCode, alias, rerun)
+	if step.chosen {
+		note += " (a repository that needs another command declares it as `prepare` in " + devsup.DeclarationPath + ")"
+	}
+	return p, joinNotes(note+supervisorOutputClause(p.Output), ignore)
 }

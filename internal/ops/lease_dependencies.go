@@ -28,10 +28,15 @@ type lockInstall struct {
 }
 
 const (
-	nodeModules     = "node_modules"
-	composerVendor  = "vendor"
-	yarnModernFile  = ".yarnrc.yml"
-	yarnModernSetup = "yarn install --immutable"
+	nodeModules    = "node_modules"
+	composerVendor = "vendor"
+	yarnLock       = "yarn.lock"
+	// yarnModernInstall is the install of a lock file yarn 2 or later wrote:
+	// it refuses the flags of yarn 1.
+	yarnModernInstall = "yarn install --immutable"
+	// unignoredMarker opens each line that names a dependency folder an
+	// install wrote and git does not ignore.
+	unignoredMarker = "@@zcp-unignored "
 )
 
 // lockInstalls is the install of each lock file zcp knows one for.
@@ -42,7 +47,7 @@ func lockInstalls() map[string]lockInstall {
 		"package-lock.json":   npm,
 		"npm-shrinkwrap.json": npm,
 		"pnpm-lock.yaml":      {"pnpm", "CI=true pnpm install --frozen-lockfile --prod=false --prefer-offline", nodeModules},
-		"yarn.lock":           {"yarn", "yarn install --frozen-lockfile --production=false --prefer-offline", nodeModules},
+		yarnLock:              {"yarn", "yarn install --frozen-lockfile --production=false --prefer-offline", nodeModules},
 		"bun.lock":            bun,
 		"bun.lockb":           bun,
 		"composer.lock":       {"composer", "composer install --no-interaction --no-progress", composerVendor},
@@ -50,22 +55,22 @@ func lockInstalls() map[string]lockInstall {
 }
 
 // checkoutDependencies is what a checkout's install is chosen from: the lock
-// files by their folder, the folders of dependencies tracked in git, and the
-// package managers the container has.
+// files by their folder, those of them yarn 2 or later wrote, the folders of
+// dependencies tracked in git, and the package managers the container has.
 type checkoutDependencies struct {
-	locks    map[string][]string
-	tracked  map[string]bool
-	managers map[string]bool
+	locks      map[string][]string
+	modernYarn map[string]bool
+	tracked    map[string]bool
+	managers   map[string]bool
 }
 
 // leaseDependenciesRead lists workDir's lock files, its tracked dependency
 // folders and the container's package managers, a line each ("lock",
-// "tracked", "has"), closed by the dependencies section.
+// "modern", "tracked", "has"), closed by the dependencies section.
 func leaseDependenciesRead(workDir string) string {
 	locks := lockInstalls()
 	managers := map[string]bool{}
-	files := make([]string, 0, len(locks)+1)
-	files = append(files, shellQuote("*"+yarnModernFile))
+	files := make([]string, 0, len(locks))
 	for _, name := range slices.Sorted(maps.Keys(locks)) {
 		files = append(files, shellQuote("*"+name))
 		managers[locks[name].manager] = true
@@ -73,12 +78,13 @@ func leaseDependenciesRead(workDir string) string {
 	git := leaseGitRead + shellQuote(workDir) + " -c core.quotePath=false "
 	return "for m in " + strings.Join(slices.Sorted(maps.Keys(managers)), " ") + `; do if command -v "$m" >/dev/null 2>&1; then echo "has $m"; fi; done; ` +
 		git + "ls-files -- " + strings.Join(files, " ") + " | sed 's/^/lock /'; " +
+		git + "grep -l '^__metadata:' -- " + shellQuote("*"+yarnLock) + " | sed 's/^/modern /'; " +
 		git + "ls-tree -rd --name-only HEAD | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")$' | sed 's/^/tracked /'; " +
 		"echo '@@zcp-devsup dependencies 0'"
 }
 
 func parseCheckoutDependencies(body string) checkoutDependencies {
-	c := checkoutDependencies{locks: map[string][]string{}, tracked: map[string]bool{}, managers: map[string]bool{}}
+	c := checkoutDependencies{locks: map[string][]string{}, modernYarn: map[string]bool{}, tracked: map[string]bool{}, managers: map[string]bool{}}
 	for line := range strings.SplitSeq(body, "\n") {
 		kind, name, _ := strings.Cut(line, " ")
 		switch kind {
@@ -86,6 +92,8 @@ func parseCheckoutDependencies(body string) checkoutDependencies {
 			c.managers[name] = true
 		case "lock":
 			c.locks[path.Dir(name)] = append(c.locks[path.Dir(name)], path.Base(name))
+		case "modern":
+			c.modernYarn[name] = true
 		case "tracked":
 			c.tracked[name] = true
 		}
@@ -93,91 +101,119 @@ func parseCheckoutDependencies(body string) checkoutDependencies {
 	return c
 }
 
-// install is the command that installs what the servers pool runs need, or
-// what the repository's root needs where nothing is declared. It is empty
-// when there is nothing to install from; note names a folder whose lock files
-// leave the package manager open.
-func (c checkoutDependencies) install(decl *devsup.Declaration, pool string) (command, note string) {
+// installs are the commands that install what the servers pool runs need, or
+// what the repository's root needs where nothing is declared: one for each
+// folder and kind of dependencies, none when there is nothing to install
+// from. note names a folder whose lock files leave the manager open.
+func (c checkoutDependencies) installs(decl *devsup.Declaration, pool string) (commands []string, note string) {
 	servers := []devsup.Server{{Cwd: "."}}
 	if decl != nil {
 		servers = decl.ForService(pool)
 	}
 	seen := map[string]bool{}
-	var steps, notes []string
+	var notes []string
 	for _, server := range servers {
-		dir, ok := c.lockFolder(path.Clean(server.Cwd))
-		if !ok || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		step, open := c.folderInstall(dir)
-		if open != "" {
-			notes = append(notes, open)
-		}
-		if step != "" {
-			steps = append(steps, step)
-		}
-	}
-	if len(steps) > 1 {
-		for i, step := range steps {
-			steps[i] = "(" + step + ")"
+		for _, into := range []string{composerVendor, nodeModules} {
+			dir, locks := c.nearestLocks(path.Clean(server.Cwd), into)
+			folder := path.Join(dir, into)
+			if len(locks) == 0 || seen[folder] || c.tracked[folder] {
+				continue
+			}
+			seen[folder] = true
+			if len(locks) > 1 {
+				notes = append(notes, fmt.Sprintf("%s lie together in %s, so zcp installed neither's dependencies: remove the one nobody uses, or declare the install as `prepare` in %s",
+					strings.Join(locks, " and "), path.Join(LeaseWorkDir, dir), devsup.DeclarationPath))
+				continue
+			}
+			commands = append(commands, c.installIn(dir, locks[0]))
 		}
 	}
-	return strings.Join(steps, " && "), joinNotes(notes...)
+	return commands, joinNotes(notes...)
 }
 
-// lockFolder is the nearest folder from dir up to the repository's root that
-// holds a lock file.
-func (c checkoutDependencies) lockFolder(dir string) (string, bool) {
-	locks := lockInstalls()
+// nearestLocks are the lock files of dependencies kept in into, one for each
+// package manager the container has, in the nearest folder from dir up to
+// the repository's root that holds any.
+func (c checkoutDependencies) nearestLocks(dir, into string) (string, []string) {
+	known := lockInstalls()
 	for {
-		if slices.ContainsFunc(c.locks[dir], func(name string) bool { return locks[name].manager != "" }) {
-			return dir, true
+		var locks []string
+		managers := map[string]bool{}
+		for _, name := range c.locks[dir] {
+			in := known[name]
+			if in.into != into || !c.managers[in.manager] || managers[in.manager] {
+				continue
+			}
+			managers[in.manager] = true
+			locks = append(locks, name)
 		}
-		if dir == "." || dir == "/" {
-			return "", false
+		if len(locks) > 0 || dir == "." || dir == "/" {
+			return dir, locks
 		}
 		dir = path.Dir(dir)
 	}
 }
 
-// folderInstall is the install of dir's lock files whose package manager the
-// container has and whose dependencies git does not track.
-func (c checkoutDependencies) folderInstall(dir string) (command, note string) {
-	locks := lockInstalls()
-	var commands, js []string
-	for _, name := range c.locks[dir] {
-		in := locks[name]
-		if !c.managers[in.manager] || c.tracked[path.Join(dir, in.into)] {
-			continue
-		}
-		if in.manager == "yarn" && slices.Contains(c.locks[dir], yarnModernFile) {
-			in.command = yarnModernSetup
-		}
-		if slices.Contains(commands, in.command) {
-			continue
-		}
-		commands = append(commands, in.command)
-		if in.into == nodeModules {
-			js = append(js, name)
-		}
+// installIn is the command that installs dir's lock file from the
+// repository's root.
+func (c checkoutDependencies) installIn(dir, lock string) string {
+	command := lockInstalls()[lock].command
+	if c.modernYarn[path.Join(dir, lock)] {
+		command = yarnModernInstall
 	}
-	if len(js) > 1 {
-		return "", fmt.Sprintf("%s lie together in %s, so zcp installed neither's dependencies: remove the one nobody uses, or declare the install as `prepare` in %s",
-			strings.Join(js, " and "), path.Join(LeaseWorkDir, dir), devsup.DeclarationPath)
+	if dir == "." {
+		return command
 	}
-	command = strings.Join(commands, " && ")
-	if command != "" && dir != "." {
-		command = "cd " + shellQuote(dir) + " && " + command
-	}
-	return command, ""
+	return "cd " + shellQuote(dir) + " && " + command
 }
 
-// leaseInstallCommand runs an install zcp chose as leasePrepareCommand does,
-// then adds the dependency folders git does not ignore to the copy's own
-// exclude file: what zcp wrote is no unsaved work.
-func leaseInstallCommand(workDir, install string) string {
-	return leasePrepareCommand(workDir, install) + "; zcp_exit=$?; " +
-		"git -c core.quotePath=false ls-files --others --directory --exclude-standard | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")/$' | sed 's|^|/|' | { " +
-		`mkdir -p "$(git rev-parse --git-path info)" && cat >>"$(git rev-parse --git-path info/exclude)"; }; exit $zcp_exit`
+// joinInstalls is commands as one an agent can run again.
+func joinInstalls(commands []string) string {
+	if len(commands) == 1 {
+		return commands[0]
+	}
+	return "(" + strings.Join(commands, ") && (") + ")"
+}
+
+// leaseInstallCommand runs the installs zcp chose as leasePrepareCommand
+// does. Several do not depend on each other: each runs, only a failed one's
+// output is printed, and its exit is the answer. The dependency folders git
+// does not ignore then go to the copy's own exclude file, since what zcp
+// wrote is no unsaved work, and are named to zcp (cutUnignored).
+func leaseInstallCommand(workDir string, commands []string) string {
+	script := commands[0]
+	if len(commands) > 1 {
+		script = "zcp_failed=0; "
+		for _, command := range commands {
+			script += "zcp_out=$( (" + command + ") 2>&1) || { zcp_failed=$?; printf '%s\\n' \"$zcp_out\"; }; "
+		}
+		script += "exit $zcp_failed"
+	}
+	return leasePrepareCommand(workDir, script) + "; zcp_exit=$?; " +
+		"git -c core.quotePath=false ls-files --others --directory --exclude-standard | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")/$' | while IFS= read -r zcp_dir; do " +
+		`mkdir -p "$(git rev-parse --git-path info)" && printf '/%s\n' "$zcp_dir" >>"$(git rev-parse --git-path info/exclude)"; ` +
+		"printf '\\n" + unignoredMarker + "%s\\n' \"$zcp_dir\"; done; exit $zcp_exit"
+}
+
+// cutUnignored takes the folders leaseInstallCommand names out of its output.
+func cutUnignored(out string) (rest string, folders []string) {
+	var kept []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if folder, ok := strings.CutPrefix(line, unignoredMarker); ok {
+			folders = append(folders, strings.TrimSuffix(folder, "/"))
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n"), folders
+}
+
+// unignoredNote is what an acquire says of the dependency folders git does
+// not ignore: each checkout clears them, so no image's install lasts.
+func unignoredNote(folders []string) string {
+	if len(folders) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("git does not ignore %s, so every new copy installs from nothing: add it to the repository's .gitignore (this copy hides it in its own .git/info/exclude)",
+		strings.Join(folders, ", "))
 }

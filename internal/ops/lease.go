@@ -331,8 +331,9 @@ type LeaseView struct {
 	// them on the checked-out files. nil on every other view and when every
 	// server runs, or starts on, what the lease checked out.
 	PreCheckout []string `json:"-"`
-	// Prepare is what the repository's prepare command did after an
-	// acquire's checkout (DP-14); nil when none ran.
+	// Prepare is what the repository's prepare command, or zcp's install of
+	// the checkout's dependencies, did after an acquire's checkout (DP-14);
+	// nil when none ran.
 	Prepare *LeasePrepare `json:"prepare,omitempty"`
 	// DevServers are the dev servers of a lease this acquire took, as one
 	// read of its supervisor at the end of the acquire found them — nothing
