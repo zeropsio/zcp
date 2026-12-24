@@ -133,21 +133,26 @@ func (c checkoutDependencies) installs(decl *devsup.Declaration, pool string) (c
 
 // nearestLocks are the lock files of dependencies kept in into, one for each
 // package manager the container has, in the nearest folder from dir up to
-// the repository's root that holds any.
+// the repository's root that holds any: a folder whose manager the container
+// lacks does not hand its servers to the folder above.
 func (c checkoutDependencies) nearestLocks(dir, into string) (string, []string) {
 	known := lockInstalls()
 	for {
 		var locks []string
-		managers := map[string]bool{}
+		found, managers := false, map[string]bool{}
 		for _, name := range c.locks[dir] {
 			in := known[name]
-			if in.into != into || !c.managers[in.manager] || managers[in.manager] {
+			if in.into != into {
+				continue
+			}
+			found = true
+			if !c.managers[in.manager] || managers[in.manager] {
 				continue
 			}
 			managers[in.manager] = true
 			locks = append(locks, name)
 		}
-		if len(locks) > 0 || dir == "." || dir == "/" {
+		if found || dir == "." || dir == "/" {
 			return dir, locks
 		}
 		dir = path.Dir(dir)
@@ -167,12 +172,13 @@ func (c checkoutDependencies) installIn(dir, lock string) string {
 	return "cd " + shellQuote(dir) + " && " + command
 }
 
-// joinInstalls is commands as one an agent can run again.
+// joinInstalls is commands as one an agent can run again, each whatever the
+// other's exit, as the acquire runs them.
 func joinInstalls(commands []string) string {
 	if len(commands) == 1 {
 		return commands[0]
 	}
-	return "(" + strings.Join(commands, ") && (") + ")"
+	return "(" + strings.Join(commands, "); (") + ")"
 }
 
 // leaseInstallCommand runs the installs zcp chose as leasePrepareCommand

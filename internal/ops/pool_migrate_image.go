@@ -617,7 +617,7 @@ func poolMigrateDependencyFindings(entry *ZeropsYmlEntry, setup string, read poo
 	if baked {
 		return out
 	}
-	msg := fmt.Sprintf("No run.prepareCommands of setup %q writes into %s, so the image holds no dependencies and every acquire installs all of them: install them into %s there, from the files build.addToRunPrepare lists — what run.prepareCommands writes survives every reset of a container, and the checkout keeps it.",
+	msg := fmt.Sprintf("No run.prepareCommands of setup %q writes into %s, so the image holds no dependencies: every acquire installs all of them (npm, pnpm, yarn, bun, Composer) or starts without them. Install them into %s there, from the files build.addToRunPrepare lists — what run.prepareCommands writes survives every reset of a container, and the checkout keeps it.",
 		setup, defaultWorkingDir, defaultWorkingDir)
 	if entry.HasDeployFiles() {
 		msg += fmt.Sprintf(" What build.deployFiles ships into %s — dependencies a build installs included — is wiped by every reset, so a lease never sees it.", defaultWorkingDir)
