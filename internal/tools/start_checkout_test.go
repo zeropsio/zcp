@@ -209,7 +209,7 @@ func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers
 }
 
 // witness: internal/tools/start_checkout.go | goWords = goToolchainWords(b.goRelease(ctx)) → _ = b.goRelease
-func TestStartCheckout_WBEarly_NamesTheGoReleaseItsContainerCompiles(t *testing.T) {
+func TestStartCheckout_WBGo_NamesTheGoReleaseItsContainerCompiles(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, devType, release string

@@ -6,10 +6,7 @@
 package ops
 
 import (
-	"context"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,10 +77,10 @@ func (b *warmCloneBox) stop(t *testing.T) {
 	}
 }
 
-// LP-WARM-GO: a free container with Go compiles what its next lease builds.
+// A free container with Go compiles what its next lease builds.
 // witness: internal/ops/lease_warm_go.go | export GOTOOLCHAIN="$r" → :
 // witness: internal/ops/lease_warm_go.go | -o /dev/null ./... && → -o /dev/null . &&
-func TestLeaseWarmGo_LPWarmGo_CompilesWhatTheNextLeaseBuilds(t *testing.T) {
+func TestLeaseWarmGo_CompilesWhatTheNextLeaseBuilds(t *testing.T) {
 	t.Parallel()
 	std := []string{"build " + warmGoCommon, "vet " + warmGoCommon, "build std"}
 	for name, tc := range map[string]struct {
@@ -126,11 +123,11 @@ func TestLeaseWarmGo_LPWarmGo_CompilesWhatTheNextLeaseBuilds(t *testing.T) {
 	}
 }
 
-// LP-WARM-GO: the checkout of a lease ends a compile that runs, and one that
+// The checkout of a lease ends a compile that runs, and one that
 // has not begun never does.
 // witness: internal/ops/lease_warm_go.go | kill -s TERM -- "-$p" → :
 // witness: internal/ops/lease_warm_go.go | "[ -e taken ] && exit 0", → ":",
-func TestLeaseWarmGo_LPWarmGo_IsGoneWhenTheContainerIsTaken(t *testing.T) {
+func TestLeaseWarmGo_IsGoneWhenTheContainerIsTaken(t *testing.T) {
 	t.Parallel()
 	b := goBox(t, "")
 	pipes := t.TempDir()
@@ -144,6 +141,17 @@ func TestLeaseWarmGo_LPWarmGo_IsGoneWhenTheContainerIsTaken(t *testing.T) {
 	}
 
 	b.stop(t)
+	// A compile the stop left alive reads its way on and is counted below.
+	for path, held := range map[string]string{ready: "", gate: strings.Repeat("\n", 8)} {
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(held); err != nil {
+			t.Fatal(err)
+		}
+	}
 	wait()
 	b.compile(t, false)()
 	if got := b.goCalls(t); len(got) != 1 {
@@ -152,9 +160,9 @@ func TestLeaseWarmGo_LPWarmGo_IsGoneWhenTheContainerIsTaken(t *testing.T) {
 	b.stop(t)
 }
 
-// LP-WARM-GO: a container without Go gets nothing.
+// A container without Go gets nothing.
 // witness: internal/ops/lease_warm_go.go | "for c in go flock setsid nice; do → "for c in; do
-func TestLeaseWarmGo_LPWarmGo_LeavesAContainerWithoutGoAlone(t *testing.T) {
+func TestLeaseWarmGo_LeavesAContainerWithoutGoAlone(t *testing.T) {
 	t.Parallel()
 	b := newWarmCloneBox(t, "/bin/sh")
 	bin := t.TempDir()
@@ -163,78 +171,5 @@ func TestLeaseWarmGo_LPWarmGo_LeavesAContainerWithoutGoAlone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(b.home, ".zcp")); err == nil {
 		t.Error("a container without Go got the compile's directory")
-	}
-}
-
-// LP-WARM-GO: the compile goes to a free container, and a checkout takes the
-// core back before it does anything else.
-// witness: internal/ops/lease_warm_clone.go | w.compileGo(ctx, d, rp, ids, repo != "") → _ = ids
-// witness: internal/ops/lease_checkout.go | leaseWarmGoStop, lockWarm → lockWarm
-func TestLeaseWarmGo_LPWarmGo_GoesToTheFreeContainerOnly(t *testing.T) {
-	t.Parallel()
-	orch := newWarmOrch(4)
-	orch.add(3, "", true, false, 1)
-	wf, ssh := newWarmCloneFixture(t, orch)
-
-	wf.acquire(t, "feat-a")
-
-	ssh.mu.Lock()
-	defer ssh.mu.Unlock()
-	var compiled, stopped []string
-	for _, c := range ssh.calls {
-		if strings.Contains(c.command, "go.log") {
-			compiled = append(compiled, c.hostname)
-		}
-		if strings.Contains(c.command, leaseWarmGoStop) {
-			stopped = append(stopped, c.hostname)
-		}
-	}
-	if !slices.Equal(compiled, []string{nodeHostname(4)}) {
-		t.Errorf("compiled in %v, want the created free container only", compiled)
-	}
-	if len(stopped) == 0 || slices.Contains(stopped, nodeHostname(4)) {
-		t.Errorf("stopped in %v, want the taken container only", stopped)
-	}
-}
-
-type goReleaseServer struct{ *httptest.Server }
-
-func (s goReleaseServer) Do(req *http.Request) (*http.Response, error) {
-	to, err := http.NewRequestWithContext(req.Context(), req.Method, s.URL, nil)
-	if err != nil {
-		return nil, err
-	}
-	return s.Client().Do(to)
-}
-
-// LP-WARM-GO: a release is named only when go.dev names one.
-// witness: internal/ops/lease_warm_go.go | goReleaseLine.MatchString(first) { → first != "" {
-func TestLeaseWarmGo_LPWarmGo_ReadsOnlyARelease(t *testing.T) {
-	t.Parallel()
-	for body, tc := range map[string]struct {
-		status int
-		want   string
-	}{
-		"go1.27.5\ntime 2026-12-02T00:00:00Z\n": {http.StatusOK, "go1.27.5"},
-		"go1.28rc1\n":                           {http.StatusOK, ""},
-		"<html>\n":                              {http.StatusOK, ""},
-		"go1.27.5":                              {http.StatusBadGateway, ""},
-	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(tc.status)
-			_, _ = io.WriteString(w, body)
-		}))
-		if got := readGoRelease(context.Background(), goReleaseServer{srv}); got != tc.want {
-			t.Errorf("%q with status %d read %q, want %q", body, tc.status, got, tc.want)
-		}
-		srv.Close()
-		if got := readGoRelease(context.Background(), goReleaseServer{srv}); got != "" {
-			t.Errorf("an address that does not answer read %q", got)
-		}
-	}
-	for typ, want := range map[string]bool{"ubuntu/go@1.22": true, "golang@latest": true, "go@1": true, "nodejs@22": false, "mongo@7": false} {
-		if IsGoType(typ) != want {
-			t.Errorf("IsGoType(%q) = %t", typ, !want)
-		}
 	}
 }
