@@ -394,7 +394,7 @@ func TestOpenChange_HCWordsHeldOpen_AnOpenOverAnOpenChangeNamesTheWordsItReplace
 // A call that takes new pictures and gives no words drops the ones the kept
 // words end with.
 // witness: internal/tools/hq_change_description.go | if shoots { → if !shoots {
-// witness: internal/tools/hq_change_description.go | return held, held.refusedAt(target.Branch, pins) → return held, nil
+// witness: internal/tools/hq_change_description.go | return held, held.refusedAt(target.Branch, pins) → _ = pins; return held, nil
 // witness: internal/tools/hq_change_description.go | || isPictureLine(lines[len(lines)-1])) { → ) {
 func TestDescribeChange_HCWordsHeldShoot_NewPicturesReplaceTheOldOnes(t *testing.T) {
 	t.Parallel()
