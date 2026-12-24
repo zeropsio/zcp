@@ -46,7 +46,7 @@ foreground call once the background task is up.
 |---|---|
 | Code | Edit the working directory. No SSHFS, no `/var/www/{hostname}` mount — that shape is container-only. |
 | VPN | For managed services, use `zcli vpn up <projectId>`; it needs sudo/admin and the user's own `zcli login`, and ZCP cannot start it. |
-| `.env` bridge | Generate live vars with `zerops_env action="generate-dotenv"` (several setup blocks: add `setup="..."`, the block's name, not a hostname); add `.env` to `.gitignore` because it contains secrets. |
+| `.env` bridge | Generate live vars with `zerops_env action="generate-dotenv"` (several setup blocks: add `setup="..."`, the block's name, not a hostname); add `.env` and `.mcp.json` to `.gitignore` because they contain secrets. |
 | Health checks | Probe localhost directly: `curl -s localhost:{port}/health`. Port comes from `zerops.yaml` `run.ports` or the user's command. |
-| Deploy source | `zerops_deploy` deploys from the working directory. Check `git status` before deploying uncommitted edits: `strategy=git-push` needs commits; the default zcli-push path ships the tree. |
-| Git-push setup | Before `zerops_deploy strategy=git-push`, verify `git status` + `git log`. If there is no work tree or commit, ask the user to run `git init && git add -A && git commit -m 'initial'`; ZCP does NOT initialize git in the user's working directory. The default zcli-push path needs no git state. |
+| Deploy source | `zerops_deploy` deploys from the working directory. Check `git status` before deploying uncommitted edits: `strategy=git-push` needs commits; the default zcli-push path ships uncommitted files too, but not what git ignores: make it in `build.buildCommands`. `notCarried` names what stayed. |
+| Git-push setup | Before `zerops_deploy strategy=git-push`, verify `git status` + `git log`. If there is no work tree or commit, ask the user to run `git init && git add -A && git commit -m 'initial'`; ZCP does NOT initialize git in the user's working directory. The default zcli-push path needs no git repository. |

@@ -54,9 +54,10 @@ func OverrideRunnerForTest(r commandRunner) func() {
 // zcli push blocks until the build pipeline completes. The tool handler
 // (followDeploy) then reads the build's end via API.
 //
-// Always runs with --no-git; recipes that need committed history go
-// through strategy=git-push (handleLocalGitPush in the tool layer),
-// which drives the user's own git CLI on a separate code path.
+// zcli gets a folder that holds only what may leave the machine
+// (docs/spec-local-dev.md §5) and --no-git, so it sends the folder as it is.
+// A service that needs committed history takes it through strategy=git-push
+// (handleLocalGitPush in the tool layer).
 // sha, when non-empty, resolves via `git rev-parse --verify <sha>^{commit}`
 // in workingDir and switches the push to a deploy-from-commit: sha's tree is
 // extracted into a fresh temp dir OUTSIDE workingDir (git archive | tar -x,
@@ -137,31 +138,20 @@ func DeployLocalFromListing(
 		workingDir = "."
 	}
 
-	// 3b. Resolve sha (docs/spec-workflows.md §4.9). Explicit sha only —
-	// empty sha runs today's zcli push args unchanged (no git commands at
-	// all: no resolve, no extraction, no --version-name). The RESPONSE is
-	// not byte-identical, though: followDeploy always fills
-	// AppVersionID from the resolved build event regardless of sha (tools/
-	// deploy_poll.go), so every successful deploy's JSON gains that field
-	// — a strict superset addition (omitempty), not a behavior change to
-	// any existing field. On sha resolution, sha's tree is extracted into
-	// a fresh temp dir OUTSIDE workingDir; every step below (yaml
-	// validation, push) reads from deployDir instead of workingDir, since
-	// deployDir is the exact
-	// tree being pushed.
+	// 3b. Resolve sha (docs/spec-workflows.md §4.9). Its tree is extracted
+	// into a fresh temp dir outside workingDir, and every step below reads
+	// from deployDir, the tree being pushed.
 	deployDir := workingDir
 	var resolvedSHA, branch string
 	var dirty bool
 	var dirtyWarning string
-	var cleanupTemp func()
 	if sha != "" {
-		var newDeployDir string
-		var prepErr error
-		resolvedSHA, newDeployDir, cleanupTemp, prepErr = deployLocalFromCommitPrep(ctx, workingDir, sha)
-		if prepErr != nil {
-			return nil, prepErr
+		var removeCommit func()
+		resolvedSHA, deployDir, removeCommit, err = deployLocalFromCommitPrep(ctx, workingDir, sha)
+		if err != nil {
+			return nil, err
 		}
-		deployDir = newDeployDir
+		defer removeCommit()
 	} else {
 		// Record every zcp deploy, not only the sha path (docs/spec-
 		// workflows.md §4.9): if the SOURCE (the local working dir) has a
@@ -182,28 +172,8 @@ func DeployLocalFromListing(
 			}
 		}
 	}
-	if cleanupTemp != nil {
-		defer cleanupTemp()
-	}
-
-	// 4. Validate zerops.yaml exists. Try .yaml first (canonical Zerops
-	// convention — what every doc, recipe, and atom uses), fall back to
-	// .yml for repos created before the rename. Mirrors the same
-	// fallback ParseZeropsYml does in deploy_validate.go; the error
-	// must name BOTH extensions so an agent doesn't spelunk for a file
-	// under one name when the tool was looking for another (flow-eval-
-	// local suite 20260506-123002 burned five tool calls on the .yml-
-	// only check + .yaml-named error message disagreement).
-	yamlPath := filepath.Join(deployDir, "zerops.yaml")
-	if _, statErr := os.Stat(yamlPath); statErr != nil {
-		ymlPath := filepath.Join(deployDir, "zerops.yml")
-		if _, statErr := os.Stat(ymlPath); statErr != nil {
-			return nil, platform.NewPlatformError(
-				platform.ErrInvalidParameter,
-				fmt.Sprintf("zerops.yaml not found in %s (also tried zerops.yml)", deployDir),
-				"Create zerops.yaml in your project directory. Use zerops_knowledge for examples.",
-			)
-		}
+	if err := zeropsYamlIn(deployDir, resolvedSHA, sha != ""); err != nil {
+		return nil, err
 	}
 
 	setupName := setup
@@ -246,6 +216,12 @@ func DeployLocalFromListing(
 		return nil, fmt.Errorf("deploy %s: %w", targetService, err)
 	}
 
+	deployDir, cleanupTemp, left, err := onlyWhatMayLeave(ctx, workingDir, deployDir, sha, setupName, authInfo.Key())
+	if err != nil {
+		return nil, err
+	}
+	defer cleanupTemp()
+
 	// 5. Push with explicit --service-id + --project-id → non-interactive (no TTY needed).
 	// zcli blocks until build+deploy completes, then followDeploy confirms via API.
 	args := []string{
@@ -281,6 +257,7 @@ func DeployLocalFromListing(
 	defer removeZcliData()
 	result := localTriggeredResult(target, targetService, sha, resolvedSHA, versionName, dirty, warnings)
 	result.buildFrom = buildFrom
+	left.tell(result)
 	stdout, stderr, err := runner.Run(ctx, zcliEnv, "zcli", args...)
 	if err != nil && !pushMadeBuild(ctx, client, result, stdout+stderr) {
 		return nil, zcliFailure("zcli push", stdout, stderr, err)
@@ -389,20 +366,42 @@ func deployLocalFromCommitPrep(ctx context.Context, workingDir, sha string) (res
 	}
 	resolvedSHA = resolved
 
-	tmpDir, mkErr := git.MkTempDir(ctx, git.LocalRunner{})
+	tmpDir, cleanup, mkErr := localTempDir(ctx)
 	if mkErr != nil {
-		return "", "", nil, fmt.Errorf("create archive tmp dir: %w", mkErr)
-	}
-	cleanup := func() {
-		cctx, cancel := cleanupTempCtx(ctx)
-		defer cancel()
-		_ = git.RemoveTemp(cctx, git.LocalRunner{}, tmpDir)
+		return "", "", nil, mkErr
 	}
 	if extractErr := git.ExtractCommitToTemp(ctx, git.LocalRunner{}, workingDir, resolvedSHA, tmpDir); extractErr != nil {
 		cleanup()
 		return "", "", nil, fmt.Errorf("extract commit %s: %w", resolvedSHA, extractErr)
 	}
 	return resolvedSHA, tmpDir, cleanup, nil
+}
+
+// zeropsYamlIn refuses a source without a config file: the folder dir, or the commit whose tree it is.
+func zeropsYamlIn(dir, commit string, isCommit bool) error {
+	for _, name := range []string{zeropsYmlPrimary, zeropsYmlFallback} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return nil
+		}
+	}
+	where, todo := dir, "Create zerops.yaml in your project directory. Use zerops_knowledge for examples."
+	if isCommit {
+		where, todo = "commit "+commit, "Commit zerops.yaml, or deploy without sha to send the working tree."
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter, fmt.Sprintf("zerops.yaml not found in %s (also tried zerops.yml)", where), todo)
+}
+
+// localTempDir makes the folder that a local push sends, outside the project, and what removes it.
+func localTempDir(ctx context.Context) (dir string, remove func(), err error) {
+	dir, err = git.MkTempDir(ctx, git.LocalRunner{})
+	if err != nil {
+		return "", nil, fmt.Errorf("make a folder for the files to send: %w", err)
+	}
+	return dir, func() {
+		cctx, cancel := cleanupTempCtx(ctx)
+		defer cancel()
+		_ = git.RemoveTemp(cctx, git.LocalRunner{}, dir)
+	}, nil
 }
 
 // lastLines is defined in deploy_classify.go

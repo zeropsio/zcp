@@ -180,9 +180,6 @@ func TestDeployLocal_VersionNameFromHead(t *testing.T) {
 	if !strings.Contains(pushArgs, "--version-name "+want) {
 		t.Errorf("push args should carry --version-name %s for a clean working-tree deploy, got: %s", want, pushArgs)
 	}
-	if !strings.Contains(pushArgs, "--working-dir "+dir) {
-		t.Errorf("push args should carry --working-dir %s (the repo itself, no extraction), got: %s", dir, pushArgs)
-	}
 }
 
 // TestDeployLocal_NoSHA_SourceHasDirtyRepo_RecordsDirty pins the

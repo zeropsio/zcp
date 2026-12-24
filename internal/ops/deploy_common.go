@@ -88,12 +88,13 @@ type DeployResult struct {
 	// the mapping as source-of-truth.
 	VersionName string `json:"versionName,omitempty"`
 
-	// NotCarried lists the self-deploy source's git-ignored paths that
-	// zcli's archiver never ships — present only on a self-deploy
-	// (DeployClassSelf) preflight read, and only when non-empty (docs/
-	// spec-workflows.md §8 DM, §12.6 GF-12). Cross-deploy never sets this
-	// (the target's own repo shape isn't what a cross-deploy ships).
+	// NotCarried lists what the source holds and the deploy did not send:
+	// a self-deploy's git-ignored paths, and on a deploy from the person's
+	// machine also zcp's own files and .git (docs/spec-workflows.md DM-7).
+	// A cross-deploy from a container never sets it.
 	NotCarried *git.NotCarried `json:"notCarried,omitempty"`
+	// ignored are those of NotCarried that git ignores, on a deploy from the person's machine.
+	ignored *git.NotCarried
 	// EnvFiles lists .env / .env.* paths found in a self-deploy source's
 	// working tree regardless of git-ignore state (a tracked .env is
 	// still a config-in-a-file mistake) — GF-12, empty when none found.
@@ -141,12 +142,14 @@ type KeptDeploy struct {
 	Result    *DeployResult `json:"result"`
 	BuildFrom int           `json:"buildFrom"`
 	BuildID   string        `json:"buildId,omitempty"`
+	// GitIgnored is what git ignores and the deploy did not send.
+	GitIgnored *git.NotCarried `json:"gitIgnored,omitempty"`
 }
 
 // Keep is the deploy as a record holds it now; seen gets it again with its
 // build once that appears.
 func (r *DeployResult) Keep(seen func(KeptDeploy)) KeptDeploy {
-	kept := KeptDeploy{Result: r, BuildFrom: r.buildFrom, BuildID: r.buildID}
+	kept := KeptDeploy{Result: r, BuildFrom: r.buildFrom, BuildID: r.buildID, GitIgnored: r.ignored}
 	r.buildSeen = func(versionID string) {
 		kept.BuildID = versionID
 		seen(kept)
@@ -156,7 +159,7 @@ func (r *DeployResult) Keep(seen func(KeptDeploy)) KeptDeploy {
 
 // Resumed is the kept deploy's result, following the build the record names.
 func (k KeptDeploy) Resumed() *DeployResult {
-	k.Result.buildFrom, k.Result.buildID = k.BuildFrom, k.BuildID
+	k.Result.buildFrom, k.Result.buildID, k.Result.ignored = k.BuildFrom, k.BuildID, k.GitIgnored
 	return k.Result
 }
 

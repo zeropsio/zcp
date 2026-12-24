@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -306,10 +307,15 @@ func pushFromLaptop(target string) func(*testing.T, *deployEndProject) any {
 		if err := os.WriteFile(dir+"/zerops.yaml", []byte("zerops:\n  - setup: prod\n    build:\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      start: node .\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		RegisterDeployLocal(srv, p.client, okHTTP, "proj-1", deployEndAuth, p.logs, p.stateDir, testDeployEngine(t), nil)
-		return getTextContent(t, callTool(t, srv, "zerops_deploy", map[string]any{"targetService": target, "setup": "prod", "workingDir": dir, "breakGlass": true}))
+		return p.deployFolder(t, target, dir)
 	}
+}
+
+func (p *deployEndProject) deployFolder(t *testing.T, target, dir string) string {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterDeployLocal(srv, p.client, okHTTP, "proj-1", deployEndAuth, p.logs, p.stateDir, testDeployEngine(t), nil)
+	return getTextContent(t, callTool(t, srv, "zerops_deploy", map[string]any{"targetService": target, "setup": "prod", "workingDir": dir, "breakGlass": true}))
 }
 
 // triggered is the record a zcp leaves of its deploy to target.
@@ -500,6 +506,43 @@ func TestDeployEnds_DECause_EveryDoorNamesTheSame(t *testing.T) {
 			if cause != want {
 				t.Errorf("%s, %s: %s, want %s", end.name, door.name, cause, want)
 			}
+		}
+	}
+}
+
+// witness: internal/tools/deploy_end.go | if left := result.AfterFailure(); left != "" { → if left := result.AfterFailure(); false {
+func TestDeployEnds_DELeft_AFailedDeployNamesWhatGitIgnores(t *testing.T) {
+	for _, word := range []string{"BUILD_FAILED", "DEPLOY_FAILED", "ACTIVE"} {
+		for _, ignores := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, git ignores a file: %v", word, ignores), func(t *testing.T) {
+				dir, _ := gitRepoFixture(t)
+				files := map[string]string{"zerops.yaml": "zerops:\n  - setup: prod\n    build:\n      buildCommands: [make]\n      deployFiles: ./\n"}
+				if ignores {
+					files[".gitignore"], files["model.bin"] = "model.bin\n", "x"
+				}
+				for name, body := range files {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				stateDir := t.TempDir()
+				synctest.Test(t, func(t *testing.T) {
+					p := newDeployEndProject(t, deployEnd{name: word, word: word}, stateDir)
+					defer ops.OverrideRunnerForTest(deployEndZCLI{end: p.end, pushed: func() { p.pushed("appstage") }})()
+					var told struct {
+						NextActions string `json:"nextActions"`
+						Suggestion  string `json:"suggestion"`
+					}
+					if err := json.Unmarshal([]byte(p.deployFolder(t, "appstage", dir)), &told); err != nil {
+						t.Fatal(err)
+					}
+					const says = "did not send what git ignores: model.bin."
+					want := ignores && word != "ACTIVE"
+					if got := strings.Contains(told.NextActions, says) && strings.Contains(told.Suggestion, says); got != want {
+						t.Errorf("names the file: %v, want %v: %+v", got, want, told)
+					}
+				})
+			})
 		}
 	}
 }

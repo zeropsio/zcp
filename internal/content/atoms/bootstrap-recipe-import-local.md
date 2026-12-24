@@ -24,7 +24,7 @@ Submit the YAML you see in the guide via `zerops_import` as-is. After Zerops pul
 1. zerops_env action="get" project=true       # surface the project vault
 2. zerops_env action="generate-dotenv" setup="<setup-name>"
                                                 # renders .env from project + zerops.yaml + .env.local
-3. Add ".env" + ".env.local" to .gitignore if not already there
+3. Add ".env", ".env.local", ".mcp.json" and ".zcp/state/" to .gitignore if not already there
 4. Guide user: zcli vpn up <projectId>          # access managed services from your machine
 5. composer install / npm install / framework equivalent
 6. First local run: php artisan serve / npm run dev / etc.

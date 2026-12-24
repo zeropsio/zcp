@@ -151,10 +151,13 @@ func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResul
 			Phase: ops.DeployFailurePhase(phase), BuildLogs: result.BuildLogs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
 		})
 	}
-	if c := result.FailureClassification; c != nil && c.SuggestedAction != "" {
-		result.Suggestion, result.NextActions = c.SuggestedAction, c.SuggestedAction
-		return
-	}
 	result.Suggestion = deploySuggestionForStatus(version.Status)
 	result.NextActions = deployNextActionForStatus(version.Status)
+	if c := result.FailureClassification; c != nil && c.SuggestedAction != "" {
+		result.Suggestion, result.NextActions = c.SuggestedAction, c.SuggestedAction
+	}
+	if left := result.AfterFailure(); left != "" {
+		result.Suggestion += " " + left
+		result.NextActions += " " + left
+	}
 }

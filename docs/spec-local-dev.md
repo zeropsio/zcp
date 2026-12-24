@@ -192,10 +192,24 @@ type DeployLocalInput struct {
 }
 ```
 
-Under Release B the `includeGit` knob was dropped from the tool surface —
-local zcli push always runs with `--no-git`. Recipes that need committed
-history go through `strategy=git-push` instead, which uses the user's
-own git CLI.
+Local zcli push always runs with `--no-git`, on a folder that zcp fills for the push (step 7). zcli's own
+git path would write objects into the person's repository and prune it, and it needs a commit. A service that
+needs committed history takes it through `strategy=git-push`, which uses the user's own git CLI.
+
+**What a deploy from this machine sends:**
+
+| | Working tree, git answers | Working tree without git | A commit (`sha`) |
+|---|---|---|---|
+| Files that zcp writes with a key: `.mcp.json`, `.cursor/mcp.json`, the generated `.env`, and `.zcp/state/` | stay | stay | stay, also when the commit holds them |
+| What git ignores, in a subfolder and in a nested repository too | stays | (none) | (not in the commit) |
+| `.git` | stays | stays | (not in the commit) |
+| `zerops.yaml` and `.deployignore` in the deployed folder | go, also when ignored | go | as committed |
+| Everything else | goes, also uncommitted | goes | goes |
+
+A subfolder that the outer repository ignores as a whole, and of which it tracks nothing, counts as one without git.
+A git that is there and does not answer stops the deploy, since zcp cannot tell what is ignored.
+`notCarried` in the answer names what stayed.
+`strategy=git-push` refuses commits that origin does not have and that hold this project's key or a generated `.env`.
 
 ### ops.DeployLocal()
 
@@ -211,10 +225,13 @@ own git CLI.
 6. `RunPreDeployValidation(...)` — Zerops validates zerops.yaml pre-flight
    so field/syntax errors surface with field-level apiMeta before a build
    cycle is wasted (any failure aborts deploy)
-7. `zcli push --service-id <id> --project-id <pid> --working-dir <path> [--setup <name>] --no-git`
+7. Fill a temporary folder with what may leave this machine (the table above), by hard links where the disk
+   allows them. For a setup without `buildCommands`, refuse when a path in `deployFiles` stayed here, and
+   warn when something inside such a path did (DL-OUTPUT).
+8. `zcli push --service-id <id> --project-id <pid> --working-dir <that folder> [--setup <name>] --no-git`
    — the key in `ZEROPS_TOKEN`, and `ZEROPS_CLI_DATA_FILE_PATH` naming an empty data file made for
    this push, so the person's zcli login and region stay as they are (DL-OWNLOGIN)
-8. Return `DeployResult{Status: "BUILD_TRIGGERED", Mode: "local"}`
+9. Return `DeployResult{Status: "BUILD_TRIGGERED", Mode: "local"}`
 
 ### Build Polling
 
@@ -446,7 +463,7 @@ target, so the close-mode handler and `zerops_deploy` both refuse
   │       ├── services/<project>.json  ← ServiceMeta, keyed by project name (persistent)
   │       └── registry.json            ← session registry
   ├── .env                             ← generated env vars
-  ├── .gitignore                       ← includes .env
+  ├── .gitignore                       ← includes .env, .mcp.json and .zcp/state/
   ├── zerops.yaml                      ← build/deploy config
   └── (user's code)
 ```

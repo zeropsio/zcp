@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -228,6 +229,20 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		warnings = append(warnings, warn)
 	}
 
+	withKey, err := filesWithKeyInPush(ctx, workingDir, branch, keyOf(authInfo))
+	if err != nil {
+		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, err, record)
+	}
+	if len(withKey) > 0 {
+		names := strings.Join(withKey, ", ")
+		record("commits hold a key: "+names, topology.FailureClassConfig)
+		return convertError(platform.NewPlatformError(
+			platform.ErrPreflightFailed,
+			fmt.Sprintf("nothing was pushed: commits of %s that origin does not have hold %s with this project's key or passwords", branch, names),
+			"Take it out of those commits too, since a push sends every one of them (git commit --amend, or a rebase). "+ops.KeyInGitAdvice(withKey),
+		), WithRecoveryStatus())
+	}
+
 	// 6. Push with prompt disabled so credential failures are fast and visible.
 	// runGitPushCapture, not runGitWithEnv: `git push` writes its routine
 	// status line ("Everything up-to-date") to stderr, not stdout — unlike
@@ -292,7 +307,6 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		warnings = append(warnings, warn)
 	}
 
-	_ = authInfo
 	// deploy_local_git always runs on a developer box — zero-value runtime.Info.
 	return jsonResult(localGitPushResponse{
 		GitPushResult:    result,
@@ -327,6 +341,46 @@ func localGitRepoPreflight(ctx context.Context, workingDir string, record func(s
 		), WithRecoveryStatus())
 	}
 	return nil
+}
+
+// filesWithKeyInPush are the files with this project's key or secrets in the commits that a push of branch would bring to origin.
+func filesWithKeyInPush(ctx context.Context, workingDir, branch, key string) ([]string, error) {
+	from, _, _ := strings.Cut(strings.TrimPrefix(branch, "+"), ":")
+	if from == "" {
+		return nil, nil // `:branch` deletes a branch and sends nothing
+	}
+	changes, err := runGit(ctx, workingDir, "log", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", "-m", "--full-history",
+		from, "--not", "--remotes=origin", "--", ":(top,glob)**/.mcp.json*", ":(top,glob)**/.cursor/mcp.json*", ":(top,glob)**/.env*")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	entries := strings.Split(changes, "\x00")
+	for i := 0; i+1 < len(entries); i += 2 {
+		// ":<old mode> <mode> <old object> <object> <letter>", and then the path.
+		change, name := strings.Fields(entries[i]), entries[i+1]
+		if len(change) != 5 {
+			return nil, fmt.Errorf("git log --raw printed %q", entries[i])
+		}
+		if change[4] == "D" || !ops.CanHoldZcpKey(name) || slices.Contains(files, name) {
+			continue
+		}
+		content, err := runGit(ctx, workingDir, "cat-file", "-p", change[3])
+		if err != nil {
+			return nil, err
+		}
+		if ops.HoldsZcpKey(name, content, key) {
+			files = append(files, name)
+		}
+	}
+	return files, nil
+}
+
+func keyOf(info auth.Info) string {
+	if info.Key == nil {
+		return ""
+	}
+	return info.Key()
 }
 
 // localGitTreeWarning is the dirty-tree warning, or — when the tree's state

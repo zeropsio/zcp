@@ -3,6 +3,7 @@ package git
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -21,8 +22,25 @@ const notCarriedSampleLimit = 10
 // else on it is persistent).
 type NotCarried struct {
 	Count  int      `json:"count"`
-	Bytes  int64    `json:"bytes"`
+	Bytes  int64    `json:"bytes,omitempty"`
 	Sample []string `json:"sample,omitempty"`
+}
+
+// NotSent is names as NotCarried, nil for none.
+func NotSent(names []string) *NotCarried {
+	if len(names) == 0 {
+		return nil
+	}
+	return &NotCarried{Count: len(names), Sample: names[:min(len(names), notCarriedSampleLimit)]}
+}
+
+// Names are the sampled paths and how many more there are.
+func (n *NotCarried) Names() string {
+	names := strings.Join(n.Sample, ", ")
+	if more := n.Count - len(n.Sample); more > 0 {
+		names += fmt.Sprintf(" and %d more", more)
+	}
+	return names
 }
 
 // SelfDeployPreflight is the combined pre-flight read for a working-tree
