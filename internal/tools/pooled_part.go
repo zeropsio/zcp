@@ -318,10 +318,17 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 		// A completed discover whose answer was lost: the same plan again is
 		// answered where the bootstrap is, and nothing runs twice.
 		if samePooledPlan(state.Bootstrap.Plan, targets, repository) {
+			said, empty := birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code)
+			if empty {
+				said = "The history file of this call is not looked at yet: send the same call again once this start has ended."
+			}
 			resp, err := steps.finishPooledPlan(ctx, engine)
 			if err != nil {
-				return convertError(pooledPlanUnfinished(err), WithRecoveryStatus())
+				unfinished := pooledPlanUnfinished(err)
+				unfinished.Suggestion = strings.TrimSpace(unfinished.Suggestion + " " + said)
+				return convertError(unfinished, WithRecoveryStatus())
 			}
+			resp.Message = strings.TrimSpace(said + "\n\n" + resp.Message)
 			return bootstrapResult(ctx, resp, engine, client, projectID, rt)
 		}
 		return convertError(platform.NewPlatformError(
@@ -960,13 +967,9 @@ func (b *pooledBirth) fileHistoryIn(ctx context.Context, scratch *hq.Scratch, fu
 	if err != nil {
 		return historyFileRefusal(b.file.path, err)
 	}
-	main, _, err := scratch.Fetch(ctx, hqBase)
+	in, err := onMain(ctx, scratch, full, head)
 	if err != nil {
-		return pooledHQError("Could not read "+full+"'s "+hqBase+" from HQ", err)
-	}
-	in, err := scratch.IsAncestor(ctx, head, main)
-	if err != nil {
-		return pooledHQError("Could not compare "+full+"'s "+hqBase+" with the file's history", err)
+		return err
 	}
 	if in {
 		b.history = b.file.name()
@@ -975,6 +978,79 @@ func (b *pooledBirth) fileHistoryIn(ctx context.Context, scratch *hq.Scratch, fu
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("%s already holds code of its own, so the history in %s cannot become its %s.", full, b.file.name(), hqBase),
 		"Nothing was opened, written or imported. Send the same call with a repository name of its own for this code.")
+}
+
+// onMain is whether full's main holds the commit head, already in scratch.
+func onMain(ctx context.Context, scratch *hq.Scratch, full, head string) (bool, error) {
+	main, _, err := scratch.Fetch(ctx, hqBase)
+	if err != nil {
+		return false, pooledHQError("Could not read "+full+"'s "+hqBase+" from HQ", err)
+	}
+	in, err := scratch.IsAncestor(ctx, head, main)
+	if err != nil {
+		return false, pooledHQError("Could not compare "+full+"'s "+hqBase+" with the file's history", err)
+	}
+	return in, nil
+}
+
+// fileBesideParts is what the answer says of the history file code names when
+// the parts of plan already run: whether main holds its history, and what to
+// do with it. It changes nothing. When main is still empty it says nothing and
+// answers empty, since a new birth can bring the history in.
+func (b *pooledBirth) fileBesideParts(ctx context.Context, plan *workflow.ServicePlan, code string) (said string, empty bool) {
+	if !namesFile(code) || b == nil {
+		return "", false
+	}
+	path, ref := codeFile(code)
+	file := &historyFile{path: path, ref: ref}
+	running := "The parts of this start run and were not changed: " + recordedPlanWords(plan) + "."
+	unread := func(err error) (string, bool) {
+		why := err.Error()
+		if refused := (*platform.PlatformError)(nil); errors.As(err, &refused) {
+			why = refused.Message
+		}
+		return fmt.Sprintf("%s It is unknown whether main of %q holds the history of %s: %s. Send the same call again to find out, and tell the person nothing about the file before that.", running, plan.Repository, file.name(), strings.TrimSuffix(why, ".")), false
+	}
+	refused := func(err error) (string, bool) {
+		return fmt.Sprintf("%s The history of %s is not in: the file %v. Tell the person, and ask for a whole one if its history matters (git bundle create app.bundle --all).", running, file.name(), err), false
+	}
+	var err error
+	if file.kind, err = hq.ReadHistoryFile(path); err != nil {
+		return refused(err)
+	}
+	hqc, err := hq.Open(b.d.batch.httpClient, b.d.identity())
+	if err != nil {
+		return unread(err)
+	}
+	appID, err := b.ensurePartRepository(ctx, hqc, plan.Repository)
+	if err != nil {
+		return unread(err)
+	}
+	full := appID + "/" + plan.Repository
+	scratch, err := hqc.OpenScratch(ctx, appID, plan.Repository)
+	if err != nil {
+		return unread(err)
+	}
+	defer scratch.Close()
+	_, holds, err := b.readMain(ctx, scratch, full)
+	if err != nil {
+		return unread(err)
+	}
+	if holds != ops.SeedMainWritten {
+		return "", true
+	}
+	head, err := scratch.FetchFile(ctx, path, ref)
+	if err != nil {
+		return refused(err)
+	}
+	in, err := onMain(ctx, scratch, full, head)
+	switch {
+	case err != nil:
+		return unread(err)
+	case in:
+		return running + historyLandedLine(plan.Repository, file.name(), file), false
+	}
+	return fmt.Sprintf("%s The history of %s is not in: main of %q already holds other code, and Mate never joins two histories. Tell the person that these parts run without the file's code. To run that code with its history, send a new start with the same `code`, and with a repository name and part names that are not used yet. Copy its files into a lease's branch only if the person says its history can be left out.", running, file.name(), plan.Repository), false
 }
 
 // landHistory brings the history of the file the call names, else of kept, an

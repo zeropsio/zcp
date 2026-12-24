@@ -175,7 +175,6 @@ func TestMateStart_MSUnread_ABootstrapThatDoesNotReadIsNotNone(t *testing.T) {
 }
 
 // witness: internal/tools/mate_start.go | if !live[stage] && !onDraft { → if !live[stage] {
-// witness: internal/tools/mate_start.go | repository) && !namesFile(input.Code) → repository)
 func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
 	t.Parallel()
 	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
@@ -190,12 +189,31 @@ func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
 			t.Errorf("draft %q: the replay made %d HQ calls and %d imports, want none", draft, hqCalls, imports)
 		}
 	}
+}
 
-	f := newPooledPlanFixture(t)
-	f.client.WithServices(servicesNamed("lfapool", "lfastage", "lfbpool", "lfbstage"))
-	call.Code = filepath.Join(f.dir, "attached.bundle")
-	if text, isError := f.startCall(t, finishedStart(t, f.dir, ""), call); !isError || !strings.Contains(text, "attached.bundle") {
-		t.Errorf("a history file named since is not looked at:\n%s", text)
+// witness: internal/tools/mate_start.go | said, empty = birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code) → _ = birth
+// witness: internal/tools/pooled_part.go | said, empty := birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code) → said, empty := "", false
+func TestMateStart_MSFileLater_AFileAttachedAfterTheBirthIsNamedInTheAnswer(t *testing.T) {
+	t.Parallel()
+	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
+	for name, engineOf := range map[string]func(*testing.T, string) *workflow.Engine{
+		"finished": func(t *testing.T, dir string) *workflow.Engine { t.Helper(); return finishedStart(t, dir, "") },
+		"past its plan": func(t *testing.T, dir string) *workflow.Engine {
+			t.Helper()
+			engine := startedMateEngine(t, dir)
+			completedPooledDiscover(t, engine, pooledParts("lfa", "lfb"), "l2fmono")
+			return engine
+		},
+	} {
+		f := newPooledPlanFixture(t)
+		f.client.WithServices(servicesNamed("lfapool", "lfastage", "lfbpool", "lfbstage"))
+		call.Code = filepath.Join(f.dir, "attached.bundle")
+		text, isError := f.startCall(t, engineOf(t, f.dir), call)
+		for _, want := range []string{"The parts of this start run", "lfbstage", "attached.bundle is not in", "is not there"} {
+			if isError || !strings.Contains(text, want) {
+				t.Errorf("%s: the answer does not say %q:\n%s", name, want, text)
+			}
+		}
 	}
 }
 

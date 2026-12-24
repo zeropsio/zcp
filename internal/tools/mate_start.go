@@ -79,9 +79,8 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 		switch {
 		case !state.Bootstrap.Active:
 			// The answer of this very call was lost: nothing runs twice. Parts
-			// deleted since are born again, and only the birth can tell whether
-			// a history file is in.
-			same := samePooledPlan(state.Bootstrap.Plan, targets, repository) && !namesFile(input.Code)
+			// deleted since are born again.
+			same := samePooledPlan(state.Bootstrap.Plan, targets, repository)
 			stand := false
 			if same {
 				if stand, err = plannedPartsStand(ctx, steps, targets, state.Bootstrap.Plan.Draft != ""); err != nil {
@@ -90,9 +89,13 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 						"Nothing was opened, written or imported. Send the same call again."), WithRecoveryStatus())
 				}
 			}
+			said, empty := "", false
 			if stand {
+				said, empty = birth.fileBesideParts(ctx, state.Bootstrap.Plan, input.Code)
+			}
+			if stand && !empty {
 				resp := engine.CompletedBootstrap()
-				resp.Message += "\n\n" + workflow.BuildTransitionMessage(state)
+				resp.Message = strings.TrimSpace(said+"\n\n"+resp.Message) + "\n\n" + workflow.BuildTransitionMessage(state)
 				return bootstrapResult(ctx, resp, engine, steps.client, steps.projectID, steps.rt)
 			}
 		case !classic && !atDiscover:

@@ -394,6 +394,47 @@ func TestPlanNewPart_PPFileOther_AMainWithOtherCodeRefusesTheFile(t *testing.T) 
 	}
 }
 
+// witness: internal/tools/pooled_part.go | if holds != ops.SeedMainWritten { → if false {
+// witness: internal/tools/pooled_part.go | 	case in: → 	case !in:
+// witness: internal/tools/pooled_part.go | It is unknown whether main of → main lacks the file of
+func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "app.bundle")
+	if err := os.WriteFile(bundle, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan := &workflow.ServicePlan{Repository: "app", Targets: pooledPlanTargets(pooledParts("site"))}
+	says := func(lab *newPartLab, want string) {
+		t.Helper()
+		if said, empty := lab.birth.fileBesideParts(t.Context(), plan, bundle); empty || !strings.Contains(said, want) {
+			t.Errorf("the answer lacks %q (main empty: %v): %s", want, empty, said)
+		}
+	}
+
+	other := newNewPartLabOn(t, false, map[string]string{"index.html": "<p>ours</p>\n"})
+	says(other, "part names that are not used yet")
+
+	lab := newNewPartLabOn(t, false, nil)
+	if said, empty := lab.birth.fileBesideParts(t.Context(), plan, bundle); !empty || said != "" {
+		t.Errorf("an empty main takes the file, and the answer is %v: %s", empty, said)
+	}
+	lab.hq.mu.Lock()
+	lab.hq.lands = true
+	lab.hq.mu.Unlock()
+	lab.birth.file = &historyFile{path: bundle, kind: hq.HistoryBundle}
+	if err := lab.plan(); err != nil {
+		t.Fatal(err)
+	}
+	says(lab, "never bring it in again")
+
+	lab.hq.refuseWith(http.StatusForbidden, "forbidden", "", 1, func(*http.Request) bool { return true })
+	says(lab, "It is unknown whether main")
+}
+
 // NP-EMPTY-LEFT — A seed change an earlier release opened in an empty
 // repository kept on GitHub, which HQ refused to land, is closed when the
 // plan is sent again, and the parts ride on a new Draft cut from HQ's empty
