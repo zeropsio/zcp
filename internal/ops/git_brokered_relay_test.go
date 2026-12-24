@@ -44,8 +44,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/testexec"
 
-	"github.com/fsnotify/fsnotify"
-
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 )
@@ -809,11 +807,10 @@ type relayLab struct {
 	sawAuth    []string          // every Authorization header either server saw
 
 	// GitHub's API on the stand-in: DELETE /installation/token.
-	revokeAsked  []string        // every token a revoke named
-	revokeStatus int             // what a revoke answers; 0 = 204, the token gone
-	revokeWait   chan struct{}   // optional receipt for a revoke that never answers
-	revokeDone   chan struct{}   // optional receipt after a token is removed
-	mintHold     <-chan struct{} // optional gate before minting a token
+	revokeAsked  []string      // every token a revoke named
+	revokeStatus int           // what a revoke answers; 0 = 204, the token gone
+	revokeWait   chan struct{} // optional receipt for a revoke that never answers
+	revokeDone   chan struct{} // optional receipt after a token is removed
 }
 
 // serveRevoke is GitHub's DELETE /installation/token, authenticated by the
@@ -976,16 +973,6 @@ func (l *relayLab) serveMint(t *testing.T, w http.ResponseWriter, r *http.Reques
 		return
 	}
 	access := q.Get("access")
-	l.mu.Lock()
-	hold := l.mintHold
-	l.mu.Unlock()
-	if hold != nil {
-		select {
-		case <-hold:
-		case <-r.Context().Done():
-			return
-		}
-	}
 	l.mu.Lock()
 	l.mints = append(l.mints, relayMint{path: path, access: access})
 	if access == "write" || access == "workflows" {
@@ -1682,8 +1669,10 @@ func TestBrokeredGit_Relay_HelperDescriptorsNotTheSessions_AnswersNothingAtOnce(
 
 // TestBrokeredGit_Relay_ConcurrentHelpers_SerialisedByLock: a hook that
 // starts two lazy fetches at once gets both answered right, one token
-// shared — while HQ takes its time minting, one helper finds the lock held
-// and waits its turn (a mkdir on PATH logs each attempt the lock refused).
+// shared, and the lock keeps one waiting while the other holds it. A mkdir on
+// PATH logs each attempt the lock refused, and lets the holder go on once
+// one was, at most a minute later: both meet however slowly either starts,
+// before a request that HQ must answer in time is made.
 func TestBrokeredGit_Relay_ConcurrentHelpers_SerialisedByLock(t *testing.T) {
 	t.Parallel()
 	realMkdir, err := exec.LookPath("mkdir")
@@ -1699,54 +1688,22 @@ func TestBrokeredGit_Relay_ConcurrentHelpers_SerialisedByLock(t *testing.T) {
 			dir := t.TempDir()
 			one, two := filepath.Join(dir, "one"), filepath.Join(dir, "two")
 			held := filepath.Join(dir, "held")
-			watcher, err := fsnotify.NewWatcher()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := watcher.Add(dir); err != nil {
-				t.Fatal(err)
-			}
-			mintHold := make(chan struct{})
-			var release sync.Once
-			l.mu.Lock()
-			l.mintHold = mintHold
-			l.mu.Unlock()
-			watched := make(chan error, 1)
-			go func() {
-				defer release.Do(func() { close(mintHold) })
-				for {
-					select {
-					case event, ok := <-watcher.Events:
-						if !ok {
-							watched <- errors.New("lock receipt watcher closed")
-							return
-						}
-						if event.Name == held && event.Op&(fsnotify.Create|fsnotify.Write) != 0 {
-							watched <- nil
-							return
-						}
-					case err := <-watcher.Errors:
-						watched <- err
-						return
-					}
-				}
-			}()
-			t.Cleanup(func() {
-				_ = watcher.Close()
-				release.Do(func() { close(mintHold) })
-			})
 			stub := t.TempDir()
-			body := "#!/bin/sh\n" + ShellQuote(realMkdir) + " \"$@\" 2>/dev/null; rc=$?\ncase \"$*\" in *zcp-relay-*) [ $rc -eq 0 ] || echo held >> " + ShellQuote(held) + ";; esac\nexit $rc\n"
+			body := "#!/bin/sh\nheld=" + ShellQuote(held) + "\n" + ShellQuote(realMkdir) + ` "$@" 2>/dev/null; rc=$?
+case "$*" in *zcp-relay-*)
+	[ $rc -eq 0 ] || { echo held >> "$held"; exit $rc; }
+	end=$(( $(date +%s) + 60 ))
+	until [ -e "$held" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 0.05; done;;
+esac
+exit $rc
+`
 			if err := testexec.WriteFile(filepath.Join(stub, "mkdir"), []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			writePreCommitHook(t, checkout, "git show "+h.first+":app.txt > "+ShellQuote(one)+" &\ngit show "+h.second+":lib.txt > "+ShellQuote(two)+" &\nwait\n")
-			l.runEnv(t, sh, l.env(stub), checkout, l.relay(url), "", "commit", "--allow-empty", "-m", "x").mustSucceed(t, "commit")
-			if err := <-watched; err != nil {
-				t.Fatalf("watch lock contention: %v", err)
-			}
+			run := l.runEnv(t, sh, l.env(stub), checkout, l.relay(url), "", "commit", "--allow-empty", "-m", "x").mustSucceed(t, "commit")
 			if _, err := os.Stat(held); err != nil {
-				t.Errorf("no helper ever found the lock held: the two fetches did not contend (%v)", err)
+				t.Fatalf("no helper found the lock held while the other held it for a minute: %v; stderr:\n%s", err, run.stderr)
 			}
 			if got := readFile(t, one); got != "first contents\n" {
 				t.Errorf("first lazy fetch read %q", got)
