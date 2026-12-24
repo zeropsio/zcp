@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // The origin asks this Mate's agent made that the person has not answered,
@@ -164,31 +166,40 @@ func RecordHQOriginKept(stateDir string, ask HQOriginAsk) error {
 	return recordHQOriginLetGo(stateDir, ask, true, true, true)
 }
 
-// HQOriginKeptFor is the repository other than ask.Repo for which zcp
-// recorded an address same accepts as kept in Mate without asking, "" for
-// none.
-func HQOriginKeptFor(stateDir string, ask HQOriginAsk, same func(url string) bool) (string, error) {
+// HQOriginKept is a repository an address outside GitHub is kept in Mate for.
+// Unasked: zcp recorded it, so a withdrawal takes it back.
+type HQOriginKept struct {
+	Repo    string
+	Unasked bool
+}
+
+// HQOriginsKept is every repository url is kept in Mate for, by name.
+func HQOriginsKept(stateDir, url string) ([]HQOriginKept, error) {
 	entries, err := os.ReadDir(filepath.Join(stateDir, hqOriginLetGoDir))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("list origin let-go records: %w", err)
+		return nil, fmt.Errorf("list origin let-go records: %w", err)
 	}
+	var kept []HQOriginKept
 	for _, e := range entries {
 		repo, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || strings.HasPrefix(e.Name(), ".") || repo == ask.Repo {
+		if !ok || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		letGo, err := HQOriginLetGo(stateDir, repo)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if slices.ContainsFunc(letGo, func(l HQOriginLetGoRecord) bool { return l.Unasked && same(l.URL) }) {
-			return repo, nil
+		for _, l := range letGo {
+			if l.Answered && topology.SameRepoURL(l.URL, url) {
+				kept = append(kept, HQOriginKept{Repo: repo, Unasked: l.Unasked})
+				break
+			}
 		}
 	}
-	return "", nil
+	return kept, nil
 }
 
 func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unasked bool) error {
@@ -200,7 +211,7 @@ func recordHQOriginLetGo(stateDir string, ask HQOriginAsk, answered, asked, unas
 	// A person's answer, with its branch or tag and its time, outlives a later
 	// withdrawal of the same address.
 	urls = slices.DeleteFunc(urls, func(l HQOriginLetGoRecord) bool {
-		if l.URL != ask.URL {
+		if l.URL != ask.URL && !topology.SameRepoURL(l.URL, ask.URL) {
 			return false
 		}
 		if withdrawn && l.Unasked {

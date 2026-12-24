@@ -673,6 +673,8 @@ func (c draftCheckout) checkout(command string) ([]byte, error) {
 type stateAnswerHQ struct {
 	mu   sync.Mutex
 	mate string
+	// refused is the part of the state HQ does not answer.
+	refused hq.MatePart
 }
 
 func (h *stateAnswerHQ) set(mate string) {
@@ -683,8 +685,11 @@ func (h *stateAnswerHQ) set(mate string) {
 
 func (h *stateAnswerHQ) Do(req *http.Request) (*http.Response, error) {
 	h.mu.Lock()
-	mate := h.mate
+	mate, refused := h.mate, h.refused
 	h.mu.Unlock()
+	if refused != "" && strings.Contains(req.URL.RawQuery, string(refused)) {
+		return nil, errors.New("HQ did not answer")
+	}
 	return hqtest.StateHQ(mate, nil).Do(req)
 }
 

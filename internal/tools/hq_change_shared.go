@@ -15,21 +15,16 @@ const (
 	sharedFilesShown   = 5
 )
 
-// describeParts are the parts of the Mate's state a description reads, with
-// what sharedFilesWords compares when it hands the change over.
-func describeParts(handover bool) []hq.MatePart {
-	parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos}
-	if handover {
-		parts = append(parts, hq.MatePartStartCandidates)
-	}
-	return parts
-}
-
 // sharedFilesWords names the accepted changes of other Mates that change a
 // file change number changes too, from the copies it hands over: the later
 // Merge of the two is where they meet. "" where none is known; a change
 // number already carries is none, and a read that failed says nothing.
-func sharedFilesWords(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, copies map[string]descriptionCopy) string {
+func sharedFilesWords(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state hq.MateState, number int, copies map[string]descriptionCopy) string {
+	// Read apart from the change: a hand-over never fails on what it only warns of.
+	starts, err := hqc.ReadMate(hq.MatePartStartCandidates).State()
+	if err != nil {
+		return ""
+	}
 	carried := []int{number}
 	if own, err := state.Change(number); err == nil && own != nil {
 		for _, h := range own.Holds {
@@ -38,7 +33,7 @@ func sharedFilesWords(ctx context.Context, deps ops.LeaseDeps, state hq.MateStat
 	}
 	var lines []string
 	for repo, held := range copies {
-		candidates, err := state.StartCandidates(repo)
+		candidates, err := starts.StartCandidates(repo)
 		if err != nil {
 			continue
 		}

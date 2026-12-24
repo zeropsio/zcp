@@ -4579,9 +4579,10 @@ crosses the conversation.
   another), and the agent plans its parts into it or withdraws that ask; an ask HQ's state shows
   answered ends. An address outside GitHub has one possible answer, so it asks nothing: zcp records it
   as kept in Mate for the repository, with its branch or tag, answers `answered` (`origin`: `url`,
-  `repo`, `why`) and says how the work goes on. One it already recorded for another repository is
-  answered `asked`, naming that repository; a withdraw takes zcp's own record back, never an answer
-  the person gave on a card (OR-ONCE). The tool's description says the ask comes before a repository's code does.
+  `repo`, `why`) and says how the work goes on. One already kept in Mate for another repository is
+  answered `asked`, naming that repository; an open ask of another address, which holds the plan, is
+  named. A withdraw takes zcp's own record back, with `repo` or without, never an answer the person
+  gave on a card (OR-ONCE). The tool's description says the ask comes before a repository's code does.
 - **A branch is asked with its address.** `ref` names the branch or tag the person named (a url of a branch page, `…/tree/<branch>` or GitLab's `…/-/tree/<branch>`, gives it too, and a `ref` beside it must be the same); `requested.origin.ref` carries it to the card, which names it, and kept on GitHub the answer starts the agent's own branch from it, never from `main`: the ref is fetched by its name (git resolves a branch or a tag) from GitHub's address, since HQ's mirror holds its default branch alone, and the branch cut from `FETCH_HEAD`; kept in Mate, HQ's follow brings that ref in as `main` itself, so the agent's branch starts from `main` and the ref's new work is merged from `upstream` by its name (`fetch upstream <ref>`, `merge FETCH_HEAD`); an address outside GitHub, which HQ does not take, comes in from the ref as a branch of its own. A ref git would not take as a branch name is refused; a withdraw takes the branch page the request took.
 - **A raw git build is refused.** Inside a Mate, `zerops_import` refuses a document with a runtime
   service carrying `buildFromGit`, any host and any address, before anything of it applies (its

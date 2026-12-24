@@ -1068,9 +1068,13 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	}
 	if len(unresolved) == 1 {
 		a := unresolved[0]
+		next := fmt.Sprintf("Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code.", a.Page, repository, hqBase)
+		if !ops.IsGitHubRepository(a.URL) {
+			next = fmt.Sprintf("Record it first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`. Outside GitHub nobody is asked, so send the same plan again at once: the birth brings its history in as %s.", a.Page, repository, hqBase)
+		}
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The task names %s, and its code has not come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", a.URL, repository, hqBase),
-			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be only a reference, or should %s already hold that code, let go of it: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", a.Page, repository, hqBase, hqBase, a.Page, repository))
+			fmt.Sprintf("Nothing was opened, written or imported. %s Should the address be only a reference, or should %s already hold that code, let go of it: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", next, hqBase, a.Page, repository))
 	}
 	pages := make([]string, 0, len(unresolved))
 	for _, a := range unresolved {
@@ -1078,7 +1082,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The task names %s, and none of their code has come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares", strings.Join(pages, ", "), repository, hqBase),
-		fmt.Sprintf("Nothing was opened, written or imported. %q is one repository: ask the person where the code of the one address that is this plan's is kept, `zerops_origin action=\"request\" url=<that address> repo=%q why=\"<one line>\"`, and let go of each other one for %q, `zerops_origin action=\"withdraw\" url=<address> repo=%q` (another repository plans it in a bootstrap of its own). Tell the person in one sentence, end your turn, and send the same plan again once they picked.", repository, repository, repository, repository))
+		fmt.Sprintf("Nothing was opened, written or imported. %q is one repository: request the one address that is this plan's, `zerops_origin action=\"request\" url=<that address> repo=%q why=\"<one line>\"`, and let go of each other one for %q, `zerops_origin action=\"withdraw\" url=<address> repo=%q` (another repository plans it in a bootstrap of its own). On GitHub the person picks where it is kept: tell them in one sentence, end your turn, and send the same plan again once they picked. Outside GitHub nobody is asked: send it again at once.", repository, repository, repository, repository))
 }
 
 // awaitOriginAnswer holds the seed and a Draft's setups back while this

@@ -748,7 +748,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// The ledger is only as fresh as the last read of the Mate's state, and
 	// words are never put on a change that merged or closed in between:
 	// they were written for it, and the next change is another.
-	read := hqc.ReadMate(describeParts(input.Handover.Bool())...)
+	read := hqc.ReadMate(hq.MatePartChanges, hq.MatePartRepos)
 	state, stateErr := target.readState(read)
 	if stateErr != nil {
 		return jsonResult(changeDescriptionResult{Service: service, Parts: parts, Message: describeStateUnknown(describedWhere(target), stateErr)}), nil, nil
@@ -789,7 +789,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
-	ask, checked, err := handedOverAsk(ctx, deps, state, number, target, workcopy, input, ask)
+	ask, checked, err := handedOverAsk(ctx, hqc, deps, state, number, target, workcopy, input, ask)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
@@ -874,7 +874,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 
 // handedOverAsk is ask, or the handover's when input hands the change over,
 // with what its zerops.yaml checks say (HC-ZEROPSCHECK).
-func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, workcopy descriptionCopy, input WorkflowInput, ask *handoverAsk) (*handoverAsk, handoverSaid, error) {
+func handedOverAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state hq.MateState, number int, target changeTarget, workcopy descriptionCopy, input WorkflowInput, ask *handoverAsk) (*handoverAsk, handoverSaid, error) {
 	if !input.Handover.Bool() {
 		return ask, handoverSaid{}, nil
 	}
@@ -892,7 +892,7 @@ func handedOverAsk(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	if err != nil {
 		return ask, checked, err
 	}
-	checked.reply += sharedFilesWords(ctx, deps, state, number, copies)
+	checked.reply += sharedFilesWords(ctx, hqc, deps, state, number, copies)
 	return ask, checked, nil
 }
 

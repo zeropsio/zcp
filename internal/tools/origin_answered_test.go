@@ -120,28 +120,35 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 // OR-ONCE — An address outside GitHub is asked about at no time: zcp records
 // it as kept in Mate for the repository, with the branch or tag named, ends an
 // open ask of it, and names the repository it already comes into instead of a
-// second one; the agent's withdrawal takes back what zcp recorded, and the
-// person's own answer stays.
-// witness: internal/tools/origin.go | 			if err := workflow.RecordHQOriginKept( → 			if err := workflow.RecordHQOriginAsk(
-// witness: internal/tools/origin.go | return l.Answered && l.Ref == req.Ref && topology.SameRepoURL(l.URL, req.URL) → return l.Answered && topology.SameRepoURL(l.URL, req.URL)
+// second one; the address requested last is the one that comes in, and an open
+// ask of another address is named. The agent's withdrawal, with the repository
+// or without it, takes back what zcp recorded, and the person's answer stays.
+// witness: internal/tools/origin.go | 		if err := workflow.RecordHQOriginKept( → 		if err := workflow.RecordHQOriginAsk(
+// witness: internal/tools/origin.go | 		if !k.Unasked { → 		if true {
+// witness: internal/tools/origin.go | k.Repo == req.Repo || !k.Unasked && → k.Repo == req.Repo || !k.Unasked ||
+// witness: internal/tools/origin.go | if open && other.URL != "" && → if false &&
+// witness: internal/workflow/hq_origin_ask.go | if l.URL != ask.URL && !topology.SameRepoURL(l.URL, ask.URL) { → if l.URL != ask.URL {
 // witness: internal/tools/origin.go | 		return workflow.EndHQOriginAsk(stateDir, req.Repo) → 		return nil
-// witness: internal/tools/origin.go | 		if kept != "" { → 		if false {
+// witness: internal/workflow/hq_origin_ask.go | if l.Answered && topology.SameRepoURL(l.URL, url) { → if false {
 // witness: internal/workflow/hq_origin_ask.go | unasked = unasked && (!l.Answered || l.Unasked) → unasked = unasked && true
 // witness: internal/workflow/hq_origin_ask.go | 		if withdrawn && l.Unasked { → 		if false {
 func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
-	const gitlab = "https://gitlab.com/acme/shop"
+	const gitlab, other = "https://gitlab.com/acme/shop", "https://codeberg.org/acme/other"
 	app := "a1"
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}, {Name: "docs"}}})
-	person := func(t *testing.T, dir string) {
-		t.Helper()
-		if _, err := OriginAnswered(dir, gitlab, "app"); err != nil {
-			t.Fatal(err)
+	personFor := func(repo string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			t.Helper()
+			if _, err := OriginAnswered(dir, gitlab, repo); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	request := func(t *testing.T, dir, repo, ref string) originAnswer {
+	person := personFor("app")
+	request := func(t *testing.T, dir, url, repo, ref string) originAnswer {
 		t.Helper()
-		got, err := originAnswerOf(ops.OriginRequest{URL: gitlab, Repo: repo, Ref: ref}, state, hq.Client{}, nil, dir)
+		got, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: repo, Ref: ref}, state, hq.Client{}, nil, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +165,7 @@ func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 		before    func(*testing.T, string)
 		repo, ref string
 		into      string // the repository the address already comes into
-		withdraw  bool
+		withdraw  ops.OriginWithdrawal
 		kept      bool
 	}{
 		{name: "the first request", repo: "app", kept: true},
@@ -166,10 +173,20 @@ func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 		{name: "the person answered an older zcp's card", before: person, repo: "app", kept: true},
 		{name: "another branch than the person answered", before: person, repo: "app", ref: "develop", kept: true},
 		{name: "another repository than zcp recorded", repo: "docs", into: "app",
-			before: func(t *testing.T, dir string) { t.Helper(); request(t, dir, "app", "") }},
-		{name: "withdrawn", repo: "app", withdraw: true},
-		{name: "the person's answer, then another branch, withdrawn", before: person, repo: "app", ref: "develop", withdraw: true, kept: true},
-		{name: "the person's answer, withdrawn", before: person, repo: "app", withdraw: true, kept: true},
+			before: func(t *testing.T, dir string) { t.Helper(); request(t, dir, gitlab, "app", "") }},
+		{name: "another repository than the person answered", before: person, repo: "docs", into: "app"},
+		{name: "the person answered for a repository HQ no longer has", before: personFor("gone"), repo: "app", kept: true},
+		{name: "another address requested in between", repo: "app", kept: true, before: func(t *testing.T, dir string) {
+			t.Helper()
+			request(t, dir, gitlab, "app", "")
+			request(t, dir, other, "app", "")
+		}},
+		{name: "withdrawn", repo: "app", withdraw: ops.OriginWithdrawal{URL: gitlab, Repo: "app"}},
+		{name: "withdrawn without its repository", repo: "app", withdraw: ops.OriginWithdrawal{URL: gitlab}},
+		{name: "withdrawn in other letters", repo: "app", withdraw: ops.OriginWithdrawal{URL: "https://gitlab.com/Acme/Shop", Repo: "app"}},
+		{name: "the person's answer, withdrawn without its repository", before: person, repo: "app", withdraw: ops.OriginWithdrawal{URL: gitlab}, kept: true},
+		{name: "the person's answer, then another branch, withdrawn", before: person, repo: "app", ref: "develop", withdraw: ops.OriginWithdrawal{URL: gitlab, Repo: "app"}, kept: true},
+		{name: "the person's answer, withdrawn", before: person, repo: "app", withdraw: ops.OriginWithdrawal{URL: gitlab, Repo: "app"}, kept: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -185,28 +202,35 @@ func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 				if err := workflow.EndHQOriginAsk(dir, "app"); err != nil {
 					t.Fatal(err)
 				}
-				got := request(t, dir, tc.repo, tc.ref)
+				got := request(t, dir, gitlab, tc.repo, tc.ref)
 				if got.Asked == nil || got.Asked.Repo != tc.into || !strings.Contains(got.NextActions, `Plan your parts into "app"`) {
 					t.Errorf("answer = %+v, want the repository %s", got, tc.into)
 				}
 				return
 			}
-			got := request(t, dir, tc.repo, tc.ref)
+			got := request(t, dir, gitlab, tc.repo, tc.ref)
 			if want := "go on with it now, never ask the person about it"; got.Answered == nil || !strings.Contains(got.NextActions, want) {
 				t.Fatalf("answer = %+v, want it kept in Mate and to go on", got)
 			}
 			if _, open, err := workflow.ReadHQOriginAsk(dir, "app"); err != nil || open {
 				t.Errorf("the ask open = %v (%v), want it ended", open, err)
 			}
-			if tc.withdraw {
-				if err := endOriginAsks(dir, ops.OriginWithdrawal{URL: gitlab, Repo: "app"}); err != nil {
+			if tc.withdraw.URL != "" {
+				if err := endOriginAsks(dir, tc.withdraw); err != nil {
 					t.Fatal(err)
 				}
 			}
-			kept, err := originAnsweredBefore(dir, ops.OriginRequest{URL: gitlab, Repo: tc.repo, Ref: tc.ref})
-			if err != nil || kept != tc.kept {
-				t.Errorf("kept in Mate = %v (%v), want %v", kept, err, tc.kept)
+			kept, err := keptOutsideGitHub(dir, "a1/app", "app")
+			if err != nil || (kept != nil) != tc.kept || kept != nil && (kept.URL != gitlab || kept.Ref != tc.ref) {
+				t.Errorf("kept in Mate = %+v (%v), want %v at %q", kept, err, tc.kept, tc.ref)
 			}
 		})
+	}
+	dir := t.TempDir()
+	if err := workflow.RecordHQOriginAsk(dir, workflow.HQOriginAsk{URL: other, Repo: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(t, dir, gitlab, "app", ""); !strings.Contains(got.NextActions, `action="withdraw" url="`+other+`" repo="app"`) {
+		t.Errorf("answer = %+v, want the ask holding the plan named", got)
 	}
 }

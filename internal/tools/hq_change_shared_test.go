@@ -14,7 +14,7 @@ import (
 
 // sentence: HC-SHAREDFILES
 //
-// witness: internal/tools/hq_change_shared.go | if handover { → if false {
+// witness: internal/tools/hq_change_description.go | read := hqc.ReadMate(hq.MatePartChanges, hq.MatePartRepos) → read := hqc.ReadMate(hq.MatePartChanges, hq.MatePartRepos, hq.MatePartStartCandidates)
 // witness: internal/tools/hq_change_shared.go | c.MateProjectID == state.ProjectID() || → false ||
 // witness: internal/tools/hq_change_shared.go | carried = append(carried, h.Number) → _ = h
 // witness: internal/tools/hq_change_shared.go | if slices.Contains(c.Files, f) { → if len(c.Files) > 0 {
@@ -23,7 +23,7 @@ func TestDescribeChange_HCSharedFiles_AHandoverNamesTheAcceptedChangesItMeets(t 
 	const none = ""
 	for _, tc := range []struct {
 		name, candidate, holds string
-		diffFails              bool
+		diffFails, unread      bool
 		want                   string
 	}{
 		{name: "another Mate's accepted change", candidate: `"mateProjectId":"other","files":["src/menu.tsx","docs/a.md"]`, want: "#9 (Menu) in src/menu.tsx of code. Tell the person"},
@@ -32,6 +32,7 @@ func TestDescribeChange_HCSharedFiles_AHandoverNamesTheAcceptedChangesItMeets(t 
 		{name: "other files", candidate: `"mateProjectId":"other","files":["docs/a.md"]`, want: none},
 		{name: "files not counted", candidate: `"mateProjectId":"other","files":null`, want: none},
 		{name: "the branch's files unread", candidate: `"mateProjectId":"other","files":["src/menu.tsx"]`, diffFails: true, want: none},
+		{name: "the accepted changes unread", candidate: `"mateProjectId":"other","files":["src/menu.tsx"]`, unread: true, want: none},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -40,6 +41,9 @@ func TestDescribeChange_HCSharedFiles_AHandoverNamesTheAcceptedChangesItMeets(t 
 			})
 			state := strings.Replace(hqtest.DraftState("code"), `"changes":[{`, `"startCandidates":{"code":[{"number":9,"title":"Menu","acceptedVersion":1,`+tc.candidate+`}]},"changes":[{`+tc.holds, 1)
 			rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(state)
+			if tc.unread {
+				rig.d.rt.HQ.HTTP.(*stateAnswerHQ).refused = hq.MatePartStartCandidates
+			}
 			rig.d.ssh.(*leaseStubSSH).fn = func(command string) ([]byte, error) {
 				if strings.Contains(command, "diff --name-only") {
 					if tc.diffFails {

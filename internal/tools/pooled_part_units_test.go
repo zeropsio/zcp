@@ -873,6 +873,7 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 // repository, and among several such an address is the other bootstrap's;
 // several addresses none in refuse naming each; a state that does not read
 // refuses.
+// witness: internal/tools/pooled_part.go | if !ops.IsGitHubRepository(a.URL) { → if false {
 // witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, a.URL) { → if originRecorded(rows, repository, a.URL+"/x") {
 // witness: internal/tools/pooled_part.go | if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && open { → if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && !open {
 // witness: internal/tools/pooled_part.go | if l.At.Before(since) && !l.Answered { → if false {
@@ -898,6 +899,8 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 		{name: "the task names no address", task: "a todo app", read: unread},
 		{name: "named, never asked", task: "bring " + shop + " in", read: heard(hq.MateRepo{Name: "shop"}),
 			refused: []string{"The task names " + shop, "zerops_origin action=\"request\" url=\"" + shop + "\" repo=\"shop\"", "Nothing was opened, written or imported"}},
+		{name: "outside GitHub, never asked", task: "bring https://gitlab.com/acme/shop in", read: heard(),
+			refused: []string{"Outside GitHub nobody is asked, so send the same plan again at once"}},
 		{name: "a branch page named", task: "bring " + shop + "/tree/develop in", read: heard(),
 			refused: []string{"url=\"" + shop + "/tree/develop\""}},
 		{name: "named and asked", task: shop, asked: true, read: unread},
