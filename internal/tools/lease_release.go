@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/httpc"
@@ -58,6 +59,10 @@ func leaseDepsIn(deps ops.LeaseDeps, rt runtime.Info) ops.LeaseDeps {
 		}
 		if rt.InContainer && deps.SettleEnded == nil {
 			deps.SettleEnded = acquireSettlement(deps, rt)
+		}
+		if deps.ConversationsSilent == nil {
+			own, _ := os.LookupEnv(servingFileEnv)
+			deps.ConversationsSilent = conversationsSilent(deps.StateDir, own)
 		}
 		if deps.GitRelay == nil {
 			deps.GitRelay = originRelay(rt, deps.Client, deps.StateDir)

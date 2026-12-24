@@ -41,6 +41,9 @@ type leaseSession struct {
 	At string `json:"at"`
 	// Reused: the session's acquire returned the lease another acquire took.
 	Reused bool `json:"reused"`
+	// Serving is the conversation's ZCP_SERVING_FILE, which the Mate server
+	// writes before each of its turns; "" outside a Mate's conversation.
+	Serving string `json:"serving,omitempty"`
 }
 
 // takenLeases is what this zcp process — one conversation — took or got back,
@@ -80,6 +83,7 @@ func recordLeaseSessions(stateDir string, views []ops.LeaseView) {
 	}
 	pid := os.Getpid()
 	now := time.Now().UTC().Format(time.RFC3339)
+	serving, _ := os.LookupEnv(servingFileEnv)
 	for _, v := range views {
 		if v.Alias == "" || v.AcquiredAt == "" {
 			continue
@@ -89,7 +93,7 @@ func recordLeaseSessions(stateDir string, views []ops.LeaseView) {
 			continue
 		}
 		pruneLeaseSessions(dir, v.AcquiredAt)
-		s := leaseSession{AcquiredAt: v.AcquiredAt, PID: pid, Start: workflow.CurrentProcessStartTime(), At: now, Reused: v.Reused}
+		s := leaseSession{AcquiredAt: v.AcquiredAt, PID: pid, Start: workflow.CurrentProcessStartTime(), At: now, Reused: v.Reused, Serving: serving}
 		path := filepath.Join(dir, strconv.Itoa(pid)+".json")
 		if kept, ok := readLeaseSession(path); ok && kept.AcquiredAt == v.AcquiredAt && !kept.Reused {
 			s.Reused, s.At = false, kept.At
@@ -113,6 +117,34 @@ func pruneLeaseSessions(dir, acquiredAt string) {
 		if s, ok := readLeaseSession(path); ok && s.AcquiredAt != acquiredAt {
 			_ = os.Remove(path)
 		}
+	}
+}
+
+// conversationsSilent answers ops.LeaseDeps.ConversationsSilent from the
+// session records: a conversation's last turn began when the Mate server last
+// wrote its serving file. own is this conversation's, which is asking for the
+// place. A lease no conversation is recorded for, or one whose serving file
+// cannot be read, is not silent.
+func conversationsSilent(stateDir, own string) func(ops.LeaseTargetInfo, time.Time) bool {
+	return func(lease ops.LeaseTargetInfo, since time.Time) bool {
+		if lease.Caller {
+			return true
+		}
+		held := 0
+		for _, s := range readLeaseSessions(stateDir, lease.Alias) {
+			if s.AcquiredAt != lease.AcquiredAt {
+				continue
+			}
+			held++
+			if s.Serving != "" && s.Serving == own {
+				continue
+			}
+			wrote, err := os.Stat(s.Serving)
+			if err != nil || !wrote.ModTime().Before(since) {
+				return false
+			}
+		}
+		return held > 0
 	}
 }
 

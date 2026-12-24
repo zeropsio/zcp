@@ -61,9 +61,9 @@ const (
 	leaseRemovalTries = 10
 )
 
-// An acquire refused containers-preparing reserved nothing: it is retried
-// every leasePreparingRetry, for up to leasePreparingWait on a container
-// pool and to the acquire's own deadline on a VM pool.
+// An acquire refused while the pool creates or removes a container is retried
+// every leasePreparingRetry, for up to leasePreparingWait, or to the acquire's
+// own deadline while a VM pool creates one (acquireWaitsFor).
 const (
 	leasePreparingRetry = 2 * time.Second
 	leasePreparingWait  = time.Minute
@@ -811,30 +811,45 @@ func (w *LeaseWarm) recordCreate(d LeaseDeps, pool string, created []platform.Sw
 	}
 }
 
-// acquireThroughPreparing is the acquire of a container under key, retried
-// while the orchestrator answers containers-preparing — a refusal that
-// reserved nothing, so the retry keeps the key — every PreparingRetry, for up to leasePreparingWait on a container pool and
-// to ctx's deadline on a VM pool. note says how long it waited, "" when it did
-// not.
-func acquireThroughPreparing(ctx context.Context, d LeaseDeps, rp *resolvedPool, key string) (platform.SwarmAcquired, string, error) {
+// acquireWaitsFor names what an acquire refused with err waits for, and for how
+// long at most (0: to its deadline); "" for a refusal no wait changes. Either
+// refusal reserved nothing, so a retry keeps the key.
+func acquireWaitsFor(ctx context.Context, d LeaseDeps, rp *resolvedPool, err error) (what string, most time.Duration) {
+	var se *platform.SwarmError
+	switch {
+	case !errors.As(err, &se):
+	case se.Reason == platform.SwarmReasonContainersPreparing:
+		what = "the pool was still preparing a container (most likely its warm container being created)"
+		if topology.IsPoolVMType(rp.svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
+			return what, 0
+		}
+		return what, leasePreparingWait
+	case se.Reason == platform.SwarmReasonAllReserved && removalRunning(ctx, d, rp):
+		return "the pool was full while its orchestrator removed a container", leasePreparingWait
+	}
+	return "", 0
+}
+
+// acquireWhenReady is the acquire of a container under key, retried every
+// PreparingRetry while acquireWaitsFor names something to wait for. note says
+// how long it waited, "" when it did not.
+func acquireWhenReady(ctx context.Context, d LeaseDeps, rp *resolvedPool, key string) (platform.SwarmAcquired, string, error) {
 	req := platform.SwarmAcquireRequest{Start: true, Clean: true, LeaseTTLSeconds: 0, Key: key}
 	every := cmp.Or(d.PreparingRetry, leasePreparingRetry)
-	vm := topology.IsPoolVMType(rp.svc.ServiceStackTypeInfo.ServiceStackTypeVersionName)
 	start := d.now()
-	var waited time.Duration
-	retried := false
+	waitedFor := ""
 	for {
 		got, err := rp.api.Acquire(ctx, req)
-		var se *platform.SwarmError
-		if err == nil || !errors.As(err, &se) || se.Reason != platform.SwarmReasonContainersPreparing {
+		waited := d.now().Sub(start)
+		what, most := acquireWaitsFor(ctx, d, rp, err)
+		if what == "" {
 			note := ""
-			if retried && err == nil {
-				note = fmt.Sprintf("the pool was still preparing a container (most likely its warm container being created), so the acquire waited %s for it", waited.Round(time.Second))
+			if waitedFor != "" && err == nil {
+				note = fmt.Sprintf("%s, so the acquire waited %s for it", waitedFor, waited.Round(time.Second))
 			}
 			return got, note, err
 		}
-		waited = d.now().Sub(start)
-		if !vm && waited >= leasePreparingWait {
+		if most > 0 && waited >= most {
 			return got, "", err
 		}
 		timer := time.NewTimer(every)
@@ -844,7 +859,7 @@ func acquireThroughPreparing(ctx context.Context, d LeaseDeps, rp *resolvedPool,
 			return got, "", err
 		case <-timer.C:
 		}
-		retried = true
+		waitedFor = what
 	}
 }
 

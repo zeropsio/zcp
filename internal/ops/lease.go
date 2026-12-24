@@ -91,6 +91,10 @@ type LeaseDeps struct {
 	// copies of every other branch HQ answers merged or closed at their head
 	// (DP-34); nil, outside a Mate, releases none.
 	SettleEnded func(ctx context.Context, repo, branch string)
+	// ConversationsSilent reports whether no other conversation of the Mate
+	// that took lease has started a turn since the given time. One zcp knows
+	// nothing of is not silent. nil: an acquire takes nobody's idle copy.
+	ConversationsSilent func(lease LeaseTargetInfo, since time.Time) bool
 	// PoolRepository reads the repository a pool's leases are of from the
 	// pool's ServiceMeta, its one store: the clone URL ("" for none) and
 	// whether it is recorded wired in the Mate's HQ. nil reads none.

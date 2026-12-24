@@ -382,9 +382,8 @@ func (w unsavedWork) view() *topology.LeaseUnsaved {
 }
 
 // leaseIdleAfter is how long a lease zcp holds goes without activity before
-// status marks it idle (DP-25): 24 h, the owner's answer. Idleness is a label:
-// nothing releases, stops or deletes a lease because it is idle
-// (docs/spec-mate.md §0 rule 4).
+// status marks it idle (DP-25): 24 h, the owner's answer. Only an acquire of
+// a full pool releases a lease for it (DP-9).
 const leaseIdleAfter = 24 * time.Hour
 
 // leaseReleaseTakes is what every release takes that no guard reads.

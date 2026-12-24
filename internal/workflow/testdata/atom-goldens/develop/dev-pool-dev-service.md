@@ -255,7 +255,7 @@ its own.
   `previewPortBase + 1` through `previewPortBase + maxContainers` must be
   declared in `run.ports` with `httpSupport: true`.
 - The orchestrator answers only inside the project.
-- A full pool refuses an acquire at once, queueing nothing, until a lease
+- A full pool refuses an acquire, queueing nothing, until a lease
   is released. A pool holds at most ten
   containers — a higher `maxContainers` is capped at ten.
 - A lease you will come back to can be parked instead of released:
@@ -264,8 +264,9 @@ its own.
   nothing reaches it, and it still counts
   toward the pool's ten, until `action=unpark` starts it again.
 - In a Mate zcp releases a change's leases itself, once the person has
-  accepted it and it built, or it is merged or dropped. No other lease is released by itself,
-  however long it sits idle. Status
+  accepted it and it built, or it is merged or dropped. An acquire that
+  finds a pool full releases the copies of the change idle longest there,
+  when nobody used them for a day and no release would lose work. Status
   and a full pool's refusal list every lease this zcp service holds, other
   conversations' too: ask the person before releasing one this
   conversation did not take.

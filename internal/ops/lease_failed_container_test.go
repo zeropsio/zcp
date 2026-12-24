@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -54,6 +55,9 @@ func TestLeaseAcquire_FullPool_NamesTheFailedContainerItCounts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newLeaseFixture(t)
+			// One look at the clock outlasts the wait for a container being removed.
+			clock := time.Now()
+			fx.deps.Now = func() time.Time { clock = clock.Add(leasePreparingWait); return clock }
 			recordLease(t, fx.stateDir, testPoolHost, "svc-pool", 3, "b3")
 			recordLease(t, fx.stateDir, testPoolHost, "svc-pool", 4, "b4")
 			fx.swarm.containers = tt.containers

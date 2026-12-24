@@ -111,7 +111,7 @@ zerops:
 - Top-up: once a pool can serve, and after every acquire and release, zcp creates what the pool lacks through the orchestrator's `POST /container`, in the background and within `maxContainers` — never through `minContainers`, whose containers cannot be reset and never count as warm.
 - Status: `zerops_lease action=status` reports each pool's `warm` — `target`, `ready` (absent with a note when it could not be counted), `preparing` and `last`, what the last top-up did, a failed or full one included.
 - Clone: the warm container already holds the pool's repository — the one its last lease checked out — at `main`, cloned by zcp after it creates or keeps the warm container, so an acquire on it only fetches and checks out what its branch changes (z3-sized repository: 3–5 s instead of 9–10 s). An acquire that comes while that clone still runs waits for it; a clone of another repository, or one that did not finish, is removed and the checkout starts clean. The pool image needs `git`, `flock` and `setsid` (Ubuntu bases have them). `zerops_lease action=status` reports the last clone as `warm.clone`.
-- An acquire that comes while a container is being created can be refused `containers-preparing`; zcp retries it for up to a minute (on a VM pool, to the acquire's own deadline) and the lease's note names the wait.
+- An acquire that comes while a container is being created can be refused `containers-preparing`; zcp retries it for up to a minute (on a VM pool, to the acquire's own deadline) and the lease's note names the wait. It waits as long for the place of a container a full pool is removing.
 
 **Idleness**: `zerops_lease action=status` reads each held lease in one SSH call that changes nothing.
 
@@ -130,7 +130,7 @@ zerops:
 - A release of a parked lease starts it first so its unsaved work can be read, and stops it again when the release is refused. `force=true` releases it as it stands, stopped.
 - Nothing parks a lease by itself: an idle lease with unsaved work is only offered the park.
 
-**Releasing**: Nothing releases, stops or deletes a lease because it is idle — idleness is a label, and a person decides. zcp records no conversation per lease: status and a full pool's refusal list every lease this zcp service holds, other conversations' included. So ask the person before releasing a lease this conversation did not take, and never force one to free a container. Files git ignores (a local `.env`, a SQLite file, build output) and stashes are counted by no release check: they go with any release.
+**Releasing**: Nothing releases, stops or deletes a lease because it is idle, with one exception. In a Mate, an acquire that finds its pool full releases the copies of the change that is idle longest there, takes the place and says whose copies went. It takes only a change with nothing unsaved, unpushed or stashed in any of its copies, whose conversations took no turn for 24 h. Every other release is yours or a person's. Status and a full pool's refusal list every lease this zcp service holds, other conversations' included. So ask the person before releasing a lease this conversation did not take, and never force one to free a container. Files git ignores (a local `.env`, a SQLite file, build output) and stashes are counted by no release check: they go with any release.
 
 ## Zerops Box
 

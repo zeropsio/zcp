@@ -232,6 +232,9 @@ type LeaseAcquireOutcome struct {
 	Offer *LeaseStartOffer
 	// Placed is the placement's one sentence for the person (decidePlace).
 	Placed string
+	// Took are the idle changes whose copies the acquire released from a full
+	// pool for its own (DP-9).
+	Took []IdleTake
 }
 
 // LeaseAcquireStart is LeaseAcquireGroupChange with from, the branch a branch
@@ -246,7 +249,9 @@ type LeaseAcquireOutcome struct {
 // (refuseMainLease); a lease of it held from before is still released, parked
 // and listed.
 func LeaseAcquireStart(ctx context.Context, d LeaseDeps, pools []string, repo, branch, from string, request LeaseStartRequest) (LeaseAcquireOutcome, error) {
-	return leaseAcquireGroup(ctx, d, pools, repo, branch, from, &request)
+	return acquireTakingIdle(ctx, d, func() (LeaseAcquireOutcome, error) {
+		return leaseAcquireGroup(ctx, d, pools, repo, branch, from, &request)
+	})
 }
 
 // refuseUnlinkedMate refuses an acquire in a Mate whose HQ address zcp
@@ -1317,7 +1322,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = fmt.Errorf("nothing was reserved: %w", err)
 		return
 	}
-	got, waitNote, err := acquireThroughPreparing(acqCtx, d, rp, intent.Key)
+	got, waitNote, err := acquireWhenReady(acqCtx, d, rp, intent.Key)
 	timings := &LeaseTimings{ReserveMs: d.sinceMs(reserveBegun)}
 	cancel()
 	if err != nil {
@@ -1423,7 +1428,7 @@ func reserveRunningMain(ctx context.Context, d LeaseDeps, m *groupMember, keyLoc
 			return got, intent, "", fmt.Errorf("nothing was reserved: %w", err)
 		}
 		acqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LeaseCallTimeout)
-		again, _, err := acquireThroughPreparing(acqCtx, d, rp, next.Key)
+		again, _, err := acquireWhenReady(acqCtx, d, rp, next.Key)
 		cancel()
 		if err != nil {
 			if reservedNothing(err) {
@@ -1666,6 +1671,12 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 			out.Suggestion += ". "
 		}
 		out.Suggestion += strings.Join(next, ". ")
+	}
+	var full *LeasePoolFullError
+	if errors.As(primary, &full) {
+		kept := *full
+		kept.PlatformError = &out
+		return &kept
 	}
 	return &out
 }

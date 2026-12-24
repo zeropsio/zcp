@@ -31,6 +31,8 @@
 
 - LP-FULL — A full-pool Mate refusal names the Draft and crew work holding places. It offers unforced release of the person's checked, unused copy with nothing to save or push. A busy, dirty, unpushed or unread copy gets no release offer.
 - LP-FULLVOICE — A full-pool refusal in a Mate tells the agent what it can do, even without a Mate state reader. A reader alone does not select Mate guidance. The crew editor gets person-facing guidance from the same refusal.
+- LP-FULLTAKE — A Mate's acquire that finds a pool full releases, unforced, the copies of the change there that is idle longest, takes the place and answers whose copies went. It takes a change only when each of its copies, in every repository, was read and is zcp's own, saw no activity and no turn of its conversation for a day, and holds nothing unsaved, unpushed or stashed; else the refusal stands. Breaks: a person is asked to free copies nobody uses, or a conversation loses the copy it works in.
+- LP-FULLGOING — An acquire that finds a pool full while its orchestrator removes a container waits for that place, at most as long as for a container being prepared. Breaks: a copy released seconds ago still refuses the next acquire.
 
 - LP-RETAKEN — A lease the orchestrator answers unknown-lease for while it lists the container reserved is another holder's, lost, never ours.
 - LP-STOPPED — A lease whose container the orchestrator renews while stopping or starting it (a park, an unpark) stays ours.

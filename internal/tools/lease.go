@@ -546,7 +546,16 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 			return convertError(err), nil, nil
 		}
 	}
-	change, err := ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, request)
+	var idle []ops.IdleTake
+	acquire := func(start ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
+		out, err := ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
+		for _, take := range out.Took {
+			forgetLeaseSessions(deps.StateDir, take.Aliases())
+		}
+		idle = append(idle, out.Took...)
+		return out, err
+	}
+	change, err := acquire(request)
 	if err != nil {
 		// The refusal names every pool: it does not identify which token failed.
 		return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
@@ -557,9 +566,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// the likely start in place of the card (LA-MATE-PRINCIPAL). An
 		// offer with no ask is the candidates' list, answered as always.
 		var answer *mcp.CallToolResult
-		change, took, answer, err = mateServedAcquire(change.Offer, func(start ops.LeaseStartRequest) (ops.LeaseAcquireOutcome, error) {
-			return ops.LeaseAcquireStart(ctx, deps, pools, input.Repo, input.Branch, input.From, start)
-		})
+		change, took, answer, err = mateServedAcquire(change.Offer, acquire)
 		if err != nil {
 			return convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...)), nil, nil
 		}
@@ -576,7 +583,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// A live session sharing a lease can refuse its release (DP-35).
 		recordLeaseSessions(deps.StateDir, change.Leases)
 	}
-	next := joinNext(mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(idleTakeWords(idle), mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
@@ -747,6 +754,18 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 	}
 }
 
+// idleTakeWords name the changes whose idle copies the acquire released to
+// take their place, for the person and with the call that takes a copy again
+// (LA-TOOK); "" for none.
+func idleTakeWords(idle []ops.IdleTake) string {
+	words := make([]string, 0, len(idle))
+	for _, t := range idle {
+		words = append(words, fmt.Sprintf("Pool %s was full, so zcp released %s of %s: nobody had used it for %s and all its work is pushed. Tell the person this in one sentence. Its branch stays: zerops_lease action=acquire pool=%s branch=%s takes a copy of it again.",
+			t.Pool, strings.Join(t.Aliases(), ", "), t.Work, t.Idle, t.Pool, t.Branch))
+	}
+	return strings.Join(words, " ")
+}
+
 // leaseAcquireNext is what an acquire's result tells the agent to do next:
 // who releases each lease, and that a reused one is the lease already held for
 // the branch, not a second container. In a Mate zcp releases a Draft's leases
@@ -904,7 +923,7 @@ func leaseStatusNext(views []ops.LeaseView, mate bool) string {
 	}
 	freed := "Nothing releases a lease by itself"
 	if mate {
-		freed = "zcp releases a change's leases once the person has accepted it and it built, or it is merged or dropped, and no other by itself"
+		freed = "zcp releases a change's leases once the person has accepted it and it built, or it is merged or dropped, and an idle one with nothing to lose when an acquire finds its pool full"
 	}
 	return joinNext(silent, fmt.Sprintf("Idle — nothing has happened in it for a day or more: %s. Each one's idle.next names the release that frees it, or what a release would lose and how to keep it. "+
 		"%s: ask the person before releasing one this conversation did not take.", strings.Join(idle, ", "), freed), parked)

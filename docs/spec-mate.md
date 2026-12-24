@@ -63,8 +63,9 @@ by the ownership table below.
    previews, and each dev pool of a Mate, sleep when nobody used them for an hour, found by a sweep
    at every :00 and :30 UTC, the first of them at least five minutes after zcp's service starts
    (§2.8e *Sleep and wake*, §2.8f). Sleeping only stops them, keeping
-   their build, address, leases and files, and only a press wakes them; idleness acts on nothing
-   else.
+   their build, address, leases and files, and only a press wakes them. Idleness alone acts on
+   nothing else: an acquire that needs a place in a full pool may take the copies nobody used
+   for a day, and says so (docs/spec-workflows.md §8 DP-9).
 
 Every fact has one owner and one path to the client:
 
