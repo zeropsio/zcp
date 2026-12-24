@@ -25,6 +25,8 @@ type envSteps struct {
 	Scope           ops.EnvRequestScope `json:"scope,omitempty"`
 	ServiceHostname string              `json:"serviceHostname,omitempty"`
 	Process         *platform.Process   `json:"process,omitempty"`
+	// HeldLeases is heldLeaseWords of ServiceHostname.
+	HeldLeases string `json:"heldLeases,omitempty"`
 	// AIKey is set when the change stored the organization's AI key.
 	AIKey *aiKeySteps `json:"aiKey,omitempty"`
 }
@@ -81,7 +83,7 @@ func settleEnvChange(ctx context.Context, client platform.Client, projectID, sel
 			resp.ShadowUnverified = []string{"the set value itself, which zcp does not keep"}
 		}
 	}
-	applyAutoRestart(ctx, client, projectID, steps.Input, selfHostname, steps.Keys, steps.Input.Action == envActionDelete, since, &resp, onProgress)
+	applyAutoRestart(ctx, client, projectID, selfHostname, steps, since, &resp, onProgress)
 	if key := steps.AIKey; key != nil {
 		return aiKeySettled(*key, resp)
 	}

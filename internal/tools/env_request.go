@@ -115,7 +115,7 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 			open = &held
 		}
 	}
-	restart := restartAfterSaveWords(req.Key, plan, input, selfHostname)
+	restart := restartAfterSaveWords(req.Key, plan, input, selfHostname, options.stateDir)
 	answer := envRequestResult{
 		Requested:        req,
 		Readers:          plan.readers[req.Key],
@@ -243,12 +243,12 @@ func ownVaultAskWords(key string) string {
 // name are never restarted by the card. A Shared value may be what main's
 // deploy on a stage failed without: the restart runs the older code, so the
 // agent is told what builds main there again.
-func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHostname string) string {
+func restartAfterSaveWords(key string, plan restartPlan, input EnvInput, selfHostname, stateDir string) string {
 	switch {
 	case plan.ownVault:
 		return ownVaultAskWords(key)
 	case plan.poolOwner:
-		return "Saving restarts nothing, and nothing needs it: " + poolEnvHint([]string{key}, input.ServiceHostname)
+		return "Saving restarts nothing. Once saved: " + poolEnvHint([]string{key}, input.ServiceHostname, false, heldLeaseWords(stateDir, input.ServiceHostname))
 	case plan.boxOwner:
 		return "Saving restarts nothing, and nothing needs it: " + boxEnvHint([]string{key}, input.ServiceHostname)
 	case plan.unlisted:

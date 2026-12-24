@@ -359,6 +359,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
 				Input: input, Keys: storedKeys(setResult.Stored), Stored: setResult.Stored, Scope: setResult.Scope,
 				ServiceHostname: setResult.ServiceHostname, Process: setResult.Process,
+				HeldLeases: heldLeaseWords(options.stateDir, input.ServiceHostname),
 			}, onProgress), nil, nil
 		case envActionDelete:
 			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
@@ -375,6 +376,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			}
 			return finishEnvChange(ctx, client, projectID, selfHostname, envSteps{
 				Input: input, Keys: input.Variables, Process: delResult.Process,
+				HeldLeases: heldLeaseWords(options.stateDir, input.ServiceHostname),
 			}, onProgress), nil, nil
 		case envActionRequest:
 			// A request writes nothing: Mate draws a field for the person,
@@ -444,14 +446,13 @@ func applyAutoRestart(
 	ctx context.Context,
 	client platform.Client,
 	projectID string,
-	input EnvInput,
 	selfHostname string,
-	keys []string,
-	deleting bool,
+	steps envSteps,
 	since string,
 	resp *envChangeResult,
 	onProgress ops.ProgressCallback,
 ) {
+	input, keys, deleting := steps.Input, steps.Keys, steps.Input.Action == envActionDelete
 	plan := planRestart(ctx, client, projectID, input, selfHostname, keys, deleting)
 	if plan.ownVault {
 		resp.NextActions = ownVaultChangeWords(keys, deleting)
@@ -462,14 +463,18 @@ func applyAutoRestart(
 	unreadHint := joinSentences(nothingReadsHint(plan.unreadKeys, input, deleting), byNameHint(plan.byName))
 	switch {
 	case plan.poolOwner:
-		unreadHint = poolEnvHint(keys, input.ServiceHostname)
+		unreadHint = poolEnvHint(keys, input.ServiceHostname, deleting, steps.HeldLeases)
 	case plan.boxOwner:
 		unreadHint = boxEnvHint(keys, input.ServiceHostname)
 	}
 
 	if input.SkipRestart.Bool() {
 		resp.RestartSkipped = true
-		next := "skipRestart=true — the value is stored, but a running process keeps its boot env until it restarts."
+		change := "the value is stored"
+		if deleting {
+			change = "the key is deleted"
+		}
+		next := "skipRestart=true — " + change + ", but a running process keeps its boot env until it restarts."
 		if len(plan.targets) > 0 {
 			next += fmt.Sprintf(" Restart %s (zerops_manage action=restart) or deploy to pick it up.", strings.Join(targetNames(plan.targets), ", "))
 		}
@@ -920,18 +925,6 @@ func ownVaultChangeWords(keys []string, deleting bool) string {
 	}
 	return names + ": stored in your own vault, which only you read — no app does, and nothing was restarted. " +
 		"It is in this container a few seconds after the write, with no restart. " + ownVaultUseWords(keys)
-}
-
-// poolEnvHint is the next action for a pool's own keys: its service env
-// reaches every container's ssh session as it is, so a lease clones and
-// pushes with GIT_TOKEN at once; processes the container started at boot (the
-// dev-server supervisor and its servers) keep the env they started with.
-func poolEnvHint(keys []string, pool string) string {
-	if len(keys) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%s is %s's service env, which reaches its containers' ssh sessions as it is: its leases read it now (a lease clones and pushes with GIT_TOKEN), with no restart or deploy. A pool is never restarted for an env change — that would restart containers others hold. Processes a container started at boot — the dev-server supervisor and the servers it runs — keep the env they started with.",
-		strings.Join(keys, ", "), pool)
 }
 
 // boxAPIKeyEnv is the Zerops Box variable holding its workspace API key.
