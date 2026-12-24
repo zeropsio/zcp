@@ -16,8 +16,13 @@ import (
 // services are deleted.
 type stackClient struct {
 	platform.Client
+	project  platform.Project
 	services []platform.ServiceStack
 	deleted  []string
+}
+
+func (c *stackClient) GetProject(context.Context, string) (*platform.Project, error) {
+	return &c.project, nil
 }
 
 func (c *stackClient) ListServicesDirect(context.Context, string) ([]platform.ServiceStack, error) {
@@ -36,6 +41,35 @@ func userService(id, name string) platform.ServiceStack {
 
 func coreService() platform.ServiceStack {
 	return platform.ServiceStack{ID: "core-id", Name: "core", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "CORE"}}
+}
+
+// TestResetExistingProd_EPOwn_EmptiesOnlyItsOwnProject: the reset deletes in the
+// project whose name and id are the evaluation's own, and in no other.
+// witness: internal/eval/farm/existing_prod_reset.go | if project.ID != projectID || project.Name != ExistingProdProjectName { → if false {
+func TestResetExistingProd_EPOwn_EmptiesOnlyItsOwnProject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		project platform.Project
+		wantErr bool
+	}{
+		{name: "its own", project: platform.Project{ID: "p", Name: ExistingProdProjectName}},
+		{name: "a person's project under the configured id", project: platform.Project{ID: "p", Name: "shop"}, wantErr: true},
+		{name: "another id answered", project: platform.Project{ID: "q", Name: ExistingProdProjectName}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := &stackClient{project: tt.project, services: []platform.ServiceStack{userService("d", "db")}}
+			err := resetExistingProd(t.Context(), c, "p", time.Millisecond, time.Second)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("resetExistingProd = %v, want an error %v", err, tt.wantErr)
+			}
+			if deleted := len(c.deleted) > 0; deleted == tt.wantErr {
+				t.Errorf("deleted %v", c.deleted)
+			}
+		})
+	}
 }
 
 // TestDeleteUserServices_LeavesOnlyCore pins the existing-prod reset: every

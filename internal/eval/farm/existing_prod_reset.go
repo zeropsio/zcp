@@ -5,9 +5,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/eval"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
+
+// ExistingProdProjectName is the name of the standing existing-prod project
+// (docs/spec-eval-farm.md §2.4). The reset empties no other project.
+const ExistingProdProjectName = "farm-existing-prod"
 
 // ExistingProdResetFunc empties the standing existing-prod project after a
 // run that launched into it (docs/spec-eval-farm.md §2.4): it receives the
@@ -22,8 +27,23 @@ func NewExistingProdReset(apiHost string) ExistingProdResetFunc {
 		if err != nil {
 			return fmt.Errorf("existing-prod reset: client: %w", err)
 		}
-		return deleteUserServices(ctx, client, projectID, 5*time.Second, 5*time.Minute)
+		return resetExistingProd(ctx, client, projectID, 5*time.Second, 5*time.Minute)
 	}
+}
+
+// resetExistingProd empties projectID once Zerops says it is the standing
+// existing-prod project. The id comes from the operator's environment, and a
+// wrong one there may name a project people use.
+func resetExistingProd(ctx context.Context, client platform.Client, projectID string, poll, timeout time.Duration) error {
+	project, err := client.GetProject(ctx, projectID)
+	if err != nil {
+		return fmt.Errorf("existing-prod reset: read project %s: %w", projectID, err)
+	}
+	if project.ID != projectID || project.Name != ExistingProdProjectName {
+		return fmt.Errorf("existing-prod reset: project %s is named %q, not %q: nothing was deleted; set %s to the id of the evaluation's own project",
+			projectID, project.Name, ExistingProdProjectName, eval.ExistingProjectIDEnvVar)
+	}
+	return deleteUserServices(ctx, client, projectID, poll, timeout)
 }
 
 // deleteUserServices deletes every non-system service of projectID (the
