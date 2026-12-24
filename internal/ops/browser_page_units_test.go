@@ -20,7 +20,7 @@ import (
 )
 
 // non-parallel: these cases replace the DevTools dialer and page probe.
-// witness: internal/ops/browser_warm.go | 				if w.page.session == nil || !isCommand(step, browserCmdOpen) || last.Error == nil || !strings.HasPrefix(*last.Error, browserNavigationNoAnswer) { → 				if true {
+// witness: internal/ops/browser_warm.go | 		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) { → 		if true {
 // witness: internal/ops/browser_cdp.go | 		if errors.Is(nctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil { → 		if errors.Is(nctx.Err(), context.DeadlineExceeded) && false {
 func TestBrowserPage_BPOpenbound_AnUncommittedOpenIsDiagnosed(t *testing.T) {
 	for _, tc := range []struct {
@@ -280,9 +280,9 @@ func TestBrowserPage_BPDevsupHold_AStartingServersHoldIsWaitedOut(t *testing.T) 
 }
 
 // non-parallel: the refusal case replaces the browser runner and scaler.
-// witness: internal/ops/browser_warm.go | 		if callerFailed && callerStep { → 		if callerFailed && false {
+// witness: internal/ops/browser_warm.go | 	if callers && w.skip != "" { → 	if false {
 // witness: internal/ops/browser.go | 		if why, ok := refusedCommand(cmd); ok { → 		if why, ok := refusedCommand(cmd); ok && false {
-// witness: internal/ops/browser_warm.go | 				if w.page.session == nil || !isCommand(step, browserCmdOpen) || last.Error == nil || !strings.HasPrefix(*last.Error, browserNavigationNoAnswer) { → 				if !callerStep && (w.page.session == nil || !isCommand(step, browserCmdOpen) || last.Error == nil || !strings.HasPrefix(*last.Error, browserNavigationNoAnswer)) {
+// witness: internal/ops/browser_warm.go | 		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) { → 		if !callers && (w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer)) {
 func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 	for _, tc := range []struct {
 		name, errorText string
@@ -362,7 +362,7 @@ func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 }
 
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | 			if followTabs && w.page.session != nil && isCommand(step, browserCmdOpen) && len(step) > 1 { → 			if false {
+// witness: internal/ops/browser_warm.go | 		if opens { → 		if false {
 // witness: internal/ops/browser_warm.go | 		result.Success, result.Error, result.Result = true, nil, slices.Clone(browserNoPaint) → 		result.Success, result.Error, result.Result = false, nil, slices.Clone(browserNoPaint)
 func TestBrowserPage_BPPaint_AWalkDoesNotWaitForLoad(t *testing.T) {
 	for _, tc := range []struct {
@@ -413,7 +413,7 @@ func TestBrowserPage_BPPaint_AWalkDoesNotWaitForLoad(t *testing.T) {
 }
 
 // non-parallel: the existing fake DevTools connection replaces browserCDPDial.
-// witness: internal/ops/browser_warm.go | 				step.Note = joinBrowserNote(step.Note, browserFaultNote(fault)) → 				step.Note = ""
+// witness: internal/ops/browser_warm.go | 			step.Note = joinBrowserNote(step.Note, browserFaultNote(fault)) → 			step.Note = ""
 func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, want string
@@ -536,6 +536,130 @@ func TestBrowserPage_BPFailedHold_TheHoldingPagesAnswerIsNoFaultOfTheApps(t *tes
 	}
 }
 
+// moduleOpening is one opening of a page whose code may not load: what its
+// DevTools session reports, and when after the opening it paints and shows the
+// text "Ready", each at a time.
+type moduleOpening struct {
+	events        []moduleEvent
+	paints, shows time.Duration
+}
+
+type moduleEvent struct {
+	at time.Duration
+	// msg is nil for a popup the page opens.
+	msg func(world int) map[string]any
+}
+
+const moduleNever = time.Hour
+
+func moduleWorld(id int, frame string) map[string]any {
+	return map[string]any{"method": "Runtime.executionContextCreated", "sessionId": "S1-t2", "params": map[string]any{
+		"context": map[string]any{"id": id, "auxData": map[string]any{"isDefault": true, "frameId": frame}}}}
+}
+
+func moduleRequestLost(int) map[string]any {
+	return map[string]any{"method": "Network.loadingFailed", "sessionId": "S1-t2", "params": map[string]any{"type": "Script", "errorText": "net::ERR_FAILED"}}
+}
+
+func moduleFault(world int) map[string]any {
+	return map[string]any{"method": "Runtime.exceptionThrown", "sessionId": "S1-t2", "params": map[string]any{"exceptionDetails": map[string]any{
+		"executionContextId": world, "text": "Uncaught (in promise)",
+		"exception": map[string]any{"description": "TypeError: Failed to fetch dynamically imported module: https://example.invalid/src/page.tsx"}}}}
+}
+
+// moduleWalk is what one call's walk of such a page did.
+type moduleWalk struct {
+	steps  []BrowserStepResult
+	ran    *tabsBrowser
+	opened int
+	took   time.Duration
+}
+
+func (w moduleWalk) step(t *testing.T, command ...string) BrowserStepResult {
+	t.Helper()
+	at := slices.IndexFunc(w.steps, func(s BrowserStepResult) bool { return slices.Equal(s.Command, command) })
+	if at < 0 {
+		t.Fatalf("no step %v in %+v", command, w.steps)
+	}
+	return w.steps[at]
+}
+
+// walkModulePage walks commands on a page whose openings are given in order,
+// the last one repeated. The walk's own first-paint wait passes at once unless
+// paintWait. Runs inside synctest.
+func walkModulePage(t *testing.T, openings []moduleOpening, paintWait bool, commands ...[]string) moduleWalk {
+	t.Helper()
+	const worldStep = 10
+	chrome := newFakeChrome().dialedBy(t)
+	chrome.pages["t2"] = "about:blank"
+	var began, begun time.Time
+	var page moduleOpening
+	opened := 0
+	chrome.painted = func() bool { return time.Since(begun) >= page.paints }
+	b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){}}
+	var popup atomic.Bool
+	// A wait polls the tab its command began in; agent-browser makes a tab the
+	// page opened active as its next command begins.
+	polls := func(args []string, at time.Duration) string {
+		b.ran = append(b.ran, tabsBrowserStep{command: args, in: b.active})
+		_, ms, _ := browserWaitTimeout(args)
+		left, shows := time.Duration(ms)*time.Millisecond, at-time.Since(begun)
+		if b.active == "t2" && shows <= left {
+			time.Sleep(shows)
+			return `{"success":true,"data":{},"error":null}`
+		}
+		time.Sleep(left)
+		return fmt.Sprintf(`{"success":false,"data":null,"error":"Wait timed out after %dms"}`, ms)
+	}
+	run := func(ctx context.Context, args []string) (string, string, error) {
+		if slices.Equal(args, []string{"get", "cdp-url"}) {
+			return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
+		}
+		if n := len(chrome.sites()); n > opened {
+			opened, begun, page = n, time.Now(), openings[min(n, len(openings))-1]
+			if n == 1 {
+				began = begun
+			}
+			world := n * worldStep
+			chrome.send(moduleWorld(world, "t2"))
+			for _, e := range page.events {
+				if e.at == 0 {
+					chrome.send(e.msg(world))
+					continue
+				}
+				time.AfterFunc(e.at, func() {
+					if e.msg == nil {
+						popup.Store(true)
+						return
+					}
+					chrome.send(e.msg(world))
+				})
+			}
+			synctest.Wait()
+		}
+		if popup.Swap(false) {
+			b.tabs, b.active = append(b.tabs, "t3"), "t3"
+		}
+		if len(args) > 2 && args[2] == "Ready" {
+			return polls(args, page.shows), "", nil
+		}
+		if paintWait && slices.Equal(args, browserPaintWait) {
+			return polls(args, page.paints), "", nil
+		}
+		return b.run(ctx, args)
+	}
+	steps, caller, _ := buildCanonicalBatch("https://example.invalid/", commands, "", false)
+	out, _, _, err := runCallSteps(t.Context(), steps, run, caller)
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	walk := moduleWalk{ran: b, opened: opened, took: time.Since(began)}
+	if err := json.Unmarshal([]byte(out), &walk.steps); err != nil || len(walk.steps) != len(steps) {
+		t.Fatalf("steps = %s (%v)", out, err)
+	}
+	return walk
+}
+
 // BP-MODULE — a cold dev server drops one of a page's modules: the page stays
 // blank and a Mate's wait stood out its whole time, 25 to 120 s, on each of 22
 // looks in one day.
@@ -546,125 +670,109 @@ func TestBrowserPage_BPFailedHold_TheHoldingPagesAnswerIsNoFaultOfTheApps(t *tes
 // witness: internal/ops/browser_cdp.go | 	if world == 0 || world != p.world || p.module != "" { → 	if p.module != "" {
 // witness: internal/ops/browser_cdp.go | 	p.world, p.module, p.lostScript = world, "", "" → 	p.world = world
 func TestBrowserPage_BPModule_AWaitOnAPageWhoseCodeDidNotLoadEndsEarly(t *testing.T) {
-	const own, frame = 7, 9
-	world := func(id int, frameID string) map[string]any {
-		return map[string]any{"method": "Runtime.executionContextCreated", "sessionId": "S1-t2", "params": map[string]any{
-			"context": map[string]any{"id": id, "auxData": map[string]any{"isDefault": true, "frameId": frameID}}}}
-	}
-	lost := map[string]any{"method": "Network.loadingFailed", "sessionId": "S1-t2", "params": map[string]any{"type": "Script", "errorText": "net::ERR_FAILED"}}
-	fault := func(world int) map[string]any {
-		return map[string]any{"method": "Runtime.exceptionThrown", "sessionId": "S1-t2", "params": map[string]any{"exceptionDetails": map[string]any{
-			"executionContextId": world, "text": "Uncaught (in promise)",
-			"exception": map[string]any{"description": "TypeError: Failed to fetch dynamically imported module: https://example.invalid/src/page.tsx"}}}}
-	}
-	type event struct {
-		at  time.Duration
-		msg map[string]any
-	}
-	const never = time.Hour
+	fault := func(at time.Duration) moduleEvent { return moduleEvent{at, moduleFault} }
+	lost := func(at time.Duration) moduleEvent { return moduleEvent{at, moduleRequestLost} }
+	reloads := moduleEvent{time.Second, func(world int) map[string]any { return moduleWorld(world+1, "t2") }}
+	frame := moduleEvent{0, func(int) map[string]any { return moduleWorld(9, "inner") }}
+	frameFault := moduleEvent{0, func(int) map[string]any { return moduleFault(9) }}
 	for _, tc := range []struct {
 		name   string
-		events []event
+		events []moduleEvent
 		paints time.Duration
 		shows  time.Duration
 		passes bool
 		kind   string
 		within time.Duration
 	}{
-		{"the module was lost before the wait", []event{{0, lost}, {0, fault(own)}}, never, never, false, ErrorKindPageNotLoaded, 4 * time.Second},
-		{"the module is lost while the wait runs", []event{{8 * time.Second, lost}, {9 * time.Second, fault(own)}}, never, never, false, ErrorKindPageNotLoaded, 13 * time.Second},
-		{"the page reloads itself and loads", []event{{0, fault(own)}, {time.Second, world(own+1, "t2")}}, 19 * time.Second, 20 * time.Second, true, "", 22 * time.Second},
-		{"what it waits for shows all the same", []event{{0, fault(own)}}, time.Second, time.Second, true, "", 2 * time.Second},
-		{"a frame inside the page lost the module", []event{{0, world(frame, "inner")}, {0, fault(frame)}}, never, 20 * time.Second, true, "", 22 * time.Second},
-		{"a page that works without the part it lost", []event{{0, fault(own)}}, 0, 9 * time.Second, true, "", 10 * time.Second},
-		{"a page that opens a popup while it is blank", []event{{time.Second, nil}}, 5 * time.Second, 9 * time.Second, true, "", 10 * time.Second},
+		{"both openings lose the module at once", []moduleEvent{lost(0), fault(0)}, moduleNever, moduleNever, false, ErrorKindPageNotLoaded, 5 * time.Second},
+		{"both openings lose the module while the wait runs", []moduleEvent{lost(8 * time.Second), fault(9 * time.Second)}, moduleNever, moduleNever, false, ErrorKindPageNotLoaded, 25 * time.Second},
+		{"the page reloads itself and loads", []moduleEvent{fault(0), reloads}, 19 * time.Second, 20 * time.Second, true, "", 22 * time.Second},
+		{"what it waits for shows all the same", []moduleEvent{fault(0)}, time.Second, time.Second, true, "", 2 * time.Second},
+		{"a frame inside the page lost the module", []moduleEvent{frame, frameFault}, moduleNever, 20 * time.Second, true, "", 22 * time.Second},
+		{"a page that works without the part it lost", []moduleEvent{fault(0)}, 0, 9 * time.Second, true, "", 10 * time.Second},
+		{"a page that opens a popup while it is blank", []moduleEvent{{at: time.Second}}, 5 * time.Second, 9 * time.Second, true, "", 10 * time.Second},
 		{"a healthy slow page", nil, 49 * time.Second, 50 * time.Second, true, "", 52 * time.Second},
-		{"a healthy page that never shows it", nil, 10 * time.Second, never, false, "", 60 * time.Second},
+		{"a healthy page that never shows it", nil, 10 * time.Second, moduleNever, false, "", 60 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				chrome := newFakeChrome().dialedBy(t)
-				chrome.pages["t2"] = "about:blank"
-				var begun time.Time
-				chrome.painted = func() bool { return time.Since(begun) >= tc.paints }
-				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){}}
-				var popup atomic.Bool
-				// A wait polls the tab its command began in; agent-browser makes a
-				// tab the page opened active as its next command begins.
-				polls := func(args []string) string {
-					b.ran = append(b.ran, tabsBrowserStep{command: args, in: b.active})
-					_, ms, _ := browserWaitTimeout(args)
-					left, shows := time.Duration(ms)*time.Millisecond, tc.shows-time.Since(begun)
-					if b.active == "t2" && shows <= left {
-						time.Sleep(shows)
-						return `{"success":true,"data":{},"error":null}`
-					}
-					time.Sleep(left)
-					return fmt.Sprintf(`{"success":false,"data":null,"error":"Wait timed out after %dms"}`, ms)
-				}
-				run := func(ctx context.Context, args []string) (string, string, error) {
-					if slices.Equal(args, []string{"get", "cdp-url"}) {
-						return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
-					}
-					if slices.Equal(args, browserPaintWait) && begun.IsZero() {
-						begun = time.Now()
-						chrome.send(world(own, "t2"))
-						for _, e := range tc.events {
-							if e.at == 0 {
-								chrome.send(e.msg)
-								continue
-							}
-							time.AfterFunc(e.at, func() {
-								if e.msg == nil {
-									popup.Store(true)
-									return
-								}
-								chrome.send(e.msg)
-							})
-						}
-						synctest.Wait()
-					}
-					if popup.Swap(false) {
-						b.tabs, b.active = append(b.tabs, "t3"), "t3"
-					}
-					if len(args) > 2 && args[2] == "Ready" {
-						return polls(args), "", nil
-					}
-					return b.run(ctx, args)
-				}
 				wait := []string{"wait", "--text", "Ready", "--timeout", "60000"}
-				steps, caller, _ := buildCanonicalBatch("https://example.invalid/", [][]string{wait, {"click", "#next"}}, "", false)
-				out, _, _, err := runCallSteps(t.Context(), steps, run, caller)
-				if err != nil {
-					t.Fatalf("walk: %v", err)
+				walk := walkModulePage(t, []moduleOpening{{tc.events, tc.paints, tc.shows}}, false, wait, []string{"click", "#next"})
+				waited := walk.step(t, wait...)
+				if waited.Success != tc.passes || waited.ErrorKind != tc.kind || walk.took > tc.within {
+					t.Fatalf("wait = %+v after %v; want success %t, kind %q within %v", waited, walk.took, tc.passes, tc.kind, tc.within)
 				}
-				took := time.Since(begun)
-				var got []BrowserStepResult
-				if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != len(steps) {
-					t.Fatalf("steps = %s (%v)", out, err)
-				}
-				waited := got[slices.IndexFunc(got, func(s BrowserStepResult) bool { return slices.Equal(s.Command, wait) })]
-				if waited.Success != tc.passes || waited.ErrorKind != tc.kind || took > tc.within {
-					t.Fatalf("wait = %+v after %v; want success %t, kind %q within %v", waited, took, tc.passes, tc.kind, tc.within)
-				}
-				if whole := b.ranIn(wait...) != ""; whole != (tc.paints == 0) {
+				if whole := walk.ran.ranIn(wait...) != ""; whole != (tc.paints == 0) {
 					t.Errorf("the wait was asked whole = %t on a page that painted after %v", whole, tc.paints)
 				}
-				if ran := b.ranIn("click", "#next") != ""; ran != tc.passes {
+				if ran := walk.ran.ranIn("click", "#next") != ""; ran != tc.passes {
 					t.Errorf("the next step ran = %t, want %t", ran, tc.passes)
+				}
+				if again := walk.opened > 1; again != (tc.kind != "") {
+					t.Errorf("the page was opened again = %t, want it for a lost module alone", again)
 				}
 				switch {
 				case tc.kind != "":
 					if !strings.Contains(waited.Note, "src/page.tsx") || !strings.Contains(waited.Note, "net::ERR_FAILED") {
 						t.Errorf("note = %q, want the module and why the browser lost it", waited.Note)
 					}
-					if waited.Error == nil || !strings.Contains(*waited.Error, "Open it again") {
-						t.Errorf("error = %v, want what to do next", waited.Error)
-					}
 				case !tc.passes:
-					if waited.Error == nil || *waited.Error != "Wait timed out after 60000ms" || took != 60*time.Second {
-						t.Errorf("error = %v after %v, want the wait's own whole time", waited.Error, took)
+					if waited.Error == nil || *waited.Error != "Wait timed out after 60000ms" || walk.took != 60*time.Second {
+						t.Errorf("error = %v after %v, want the wait's own whole time", waited.Error, walk.took)
 					}
+				}
+			})
+		})
+	}
+}
+
+// BP-REOPEN — a Mate made 15 browser calls for one picture of a page whose
+// modules its cold dev server dropped, and opened the page itself each time.
+// non-parallel: the existing fake DevTools connection replaces browserCDPDial.
+// witness: internal/ops/browser_warm.go | 			if w.reopen(ctx) { → 			if false {
+// witness: internal/ops/browser_warm.go | 	if w.reopened || w.acted { → 	if w.reopened {
+// witness: internal/ops/browser_warm.go | 	if w.reopened || w.acted { → 	if w.acted {
+// witness: internal/ops/browser_warm.go | !w.page.session.blank(ctx) || !w.reopen(ctx) { → !w.page.session.blank(ctx) || true {
+// witness: internal/ops/browser_cdp.go | 	p.world, p.module, p.lostScript, p.fault = 0, "", "", "" → 	p.world, p.module, p.lostScript = 0, "", ""
+func TestBrowserPage_BPReopen_APageWhoseCodeDidNotLoadIsOpenedOnceMore(t *testing.T) {
+	lost := moduleOpening{[]moduleEvent{{0, moduleRequestLost}, {0, moduleFault}}, moduleNever, moduleNever}
+	loads := moduleOpening{nil, time.Second, time.Second}
+	unready := moduleOpening{nil, time.Second, moduleNever}
+	wait := []string{"wait", "--text", "Ready", "--timeout", "10000"}
+	picture := []string{"screenshot", "page.png"}
+	for _, tc := range []struct {
+		name      string
+		openings  []moduleOpening
+		paintWait bool
+		commands  [][]string
+		opened    int
+		// err and note are what the wait says, "" for a wait that passes.
+		err, note string
+		within    time.Duration
+	}{
+		{"the second opening loads", []moduleOpening{lost, loads}, false, [][]string{{"set", "viewport", "800", "600"}, wait}, 2, "", "", 4 * time.Second},
+		{"the second opening loses it too", []moduleOpening{lost}, false, [][]string{wait}, 2, "zcp opened the page twice", "src/page.tsx", 5 * time.Second},
+		{"a step before it may have acted", []moduleOpening{lost, loads}, false, [][]string{{"press", "Enter"}, wait}, 1, "Open it again in a new call", "src/page.tsx", 3 * time.Second},
+		{"a picture alone", []moduleOpening{lost, loads}, true, [][]string{picture}, 2, "", "", 7 * time.Second},
+		{"the second opening fails for another reason", []moduleOpening{lost, unready}, false, [][]string{wait}, 2, "Wait timed out", "", 11 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				walk := walkModulePage(t, tc.openings, tc.paintWait, tc.commands...)
+				if walk.opened != tc.opened || walk.took > tc.within {
+					t.Fatalf("opened %d times in %v, want %d within %v", walk.opened, walk.took, tc.opened, tc.within)
+				}
+				last := walk.step(t, tc.commands[len(tc.commands)-1]...)
+				said := ""
+				if last.Error != nil {
+					said = *last.Error
+				}
+				if last.Success != (tc.err == "") || !strings.Contains(said, tc.err) || !strings.Contains(last.Note, tc.note) || tc.note == "" && last.Note != "" {
+					t.Errorf("last step = %+v (%s), want error %q, note %q", last, said, tc.err, tc.note)
+				}
+				open := walk.step(t, "open", "https://example.invalid/")
+				if told := strings.Contains(open.Note, "opened it once more"); told != (tc.opened > 1) {
+					t.Errorf("the open's note = %q, want the second opening told = %t", open.Note, tc.opened > 1)
 				}
 			})
 		})

@@ -138,7 +138,7 @@ func TestRunCallSteps_AClosedPopupReturnsToTheTabItWasOpenedFrom(t *testing.T) {
 // A step that runs in a popup closing itself under it — the step after the
 // one that finished it — ran in no page: it runs once more in the tab the
 // call is back in, and the result holds that run only.
-// witness: internal/ops/browser_warm.go | 			if answer.Success || attempt > 0 || tabs == nil || isReportingCommand(step) { → 			if true {
+// witness: internal/ops/browser_warm.go | 		if err != nil || cut || answer.Success || attempt > 0 || w.tabs == nil || isReportingCommand(step) { → 		if true {
 func TestRunCallSteps_AStepAClosingPopupRanInRunsAgainInTheTabBeforeIt(t *testing.T) {
 	b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2"}
 	b.on = map[string]func(*tabsBrowser) (bool, string){
@@ -237,7 +237,7 @@ func TestBuildCanonicalBatch_ACommandIsReadPastItsGlobalFlags(t *testing.T) {
 // closed under it keeps its one answer, which says so: its own effect may be
 // what closed the popup (a submit that posts back), and run again in the
 // opener it would act on another site's page.
-// witness: internal/ops/browser_warm.go | 			if closedUnder = tabs.closedUnder(ctx, run); !closedUnder || !browserReadOnly(step) { → 			if closedUnder = tabs.closedUnder(ctx, run); !closedUnder {
+// witness: internal/ops/browser_warm.go | 		if closedUnder = w.tabs.closedUnder(ctx, w.run); !closedUnder || !browserReadOnly(step) { → 		if closedUnder = w.tabs.closedUnder(ctx, w.run); !closedUnder {
 func TestRunCallSteps_AStepThatMayActRunsOnceWhenItsPopupClosesUnderIt(t *testing.T) {
 	b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2"}
 	b.on = map[string]func(*tabsBrowser) (bool, string){
@@ -300,7 +300,7 @@ func TestBrowserReadOnly_OnlyCommandsThatCannotAct(t *testing.T) {
 // A popup the call's page opens while it loads does not take over the load:
 // the first-paint wait and the document's status are the call's own page's,
 // and the popup is followed after them, before the first caller step.
-// witness: internal/ops/browser_warm.go | 		if tabs != nil && loading { → 		if false {
+// witness: internal/ops/browser_warm.go | 	if w.tabs != nil && w.loading { → 	if false {
 func TestRunCallSteps_APopupOpenedDuringLoadLeavesThePagesOwnLoad(t *testing.T) {
 	b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2", on: map[string]func(*tabsBrowser) (bool, string){
 		// agent-browser makes a popup it discovers the active tab.
@@ -475,7 +475,7 @@ func TestRunCallSteps_AFollowWithLittleTimeLeftOnlySwitchesAndSaysSo(t *testing.
 // A step that failed with "Target closed" because its popup closed under it
 // is no CDP wedge: the tab list after it answered, so the walk goes on and the
 // browser is kept for the next call, its sign-in saved.
-// witness: internal/ops/browser_warm.go | 		if _, wedged := scanStepsForCDPWedge(results[len(results)-1:]); wedged && !closedUnder { → 		if _, wedged := scanStepsForCDPWedge(results[len(results)-1:]); wedged {
+// witness: internal/ops/browser_warm.go | wedged && !closedUnder && !w.outlivesWedge(ctx, &result) { → wedged && !w.outlivesWedge(ctx, &result) {
 func TestRunCallSteps_APopupClosingUnderAStepIsNoWedge(t *testing.T) {
 	b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2"}
 	b.on = map[string]func(*tabsBrowser) (bool, string){

@@ -396,7 +396,7 @@ func runCallSteps(ctx context.Context, steps [][]string, run browserStepExec, ca
 }
 
 func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec, followTabs bool, caller []bool) (string, string, bool, error) {
-	w := browserWalk{run: run, stderr: &capBuffer{cap: browserOutputCap}, followTabs: followTabs}
+	w := browserWalk{run: run, stderr: &capBuffer{cap: browserOutputCap}, followTabs: followTabs, loading: followTabs}
 	defer func() {
 		if w.page.session != nil {
 			w.page.session.cdp.close()
@@ -405,133 +405,23 @@ func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec
 	if followTabs {
 		w.tabs = startBrowserCallTabs(ctx, run, w.stderr)
 	}
-	tabs := w.tabs
 	results := make([]BrowserStepResult, 0, len(steps))
 	var walkErr error
-	// loading lasts until the first-paint wait has run and the document's
-	// status is read: the call's own page's load.
-	loading := followTabs
-	callerFailed := false
-	var skipReason string
-	// The first caller step that fails stops the caller's walk and carries,
-	// once, the fault the page's observer recorded before it: often the only
-	// witness of why a wait ran out (an uncaught error the errors tail no
-	// longer lists).
-	rememberFailure := func(step *BrowserStepResult) {
-		if step.Success {
-			return
-		}
-		callerFailed = true
-		skipReason = "not run: an earlier caller step failed"
-		if w.page.session != nil {
-			if fault := w.page.session.failure(); fault != "" {
-				step.Note = joinBrowserNote(step.Note, browserFaultNote(fault))
-			}
-		}
-	}
-walk:
 	for at, step := range steps {
 		if walkErr = ctx.Err(); walkErr != nil {
 			break
 		}
-		callerStep := at < len(caller) && caller[at]
-		if callerFailed && callerStep {
-			results = append(results, BrowserStepResult{Command: step, Error: &skipReason})
-			continue
+		var result BrowserStepResult
+		var ends bool
+		if result, ends, walkErr = w.step(ctx, at, step, at < len(caller) && caller[at]); walkErr != nil {
+			break
 		}
-		if own, ok, ran := w.ownStep(ctx, step); ok {
-			results = append(results, own)
-			if callerStep && ran {
-				rememberFailure(&results[len(results)-1])
-			}
-			continue
-		}
-		if isCommand(step, browserCmdOpen) && len(step) > 1 {
-			w.page.url = step[1]
-		}
-		if followTabs && isCommand(step, browserCmdOpen) {
-			if tabs != nil {
-				// The observer is optional. If it cannot be prepared, let
-				// agent-browser open the page as it did before this session existed.
-				setupCtx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
-				w.page.session, _ = openBrowserPage(setupCtx, run, tabs.ownTarget)
-				cancel()
-			}
-			if walkErr = ctx.Err(); walkErr != nil {
-				break
-			}
-		}
-		var answer browserAnswer
-		var cut bool
-		closedUnder := false
-		for attempt := 0; ; attempt++ {
-			if followTabs && w.page.session != nil && isCommand(step, browserCmdOpen) && len(step) > 1 {
-				answer, walkErr = w.page.session.navigate(ctx, step[1])
-			} else {
-				answer, cut, walkErr = w.askOrWait(ctx, at, step)
-			}
-			if walkErr != nil {
-				break walk
-			}
-			if cut {
-				break
-			}
-			// A popup that closes itself once it is done can close under the
-			// step after the one that finished it. A step that only reads runs
-			// once more in the tab the call is back in; one that may have acted
-			// — its own effect may be what closed the popup — keeps its answer.
-			if answer.Success || attempt > 0 || tabs == nil || isReportingCommand(step) {
-				break
-			}
-			if closedUnder = tabs.closedUnder(ctx, run); !closedUnder || !browserReadOnly(step) {
-				break
-			}
-		}
-		if cut {
-			msg := fmt.Sprintf("the answer exceeded %d bytes and was cut", browserOutputCap)
-			results = append(results, BrowserStepResult{Command: step, Error: &msg})
-			if callerStep {
-				rememberFailure(&results[len(results)-1])
-			}
-			continue
-		}
-		results = append(results, answer.stepResult(step, closedUnder))
-		last := &results[len(results)-1]
-		if callerStep {
-			rememberFailure(last)
-		}
-		// A wedged page would make every later step wait out the same CDP
-		// timeout; the browser is recycled for it anyway. A step whose popup
-		// closed under it got the closed page's answer ("Target closed"); the
-		// tab list after it answered, so Chrome is no wedge.
-		if _, wedged := scanStepsForCDPWedge(results[len(results)-1:]); wedged && !closedUnder {
-			if !w.outlivesWedge(ctx, last) {
-				if w.page.session == nil || !isCommand(step, browserCmdOpen) || last.Error == nil || !strings.HasPrefix(*last.Error, browserNavigationNoAnswer) {
-					break
-				}
-				// The unanswered direct open still permits paint and closing reports.
-				callerFailed = true
-				skipReason = "not run: the open did not commit"
-			}
-		}
-		// While the call's own page loads — the viewport, the open and the
-		// paint wait the walk itself puts first — a tab the page opens is
-		// held back, so the paint wait and the status are the page's own.
-		loading = loading && (isSetViewport(step) || isCommand(step, browserCmdOpen) || slices.Equal(step, browserPaintWait))
-		if tabs != nil && loading {
-			tabs.hold(ctx, run)
-		}
-		loading = w.settle(ctx, step, last, loading)
-		if w.page.devsup {
+		results = append(results, result)
+		if ends {
 			break
 		}
 	}
-	if w.page.session != nil {
-		opened := slices.IndexFunc(results, func(r BrowserStepResult) bool { return isCommand(r.Command, browserCmdOpen) })
-		if many := w.page.session.manyScripts(); many != "" && opened >= 0 {
-			results[opened].Note = joinBrowserNote(results[opened].Note, many)
-		}
-	}
+	w.noteOpening(results)
 	out, err := json.Marshal(results)
 	if err != nil {
 		return "", w.stderr.String(), w.truncated, fmt.Errorf("marshal steps: %w", err)
@@ -550,6 +440,133 @@ type browserWalk struct {
 	page       browserPage
 	tabs       *browserCallTabs
 	followTabs bool
+	// loading lasts until the first-paint wait has run and the document's
+	// status is read: the call's own page's load.
+	loading bool
+	// skip is why no later caller's step runs, "" while they do.
+	skip string
+	// reopened: the walk opened its page a second time; acted: a caller's step
+	// that may change something ran.
+	reopened, acted bool
+}
+
+// step runs step number at of the batch, a caller's own or the walk's, and
+// answers its result and whether the walk ends with it. An error ends the walk
+// with the step unanswered.
+func (w *browserWalk) step(ctx context.Context, at int, step []string, callers bool) (result BrowserStepResult, ends bool, err error) {
+	if callers && w.skip != "" {
+		reason := w.skip
+		return BrowserStepResult{Command: step, Error: &reason}, false, nil
+	}
+	if own, ok, ran := w.ownStep(ctx, step); ok {
+		if callers && ran {
+			w.rememberFailure(&own)
+		}
+		return own, false, nil
+	}
+	if isCommand(step, browserCmdOpen) {
+		if err := w.readyPage(ctx, step); err != nil {
+			return result, false, err
+		}
+	}
+	answer, cut, closedUnder, err := w.answer(ctx, at, step)
+	if err != nil {
+		return result, false, err
+	}
+	if cut {
+		msg := fmt.Sprintf("the answer exceeded %d bytes and was cut", browserOutputCap)
+		result = BrowserStepResult{Command: step, Error: &msg}
+		if callers {
+			w.rememberFailure(&result)
+		}
+		return result, false, nil
+	}
+	result = answer.stepResult(step, closedUnder)
+	if callers {
+		w.rememberFailure(&result)
+		w.acted = w.acted || !browserReadOnly(step) && !browserOpensAlike(step)
+	}
+	// A wedged page would make every later step wait out the same CDP
+	// timeout; the browser is recycled for it anyway. A step whose popup
+	// closed under it got the closed page's answer ("Target closed"); the
+	// tab list after it answered, so Chrome is no wedge.
+	if _, wedged := scanStepsForCDPWedge([]BrowserStepResult{result}); wedged && !closedUnder && !w.outlivesWedge(ctx, &result) {
+		if w.page.session == nil || !isCommand(step, browserCmdOpen) || result.Error == nil || !strings.HasPrefix(*result.Error, browserNavigationNoAnswer) {
+			return result, true, nil
+		}
+		// The unanswered direct open still permits paint and closing reports.
+		w.skip = "not run: the open did not commit"
+	}
+	w.settle(ctx, step, &result)
+	return result, w.page.devsup, nil
+}
+
+// readyPage readies the walk for step's open of a page: the page's address,
+// and in the call's tabs its observer. The observer is optional: without one
+// agent-browser opens the page as it did before this session existed.
+func (w *browserWalk) readyPage(ctx context.Context, step []string) error {
+	if len(step) > 1 {
+		w.page.url = step[1]
+	}
+	if w.tabs != nil {
+		setupCtx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
+		w.page.session, _ = openBrowserPage(setupCtx, w.run, w.tabs.ownTarget)
+		cancel()
+	}
+	return ctx.Err()
+}
+
+// answer asks step and answers what it got, whether that was cut, and whether
+// a popup closed under it. A popup that closes itself once it is done can
+// close under the step after the one that finished it. A step that only reads
+// runs once more in the tab the call is back in; one that may have acted — its
+// own effect may be what closed the popup — keeps its answer.
+func (w *browserWalk) answer(ctx context.Context, at int, step []string) (answer browserAnswer, cut, closedUnder bool, err error) {
+	opens := w.page.session != nil && isCommand(step, browserCmdOpen) && len(step) > 1
+	for attempt := 0; ; attempt++ {
+		if opens {
+			answer, err = w.page.session.navigate(ctx, step[1])
+		} else {
+			answer, cut, err = w.askOrWait(ctx, at, step)
+		}
+		if err != nil || cut || answer.Success || attempt > 0 || w.tabs == nil || isReportingCommand(step) {
+			return answer, cut, closedUnder, err
+		}
+		if closedUnder = w.tabs.closedUnder(ctx, w.run); !closedUnder || !browserReadOnly(step) {
+			return answer, false, closedUnder, nil
+		}
+	}
+}
+
+// rememberFailure ends the caller's steps with the first of them that fails.
+// That one carries the fault the page's observer recorded before it: often the
+// only witness of why a wait ran out (an uncaught error the errors tail no
+// longer lists).
+func (w *browserWalk) rememberFailure(step *BrowserStepResult) {
+	if step.Success {
+		return
+	}
+	w.skip = "not run: an earlier caller step failed"
+	if w.page.session != nil {
+		if fault := w.page.session.failure(); fault != "" {
+			step.Note = joinBrowserNote(step.Note, browserFaultNote(fault))
+		}
+	}
+}
+
+// noteOpening says on the walk's open step what the page's observer saw of the
+// opening: a page of very many scripts, and one opened a second time.
+func (w *browserWalk) noteOpening(results []BrowserStepResult) {
+	opened := slices.IndexFunc(results, func(r BrowserStepResult) bool { return isCommand(r.Command, browserCmdOpen) })
+	if w.page.session == nil || opened < 0 {
+		return
+	}
+	if many := w.page.session.manyScripts(); many != "" {
+		results[opened].Note = joinBrowserNote(results[opened].Note, many)
+	}
+	if w.reopened {
+		results[opened].Note = joinBrowserNote(results[opened].Note, browserReopened)
+	}
 }
 
 // browserAnswer is agent-browser's --json answer to one step.
@@ -626,19 +643,32 @@ const (
 
 // browserModuleLost is the error of a wait ended on a blank page whose code
 // did not load; the step's note names the module.
-const browserModuleLost = "wait ended after %d s of its %d s: the page is blank and a module of it did not load (its fault is in the note), and the page asks for it no more until it is opened again. Open it again in a new call: a dev server that was still starting, or a balancer that ended the connection, often serves it then. If it fails again, read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
+const (
+	browserModuleLost  = "wait ended after %d s of its %d s: the page is blank and a module of it did not load (its fault is in the note). %s"
+	browserModuleTwice = "zcp opened the page twice, so another opening is unlikely to help: read zerops_dev_server action=logs hostname=\"<host>\" and request the module's own address"
+	browserModuleActed = "zcp did not open it again, because an earlier step of this call may have changed something. Open it again in a new call: a dev server that was still starting, or a balancer that ended the connection, often serves the module then"
+	browserReopened    = "a module of the page did not load and the page stayed blank, so zcp opened it once more; the steps after the open are on the second opening"
+)
 
 // askOrWait asks step. While the call's own page is blank, a wait that polls
-// it is asked turn by turn, and ends when the page lost a module of its code
-// (browserPageSession.moduleLost): such a page draws nothing until it is
-// opened again. Once the page painted, or when that cannot be read, the rest
-// of the wait is asked whole, as one the page's popup or a lost part of a
-// working page does not touch. Between turns the call's own tab is kept
+// it is asked turn by turn. A page that lost a module of its code
+// (browserPageSession.moduleLost) draws nothing until it is opened again, so
+// the walk reopens it, or ends the wait where it may not (browserWalk.reopen).
+// Once the page painted, or when that cannot be read, the rest of the wait is
+// asked whole, as one the page's popup or a lost part of a working page does
+// not touch. Between turns the call's own tab is kept
 // active: agent-browser makes a tab the page opened active on its next
 // command, and the wait is for the page it began on.
 func (w *browserWalk) askOrWait(ctx context.Context, at int, step []string) (browserAnswer, bool, error) {
 	whole, turnOf := browserPollingWait(step)
-	if w.page.session == nil || w.tabs == nil || whole <= browserWaitTurn || slices.Equal(step, browserPaintWait) {
+	if w.page.session == nil || w.tabs == nil || whole <= browserWaitTurn {
+		return w.ask(ctx, at, step)
+	}
+	if slices.Equal(step, browserPaintWait) {
+		answer, cut, err := w.ask(ctx, at, step)
+		if err != nil || cut || answer.Success || !w.page.session.moduleLost(0) || !w.page.session.blank(ctx) || !w.reopen(ctx) {
+			return answer, cut, err
+		}
 		return w.ask(ctx, at, step)
 	}
 	begun := time.Now()
@@ -662,7 +692,14 @@ func (w *browserWalk) askOrWait(ctx context.Context, at int, step []string) (bro
 			return answer, false, nil
 		}
 		if w.page.session.moduleLost(browserModuleGrace) && w.page.session.blank(ctx) {
-			text := fmt.Sprintf(browserModuleLost, int(spent.Seconds()), int(whole.Seconds()))
+			if w.reopen(ctx) {
+				continue
+			}
+			next := browserModuleActed
+			if w.reopened {
+				next = browserModuleTwice
+			}
+			text := fmt.Sprintf(browserModuleLost, int(spent.Seconds()), int(whole.Seconds()), next)
 			answer.Error, answer.kind = &text, ErrorKindPageNotLoaded
 			return answer, false, nil
 		}
@@ -672,6 +709,26 @@ func (w *browserWalk) askOrWait(ctx context.Context, at int, step []string) (bro
 			return answer, false, nil
 		}
 	}
+}
+
+// reopen opens the call's page once more, and reports whether it did: once a
+// call, and never after a caller's step that may have acted, whose effect
+// another opening would lose.
+func (w *browserWalk) reopen(ctx context.Context) bool {
+	if w.reopened || w.acted {
+		return false
+	}
+	w.reopened = true
+	w.page.session.forget()
+	answer, err := w.page.session.navigate(ctx, w.page.url)
+	return err == nil && answer.Success
+}
+
+// browserOpensAlike reports whether a step that is no read leaves nothing a
+// second opening of the page would lose: an open, a picture, a setting of the
+// browser itself.
+func browserOpensAlike(step []string) bool {
+	return isCommand(step, browserCmdOpen) || isCommand(step, browserCmdScreenshot) || isCommand(step, browserCmdSet)
 }
 
 // stepResult is the result the answer gives step. A step that may have acted
@@ -709,13 +766,18 @@ func (w *browserWalk) outlivesWedge(ctx context.Context, last *BrowserStepResult
 	return w.page.answeredSlowly(ctx, last)
 }
 
-// settle ends a step and answers whether the call's own page still loads.
-// The document's own status is read once the page painted (or gave up
-// painting): a 5xx page ends the caller's commands. Once the page has loaded,
-// a tab a caller's step opened becomes the call's, and last carries what the
-// tabs noted.
-func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserStepResult, loading bool) bool {
+// settle ends a step. While the call's own page loads — the viewport, the open
+// and the paint wait the walk itself puts first — a tab the page opens is held
+// back, so the paint wait and the status are the page's own. The document's
+// status is read once the page painted (or gave up painting): a 5xx page ends
+// the caller's commands. Once the page has loaded, a tab a caller's step opened
+// becomes the call's, and last carries what the tabs noted.
+func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserStepResult) {
 	paintWait := slices.Equal(step, browserPaintWait)
+	w.loading = w.loading && (isSetViewport(step) || isCommand(step, browserCmdOpen) || paintWait)
+	if w.tabs != nil && w.loading {
+		w.tabs.hold(ctx, w.run)
+	}
 	if paintWait && w.page.serverStatus == 0 {
 		doc := readDocument(ctx, w.run)
 		w.page.serverStatus = doc.status
@@ -731,19 +793,18 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 					last.Note = devsupPageNotePrefix + mark
 					last.Result = words
 					w.page.devsup = true
-					return false
+					return
 				}
 			}
 		}
 	}
-	loading = loading && !paintWait
-	if w.tabs != nil && !loading && !isReportingCommand(step) {
+	w.loading = w.loading && !paintWait
+	if w.tabs != nil && !w.loading && !isReportingCommand(step) {
 		w.tabs.sync(ctx, w.run)
 		if w.tabs.note != "" {
 			last.Note = joinBrowserNote(last.Note, w.tabs.note)
 		}
 	}
-	return loading
 }
 
 // browserHoldWait bounds how long a walk waits on the supervisor's holding

@@ -503,6 +503,13 @@ func (p *browserPageSession) newDocument(world int64, origin string) {
 	p.origin, p.scripts = origin, nil
 }
 
+// forget drops the faults of the document the page is about to leave.
+func (p *browserPageSession) forget() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.world, p.module, p.lostScript, p.fault = 0, "", "", ""
+}
+
 // scriptCame counts a script that the page's own server sent. It leaves out a
 // tool's folder in node_modules (.vite), whose pre-bundled files are few.
 func (p *browserPageSession) scriptCame(address string) {

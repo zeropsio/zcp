@@ -994,7 +994,10 @@ step, or that plain request's — so each caller command after it comes back as 
 step that did not run while the screenshot and the canned tail run, and the service is kept),
 `page-not-loaded` (a caller's polling `wait` that zcp ended because the page's own document
 threw "Failed to fetch dynamically imported module" at least 2 s before and the page has drawn
-nothing: nothing asks for that module again until the page is opened again. The daemon runs one
+nothing: nothing asks for that module again until the page is opened again. The call opens it
+again once itself, at the first-paint wait or at that wait, and says so on the `open` step; the
+wait ends when the second opening loses a module too, or when an earlier caller command may have
+acted, which another opening would undo. The daemon runs one
 command at a time and does not drop a wait whose client went away, so while the call's own page is
 blank such a wait is asked in turns of 2 s, each `--timeout 2000`, with that tab made active again
 between them; once the page has drawn, the rest is asked whole, as `wait --url`, `--load`,

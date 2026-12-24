@@ -77,7 +77,7 @@ The supervisor ignores keys it does not know.
 
 ## A page of hundreds of files
 
-A Vite dev server sends every module as a request of its own. The balancer in front of `zerops.app` ends a connection at its 1,000th request, and Chrome can lose the files it requests at that moment: the page stays blank until it is opened again, while curl gets every file. The more files a page requests, the more often that happens. A build sends only a few.
+A Vite dev server sends every module as a request of its own. The balancer in front of `zerops.app` ends a connection at its 1,000th request, and Chrome can lose the files it requests at that moment: the page stays blank until it is opened again (`zerops_browser` does so once by itself), while curl gets every file. The more files a page requests, the more often that happens. A build sends only a few.
 
 When a page loads over 300 scripts, `zerops_browser` names the folder that holds most of them:
 
