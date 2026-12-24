@@ -6755,7 +6755,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   keeps a Mate there (`TestDevelopStart_ListsEveryOpenChangeOfTheMate_RecordedOrNot`). Status names no change on a
   pair: its Changes section is one line per repository — each change zcp's ledger keeps, by number
   and branch, the leases on its branch, an open one's last update ("updated 2 h ago"), an old one labelled (no lease holds it, untouched in HQ for
-  days; a label, never an act), and each branch leases hold with no change yet. Status reads
+  days; a label, never an act), and each branch leases hold with no open change, with what became of its
+  last one. A change of the ledger HQ no longer lists has no line. Status reads
   draft and change standing from the Mate's state HQ answers (§2.8), with their details and the latest accepted
   version. If HQ cannot be reached, the section names only the local change and lease records.
   Status writes nothing, so the develop pass can still report a change in standing.
@@ -6801,8 +6802,10 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   released branch's change the same way — its standing read once, inside a Mate; as last read while
   HQ does not answer — a merged one naming the branch's leases still held with the branch release,
   so the agent never calls a change open that merged since the last pass
-  (`TestLeaseRelease_ResultNamesTheReleasedBranchsChange`); it names no stage. A lease on a branch whose change was closed
-  still reads "no change yet" (opening again there is a new change). The launch refusal and the
+  (`TestLeaseRelease_ResultNamesTheReleasedBranchsChange`); it names no stage. HQ lists every open change and the last ten
+  settled in each repository; past those its answer for the branch says what became of it
+  (`inventoryBranches`). A closed one says so, with the release and that open-change opens a new
+  one; "no change yet" is only a branch HQ says never had a change (HC-SETTLEDBRANCH). The launch refusal and the
   release handoff name every open change once per repository, however many pairs share it — a
   release takes `main` only (`TestLaunchProduction_ListsEveryOpenChangeOnce`,
   `TestHandleRelease_NamesTheOpenChangesItLeavesOut`). The release handoff asks HQ for the Mate's state

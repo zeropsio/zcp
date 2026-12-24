@@ -68,7 +68,7 @@ func TestRenderStatus_ChangesBlockPerRepository(t *testing.T) {
 			{Number: 6, Branch: "badge", Labels: []string{"draft"}, Leases: []string{"hqpool-4"}},
 			{Number: 7, Branch: "mate/p-mate/7"},
 		},
-		Branches: []HQBranchLine{{Branch: "build-stamp", Leases: []string{"webpool-2"}}},
+		Branches: []HQBranchLine{{Branch: "build-stamp", Leases: []string{"webpool-2"}, Standing: "no change yet"}},
 	}}}
 
 	out := RenderStatus(Response{Envelope: env})

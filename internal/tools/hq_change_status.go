@@ -96,12 +96,12 @@ func mateWhereRead(rt runtime.Info) func() hq.MateRead {
 }
 
 // mateStatusRead is one call's read of what statusHQChanges reports: the
-// changes and, with includeProblems, the repositories and problems; asked at
-// most once (lazySelf).
+// repositories and changes, HQ's answer for each branch the Mate reported and,
+// with includeProblems, the problems; asked at most once (lazySelf).
 func mateStatusRead(rt runtime.Info, includeProblems bool) func() hq.MateRead {
 	// The repositories name each one's GitHub origin, which the words of a
 	// change whose branch there diverged need (askedWords).
-	parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos}
+	parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos, hq.MatePartInventoryBranches}
 	if includeProblems {
 		parts = append(parts, hq.MatePartProblems)
 	}
@@ -256,7 +256,11 @@ func withStateChanges(changes []workflow.HQChange, state *hq.MateState) []workfl
 // leases and the branches waiting to open. A waiting branch that has a change
 // listed already is that change's.
 func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waiting []workflow.HQWaitingOpen, now time.Time, state *hq.MateState) []workflow.HQRepoChanges {
-	changes = withStateChanges(changes, state)
+	changes = slices.DeleteFunc(slices.Clone(withStateChanges(changes, state)), func(c workflow.HQChange) bool {
+		return settledOffMain(state, c, slices.ContainsFunc(leases, func(l hqLeaseBranch) bool {
+			return l.appID == c.AppID && l.branch == c.Branch && c.Touches(l.repo)
+		}))
+	})
 	type repoKey struct{ appID, repo string }
 	var keys []repoKey
 	add := func(k repoKey) {
@@ -327,7 +331,7 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 				repo.Changes = append(repo.Changes, *joins)
 				continue
 			}
-			repo.Branches = append(repo.Branches, workflow.HQBranchLine{Branch: l.branch, Leases: held(k, l.branch)})
+			repo.Branches = append(repo.Branches, workflow.HQBranchLine{Branch: l.branch, Leases: held(k, l.branch), Standing: settledBranchWords(state, l, true)})
 		}
 		out = append(out, repo)
 	}
@@ -355,6 +359,54 @@ func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeL
 	line.Merged = outcome == changeMerged
 	line.LandedWith = change.CarriedBy()
 	return line, nil, mateChangeName(*change)
+}
+
+// settledOffMain says that c, a change the ledger keeps, is told by its
+// branch (settledBranchWords) and not by a line of its own: state (nil:
+// unread), which lists every open change, no longer lists it, or names it
+// closed while a lease holds its branch (leased).
+func settledOffMain(state *hq.MateState, c workflow.HQChange, leased bool) bool {
+	if !heardIn(state, c.AppID) {
+		return false
+	}
+	outcome, _ := outcomeOf(*state, c)
+	return outcome == changeUnlisted || outcome == changeClosed && leased
+}
+
+// settledBranchWords says what became of the last change on branch l, which has
+// no open one, and what to do: release its leases where any are held. It is ""
+// while state is not heard. Past the settled changes the list keeps, HQ's
+// answer for the branch decides; its "closed" is also a change another one's
+// landing carried.
+func settledBranchWords(state *hq.MateState, l hqLeaseBranch, held bool) string {
+	if !heardIn(state, l.appID) {
+		return ""
+	}
+	change, err := state.ChangeOn(l.repo, l.branch)
+	if err != nil {
+		return "change not read"
+	}
+	name, last, release := "its change", "", ""
+	if change != nil {
+		name, last = fmt.Sprintf("change #%d", change.Number), change.State
+	} else if answer, err := state.InventoryBranch(l.repo, l.branch); err == nil && answer != nil {
+		last = answer.State
+	}
+	if held {
+		release = fmt.Sprintf("release its leases (`%s`), or ", ops.LeaseReleaseBranchCall(l.branch, "", false))
+	}
+	switch last {
+	case hq.InventoryBranchUnknown:
+		return "no change yet"
+	case hq.ChangeMerged:
+		return fmt.Sprintf("%s merged — %sstart new work from %s", name, release, hqBase)
+	case hq.ChangeClosed:
+		return fmt.Sprintf("%s closed — %sopen-change opens a new one with the work %s lacks", name, release, hqBase)
+	case "":
+		return "no open change, and HQ has not said yet whether an earlier one merged"
+	default:
+		return name + " " + last
+	}
 }
 
 // landedOn is the change on branch of appID's repo whose work is on main, as
@@ -501,7 +553,7 @@ func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() hq.Ma
 // there, merged or landed with another change, by the ledger or by state; or
 // none yet. leases are every HQ lease zcp holds.
 func groupChangeWords(changes []workflow.HQChange, leases []hqLeaseBranch, state *hq.MateState, g hqLeaseBranch) string {
-	words, landed, open := groupChange(changes, state, g)
+	words, landed, open := groupChange(changes, state, g, true)
 	if landed == nil {
 		if open != nil && open.Told != nil && open.Told.CoreHead != "" {
 			words += " — " + corePushWords(open.Number, open.Told.CoreLanded, g.branch, repoRoute{}.inLease(g.alias), groupAliases(leases, g), false)
@@ -525,19 +577,19 @@ func landedSaid(line workflow.HQChangeLine) string {
 	return line.Landing()
 }
 
-// groupChange is the change on group g's branch: words for the ledger's open
-// one, with its standing as state (nil: unread) names it or as told, or "no
-// change yet"; landed is the one whose work is on main there, merged or
+// groupChange is the change on group g's branch, whose leases are held or
+// just released: words for the ledger's open one, with its standing as state
+// (nil: unread) names it or as told, or settledBranchWords; landed is the one whose work is on main there, merged or
 // landed with another change, by the ledger or by state (nil: none), which
 // words then do not name. open is the ledger's open change words name, its
 // Told the standing they name it with; nil for none.
-func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBranch) (words string, landed *workflow.HQChangeLine, open *workflow.HQChange) {
+func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBranch, held bool) (words string, landed *workflow.HQChangeLine, open *workflow.HQChange) {
 	words, landed = "change not read", landedOn(state, g.appID, g.repo, g.branch)
 	if heardIn(state, g.appID) {
 		if change, err := state.ChangeOn(g.repo, g.branch); err == nil {
 			switch {
 			case change == nil:
-				words = "no change yet"
+				words = settledBranchWords(state, g, held)
 				// A branch names one open change in the application: one
 				// opened from another repository's lease is the group's,
 				// and an open from this lease joins it.
@@ -547,12 +599,12 @@ func groupChange(changes []workflow.HQChange, state *hq.MateState, g hqLeaseBran
 			case hq.ChangeIsOpen(change.State):
 				words = mateChangeName(*change) + changeReposWords(change.RepoNames())
 			default:
-				words = fmt.Sprintf("change #%d %s", change.Number, change.State)
+				words = settledBranchWords(state, g, held)
 			}
 		}
 	}
 	for _, c := range changesIn(changes, g.appID, g.repo) {
-		if c.Branch != g.branch {
+		if c.Branch != g.branch || settledOffMain(state, c, true) {
 			continue
 		}
 		line, told, name := changeLineNow(c, state)
@@ -623,7 +675,7 @@ func leaseReleaseChanges(stateDir string, released []ops.LeaseView, read func() 
 	changes, leases := hqChanges(stateDir), hqLeaseBranches(stateDir)
 	named := make([]string, 0, len(groups))
 	for _, g := range groups {
-		words, landed, _ := groupChange(changes, state, g)
+		words, landed, _ := groupChange(changes, state, g, len(groupAliases(leases, g)) > 0)
 		if landed != nil {
 			words = fmt.Sprintf("change #%d %s", landed.Number, landedSaid(*landed))
 			if held := groupAliases(leases, g); len(held) > 0 {

@@ -14,7 +14,8 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/hq_change_status.go | parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos} → parts := []hq.MatePart{hq.MatePartChanges}
+// witness: internal/tools/hq_change_status.go | parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos, hq.MatePartInventoryBranches} → parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartInventoryBranches}
+// witness: internal/tools/hq_change_status.go | parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos, hq.MatePartInventoryBranches} → parts := []hq.MatePart{hq.MatePartChanges, hq.MatePartRepos}
 func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	// non-parallel: HOME and the identity's variables are process-wide.
 	t.Setenv("HOME", t.TempDir())
@@ -43,7 +44,7 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	// A turn's where answer reads the changes alone (mateChangesRead), and
 	// the words of a change whose branch on GitHub diverged name the
 	// repository's GitHub origin: that read asks for the repositories too.
-	diverged := `{"rev":2,"projectId":"p-mate","appId":"` + labApp + `","repos":[{"name":"code","origin":{"url":"https://github.com/acme/code","mode":"github"}}],"chief":null,"changes":[` + hqtest.Change(t, "state.change.diverged") + `]}`
+	diverged := `{"rev":2,"projectId":"p-mate","appId":"` + labApp + `","repos":[{"name":"code","origin":{"url":"https://github.com/acme/code","mode":"github"}}],"chief":null,"inventoryBranches":[{"repo":"code","branch":"finished","state":"merged","head":null}],"changes":[` + hqtest.Change(t, "state.change.diverged") + `]}`
 	divergedHQ := httptest.NewServer(hqtest.StateRoute(diverged, http.NotFoundHandler()))
 	t.Cleanup(divergedHQ.Close)
 	t.Setenv(hq.EnvOrigin, divergedHQ.URL)
@@ -56,5 +57,8 @@ func TestStatusHQChanges_ReadsTheHQTheInstalledMateDeclares(t *testing.T) {
 	}
 	if words := strings.Join(askedWords(wired, read, open, workflow.WhereFacts{}, ""), "\n"); !strings.Contains(words, "fetch https://github.com/acme/code +refs/heads/mate/7-work") {
 		t.Errorf("a changes read says %q, want the fetch from GitHub by address", words)
+	}
+	if finished, err := read.InventoryBranch("code", "finished"); err != nil || finished == nil {
+		t.Errorf("a changes read has HQ's answer for a reported branch = %v, %v, want merged", finished, err)
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 // HQRepoChanges is one repository's changes as status names them, in one
 // line: each change the ledger keeps there, each branch zcp's leases hold
-// there with no change yet, and each branch waiting to open past HQ's open
+// there with no open change, and each branch waiting to open past HQ's open
 // limit (HQWaitingOpen).
 type HQRepoChanges struct {
 	Repo     string          `json:"repo"`
@@ -118,10 +118,13 @@ func (c HQChangeLine) Landing() string {
 	return ""
 }
 
-// HQBranchLine is a branch leases hold with no change of the Mate's yet.
+// HQBranchLine is a branch leases hold with no open change of the Mate's.
 type HQBranchLine struct {
 	Branch string   `json:"branch"`
 	Leases []string `json:"leases"`
+	// Standing says what became of the branch's last change, "no change yet"
+	// for one that never had any; "" while HQ has not answered.
+	Standing string `json:"standing,omitempty"`
 }
 
 // renderHQChanges is status's Changes section: one line per repository,
@@ -161,8 +164,8 @@ func renderHQChanges(b *strings.Builder, env StateEnvelope) {
 		}
 		for _, br := range repo.Branches {
 			item := fmt.Sprintf("branch %s — leases %s", br.Branch, strings.Join(br.Leases, ", "))
-			if !env.HQChangesAsLastRead {
-				item += ": no change yet"
+			if br.Standing != "" {
+				item += ": " + br.Standing
 			}
 			items = append(items, item)
 		}
