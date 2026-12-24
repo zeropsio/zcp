@@ -192,7 +192,9 @@ fail-loud on any error:
    - **Post-scenario cleanup** (`CleanupProject` again).
 4. SCP `<outDir>` back to `eval/behavioral/runs/<suiteId>/<scenarioId>/`.
 
-There are no skip flags. Each run starts from a clean eval-zcp project
+There are no skip flags. A run or `zcp eval cleanup` starts only in a project
+whose name says it is kept for evaluations (`zcp-farm-`, `zcp-eval`,
+`eval-zcp`), or in the one a binding names. Each run starts from a clean project
 and a freshly-built binary on zcp. If you want to inspect state from a
 prior run, do it BEFORE invoking flow-eval.
 

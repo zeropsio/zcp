@@ -140,6 +140,7 @@ type fakeZeropsServer struct {
 	srv         *httptest.Server
 	mu          sync.Mutex
 	requests    []fakeRequest
+	projectName string
 	appStatus   string // "" omits the "app" service entirely
 	appCategory string
 	// directServiceCalls counts GET /project/{id}/service-stack (direct)
@@ -154,7 +155,7 @@ type fakeZeropsServer struct {
 
 func newFakeZeropsServer(t *testing.T, appStatus string) *fakeZeropsServer {
 	t.Helper()
-	f := &fakeZeropsServer{t: t, appStatus: appStatus, appCategory: "CORE"}
+	f := &fakeZeropsServer{t: t, projectName: "eval-zcp", appStatus: appStatus, appCategory: "CORE"}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -228,12 +229,12 @@ func (f *fakeZeropsServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case r.Method == http.MethodPost && r.URL.Path == "/api/rest/public/project/search":
-		fmt.Fprintf(w, `{"limit":100,"offset":0,"totalHits":1,"items":[{"id":%q,"clientId":%q,"name":"cli-test-project","status":"ACTIVE"}]}`,
-			fakeProjectID, fakeClientID)
+		fmt.Fprintf(w, `{"limit":100,"offset":0,"totalHits":1,"items":[{"id":%q,"clientId":%q,"name":%q,"status":"ACTIVE"}]}`,
+			fakeProjectID, fakeClientID, f.projectName)
 		return
 
 	case r.Method == http.MethodGet && r.URL.Path == "/api/rest/public/project/"+fakeProjectID:
-		fmt.Fprintf(w, `{"id":%q,"name":"cli-test-project","status":"ACTIVE"}`, fakeProjectID)
+		fmt.Fprintf(w, `{"id":%q,"name":%q,"status":"ACTIVE"}`, fakeProjectID, f.projectName)
 		return
 
 	case r.Method == http.MethodGet && r.URL.Path == "/api/rest/public/project/"+fakeProjectID+"/service-stack":

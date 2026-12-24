@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/capture"
 	"github.com/zeropsio/zcp/internal/eval"
+	"github.com/zeropsio/zcp/internal/eval/farm"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -140,15 +142,15 @@ func runEvalCleanup(args []string) int {
 		}
 	}
 
-	client, projectID, ctx, ok := initPlatformClient()
-	if !ok {
+	client, info, ctx, ok := initPlatformClient()
+	if !ok || !requireEvalProject(info) {
 		return 1
 	}
 
 	if prefix != "" {
 		// Prefix mode: only delete services matching the prefix
 		fmt.Fprintf(os.Stderr, "Cleaning up eval services with prefix %q...\n", prefix)
-		if err := eval.CleanupEvalServices(ctx, client, projectID, prefix); err != nil {
+		if err := eval.CleanupEvalServices(ctx, client, info.ProjectID, prefix); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
 		}
@@ -159,7 +161,7 @@ func runEvalCleanup(args []string) int {
 			return 1
 		}
 		fmt.Fprintf(os.Stderr, "Full project cleanup (workDir=%s)...\n", workDir)
-		if err := eval.CleanupProject(ctx, client, projectID, workDir); err != nil {
+		if err := eval.CleanupProject(ctx, client, info.ProjectID, workDir); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
 		}
@@ -286,31 +288,45 @@ func evalMCPConfig() (path string, ok bool) {
 // initPlatformClient resolves credentials + auth. ok=false means the error
 // has already been printed to stderr — the caller must return a nonzero
 // code up to the dispatcher without printing again.
-func initPlatformClient() (client platform.Client, projectID string, ctx context.Context, ok bool) {
+func initPlatformClient() (client platform.Client, info *auth.Info, ctx context.Context, ok bool) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	creds, err := auth.ResolveCredentials()
 	if err != nil {
 		stop()
 		fmt.Fprintf(os.Stderr, "auth error: %v\n", err)
-		return nil, "", nil, false
+		return nil, nil, nil, false
 	}
 
 	client, err = platform.NewZeropsClient(creds.Token, creds.APIHost)
 	if err != nil {
 		stop()
 		fmt.Fprintf(os.Stderr, "client error: %v\n", err)
-		return nil, "", nil, false
+		return nil, nil, nil, false
 	}
 
-	authInfo, err := auth.Resolve(ctx, client)
+	info, err = auth.Resolve(ctx, client)
 	if err != nil {
 		stop()
 		fmt.Fprintf(os.Stderr, "auth error: %v\n", err)
-		return nil, "", nil, false
+		return nil, nil, nil, false
 	}
 
-	return client, authInfo.ProjectID, ctx, true
+	return client, info, ctx, true
+}
+
+// evalProjectPrefixes begin the name of every project kept for evaluations.
+var evalProjectPrefixes = []string{farm.ProjectPrefix, "zcp-eval", "eval-zcp"}
+
+// requireEvalProject refuses a project that is not kept for evaluations: a run
+// and a cleanup delete every service in it but zcp.
+func requireEvalProject(info *auth.Info) bool {
+	if slices.ContainsFunc(evalProjectPrefixes, func(prefix string) bool { return strings.HasPrefix(info.ProjectName, prefix) }) {
+		return true
+	}
+	fmt.Fprintf(os.Stderr, "error: project %q (%s) is not an evaluation project, and zcp eval deletes every service in the project it runs in; use the ZCP_API_KEY of a project whose name starts with %s\n",
+		info.ProjectName, info.ProjectID, strings.Join(evalProjectPrefixes, ", "))
+	return false
 }
 
 // initEvalRunner wires the eval.Runner. ok=false means the error has already
@@ -330,8 +346,12 @@ func initEvalRunner() (runner *eval.Runner, store *knowledge.Store, ctx context.
 // binding.WorkDir/ResultsDir as overrides, sets ClaudeHome to
 // binding.ClaudeHome, and attaches binding to RunnerConfig.
 func initEvalRunnerFor(binding *eval.ExecutionBinding) (runner *eval.Runner, store *knowledge.Store, ctx context.Context, ok bool) {
-	client, projectID, ctx, ok := initPlatformClient()
+	client, info, ctx, ok := initPlatformClient()
 	if !ok {
+		return nil, nil, nil, false
+	}
+	projectID := info.ProjectID
+	if binding == nil && !requireEvalProject(info) {
 		return nil, nil, nil, false
 	}
 	if binding != nil && binding.ProjectID != projectID {
