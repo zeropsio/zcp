@@ -236,7 +236,7 @@ func assertMateAddressGuidance(t *testing.T, agents, standalone string) {
 		"Call work in progress a **Draft** and name it by its number, \"#N\".",
 		"Every reply on a ready Draft, a small change's included, comes in three short parts in the person's words: what you made, what to try, what you chose for them.",
 		"Files, configuration, ports and checks go in its description, never in the reply.",
-		"Unasked, write no host; build none; record pages as \"Pages\" says.",
+		"Unasked, write no host; build none.",
 		"Asked for a link before Merge, give the Draft's `draftUrl` (`zerops_dev_server` status), work in progress anyone with it can open; without one \"#N\", its card.",
 		"Share a Preview only knowing its version and access.",
 		"After Merge link your merged app in words, at its stage service's address from `zerops_discover`.",
