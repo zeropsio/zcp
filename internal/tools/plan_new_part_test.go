@@ -379,7 +379,7 @@ func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T
 }
 
 // witness: internal/tools/pooled_part.go | 	if in { → 	if true {
-func TestPlanNewPart_PPFileHistory_AMainWithOtherCodeRefusesTheFile(t *testing.T) {
+func TestPlanNewPart_PPFileOther_AMainWithOtherCodeRefusesTheFile(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
 	if err != nil {

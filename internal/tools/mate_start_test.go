@@ -136,7 +136,7 @@ func servicesNamed(names ...string) []platform.ServiceStack {
 	return services
 }
 
-// witness: internal/tools/mate_start.go | 			if !live[h] { → 			if false {
+// witness: internal/tools/mate_start.go | 			if !live[h] { → 			if !live[h] && false {
 // witness: internal/tools/mate_start.go | if stand, err = plannedPartsStand(ctx, steps, targets); err != nil { → if stand, err = plannedPartsStand(ctx, steps, targets); false {
 func TestMateStart_MSGone_AFinishedStartIsNoAnswerForDeletedParts(t *testing.T) {
 	t.Parallel()
@@ -171,7 +171,7 @@ func TestMateStart_MSUnread_ABootstrapThatDoesNotReadIsNotNone(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_start.go | same := samePooledPlan(state.Bootstrap.Plan, targets, repository) → same := false
+// witness: internal/tools/mate_start.go | same := samePooledPlan(state.Bootstrap.Plan, targets, repository) → same := samePooledPlan(state.Bootstrap.Plan, targets, repository) && false
 func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
 	t.Parallel()
 	f := newPooledPlanFixture(t)
@@ -211,7 +211,7 @@ func TestMateStart_MSShort_WhatHasOneAnswerIsFilledIn(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_start.go | case code == codeNew, namesFile(code): → case namesFile(code):
+// witness: internal/tools/mate_start.go | if strings.TrimSpace(code) == "" { → if true {
 // witness: internal/tools/mate_start.go | if len(named) != 1 { → if false {
 func TestMateStart_MSCode_AnAddressOutsideGitHubIsKeptWithoutAsking(t *testing.T) {
 	t.Parallel()
@@ -253,8 +253,7 @@ func TestMateStart_MSCode_AnAddressOutsideGitHubIsKeptWithoutAsking(t *testing.T
 	}
 }
 
-// witness: internal/tools/mate_start.go | case code == codeNew, namesFile(code): → case code == codeNew:
-// witness: internal/tools/mate_start.go | if errors.As(err, &file) && file.NoHistory { → if false {
+// witness: internal/tools/mate_start.go | if errors.As(err, &file) && file.NoHistory { → if errors.As(err, &file) && false {
 // witness: internal/tools/mate_start.go | if err := workflow.DropHQOriginFiles(stateDir, repository); err != nil { → if err := error(nil); err != nil {
 func TestMateStart_MSFile_AnAttachedHistoryIsTheCode(t *testing.T) {
 	t.Parallel()

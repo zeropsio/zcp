@@ -104,6 +104,12 @@ func TestFetchFile_SCFetchFile_ABundleOrAZipGivesItsWholeHistory(t *testing.T) {
 		"shop/node_modules/dep/.git/HEAD": "ref: refs/heads/main\n",
 	}
 
+	for _, rel := range []string{"config", "hooks/post-checkout", "objects/info/alternates", "refs/../config"} {
+		if gitDirKeeps(rel) {
+			t.Errorf("%s of a zip is taken", rel)
+		}
+	}
+
 	c := Client{id: Identity{Origin: "https://hq.example.com", Key: "the-key", OrgID: "org-1"}}
 	tests := []struct {
 		name, file, ref, want string

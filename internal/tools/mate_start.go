@@ -208,11 +208,8 @@ func mateStartGuidance(ctx context.Context, engine *workflow.Engine, input Workf
 // the call's code says, else every address the task names. Code the agent
 // writes comes from none.
 func codeAddresses(intent, code string) []namedAddress {
-	switch code = strings.TrimSpace(code); {
-	case code == "":
+	if strings.TrimSpace(code) == "" {
 		return repositoryAddresses(intent)
-	case code == codeNew, namesFile(code):
-		return nil
 	}
 	return repositoryAddresses(code)
 }
