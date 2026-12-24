@@ -132,8 +132,9 @@ type previewLife struct {
 	*previewWorld
 	*outsideLife
 	outsideGit
-	dir   string
-	reads chan hq.MateRead
+	dir    string
+	reads  chan hq.MateRead
+	opened chan struct{}
 }
 
 // again ends this run of zcp where it stands and starts the next one on what
@@ -150,7 +151,7 @@ func (l *previewLife) again() {
 // live starts zcp's observer on the state directory dir.
 func (w *previewWorld) live(dir string) {
 	ctx, stop := context.WithCancel(w.t.Context())
-	l := &previewLife{previewWorld: w, outsideLife: &outsideLife{at: w.outside, stop: stop}, dir: dir, reads: make(chan hq.MateRead, 8)}
+	l := &previewLife{previewWorld: w, outsideLife: &outsideLife{at: w.outside, stop: stop}, dir: dir, reads: make(chan hq.MateRead, 8), opened: make(chan struct{}, 1)}
 	l.next = l.again
 	w.lock.Lock()
 	w.life = l
@@ -161,7 +162,7 @@ func (w *previewWorld) live(dir string) {
 	o := previewObserver{read: w.read, mains: finishedMains(w.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 		log: l.say, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 	l.reads <- w.read()
-	go o.run(ctx, l.reads, nil)
+	go o.run(ctx, l.reads, l.opened, nil)
 }
 
 // say keeps what this run of zcp says until it ends.
@@ -465,7 +466,7 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		t.Run(strings.TrimSpace(fmt.Sprintf("%s %s %s", tc.call, tc.end, tc.refusal)), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				if got, says := previewOutside(t, tc.call, tc.refusal, tc.end); got != tc.want || says != tc.says {
+				if got, says := previewOutside(t, tc.call, tc.refusal, 0, tc.end); got != tc.want || says != tc.says {
 					t.Errorf("the build %s\nsaying %q\nwant %s\nsaying %q", got, says, tc.want, tc.says)
 				}
 			})
@@ -474,8 +475,9 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 }
 
 // previewOutside is how the Accept ended with the kind's first sends meeting
-// ends in turn, and what zcp said.
-func previewOutside(t *testing.T, kind, refusal string, ends ...outsideEnd) (ended, says string) {
+// ends in turn, and what zcp said. The Mate's link opens again after opens,
+// never on 0.
+func previewOutside(t *testing.T, kind, refusal string, opens time.Duration, ends ...outsideEnd) (ended, says string) {
 	t.Helper()
 	dir := t.TempDir()
 	outsideStage(t, dir)
@@ -490,6 +492,9 @@ func previewOutside(t *testing.T, kind, refusal string, ends ...outsideEnd) (end
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}).
 			WithServices([]platform.ServiceStack{previewTestMain()}).WithPushes(make(chan struct{}))}}
 	w.live(dir)
+	if opens > 0 {
+		time.AfterFunc(opens, func() { w.life.opened <- struct{}{} })
+	}
 	for range 4 * 60 * 60 {
 		time.Sleep(time.Second)
 		if w.expire() {

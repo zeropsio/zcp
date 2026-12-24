@@ -1440,7 +1440,8 @@ of them; at its start it asks once, on the file as it then stands, and until HQ 
 asks at each replacement. Any other replacement reads nothing once HQ answered a read on every ID
 the file names, a link's opening or end included: HQ keeps a delivery HQ could not hand over while the
 link was down and sends it again on every later link until the Mate acknowledges it (HQ's protocol,
-*Deliveries and link values*), so it arrives named. Nothing is read on a timer. A file without `merged` is a server's that names no merge:
+*Deliveries and link values*), so it arrives named. A link's opening is only told to the Preview build watch, which reads HQ again while it
+holds a build (§2.8a.6). Nothing is read on a timer. A file without `merged` is a server's that names no merge:
 zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
 replacement keeps working.
 A replacement that changes only `turn` or `chief` asks HQ nothing; zcp's Mate service reads it for its dev
@@ -2738,7 +2739,8 @@ subdomain do not change the probe), passes on 2xx and 3xx and fails in health on
 `TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
 HQ keeps one Take of a build, so a run sends a Take that HQ did not answer again, unchanged, until
-the Mate's state (§2.8) shows the build taken. The tables below are the whole model of a run. A build is one of:
+the Mate's state (§2.8) shows the build taken. A wake is a new read of that state, or the opening of the
+Mate's link while zcp holds a build. The tables below are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
@@ -2780,7 +2782,7 @@ three causes and for nothing else:
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer | 10 s, 1 min and 5 min | unavailable |
 | W3 | HQ does not answer | its own 10 s, 1 min and 5 min | unavailable |
-| W4 | HQ did not answer a sent Take | its own 10 s, 1 min and 5 min | the run says so and waits for HQ's state to show the build taken or ended |
+| W4 | HQ did not answer a sent Take | its own 10 s, 1 min and 5 min | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
 
 A wait spends no try of another. Every part a run did not see failed is read again when its wait
 ends.
@@ -3193,7 +3195,7 @@ observes it.
 | L11 | `asleep` | the preview pass works a `wake` of its change while HQ's state lists the change open with `previews: "run"` | `waking`: started, with every service of its change | the preview pass |
 
 **The preview pass.** On every read of the Mate's state its zcp service makes and HQ answers (§2.8:
-at the service's start, at each link opening, on each delivery the state file names), zcp makes the
+at the service's start, on each delivery the state file names), zcp makes the
 project match it in one pass: each main's preview runs its repository's `main` (*Main's preview*);
 each marked service whose change the state lists merged or closed, or does not list at all though it
 read every repository's changes whole (the state lists every open change of the Mate's), is deleted;
@@ -3206,15 +3208,16 @@ pass deletes, stops and wakes nothing on a read HQ did not answer, and deletes n
 repository's changes could not be read whole. Its stops, deletes and wakes come first, then what runs is written.
 Main's previews are brought to `main` beside the passes, for the newest read not yet brought, so no
 read's stops, deletes and wakes wait for a stage's deploy: a merged change's previews go at its
-`change-ended` while the stage still builds the merge. It runs on no clock but one: only the service's start, a
-link's opening and a delivery trigger it (§0 rule 4), and what Zerops or HQ did not answer about main's previews is
+`change-ended` while the stage still builds the merge. It runs on no clock but one: only the service's start
+and a delivery trigger it (§0 rule 4), and what Zerops or HQ did not answer about main's previews is
 asked again after 10 seconds, a minute and five minutes
 (`TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds`). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
 A zcp restart never builds `main` twice: a pass that finds a build of `main` running on a main's
 preview (one a stopped zcp started) starts no deploy and waits for that build as for its own, and an
 upload a stop cut before its build request is deleted and sent again.
-A read's main's previews are settled once the deploys started or found running for it ended and nothing about them is
+A read's main's previews are settled once the deploys started or found running for it ended, however long Zerops
+says they run (`TestPreviewPass_MRFollow_ABuildOfMainIsFollowedToItsEndHoweverLong`), and nothing about them is
 unanswered, or the last ask was not answered either, which zcp says in its log. A
 Preview build is taken only after main's previews settled for a read naming the same stage commit of every
 repository (§2.8a.6 B1): after a `merged`, main's previews run the moved `main` before any build,

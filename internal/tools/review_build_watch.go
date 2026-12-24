@@ -105,8 +105,9 @@ var previewObserverParts = []hq.MatePart{hq.MatePartRepos, hq.MatePartChanges, h
 // Mate's state ShareMateState hands it, the start's first, and asks HQ for it
 // after the stand-up. The observer owns one runner per build ID and the clock
 // for their bounded retries. It takes a build once the preview pass finished a
-// read naming the same mains (PreviewMains).
-func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, standupDone <-chan struct{}, mains *PreviewMains, log func(string)) {
+// read naming the same mains (PreviewMains). While it holds a build, the
+// link's opening (opened) is a wake: HQ answers again.
+func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, opened, standupDone <-chan struct{}, mains *PreviewMains, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
@@ -115,10 +116,10 @@ func KeepMatePreviewBuild(ctx context.Context, env func() func(string) string, s
 		return hqIdentity(runtime.DetectFrom(env())).ReadMate(previewObserverParts...)
 	}, mains: mains, log: log, deps: liveDevGitDeps(env, log), jobs: make(map[string]*previewJob),
 		retry: make(chan previewRetry), done: make(chan previewDone)}
-	o.run(ctx, stateRead, standupDone)
+	o.run(ctx, stateRead, opened, standupDone)
 }
 
-func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead, standupDone <-chan struct{}) {
+func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead, opened, standupDone <-chan struct{}) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
@@ -165,6 +166,10 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 		case <-o.mains.wake:
 			if o.last.Err() == nil {
 				o.look(ctx, false, o.last)
+			}
+		case <-opened:
+			if len(o.jobs) > 0 {
+				o.look(ctx, true, o.read())
 			}
 		case _, open := <-standupDone:
 			if !open {

@@ -316,7 +316,8 @@ func mateLaunchSetup() {
 	// its writes are the platform's processes, and nothing waits on them.
 	go tools.MigrateAtMateStart(ctx, env, runtime.ContainerStateDir, logMate)
 	devGitShared, previewReads, passShared, recipeReads, codeMainReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-	go tools.ShareMateState(ctx, env, logHQ, devGitShared, previewReads, passShared, recipeReads, codeMainReads)
+	linkOpened := make(chan struct{}, 1)
+	go tools.ShareMateState(ctx, env, logHQ, linkOpened, devGitShared, previewReads, passShared, recipeReads, codeMainReads)
 	// The dev git observer and the preview pass judge their last read again
 	// each time a main's preview moves and at a merged change's bound: its
 	// copies and previews wait for main to run it (tools.WakeMergedWaits).
@@ -345,7 +346,7 @@ func mateLaunchSetup() {
 	go tools.KeepMatePools(ctx, env, logHQ)
 	go tools.KeepMateCopies(ctx, env, path, logMate)
 	standupDone := make(chan struct{}, 1)
-	go tools.KeepMatePreviewBuild(ctx, env, previewReads, standupDone, mains, logHQ)
+	go tools.KeepMatePreviewBuild(ctx, env, previewReads, linkOpened, standupDone, mains, logHQ)
 	runsSet := make(chan struct{})
 	replaceRuns := bootRuns
 	go func() {

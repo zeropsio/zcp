@@ -28,6 +28,7 @@ type mainsWorld struct {
 	main  string
 	tier  string // HQ's answer to the read of the AI Agent tier
 	life  *mainsLife
+	takes time.Duration // how long Zerops builds main
 	lines []string
 	// brought is when the preview ran main with its variables, settled when the pass first said so.
 	brought, settled time.Time
@@ -205,14 +206,14 @@ func (l *mainsLife) RestartService(ctx context.Context, _ string) (*platform.Pro
 	})
 }
 
-// build is Zerops's build of main, which serves in a minute.
+// build is Zerops's build of main, which serves once it ends.
 func (w *mainsWorld) build(ctx context.Context) platform.Process {
 	process := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning, Created: time.Now().Format(time.RFC3339Nano),
 		ServiceStacks: []platform.ServiceStackRef{{ID: "main"}}, AppVersion: &platform.ProcessAppVersion{ID: w.version(), Name: ops.AppVersionName(w.main)}}
 	running := process
 	w.WithProcess(&running).WithProjectProcesses([]platform.Process{running})
 	w.versions(platform.BuildStatusBuilding)
-	time.AfterFunc(time.Minute, func() {
+	time.AfterFunc(w.takes, func() {
 		ended := process
 		ended.Status = platform.ProcessStatusFinished
 		w.WithProcess(&ended).WithProjectProcesses([]platform.Process{ended})
@@ -240,13 +241,13 @@ const (
 )
 
 // newMainsWorld is a main's preview at from with zcp's pass over it begun, the
-// calls of ends ending as they say.
-func newMainsWorld(t *testing.T, from string, ends map[string]outsideEnd) *mainsWorld {
+// calls of ends ending as they say and main built in takes.
+func newMainsWorld(t *testing.T, from string, takes time.Duration, ends map[string]outsideEnd) *mainsWorld {
 	t.Helper()
 	stage := previewTestMain()
 	stage.ServiceStackTypeInfo.ServiceStackTypeCategoryName, stage.SubdomainAccess = "USER", false
 	stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-old", Source: "GIT", Built: true}
-	w := &mainsWorld{outside: newOutside(ends), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
+	w := &mainsWorld{outside: newOutside(ends), t: t, takes: takes, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 			WithServices([]platform.ServiceStack{stage}).WithPushes(make(chan struct{}))}}
 	w.versions()
@@ -374,7 +375,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 			t.Parallel()
 			check := func(call string, end outsideEnd, want string) (order []string) {
 				synctest.Test(t, func(t *testing.T) {
-					w := newMainsWorld(t, tc.from, map[string]outsideEnd{call: end})
+					w := newMainsWorld(t, tc.from, time.Minute, map[string]outsideEnd{call: end})
 					if got := w.end(); got != want {
 						t.Errorf("%s %s: main's preview %s, want %s", call, end, got, want)
 					}
@@ -425,7 +426,7 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 			for n := range tc.unread {
 				ends[fmt.Sprintf("versions %d", n+1)] = endUnwritten
 			}
-			w := newMainsWorld(t, fromOlderMain, ends)
+			w := newMainsWorld(t, fromOlderMain, time.Minute, ends)
 			if tc.heard != "" {
 				time.Sleep(5 * time.Second)
 				synctest.Wait()
@@ -437,6 +438,24 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 				t.Errorf("%s: main's preview %s, settled after %s, want %s after %s (said %q)", tc.name, left, settled, tc.left, tc.settled, w.lines)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/preview_pass.go | if !errors.As(err, &runs) { → if !errors.As(err, &runs) || runs != nil {
+func TestPreviewPass_MRFollow_ABuildOfMainIsFollowedToItsEndHoweverLong(t *testing.T) {
+	t.Parallel()
+	for _, from := range []string{fromOlderMain, fromBuilding} {
+		for _, takes := range []time.Duration{time.Minute, 25 * time.Minute, 90 * time.Minute} {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				w := newMainsWorld(t, from, takes, nil)
+				time.Sleep(takes)
+				left := w.end()
+				if settled := w.settled.Sub(start); left != "brought" || settled < takes || settled > takes+time.Minute {
+					t.Errorf("main's preview %s, built in %s: %s, settled after %s (said %q)", from, takes, left, settled, w.lines)
+				}
+			})
+		}
 	}
 }
 

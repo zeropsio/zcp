@@ -280,7 +280,7 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 		defer cancel()
 		started := make(chan hq.MateRead, 1)
 		started <- state.read()
-		go o.run(ctx, started, nil)
+		go o.run(ctx, started, nil, nil)
 		select {
 		case held := <-finished:
 			if !slices.Equal(held, all) {

@@ -20,9 +20,10 @@ import (
 // is handed to every reader: the dev git observer (KeepMateDevGit), the
 // Preview build observer (KeepMatePreviewBuild) and the preview pass
 // (KeepMatePreviews). Any other replacement reads nothing. Each reader has room for one read; a newer read replaces one not
-// yet taken. The readers close when the watch ends. A container that is no
-// Mate returns at once, as its observers do.
-func ShareMateState(ctx context.Context, env func() func(string) string, log func(string), readers ...chan hq.MateRead) {
+// yet taken. The readers close when the watch ends. A link that opens again
+// rings opened. A container that is no Mate returns at once, as its observers
+// do.
+func ShareMateState(ctx context.Context, env func() func(string) string, log func(string), opened chan<- struct{}, readers ...chan hq.MateRead) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
@@ -35,7 +36,7 @@ func ShareMateState(ctx context.Context, env func() func(string) string, log fun
 		return hqIdentity(runtime.DetectFrom(env())).ReadMateAfter(names, hq.MatePartRepos, hq.MatePartChanges, hq.MatePartPreviewBuilds, hq.MatePartInventoryBranches)
 	}, func(ctx context.Context, id string) (hq.PreviewBuild, bool, error) {
 		return hqIdentity(runtime.DetectFrom(env())).ReadMateBuild(ctx, id)
-	}, log, readers)
+	}, log, opened, readers)
 }
 
 // mateBuildRead is HQ's answer for one Preview build of the Mate's: found
@@ -114,8 +115,9 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 // read nor at an earlier patch, once, and reads whole again only when
 // patchDeliveries cannot: every wake delivery asks one. Every read, the
 // start's included, carries the file's wakes (hq.MateRead.Wakes); the preview
-// pass alone decides which it works.
-func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func(hq.MateStateNamed) hq.MateRead, build mateBuildRead, log func(string), readers []chan hq.MateRead) {
+// pass alone decides which it works. A replacement that opens the link rings
+// opened, which has room for one ring.
+func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func(hq.MateStateNamed) hq.MateRead, build mateBuildRead, log func(string), opened chan<- struct{}, readers []chan hq.MateRead) {
 	defer func() {
 		for _, reader := range readers {
 			close(reader)
@@ -139,7 +141,9 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 		}
 		handAll(answer)
 	}
-	ask(named(), "the service's start")
+	names := named()
+	linked := names.Linked()
+	ask(names, "the service's start")
 	for {
 		select {
 		case <-ctx.Done():
@@ -155,6 +159,13 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				log("the Mate's state: the state file could not be read: nothing read, its next replacement is")
 				continue
 			}
+			if names.Linked() && !linked {
+				select {
+				case opened <- struct{}{}:
+				default:
+				}
+			}
+			linked = names.Linked()
 			if deliveries, values := names.Deliveries(); values && heard != nil {
 				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
 				switch {

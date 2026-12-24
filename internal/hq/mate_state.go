@@ -71,7 +71,8 @@ func (s hqMateStateSource) Named() MateStateNamed { return readMateStateNamed(s.
 // server's that names no merge, and one zcp cannot read names nothing it can
 // rely on. wakes is whether it carries `wake` at all: only a server that can
 // relay a wake writes the key. turns is whether it carries a `turn` zcp reads.
-// unread is whether zcp could not read the file at all (Unread).
+// linked is whether the Mate's link to HQ is open. unread is whether zcp could
+// not read the file at all (Unread).
 type MateStateNamed struct {
 	builds, merged, ended, closed []string
 	wake                          []MateWake
@@ -79,6 +80,7 @@ type MateStateNamed struct {
 	turn                          MateTurn
 	chief                         *Chief
 	merges, wakes, turns, chiefs  bool
+	linked                        bool
 	values                        bool
 	unread                        bool
 }
@@ -86,6 +88,9 @@ type MateStateNamed struct {
 // Unread reports whether zcp could not read the file at all, absent or not
 // JSON: it names nothing, not even that no wake waits.
 func (n MateStateNamed) Unread() bool { return n.unread }
+
+// Linked reports whether the Mate's link to HQ is open.
+func (n MateStateNamed) Linked() bool { return n.linked }
 
 // Deliveries are the deliveries the file's `deliveries` carries with their
 // values, in the order they arrived; ok is false when the file carries no
@@ -136,6 +141,7 @@ func readMateStateNamed(path string) MateStateNamed {
 		return MateStateNamed{unread: true}
 	}
 	var file struct {
+		Link   string      `json:"link"`
 		Builds []string    `json:"builds"`
 		Merged *[]string   `json:"merged"`
 		Ended  []string    `json:"ended"`
@@ -153,7 +159,7 @@ func readMateStateNamed(path string) MateStateNamed {
 	if json.Unmarshal(raw, &file) != nil {
 		return MateStateNamed{unread: true}
 	}
-	var named MateStateNamed
+	named := MateStateNamed{linked: file.Link == "linked"}
 	if len(file.Deliveries) > 0 && json.Unmarshal(file.Deliveries, &named.deliveries) == nil && named.deliveries != nil {
 		named.values = true
 	} else {

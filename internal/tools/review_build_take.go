@@ -670,10 +670,14 @@ var errTakeUnrecorded = errors.New("HQ did not record this Preview take")
 // previewTakeAgain follows a sent Take that HQ did not answer. It sends the
 // same Take again until HQ's state shows the build taken: HQ keeps one Take
 // of a build, so its refusal of the second tells what became of the first.
+// Once its tries are spent, each wake on which HQ still lists the build queued
+// sends the Take once more.
 func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, take hq.PreviewBuildTake, lost error) (hq.PreviewBuildReceipt, error) {
 	var none hq.PreviewBuildReceipt
 	again, err := work.takeAlarm(ctx, lost)
+	owed, woken := true, false
 	for err == nil {
+		queued := false
 		if builds, unread := work.read().PreviewBuilds(); unread == nil {
 			current := previewBuildOn(builds, work.build.ID)
 			if current != nil && current.State == hq.PreviewBuildBuilding && current.TakeID != "" {
@@ -682,24 +686,29 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 				}
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
 			}
+			queued = current != nil && current.SameHeads(work.build) && previewAdmission(*current) == previewTake
 		}
-		select {
-		case <-ctx.Done():
-			return none, fmt.Errorf("follow the unanswered Preview take: %w", ctx.Err())
-		case _, open := <-work.changed:
-			if !open {
-				return none, errors.New("follow the unanswered Preview take: the Preview state watch ended")
+		if resend := owed && again == nil && woken && queued; !resend {
+			select {
+			case <-ctx.Done():
+				return none, fmt.Errorf("follow the unanswered Preview take: %w", ctx.Err())
+			case _, open := <-work.changed:
+				if !open {
+					return none, errors.New("follow the unanswered Preview take: the Preview state watch ended")
+				}
+				woken = true
+				continue
+			case <-again:
 			}
-			continue
-		case <-again:
 		}
+		woken = false
 		receipt, sent := hqc.TakePreviewBuild(ctx, work.build.ID, take)
 		if sent == nil && previewTakeMatches(work.build.ID, take, receipt) {
 			return receipt, nil
 		}
 		switch reason := previewTakeRefusal(sent); {
 		case reason == takeBuildTaken: // HQ recorded the first one: its state brings the take's ID
-			again = nil
+			again, owed = nil, false
 		case reason == previewBuildEndedReason:
 			return none, nil
 		case reason == takeMainMoved:
@@ -708,7 +717,7 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 			return none, fmt.Errorf("take Preview build: %w", sent)
 		case platform.ClassOf(sent) == platform.ClassRefused:
 			work.logLines([]string{fmt.Sprintf("HQ refused the Take sent again, so the build waits until HQ's state shows it taken or ended: %v", sent)})
-			again = nil
+			again, owed = nil, false
 		default:
 			again, err = work.takeAlarm(ctx, sent)
 		}
@@ -717,16 +726,16 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 }
 
 // takeAlarm rings when an unanswered Take is to be sent again. Once its tries
-// are spent it says so and never rings.
-func (w *previewWork) takeAlarm(ctx context.Context, lost error) (<-chan struct{}, error) {
+// are spent it says so and answers no alarm.
+func (w *previewWork) takeAlarm(ctx context.Context, lost error) (alarm <-chan struct{}, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	delay := reviewRetryDelay(w.waits.take)
 	w.waits.take++
 	if delay == 0 || w.waits.retryAt == nil {
-		w.logLines([]string{fmt.Sprintf("HQ answered none of %d Takes, so the build waits until HQ's state shows it taken or ended: %v", w.waits.take, lost)})
-		return make(chan struct{}), nil
+		w.logLines([]string{fmt.Sprintf("HQ answered none of %d Takes, so zcp sends the next one when HQ answers again: %v", w.waits.take, lost)})
+		return alarm, nil
 	}
 	return w.waits.retryAt(ctx, time.Now().Add(delay))
 }

@@ -634,7 +634,7 @@ func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 				answer := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: tc.before})
 				changed := make(chan struct{})
 				preview := make(chan hq.MateRead, 1)
-				go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { return answer }), noBuildRead, func(string) {}, []chan hq.MateRead{preview})
+				go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { return answer }), noBuildRead, func(string) {}, nil, []chan hq.MateRead{preview})
 				synctest.Wait()
 				stale := <-preview
 				answer = hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: tc.after})
@@ -1579,7 +1579,7 @@ func TestPreviewPass_MRWakeUnreadFile_AnUnreadStateFileHandsNoRead(t *testing.T)
 		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead {
 			reads++
 			return hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "api"}}, Changes: []hq.MateChange{}})
-		}), noBuildRead, func(string) {}, []chan hq.MateRead{preview})
+		}), noBuildRead, func(string) {}, nil, []chan hq.MateRead{preview})
 		synctest.Wait()
 		<-preview
 		if err := os.WriteFile(file.path, []byte("{"), 0o600); err != nil {

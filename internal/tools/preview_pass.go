@@ -89,8 +89,8 @@ func mainsSettled(wanted, finished map[string]string) bool {
 }
 
 // KeepMatePreviews runs the preview pass (docs/spec-mate.md §2.8e) on each
-// read of the Mate's state ShareMateState hands it: the service's start, each
-// link opening and each delivery the state file names. The pass runs on no
+// read of the Mate's state ShareMateState hands it: the service's start
+// and each delivery the state file names. The pass runs on no
 // clock but one: what Zerops or HQ left unanswered about main's previews is
 // asked again (keepMainsBeside). It works each wake a read carries that its
 // record in the state directory does not name worked (wakesWorked). Beside it,
@@ -709,10 +709,21 @@ func (s mainStage) deploy(ctx context.Context, d devGitDeps, source ops.DeploySo
 	return result.ProcessID, nil
 }
 
+// followToEnd waits for process id to end, however long Zerops says it runs.
+func followToEnd(ctx context.Context, client ops.ProcessGetter, id string) (ops.ProcessOutcome, error) {
+	for {
+		outcome, err := waitPreviewProcess(ctx, client, id, func(platform.Process) time.Time { return time.Now().Add(standupBuildWait) }, nil)
+		var runs *previewWaitBoundError
+		if !errors.As(err, &runs) {
+			return outcome, err
+		}
+	}
+}
+
 // follow waits for main's build on the stage to end active. The stage then
 // runs with every variable it gained.
 func (s mainStage) follow(ctx context.Context, d devGitDeps, process string) error {
-	outcome, err := waitPreviewProcess(ctx, d.client, process, processUntil, nil)
+	outcome, err := followToEnd(ctx, d.client, process)
 	switch {
 	case err != nil:
 		return fmt.Errorf("could not see main's deploy %s end: %w", process, err)
@@ -730,7 +741,7 @@ func (s mainStage) restart(ctx context.Context, d devGitDeps) error {
 		return fmt.Errorf("could not restart %s for its new variables: %w", s.svc.Name, err)
 	}
 	if process != nil && process.ID != "" {
-		switch outcome, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil); {
+		switch outcome, err := followToEnd(ctx, d.client, process.ID); {
 		case err != nil:
 			return fmt.Errorf("could not see %s's restart for its new variables end: %w", s.svc.Name, err)
 		case outcome != ops.ProcessFinished:

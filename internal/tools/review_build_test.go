@@ -289,7 +289,7 @@ func TestMateWatch_RBDevwatch_Ended_ContinuesReading(t *testing.T) {
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
 				go shareMateState(ctx, watchMateState(ctx, watch, func(err error) { said = err.Error() }), file.named,
-					file.seen(func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }), noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
+					file.seen(func() hq.MateRead { return hq.HeardMateRead(hq.MateFacts{}) }), noBuildRead, func(string) {}, nil, []chan hq.MateRead{stateRead})
 				ticks := make(chan time.Time, 1)
 				reads := make(chan string, 4)
 				state := "first"
@@ -396,7 +396,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		}
 		changed := make(chan struct{})
 		preview := make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), build, func(string) {}, []chan hq.MateRead{preview})
+		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), build, func(string) {}, nil, []chan hq.MateRead{preview})
 		synctest.Wait()
 		<-preview
 		closed := `{"delivery":"d2","type":"preview-closed","number":15,"version":1}`
@@ -489,6 +489,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 
 // witness: internal/tools/mate_state_reads.go | if answer.Err() == nil { → if answer.Err() != nil {
 // witness: internal/tools/mate_state_reads.go | heard, last = &names, answer → last = answer
+// witness: internal/tools/mate_state_reads.go | names.Linked() && !linked → names.Linked() && linked
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -498,9 +499,9 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		file.name(`"builds":[],"merged":[]`)
 		answer := hq.HeardMateRead(hq.MateFacts{})
 		reads := 0
-		changed := make(chan struct{})
+		changed, opened := make(chan struct{}), make(chan struct{}, 1)
 		devGit, preview := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
-		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), noBuildRead, func(string) {}, []chan hq.MateRead{devGit, preview})
+		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), noBuildRead, func(string) {}, opened, []chan hq.MateRead{devGit, preview})
 		// The start's read is done once the sharer waits on changed: the steps
 		// below write answer and count reads only while it waits.
 		synctest.Wait()
@@ -517,15 +518,16 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 		for _, step := range []struct {
 			name, names string
 			down        bool
+			opened      bool
 			reads       int
 		}{
 			{name: "a replacement with the link up", names: `"link":"linked","builds":[],"merged":[]`},
 			{name: "a Preview build delivered", names: `"link":"linked","builds":["b1"],"merged":[]`, reads: 1},
 			{name: "a merge delivered", names: `"link":"linked","builds":["b1"],"merged":["m1"]`, reads: 1},
 			{name: "the link went down", names: `"link":"not-linked","reason":"closed","builds":["b1"],"merged":["m1"]`},
-			{name: "a build HQ did not answer the read of", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`, down: true, reads: 1},
+			{name: "a build HQ did not answer the read of", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`, down: true, opened: true, reads: 1},
 			{name: "the link after an unanswered read", names: `"link":"not-linked","reason":"closed","builds":["b1","b2"],"merged":["m1"]`, reads: 1},
-			{name: "the link opened after it was answered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`},
+			{name: "the link opened after it was answered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"]`, opened: true},
 			{name: "a closed preview delivered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":[],"closed":["c1"]`, reads: 1},
 			{name: "an ended change delivered", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]`, reads: 1},
 			{name: "a replacement naming nothing new", names: `"link":"linked","builds":["b1","b2"],"merged":["m1"],"ended":["e1"],"closed":["c1"]`},
@@ -543,6 +545,12 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 			if got := reads - before; got != step.reads {
 				t.Fatalf("%s: HQ was asked %d times, want %d", step.name, got, step.reads)
 			}
+			if got := len(opened) == 1; got != step.opened {
+				t.Errorf("%s: the link's opening rang = %t, want %t", step.name, got, step.opened)
+			}
+			for len(opened) > 0 {
+				<-opened
+			}
 			for observer, reader := range map[string]chan hq.MateRead{"dev git": devGit, "Preview": preview} {
 				select {
 				case <-reader:
@@ -557,6 +565,29 @@ func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T
 			}
 		}
 	})
+}
+
+// witness: internal/tools/review_build_watch.go | if len(o.jobs) > 0 { → if true {
+func TestPreviewObserver_RBOpened_TheLinksOpeningReadsHQOnlyForAHeldBuild(t *testing.T) {
+	t.Parallel()
+	for held, want := range map[bool]int{true: 1, false: 0} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			reads, opened := 0, make(chan struct{}, 1)
+			o := previewObserver{jobs: make(map[string]*previewJob), mains: NewPreviewMains(), log: func(string) {},
+				read: func() hq.MateRead { reads++; return hq.HeardMateRead(hq.MateFacts{}) }}
+			if held {
+				o.jobs["build-1"] = &previewJob{state: jobToTake}
+			}
+			go o.run(ctx, nil, opened, nil)
+			opened <- struct{}{}
+			synctest.Wait()
+			if reads != want {
+				t.Errorf("a build held %t: the link's opening read HQ %d times, want %d", held, reads, want)
+			}
+		})
+	}
 }
 
 // mateStateFile is the Mate's state file its server replaces.
@@ -966,37 +997,50 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 // witness: internal/tools/review_build_take.go | return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent) → return none, sent
 // witness: internal/tools/review_build_take.go | if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 { → if false {
 // witness: internal/tools/review_build_take.go | case platform.ClassOf(sent) == platform.ClassRefused: → case false:
+// witness: internal/tools/review_build_take.go | && woken && queued; → && woken && !queued;
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
+	const saysSpent = "Preview build build-1: HQ answered none of 4 Takes, so zcp sends the next one when HQ answers again: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"
+	const saysUnsent = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: retry Preview take: preview build unavailable after its retries: hq unavailable: unavailable"
 	const unrecorded = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: HQ did not record this Preview take"
 	for _, tc := range []struct {
 		// takes is how each send of the Take comes back, the later ones answered.
 		takes   []outsideEnd
 		refusal string
-		want    string
-		says    string
+		// opens is when the Mate's link opens again, 0 for never.
+		opens time.Duration
+		want  string
+		says  string
 	}{
-		{[]outsideEnd{endWritten}, "", "passed after 1m1s, sent 1, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endAnswered}, "", "passed after 1m11s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endWritten}, "", "passed after 1m11s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endZCP}, "", "passed after 1m11s, sent 2, copies stay", ""},
-		{[]outsideEnd{endUnwritten, endUnwritten}, "", "passed after 2m11s, sent 3, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", "unavailable not_taken after 2h0m0s, sent 4, copies stay",
-			"Preview build build-1: HQ answered none of 4 Takes, so the build waits until HQ's state shows it taken or ended: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"},
-		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", "passed after 2m11s, sent 3, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", "passed after 1m11s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, "passed after 1m11s, sent 2, copies stay", unrecorded},
-		{[]outsideEnd{endUnwritten, endRefused}, "build_ended", "stopped after 10s, sent 2, copies stay", ""},
-		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", "passed after 1m11s, sent 3, copies end", unrecorded + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, "mate_gone", "void mate_gone after 10s, sent 2, copies stay", saysTake + "(mate_gone)"},
-		{[]outsideEnd{endUnwritten, endRefused}, "revision_moved", "void revision_moved after 10s, sent 2, copies stay", saysTake + "(revision_moved)"},
-		{[]outsideEnd{endUnwritten, endRefused}, "build_not_found", "unavailable not_taken after 2h0m0s, sent 2, copies stay",
+		{[]outsideEnd{endWritten}, "", 0, "passed after 1m1s, sent 1, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endAnswered}, "", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endWritten}, "", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endZCP}, "", 0, "passed after 1m11s, sent 2, copies stay", ""},
+		{[]outsideEnd{endUnwritten, endUnwritten}, "", 0, "passed after 2m11s, sent 3, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", 0, "unavailable not_taken after 2h0m0s, sent 4, copies stay",
+			saysSpent},
+		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", time.Hour, "passed after 1h1m1s, sent 5, copies end", saysSpent + "\n" + saysEnded},
+		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", time.Hour, "unavailable not_taken after 2h0m0s, sent 5, copies stay",
+			saysSpent + "\n" + strings.Replace(saysSpent, "4 Takes", "5 Takes", 1)},
+		{[]outsideEnd{endUnwritten}, "", 5 * time.Second, "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endRefused, endRefused, endRefused, endRefused}, "unavailable", 0, "unavailable not_taken after 2h0m0s, sent 4, copies stay", saysUnsent},
+		{[]outsideEnd{endRefused, endRefused, endRefused, endRefused}, "unavailable", time.Hour, "passed after 1h1m1s, sent 5, copies end", saysUnsent + "\n" + saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", 0, "passed after 2m11s, sent 3, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, 0, "passed after 1m11s, sent 2, copies stay", unrecorded},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_ended", 0, "stopped after 10s, sent 2, copies stay", ""},
+		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", 0, "passed after 1m11s, sent 3, copies end", unrecorded + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "mate_gone", 0, "void mate_gone after 10s, sent 2, copies stay", saysTake + "(mate_gone)"},
+		{[]outsideEnd{endUnwritten, endRefused}, "revision_moved", 0, "void revision_moved after 10s, sent 2, copies stay", saysTake + "(revision_moved)"},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_not_found", 0, "unavailable not_taken after 2h0m0s, sent 2, copies stay",
+			"Preview build build-1: HQ refused the Take sent again, so the build waits until HQ's state shows it taken or ended: hq refused: 404 build_not_found"},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_not_found", time.Hour, "unavailable not_taken after 2h0m0s, sent 2, copies stay",
 			"Preview build build-1: HQ refused the Take sent again, so the build waits until HQ's state shows it taken or ended: hq refused: 404 build_not_found"},
 	} {
-		t.Run(strings.TrimSpace(fmt.Sprint(tc.takes, tc.refusal)), func(t *testing.T) {
+		t.Run(strings.TrimSpace(fmt.Sprint(tc.takes, tc.refusal, tc.opens)), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				if got, says := previewOutside(t, "take", tc.refusal, tc.takes...); got != tc.want || says != tc.says {
+				if got, says := previewOutside(t, "take", tc.refusal, tc.opens, tc.takes...); got != tc.want || says != tc.says {
 					t.Errorf("the build %s\nsaying %q\nwant %s\nsaying %q", got, says, tc.want, tc.says)
 				}
 			})
@@ -2951,7 +2995,7 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 			log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 		changed := make(chan hq.MateRead, 1)
 		changed <- state.read()
-		go o.run(ctx, changed, nil)
+		go o.run(ctx, changed, nil, nil)
 		time.Sleep(22 * time.Minute)
 		synctest.Wait()
 		want := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Outcome: hq.PreviewBuildUnavailable, Reason: "the part set could not be read",
@@ -3034,7 +3078,7 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 		o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 			log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 		changed <- state.read()
-		go o.run(ctx, changed, nil)
+		go o.run(ctx, changed, nil, nil)
 		synctest.Wait()
 		select {
 		case <-holding:
@@ -3130,7 +3174,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 				defer cancel()
 				started := make(chan hq.MateRead, 1)
 				started <- state.read()
-				go o.run(ctx, started, nil)
+				go o.run(ctx, started, nil, nil)
 				select {
 				case result := <-finished:
 					if result.TakeID != "take-1" || result.Outcome != tc.outcome || len(result.Parts) != 1 || result.Parts[0].Part != "apistage" || result.Parts[0].Outcome != tc.partOutcome {
@@ -3440,7 +3484,7 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 				o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				changed <- state.read()
-				go o.run(ctx, changed, nil)
+				go o.run(ctx, changed, nil, nil)
 				synctest.Wait()
 				if tc.initialDown {
 					if len(claimed) != 0 {
@@ -3570,7 +3614,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 						}
 					}, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 				changed <- read()
-				go o.run(ctx, changed, nil)
+				go o.run(ctx, changed, nil, nil)
 				synctest.Wait()
 				if tc.hqBusy {
 					state.Down = true
@@ -3673,9 +3717,9 @@ func TestReviewWatch_RBWatch_Ended_ContinuesReading(t *testing.T) {
 				file := mateStateTestFile(t)
 				file.name(`"builds":[]`)
 				stateRead := make(chan hq.MateRead, 1)
-				go shareMateState(ctx, wake, file.named, file.seen(read), noBuildRead, func(string) {}, []chan hq.MateRead{stateRead})
+				go shareMateState(ctx, wake, file.named, file.seen(read), noBuildRead, func(string) {}, nil, []chan hq.MateRead{stateRead})
 				o := previewObserver{read: read, mains: finishedMains(draft.read())}
-				go o.run(ctx, stateRead, standup)
+				go o.run(ctx, stateRead, nil, standup)
 				synctest.Wait()
 				if reads != 1 {
 					t.Fatalf("startup reads %d, want 1", reads)
