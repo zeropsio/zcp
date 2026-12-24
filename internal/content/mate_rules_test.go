@@ -201,3 +201,33 @@ func TestRefreshAgentsMD_MrKeep_KeepsIncludes(t *testing.T) {
 		t.Errorf("the include was dropped:\n%s", rules)
 	}
 }
+
+// witness: internal/content/mate_rules.go | if line == "@AGENTS.md" { → if false {
+func TestMigrateMateInstructions_MRSELF_IncludeOfItselfBecomesThePointer(t *testing.T) {
+	t.Parallel()
+	const agents, claude = "AGENTS.md", "CLAUDE.md"
+	for _, tt := range []struct {
+		name, link, before, want string
+	}{
+		{"the include alone", agents, "@AGENTS.md\n", MateRulesPointer},
+		{"among a person's lines", agents, "mine\n@AGENTS.md\nmine too", "mine\n" + MateRulesPointer + "mine too"},
+		{"without a newline at the end", agents, "mine\n@AGENTS.md", "mine\n" + MateRulesPointer},
+		{"the rules are read already", agents, "@AGENTS.md\n@.zcp/AGENTS.zcp.md\n", "@AGENTS.md\n@.zcp/AGENTS.zcp.md\n"},
+		{"a sentence that names the file", agents, "see @AGENTS.md\n", "see @AGENTS.md\n"},
+		{"the link the other way", claude, "@AGENTS.md\n", "@AGENTS.md\n"},
+	} {
+		root := t.TempDir()
+		file := map[string]string{agents: claude, claude: agents}[tt.link]
+		if err := errors.Join(os.WriteFile(filepath.Join(root, file), []byte(tt.before), 0o600), os.Symlink(file, filepath.Join(root, tt.link))); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, _, err := MigrateMateInstructions(root); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+			if got := readText(t, filepath.Join(root, file)); got != tt.want {
+				t.Errorf("%s: the file holds %q, want %q", tt.name, got, tt.want)
+			}
+		}
+	}
+}

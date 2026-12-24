@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -501,8 +502,14 @@ func EnvGenerateDotenv(
 	if err != nil {
 		return nil, fmt.Errorf("render dotenv: %w", err)
 	}
-	if err := atomicWriteFile(envPath, rendered); err != nil {
+	unowned, err := writeDotenv(envPath, plan, rendered, opts.Force)
+	if err != nil {
 		return nil, fmt.Errorf("write .env: %w", err)
+	}
+	if len(unowned) > 0 {
+		diff.Unowned = unowned
+		result.Refused = true
+		return result, nil
 	}
 
 	// Best-effort VPN probe. Only runs when cross-service refs were
@@ -517,9 +524,24 @@ func EnvGenerateDotenv(
 	return result, nil
 }
 
-// atomicWriteFile writes data to path via a temp file + rename, readable by
-// its owner only (0600: every file it writes holds a secret or zcp's own
-// state). The rename is the atomic step on POSIX filesystems — readers either
+// writeDotenv puts rendered in the .env at path (content.RewriteSecretFile). A
+// person can save the file after EnvGenerateDotenv compared it, so a key that no
+// source produces is looked for again: without force it is returned and the file
+// stays as saved.
+func writeDotenv(path string, plan *EnvPlan, rendered []byte, force bool) (unowned []string, err error) {
+	err = content.RewriteSecretFile(path, func(old []byte) ([]byte, error) {
+		unowned = plan.diffOver(parseDotenv(old)).Unowned
+		if len(unowned) > 0 && !force {
+			return old, nil
+		}
+		unowned = nil
+		return rendered, nil
+	})
+	return unowned, err
+}
+
+// atomicWriteFile writes a file of zcp's own state to path via a temp file +
+// rename, readable by its owner only. The rename is the atomic step on POSIX filesystems — readers either
 // see the old file or the new one, never a half-written state. Concurrent
 // regens of the same file still race on read-modify-write semantics;
 // Phase 0E adds an advisory lock for serialization.

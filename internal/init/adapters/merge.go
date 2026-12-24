@@ -29,13 +29,19 @@ import (
 // No file and an empty one are an empty object. A file that cannot be read as
 // one, or that edit refuses, stays as it is.
 func EditJSONFile(path string, edit func(data map[string]any) error) error {
-	return editFile(path, decodeObject, encodeJSON, edit)
+	return editFile(path, content.RewriteManagedFile, decodeObject, encodeJSON, edit)
+}
+
+// EditSecretJSONFile is EditJSONFile for a file that can hold a key: one it
+// creates is readable by its owner only.
+func EditSecretJSONFile(path string, edit func(data map[string]any) error) error {
+	return editFile(path, content.RewriteSecretFile, decodeObject, encodeJSON, edit)
 }
 
 // EditTOMLFile is EditJSONFile for a TOML file. A write encodes the file anew,
 // which drops its comments.
 func EditTOMLFile(path string, edit func(data map[string]any) error) error {
-	return editFile(path, func(raw []byte) (map[string]any, error) {
+	return editFile(path, content.RewriteManagedFile, func(raw []byte) (map[string]any, error) {
 		data := map[string]any{}
 		err := toml.Unmarshal(raw, &data)
 		return data, err
@@ -56,11 +62,11 @@ func LoadJSONFile(path string) (map[string]any, error) {
 }
 
 // editFile is EditJSONFile for any encoding. encode writes equal data alike.
-func editFile[T any](path string, decode func([]byte) (T, error), encode func(T) ([]byte, error), edit func(T) error) error {
+func editFile[T any](path string, rewrite func(string, func([]byte) ([]byte, error)) error, decode func([]byte) (T, error), encode func(T) ([]byte, error), edit func(T) error) error {
 	if err := EnsureDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	return content.RewriteManagedFile(path, func(old []byte) ([]byte, error) {
+	return rewrite(path, func(old []byte) ([]byte, error) {
 		data, err := decode(old)
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", path, err)
@@ -87,7 +93,7 @@ func editFile[T any](path string, decode func([]byte) (T, error), encode func(T)
 // at path, which a person saves too. A file that then holds nothing else is own,
 // byte for byte.
 func editSettings(path, own string, edit func(data, own map[string]any)) error {
-	return editFile(path, decodeObject, func(data map[string]any) ([]byte, error) {
+	return editFile(path, content.RewriteManagedFile, decodeObject, func(data map[string]any) ([]byte, error) {
 		if start, err := decodeObject([]byte(own)); err != nil || reflect.DeepEqual(data, start) {
 			return []byte(own), err
 		}

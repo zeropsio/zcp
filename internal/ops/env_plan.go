@@ -185,6 +185,10 @@ func (p *EnvPlan) DiffAgainstExisting(envPath string) (*EnvDiff, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read existing .env: %w", err)
 	}
+	return p.diffOver(existing), nil
+}
+
+func (p *EnvPlan) diffOver(existing map[string]string) *EnvDiff {
 	planMap := make(map[string]string, len(p.Keys))
 	for _, k := range p.Keys {
 		planMap[k.Key] = k.Value
@@ -213,7 +217,7 @@ func (p *EnvPlan) DiffAgainstExisting(envPath string) (*EnvDiff, error) {
 	}
 	sort.Strings(existingKeys)
 	diff.Unowned = existingKeys
-	return diff, nil
+	return diff
 }
 
 // readDotenv reads a .env-style file from path and parses it into a
@@ -227,6 +231,10 @@ func readDotenv(path string) (map[string]string, error) {
 		}
 		return nil, err
 	}
+	return parseDotenv(data), nil
+}
+
+func parseDotenv(data []byte) map[string]string {
 	out := map[string]string{}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimRight(line, "\r")
@@ -240,7 +248,7 @@ func readDotenv(path string) (map[string]string, error) {
 		}
 		out[strings.TrimSpace(line[:eq])] = line[eq+1:]
 	}
-	return out, nil
+	return out
 }
 
 // SetupRequiredError is returned by BuildEnvPlan when zerops.yaml has

@@ -125,7 +125,7 @@ func writeOwnedFile(path string, text []byte) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := replaceFile(path, text, nil); err != nil {
+	if err := replaceFile(path, text, ownedFileMode, nil); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	return true, keepOwned(path)
@@ -148,23 +148,45 @@ func keepOwned(path string) error {
 // ZCP managed block gets that line in the block's place, every line outside
 // it kept; a file without the block is never written again. The one rewrite
 // re-reads the file before it replaces it and leaves it when it changed.
-// Where AGENTS.md is a link to CLAUDE.md, a new CLAUDE.md gets the pointer: the
-// include of AGENTS.md would include itself.
+// Where AGENTS.md is a link to CLAUDE.md, the include of AGENTS.md would include
+// itself: a new CLAUDE.md gets the pointer, and so does the place of an include
+// that an older zcp wrote.
 func MigrateMateInstructions(root string) (agentsChanged, claudeChanged bool, err error) {
 	agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
-	agentsChanged, err = settleOnce(agents, MateRulesPointer)
+	agentsChanged, err = settleOnce(agents, MateRulesPointer, managedBlock)
 	if err != nil {
 		return agentsChanged, false, err
 	}
-	line := claudeWrapperLine
-	if target, _, err := writtenFile(agents); err == nil && filepath.Base(target) == "CLAUDE.md" && OneFile(filepath.Dir(target), root) {
-		line = MateRulesPointer
+	line, place := claudeWrapperLine, managedBlock
+	if target, _, err := writtenFile(agents, 0); err == nil && filepath.Base(target) == "CLAUDE.md" && OneFile(filepath.Dir(target), root) {
+		line, place = MateRulesPointer, selfInclude
 	}
-	claudeChanged, err = settleOnce(claude, line)
+	claudeChanged, err = settleOnce(claude, line, place)
 	return agentsChanged, claudeChanged, err
 }
 
-func settleOnce(path, line string) (bool, error) {
+func managedBlock(text string) (from, to int, ok bool) {
+	return MarkerBlock(text, agentMarkerBegin, agentMarkerEnd)
+}
+
+// selfInclude is the line that includes AGENTS.md, in a CLAUDE.md that AGENTS.md
+// links to and that does not lead to zcp's rules.
+func selfInclude(text string) (from, to int, ok bool) {
+	if strings.Contains(text, "@"+MateRulesRel) {
+		return 0, 0, false
+	}
+	for line := range strings.Lines(text) {
+		to = from + len(line)
+		line = strings.TrimRight(line, "\r\n")
+		if line == "@AGENTS.md" {
+			return from, to, true
+		}
+		from = to
+	}
+	return 0, 0, false
+}
+
+func settleOnce(path, line string, place func(text string) (from, to int, ok bool)) (bool, error) {
 	existing, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -184,7 +206,7 @@ func settleOnce(path, line string) (bool, error) {
 		return false, fmt.Errorf("read %s: %w", path, err)
 	}
 	text := string(existing)
-	from, to, ok := MarkerBlock(text, agentMarkerBegin, agentMarkerEnd)
+	from, to, ok := place(text)
 	if !ok {
 		return false, nil
 	}

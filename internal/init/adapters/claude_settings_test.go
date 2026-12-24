@@ -164,3 +164,70 @@ func TestClaudeSettings_CSOWN_ZcpsPartIsSetAndTakenBack(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/init/adapters/once.go | return errors.Is(err, os.ErrNotExist) → return err != nil || true
+func TestClaudeSettings_CSONCE_APersonsChoiceStays(t *testing.T) {
+	const claude, code = ".claude/settings.json", ".local/share/code-server/User/settings.json"
+	type start struct {
+		saved string // what the file holds before the start; "" leaves it
+		mate  bool
+		want  any
+	}
+	for _, tt := range []struct {
+		name, path, key string
+		starts          []start
+	}{
+		{"the effort", claude, "effortLevel", []start{{`{"effortLevel":"max"}`, true, nil}, {`{"effortLevel":"max"}`, true, "max"}, {"", false, "max"}}},
+		{"a full screen would break the sign-in", claude, "tui", []start{{`{"tui":"fullscreen"}`, true, "default"}, {`{"tui":"fullscreen"}`, true, "default"}}},
+		{"a skill", claude, "skillOverrides", []start{
+			{`{"skillOverrides":{"simplify":"name-only"}}`, false, nil},
+			{`{"skillOverrides":{"simplify":"name-only"}}`, false, "name-only"},
+			{"", true, "name-only"},
+			{"", false, nil},
+		}},
+		{"a skill, after a Mate start that could not read the file", claude, "skillOverrides", []start{
+			{`{}`, false, nil},
+			{"{", true, "{"},
+			{`{"skillOverrides":{"simplify":"name-only"}}`, false, nil},
+		}},
+		{"the editor's Git", code, "git.enabled", []start{
+			{`{"git.enabled":false}`, false, nil},
+			{`{"git.enabled":false}`, false, false},
+			{`{"git.enabled":true}`, true, false},
+			{"", false, nil},
+		}},
+		{"a file zcp could not read", claude, "effortLevel", []start{{"{", true, "{"}, {`{"effortLevel":"max"}`, true, nil}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("ZCP_VSCODE", "true")
+			home := t.TempDir()
+			t.Chdir(home) // the workspace is "ws" below it
+			for i, s := range tt.starts {
+				if s.saved != "" {
+					putConfig(t, home, tt.path, s.saved)
+				}
+				env := adapters.Env{
+					BaseDir: home, Home: home, VSCodeWorkDir: "ws", RT: runtime.Info{InContainer: true, MateEnabled: s.mate},
+					CommandRunner: func(string, ...string) error { return nil },
+				}
+				err := adapters.NewClaude().ContainerInit(env)
+				if s.want == "{" {
+					if got := configText(t, home, tt.path); err == nil || got != "{" {
+						t.Errorf("start %d: error %v, the file holds %q", i+1, err, got)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatalf("start %d: %v", i+1, err)
+				}
+				got := parseConfig(t, tt.path, configText(t, home, tt.path)).(map[string]any)[tt.key]
+				if skills, ok := got.(map[string]any); ok {
+					got = skills["simplify"]
+				}
+				if got != s.want {
+					t.Errorf("start %d: %s = %v, want %v", i+1, tt.key, got, s.want)
+				}
+			}
+		})
+	}
+}

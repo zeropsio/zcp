@@ -62,7 +62,7 @@ var allowedImports = map[string]internalImports{
 	"auth":       {imports: "hq mate platform runtime", tests: "ops"},
 	// Layer 3: workflow decides, ops acts; neither imports the other, tools or authoring.
 	"workflow":          {imports: "capture content hq httpc knowledge platform runtime schema topology"},
-	"ops":               {imports: "auth devsup hq httpc mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
+	"ops":               {imports: "auth content devsup hq httpc mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
 	"ops/bundle":        {imports: "devsup ops/wiring platform recipe schema topology", tests: "preprocess"},
 	"ops/git":           {imports: "platform"},
 	"ops/inventory":     {imports: "platform"},

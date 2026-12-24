@@ -455,7 +455,7 @@ func generateMCPConfig(baseDir string, _ runtime.Info) error {
 	}
 
 	path := filepath.Join(baseDir, ".mcp.json")
-	return adapters.EditJSONFile(path, func(data map[string]any) error {
+	return adapters.EditSecretJSONFile(path, func(data map[string]any) error {
 		if err := ensureObjectShape(path, data, "mcpServers"); err != nil {
 			return err
 		}
@@ -551,7 +551,11 @@ func generateCursorProjectConfig(baseDir string, _ runtime.Info) error {
 		}
 	}
 	for _, f := range files {
-		if err := adapters.EditJSONFile(f.path, f.edit); err != nil {
+		write := adapters.EditJSONFile
+		if f.path == mcpPath { // Its zerops entry can hold ZCP_API_KEY, as .mcp.json's can.
+			write = adapters.EditSecretJSONFile
+		}
+		if err := write(f.path, f.edit); err != nil {
 			return err
 		}
 	}

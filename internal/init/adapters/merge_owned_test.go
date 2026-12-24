@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// witness: internal/init/adapters/merge.go | return content.RewriteManagedFile(path, → text, _ := os.ReadFile(path); _ = os.Remove(path); _ = os.WriteFile(path, text, 0o644); return content.RewriteManagedFile(path,
+// witness: internal/init/adapters/merge.go | return rewrite(path, → text, _ := os.ReadFile(path); _ = os.Remove(path); _ = os.WriteFile(path, text, 0o644); return rewrite(path,
 func TestEditJSONFile_OFSETTINGS_ModeAndLinkStay(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

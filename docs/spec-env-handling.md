@@ -222,7 +222,8 @@ first DB query, user debugs upstream of the actual cause.
 
 ### 6.4 Atomic write + advisory lock
 
-Writes use temp-file + rename (`.env.tmp.<pid>` → `.env`). Concurrent
+Writes use temp-file + rename (`.env.tmp-<n>` → `.env`). A new `.env` is 0600; one that exists keeps
+its mode, and a link stays a link. A key saved into it after the comparison refuses the write, as in §6.2. Concurrent
 regens (rare but possible — two CLI invocations) serialize via advisory
 lock at `.zcp/state/locks/dotenv-<setup>.lock` (flock-style; auto-released
 on process exit).

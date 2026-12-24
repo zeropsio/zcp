@@ -173,6 +173,16 @@ const rewriteTries = 3
 // the file as it is. When a save comes in between, change runs again on what was
 // saved, so both stay.
 func RewriteManagedFile(path string, change func(old []byte) ([]byte, error)) error {
+	return rewriteFile(path, 0o644, change)
+}
+
+// RewriteSecretFile is RewriteManagedFile for a file that can hold a key or a
+// password: one it creates is readable by its owner only.
+func RewriteSecretFile(path string, change func(old []byte) ([]byte, error)) error {
+	return rewriteFile(path, 0o600, change)
+}
+
+func rewriteFile(path string, created os.FileMode, change func(old []byte) ([]byte, error)) error {
 	for try := 1; ; try++ {
 		old, err := readIfAny(path)
 		if err != nil {
@@ -185,7 +195,7 @@ func RewriteManagedFile(path string, change func(old []byte) ([]byte, error)) er
 		if old != nil && bytes.Equal(old, text) {
 			return nil
 		}
-		if err = ReplaceManagedFile(path, text, old); !errors.Is(err, errChangedMeanwhile) || try == rewriteTries {
+		if err = replaceRead(path, text, old, created); !errors.Is(err, errChangedMeanwhile) || try == rewriteTries {
 			return err
 		}
 	}
@@ -196,7 +206,11 @@ func RewriteManagedFile(path string, change func(old []byte) ([]byte, error)) er
 // again just before the rename and left as it is when it no longer holds
 // expect: a save made meanwhile wins over the rewrite (errChangedMeanwhile).
 func ReplaceManagedFile(path string, text, expect []byte) error {
-	return replaceFile(path, text, func(target string) error {
+	return replaceRead(path, text, expect, 0o644)
+}
+
+func replaceRead(path string, text, expect []byte, created os.FileMode) error {
+	return replaceFile(path, text, created, func(target string) error {
 		now, err := readIfAny(target)
 		if err != nil {
 			return err
@@ -210,11 +224,11 @@ func ReplaceManagedFile(path string, text, expect []byte) error {
 
 // replaceFile puts text in place of path through a temporary file in the same
 // directory and a rename, so a failed write (a full disk) leaves the file as it
-// was. The file keeps its mode; a new one is 0644. A link is written at the
+// was. The file keeps its mode; a new one gets created. A link is written at the
 // file it leads to and stands. A device (a link to /dev/null) is written as it
 // is. check, if any, can still stop the rename.
-func replaceFile(path string, text []byte, check func(target string) error) error {
-	target, mode, err := writtenFile(path)
+func replaceFile(path string, text []byte, created os.FileMode, check func(target string) error) error {
+	target, mode, err := writtenFile(path, created)
 	if err != nil {
 		return err
 	}
@@ -225,7 +239,8 @@ func replaceFile(path string, text []byte, check func(target string) error) erro
 	if dir == "" {
 		dir = "."
 	}
-	tmp, err := os.CreateTemp(dir, "."+name+"-*")
+	// A secret left by a crash must match the person's ignore rules: .env.tmp-1.
+	tmp, err := os.CreateTemp(dir, "."+strings.TrimPrefix(name, ".")+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -251,14 +266,14 @@ func replaceFile(path string, text []byte, check func(target string) error) erro
 const maxLinks = 40
 
 // writtenFile is the file a write to path reaches, through every link, and its
-// mode. The file may not exist yet, which filepath.EvalSymlinks refuses. The
+// mode, created when there is none. The file may not exist yet, which filepath.EvalSymlinks refuses. The
 // folder of a relative link stays unresolved: only the kernel knows what ".."
 // means behind a linked folder.
-func writtenFile(path string) (string, os.FileMode, error) {
+func writtenFile(path string, created os.FileMode) (string, os.FileMode, error) {
 	for range maxLinks {
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) {
-			return path, 0o644, nil
+			return path, created, nil
 		}
 		if err != nil {
 			return "", 0, err

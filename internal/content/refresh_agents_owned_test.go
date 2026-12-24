@@ -9,7 +9,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/content/refresh_agents.go | target, mode, err := writtenFile(path) → target, mode, err := path, os.FileMode(0o644), error(nil)
+// witness: internal/content/refresh_agents.go | target, mode, err := writtenFile(path, created) → target, mode, err := path, created, error(nil)
 func TestReplaceManagedFile_RALINK_WritesWhereTheLinkLeads(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

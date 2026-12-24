@@ -393,7 +393,7 @@ flag off means
 | `zcp init` output | not one extra line — the step is not even registered (§2.1) |
 | readiness marker | not written |
 | git | untouched; zcp writes no `.gitignore` in any configuration (§6) |
-| code-server settings | a missing or empty file gets the template, byte for byte, and from then on it is the person's — no `"git.enabled": false` (§6.8), which every `zcp init` outside a Mate removes, a person's own `false` too, so a container whose flag is turned off converges back |
+| code-server settings | a missing or empty file gets the template, byte for byte, and from then on it is the person's — no `"git.enabled": false` (§6.8), which `zcp init` outside a Mate removes once, so a container whose flag is turned off converges back and a person's own `false` stays |
 
 `zcp init` is the reconciler for all of it, and it converges **both** directions: turning the flag
 off and restarting is a supported operation, not a state zcp only knows how to enter.
@@ -5487,7 +5487,7 @@ Code follows it through `CLAUDE.md`'s `@AGENTS.md`; OpenCode's config lists the 
 conversation, a crewmate's too, through the link `~/.codex/AGENTS.md`; the Mate server links a second
 account's Codex home to it at its next start), and `CLAUDE.md` the include
 of `AGENTS.md`. zcp writes those two files only to create a missing one or, once, to put that line in place
-of the old ZCP managed block, keeping every line outside it and leaving a file saved meanwhile as saved
+of the old ZCP managed block or of the include of itself in a `CLAUDE.md` that `AGENTS.md` links to, keeping every other line and leaving a file saved meanwhile as saved
 (`internal/content/mate_rules_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md`). Outside a Mate the
 managed block stays. The rules file belongs to the container's user and is read-only, so an agent that saves its own
 instructions to `~/.codex/AGENTS.md` is refused instead of changing every agent's rules; an agent that changes the

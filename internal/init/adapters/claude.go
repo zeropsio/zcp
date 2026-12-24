@@ -164,22 +164,29 @@ func upsertClaudeServer(data map[string]any) error {
 }
 
 // configureClaudeSettings brings zcp's entries into ~/.claude/settings.json: the
-// template's always, a Mate's skillOverrides where a skill has none. Of what an
-// older start left there, the effortLevel "max" zcp once set goes, and outside a
-// Mate so do its skillOverrides.
+// template's always, a Mate's skillOverrides where a skill has none. What an
+// older start left there is taken away once, because a person can choose the same
+// value later: the effortLevel "max" that zcp once set, and outside a Mate its
+// skillOverrides. The renderer (tui) stays the template's: the sign-in that
+// Zerops drives in the terminal reads the classic screen.
 func configureClaudeSettings(env Env) error {
 	own, err := renderClaudeSettings(env.RT.MateEnabled)
 	if err != nil {
 		return err
 	}
-	return editSettings(filepath.Join(env.Home, ".claude", "settings.json"), own, func(data, own map[string]any) {
-		if data["effortLevel"] == "max" {
+	oldEffort, skillLines := env.once("claude-old-effort"), env.once("claude-skill-lines")
+	if err := skillLines.reopenInMate(env); err != nil {
+		return err
+	}
+	takeEffort, takeSkills := oldEffort.open(), skillLines.open()
+	err = editSettings(filepath.Join(env.Home, ".claude", "settings.json"), own, func(data, own map[string]any) {
+		if takeEffort && data["effortLevel"] == "max" {
 			delete(data, "effortLevel")
 		}
 		skills := objectAt(data, "skillOverrides")
 		if zcps, ok := own["skillOverrides"].(map[string]any); ok {
 			fillMissing(skills, zcps)
-		} else {
+		} else if takeSkills {
 			maps.DeleteFunc(skills, func(name string, value any) bool { return value == any(mateSkillOverrides[name]) })
 		}
 		maps.Copy(data, own)
@@ -188,6 +195,10 @@ func configureClaudeSettings(env Env) error {
 			delete(data, "skillOverrides")
 		}
 	})
+	if err != nil {
+		return err
+	}
+	return errors.Join(oldEffort.done(), skillLines.doneOutsideMate(env))
 }
 
 // mateSkillOverrides is how a Mate's Claude Code lists the skills it brings
@@ -300,9 +311,9 @@ func claudeProjectEntry() map[string]any {
 //
 // Both files start as zcp's templates and are the person's from then on: VS Code
 // deletes the key of a setting a person resets, so a key that is missing later
-// is a choice. Only git.enabled stays zcp's, in both directions
-// (mateGitSetting). A file that cannot be edited, one with comments among them,
-// stays as it is with a warning.
+// is a choice. Only git.enabled stays zcp's (mateGitSetting): off in a Mate, and
+// taken away once after the Mate is turned off. A file that cannot be edited, one
+// with comments among them, stays as it is with a warning.
 func configureVSCode(env Env) error {
 	vsDir := env.VSCodeWorkDir
 	if vsDir == "" {
@@ -318,16 +329,23 @@ func configureVSCode(env Env) error {
 		return err
 	}
 	settingsPath := filepath.Join(env.Home, ".local", "share", "code-server", "User", "settings.json")
+	gitSwitch := env.once("editor-git-switch")
+	gitErr := gitSwitch.reopenInMate(env)
+	takeGit := gitSwitch.open()
+	gitErr = errors.Join(gitErr, editSettings(settingsPath, settings, func(data, own map[string]any) {
+		startWith(data, own)
+		if takeGit && data["git.enabled"] == false {
+			delete(data, "git.enabled")
+		}
+		if off, mate := own["git.enabled"]; mate {
+			data["git.enabled"] = off
+		}
+	}))
+	if gitErr == nil {
+		gitErr = gitSwitch.doneOutsideMate(env)
+	}
 	if err := errors.Join(
-		editSettings(settingsPath, settings, func(data, own map[string]any) {
-			startWith(data, own)
-			if data["git.enabled"] == false {
-				delete(data, "git.enabled")
-			}
-			if off, mate := own["git.enabled"]; mate {
-				data["git.enabled"] = off
-			}
-		}),
+		gitErr,
 		editSettings(filepath.Join(vsDir, ".vscode", "terminals.json"), terminals, startWith),
 	); err != nil {
 		fmt.Fprintf(os.Stderr, "    (warning: VS Code settings not updated: %v)\n", err)
@@ -386,7 +404,7 @@ const mateGitSetting = `"git.enabled": false`
 // renderVSCodeSettings returns code-server's user settings: the
 // vscode-settings.json template verbatim, plus mateGitSetting when
 // ZCP_MATE_ENABLED is on. Outside a Mate configureVSCode takes that setting out
-// again — the OFF direction of the mate gate (docs/spec-mate.md §2.0). Changing the user
+// once — the OFF direction of the mate gate (docs/spec-mate.md §2.0). Changing the user
 // settings needs no BootstrapExtVersion bump: they are not part of an
 // extension.
 func renderVSCodeSettings(mateEnabled bool) (string, error) {
@@ -572,7 +590,7 @@ func readExtensionsIndex(indexPath string) ([]map[string]any, error) {
 // `zcp init` would churn it. A pre-existing index that is not a valid JSON
 // array is left untouched (parse error returned, no write).
 func upsertExtensionsIndex(indexPath, extID, extVersion, relativeLocation, extDir string) error {
-	return editFile(indexPath, func(raw []byte) (*[]map[string]any, error) {
+	return editFile(indexPath, content.RewriteManagedFile, func(raw []byte) (*[]map[string]any, error) {
 		entries, err := decodeJSON[[]map[string]any](raw)
 		return &entries, err
 	}, encodeJSON, func(entries *[]map[string]any) error {

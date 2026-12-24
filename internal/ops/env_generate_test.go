@@ -1716,3 +1716,78 @@ func TestGenerateDotenv_PreviewDiff_OldSecretNeverEchoed(t *testing.T) {
 		t.Errorf("modified to = %v, want the new plain values in clear", to)
 	}
 }
+
+// witness: internal/ops/env_generate.go | content.RewriteSecretFile(path, func(old []byte) → content.RewriteManagedFile(path, func(old []byte)
+func TestGenerateDotenv_EGFILE_ModeAndLinkStay(t *testing.T) {
+	t.Parallel()
+	mock := platform.NewMock().
+		WithProject(&platform.Project{ID: "p1", Name: "test", Status: "ACTIVE"}).
+		WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE")}})
+	for _, tt := range []struct {
+		name, link string
+		mode       os.FileMode // of the file before; 0: there is none
+		want       os.FileMode
+	}{
+		{"a new file", "", 0, 0o600},
+		{"a file its group reads", "", 0o640, 0o640},
+		{"a link", "shared", 0o644, 0o644},
+		{"a link to no file yet", "shared", 0, 0o600},
+	} {
+		dir := t.TempDir()
+		sink := filepath.Join(dir, ".env")
+		target := sink
+		if err := os.WriteFile(filepath.Join(dir, "zerops.yaml"), []byte("zerops:\n  - setup: app\n    run:\n      envVariables:\n        APP_NAME: new\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if tt.link != "" {
+			target = filepath.Join(dir, tt.link)
+			if err := os.Symlink(tt.link, sink); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tt.mode != 0 {
+			if err := errors.Join(os.WriteFile(target, []byte("APP_NAME=old\n"), 0o600), os.Chmod(target, tt.mode)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := EnvGenerateDotenv(context.Background(), mock, "p1", "app", dir, EnvGenerateDotenvOptions{}); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if got, _ := os.Readlink(sink); got != tt.link {
+			t.Errorf("%s: the link reads %q, want %q", tt.name, got, tt.link)
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if info.Mode().Perm() != tt.want {
+			t.Errorf("%s: mode %o, want %o", tt.name, info.Mode().Perm(), tt.want)
+		}
+		if text, _ := os.ReadFile(target); !strings.Contains(string(text), "APP_NAME=new") {
+			t.Errorf("%s: the file holds %q", tt.name, text)
+		}
+	}
+}
+
+// witness: internal/ops/env_generate.go | if len(unowned) > 0 && !force { → if false {
+func TestWriteDotenv_EGSAVED_KeySavedMeanwhileRefuses(t *testing.T) {
+	t.Parallel()
+	plan := &EnvPlan{Keys: []EnvKey{{Key: "APP_NAME", Value: "new"}}}
+	const saved = "APP_NAME=old\nMINE=1\n"
+	for _, tt := range []struct {
+		force bool
+		want  string
+	}{{false, saved}, {true, "APP_NAME=new\n"}} {
+		path := filepath.Join(t.TempDir(), "sink")
+		if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		unowned, err := writeDotenv(path, plan, []byte("APP_NAME=new\n"), tt.force)
+		if err != nil || (len(unowned) == 1 && unowned[0] == "MINE") == tt.force {
+			t.Errorf("force %v: unowned %v, error %v", tt.force, unowned, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != tt.want {
+			t.Errorf("force %v: the file holds %q, want %q", tt.force, got, tt.want)
+		}
+	}
+}

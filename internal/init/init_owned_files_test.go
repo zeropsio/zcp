@@ -374,7 +374,7 @@ func TestSSHConfig_OFSSH_PersonsPartStays(t *testing.T) {
 
 // witness: internal/init/init.go | adapters.EnsureArrayContains(data, rule, "permissions", "allow") → data["permissions"] = map[string]any{"allow": []any{rule}}
 func TestSettingsLocal_OFLOCAL_PersonsPermissionsStay(t *testing.T) {
-	t.Parallel()
+	t.Setenv("HOME", t.TempDir()) // the start also writes the shell's aliases
 	const own = "{\n  \"permissions\": {\n    \"allow\": [\n      \"mcp__zerops__*\"\n    ]\n  }\n}\n"
 	for _, tt := range []struct{ name, before, want string }{
 		{"no file", "", own},
@@ -408,6 +408,39 @@ func TestSettingsLocal_OFLOCAL_PersonsPermissionsStay(t *testing.T) {
 			}
 			if string(got) != tt.want {
 				t.Errorf("%s, start %d: %s\nwant %s", tt.name, start, got, tt.want)
+			}
+		}
+	}
+}
+
+// witness: internal/init/init.go | return adapters.EditSecretJSONFile(path, → return adapters.EditJSONFile(path,
+func TestRun_OFKEY_NewFileForTheKeyIsPrivate(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // the start also writes the shell's aliases
+	for _, before := range []os.FileMode{0, 0o644} {
+		dir := t.TempDir()
+		want := map[string]os.FileMode{".mcp.json": 0o600, ".cursor/mcp.json": 0o600, ".cursor/cli.json": 0o644}
+		if before != 0 {
+			for path := range want {
+				want[path] = before
+				full := filepath.Join(dir, path)
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte("{}"), before); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
+			t.Fatal(err)
+		}
+		for path, mode := range want {
+			info, err := os.Stat(filepath.Join(dir, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != mode {
+				t.Errorf("%s was %o, is %o, want %o", path, before, info.Mode().Perm(), mode)
 			}
 		}
 	}
