@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net"
 	"net/http"
@@ -464,15 +465,34 @@ func labListing(dir string) map[string]labFileStamp {
 	return files
 }
 
+// seenIn is what dir held after a process last ran there, or in the directory
+// beside it that was renamed to dir since.
+func (g *labGit) seenIn(dir string) map[string]labFileStamp {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if seen, ok := g.seen[dir]; ok {
+		return seen
+	}
+	for was, seen := range g.seen {
+		if _, err := os.Stat(was); !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(dir, was+".") {
+			continue
+		}
+		moved := map[string]labFileStamp{}
+		for path, stamp := range seen {
+			moved[dir+strings.TrimPrefix(path, was)] = stamp
+		}
+		return moved
+	}
+	return nil
+}
+
 // written names, with their content's digest, the files the case wrote
 // in dirs since a process last ran there: git's answer may depend on them,
 // and git's own files are no part of a replayed run.
 func (g *labGit) written(dirs []string) string {
 	var out []string
 	for _, dir := range dirs {
-		g.mu.Lock()
-		seen := g.seen[dir]
-		g.mu.Unlock()
+		seen := g.seenIn(dir)
 		for path, stamp := range labListing(dir) {
 			if was, ok := seen[path]; ok && was.size == stamp.size && was.mod.Equal(stamp.mod) &&
 				(was.sum == "" || was.sum == labSum(path)) {
