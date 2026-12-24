@@ -441,7 +441,7 @@ func stageTargetOf(repo *hq.MateRepo, tip string) string {
 // until then, and a held one's next stand-up names the Update.
 func stageWithoutCommit(host string, repos []hq.MateRepo) string {
 	if slices.ContainsFunc(repos, func(repo hq.MateRepo) bool { return repo.Landing }) {
-		return host + " waits for a change that is still landing: its merge reached some of its repositories and not all. Merge again on that change finishes it; then zerops_standup builds " + host + " or says what it still waits for"
+		return host + " waits for a change that is still landing: its merge has not reached all of its repositories. If it stopped, Merge again on that change finishes it; once it landed or is closed, zerops_standup builds " + host + " or says what it still waits for"
 	}
 	return host + " is held (After merge: Only manually) with no commit to run: Update on its merged app builds it"
 }

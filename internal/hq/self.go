@@ -148,7 +148,7 @@ type MateRepo struct {
 	// (docs/spec-mate.md §2.8e Main's preview); read it through Stage.
 	StageHead StageHead `json:"stageHead,omitzero"`
 	// Landing is HQ's word that the repository's main waits for a change to
-	// land whole: its merge reached some of its repositories and not all. No
+	// land whole: its merge runs, or reached some of its repositories and not all. No
 	// delivery moves it, so ask it of a read made for the question.
 	Landing bool `json:"landing,omitempty"`
 }
