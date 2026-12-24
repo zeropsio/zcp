@@ -305,9 +305,8 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 				break
 			}
 			if result.Outcome == hq.PreviewBuildPassed {
-				if !r.builtTrees(ctx, result.Repos) {
-					result.Outcome = hq.PreviewBuildUnavailable
-					result.Reason = "the built tree could not be read"
+				if unread := r.builtTrees(ctx, result.Repos); unread != "" {
+					result.Outcome, result.Reason = hq.PreviewBuildUnavailable, unread
 					break
 				}
 				r.deleteUntaken(ctx, bindings)
@@ -611,11 +610,14 @@ func (s pinnedSource) Open(ctx context.Context, repository, _ string) (ops.Commi
 // builtTrees fills each repository's built tree into repos: the tree a part
 // of it read, else its head merged onto its main read once now (a repository
 // none of whose parts the build ran). The recipe repository builds no part
-// and is reported with its head alone (docs/spec-mate.md §2.8a.6). False
-// when one cannot be read, and for a finish that names no repository.
-func (r *previewRun) builtTrees(ctx context.Context, repos []hq.FinishRepo) bool {
+// and is reported with its head alone (docs/spec-mate.md §2.8a.6). It answers
+// why the build cannot pass, "" when every tree is filled: one that cannot be
+// read, one the change left without the zerops.yaml its main has, or a finish
+// that names no repository.
+func (r *previewRun) builtTrees(ctx context.Context, repos []hq.FinishRepo) string {
+	const unread = "the built tree could not be read"
 	if len(repos) == 0 {
-		return false
+		return unread
 	}
 	for i := range repos {
 		if !hasPreviewBuilds(repos[i].Repo) {
@@ -623,17 +625,33 @@ func (r *previewRun) builtTrees(ctx context.Context, repos []hq.FinishRepo) bool
 		}
 		tree := r.trees[repos[i].Repo]
 		if source := r.merged[repos[i].Repo]; tree == "" && source != nil {
-			if opened, err := source.Open(ctx, r.app+"/"+repos[i].Repo, ""); err == nil {
+			opened, err := source.Open(ctx, r.app+"/"+repos[i].Repo, "")
+			var unconfigured *ops.MissingDeployConfigError
+			switch {
+			case err == nil:
 				_ = opened.Archive.Close()
 				tree = opened.Tree
+			case errors.As(err, &unconfigured):
+				merged := unconfigured.Tree
+				// Nothing builds from a repository whose main has no
+				// configuration either, and its merge was read.
+				own, _ := repoOf(r.repos, repos[i].Repo)
+				main, err := r.plain.Open(ctx, r.app+"/"+repos[i].Repo, own.Main)
+				switch {
+				case err == nil:
+					_ = main.Archive.Close()
+					return previewReason("the change removes the zerops.yaml of the repository " + repos[i].Repo)
+				case errors.As(err, &unconfigured):
+					tree = merged
+				}
 			}
 		}
 		if tree == "" {
-			return false
+			return unread
 		}
 		repos[i].BuiltTree = tree
 	}
-	return true
+	return ""
 }
 
 // previewView is one read of the project's services and which of them are

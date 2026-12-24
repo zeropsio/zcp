@@ -1589,6 +1589,7 @@ type reviewTestSource struct {
 	yaml       string
 	devServers string
 	err        error
+	repository string // app/code when empty
 }
 
 const reviewTestTree = "cccccccccccccccccccccccccccccccccccccccc"
@@ -1597,7 +1598,7 @@ func (s reviewTestSource) Open(_ context.Context, repository, _ string) (ops.Com
 	if s.err != nil {
 		return ops.CommitSource{}, s.err
 	}
-	if repository != "app/code" {
+	if repository != cmp.Or(s.repository, "app/code") {
 		return ops.CommitSource{}, errors.New("wrong repository")
 	}
 	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, DevServersJSON: s.devServers, Archive: io.NopCloser(strings.NewReader(""))}, nil
@@ -4171,7 +4172,7 @@ func TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree(t *te
 	t.Parallel()
 	run := previewRun{trees: map[string]string{"code": twoReposCodeTree, "web": twoReposWebTree}}
 	result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(previewTwoReposState().Mate.PreviewBuilds[0]), Outcome: hq.PreviewBuildPassed, Parts: []hq.PreviewBuildPart{}}
-	if !run.builtTrees(t.Context(), result.Repos) {
+	if run.builtTrees(t.Context(), result.Repos) != "" {
 		t.Fatal("the built trees were not read")
 	}
 	body, err := json.Marshal(result)

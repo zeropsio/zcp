@@ -2682,7 +2682,10 @@ settles an empty part set in the Take. The recipe repository `group`, which a ch
 touches (§2.8b B-10), is one of the build's repositories but builds no part: the take names its head
 and `main` as any repository's, and the finish reports it with its head and no built tree, so the
 Accepted version freezes `group`'s head beside the code repositories' and Merge lands exactly it
-(`TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree`).
+(`TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree`). A code repository with no
+`zerops.yaml`, on its `main` or with the change, builds no part either, and its built tree is that
+merge's; a change that removes the one its `main` has does not pass
+(`TestPreviewFinish_RBGroup_ARepositoryWithNoZeropsYamlHasABuiltTree`).
 `TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain`,
 `TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain`,
 `TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree`.

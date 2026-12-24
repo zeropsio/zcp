@@ -2,6 +2,8 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,7 +40,7 @@ func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *test
 
 	run := previewRun{trees: map[string]string{"code": twoReposCodeTree}}
 	result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(build), Outcome: hq.PreviewBuildPassed, Parts: []hq.PreviewBuildPart{}}
-	if !run.builtTrees(t.Context(), result.Repos) {
+	if run.builtTrees(t.Context(), result.Repos) != "" {
 		t.Fatal("the built trees were not read: the recipe repository, which builds no part, held the pass back")
 	}
 	body, err := json.Marshal(result)
@@ -48,6 +50,40 @@ func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *test
 	want := `"repos":[{"repo":"code","head":"` + twoReposCodeHead + `","builtTree":"` + twoReposCodeTree + `"},{"repo":"group","head":"` + groupHead + `"}]`
 	if !strings.Contains(string(body), want) {
 		t.Fatalf("Finish = %s, want %s", body, want)
+	}
+}
+
+// RB-NOYAML — A code repository with no zerops.yaml builds no part, and the
+// Finish names the tree of its head merged onto its main all the same. A
+// change that removes the zerops.yaml its main has, and a tree or a main HQ did
+// not serve, hold the pass back.
+// witness: internal/tools/review_build_run.go | tree = merged → tree = merged[:0]
+// witness: internal/tools/review_build_run.go | return previewReason("the change removes → tree = merged //
+func TestPreviewFinish_RBNoYaml_ARepositoryWithNoZeropsYamlHasABuiltTree(t *testing.T) {
+	t.Parallel()
+	build := hq.PreviewBuild{ID: "build-1", Repos: []hq.BuildRepo{{Repo: "code", Head: twoReposCodeHead}, {Repo: "web", Head: twoReposWebHead}}}
+	none := fmt.Errorf("review source: %w", &ops.MissingDeployConfigError{Tree: twoReposWebTree})
+	unanswered := &ops.PreviewFetchError{Err: errors.New("no answer")}
+	const unread = "the built tree could not be read"
+	for _, tc := range []struct {
+		name         string
+		merged, main ops.DeploySource
+		tree, want   string
+	}{
+		{"neither has a zerops.yaml", reviewTestSource{err: none}, reviewTestSource{err: &ops.MissingDeployConfigError{Tree: twoReposWebMain}}, twoReposWebTree, ""},
+		{"the change removes it", reviewTestSource{err: none}, reviewTestSource{repository: "app/web", yaml: "zerops: []"}, "", "the change removes the zerops.yaml of the repository web"},
+		{"the merge was not served", reviewTestSource{err: unanswered}, reviewTestSource{err: none}, "", unread},
+		{"main was not served", reviewTestSource{err: none}, reviewTestSource{err: unanswered}, "", unread},
+	} {
+		run := previewRun{app: "app", trees: map[string]string{"code": twoReposCodeTree}, repos: twoReposTaken,
+			plain: tc.main, merged: map[string]ops.DeploySource{"web": tc.merged}}
+		repos := previewFinishRepos(build)
+		if got := run.builtTrees(t.Context(), repos); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+		if repos[1].BuiltTree != tc.tree {
+			t.Errorf("%s: built tree = %q, want %q", tc.name, repos[1].BuiltTree, tc.tree)
+		}
 	}
 }
 
