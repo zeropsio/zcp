@@ -289,7 +289,7 @@ func TestEditMount_WD5_DevOrLeaseButNotPool(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/workflow_develop_dev_pool.go | editEnvelope.Phase, editEnvelope.WorkSession = workflow.PhaseDevelopEdit, nil → editEnvelope.Phase, editEnvelope.WorkSession = workflow.PhaseDevelopActive, nil
+// witness: internal/tools/workflow_develop_dev_pool.go | envelope.Phase, envelope.WorkSession = workflow.PhaseDevelopEdit, nil → envelope.Phase, envelope.WorkSession = workflow.PhaseDevelopActive, nil
 func TestEditBriefing_WD6_ResynthesizesEditAtoms(t *testing.T) {
 	t.Parallel()
 	corpus := []workflow.KnowledgeAtom{
@@ -311,7 +311,7 @@ func TestEditBriefing_WD6_ResynthesizesEditAtoms(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/workflow_develop_dev_pool.go | editEnvelope.Services = editAtomServices(envelope, scope) → editEnvelope.Services = envelope.Services
+// witness: internal/tools/workflow_develop_dev_pool.go | envelope.Services = editAtomServices(envelope, scope) → _ = editAtomServices(envelope, scope)
 func TestEditAtoms_WD10_UseTheEditScope(t *testing.T) {
 	t.Parallel()
 	leases := []workflow.LeaseSnapshot{{Alias: "pool-1", Pool: "pool", State: ops.LeaseStateHeld}}
@@ -518,21 +518,40 @@ func TestEditCheckout_WD9_UsesTheMountedPath(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/workflow_develop_dev_pool.go | if mate { → if !mate {
+// witness: internal/tools/workflow_develop_dev_pool.go | if !envelope.Mate { → if envelope.Mate {
 func TestPoolOnlyBriefing_WD14_SelectsThePlacementGuidance(t *testing.T) {
 	t.Parallel()
+	corpus, err := workflow.LoadAtomCorpus()
+	if err != nil {
+		t.Fatalf("load atoms: %v", err)
+	}
+	const loop, everyday, page = "**The loop**", "### Edit the code", `zerops_knowledge uri="zerops://atoms/develop-dev-pool-mate"`
 	for _, tt := range []struct {
-		name string
-		mate bool
-		want string
+		name          string
+		mate          bool
+		want, without []string
 	}{
-		{"standalone", false, "develop-dev-pool"},
-		{"mate", true, "develop-dev-pool-mate"},
+		{"standalone", false, []string{loop}, []string{everyday, page}},
+		{"mate", true, []string{everyday, page}, []string{loop}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := devPoolBriefingAtomID(tt.mate); got != tt.want {
-				t.Errorf("pool-only guidance = %q, want %q", got, tt.want)
+			env := workflow.StateEnvelope{Phase: workflow.PhaseIdle, Environment: workflow.EnvContainer, Mate: tt.mate,
+				Services: []workflow.ServiceSnapshot{{Hostname: "webpool", TypeVersion: "swarm@1", RuntimeClass: topology.RuntimePool}}}
+			guidance, err := devPoolBriefingGuidance(env, []string{"webpool"}, corpus)
+			if err != nil {
+				t.Fatalf("guidance: %v", err)
+			}
+			text := strings.Join(guidance, "\n")
+			for _, want := range tt.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("lacks %q:\n%s", want, text)
+				}
+			}
+			for _, not := range tt.without {
+				if strings.Contains(text, not) {
+					t.Errorf("says %q:\n%s", not, text)
+				}
 			}
 		})
 	}

@@ -5,9 +5,9 @@ phases: [develop-active, develop-edit]
 mate: [in]
 runtimes: [pool]
 environments: [container]
-multiService: aggregate
+reference: true
 pointer-atoms: [develop-mate-accept]
-title: "A part's dev pool — lease a container, work, push, open a draft, release"
+title: "A part's dev pool: its leases, a part that calls another, a branch across several parts, parallel work, a sleeping pool"
 references-fields: [ops.DeployResult.Warnings, ops.LeaseView.Reused, ops.LeaseView.DevServers, ops.LeaseSyncMember.UnwatchedServers, ops.LeaseView.Idle, ops.LeaseIdle.Next, tools.leaseToolResult.Warm, ops.LeaseView.NotAnswering]
 ---
 

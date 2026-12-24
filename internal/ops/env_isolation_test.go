@@ -2,10 +2,47 @@ package ops
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
+
+// witness: internal/ops/env.go | if err := refuseOpenPool(hostname, → if err := refuseOpenPool("", "", ""); false && refuseOpenPool(hostname,
+// witness: internal/ops/import.go | if err := refuseOpenPools(doc); err != nil { → if err := refuseOpenPools(nil); err != nil {
+// witness: internal/ops/env_isolation.go | value = item["value"] → value = item["content"]
+func TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject(t *testing.T) {
+	t.Parallel()
+	services := []platform.ServiceStack{
+		{ID: "svc-1", Name: "webpool", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
+		{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@18"}},
+	}
+	for _, tc := range []struct {
+		name, host, typ, rules string
+		refused                bool
+	}{
+		{"open pool", "webpool", "swarm@1", "none", true},
+		{"open pool that blocks one service", "webpool", "swarm@1", "none -service@api", true},
+		{"pool shared with one service", "webpool", "swarm@1", "service service@api", false},
+		{"open database", "db", "postgresql@18", "none", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := platform.NewMock().WithServices(services)
+			_, err := EnvSet(context.Background(), client, "proj", tc.host, false, []string{"envIsolation=" + tc.rules}, nil)
+			if refused := err != nil && strings.Contains(err.Error(), "ADMIN_TOKEN"); refused != tc.refused {
+				t.Errorf("env set: err = %v, refused want %v", err, tc.refused)
+			}
+			for _, field := range []string{"envIsolation: " + tc.rules, "vault:\n      envIsolation: " + tc.rules, "envSecrets:\n      envIsolation: {value: " + tc.rules + "}"} {
+				doc := "services:\n  - hostname: " + tc.host + "\n    type: " + tc.typ + "\n    " + field + "\n"
+				_, err := Import(context.Background(), platform.NewMock(), "proj", doc, "", false, "")
+				if refused := err != nil && strings.Contains(err.Error(), "ADMIN_TOKEN"); refused != tc.refused {
+					t.Errorf("import of\n%s\nerr = %v, refused want %v", doc, err, tc.refused)
+				}
+			}
+		})
+	}
+}
 
 // witness: internal/ops/env_isolation.go | return strings.Join(append(rules, grant), " "), false, false → return grant, false, false
 func TestAdmitContainerToProjectEnv_ProjectNotAdmittingTheContainer_GainsItKeepingEveryOtherRule(t *testing.T) {

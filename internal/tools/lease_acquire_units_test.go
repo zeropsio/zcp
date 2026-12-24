@@ -6,6 +6,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // witness: internal/tools/lease.go | return s.URL != "" }) { → return s.URL == "" }) {
@@ -49,5 +50,40 @@ func TestLeaseAcquireNext_LAReleases_AMateIsToldZcpReleases(t *testing.T) {
 				t.Errorf("says zcp releases it = %t, want %t:\n%s", !tc.want, tc.want, next)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/lease.go | strings.Join(aliases, ", ")) + leasePartsCallNext → strings.Join(aliases, ", "))
+// witness: internal/tools/lease.go | read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool-mate\" → read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool\"
+func TestLeaseAcquireNext_LAPartsCall_SaysWhereACallBetweenPartsIsDeclared(t *testing.T) {
+	t.Parallel()
+	one := []ops.LeaseView{{Alias: "webpool-1", Pool: "webpool"}}
+	two := []ops.LeaseView{{Alias: "webpool-1", Pool: "webpool"}, {Alias: "apipool-1", Pool: "apipool"}}
+	for _, tc := range []struct {
+		name   string
+		views  []ops.LeaseView
+		inMate bool
+		want   bool
+	}{
+		{"one lease in a Mate", one, true, false},
+		{"two leases in a Mate", two, true, true},
+		{"two leases elsewhere", two, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			next := leaseAcquireNext(tc.views, tc.inMate)
+			if got := strings.Contains(next, "its own pool setup's run.envVariables"); got != tc.want {
+				t.Errorf("says where a call is declared = %t, want %t:\n%s", got, tc.want, next)
+			}
+		})
+	}
+	corpus, err := workflow.LoadAtomCorpus()
+	if err != nil {
+		t.Fatalf("load atoms: %v", err)
+	}
+	_, id, _ := strings.Cut(leasePartsCallNext, "zerops://atoms/")
+	id, _, _ = strings.Cut(id, "\"")
+	if body, _, fetchable := workflow.LookupReferenceAtomBody(corpus, id); !fetchable || !strings.Contains(body, "**A part that calls another.**") {
+		t.Errorf("the page %q the line names lacks its section", id)
 	}
 }

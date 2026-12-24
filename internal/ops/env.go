@@ -381,6 +381,14 @@ func envSet(
 	if err != nil {
 		return nil, err
 	}
+	for _, p := range pairs {
+		if p.Key != envIsolationKey {
+			continue
+		}
+		if err := refuseOpenPool(hostname, svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, p.Value); err != nil {
+			return nil, err
+		}
+	}
 
 	// Per-var upsert — NOT a whole-file replace. The service env-file PUT
 	// replaces every userData record, silently dropping vars the caller didn't

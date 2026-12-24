@@ -17,16 +17,9 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// developDevPoolAtomID is the atom carrying a part's dev-pool loop: lease a
-// container, work in it, push, sync, release.
+// developDevPoolAtomID is the dev-pool loop as a project without a Mate reads
+// it: lease a container, work in it, push, sync, release.
 const developDevPoolAtomID = "develop-dev-pool"
-
-func devPoolBriefingAtomID(mate bool) string {
-	if mate {
-		return "develop-dev-pool-mate"
-	}
-	return developDevPoolAtomID
-}
 
 // editBriefing derives the same copy and change facts as where, but renders
 // every selected copy and the edit atoms rather than the turn's short line.
@@ -71,12 +64,9 @@ func readEditBriefing(ctx context.Context, client platform.Client, projectID, st
 	if !read {
 		missing = nil
 	}
-	editEnvelope := envelope
-	editEnvelope.Phase, editEnvelope.WorkSession = workflow.PhaseDevelopEdit, nil
-	editEnvelope.Services = editAtomServices(envelope, scope)
-	matches, err := workflow.Synthesize(editEnvelope, corpus)
+	matches, err := editAtoms(envelope, scope, corpus)
 	if err != nil {
-		return editBriefingContent{}, fmt.Errorf("synthesize edit guidance: %w", err)
+		return editBriefingContent{}, err
 	}
 	var lines []string
 	if !read {
@@ -99,6 +89,17 @@ func composeEditGuidance(envelope workflow.StateEnvelope, corpus []workflow.Know
 	}
 	matches = workflow.ComposeUnderBudget(matches, corpus, max(budget, 0))
 	return append(workflow.BodiesOf(matches), lines...)
+}
+
+// editAtoms is the guidance of an edit of the services scope names.
+func editAtoms(envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom) ([]workflow.MatchedRender, error) {
+	envelope.Phase, envelope.WorkSession = workflow.PhaseDevelopEdit, nil
+	envelope.Services = editAtomServices(envelope, scope)
+	matches, err := workflow.Synthesize(envelope, corpus)
+	if err != nil {
+		return nil, fmt.Errorf("synthesize edit guidance: %w", err)
+	}
+	return matches, nil
 }
 
 // editAtomServices binds service-specific edit atoms to the targets named by
@@ -314,12 +315,9 @@ func devPoolLeaseCall(pools []string) string {
 	return fmt.Sprintf(`zerops_lease action="acquire" pools=%s repo="<https clone url>" branch="<branch>"`, workflow.ListArg(pools))
 }
 
-// renderDevPoolBriefing answers a develop start whose scope names only Swarm
-// pools, or one in a project whose only runtimes are pools
-// (docs/spec-workflows.md §8 DP-29). It opens no work session — develop
-// deploys and verifies runtime services, and a pool's work is a lease — and
-// answers with the envelope as status reads it, the dev-pool loop, and the
-// acquire as the next step.
+// renderDevPoolBriefing answers a develop start devPoolStart sends to its pools
+// (docs/spec-workflows.md §8 DP-29): no work session, the envelope as status
+// reads it, how a pool is worked on, and the acquire as the next step.
 func renderDevPoolBriefing(ctx context.Context, engine *workflow.Engine, client platform.Client, projectID string, rt runtime.Info, pools []string) *mcp.CallToolResult {
 	envelope, err := workflow.ComputeEnvelope(ctx, client, engine.StateDir(), projectID, rt, time.Now(),
 		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout)...)
@@ -330,20 +328,33 @@ func renderDevPoolBriefing(ctx context.Context, engine *workflow.Engine, client 
 	if err != nil {
 		return convertError(wrapStageErr("Load knowledge atoms", err), WithRecoveryStatus())
 	}
-	guidance := []string{devPoolBriefingLead(pools)}
-	if body := atomBody(corpus, devPoolBriefingAtomID(envelope.Mate)); body != "" {
-		guidance = append(guidance, body)
+	guidance, err := devPoolBriefingGuidance(envelope, pools, corpus)
+	if err != nil {
+		return convertError(wrapStageErr("Dev pool briefing", err), WithRecoveryStatus())
 	}
 	plan := workflow.Plan{Primary: workflow.LeaseAcquireAction(pools)}
 	return briefingResult(workflow.Response{Envelope: envelope, Guidance: guidance, Plan: &plan})
 }
 
-// devPoolBriefingLead heads the dev-pool briefing: why no session opened, and
-// what to do with a pool that turns out to be an app's.
+// devPoolBriefingGuidance is a pool's loop, whole outside a Mate; in one it is
+// the edit guidance every other answer of the Mate gives.
+func devPoolBriefingGuidance(envelope workflow.StateEnvelope, pools []string, corpus []workflow.KnowledgeAtom) ([]string, error) {
+	lead := devPoolBriefingLead(pools)
+	if !envelope.Mate {
+		return []string{lead, atomBody(corpus, developDevPoolAtomID)}, nil
+	}
+	matches, err := editAtoms(envelope, pools, corpus)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{lead}, workflow.BodiesOf(matches)...), nil
+}
+
+// devPoolBriefingLead says why no session opened, and which pool is no dev
+// pool at all.
 func devPoolBriefingLead(pools []string) string {
-	list := strings.Join(pools, ", ")
 	return fmt.Sprintf("### No develop session — %s: work in a lease\n\n"+
 		"No develop session was opened: develop deploys and verifies runtime services, and nothing deploys or verifies a pool itself. "+
-		"A part's dev pool is worked on in a container leased on the work's branch — acquire it (Next below), then work, commit, sync and release in it as the loop below says. "+
-		"A pool an app calls with `${<pool>_API_TOKEN}` is that app's infrastructure, not a dev pool: leave it to the app, as a lease takes one of its containers.\n", list)
+		"A part's dev pool is worked on in a container leased on the work's branch — acquire it (Next below), then work in it. "+
+		"A pool an app calls with `${<pool>_API_TOKEN}` is that app's infrastructure, not a dev pool: leave it to the app, as a lease takes one of its containers.\n", strings.Join(pools, ", "))
 }

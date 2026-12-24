@@ -36,7 +36,7 @@ func TestReferenceAtoms_PointersResolve(t *testing.T) {
 
 	var refCount int
 	for _, atom := range corpus {
-		if !atom.Reference {
+		if !atom.Fetchable() {
 			continue
 		}
 		refCount++

@@ -53,7 +53,7 @@ func TestAtomCrossRefContract(t *testing.T) {
 			if !ok {
 				continue // missing target: TestAtomReferencesAtomsIntegrity owns this
 			}
-			if tgt.Reference {
+			if tgt.Fetchable() {
 				t.Errorf("atom %q has a references-atoms (content-dependency) edge to %q, but %q is reference:true (pointer-rendered — its body is NOT in the payload). A content dependency cannot point at a deferred body. Either inline the load-bearing fact into %q and drop the edge, or — if %q only needs %q for on-demand depth — move it to pointer-atoms.",
 					atom.ID, ref, ref, atom.ID, atom.ID, ref)
 			}
@@ -67,7 +67,7 @@ func TestAtomCrossRefContract(t *testing.T) {
 					atom.ID, ptr)
 				continue
 			}
-			if !tgt.Reference {
+			if !tgt.Fetchable() {
 				t.Errorf("atom %q has a pointer-atoms (on-demand depth) edge to %q, but %q is NOT reference:true (it renders inline). A pointer points at deferred depth; an inline target should be a references-atoms content dependency (or no edge).",
 					atom.ID, ptr, ptr)
 				continue

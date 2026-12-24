@@ -134,14 +134,8 @@ func Synthesize(envelope StateEnvelope, corpus []KnowledgeAtom) ([]MatchedRender
 	// bodies imply identical instructions (no per-host context lost).
 	seen := make(map[string]struct{}, len(pendings))
 	for _, p := range pendings {
-		if p.atom.Reference {
-			// Pointer-render: a reference atom that survived axis filtering
-			// emits a one-line on-demand-fetch stub instead of its body. The
-			// body stays in the corpus (single owner) and resolves via
-			// zerops_knowledge uri="zerops://atoms/<id>" (the unified pull
-			// retrieval). One stub per atom regardless of how many services
-			// matched — the stub carries no per-service substitution, so
-			// service identity is irrelevant.
+		if p.atom.pointsIn(envelope.Mate) {
+			// One pointer per atom: it names no service, however many matched.
 			body := referenceStub(p.atom)
 			key := p.atom.ID + "\x00" + body
 			if _, dup := seen[key]; dup {
@@ -235,18 +229,8 @@ func atomIDHeader(id string) string {
 	return fmt.Sprintf("=== %s ===\n", id)
 }
 
-// referenceStub renders a `reference: true` atom as a one-line pointer
-// instead of its body. The stub names the topic (atom.Title) and the exact
-// on-demand fetch that returns the full body. Format is stable so callers
-// (goldens, coverage pins, the agent) can recognize a pointer-rendered atom.
-//
-// The fetch is the unified pull retrieval (spec-knowledge-architecture.md §4):
-// `zerops_knowledge uri="zerops://atoms/<id>"` resolves via the tool-layer
-// adapter (LookupReferenceAtomBody against the same embedded corpus). It
-// ALWAYS resolves for reference atoms — TestReferenceAtoms_PointersResolve
-// guarantees every Reference atomId is fetchable (no dead pointer, the
-// masking-fallback failure mode) and envelope-substitution-free (so the
-// placeholder-free fetch is safe).
+// referenceStub is a fetchable atom as one line: its topic and the call that
+// returns its body (LookupReferenceAtomBody).
 func referenceStub(atom KnowledgeAtom) string {
 	return fmt.Sprintf("**%s** — pull on demand: `zerops_knowledge uri=\"zerops://atoms/%s\"`",
 		atom.Title, atom.ID)

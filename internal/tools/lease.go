@@ -765,7 +765,7 @@ func leaseAcquireNext(views []ops.LeaseView, inMate bool) string {
 	case inMate && len(views) == 1:
 		next = fmt.Sprintf("%s is yours: zcp releases it when its Draft's accepting build passes, or when the Draft is merged or dropped. Release it yourself only for work you give up: zerops_lease action=release lease=%s.", views[0].Alias, views[0].Alias)
 	case inMate:
-		next = fmt.Sprintf("%s are yours: zcp releases them when their Draft's accepting build passes, or when the Draft is merged or dropped. Release one yourself only for work you give up: zerops_lease action=release lease=<alias>.", strings.Join(aliases, ", "))
+		next = fmt.Sprintf("%s are yours: zcp releases them when their Draft's accepting build passes, or when the Draft is merged or dropped. Release one yourself only for work you give up: zerops_lease action=release lease=<alias>.", strings.Join(aliases, ", ")) + leasePartsCallNext
 	case len(views) == 1:
 		next = fmt.Sprintf("The container is yours until you release it: zerops_lease action=release lease=%s.", views[0].Alias)
 	default:
@@ -779,6 +779,11 @@ func leaseAcquireNext(views []ops.LeaseView, inMate bool) string {
 	}
 	return next + leaseDevServersNext(views) + leaseDraftNext(views) + leaseParkedNext(views) + " zerops_lease action=status shows every lease."
 }
+
+// leasePartsCallNext is where one part's call to another is declared, said when
+// a branch takes several: a call written elsewhere works in the copy and fails
+// in the Preview or in another Mate.
+const leasePartsCallNext = " A part calls another through a value in its own pool setup's run.envVariables that names the other's stage (API_URL: http://<stage>:<port>); zcp points it at this branch's copy. Before you add or change one, read zerops_knowledge uri=\"zerops://atoms/develop-dev-pool-mate\", 'A part that calls another'."
 
 // leaseDraftNext names, for each lease an acquire took that runs no preview
 // server yet, the port its dev server starts on and the Draft address the

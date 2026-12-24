@@ -3,14 +3,57 @@ package ops
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // envIsolationKey is the project's own variable-sharing rule list, an entry
 // the platform creates with every project (default `service`).
 const envIsolationKey = "envIsolation"
+
+// refuseOpenPool refuses rules that share a pool's variables with the whole
+// project: its API_TOKEN runs commands in every container of the pool, its
+// ADMIN_TOKEN takes one from its holder.
+func refuseOpenPool(hostname, serviceType, rules string) error {
+	if !topology.IsPoolType(serviceType) || !slices.Contains(strings.Fields(rules), "none") {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("%s none on pool %s gives every service of the project its API_TOKEN and ADMIN_TOKEN, so nothing was changed", envIsolationKey, hostname),
+		fmt.Sprintf("Leave it out. An app that needs the pool's token names it in its own zerops.yaml run.envVariables: POOL_TOKEN: ${%s_API_TOKEN}.", hostname))
+}
+
+// refuseOpenPools is refuseOpenPool over an import's services. Zerops reads
+// the rules beside the service's other fields or among its variables.
+func refuseOpenPools(doc map[string]any) error {
+	services, _ := doc["services"].([]any)
+	for _, raw := range services {
+		svc, _ := raw.(map[string]any)
+		hostname, _ := svc["hostname"].(string)
+		serviceType, _ := svc["type"].(string)
+		blocks := []string{"vault", "envVariables", "envSecrets"}
+		rules := make([]any, 0, 1+len(blocks))
+		rules = append(rules, svc[envIsolationKey])
+		for _, block := range blocks {
+			vars, _ := svc[block].(map[string]any)
+			value := vars[envIsolationKey]
+			if item, ok := value.(map[string]any); ok {
+				value = item["value"]
+			}
+			rules = append(rules, value)
+		}
+		for _, r := range rules {
+			text, _ := r.(string)
+			if err := refuseOpenPool(hostname, serviceType, text); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // EnvIsolationAdmission is what AdmitContainerToProjectEnv found and did.
 type EnvIsolationAdmission struct {

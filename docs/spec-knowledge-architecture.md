@@ -98,7 +98,7 @@ list owns it.
 | **PULL** | `zerops_knowledge` (query / briefing / scope / recipe / **uri**) — the ONE retrieval path | reference depth the agent fetches on demand |
 | **PERSISTENT** | written to the workspace at `zcp init` (`agents_*.md`) | env-topology context that must survive across sessions |
 
-**An atom may carry its body inline (PUSH) or as a pointer (PULL).** The `delivery = inline | pointer` attribute (today's `reference:true`) chooses. A pointer-rendered atom is delivered *via the pull tier* — see §3.3 + §4.
+**An atom may carry its body inline (PUSH) or as a pointer (PULL).** The `delivery = inline | pointer` attribute (`reference: true`, or `mate` for a pointer in a Mate's answers only) chooses. A pointer-rendered atom is delivered *via the pull tier* — see §3.3 + §4.
 
 **PUSH and PULL name the repo's config file as the repo keeps it.** Content says `zerops.yaml` or `zerops.yml` freely; once zcp has read a dev repo (the parts read, `ops.PartsSignal.ConfigFile`), every `zerops_workflow` and `zerops_knowledge` text names that repo's file, so an agent is never told a name its repo does not use (`TestRepoConfigFile_AnAgentIsOnlyEverToldTheReposOwnConfigFileName`). A deploy reply names it only in the text zcp writes there — the failure classification and the suggestion drawn from it; build logs, platform and zcli errors and URLs keep the name their writer used (`TestRepoConfigFile_ADeployReplyKeepsBuildLogsAndErrorsAsWritten`, `TestClassifyDeployFailure_NamesTheReposConfigFile_QuotedLogTextKeepsItsOwn`).
 
@@ -120,7 +120,7 @@ The `references-atoms` / `pointer-atoms` contract (`atom_crossref_contract_test.
 
 Within the **runtime audience** (§3.0) there is exactly **one** "fetch a curated document by key" operation: `zerops_knowledge`. Before this unification there were two — `zerops_knowledge uri=` for knowledge docs and a bespoke develop-atom action for reference atoms — the same operation on two corpora. **(Achieved, Phase 1.)**
 
-**Model:** `zerops_knowledge` is the single runtime pull retrieval. Reference atoms are addressable as `zerops://atoms/<id>` and fetched through it. The tool-layer adapter resolves `zerops://atoms/` against the atom corpus — and **only for `reference:true` atoms**: inline atoms carry `{hostname}`/`{stage-hostname}` placeholders that are substituted at synthesis time, so exposing them via raw fetch would leak unsubstituted tokens. The bespoke develop-atom action is deleted. The atom `pointer` stub emits `zerops_knowledge uri="zerops://atoms/<id>"`.
+**Model:** `zerops_knowledge` is the single runtime pull retrieval. Reference atoms are addressable as `zerops://atoms/<id>` and fetched through it. The tool-layer adapter resolves `zerops://atoms/` against the atom corpus — and **only for fetchable atoms** (`reference: true` or `mate`): the others carry `{hostname}`/`{stage-hostname}` placeholders that are substituted at synthesis time, so exposing them via raw fetch would leak unsubstituted tokens. The bespoke develop-atom action is deleted. The atom `pointer` stub emits `zerops_knowledge uri="zerops://atoms/<id>"`.
 
 This keeps **separate authoring models** (atoms hand-authored + state-composed; knowledge docs synced/embedded + searched) while unifying the **pull surface** the runtime agent sees.
 

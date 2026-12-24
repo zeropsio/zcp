@@ -57,7 +57,7 @@ func TestKnowledgeTool_AtomURI_AllReferenceAtomsResolve(t *testing.T) {
 
 	var refCount int
 	for _, atom := range corpus {
-		if !atom.Reference {
+		if !atom.Fetchable() {
 			continue
 		}
 		refCount++
@@ -92,7 +92,7 @@ func TestKnowledgeTool_AtomURI_RejectsInline(t *testing.T) {
 	// atoms; scanning the corpus avoids hard-coding an atom that may be renamed.
 	var inlineID string
 	for _, atom := range corpus {
-		if !atom.Reference {
+		if !atom.Fetchable() {
 			inlineID = atom.ID
 			break
 		}

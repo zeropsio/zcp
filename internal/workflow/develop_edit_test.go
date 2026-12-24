@@ -163,6 +163,8 @@ func TestEditBriefing_IG6_SelectsThePoolLoop(t *testing.T) {
 }
 
 // witness: internal/content/atoms/develop-dev-pool.md | mate: [outside] → mate: [in]
+// witness: internal/content/atoms/develop-dev-pool-pitfalls.md | reference: mate → reference: true
+// witness: internal/content/atoms/develop-dev-pool-mate.md | reference: true → reference: false
 func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 	t.Parallel()
 	corpus, err := LoadAtomCorpus()
@@ -190,38 +192,19 @@ func TestPoolBriefing_IG7_UsesThePlacementGuidance(t *testing.T) {
 				t.Errorf("pool guidance outside=%v mate=%v, want %v, %v", outside, inside, tt.outside, tt.inside)
 			}
 			if !tt.mate {
+				if pitfalls, _, _ := LookupReferenceAtomBody(corpus, "develop-dev-pool-pitfalls"); !strings.Contains(strings.Join(BodiesOf(matches), "\n"), pitfalls) {
+					t.Error("outside a Mate the pool's pitfalls are not said whole")
+				}
 				return
 			}
-			for _, match := range matches {
-				if match.AtomID != "develop-dev-pool-mate" {
-					continue
+			rendered := strings.Join(BodiesOf(matches), "\n")
+			for _, id := range []string{"develop-dev-pool-mate", "develop-dev-pool-pitfalls", "develop-mate-pages"} {
+				if !strings.Contains(rendered, "pull on demand: `zerops_knowledge uri=\"zerops://atoms/"+id+"\"`") {
+					t.Errorf("the answer names no page %s:\n%s", id, rendered)
 				}
-				body := strings.Join(strings.Fields(match.Body), " ")
-				for _, instruction := range []string{
-					"pass `base` with `main` or the chosen `change` and `version`",
-					"For new work pass `place`: `grouping` `same-draft:<N>`",
-					"answers `requested.start`: do what its `nextActions` says.",
-					"`candidates.start` with no Draft open, call acquire with `ask`",
-					"On `requested.start`, say one sentence and end your turn.",
-				} {
-					if !strings.Contains(body, instruction) {
-						t.Errorf("Mate pool briefing is missing starting guidance %q", instruction)
-					}
+				if body, found, fetchable := LookupReferenceAtomBody(corpus, id); !found || !fetchable || body == "" {
+					t.Errorf("the page %s cannot be read", id)
 				}
-				_, stage, ok := strings.Cut(match.Body, "**A change's previews.**")
-				if !ok {
-					t.Fatal("Mate pool guidance has no stage section")
-				}
-				stage, _, ok = strings.Cut(stage, "**A pool or stage that is not built.**")
-				if !ok {
-					t.Fatal("Mate pool guidance has no unbuilt section after stage")
-				}
-				if !strings.Contains(stage, `zerops_knowledge uri="zerops://atoms/develop-mate-accept"`) || strings.Contains(stage, "zerops_deploy") {
-					t.Errorf("Mate Preview guidance lacks the one reference or offers a deploy: %s", stage)
-				}
-			}
-			if body, found, reference := LookupReferenceAtomBody(corpus, "develop-mate-accept"); !found || !reference || body == "" {
-				t.Error("Mate Preview guidance points to an unreadable atom")
 			}
 		})
 	}

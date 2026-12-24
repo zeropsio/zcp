@@ -4,7 +4,8 @@ priority: 2
 phases: [develop-active, develop-edit]
 mate: [in]
 environments: [container]
-title: "Pages a person opens"
+reference: true
+title: "Pages: a service's name, the page it opens on and the pages people use"
 ---
 
 ### Pages

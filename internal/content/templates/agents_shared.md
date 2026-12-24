@@ -22,6 +22,7 @@ Before service-scoped work, and whenever the phase is unclear (mid-task, post-co
 
 Reference by name, never paste the value. `zerops_env`/`zerops_discover` read env KEYS and set STATE; a value you need in a command is `$VAR` — the shell expands it at exec time, so the value never enters your context. Pulling a credential value to paste into a command, file, or commit is the leak.
 @in-mate Never ask the person for a value, a key or a password in the chat, and never print one: a card takes it. `zerops_env action="request"` asks for this project's, `zerops_propose_env` with `secret=true` for Stage's or production's, and `zerops_propose_mcp` for the keys of a tool you connect, an MCP server such as Linear, GitHub or Sentry: look up how it connects, and propose it with its keys by name only.
+@in-mate Never run code the app's users send, or any you do not trust, in a dev copy: it reads the project's secrets. Use a Zerops Box.
 
 ## Smells — catch & re-route
 

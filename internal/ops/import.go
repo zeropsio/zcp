@@ -108,6 +108,9 @@ func Import(
 			"Check YAML syntax",
 		)
 	}
+	if err := refuseOpenPools(doc); err != nil {
+		return nil, err
+	}
 	// Read before markServiceSecrets moves envSecrets into vault, so each
 	// key is named where the person wrote it.
 	redacted := RedactedValues(doc)

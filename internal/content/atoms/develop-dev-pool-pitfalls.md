@@ -5,7 +5,8 @@ phases: [develop-active, develop-edit]
 runtimes: [pool]
 environments: [container]
 multiService: aggregate
-title: "A part's dev pool — its data, containers and pitfalls"
+reference: mate
+title: "A part's dev pool: its database, image and dependencies, memory and process limits, tokens"
 references-fields: [ops.LeaseView.Reused, ops.LeaseView.Idle, tools.leaseToolResult.Warm, ops.LeaseView.NotAnswering]
 ---
 

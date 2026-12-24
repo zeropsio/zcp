@@ -292,11 +292,8 @@ func fetchDirective(uri string) string {
 // gains no dependency on internal/workflow; the tools layer already imports
 // both.
 //
-// ONLY reference:true atoms resolve. An inline atom's body carries
-// {hostname}/{stage-hostname} placeholders substituted at synthesis; exposing
-// its raw body here would leak unsubstituted tokens to the agent. The
-// reference/inline distinction is the safety boundary — inline atoms reach the
-// agent only through Synthesize (PUSH), never this pull URI.
+// Only a fetchable atom resolves: another's raw body holds envelope
+// placeholders, which only Synthesize fills.
 func resolveAtomURI(id string) *mcp.CallToolResult {
 	corpus, err := workflow.LoadAtomCorpus()
 	if err != nil {
@@ -305,14 +302,14 @@ func resolveAtomURI(id string) *mcp.CallToolResult {
 			fmt.Sprintf("Load knowledge atoms: %v", err),
 			""), WithRecoveryStatus())
 	}
-	body, found, isReference := workflow.LookupReferenceAtomBody(corpus, id)
+	body, found, fetchable := workflow.LookupReferenceAtomBody(corpus, id)
 	if !found {
 		return convertError(platform.NewPlatformError(
 			platform.ErrFileNotFound,
 			fmt.Sprintf("No atom for uri %q", "zerops://atoms/"+id),
 			"Use the exact id from a pointer in the workflow response (the stub shows `uri=\"zerops://atoms/<id>\"`)."), WithRecoveryStatus())
 	}
-	if !isReference {
+	if !fetchable {
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("Atom %q is delivered inline, not by URI", id),

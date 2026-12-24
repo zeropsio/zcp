@@ -29,17 +29,11 @@ type KnowledgeAtom struct {
 	Title    string
 	Body     string
 
-	// Reference marks an atom whose body is REFERENCE depth (platform
-	// mechanics the agent consults at a specific decision, not spine it
-	// reads top-to-bottom). Synthesize pointer-renders these as a one-line
-	// stub naming the topic + the on-demand fetch; the full body stays in
-	// the corpus (single owner) and resolves via the unified pull retrieval
-	// `zerops_knowledge uri="zerops://atoms/<id>"`. Keeps first-call
-	// guidance lean without losing recoverability. A Reference atom MUST be
-	// envelope-substitution-free ({hostname}/{stage-hostname}/{project-name})
-	// because the raw body is returned by the fetch without a live envelope;
-	// agent-filled survivors like {port} are fine (identical in both paths).
-	Reference bool
+	// Reference renders the atom as a one-line pointer in every envelope,
+	// ReferenceInMate only in a Mate's; the body is then read on demand
+	// (Fetchable), raw, so it holds no envelope placeholder.
+	Reference       bool
+	ReferenceInMate bool
 
 	// ReferencesFields lists Go struct fields in pkg.Type.Field form
 	// (e.g. ops.DeployResult.Status) that this atom cites from response
@@ -49,18 +43,18 @@ type KnowledgeAtom struct {
 	// ReferencesAtoms lists atom IDs this atom has a CONTENT dependency on —
 	// its body relies on that atom's body being present in the SAME rendered
 	// payload (a consolidated topic, a shared definition). Cross-ref contract
-	// (P0c): a content dependency MUST target an INLINE atom (Reference==false)
-	// — depending on a pointer-rendered body is incoherent (the pull fetch
+	// (P0c): a content dependency MUST target an atom that renders INLINE
+	// beside it — depending on a pointer-rendered body is incoherent (the pull fetch
 	// returns one raw body, not a transitive bundle). Validated by
 	// TestAtomReferencesAtomsIntegrity (existence) + TestAtomCrossRefContract
 	// (target is inline). For an on-demand DEPTH pointer, use PointerAtoms.
 	ReferencesAtoms []string
-	// PointerAtoms lists reference (Reference==true) atom IDs this atom points
+	// PointerAtoms lists the fetchable (Fetchable) atom IDs this atom points
 	// at for ON-DEMAND DEPTH — the body does not need that content to be
 	// actionable; the agent fetches it via `zerops_knowledge uri="zerops://atoms/<id>"`
 	// only if it wants the extra detail. The cross-ref twin of ReferencesAtoms:
 	// pointers target DEFERRED atoms, content-deps target inline atoms. Validated
-	// by TestAtomCrossRefContract (target exists + is Reference==true + the
+	// by TestAtomCrossRefContract (target exists + is fetchable + the
 	// pointer is resolvable: the target co-renders under the source's axes,
 	// or the source body carries the explicit canonical pull URI).
 	PointerAtoms []string
@@ -464,24 +458,19 @@ var validAtomEnumValues = map[string]map[string]struct{}{
 }
 
 // validScalarEnumValues maps scalar (non-list) frontmatter keys to their
-// closed value sets. `multiService` is currently the only scalar enum
-// axis — `aggregate` is the single allowed non-empty value (empty means
-// per-service render, the legacy default). Validated alongside list-axis
-// enums so a typo in the value (e.g. `multiService: aggreate`) fails the
-// build instead of silently rendering as default.
+// closed value sets, so a typo (`multiService: aggreate`) fails the build
+// instead of rendering as the default.
 //
 //nolint:gochecknoglobals // immutable lookup table
 var validScalarEnumValues = map[string]map[string]struct{}{
 	"multiService": {
 		"aggregate": {},
 	},
-	// reference is a scalar bool attribute (NOT an axis): true → the atom is
-	// pointer-rendered as a one-line on-demand-fetch stub instead of inlining
-	// its body. Validated like multiService so a typo (`reference: tru`)
-	// fails the build loudly rather than silently rendering inline.
+	// reference is no axis: it says where a matching atom is a pointer.
 	"reference": {
 		"true":  {},
 		"false": {},
+		"mate":  {},
 	},
 }
 
@@ -578,27 +567,24 @@ func LookupAtomBody(corpus []KnowledgeAtom, id string) string {
 	return ""
 }
 
-// LookupReferenceAtomBody resolves an atom by ID for the unified pull
-// retrieval (`zerops_knowledge uri="zerops://atoms/<id>"`, spec
-// spec-knowledge-architecture.md §4). The three return signals are distinct
-// because the tool adapter must report each differently:
-//
-//   - found && isReference  → body is safe to return raw. Reference atoms are
-//     pinned envelope-substitution-free by TestReferenceAtoms_PointersResolve,
-//     so the placeholder-free fetch returns exactly what the agent should see.
-//   - found && !isReference → the atom EXISTS but is INLINE: its body carries
-//     {hostname}/{stage-hostname}/{project-name} placeholders substituted at
-//     synthesis time. Returning the raw body would leak unsubstituted tokens,
-//     so the adapter MUST reject this URI. Inline atoms reach the agent only
-//     through Synthesize (PUSH), never through the pull URI.
-//   - !found                → no atom with that ID.
-//
-// Lives beside LookupAtomBody so the TestNoProductionAtomBodyReads discipline
-// test allows the .Body access at this single chokepoint.
-func LookupReferenceAtomBody(corpus []KnowledgeAtom, id string) (body string, found, isReference bool) {
+// Fetchable reports whether the atom is a pointer in some envelope, so its raw
+// body is served by zerops_knowledge uri="zerops://atoms/<id>".
+func (a KnowledgeAtom) Fetchable() bool {
+	return a.Reference || a.ReferenceInMate
+}
+
+// pointsIn reports whether the atom renders as a pointer in a Mate's envelope
+// (mate) or in any other.
+func (a KnowledgeAtom) pointsIn(mate bool) bool {
+	return a.Reference || (mate && a.ReferenceInMate)
+}
+
+// LookupReferenceAtomBody resolves the atom a pointer names. The caller refuses
+// one found but not fetchable: its raw body holds envelope placeholders.
+func LookupReferenceAtomBody(corpus []KnowledgeAtom, id string) (body string, found, fetchable bool) {
 	for _, a := range corpus {
 		if a.ID == id {
-			return a.Body, true, a.Reference
+			return a.Body, true, a.Fetchable()
 		}
 	}
 	return "", false, false
@@ -621,11 +607,12 @@ func ParseAtom(content string) (KnowledgeAtom, error) {
 	}
 
 	atom := KnowledgeAtom{
-		ID:        fields["id"],
-		Title:     fields["title"],
-		Body:      strings.TrimSpace(contentpkg.StripAxisMarkers(body)),
-		Priority:  atomPriority(fields["priority"]),
-		Reference: strings.TrimSpace(fields["reference"]) == "true",
+		ID:              fields["id"],
+		Title:           fields["title"],
+		Body:            strings.TrimSpace(contentpkg.StripAxisMarkers(body)),
+		Priority:        atomPriority(fields["priority"]),
+		Reference:       fields["reference"] == "true",
+		ReferenceInMate: fields["reference"] == "mate",
 		Axes: AxisVector{
 			Phases:               parsePhases(fields["phases"]),
 			Modes:                parseModes(fields["modes"]),
