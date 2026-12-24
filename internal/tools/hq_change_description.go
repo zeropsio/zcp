@@ -988,19 +988,24 @@ func titleIn(state hq.MateState, number int) string {
 }
 
 // handoverTiers is what a hand-over (ask) of change number on branch writes to
-// the tiers: the parts it takes out (handoverRemoval), then the variables it
-// brings (handoverValues), with both lines in order. A refusal ends with what
-// the hand-over wrote before it: callerLines, then the removal's line.
+// the tiers: the entries of the changes it includes (handoverIncludes), the
+// parts it takes out (handoverRemoval), then the variables it brings
+// (handoverValues), with their lines in order. A refusal ends with what the
+// hand-over wrote before it: callerLines, then those lines.
 func handoverTiers(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, httpClient ops.HTTPDoer, rt runtime.Info, work serverWork, target changeTarget, state hq.MateState, number int, branch string, ask *handoverAsk, callerLines []string) (draftCarry, error) {
-	removal, err := handoverRemoval(ctx, hqc, deps.StateDir, target, state, number, branch, ask)
+	included, err := handoverIncludes(ctx, hqc, target, state, number, branch, ask)
 	if err != nil {
 		return draftCarry{}, refusedAfter(err, callerLines)
 	}
+	removal, err := handoverRemoval(ctx, hqc, deps.StateDir, target, state, number, branch, ask)
+	if err != nil {
+		return draftCarry{}, refusedAfter(err, append(callerLines, included.line))
+	}
 	carry, err := handoverValues(ctx, deps, httpClient, rt, work, target, state, number, branch, ask)
 	if err != nil {
-		return draftCarry{}, refusedAfter(err, append(callerLines, removal.line))
+		return draftCarry{}, refusedAfter(err, append(callerLines, included.line, removal.line))
 	}
-	carry.line = removal.line + carry.line
+	carry.line = included.line + removal.line + carry.line
 	return carry, nil
 }
 
@@ -1021,7 +1026,7 @@ func refusedAfter(err error, written []string) error {
 func afterWords(lines []string) string {
 	var said strings.Builder
 	for _, line := range lines {
-		said.WriteString(prefixed(" ", strings.TrimSpace(line)))
+		said.WriteString(spaced(strings.TrimSpace(line)))
 	}
 	return said.String()
 }
@@ -1040,7 +1045,7 @@ func handoverValues(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTP
 	if carry.head != "" {
 		ask.Heads[hq.RecipeRepo] = carry.head
 	}
-	carry.line = prefixed(" ", carry.line)
+	carry.line = spaced(carry.line)
 	return carry, nil
 }
 

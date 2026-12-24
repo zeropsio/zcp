@@ -82,7 +82,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 	if err != nil {
 		return previewPrepared{}, fmt.Errorf("read services: %w", err)
 	}
-	var added map[string]*platform.ServiceStack
+	var standIns map[string]previewStandIn
 	if build.State == hq.PreviewBuildBuilding {
 		if len(build.Parts) == 0 {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: the taken part set is missing")
@@ -94,9 +94,9 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			mains[r.Repo] = r.Main
 		}
 		// Every part the take recorded stays: each has one result, and a
-		// part whose main's preview is gone fails the read.
-		if added, _, err = previewStandIns(ctx, d, work.app, parts, metas, services, build.Repos); err != nil {
-			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
+		// caller whose main's preview is gone fails the read.
+		if standIns, err = previewStandIns(ctx, prepared.values, work.app, parts, metas, services, build.Repos); err != nil {
+			return previewPrepared{}, fmt.Errorf("read the parts that run no stage yet: %w", err)
 		}
 	} else {
 		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas, prepared.mains)
@@ -105,29 +105,27 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
 		}
 		heads := previewQueuedRepos(read, build)
-		var unbuilt map[string]bool
-		if added, unbuilt, err = previewStandIns(ctx, d, work.app, all, metas, services, heads); err != nil {
-			return previewPrepared{}, fmt.Errorf("read the parts this change adds: %w", err)
+		if standIns, err = previewStandIns(ctx, prepared.values, work.app, all, metas, services, heads); err != nil {
+			return previewPrepared{}, fmt.Errorf("read the parts that run no stage yet: %w", err)
 		}
 		in := ops.Affecting{Stated: build.Selection}
 		for _, r := range heads {
 			in.Touched = append(in.Touched, r.Repo)
 		}
 		for _, part := range all {
-			if added[part.Part] != nil {
+			if standIns[part.Part].changes {
 				in.Added = append(in.Added, hq.PartRef{Repo: part.Repo, Part: part.Part})
 			}
 		}
 		prepared.asked, prepared.all = in, nil
 		for _, part := range all {
 			ref := hq.PartRef{Repo: part.Repo, Part: part.Part}
-			elsewhere, out := unbuilt[part.Part]
-			switch {
-			case elsewhere:
-				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: another Draft adds it, and it runs no preview yet", part.Part, part.Repo))
-				continue
-			case out && !in.Changed(ref):
-				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: its pool runs and no stage of it does", part.Part, part.Repo))
+			standIn, unborn := standIns[part.Part]
+			if unborn && !in.Changed(ref) {
+				standIn.out = cmp.Or(standIn.out, "its pool runs and no stage of it does")
+			}
+			if standIn.out != "" {
+				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: %s", part.Part, part.Repo, standIn.out))
 				continue
 			}
 			prepared.all = append(prepared.all, part)
@@ -140,7 +138,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
 		}
 	}
-	bindings, err := previewBindings(parts, metas, work.app, mains, read, services, added)
+	bindings, err := previewBindings(parts, metas, work.app, mains, read, services, standIns)
 	if err != nil {
 		return previewPrepared{}, fmt.Errorf("read the parts' main previews: %w", err)
 	}
@@ -281,51 +279,50 @@ func previewUnwiredLine(repo string, stages []topology.StageRef, absent bool) st
 	return fmt.Sprintf("parts %s of repository %s are not wired as callers: %s, so no main of theirs could call this change's parts", cmp.Or(strings.Join(names, ", "), "(none recorded)"), repo, why)
 }
 
-// previewStandIns reads each part of parts whose stage the project does not
-// run while its pool does (docs/spec-mate.md §2.8b B-10). One the change
-// adds — a setup of its pair on its repository's head in heads and not on main
-// (its stage setup, or its pool's beside a stage setup main holds) — gets
-// its main's preview's stand-in in added (previewAddedStage); unbuilt names
-// every other, true for one another Draft adds. The build's part set decides
-// what each means: a prepare leaves such a part out unless the change
-// changes it, and a taken build keeps every part it recorded.
-func previewStandIns(ctx context.Context, d devGitDeps, app string, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, services []platform.ServiceStack, heads []hq.BuildRepo) (added map[string]*platform.ServiceStack, unbuilt map[string]bool, err error) {
-	added, unbuilt = map[string]*platform.ServiceStack{}, map[string]bool{}
+// previewStandIn is a part whose pool the project runs and whose stage it does
+// not yet, as a build has it (docs/spec-mate.md §2.8b B-10): stage stands in
+// for the main's preview a merge brings, changes is whether the change writes a
+// setup of the part's pair, and out is why the build runs none of the part.
+type previewStandIn struct {
+	stage   *platform.ServiceStack
+	changes bool
+	out     string
+}
+
+// previewStandIns reads the stand-in of each part of parts whose stage the
+// project does not run while its pool does, by part.
+func previewStandIns(ctx context.Context, values *previewValues, app string, parts []hq.PreviewPart, metas []*workflow.ServiceMeta, services []platform.ServiceStack, heads []hq.BuildRepo) (map[string]previewStandIn, error) {
+	standIns := map[string]previewStandIn{}
 	for _, part := range parts {
 		if _, stageErr := ops.FindService(services, part.Part); stageErr == nil {
 			continue
 		}
 		poolName := reviewPoolForStage(metas, app, part.Repo, part.Part)
-		dev, poolErr := ops.FindService(services, poolName)
+		pool, poolErr := ops.FindService(services, poolName)
 		if poolErr != nil {
 			continue
 		}
 		at, _ := repoOf(heads, part.Repo)
-		stage, elsewhere, err := previewAddedStage(ctx, d, app, at, part, dev, poolSetupOf(metas, poolName))
-		switch {
-		case err != nil:
-			return nil, nil, err
-		case stage != nil:
-			added[part.Part] = stage
-		default:
-			unbuilt[part.Part] = elsewhere
+		standIn, err := previewStandInAt(ctx, values, at, part, pool, poolSetupOf(metas, poolName))
+		if err != nil {
+			return nil, err
 		}
+		standIns[part.Part] = standIn
 	}
-	return added, unbuilt, nil
+	return standIns, nil
 }
 
 // previewBindings reads each part's main's preview among the project's
 // services. A caller is built against its repository's main as the state
 // names it now; a part the change touches against the main of its
-// repository the take names (mains, empty before the take). A part the
-// change adds has no main's preview yet: added stands in for it
-// (previewStandIns).
-func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, services []platform.ServiceStack, added map[string]*platform.ServiceStack) ([]previewBinding, error) {
+// repository the take names (mains, empty before the take). A part whose
+// stage the project does not run yet is read from its stand-in.
+func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, services []platform.ServiceStack, standIns map[string]previewStandIn) ([]previewBinding, error) {
 	bindings := make([]previewBinding, 0, len(parts))
 	for _, part := range parts {
 		stage, err := ops.FindService(services, part.Part)
-		if standIn := added[part.Part]; err != nil && standIn != nil {
-			stage, err = standIn, nil
+		if standIn := standIns[part.Part]; err != nil && standIn.stage != nil {
+			stage, err = standIn.stage, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("find the main's preview %s: %w", part.Part, err)
@@ -368,104 +365,52 @@ func (b previewBinding) own(body string) previewBinding {
 	return b
 }
 
-// previewAddedStage is the main's preview of part, a part of pool whose stage
-// the project does not run, as the change adds it (docs/spec-mate.md §2.8b
-// B-10): a setup of its pair is on the change's head in its repository (at)
-// and not on main. It stands in by what the plan recorded for the part, never the
-// recipe repository's tiers, which may carry none of it: typed by the
-// setup's run.base, serving on its run.ports — a static, nginx or PHP
-// runtime on the platform's port 80 first, whatever it declares — opened to
-// the internet as its pool is. A stage setup main holds already — the
-// person's own, in a repository whose code came in from elsewhere — is the
-// part the change adds as well when main lacks the pool's setup (poolSetup)
-// and the head holds it: the Draft adds the pair, and the stage is born with
-// its merge; a head lacking the pool's setup then adds nothing and stands in
-// for nothing. elsewhere: neither main nor the head holds the setup — another
-// Draft adds the part, and this build has none of it. nil for a pair main
-// holds, or a head or main the build does not name: a main's preview the
-// project lacks.
-func previewAddedStage(ctx context.Context, d devGitDeps, app string, at hq.BuildRepo, part hq.PreviewPart, pool *platform.ServiceStack, poolSetup string) (stage *platform.ServiceStack, elsewhere bool, err error) {
+// previewStandInAt is the stand-in of part, a part of pool whose stage the
+// project does not run, in a build of its repository at. The setup its copy
+// runs decides, whoever put it on main: the stage is typed by its run.base,
+// serves on its run.ports and is open to the internet as its pool is. It is
+// never read from the recipe repository's tiers, which may carry none of it.
+// Zero for a repository the build does not cover. A main whose zerops file
+// does not parse holds no setup.
+func previewStandInAt(ctx context.Context, values *previewValues, at hq.BuildRepo, part hq.PreviewPart, pool *platform.ServiceStack, poolSetup string) (previewStandIn, error) {
 	if at.Head == "" || at.Main == "" {
-		return nil, false, nil
+		return previewStandIn{}, nil
 	}
-	hqc, err := hq.Open(d.httpClient, hqIdentity(d.rt))
+	ran, body, err := values.zeropsDoc(ctx, at)
+	if err == nil && body == "" {
+		// A head that does not merge is built from its own file, and the run
+		// names the conflict.
+		ran, _, err = values.zeropsDoc(ctx, hq.BuildRepo{Repo: at.Repo, Main: at.Head})
+	}
 	if err != nil {
-		return nil, false, err
+		return previewStandIn{}, err
 	}
-	scratch, err := hqc.OpenScratch(ctx, app, at.Repo)
-	if err != nil {
-		return nil, false, err
+	main, _, err := values.zeropsDoc(ctx, hq.BuildRepo{Repo: at.Repo, Main: at.Main})
+	if err != nil && !errors.As(err, new(*ops.InvalidZeropsYmlError)) {
+		return previewStandIn{}, err
 	}
-	defer scratch.Close()
-	if err := scratch.FetchCommits(ctx, at.Main, at.Head); err != nil {
-		return nil, false, fmt.Errorf("read %s at %s and %s: %w", at.Repo, shortCommit(at.Main), shortCommit(at.Head), err)
+	setup, onMain := setupIn(ran, part.Setup), setupIn(main, part.Setup)
+	switch {
+	case setup == nil && onMain != nil:
+		return previewStandIn{out: "the change takes it out"}, nil
+	case setup == nil:
+		return previewStandIn{out: "another Draft adds it, and it runs no preview yet"}, nil
+	case strings.TrimSpace(setup.Run.Base) == "":
+		return previewStandIn{}, fmt.Errorf("the setup %q of %s names no run.base, so nothing types its preview", part.Setup, part.Part)
 	}
-	// docAt is the zerops file at commit; unparsed when it holds one that
-	// does not parse.
-	docAt := func(commit string) (doc *ops.ZeropsYmlDoc, unparsed, err error) {
-		files, err := readSetupFiles(ctx, scratch, commit)
-		if err != nil || files.zeropsYaml == "" {
-			return nil, nil, err
-		}
-		doc, perr := ops.ParseZeropsYmlContent([]byte(files.zeropsYaml), "")
-		if perr != nil {
-			return nil, fmt.Errorf("read %s at %s: %w", at.Repo, shortCommit(commit), perr), nil
-		}
-		return doc, nil, nil
+	return previewStandIn{
+		stage: &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(*setup, setup.Run.Base)},
+		changes: !reflect.DeepEqual(setup, onMain) || !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup)),
+	}, nil
+}
+
+// setupIn is the setup name of doc, nil for none.
+func setupIn(doc *ops.ZeropsYmlDoc, name string) *ops.ZeropsYmlEntry {
+	if doc == nil || name == "" {
+		return nil
 	}
-	entryOf := func(doc *ops.ZeropsYmlDoc, name string) *ops.ZeropsYmlEntry {
-		if doc == nil || name == "" {
-			return nil
-		}
-		return doc.FindEntry(name)
-	}
-	// A main whose zerops file does not parse holds no setup: the change
-	// that repairs it (B-10, the agent's fix on the Draft) adds the pair.
-	mainDoc, _, err := docAt(at.Main)
-	if err != nil {
-		return nil, false, err
-	}
-	headDoc, unparsed, err := docAt(at.Head)
-	if err != nil {
-		return nil, false, err
-	}
-	onMain := entryOf(mainDoc, part.Setup) != nil
-	if onMain && poolSetup == "" {
-		return nil, false, nil
-	}
-	if onMain {
-		// A head without the pool's setup adds no pair: the read fails on
-		// the missing main's preview, never a build that leaves the part out.
-		poolOnHead := entryOf(headDoc, poolSetup)
-		if unparsed != nil || poolOnHead == nil {
-			return nil, false, unparsed
-		}
-		// A pool setup main holds as the head does is main's pair; one the
-		// head rewrites (a pool main cannot run, which the Draft repairs) is
-		// the change's, whose stage is born with its merge.
-		if poolOnMain := entryOf(mainDoc, poolSetup); poolOnMain != nil && reflect.DeepEqual(*poolOnMain, *poolOnHead) {
-			return nil, false, nil
-		}
-	}
-	setupAt := func(_, name string) (setup ops.ZeropsYmlEntry, held bool, err error) {
-		if unparsed != nil {
-			return setup, false, unparsed
-		}
-		if entry := entryOf(headDoc, name); entry != nil {
-			return *entry, true, nil
-		}
-		return setup, false, nil
-	}
-	setup, onHead, err := setupAt(at.Head, part.Setup)
-	if err != nil || !onHead {
-		return nil, err == nil, err
-	}
-	if strings.TrimSpace(setup.Run.Base) == "" {
-		return nil, false, fmt.Errorf("the setup %q the change adds for %s names no run.base, so nothing types its preview", part.Setup, part.Part)
-	}
-	stage = &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
-		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(setup, setup.Run.Base)}
-	return stage, false, nil
+	return doc.FindEntry(name)
 }
 
 type previewVaultRevision struct {

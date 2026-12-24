@@ -364,10 +364,13 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 }
 
 // draftTierMerge is one merge of main into a branch of the recipe repository:
-// its commit ("" where the branch held main already), the titles of the tiers
-// main gained since the two parted, which gain nothing, and the entries a person
-// settled.
+// the files it writes over main's tree and the paths it takes out of it, its
+// commit ("" where the branch held main already), the titles of the tiers main
+// gained since the two parted, which gain nothing, and the entries both sides
+// hold their own way.
 type draftTierMerge struct {
+	files    map[string]string
+	gone     []string
 	commit   string
 	gained   []string
 	disputes []tierDispute
@@ -436,12 +439,44 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 	if err != nil || !found {
 		return draftTierMerge{}, cmp.Or(err, fmt.Errorf("HQ holds no %s", hqBase))
 	}
-	base, err := scratch.MergeBase(ctx, head, main)
-	if err != nil {
+	merge, err := mergedTiers(ctx, scratch, head, main, keep, false, &draftDrops{hqc: hqc, app: app, change: c})
+	if err != nil || merge.files == nil {
 		return draftTierMerge{}, err
 	}
-	if base == main {
-		return draftTierMerge{}, nil
+	if err := tierChoiceError(branch, merge.disputes, keep); err != nil {
+		return draftTierMerge{}, err
+	}
+	if merge.commit, err = merge.commitOn(ctx, scratch, head, main, fmt.Sprintf("Merge %s into %s, keeping the Draft's tier edits", hqBase, branch)); err != nil {
+		return draftTierMerge{}, err
+	}
+	if err := scratch.Push(ctx, merge.commit, branch); err != nil {
+		return draftTierMerge{}, err
+	}
+	return merge, nil
+}
+
+// commitOn writes the merge's commit of main into head, titled title, into
+// scratch and answers it.
+func (m draftTierMerge) commitOn(ctx context.Context, scratch *hq.Scratch, head, main, title string) (string, error) {
+	tree, err := scratch.TreeWith(ctx, main, m.files, m.gone...)
+	if err != nil {
+		return "", err
+	}
+	return scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
+		Message: zcpTierMessage(title),
+		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
+}
+
+// mergedTiers is main merged into head, two commits of the recipe
+// repository scratch holds with their histories: main's files with every edit
+// head holds of them, entry by entry (mergeDraftTiers). main is the recipe's
+// main or the head of a change this one includes. keep settles what both hold
+// their own way; with own, head's stays, and what no edit writes alone stays
+// main's, unsettled. No files at all where head holds main already.
+func mergedTiers(ctx context.Context, scratch *hq.Scratch, head, main string, keep map[string]string, own bool, drops *draftDrops) (draftTierMerge, error) {
+	base, err := scratch.MergeBase(ctx, head, main)
+	if err != nil || base == main {
+		return draftTierMerge{}, err
 	}
 	was, err := scratch.Blobs(ctx, base)
 	if err != nil {
@@ -467,7 +502,6 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 	maps.Copy(paths, drafted)
 	files := map[string]string{}
 	var disputes []tierDispute
-	drops := &draftDrops{hqc: hqc, app: app, change: c}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		before, held, ours := was[path].ID, onMain[path].ID, drafted[path].ID
 		if ours == before || ours == held {
@@ -494,6 +528,9 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 		}
 		stamp := tierStamp(held, ours)
 		chosen := tierChoices(title, stamp, keep)
+		if own {
+			chosen[bundle.TierWhole] = bundle.KeepBranch
+		}
 		if title == path || held == "" || ours == "" {
 			whole := tierDispute{title: title, stamp: stamp, TierDispute: bundle.TierDispute{Part: bundle.TierWhole, Main: fileWords(before, held), Branch: fileWords(before, ours)}}
 			switch chosen[whole.Part] {
@@ -514,9 +551,12 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 		if err != nil {
 			return draftTierMerge{}, fmt.Errorf("%s: %w", path, err)
 		}
+		if own {
+			chosen = branchKept(mainBody, baseBody, body)
+		}
 		edited, open := bundle.KeepTierEdits(mainBody, baseBody, body, chosen)
 		for _, d := range open {
-			if bundle.TierListsService(mainBody, d.Part) && !bundle.TierListsService(body, d.Part) {
+			if drops != nil && bundle.TierListsService(mainBody, d.Part) && !bundle.TierListsService(body, d.Part) {
 				setup, err := drops.setup(ctx, mainBody, d.Part)
 				if err != nil {
 					return draftTierMerge{}, err
@@ -531,21 +571,16 @@ func mergeDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateCh
 			files[path] = edited
 		}
 	}
-	if err := tierChoiceError(branch, disputes, keep); err != nil {
-		return draftTierMerge{}, err
+	return draftTierMerge{files: files, gone: gone, gained: gained, disputes: disputes}, nil
+}
+
+// branchKept is the choice of the branch's side for each entry the tier's two
+// sides dispute.
+func branchKept(mainBody, before, drafted string) map[string]string {
+	_, open := bundle.KeepTierEdits(mainBody, before, drafted, nil)
+	kept := map[string]string{}
+	for _, d := range open {
+		kept[d.Part] = bundle.KeepBranch
 	}
-	tree, err := scratch.TreeWith(ctx, main, files, gone...)
-	if err != nil {
-		return draftTierMerge{}, err
-	}
-	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: []string{head, main},
-		Message: zcpTierMessage(fmt.Sprintf("Merge %s into %s, keeping the Draft's tier edits", hqBase, branch)),
-		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
-	if err != nil {
-		return draftTierMerge{}, err
-	}
-	if err := scratch.Push(ctx, commit, branch); err != nil {
-		return draftTierMerge{}, err
-	}
-	return draftTierMerge{commit: commit, gained: gained, disputes: disputes}, nil
+	return kept
 }

@@ -252,7 +252,7 @@ func recipeLinksTurn(ctx context.Context, comp groupRecipeComposition) (string, 
 		return recipeEditedLine(written.number, url), nil
 	case (written.created || written.pushed) && len(edits) > 0:
 		return fmt.Sprintf("%s the tiers on %q of the recipe repository %q lack are proposed as change #%d (%s): %s — every other line of each tier as main has it. Once it lands, every Mate of the app gets those it lacks, and Stage and Production get them with their next deploy. %s.%s",
-			what, hqBase, hq.RecipeRepo, written.number, url, strings.Join(edits, "; "), recipeLanding, prefixed(" ", unwired)), nil
+			what, hqBase, hq.RecipeRepo, written.number, url, strings.Join(edits, "; "), recipeLanding, spaced(unwired)), nil
 	case written.pushed:
 		return fmt.Sprintf("main of the recipe repository %q carries what it lacked, so change #%d (%s), which proposed them, now adds nothing", hq.RecipeRepo, written.number, url), nil
 	}
@@ -283,10 +283,10 @@ func linksUnwired(tiers []recipeServiceTier) string {
 	return "zcp could not write these values into the tiers, so a person adds them, or a Mate or an environment made from a tier runs without them: " + strings.Join(out, "; ") + "."
 }
 
-// prefixed is text after sep, "" for no text.
-func prefixed(sep, text string) string {
+// spaced is text after one space, "" for no text.
+func spaced(text string) string {
 	if text == "" {
 		return ""
 	}
-	return sep + text
+	return " " + text
 }

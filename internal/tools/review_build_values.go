@@ -84,6 +84,19 @@ func (p *previewValues) zeropsYaml(ctx context.Context, r hq.BuildRepo) (string,
 	return opened.ZeropsYaml, nil
 }
 
+// zeropsDoc is zeropsYaml parsed, with its text; nil for none.
+func (p *previewValues) zeropsDoc(ctx context.Context, r hq.BuildRepo) (*ops.ZeropsYmlDoc, string, error) {
+	body, err := p.zeropsYaml(ctx, r)
+	if err != nil || body == "" {
+		return nil, "", err
+	}
+	doc, err := ops.ParseZeropsYmlContent([]byte(body), "")
+	if err != nil {
+		return nil, body, fmt.Errorf("read %s at %s: %w", r.Repo, shortCommit(cmp.Or(r.Head, r.Main)), err)
+	}
+	return doc, body, nil
+}
+
 // serviceVault is hostname's own variables; none for a service the project
 // does not hold.
 func (p *previewValues) serviceVault(ctx context.Context, hostname string) ([]platform.ServiceEnvVar, error) {
