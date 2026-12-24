@@ -17,14 +17,10 @@ const inventoryGitRefs = `
 ref_tip() {
 	git -C "$tree" rev-parse --verify --quiet "$1" || [ "$?" -eq 1 ]
 }
-ahead() {
-	if [ -z "$1" ] || [ "$1" = "$2" ]; then echo 0
-	else git -C "$tree" rev-list --count "$1" ${2:+^"$2"}
+unsent() {
+	if [ -z "$1" ]; then echo 0
+	else git -C "$tree" rev-list --count "$1" --not --remotes=origin
 	fi
-}
-branch_base() {
-	base=$(ref_tip "refs/remotes/origin/$1") || return 1
-	printf '%s' "${base:-$main}"
 }
 `
 
@@ -32,9 +28,8 @@ branch_base() {
 // marker after worktree list travels through xargs so a failed list cannot
 // look like a successful empty section.
 const inventoryWorktreeScript = inventoryGitRefs + `
-main=$1
-common=$2
-shift 2
+common=$1
+shift
 for field do
 	case "$field" in
 		'@@ branches') printf '@@ branches\000';;
@@ -54,13 +49,8 @@ for field do
 $facts
 EOF
 			[ "$head" != '(initial)' ] || head=
-			if [ "$branch" = '(detached)' ]; then
-				branch=HEAD
-				unpushed=$(git -C "$tree" rev-list --count "$head" --not --remotes=origin) || exit 1
-			else
-				base=$(branch_base "$branch") || exit 1
-				unpushed=$(ahead "$head" "$base") || exit 1
-			fi
+			[ "$branch" != '(detached)' ] || branch=HEAD
+			unpushed=$(unsent "$head") || exit 1
 			printf '%s\000' "$tree" "$branch" "$head" "$unsaved" "$unpushed";;
 	esac
 done
@@ -74,18 +64,12 @@ if [ -e "$tree/.git" ] || [ -L "$tree/.git" ]; then
 	common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 	main=$(ref_tip refs/remotes/origin/main) || exit 1
 	(git -C "$tree" worktree list --porcelain -z && printf '@@ branches\000') |
-		xargs -0 /bin/sh -c "$2" sh "$main" "$common" || exit 1
+		xargs -0 /bin/sh -c "$2" sh "$common" || exit 1
 	branches=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=2)' \
 		${main:+--no-merged="$main"} refs/heads) || exit 1
-	tracked=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=3)' refs/remotes/origin) || exit 1
-	branches=$(printf '%s\n@@\n%s\n' "$tracked" "$branches" | awk -v main="$main" '
-		/^@@$/ { localrefs=1; next }
-		!localrefs { tracking[$2]=$1; next }
-		NF { print $1, $2, ($2 in tracking ? tracking[$2] : main) }
-	') || exit 1
-	while IFS=' ' read -r head branch base; do
+	while IFS=' ' read -r head branch; do
 		[ -n "$branch" ] || continue
-		unpushed=$(ahead "$head" "$base") || exit 1
+		unpushed=$(unsent "$head") || exit 1
 		printf '%s\000' "$branch" "$head" "$unpushed" 1
 	done <<EOF
 $branches

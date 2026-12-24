@@ -2928,10 +2928,9 @@ allows ref cleanup when Git proves every patch landed. An open answer or a missi
 keeps the branch and its leases. The recent changes provide merge commits for the patch
 proof. See [HQ's inventory protocol](https://github.com/zeropsio/mate-hq/blob/main/spec/protocol.md#inventory).
 
-`unsaved` counts files with uncommitted changes. `unpushed` counts commits missing from the
-branch's local tracking ref for HQ Git, or from its local tracking ref for main when the branch
-has never been pushed. For a detached checkout it counts commits absent from every cached HQ Git
-branch. A copy whose commits are covered by Git content proof reports `unpushed: 0`. `address`
+`unsaved` counts files with uncommitted changes. `unpushed` counts commits absent from every
+cached HQ Git branch, whatever the checkout's own branch is called: work pushed under another name
+is in Git. A copy whose commits are covered by Git content proof reports `unpushed: 0`. `address`
 is present only for a copy with a running dev server at that address. zcp reports Git and dev
 server facts. The Mate server owns any association with its work.
 
