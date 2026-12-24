@@ -5,6 +5,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -888,6 +889,78 @@ func TestLeaseSync_FastForwardChangedDeclaration_SendsOverlayThenReloads(t *test
 				if !strings.Contains(m.Note, want) {
 					t.Errorf("note %q lacks %q", m.Note, want)
 				}
+			}
+		})
+	}
+}
+
+// installingRemote is syncRemote whose webpool-7, once fast-forwarded, says why
+// its install is behind, and answers the checkout's read, an install and the
+// start of its supervisor.
+type installingRemote struct {
+	*syncRemote
+	behind, holds string
+}
+
+func (r *installingRemote) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	out, err := r.syncRemote.ExecSSH(ctx, host, command)
+	switch {
+	case host != "webpool-7", strings.Contains(command, "@@zcp-devsup status"):
+	case strings.Contains(command, "merge --ff-only"):
+		if r.behind != "" && strings.Contains(command, leaseInstalledRead(syncBranch)) {
+			out = append(out, leaseInstalledMarker+r.behind+"\n"...)
+		}
+	case strings.Contains(command, "@@zcp-devsup declaration"):
+		return []byte(r.holds), nil
+	default:
+		return acquireContainer("", "", nil, "@@zcp-devsup check 2\n@@zcp-devsup started 0\n")(host, command)
+	}
+	return out, err
+}
+
+// witness: internal/ops/lease_sync.go | if why := checkoutUninstalled(string(out)); why != "" { → if why := ""; why != "" {
+// witness: internal/ops/lease_sync.go | if !copied.holdFinishing(d.StateDir, repo, branch) { → if false {
+// witness: internal/ops/lease_sync.go | d.NewApp = why == leaseNotInstalled → d.NewApp = false
+func TestLeaseSync_LPDepsSync_InstallsWhatTheBroughtLockFilesName(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		behind, holds, note string
+		busy, installs      bool
+	}{
+		"other lock files":                {behind: leaseLocksChanged, note: "changed this copy's lock files", installs: true},
+		"the same lock files":             {},
+		"after an install that failed":    {behind: leaseNotInstalled, note: "did not end well", installs: true},
+		"a new app's install that failed": {behind: leaseNotInstalled, holds: "manifest package.json\n" + checkoutHolding("npm", "", "", ""), note: "did not end well", installs: true},
+		"another call is installing":      {behind: leaseLocksChanged, busy: true, note: "still installing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			gf, remote := newSyncFixture(t, syncBranch)
+			gf.deps.SSH = &installingRemote{syncRemote: remote, behind: tt.behind, holds: cmp.Or(tt.holds, checkoutHolding("npm", "package-lock.json", "", ""))}
+			if tt.busy {
+				release, err := lockLeaseFileWithin(leaseFinishingLockPath(gf.stateDir, syncRepo, syncBranch, groupWebPool), 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer release()
+			}
+
+			v, err := LeaseSync(context.Background(), gf.deps, "hqpool-3")
+			if err != nil {
+				t.Fatalf("LeaseSync: %v", err)
+			}
+
+			m := syncMemberOf(t, v, "webpool-7")
+			if m.Outcome != LeaseSyncFastForwarded || (m.Prepare != nil) != tt.installs {
+				t.Errorf("webpool-7 = %+v, want fast-forwarded, installed: %v", m, tt.installs)
+			}
+			if !strings.Contains(m.Note, tt.note) || (tt.note == "") != (m.Note == "") {
+				t.Errorf("note %q, want it to say %q", m.Note, tt.note)
+			}
+			sent := remote.sent("webpool-7")
+			install, servers := commandIndex(sent, "npm install"), commandIndex(sent, "zcp-devsup run")
+			if tt.installs != (install >= 0 && servers > install) {
+				t.Errorf("install at %d, servers at %d; want the servers after the install: %v", install, servers, tt.installs)
 			}
 		})
 	}

@@ -122,6 +122,9 @@ type LeaseSyncMember struct {
 	// and its supervisor took it — the sibling overlay sent when it changed,
 	// then a reload.
 	Reloaded bool `json:"reloaded,omitempty"`
+	// Prepare is the install a fast-forward that changed the copy's lock
+	// files had zcp run.
+	Prepare *LeasePrepare `json:"prepare,omitempty"`
 	// Code is the error code of a failed member's step.
 	Code   string `json:"code,omitempty"`
 	Note   string `json:"note,omitempty"`
@@ -219,7 +222,7 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 			parkedMember(m, alias)
 			return
 		}
-		fastForwardMember(ctx, d, m, branch, alias, onHQ)
+		fastForwardMember(ctx, d, m, recordRepo(rec), branch, alias, onHQ)
 	})
 	for _, m := range members {
 		view.Members = append(view.Members, *m)
@@ -421,7 +424,8 @@ func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, s
 // git refuses (it never overwrites a local change), its words and blocked
 // <exit>. Up to date or fast-forwarded, a branch that tracks nothing yet is
 // set to track origin's; a fast-forward that changed .zcp/dev-servers.json
-// also answers declaration. A checkout on another branch answers head
+// also answers declaration, and a copy whose install those commits leave
+// behind says so (leaseInstalledRead). A checkout on another branch answers head
 // <branch> and is not touched.
 func leaseSyncMemberCommand(branch string) string {
 	q := shellQuote
@@ -445,6 +449,7 @@ func leaseSyncMemberCommand(branch string) string {
 		"if ! " + read + ` diff --quiet "$h" "$t" -- ` + q(devsup.DeclarationPath) + "; then " + mark("declaration") + "; fi",
 		"if ! " + read + ` diff --quiet "$h" "$t" -- zerops.yaml zerops.yml; then ` + mark("values") + "; fi",
 		mark("to $t"),
+		"cd " + wd + " && " + leaseInstalledRead(branch),
 	}, "\n")
 }
 
@@ -452,7 +457,7 @@ func leaseSyncMemberCommand(branch string) string {
 // records its outcome on m, with how long it took; a member that moved also
 // names its running dev servers nothing reloads. source is the lease the sync
 // pushed from, onHQ whether the repository is on the Mate's HQ.
-func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, branch, source string, onHQ bool) {
+func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, repo, branch, source string, onHQ bool) {
 	start := time.Now()
 	defer func() { m.Millis = time.Since(start).Milliseconds() }()
 	out, err := d.gitSSH(onHQ).ExecSSH(ctx, m.Alias, leaseSyncMemberCommand(branch))
@@ -495,6 +500,10 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, bra
 		if hasMark(a, "values") {
 			changed = append(changed, "zerops.yaml")
 		}
+		if why := checkoutUninstalled(string(out)); why != "" {
+			installMember(ctx, d, m, repo, branch, why, len(changed) > 0)
+			return
+		}
 		if len(changed) > 0 {
 			m.Reloaded, fresh, declared = takeMemberDeclaration(ctx, d, m.Alias, m.Pool, changed)
 		}
@@ -504,6 +513,28 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, bra
 		m.Outcome = LeaseSyncFailed
 		m.Note = fmt.Sprintf("%s answered nothing zcp could read (%q), so it may not have been fast-forwarded; zerops_lease action=status shows its checkout", m.Alias, boundedText(string(out)))
 	}
+}
+
+// installMember runs on a fast-forwarded member what follows a checkout
+// (afterLeaseCheckout), since the dependencies in its copy are those of other
+// lock files or of an install that did not end well (why). A copy an acquire
+// is finishing is left to it.
+func installMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, repo, branch, why string, declared bool) {
+	copied := &groupMember{pool: m.Pool}
+	if !copied.holdFinishing(d.StateDir, repo, branch) {
+		m.Note = leaseInstallingNote
+		return
+	}
+	defer releaseFinishing([]*groupMember{copied})
+	d.NewApp = why == leaseNotInstalled
+	view := LeaseView{Pool: m.Pool}
+	supervised := afterLeaseCheckout(ctx, d, m.Alias, &view)
+	m.Prepare, m.Reloaded, m.UnwatchedServers = view.Prepare, supervised && declared, view.PreCheckout
+	said := "the fast-forward changed this copy's lock files, so zcp installed its dependencies and started its dev servers again"
+	if why == leaseNotInstalled {
+		said = "the last install in this copy did not end well, so zcp ran it on the new commits and started its dev servers again"
+	}
+	m.Note = joinNotes(said, view.Note)
 }
 
 func hasMark(a leaseSyncAnswer, key string) bool {

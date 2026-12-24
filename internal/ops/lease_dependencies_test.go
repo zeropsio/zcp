@@ -124,6 +124,8 @@ func TestLeaseAcquire_LPDeps_InstallsTheLockFileNearestItsServersBeforeTheyStart
 
 // witness: internal/ops/lease_dependencies.go | if !found { → if !found && false {
 // witness: internal/ops/lease_dependencies.go | len(servers) == 0 && len(c.manifests) != 0 → false
+// witness: internal/ops/lease_dependencies.go | if c.changed[path.Join(dir, name)] { → if false {
+// witness: internal/ops/lease_dependencies.go | if c.changed[path.Join(dir, name)] { → if true {
 func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *testing.T) {
 	t.Parallel()
 	const (
@@ -133,21 +135,27 @@ func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *
 	for name, tt := range map[string]struct {
 		managers, locks, manifests, cwd, want string
 		older                                 bool
+		changed                               string
 	}{
-		"npm":                                 {"npm", "", "package.json", ".", npm, false},
-		"go":                                  {"go", "", "go.mod", ".", tid, false},
-		"the server's own folder":             {"npm", "", "package.json web/package.json", "web", "cd 'web' && " + npm, false},
-		"a lock file goes first":              {"npm", "package-lock.json", "web/package.json", "web", "npm install --no-save --include=dev --prefer-offline --no-audit --no-fund", false},
-		"a lock file of a manager it has not": {"npm", "yarn.lock", "package.json", ".", "", false},
-		"no server declared yet":              {"npm", "", "package.json", "", npm, false},
-		"an app that stands":                  {"npm", "", "package.json", ".", "", true},
-		"no npm in the container":             {"", "", "package.json", ".", "", false},
+		"npm":                                 {"npm", "", "package.json", ".", npm, false, ""},
+		"go":                                  {"go", "", "go.mod", ".", tid, false, ""},
+		"the server's own folder":             {"npm", "", "package.json web/package.json", "web", "cd 'web' && " + npm, false, ""},
+		"a lock file goes first":              {"npm", "package-lock.json", "web/package.json", "web", "npm install --no-save --include=dev --prefer-offline --no-audit --no-fund", false, ""},
+		"a lock file of a manager it has not": {"npm", "yarn.lock", "package.json", ".", "", false, ""},
+		"no server declared yet":              {"npm", "", "package.json", "", npm, false, ""},
+		"an app that stands":                  {"npm", "", "package.json", ".", "", true, ""},
+		"a second part, acquired later":       {"npm", "", "package.json web/package.json", "web", "cd 'web' && " + npm, true, "web/package.json"},
+		"a branch that changed another part":  {"npm", "", "package.json web/package.json", "web", "", true, "api/package.json"},
+		"no npm in the container":             {"", "", "package.json", ".", "", false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var manifests strings.Builder
 			for m := range strings.FieldsSeq(tt.manifests) {
 				manifests.WriteString("manifest " + m + "\n")
+			}
+			if tt.changed != "" {
+				manifests.WriteString("changed " + tt.changed + "\n")
 			}
 			fx := newLeaseFixture(t)
 			fx.deps.NewApp = !tt.older
@@ -168,6 +176,7 @@ func TestLeaseAcquire_LPDepsNew_InstallsAnAppWithoutALockFileFromItsManifest(t *
 }
 
 // witness: internal/ops/lease_dependencies.go | "}" + goSum + → "}" + goManifest +
+// witness: internal/ops/lease_dependencies.go | sed 's/^/changed /' → sed 's/^/kept /'
 func TestLeaseDependenciesRead_LPDepsName_NamesTheManifestsWithoutALockFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -191,11 +200,20 @@ func TestLeaseDependenciesRead_LPDepsName_NamesTheManifestsWithoutALockFile(t *t
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-qm", "main")
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if err := os.WriteFile(filepath.Join(dir, "web", "package.json"), []byte(`{"dependencies":{"pg":"9"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "commit", "-qam", "branch")
 	out, err := exec.CommandContext(context.Background(), "sh", "-c", leaseDependenciesRead(dir)).Output() //nolint:gosec // running the composed command is the test
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := parseCheckoutDependencies(string(out)).manifests
+	read := parseCheckoutDependencies(string(out))
+	if changed := read.ofBranch(); !reflect.DeepEqual(changed, map[string][]string{"web": {"package.json"}}) {
+		t.Errorf("the branch's own manifests = %v, want web's alone", changed)
+	}
+	got := read.manifests
 	want := map[string][]string{"web": {"package.json"}, "tools": {"package.json"}, "api": {"go.mod"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("manifests = %v, want %v", got, want)

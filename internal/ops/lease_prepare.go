@@ -107,11 +107,11 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 	read, note := readLeaseCheckout(ctx, d.SSH, alias, "so zcp ran no prepare command and installed nothing")
 	installed := false
 	if !d.NewApp {
-		read.dependencies.manifests = nil
+		read.dependencies.manifests = read.dependencies.ofBranch()
 	}
 	if note == "" {
 		step, open := read.prepareStep(v.Pool)
-		step.unbaked = d.NewApp
+		step.unbaked = len(read.dependencies.manifests) > 0
 		if step.command != "" {
 			v.Prepare, note = runLeasePrepare(ctx, d.SSH, alias, v.Pool, step, secrets)
 		}

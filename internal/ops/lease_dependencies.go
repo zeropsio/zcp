@@ -14,8 +14,9 @@ import (
 // none, and a copy's dev servers start on the checked-out commit's. Where the
 // repository declares no prepare, an acquire installs what the lock file
 // nearest each server names, before the servers start; an app a start's
-// checkout brings in (LeaseDeps.NewApp) has none yet and is installed from
-// its manifest, which writes it. The package manager
+// checkout brings in (LeaseDeps.NewApp), or one whose manifest its branch
+// changed, may have none yet and is installed from its manifest, which
+// writes it. The package manager
 // compares the lock file with what is installed, so the same one costs about
 // a second; whether the install ended well is the copy's own fact
 // (lease_installed.go, docs/spec-workflows.md §8 DP-14).
@@ -71,10 +72,12 @@ func manifestInstalls() map[string]lockInstall {
 
 // checkoutDependencies is what a checkout's install is chosen from: the lock
 // files by their folder, the manifests that still wait for theirs, those of them yarn 2 or later wrote, the folders of
-// dependencies tracked in git, and the package managers the container has.
+// dependencies tracked in git, the manifests the branch changed since main, and
+// the package managers the container has.
 type checkoutDependencies struct {
 	locks      map[string][]string
 	manifests  map[string][]string
+	changed    map[string]bool
 	modernYarn map[string]bool
 	tracked    map[string]bool
 	managers   map[string]bool
@@ -84,7 +87,7 @@ type checkoutDependencies struct {
 // installed without one (a package.json with dependencies that names no other
 // package manager, a go.mod without its go.sum), its tracked dependency
 // folders and the container's package managers, a line each ("lock",
-// "modern", "manifest", "tracked", "has"), closed by the dependencies section.
+// "modern", "manifest", "changed", "tracked", "has"), closed by the dependencies section.
 func leaseDependenciesRead(workDir string) string {
 	locks := lockInstalls()
 	managers := map[string]bool{}
@@ -104,12 +107,13 @@ func leaseDependenciesRead(workDir string) string {
 		git + "grep -q '\"packageManager\"' -- \"$f\" || echo \"manifest $f\"; done; " +
 		git + "ls-files -- " + shellQuote("*"+goManifest) + " | while IFS= read -r f; do " +
 		"[ -e " + shellQuote(workDir) + "/\"${f%" + goManifest + "}" + goSum + "\" ] || echo \"manifest $f\"; done; " +
+		git + "diff --name-only origin/" + leaseDefaultBranch + "...HEAD -- " + shellQuote("*"+packageManifest) + " " + shellQuote("*"+goManifest) + " 2>/dev/null | sed 's/^/changed /'; " +
 		git + "ls-tree -rd --name-only HEAD | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")$' | sed 's/^/tracked /'; " +
 		"echo '@@zcp-devsup dependencies 0'"
 }
 
 func parseCheckoutDependencies(body string) checkoutDependencies {
-	c := checkoutDependencies{locks: map[string][]string{}, manifests: map[string][]string{}, modernYarn: map[string]bool{}, tracked: map[string]bool{}, managers: map[string]bool{}}
+	c := checkoutDependencies{locks: map[string][]string{}, manifests: map[string][]string{}, changed: map[string]bool{}, modernYarn: map[string]bool{}, tracked: map[string]bool{}, managers: map[string]bool{}}
 	for line := range strings.SplitSeq(body, "\n") {
 		kind, name, _ := strings.Cut(line, " ")
 		switch kind {
@@ -119,6 +123,8 @@ func parseCheckoutDependencies(body string) checkoutDependencies {
 			c.locks[path.Dir(name)] = append(c.locks[path.Dir(name)], path.Base(name))
 		case "manifest":
 			c.manifests[path.Dir(name)] = append(c.manifests[path.Dir(name)], path.Base(name))
+		case "changed":
+			c.changed[name] = true
 		case "modern":
 			c.modernYarn[name] = true
 		case "tracked":
@@ -126,6 +132,20 @@ func parseCheckoutDependencies(body string) checkoutDependencies {
 		}
 	}
 	return c
+}
+
+// ofBranch leaves the manifests this branch changed since main: the pool's
+// image is built from main and cannot hold what they add.
+func (c checkoutDependencies) ofBranch() map[string][]string {
+	kept := map[string][]string{}
+	for dir, names := range c.manifests {
+		for _, name := range names {
+			if c.changed[path.Join(dir, name)] {
+				kept[dir] = append(kept[dir], name)
+			}
+		}
+	}
+	return kept
 }
 
 // installs are the commands that install what the servers pool runs need, or
