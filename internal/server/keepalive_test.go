@@ -270,7 +270,7 @@ func serveDevServer(t *testing.T, ssh ops.SSHDeployer, interval, gap time.Durati
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 2}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "zcp", Version: "test"}, nil)
 	serveKeepAlive(srv, interval, gap)
 	tools.RegisterDevServer(srv, tools.DevServerDeps{

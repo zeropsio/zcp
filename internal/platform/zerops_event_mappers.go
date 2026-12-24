@@ -12,7 +12,7 @@ func mapEsAppVersionEvent(av output.EsAppVersion) AppVersionEvent {
 		ProjectID:      av.ProjectId.TypedString().String(),
 		ServiceStackID: av.ServiceStackId.TypedString().String(),
 		Source:         av.Source.String(),
-		Status:         appVersionStatus(av.Status.String()),
+		Status:         ReadVersionStatus(av.Status.String()),
 		Sequence:       av.Sequence.Native(),
 		Created:        av.Created.Format(time.RFC3339Nano),
 		LastUpdate:     av.LastUpdate.Format(time.RFC3339Nano),

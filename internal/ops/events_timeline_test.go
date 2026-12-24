@@ -47,13 +47,13 @@ func TestEvents_MergedTimeline(t *testing.T) {
 		{
 			ID:             "av1",
 			ServiceStackID: "svc-1",
-			Status:         "active",
+			Status:         platform.ReadVersionStatus("active"),
 			Created:        "2024-01-01T00:02:00Z",
 		},
 		{
 			ID:             "av2",
 			ServiceStackID: "svc-1",
-			Status:         "active",
+			Status:         platform.ReadVersionStatus("active"),
 			Created:        "2024-01-01T00:04:00Z",
 			Build:          &platform.BuildInfo{PipelineStart: strPtr("2024-01-01T00:04:01Z")},
 		},
@@ -118,7 +118,7 @@ func TestEvents_FailedAppVersion_CarriesSuggestedAction(t *testing.T) {
 			{
 				ID:             "av-fail",
 				ServiceStackID: "svc-1",
-				Status:         platform.BuildStatusBuildFailed,
+				Status:         platform.BuildStatusBuildFailed.Status(),
 				Created:        "2024-01-01T00:04:00Z",
 				Build:          &platform.BuildInfo{PipelineStart: strPtr("2024-01-01T00:04:01Z")},
 			},
@@ -131,7 +131,7 @@ func TestEvents_FailedAppVersion_CarriesSuggestedAction(t *testing.T) {
 	}
 	var fail *TimelineEvent
 	for i := range result.Events {
-		if result.Events[i].Status == platform.BuildStatusBuildFailed {
+		if result.Events[i].Status == platform.BuildStatusBuildFailed.String() {
 			fail = &result.Events[i]
 			break
 		}
@@ -287,13 +287,13 @@ func TestEvents_FilterByService_SummaryCounts(t *testing.T) {
 		{
 			ID:             "av1",
 			ServiceStackID: "svc-1",
-			Status:         "active",
+			Status:         platform.ReadVersionStatus("active"),
 			Created:        "2024-01-01T00:03:00Z",
 		},
 		{
 			ID:             "av2",
 			ServiceStackID: "svc-2",
-			Status:         "active",
+			Status:         platform.ReadVersionStatus("active"),
 			Created:        "2024-01-01T00:04:00Z",
 		},
 	}
@@ -357,7 +357,7 @@ func TestEvents_SkipsStartWithoutCode(t *testing.T) {
 		{
 			ID:             "av-startwithoutcode",
 			ServiceStackID: "svc-1",
-			Status:         "ACTIVE",
+			Status:         platform.AppVersionStatusActive.Status(),
 			Created:        "2024-01-01T00:01:00Z",
 			Source:         "NONE", // bootstrap startWithoutCode marker
 			Build:          nil,
@@ -365,7 +365,7 @@ func TestEvents_SkipsStartWithoutCode(t *testing.T) {
 		{
 			ID:             "av-real-build",
 			ServiceStackID: "svc-1",
-			Status:         "ACTIVE",
+			Status:         platform.AppVersionStatusActive.Status(),
 			Created:        "2024-01-01T00:02:00Z",
 			Source:         "git", // any non-"NONE" with non-nil Build
 			Build:          &platform.BuildInfo{PipelineStart: strPtr("2024-01-01T00:02:01Z")},
@@ -418,7 +418,7 @@ func TestEvents_FailedAppVersion_CarriesBuildLogTail(t *testing.T) {
 			{
 				ID:             "av-fail",
 				ServiceStackID: "svc-1",
-				Status:         platform.BuildStatusBuildFailed,
+				Status:         platform.BuildStatusBuildFailed.Status(),
 				Created:        "2024-01-01T00:04:00Z",
 				Build:          &platform.BuildInfo{PipelineStart: strPtr("2024-01-01T00:04:01Z"), ServiceStackID: strPtr("svc-1")},
 			},
@@ -433,7 +433,7 @@ func TestEvents_FailedAppVersion_CarriesBuildLogTail(t *testing.T) {
 	}
 	var fail *TimelineEvent
 	for i := range result.Events {
-		if result.Events[i].Status == platform.BuildStatusBuildFailed {
+		if result.Events[i].Status == platform.BuildStatusBuildFailed.String() {
 			fail = &result.Events[i]
 			break
 		}
@@ -452,8 +452,7 @@ func TestEvents_FailedAppVersion_CarriesBuildLogTail(t *testing.T) {
 func TestClassifyDeployFailure_BuildBaseline_NamesBuildLogTail(t *testing.T) {
 	t.Parallel()
 	cls := ClassifyDeployFailure(FailureInput{
-		Phase:     FailurePhaseFromStatus(platform.BuildStatusBuildFailed),
-		Status:    platform.BuildStatusBuildFailed,
+		Phase:     PhaseBuild,
 		BuildLogs: []string{"an unrecognized failure line"},
 	})
 	if cls == nil {
@@ -497,7 +496,7 @@ func TestAFailedBuildsEventsShowThePlatformsOutOfMemoryAlertAndTheBuildProcessEr
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "web"}}, FailReason: strPtr(procErr),
 		}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{
-			ID: "av-fail", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-10-16T03:51:33Z",
+			ID: "av-fail", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-10-16T03:51:33Z",
 			Build: &platform.BuildInfo{PipelineStart: strPtr("2026-10-16T03:51:33.711Z"), ServiceStackID: strPtr(buildSvc)},
 		}})
 

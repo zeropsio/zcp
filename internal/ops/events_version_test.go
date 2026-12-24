@@ -21,7 +21,7 @@ func TestEvents_EVName_ServiceVersionsNameTheirHeads(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
-				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1", Status: "ACTIVE"}}).
+				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1", Status: platform.AppVersionStatusActive.Status()}}).
 				WithProjectProcesses([]platform.Process{{ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: tc.processID, Name: tc.version}}})
 			result, err := Events(context.Background(), client, nil, "project", "stage", 10)
 			if err != nil {

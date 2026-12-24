@@ -303,9 +303,10 @@ func nextPart(state previewPartState, seen previewSeen) previewPartState {
 }
 
 type reviewVersion struct {
-	seen                previewSeen
-	id, process, status string
-	build               *platform.BuildInfo
+	seen        previewSeen
+	id, process string
+	status      platform.VersionStatus
+	build       *platform.BuildInfo
 	// created is when Zerops created a version read from the service's
 	// versions, "" for one read from a process alone.
 	created string
@@ -338,10 +339,10 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 	}
 	for _, v := range versions {
 		// An upload no build was asked for is no candidate; the submit removes it.
-		if v.Name != name || v.Status == platform.AppVersionStatusUploading {
+		if v.Name != name || v.Status.Is(platform.AppVersionStatusUploading) {
 			continue
 		}
-		failed := reviewFailedStatus(v.Status)
+		failed := v.Status.Failed() || v.Status.Cancelled()
 		for _, p := range processes {
 			if p.AppVersion != nil && p.AppVersion.ID == v.ID && ops.ProcessOutcomeOf(p.Status) == ops.ProcessFailed && reviewTouches(p, service) {
 				failed = true
@@ -364,12 +365,8 @@ func reviewTouches(p platform.Process, service string) bool {
 	return false
 }
 
-func reviewFailedStatus(status string) bool {
-	return status == platform.BuildStatusBuildFailed || status == platform.BuildStatusDeployFailed || status == platform.BuildStatusPreparingRuntimeFail || status == "BUILD_VALIDATION_FAILED"
-}
-
-func reviewFailurePhase(status string) string {
-	if status == platform.BuildStatusDeployFailed || status == platform.BuildStatusPreparingRuntimeFail {
+func reviewFailurePhase(status platform.VersionStatus) string {
+	if phase := status.FailedPhase(); phase == platform.VersionPhasePrepare || phase == platform.VersionPhaseInit {
 		return reviewPhaseDeploy
 	}
 	return reviewPhaseBuild

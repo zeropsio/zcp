@@ -24,7 +24,7 @@ func TestCheckServiceStatusAny_ReadyToDeployWithFailedAppVersion_RecoveryToImpor
 			{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s2", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s2", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	plan := &workflow.ServicePlan{
@@ -55,7 +55,7 @@ func TestCheckServiceStatusAny_ReadyToDeployWithFailedAppVersion_RecoveryToImpor
 			{ID: "s2", Name: "appstage", Status: platform.ReadServiceStatus("FAILED")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s2", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s2", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 	checker2 := checkProvision(mockReject, nil, "proj-1", nil)
 	result2, err := checker2(context.Background(), plan, nil)
@@ -82,7 +82,7 @@ func TestCheckServiceStatusAny_ReadyToDeployRejectFromRunningSet_AttachesEventsR
 			{ID: "s2", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		}).
 		WithServiceEnv("s2", []platform.ServiceEnvVar{{Key: "connectionString", Content: "pg://..."}})
 

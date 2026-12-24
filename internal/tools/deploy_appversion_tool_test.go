@@ -48,7 +48,7 @@ func TestDeploySSH_AppVersionLatest_SkipsSourceAndRedeploys(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2},
 		}).
 		WithAppVersionZeropsYaml("av-2", "run:\n  start: npm start\n").
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).

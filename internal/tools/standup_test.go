@@ -522,7 +522,7 @@ func newStandupFixture(t *testing.T) *standupFixture {
 		{ID: "svc-db", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@17", ServiceStackTypeCategoryName: "STANDARD"}},
 	}
 	for _, id := range []string{"svc-medusadev", "svc-medusastage", "svc-nextstoredev", "svc-nextstorestage"} {
-		f.events = append(f.events, platform.AppVersionEvent{ID: "av-" + strings.TrimPrefix(id, "svc-"), ServiceStackID: id, Status: "ACTIVE", Sequence: 2})
+		f.events = append(f.events, platform.AppVersionEvent{ID: "av-" + strings.TrimPrefix(id, "svc-"), ServiceStackID: id, Status: platform.AppVersionStatusActive.Status(), Sequence: 2})
 	}
 	f.mock = platform.NewMock().
 		WithProject(&platform.Project{ID: "p1", Name: "acme-trial"}).
@@ -1119,7 +1119,7 @@ func (f *standupFixture) deployed(hosts ...string) {
 func (f *standupFixture) failBuild(id string) {
 	for i := range f.events {
 		if f.events[i].ServiceStackID == id {
-			f.events[i].Status = platform.BuildStatusBuildFailed
+			f.events[i].Status = platform.BuildStatusBuildFailed.Status()
 		}
 	}
 	f.mock.WithAppVersionEvents(f.events)
@@ -1663,9 +1663,9 @@ func (c *trackingClient) GetProjectProcessesDirect(ctx context.Context, _ string
 	ref := []platform.ServiceStackRef{{ID: "svc-medusadev"}}
 	switch c.reads {
 	case 1:
-		return []platform.Process{{ID: "proc-build", ActionName: "stack.build", Status: "RUNNING", ServiceStacks: ref, AppVersion: &platform.ProcessAppVersion{Status: "BUILDING"}}}, nil
+		return []platform.Process{{ID: "proc-build", ActionName: "stack.build", Status: "RUNNING", ServiceStacks: ref, AppVersion: &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding.Status()}}}, nil
 	case 2:
-		return []platform.Process{{ID: "proc-build", ActionName: "stack.build", Status: "RUNNING", ServiceStacks: ref, AppVersion: &platform.ProcessAppVersion{Status: "DEPLOYING"}}}, nil
+		return []platform.Process{{ID: "proc-build", ActionName: "stack.build", Status: "RUNNING", ServiceStacks: ref, AppVersion: &platform.ProcessAppVersion{Status: platform.BuildStatusDeploying.Status()}}}, nil
 	}
 	return nil, nil
 }

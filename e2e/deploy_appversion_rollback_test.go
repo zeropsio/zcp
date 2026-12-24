@@ -148,7 +148,7 @@ func TestE2E_DeployAppVersionRollback(t *testing.T) {
 	appVersionB := svc.ActiveAppVersion.ID
 	t.Logf("appVersion B = %s", appVersionB)
 
-	if status := appVersionStatus(t, ctx, h.client, serviceID, appVersionA); status != platform.BuildStatusBackup {
+	if status := appVersionStatus(t, ctx, h.client, serviceID, appVersionA); status != platform.BuildStatusBackup.String() {
 		t.Fatalf("appVersion A status after second build = %s, want %s", status, platform.BuildStatusBackup)
 	}
 	// B is real: its subdomain serves marker B, not A's body.
@@ -193,7 +193,7 @@ func TestE2E_DeployAppVersionRollback(t *testing.T) {
 	if svc.ActiveAppVersion == nil || svc.ActiveAppVersion.ID != appVersionA {
 		t.Errorf("active appVersion after rollback = %v, want %s", svc.ActiveAppVersion, appVersionA)
 	}
-	if status := appVersionStatus(t, ctx, h.client, serviceID, appVersionB); status != platform.BuildStatusBackup {
+	if status := appVersionStatus(t, ctx, h.client, serviceID, appVersionB); status != platform.BuildStatusBackup.String() {
 		t.Errorf("appVersion B status after rollback = %s, want %s", status, platform.BuildStatusBackup)
 	}
 
@@ -289,7 +289,7 @@ func appVersionStatus(t *testing.T, ctx context.Context, client platform.Client,
 	}
 	for _, v := range versions {
 		if v.ID == appVersionID {
-			return v.Status
+			return v.Status.String()
 		}
 	}
 	t.Fatalf("appVersion %s not found in %s's history", appVersionID, serviceID)

@@ -12,7 +12,7 @@ import (
 func TestKeptDeploy_PFKeptBuild_GoesOnWithItsOwnBuildBesideANewerOne(t *testing.T) {
 	t.Parallel()
 	version := func(id, status string, sequence int) platform.AppVersionEvent {
-		return platform.AppVersionEvent{ID: id, ServiceStackID: "svc-1", Source: "CLI", Status: status, Sequence: sequence, Build: &platform.BuildInfo{}}
+		return platform.AppVersionEvent{ID: id, ServiceStackID: "svc-1", Source: "CLI", Status: platform.ReadVersionStatus(status), Sequence: sequence, Build: &platform.BuildInfo{}}
 	}
 	var record []byte
 	first := &DeployResult{TargetServiceID: "svc-1", buildFrom: 8}
@@ -33,7 +33,7 @@ func TestKeptDeploy_PFKeptBuild_GoesOnWithItsOwnBuildBesideANewerOne(t *testing.
 		t.Fatalf("record %q once the build appeared: %v", record, err)
 	}
 	later := platform.NewMock().WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
-		version("av-newer", statusBuildFailed, 9), version("av-own", "BACKUP", 8)})
+		version("av-newer", platform.BuildStatusBuildFailed.String(), 9), version("av-own", "BACKUP", 8)})
 	build, err := pollBuildFollowing(t.Context(), later, kept.Resumed(), nil, testConfig())
 	if err != nil {
 		t.Fatal(err)

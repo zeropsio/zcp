@@ -93,8 +93,8 @@ func TestEvents_ServiceFilter_ListsAppVersions(t *testing.T) {
 		WithProjectProcesses([]platform.Process{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "svc-1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "svc-1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -136,7 +136,7 @@ func TestEvents_NoServiceFilter_OmitsAppVersions(t *testing.T) {
 		WithProjectProcesses([]platform.Process{}).
 		WithAppVersionEvents([]platform.AppVersionEvent{}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-new", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

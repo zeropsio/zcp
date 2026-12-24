@@ -85,7 +85,7 @@ func TestStandupVerdict_SVPoolDone_ActiveAndBearerResolves_Done(t *testing.T) {
 	t.Parallel()
 	row := StandupRowOf(StandupRowInput{
 		Hostname: "webpool", Kind: mate.RowPool, Commit: "3f1c2a9",
-		AppVersionID: "nQZWI8p", AppVersionStatus: "ACTIVE", ProcessID: "pr1", ProcessStatus: "FINISHED",
+		AppVersionID: "nQZWI8p", AppVersionStatus: platform.AppVersionStatusActive.Status(), ProcessID: "pr1", ProcessStatus: "FINISHED",
 		BearerResolves: true,
 	})
 	if row.State != mate.RowDone {
@@ -112,7 +112,7 @@ func TestStandupVerdict_SVBearerWait_ActivePoolUnresolvedBearer_Building(t *test
 	t.Parallel()
 	row := StandupRowOf(StandupRowInput{
 		Hostname: "webpool", Kind: mate.RowPool, Commit: "3f1c2a9",
-		AppVersionID: "nQZWI8p", AppVersionStatus: "ACTIVE", ProcessID: "pr1", ProcessStatus: "FINISHED",
+		AppVersionID: "nQZWI8p", AppVersionStatus: platform.AppVersionStatusActive.Status(), ProcessID: "pr1", ProcessStatus: "FINISHED",
 	})
 	if row.State != mate.RowBuilding {
 		t.Fatalf("state = %q, want %q", row.State, mate.RowBuilding)
@@ -127,7 +127,7 @@ func TestStandupVerdict_SVF10_BearerUnresolvedAfterWait_FailedNamesVariable(t *t
 	t.Parallel()
 	row := StandupRowOf(StandupRowInput{
 		Hostname: "webpool", Kind: mate.RowPool, Commit: "3f1c2a9",
-		AppVersionID: "nQZWI8p", AppVersionStatus: "ACTIVE", ProcessID: "pr1", ProcessStatus: "FINISHED",
+		AppVersionID: "nQZWI8p", AppVersionStatus: platform.AppVersionStatusActive.Status(), ProcessID: "pr1", ProcessStatus: "FINISHED",
 		Class: platform.ClassUnreachable,
 	})
 	if row.State != mate.RowFailed {
@@ -169,7 +169,7 @@ func TestStandupVerdict_SVF5_FailedFirstPoolBuild_OneRowFixOnZcp(t *testing.T) {
 	const log = "❌ Unable to install package"
 	row := StandupRowOf(StandupRowInput{
 		Hostname: "pwpool", Kind: mate.RowPool, Commit: "3f1c2a9",
-		AppVersionID: "yNHYDse6", AppVersionStatus: "BUILD_FAILED", ProcessID: "pr2", ProcessStatus: "FAILED",
+		AppVersionID: "yNHYDse6", AppVersionStatus: platform.BuildStatusBuildFailed.Status(), ProcessID: "pr2", ProcessStatus: "FAILED",
 		Class: platform.ClassUnreachable, Cause: bearerWords, FailureLogs: []string{log},
 	})
 	if row.State != mate.RowFailed || row.Class != platform.ClassFailed {
@@ -189,27 +189,27 @@ func TestStandupVerdict_SVF5_FailedFirstPoolBuild_OneRowFixOnZcp(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/standup_verdict.go | Phase: PhaseInit, Status: in.AppVersionStatus → Phase: PhaseBuild, Status: in.AppVersionStatus
+// witness: internal/ops/standup_verdict.go | Phase: PhaseInit, RuntimeLogs → Phase: PhaseBuild, RuntimeLogs
 func TestStandupVerdict_SVStageCause_FailedStartup_ExplainsItToThePerson(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, status, log, cause, next string
 	}{
-		{name: "out of memory", status: platform.BuildStatusDeployFailed,
+		{name: "out of memory", status: platform.BuildStatusDeployFailed.String(),
 			log:   "OOM Alert: Process 'MainThread' terminated - memory limit exceeded.",
 			cause: "out of memory", next: "zerops_scale"},
-		{name: "other startup failure", status: platform.BuildStatusDeployFailed,
+		{name: "other startup failure", status: platform.BuildStatusDeployFailed.String(),
 			log: "Connection refused", cause: "starting after the build", next: "runtime log"},
-		{name: "build out of memory", status: platform.BuildStatusBuildFailed,
+		{name: "build out of memory", status: platform.BuildStatusBuildFailed.String(),
 			log:   "OOM Alert: Process 'node' terminated - memory limit exceeded.",
 			cause: "build failed", next: "build log"},
-		{name: "replaced", status: platform.BuildStatusBackup, cause: "newer version replaced", next: "zerops_standup"},
+		{name: "replaced", status: platform.BuildStatusBackup.String(), cause: "newer version replaced", next: "zerops_standup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			in := StandupRowInput{
 				Kind: mate.RowStage, Hostname: "appstage", Commit: "commit-id",
-				AppVersionID: "version-id", AppVersionStatus: tc.status,
+				AppVersionID: "version-id", AppVersionStatus: platform.ReadVersionStatus(tc.status),
 				ProcessID: "process-id", ProcessStatus: platform.ProcessStatusFinished,
 			}
 			if tc.log != "" {
@@ -219,7 +219,7 @@ func TestStandupVerdict_SVStageCause_FailedStartup_ExplainsItToThePerson(t *test
 			if row.State != mate.RowFailed || !strings.Contains(row.Cause, tc.cause) || !strings.Contains(row.Next, tc.next) {
 				t.Fatalf("row = %+v, want a failed row naming %q and pointing to %q", row, tc.cause, tc.next)
 			}
-			for _, id := range []string{in.Commit, in.AppVersionID, in.ProcessID, in.AppVersionStatus} {
+			for _, id := range []string{in.Commit, in.AppVersionID, in.ProcessID, in.AppVersionStatus.String()} {
 				if strings.Contains(row.Cause, id) || strings.Contains(row.Next, id) {
 					t.Errorf("the explanation or next step exposes %q: %+v", id, row)
 				}

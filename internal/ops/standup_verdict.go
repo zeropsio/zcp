@@ -15,10 +15,10 @@ type StandupRowInput struct {
 	Hostname string
 	Kind     mate.StandupRowKind
 	Commit   string
-	// AppVersionID and AppVersionStatus are the version named Commit; ""
+	// AppVersionID and AppVersionStatus are the version named Commit; empty
 	// when none exists.
 	AppVersionID     string
-	AppVersionStatus string
+	AppVersionStatus platform.VersionStatus
 	ProcessID        string
 	ProcessStatus    string
 	// BearerResolves is read for a pool row only.
@@ -56,7 +56,7 @@ func StandupRowsOf(inputs []StandupRowInput) []mate.StandupRow {
 	poolBuilt := make(map[string]bool, len(inputs))
 	for _, in := range inputs {
 		if in.Kind == mate.RowPool {
-			poolBuilt[in.Hostname] = in.AppVersionStatus == platform.AppVersionStatusActive
+			poolBuilt[in.Hostname] = in.AppVersionStatus.Runs()
 		}
 	}
 	rows := make([]mate.StandupRow, 0, len(inputs))
@@ -77,14 +77,14 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 		AppVersionID: in.AppVersionID,
 		ProcessID:    in.ProcessID,
 	}
-	active := in.AppVersionStatus == platform.AppVersionStatusActive
+	active := in.AppVersionStatus.Runs()
 	bearerMissing := in.Kind == mate.RowPool && !in.BearerResolves
 	switch {
 	case versionFailed(in.AppVersionStatus, in.ProcessStatus):
 		row.State, row.Class = mate.RowFailed, platform.ClassFailed
 		row.Cause, row.Next = failedVersionVerdict(in, leasable)
 		row.Detail = failureLogDetail(in)
-	case in.AppVersionStatus == platform.BuildStatusBackup:
+	case in.AppVersionStatus.Is(platform.BuildStatusBackup):
 		row.State, row.Class = mate.RowFailed, platform.ClassFailed
 		row.Cause = "A newer version replaced the one setup built."
 		row.Next = rerunStep
@@ -97,7 +97,7 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 		case buildInFlight(in) && in.Class == platform.ClassUnreachable:
 			// A new run joins this build, never builds again (CommitDeploy).
 			row.Cause = in.Cause
-			row.Next = "run zerops_standup again: it waits on the build in flight (" + orNamed(in.AppVersionStatus, "building") + ")"
+			row.Next = "run zerops_standup again: it waits on the build in flight (" + orNamed(in.AppVersionStatus.String(), "building") + ")"
 		default:
 			row.Cause, row.Next = in.Cause, classStep(in.Class)
 		}
@@ -113,51 +113,40 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 // cut off: one exists, it is not active, and its process did not finish (a
 // failed one is versionFailed's).
 func buildInFlight(in StandupRowInput) bool {
-	return in.AppVersionID != "" && in.AppVersionStatus != platform.AppVersionStatusActive && ProcessOutcomeOf(in.ProcessStatus) != ProcessFinished
+	return in.AppVersionID != "" && !in.AppVersionStatus.Runs() && ProcessOutcomeOf(in.ProcessStatus) != ProcessFinished
 }
 
 // versionFailed reports a version or its build-and-deploy process that ended
 // failed or cancelled.
-func versionFailed(versionStatus, processStatus string) bool {
-	switch versionStatus {
-	case platform.BuildStatusBuildFailed, platform.BuildStatusPreparingRuntimeFail, platform.BuildStatusDeployFailed,
-		buildStatusValidationFailed, platform.AppVersionStatusCanceled:
-		return true
-	}
+func versionFailed(version platform.VersionStatus, processStatus string) bool {
 	outcome := ProcessOutcomeOf(processStatus)
-	return outcome == ProcessFailed || outcome == ProcessCanceled
+	return version.Failed() || version.Cancelled() || outcome == ProcessFailed || outcome == ProcessCanceled
 }
-
-// buildStatusValidationFailed is the app-version status beyond platform's
-// build constants that ends a version failed.
-const buildStatusValidationFailed = "BUILD_VALIDATION_FAILED"
 
 // failedVersionVerdict gives the person's explanation and the way to
 // continue. The logs and identifiers are available on the verdict row.
 func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string) {
-	switch in.AppVersionStatus {
-	case platform.BuildStatusDeployFailed:
+	version := in.AppVersionStatus
+	switch {
+	case version.Is(platform.BuildStatusDeployFailed):
 		service := "The stage"
 		if in.Kind == mate.RowPool {
 			service = "The dev pool"
 		}
-		failure := ClassifyDeployFailure(FailureInput{Phase: PhaseInit, Status: in.AppVersionStatus, RuntimeLogs: in.FailureLogs})
+		failure := ClassifyDeployFailure(FailureInput{Phase: PhaseInit, RuntimeLogs: in.FailureLogs})
 		if failure != nil && slices.Contains(failure.Signals, runtimeOOMSignal) {
 			return service + " ran out of memory while starting.", "raise " + in.Hostname + "'s minimum memory with zerops_scale before trying setup again"
 		}
 		cause = service + " could not finish starting after the build completed."
-	case platform.BuildStatusBuildFailed:
+	case version.Is(platform.BuildStatusBuildFailed):
 		cause = "The build failed during setup."
-	case platform.BuildStatusPreparingRuntimeFail:
+	case version.Is(platform.BuildStatusPreparingRuntimeFail):
 		cause = "The build could not prepare the runtime."
-	case buildStatusValidationFailed:
+	case version.Is(platform.BuildStatusValidationFailed):
 		cause = "Zerops rejected the build configuration."
-	case platform.AppVersionStatusCanceled:
+	case version.Cancelled(), ProcessOutcomeOf(in.ProcessStatus) == ProcessCanceled:
 		return "The setup deploy was canceled.", rerunStep
 	default:
-		if ProcessOutcomeOf(in.ProcessStatus) == ProcessCanceled {
-			return "The setup deploy was canceled.", rerunStep
-		}
 		cause = "The build and deploy did not finish."
 	}
 	return cause, rebuildStep(in, leasable)
@@ -166,7 +155,7 @@ func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string
 func failureLogDetail(in StandupRowInput) string {
 	name := "build log"
 	lines := in.FailureLogs
-	if in.AppVersionStatus == platform.BuildStatusDeployFailed {
+	if in.AppVersionStatus.Is(platform.BuildStatusDeployFailed) {
 		name = "runtime log"
 	} else {
 		var marked []string
@@ -207,7 +196,7 @@ const rerunStep = "run zerops_standup again: it commit-deploys main"
 // to lease (leasable false).
 func rebuildStep(in StandupRowInput, leasable bool) string {
 	evidence := "the build log"
-	if in.AppVersionStatus == platform.BuildStatusDeployFailed {
+	if in.AppVersionStatus.Is(platform.BuildStatusDeployFailed) {
 		evidence = in.Hostname + "'s runtime log"
 	}
 	where := "a branch lease"

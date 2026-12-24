@@ -30,7 +30,7 @@ func TestEnrichWithMetaStatus_BusyAdoptable_WaitWarningNotAdoptNow(t *testing.T)
 		},
 	}
 	activity := map[string][]ops.LiveOp{
-		"appdev": {{Action: "build", Status: platform.BuildStatusBuilding, ProcessID: "proc-1"}},
+		"appdev": {{Action: "build", Status: platform.BuildStatusBuilding.String(), ProcessID: "proc-1"}},
 	}
 
 	enrichWithMetaStatus(result, stateDir, activity)
@@ -39,14 +39,14 @@ func TestEnrichWithMetaStatus_BusyAdoptable_WaitWarningNotAdoptNow(t *testing.T)
 		t.Errorf("AdoptionState: got %q, want adoptable (busy does not change the bucket)", got)
 	}
 	a := result.Services[0].Activity
-	if len(a) != 1 || a[0].Action != "build" || a[0].Status != platform.BuildStatusBuilding || a[0].ProcessID != "proc-1" {
+	if len(a) != 1 || a[0].Action != "build" || a[0].Status != platform.BuildStatusBuilding.String() || a[0].ProcessID != "proc-1" {
 		t.Errorf("Activity not attached/incorrect: %+v", a)
 	}
 	if len(result.Warnings) != 1 {
 		t.Fatalf("Warnings: got %d, want 1 (live-activity only); full=%v", len(result.Warnings), result.Warnings)
 	}
 	w := result.Warnings[0]
-	for _, want := range []string{"Live activity", "appdev", "build", platform.BuildStatusBuilding, "in flight", `action="wait"`, "service=", "zerops_discover", "proc-1", `action="cancel"`} {
+	for _, want := range []string{"Live activity", "appdev", "build", platform.BuildStatusBuilding.String(), "in flight", `action="wait"`, "service=", "zerops_discover", "proc-1", `action="cancel"`} {
 		if !strings.Contains(w, want) {
 			t.Errorf("live-activity warning missing snippet %q; got: %s", want, w)
 		}
@@ -69,7 +69,7 @@ func TestEnrichWithMetaStatus_MixedBusyIdleAdoptable_TwoDistinctWarnings(t *test
 		},
 	}
 	activity := map[string][]ops.LiveOp{
-		"appdev": {{Action: "deploy", Status: platform.BuildStatusDeploying, ProcessID: "proc-9"}},
+		"appdev": {{Action: "deploy", Status: platform.BuildStatusDeploying.String(), ProcessID: "proc-9"}},
 	}
 
 	enrichWithMetaStatus(result, stateDir, activity)
@@ -110,7 +110,7 @@ func TestEnrichWithMetaStatus_MultipleConcurrentOps(t *testing.T) {
 	activity := map[string][]ops.LiveOp{
 		"appdev": {
 			{Action: "subdomain-enable", Status: platform.ProcessStatusPending, ProcessID: "proc-sub"},
-			{Action: "build", Status: platform.BuildStatusBuilding, ProcessID: "proc-build"},
+			{Action: "build", Status: platform.BuildStatusBuilding.String(), ProcessID: "proc-build"},
 		},
 	}
 
@@ -120,7 +120,7 @@ func TestEnrichWithMetaStatus_MultipleConcurrentOps(t *testing.T) {
 		t.Fatalf("both live ops must be surfaced; got %+v", result.Services[0].Activity)
 	}
 	w := result.Warnings[0]
-	for _, want := range []string{"build", platform.BuildStatusBuilding, "proc-build", "subdomain-enable", "proc-sub"} {
+	for _, want := range []string{"build", platform.BuildStatusBuilding.String(), "proc-build", "subdomain-enable", "proc-sub"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("warning must name both concurrent ops; missing %q; got: %s", want, w)
 		}
@@ -150,7 +150,7 @@ func TestEnrichWithMetaStatus_AdoptedButBusy_GetsLiveActivityNote(t *testing.T) 
 		},
 	}
 	activity := map[string][]ops.LiveOp{
-		"appdev": {{Action: "deploy", Status: platform.BuildStatusDeploying, ProcessID: "proc-2"}},
+		"appdev": {{Action: "deploy", Status: platform.BuildStatusDeploying.String(), ProcessID: "proc-2"}},
 	}
 
 	enrichWithMetaStatus(result, stateDir, activity)
@@ -159,7 +159,7 @@ func TestEnrichWithMetaStatus_AdoptedButBusy_GetsLiveActivityNote(t *testing.T) 
 		t.Errorf("appdev should be adopted; got %q", result.Services[0].AdoptionState)
 	}
 	a := result.Services[0].Activity
-	if len(a) != 1 || a[0].Status != platform.BuildStatusDeploying {
+	if len(a) != 1 || a[0].Status != platform.BuildStatusDeploying.String() {
 		t.Errorf("adopted-but-busy service must still surface Activity; got %+v", a)
 	}
 	if len(result.Warnings) != 1 {
@@ -217,7 +217,7 @@ func TestFetchProjectActivity_LiveBuildShape(t *testing.T) {
 		ActionName: "stack.build",
 		Status:     platform.ProcessStatusRunning,
 		Created:    "2026-06-30T09:01:34Z",
-		AppVersion: &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding},
+		AppVersion: &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding.Status()},
 	}}
 	mock := platform.NewMock().WithProjectProcesses(procs)
 
@@ -233,7 +233,7 @@ func TestFetchProjectActivity_LiveBuildShape(t *testing.T) {
 		t.Fatalf("appdev should have one live op; got %+v", activity)
 	}
 	a := live[0]
-	if a.Action != "build" || a.Status != platform.BuildStatusBuilding || a.ProcessID != "build-proc-1" {
+	if a.Action != "build" || a.Status != platform.BuildStatusBuilding.String() || a.ProcessID != "build-proc-1" {
 		t.Errorf("activity = %+v, want {build BUILDING build-proc-1}", a)
 	}
 	if _, leaked := activity["buildappdevv123"]; leaked {

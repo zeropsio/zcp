@@ -30,8 +30,8 @@ func TestDeployLocal_AppVersionID_ReactivatesBackup(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		}).
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})
@@ -79,7 +79,7 @@ func TestDeployLocal_AppVersionLatest_Unchanged(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2},
 		}).
 		WithAppVersionZeropsYaml("av-2", "run:\n  start: npm start\n").
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy"}).
@@ -124,8 +124,8 @@ func TestDeployLocal_AppVersionID_ActiveRefuses(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		})
 
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -158,8 +158,8 @@ func TestDeploy_AnAlreadyActiveNewestVersionAnswersTheSameCodeAsLatestOrByID(t *
 		mock := platform.NewMock().
 			WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 			WithServiceAppVersions("s1", []platform.AppVersionEvent{
-				{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-				{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+				{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+				{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 			})
 		authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

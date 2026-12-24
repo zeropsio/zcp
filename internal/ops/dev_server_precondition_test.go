@@ -50,7 +50,7 @@ func TestDevServer_ReadyToDeployWithFailedAppVersionReturnsPrecondition(t *testi
 			{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	err := verifyDevServerTarget(context.Background(), mock, "proj-1", "appdev")

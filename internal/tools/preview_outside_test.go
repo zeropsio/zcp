@@ -353,12 +353,12 @@ func (l *previewLife) BuildAndDeployAppVersion(ctx context.Context, version, _, 
 			ServiceStacks: []platform.ServiceStackRef{{ID: id}}, AppVersion: &platform.ProcessAppVersion{ID: version, Name: name}}
 		asked := process
 		l.WithProcess(&asked).WithProjectProcesses([]platform.Process{asked})
-		l.WithServiceAppVersions(id, []platform.AppVersionEvent{{ID: version, Status: platform.BuildStatusBuilding}})
+		l.WithServiceAppVersions(id, []platform.AppVersionEvent{{ID: version, Status: platform.BuildStatusBuilding.Status()}})
 		time.AfterFunc(time.Minute, func() {
 			ended := process
 			ended.Status = platform.ProcessStatusFinished
 			l.WithProcess(&ended).WithProjectProcesses([]platform.Process{ended})
-			l.WithServiceAppVersions(id, []platform.AppVersionEvent{{ID: version, Status: platform.AppVersionStatusActive}})
+			l.WithServiceAppVersions(id, []platform.AppVersionEvent{{ID: version, Status: platform.AppVersionStatusActive.Status()}})
 			l.update(ctx, id, func(svc *platform.ServiceStack) { svc.Ports = []platform.Port{{Port: 80, Scheme: "http"}} })
 			l.serve(ctx, id, version)
 		})

@@ -220,7 +220,7 @@ func TestFetchLogs_EmptyResultEnrichment(t *testing.T) {
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example.com"})
 			if tc.priorDeploy {
 				mock = mock.WithAppVersionEvents([]platform.AppVersionEvent{
-					{ID: "av-1", ServiceStackID: "svc-1", Source: "GIT", Status: platform.BuildStatusBuildFailed, Created: "2026-06-05T10:00:00Z"},
+					{ID: "av-1", ServiceStackID: "svc-1", Source: "GIT", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-06-05T10:00:00Z"},
 				})
 			}
 			fetcher := platform.NewMockLogFetcher() // no entries → empty

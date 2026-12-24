@@ -291,13 +291,13 @@ func TestCancelProcess_BWCancel_ARunningBuildSaysOnlyWhatIsKnown(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithProcess(&platform.Process{
 		ID: "proc-b", ActionName: actionStackBuild, Status: platform.ProcessStatusRunning,
-		AppVersion: &platform.ProcessAppVersion{ID: "av-1", Status: platform.BuildStatusBuilding},
+		AppVersion: &platform.ProcessAppVersion{ID: "av-1", Status: platform.BuildStatusBuilding.Status()},
 	})
 	got, err := CancelProcess(t.Context(), mock, "proc-b")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != platform.ProcessStatusRunning || got.Phase != platform.BuildStatusBuilding {
+	if got.Status != platform.ProcessStatusRunning || got.Phase != platform.BuildStatusBuilding.String() {
 		t.Errorf("status %s phase %s, want the read-back RUNNING and BUILDING", got.Status, got.Phase)
 	}
 	for _, want := range []string{"accepted the build cancel request", "RUNNING", "BUILDING", "how the process ends"} {

@@ -288,7 +288,7 @@ func mapDirectAppVersion(av output.GetAppVersion) AppVersionEvent {
 		ProjectID:      av.ProjectId.TypedString().String(),
 		ServiceStackID: av.ServiceStackId.TypedString().String(),
 		Source:         av.Source.String(),
-		Status:         appVersionStatus(av.Status.String()),
+		Status:         ReadVersionStatus(av.Status.String()),
 		Sequence:       av.Sequence.Native(),
 		Created:        av.Created.Format(time.RFC3339Nano),
 		LastUpdate:     av.LastUpdate.Format(time.RFC3339Nano),
@@ -510,7 +510,7 @@ func (z *ZeropsClient) ListUploadingAppVersions(ctx context.Context, projectID, 
 			body.EsSearchItem{Name: types.NewString("clientId"), Operator: types.NewString("eq"), Value: types.NewString(clientID)},
 			body.EsSearchItem{Name: types.NewString("projectId"), Operator: types.NewString("eq"), Value: types.NewString(projectID)},
 			body.EsSearchItem{Name: types.NewString("serviceStackId"), Operator: types.NewString("eq"), Value: types.NewString(serviceID)},
-			body.EsSearchItem{Name: types.NewString("status"), Operator: types.NewString("eq"), Value: types.NewString(AppVersionStatusUploading)},
+			body.EsSearchItem{Name: types.NewString("status"), Operator: types.NewString("eq"), Value: types.NewString(AppVersionStatusUploading.String())},
 		},
 		Limit: types.NewIntNull(directListLimit),
 	}
@@ -538,7 +538,7 @@ func (z *ZeropsClient) ListUploadingAppVersions(ctx context.Context, projectID, 
 	events := make([]AppVersionEvent, 0, len(out.Items))
 	for i, av := range out.Items {
 		event := mapEsAppVersionEvent(av)
-		if event.ServiceStackID != serviceID || event.Status != AppVersionStatusUploading {
+		if event.ServiceStackID != serviceID || !event.Status.Is(AppVersionStatusUploading) {
 			continue // the search's own filter, asserted
 		}
 		if i < len(named.Items) && named.Items[i].Name != nil {

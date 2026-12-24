@@ -30,8 +30,8 @@ func poolBatchMock() *platform.Mock {
 			{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-stage", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 }
 

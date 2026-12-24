@@ -43,7 +43,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 			name:   "failed_build",
 			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			wantShape:    topology.RecoveryFailedBuild,
 			wantNextTool: "zerops_events",
@@ -52,7 +52,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 			name:   "failed_init",
 			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			wantShape:    topology.RecoveryFailedInit,
 			wantNextTool: "zerops_events",
@@ -61,7 +61,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 			name:   "stuck_building",
 			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-q", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
+				{ID: "av-q", ServiceStackID: "s1", Status: platform.BuildStatusWaitingToBuild.Status(), Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 			},
 			processes: []platform.Process{
 				{ID: "p-failed", ActionName: actionStackBuild, Status: platform.ProcessStatusFailed, ServiceStacks: []platform.ServiceStackRef{{ID: "s1"}}},
@@ -73,7 +73,7 @@ func TestComputeRecoveryState_Shapes_Table(t *testing.T) {
 			name:   "live_build_not_failed",
 			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			processes: []platform.Process{
 				{ID: "p-live", ActionName: actionStackBuild, Status: platform.ProcessStatusRunning, ServiceStacks: []platform.ServiceStackRef{{ID: "s1"}}},
@@ -144,7 +144,7 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 			status:  "READY_TO_DEPLOY",
 			service: platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 			serviceAppVersions: []platform.AppVersionEvent{
-				{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2, Created: "2026-09-14T10:00:00Z"},
+				{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2, Created: "2026-09-14T10:00:00Z"},
 			},
 			wantShape:          topology.RecoveryFailedInit,
 			wantArtifactBuilt:  true,
@@ -157,7 +157,7 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 			status:  "READY_TO_DEPLOY",
 			service: platform.ServiceStack{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 			serviceAppVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Source: "GIT", Sequence: 1, Created: "2026-09-14T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Source: "GIT", Sequence: 1, Created: "2026-09-14T10:00:00Z"},
 			},
 			wantShape:          topology.RecoveryFailedBuild,
 			wantArtifactBuilt:  false,
@@ -173,7 +173,7 @@ func TestComputeRecoveryState_ArtifactAndContainerFacts_Table(t *testing.T) {
 				ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-0"},
 			},
 			serviceAppVersions: []platform.AppVersionEvent{
-				{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2, Created: "2026-09-14T10:00:00Z"},
+				{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2, Created: "2026-09-14T10:00:00Z"},
 			},
 			wantShape:          topology.RecoveryFailedInit,
 			wantArtifactBuilt:  true,

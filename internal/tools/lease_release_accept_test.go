@@ -249,7 +249,7 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 		}
 		candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 		d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(candidate), platform.ProcessStatusFailed)}).
-			WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
+			WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed.Status()}})
 		finished := make(chan []string, 1)
 		d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 			switch req.URL.Path {

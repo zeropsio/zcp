@@ -156,7 +156,7 @@ func buildPlatformSnapshotFromObservation(
 				projected.Finished = *process.Finished
 			}
 			if process.AppVersion != nil {
-				projected.AppVersionStatus = process.AppVersion.Status
+				projected.AppVersionStatus = process.AppVersion.Status.String()
 			}
 			if process.FailReason != nil {
 				projected.FailureReason = *process.FailReason

@@ -301,7 +301,7 @@ func newBuildSequencer(statuses ...string) *appVersionSequencer {
 				ID:             fmt.Sprintf("av-%d", i),
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-1",
-				Status:         s,
+				Status:         platform.ReadVersionStatus(s),
 				Sequence:       i + 1,
 				Created:        "2025-01-01T00:00:00Z",
 				LastUpdate:     "2025-01-01T00:00:00Z",
@@ -324,7 +324,7 @@ func TestPollBuild_ImmediateActive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -332,14 +332,14 @@ func TestPollBuild_ImmediateActive(t *testing.T) {
 func TestPollBuild_ImmediateFailed(t *testing.T) {
 	t.Parallel()
 
-	seq := newBuildSequencer(statusBuildFailed)
+	seq := newBuildSequencer(platform.BuildStatusBuildFailed.String())
 	ctx := context.Background()
 
 	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != statusBuildFailed {
+	if !event.Status.Is(platform.BuildStatusBuildFailed) {
 		t.Errorf("status = %s, want BUILD_FAILED", event.Status)
 	}
 }
@@ -347,14 +347,14 @@ func TestPollBuild_ImmediateFailed(t *testing.T) {
 func TestPollBuild_BuildingThenActive(t *testing.T) {
 	t.Parallel()
 
-	seq := newBuildSequencer(statusBuilding, statusBuilding, "ACTIVE")
+	seq := newBuildSequencer(platform.BuildStatusBuilding.String(), platform.BuildStatusBuilding.String(), "ACTIVE")
 	ctx := context.Background()
 
 	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -365,14 +365,14 @@ func TestPollBuild_UploadingThroughActive(t *testing.T) {
 	// UPLOADING is an in-progress state — the poller must wait through it.
 	// A stuck UPLOADING from a killed push gets reused by the next attempt,
 	// so the poller sees UPLOADING → BUILDING → ACTIVE.
-	seq := newBuildSequencer("UPLOADING", "UPLOADING", statusBuilding, "ACTIVE")
+	seq := newBuildSequencer("UPLOADING", "UPLOADING", platform.BuildStatusBuilding.String(), "ACTIVE")
 	ctx := context.Background()
 
 	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -385,7 +385,7 @@ func TestPollBuild_FullLifecycleThroughActive(t *testing.T) {
 	// All intermediate states must be treated as in-progress.
 	seq := newBuildSequencer(
 		"UPLOADING", "WAITING_TO_BUILD", "WAITING_TO_BUILD",
-		statusBuilding, "PREPARING_RUNTIME", "WAITING_TO_DEPLOY",
+		platform.BuildStatusBuilding.String(), "PREPARING_RUNTIME", "WAITING_TO_DEPLOY",
 		"DEPLOYING", "ACTIVE",
 	)
 	// Hold every poll until the test observes it; the held time is unrelated
@@ -415,7 +415,7 @@ func TestPollBuild_FullLifecycleThroughActive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -425,14 +425,14 @@ func TestPollBuild_WaitingToBuild_IsInProgress(t *testing.T) {
 
 	// WAITING_TO_BUILD occurs when a deploy is queued behind another build.
 	// The poller must wait, not treat it as terminal (which caused double deploys).
-	seq := newBuildSequencer("WAITING_TO_BUILD", "WAITING_TO_BUILD", statusBuilding, "ACTIVE")
+	seq := newBuildSequencer("WAITING_TO_BUILD", "WAITING_TO_BUILD", platform.BuildStatusBuilding.String(), "ACTIVE")
 	ctx := context.Background()
 
 	event, err := pollBuild(ctx, seq, "svc-1", 0, nil, testConfig())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -450,7 +450,7 @@ func TestPollBuild_NoEventThenAppears(t *testing.T) {
 					ID:             "av-1",
 					ProjectID:      "proj-1",
 					ServiceStackID: "svc-1",
-					Status:         "ACTIVE",
+					Status:         platform.AppVersionStatusActive.Status(),
 					Sequence:       1,
 					Created:        "2025-01-01T00:00:00Z",
 					LastUpdate:     "2025-01-01T00:00:00Z",
@@ -464,7 +464,7 @@ func TestPollBuild_NoEventThenAppears(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -472,7 +472,7 @@ func TestPollBuild_NoEventThenAppears(t *testing.T) {
 func TestPollBuild_Timeout(t *testing.T) {
 	t.Parallel()
 
-	seq := newBuildSequencer(statusBuilding) // Never terminates.
+	seq := newBuildSequencer(platform.BuildStatusBuilding.String()) // Never terminates.
 	ctx := context.Background()
 
 	cfg := testConfig()
@@ -483,7 +483,7 @@ func TestPollBuild_Timeout(t *testing.T) {
 		t.Fatal("expected timeout error, got nil")
 	}
 	// Given up, it still names the build it followed: the client follows it on.
-	if event == nil || event.ID != "av-0" || event.Status != statusBuilding {
+	if event == nil || event.ID != "av-0" || !event.Status.Is(platform.BuildStatusBuilding) {
 		t.Errorf("event = %+v, want the BUILDING build av-0", event)
 	}
 
@@ -499,7 +499,7 @@ func TestPollBuild_Timeout(t *testing.T) {
 func TestPollBuild_ContextCanceled(t *testing.T) {
 	t.Parallel()
 
-	seq := newBuildSequencer(statusBuilding)
+	seq := newBuildSequencer(platform.BuildStatusBuilding.String())
 	ctx, cancel := context.WithCancel(context.Background())
 
 	event, err := pollBuild(ctx, seq, "svc-1", 0, func(string, float64, float64) { cancel() }, testConfig())
@@ -517,7 +517,7 @@ func TestPollBuild_ContextCanceled(t *testing.T) {
 func TestPollBuild_CallbackCalled(t *testing.T) {
 	t.Parallel()
 
-	seq := newBuildSequencer(statusBuilding, "ACTIVE")
+	seq := newBuildSequencer(platform.BuildStatusBuilding.String(), "ACTIVE")
 	ctx := context.Background()
 
 	var mu sync.Mutex
@@ -535,7 +535,7 @@ func TestPollBuild_CallbackCalled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 
@@ -566,7 +566,7 @@ func TestPollBuild_PublicFunction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "ACTIVE" {
+	if !event.Status.Is(platform.AppVersionStatusActive) {
 		t.Errorf("status = %s, want ACTIVE", event.Status)
 	}
 }
@@ -592,7 +592,7 @@ func errorAs(err error, target any) bool {
 
 // --- Defensive polling tests ---
 
-// witness: internal/ops/progress.go | return BuildFailed(event) || event.Status == platform.AppVersionStatusActive → return BuildFailed(event) || event.Status == platform.AppVersionStatusActive || !BuildInProgress(event.Status)
+// witness: internal/ops/progress.go | return BuildFailed(event) || event.Status.Runs() → return BuildFailed(event) || event.Status.Runs() || !event.Status.InProgress()
 func TestPollBuild_BWUnknown_AStatusZcpDoesNotKnowRunsTheWaitToItsBound(t *testing.T) {
 	t.Parallel()
 	seq := newBuildSequencer("UNKNOWN_FUTURE_STATUS")
@@ -602,7 +602,7 @@ func TestPollBuild_BWUnknown_AStatusZcpDoesNotKnowRunsTheWaitToItsBound(t *testi
 	if !errors.As(err, &pe) || pe.Code != platform.ErrAPITimeout {
 		t.Fatalf("err = %v, want the wait to run to its bound (%s)", err, platform.ErrAPITimeout)
 	}
-	if event == nil || event.Status != "UNKNOWN_FUTURE_STATUS" {
+	if event == nil || event.Status.String() != "UNKNOWN_FUTURE_STATUS" {
 		t.Errorf("event = %+v, want the build it followed, status as Zerops sent it", event)
 	}
 }
@@ -620,7 +620,7 @@ func TestPollBuild_PipelineFailedTimestamp_Terminates(t *testing.T) {
 					ID:             "av-1",
 					ProjectID:      "proj-1",
 					ServiceStackID: "svc-1",
-					Status:         statusBuilding,
+					Status:         platform.BuildStatusBuilding.Status(),
 					Sequence:       1,
 					Created:        "2025-01-01T00:00:00Z",
 					LastUpdate:     "2025-01-01T00:01:00Z",
@@ -637,7 +637,7 @@ func TestPollBuild_PipelineFailedTimestamp_Terminates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != statusBuilding {
+	if !event.Status.Is(platform.BuildStatusBuilding) {
 		t.Errorf("status = %s, want BUILDING (PipelineFailed overrides)", event.Status)
 	}
 	if event.Build == nil || event.Build.PipelineFailed == nil {
@@ -656,7 +656,7 @@ func TestPollBuild_ImmediatePreparingRuntimeFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if event.Status != "PREPARING_RUNTIME_FAILED" {
+	if !event.Status.Is(platform.BuildStatusPreparingRuntimeFail) {
 		t.Errorf("status = %s, want PREPARING_RUNTIME_FAILED", event.Status)
 	}
 }
@@ -682,11 +682,11 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	t.Parallel()
 
-	old := platform.AppVersionEvent{ID: "av-old", ServiceStackID: "svc-1", Source: "CLI", Status: "ACTIVE", Sequence: 7, Build: &platform.BuildInfo{}}
+	old := platform.AppVersionEvent{ID: "av-old", ServiceStackID: "svc-1", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Sequence: 7, Build: &platform.BuildInfo{}}
 	backup := old
-	backup.Status = "BACKUP"
+	backup.Status = platform.BuildStatusBackup.Status()
 	own := func(status string) platform.AppVersionEvent {
-		return platform.AppVersionEvent{ID: "av-own", ServiceStackID: "svc-1", Source: "CLI", Status: status, Sequence: 8, Build: &platform.BuildInfo{}}
+		return platform.AppVersionEvent{ID: "av-own", ServiceStackID: "svc-1", Source: "CLI", Status: platform.ReadVersionStatus(status), Sequence: 8, Build: &platform.BuildInfo{}}
 	}
 	tests := []struct {
 		name     string
@@ -695,7 +695,7 @@ func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 		wantStat string
 	}{
 		{"own build not yet listed, then deployed", [][]platform.AppVersionEvent{{old}, {own("BUILDING"), old}, {own("ACTIVE"), backup}}, "av-own", "ACTIVE"},
-		{"own build failed beside the old active one", [][]platform.AppVersionEvent{{old}, {own(statusBuildFailed), old}}, "av-own", statusBuildFailed},
+		{"own build failed beside the old active one", [][]platform.AppVersionEvent{{old}, {own(platform.BuildStatusBuildFailed.String()), old}}, "av-own", platform.BuildStatusBuildFailed.String()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -705,7 +705,7 @@ func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if event.ID != tt.wantID || event.Status != tt.wantStat {
+			if event.ID != tt.wantID || event.Status.String() != tt.wantStat {
 				t.Errorf("build = %s %s, want %s %s", event.ID, event.Status, tt.wantID, tt.wantStat)
 			}
 		})

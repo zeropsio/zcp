@@ -248,17 +248,17 @@ func markedDeployed(t *testing.T, stateDir, host string) bool {
 func TestKeptCall_PFKeptBack_AnAppVersionPutUpAgainIsFollowedNotAskedForAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, version, running, from string }{
-		{"a rollback", "av-old", platform.AppVersionStatusActive, platform.BuildStatusBackup},
-		{"the newest again", appVersionLatest, "", platform.BuildStatusDeployFailed},
+		{"a rollback", "av-old", platform.AppVersionStatusActive.String(), platform.BuildStatusBackup.String()},
+		{"the newest again", appVersionLatest, "", platform.BuildStatusDeployFailed.String()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				api := platform.ServiceStack{ID: "svc-api", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}
 				put := platform.Process{ID: "proc-put", ActionName: "stack.deploy.backup", Status: platform.ProcessStatusRunning}
-				versions := []platform.AppVersionEvent{{ID: "av-old", ServiceStackID: "svc-api", Status: tc.from, Sequence: 1}}
+				versions := []platform.AppVersionEvent{{ID: "av-old", ServiceStackID: "svc-api", Status: platform.ReadVersionStatus(tc.from), Sequence: 1}}
 				if tc.running != "" {
-					versions = append(versions, platform.AppVersionEvent{ID: "av-new", ServiceStackID: "svc-api", Status: tc.running, Sequence: 2})
+					versions = append(versions, platform.AppVersionEvent{ID: "av-new", ServiceStackID: "svc-api", Status: platform.ReadVersionStatus(tc.running), Sequence: 2})
 				}
 				first := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{api}).
 					WithServiceAppVersions("svc-api", versions).WithAppVersionZeropsYaml("av-old", "run:\n  start: node .\n").
@@ -291,9 +291,9 @@ func TestKeptCall_PFKeptPush_ATakenUpGitPushFollowsItsOwnBuild(t *testing.T) {
 	pushed := time.Now().Add(-time.Minute)
 	at := func(after time.Duration) string { return pushed.Add(after).Format(time.RFC3339Nano) }
 	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app"}}).WithAppVersionEvents([]platform.AppVersionEvent{
-		{ID: "before", ServiceStackID: "svc-app", Status: "BUILD_FAILED", Created: at(-time.Minute)},
-		{ID: "ours", ServiceStackID: "svc-app", Status: platform.BuildStatusBackup, Created: at(time.Second)},
-		{ID: "theirs", ServiceStackID: "svc-app", Status: "BUILD_FAILED", Created: at(2 * time.Second)},
+		{ID: "before", ServiceStackID: "svc-app", Status: platform.BuildStatusBuildFailed.Status(), Created: at(-time.Minute)},
+		{ID: "ours", ServiceStackID: "svc-app", Status: platform.BuildStatusBackup.Status(), Created: at(time.Second)},
+		{ID: "theirs", ServiceStackID: "svc-app", Status: platform.BuildStatusBuildFailed.Status(), Created: at(2 * time.Second)},
 	})
 	for name, push := range map[string]gitPushSteps{
 		"the record names its build":              {PushedAt: pushed.Add(-time.Hour), Builds: map[string]string{"app": "ours"}},
@@ -319,7 +319,7 @@ func TestKeptCall_PFKeptPushed_AGitPushIsKeptWithItsBuildOnceThatIsSeen(t *testi
 	synctest.Test(t, func(t *testing.T) {
 		stateDir := t.TempDir()
 		neverDeployed(t, stateDir, "app")
-		building := platform.AppVersionEvent{ID: "av-1", ServiceStackID: "svc-app", Status: "BUILDING", Created: time.Now().Add(time.Second).Format(time.RFC3339Nano)}
+		building := platform.AppVersionEvent{ID: "av-1", ServiceStackID: "svc-app", Status: platform.BuildStatusBuilding.Status(), Created: time.Now().Add(time.Second).Format(time.RFC3339Nano)}
 		client := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app"}}).
 			WithAppVersionEvents([]platform.AppVersionEvent{building})
 		ctx := context.WithValue(t.Context(), handedCallsKey{}, &HandedCalls{StateDir: stateDir, ProjectID: "proj-1"})
@@ -343,7 +343,7 @@ func TestKeptCall_PFKeptPushed_AGitPushIsKeptWithItsBuildOnceThatIsSeen(t *testi
 		}
 		namesItsBuild("the push")
 		landed := building
-		landed.Status = platform.AppVersionStatusActive
+		landed.Status = platform.AppVersionStatusActive.Status()
 		client.WithAppVersionEvents([]platform.AppVersionEvent{landed})
 		<-over
 		if left := keptRecords(t, stateDir); len(left) != 0 {
@@ -372,7 +372,7 @@ func TestKeptCall_PFKeptBatch_EachServiceOfABatchGoesOnAlone(t *testing.T) {
 			return platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{
 				{ID: "svc-src", Name: "appdev"}, {ID: "svc-api", Name: "api"}, {ID: "svc-web", Name: "web"},
 			}).WithAppVersionEvents([]platform.AppVersionEvent{
-				{ID: "av-api", ServiceStackID: "svc-api", Status: status, Sequence: 1}, {ID: "av-web", ServiceStackID: "svc-web", Status: status, Sequence: 1},
+				{ID: "av-api", ServiceStackID: "svc-api", Status: platform.ReadVersionStatus(status), Sequence: 1}, {ID: "av-web", ServiceStackID: "svc-web", Status: platform.ReadVersionStatus(status), Sequence: 1},
 			})
 		}
 		client, died := builds("BUILDING"), t.TempDir()
@@ -392,7 +392,7 @@ func TestKeptCall_PFKeptBatch_EachServiceOfABatchGoesOnAlone(t *testing.T) {
 		stateDir := diedWith(t, died)
 		neverDeployed(t, stateDir, "api", "web")
 		client.WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api", Status: "ACTIVE", Sequence: 1}, {ID: "av-web", ServiceStackID: "svc-web", Status: "ACTIVE", Sequence: 1}})
+			{ID: "av-api", ServiceStackID: "svc-api", Status: platform.AppVersionStatusActive.Status(), Sequence: 1}, {ID: "av-web", ServiceStackID: "svc-web", Status: platform.AppVersionStatusActive.Status(), Sequence: 1}})
 		takenUpBy(t, builds("ACTIVE"), stateDir)
 		if !markedDeployed(t, stateDir, "api") || !markedDeployed(t, stateDir, "web") {
 			t.Error("a service of the batch is not marked deployed after its zcp ended")

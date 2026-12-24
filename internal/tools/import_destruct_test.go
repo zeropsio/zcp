@@ -28,7 +28,7 @@ func TestImport_OverrideOnFailedRequiresAck(t *testing.T) {
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -89,7 +89,7 @@ func TestImport_OverrideOnFailedRequiresAck(t *testing.T) {
 // gate-bypass fix: a READY_TO_DEPLOY service whose appVersion is in a
 // non-failure-phase state (WAITING_TO_BUILD — the recover-failed 0s-build case,
 // where the build process FAILED but the appVersion status has no
-// FailurePhaseFromStatus mapping) still has prior deploy/build history + code
+// failed phase) still has prior deploy/build history + code
 // worth preserving. Override on it MUST require confirmDestructive even though
 // LatestFailedAppVersionContext returns nil. Before the fix the gate keyed only
 // on a classified failure, so a 0s-build-fail silently bypassed the gate and
@@ -106,7 +106,7 @@ func TestImport_OverrideOnPriorAttemptWithoutFailedPhaseRequiresAck(t *testing.T
 		WithAppVersionEvents([]platform.AppVersionEvent{
 			// WAITING_TO_BUILD: a real prior attempt (Source=GIT_PUSH, so not a
 			// startWithoutCode stamp) but NOT a recognized failure phase.
-			{ID: "av-q", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
+			{ID: "av-q", ServiceStackID: "s1", Status: platform.BuildStatusWaitingToBuild.Status(), Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -144,7 +144,7 @@ func TestImport_RecoveryHint_NoFacilityArg(t *testing.T) {
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -228,7 +228,7 @@ func TestImport_OverrideOnFailedBuild_NoRetrySuggestion_NextIsDeploy(t *testing.
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -323,10 +323,10 @@ func TestImport_OverrideOnFailedInit_NoContainer_ThenNamesAppVersionRedeploy(t *
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Created: "2026-09-14T10:00:00Z"},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Created: "2026-09-14T10:00:00Z"},
 		}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -368,10 +368,10 @@ func TestImport_OverrideOnFailedBuild_GitNoContainer_CarriesRetry(t *testing.T) 
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Source: "GIT", Created: "2026-09-14T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Source: "GIT", Created: "2026-09-14T10:00:00Z"},
 		}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Source: "GIT", Sequence: 1},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Source: "GIT", Sequence: 1},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -415,7 +415,7 @@ func overrideFixture(t *testing.T) (*mcp.Server, *platform.Mock) {
 			service("s2", "db", "postgresql:single@16", "ACTIVE"),
 			service("s3", "idle", "nodejs@22", "READY_TO_DEPLOY"),
 		}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"}}).
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-05-05T10:00:00Z"}}).
 		WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
 			{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"}}},
 		}}).
@@ -519,7 +519,7 @@ func TestImport_AcknowledgedOverrideProceeds(t *testing.T) {
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		}).
 		WithImportResult(&platform.ImportResult{
 			ProjectID:   "proj-1",
@@ -557,8 +557,8 @@ func TestImport_PartialAckRejected(t *testing.T) {
 			{ID: "s2", Name: "worker", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
-			{ID: "av-2", ServiceStackID: "s2", Status: platform.BuildStatusDeployFailed, Created: "2026-05-05T11:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-2", ServiceStackID: "s2", Status: platform.BuildStatusDeployFailed.Status(), Created: "2026-05-05T11:00:00Z"},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -592,7 +592,7 @@ func TestImport_AckOperationMismatchRejected(t *testing.T) {
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -664,7 +664,7 @@ func TestImport_OverrideSteersTheGroupRecipe(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("ACTIVE")}}).
-				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"}}).
+				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-05-05T10:00:00Z"}}).
 				WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
 					{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"}}},
 				}}).

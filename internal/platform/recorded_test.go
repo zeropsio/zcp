@@ -201,10 +201,10 @@ func checkVersions(t *testing.T, got []AppVersionEvent, want []rawVersion) {
 	for i, w := range want {
 		status := w.Status
 		if status == statusCancelled {
-			status = AppVersionStatusCanceled
+			status = AppVersionStatusCanceled.String()
 		}
 		g := got[i]
-		if g.ID != w.ID || g.ServiceStackID != w.ServiceStackID || g.Source != w.Source || g.Status != status || g.Sequence != w.Sequence ||
+		if g.ID != w.ID || g.ServiceStackID != w.ServiceStackID || g.Source != w.Source || g.Status.String() != status || g.Sequence != w.Sequence ||
 			g.Build == nil || (g.Build.PipelineFailed != nil) != (w.Build.PipelineFailed != nil) || (g.Build.PipelineFinish != nil) != (w.Build.PipelineFinish != nil) {
 			t.Errorf("app version %d decoded as %+v with build %+v, recorded %+v", i, g, g.Build, w)
 		}

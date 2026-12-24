@@ -150,7 +150,7 @@ func TestProjectActivity_MultipleConcurrentOps(t *testing.T) {
 	if !ok {
 		t.Fatalf("the build op must be reported even though the subdomain toggle is newer; got %+v", ops)
 	}
-	if build.Status != platform.BuildStatusBuilding {
+	if build.Status != platform.BuildStatusBuilding.String() {
 		t.Errorf("build op status = %q, want BUILDING", build.Status)
 	}
 	if build.ProcessID == "" {
@@ -213,7 +213,7 @@ func TestProjectActivity_LifecycleNotMislabeled(t *testing.T) {
 		ID: "restart-1", ActionName: "stack.restart", Status: platform.ProcessStatusRunning,
 		ServiceStacks: []platform.ServiceStackRef{{ID: targetID, Name: "svc"}},
 		Created:       "2026-06-30T11:00:00Z",
-		AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding}, // stray, must be ignored
+		AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding.Status()}, // stray, must be ignored
 	}})
 	got, err := ProjectActivity(context.Background(), mock, projectID, map[string]string{targetID: "svc"})
 	if err != nil {
@@ -280,13 +280,13 @@ func TestProjectActivity_DedupsDuplicateRefs(t *testing.T) {
 
 // TestIsAppVersionInProgress pins the phase-label predicate.
 func TestIsAppVersionInProgress(t *testing.T) {
-	for _, s := range []string{platform.BuildStatusBuilding, platform.BuildStatusDeploying} {
-		if !isAppVersionInProgress(s) {
+	for _, s := range []string{platform.BuildStatusBuilding.String(), platform.BuildStatusDeploying.String()} {
+		if !isAppVersionInProgress(platform.ReadVersionStatus(s)) {
 			t.Errorf("isAppVersionInProgress(%q) = false, want true", s)
 		}
 	}
-	for _, s := range []string{"ACTIVE", platform.BuildStatusBuildFailed, "WAITING_TO_BUILD", ""} {
-		if isAppVersionInProgress(s) {
+	for _, s := range []string{"ACTIVE", platform.BuildStatusBuildFailed.String(), "WAITING_TO_BUILD", ""} {
+		if isAppVersionInProgress(platform.ReadVersionStatus(s)) {
 			t.Errorf("isAppVersionInProgress(%q) = true, want false", s)
 		}
 	}

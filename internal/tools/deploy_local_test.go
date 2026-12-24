@@ -347,7 +347,7 @@ func TestDeployLocalTool_ToPool_SaysOnlyNewContainers(t *testing.T) {
 			{ID: "svc-pool", Name: "webpool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-pool", ProjectID: "proj-1", ServiceStackID: "svc-pool", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
 	restore := ops.OverrideRunnerForTest(localZcliMock{})

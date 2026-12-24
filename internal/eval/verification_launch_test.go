@@ -27,8 +27,8 @@ func TestVerification_LaunchShape_AllRowsFromSnapshot(t *testing.T) {
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 				{ID: "svc-app2", ProjectID: "prod-1", Name: "app2", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "go@1", ServiceStackTypeCategoryName: "USER"}},
 			}).
-			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}}).
-			WithServiceAppVersions("svc-app2", []platform.AppVersionEvent{{ID: "av2", ProjectID: "prod-1", ServiceStackID: "svc-app2", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}})
+			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z"}}).
+			WithServiceAppVersions("svc-app2", []platform.AppVersionEvent{{ID: "av2", ProjectID: "prod-1", ServiceStackID: "svc-app2", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z"}})
 
 		rows := evaluateLaunchShapeRows(context.Background(), cfg, client, nil, "", nil, "")
 		want := map[string]CheckResult{
@@ -51,7 +51,7 @@ func TestVerification_LaunchShape_AllRowsFromSnapshot(t *testing.T) {
 			// Source "GIT" (finding E4: the platform's real value, uppercase —
 			// a CLI push's Build alone must NOT fail this row; only an
 			// independent GIT-sourced build does).
-			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "GIT", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z", Build: &platform.BuildInfo{}}})
+			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "GIT", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z", Build: &platform.BuildInfo{}}})
 
 		rows := evaluateLaunchShapeRows(context.Background(), cfg, client, nil, "", nil, "")
 		row := findRow(t, rows, "launch_shape/no_build_from_git")
@@ -77,7 +77,7 @@ func TestLaunchShape_CliBuild_NoBuildFromGitPasses(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		}).
-		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "CLI", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z", Build: &platform.BuildInfo{}}})
+		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z", Build: &platform.BuildInfo{}}})
 
 	rows := evaluateLaunchShapeRows(context.Background(), cfg, client, nil, "", nil, "")
 	row := findRow(t, rows, "launch_shape/no_build_from_git")
@@ -183,7 +183,7 @@ func TestLaunchShape_ProdProjectIDEnv_ResolvesByID(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-app1", ProjectID: "prod-secret-id-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 		}).
-		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-secret-id-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}})
+		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-secret-id-1", ServiceStackID: "svc-app1", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z"}})
 
 	rows := evaluateLaunchShapeRows(context.Background(), cfg, client, nil, "", nil, "")
 	row := findRow(t, rows, "launch_shape/project_exists")
@@ -242,7 +242,7 @@ func TestLaunchShape_ProdTokenEnv_ReadsWithTheScopedToken(t *testing.T) {
 			WithServices([]platform.ServiceStack{
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).
-			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}}), nil
+			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z"}}), nil
 	}
 
 	rows := evaluateLaunchShapeRows(context.Background(), cfg, runClient, scoped, "", nil, "")
@@ -317,7 +317,7 @@ func TestLaunchShape_LaunchKey_ReadsTheProjectItCreated(t *testing.T) {
 				{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}},
 			}).
 			WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{
-				{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"},
+				{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z"},
 			}), nil
 	}
 
@@ -345,8 +345,8 @@ func TestLaunchShape_RuntimeHistory_ReadsDirectNotSearch(t *testing.T) {
 		}).
 		WithAppVersionEvents(nil).
 		WithServiceAppVersions("svc-app1", []platform.AppVersionEvent{
-			{ID: "av2", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "CLI", Status: "ACTIVE", Created: "2026-09-10T01:00:00Z", Build: &platform.BuildInfo{}},
-			{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "SUPERSEDED", Created: "2026-09-10T00:00:00Z"},
+			{ID: "av2", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T01:00:00Z", Build: &platform.BuildInfo{}},
+			{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: platform.ReadVersionStatus("SUPERSEDED"), Created: "2026-09-10T00:00:00Z"},
 		})
 
 	rows := evaluateLaunchProdRuntimeRows(context.Background(), client, "prod-1")
@@ -365,7 +365,7 @@ func TestLaunchShape_RuntimeHistory_ReadsDirectNotSearch(t *testing.T) {
 func TestVerificationLaunch_PoolNotRuntime(t *testing.T) {
 	t.Parallel()
 	app := platform.ServiceStack{ID: "svc-app1", ProjectID: "prod-1", Name: "app1", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}}
-	appHistory := []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: "ACTIVE", Created: "2026-09-10T00:00:00Z"}}
+	appHistory := []platform.AppVersionEvent{{ID: "av1", ProjectID: "prod-1", ServiceStackID: "svc-app1", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-09-10T00:00:00Z"}}
 	nonRuntimes := []platform.ServiceStack{
 		{ID: "svc-fleet", ProjectID: "prod-1", Name: "fleet", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
 		{ID: "svc-fleetvm", ProjectID: "prod-1", Name: "fleetvm", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm-vm@1", ServiceStackTypeCategoryName: "USER"}},

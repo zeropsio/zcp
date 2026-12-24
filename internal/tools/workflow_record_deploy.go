@@ -275,15 +275,15 @@ func recordDeployBuildStatusGate(
 				targetService, judged, latest.Status, pushedAt.UTC().Format(time.RFC3339)),
 			"Poll zerops_events serviceHostname=\""+targetService+"\" until a build created after the push reports Status=ACTIVE, then re-run record-deploy. If none appears, the push started no build: check the repository's integration."),
 			WithRecoveryStatus())
-	case latest.Status == platform.AppVersionStatusActive:
+	case latest.Status.Runs():
 		return judged, nil
-	case ops.BuildInProgress(latest.Status):
+	case latest.Status.InProgress():
 		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: latest appVersion is still in flight (status=%s) — wait for ACTIVE before recording the deploy", latest.Status),
 			"Poll zerops_events serviceHostname=\""+targetService+"\" until the topmost appVersion event reports Status=ACTIVE, then re-run record-deploy. Pushes transmit instantly; webhook/actions builds run for tens of seconds."),
 			WithRecoveryStatus())
-	case slices.Contains([]string{platform.BuildStatusBuildFailed, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail, platform.AppVersionStatusCanceled}, latest.Status):
+	case latest.Status.Failed(), latest.Status.Cancelled():
 		return "", convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("record-deploy: latest appVersion did not land successfully (status=%s) — there is no successful deploy to record", latest.Status),

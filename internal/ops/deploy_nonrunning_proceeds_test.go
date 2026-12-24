@@ -88,7 +88,7 @@ func TestDeployLocal_ReadyToDeployAfterFailureProceeds(t *testing.T) {
 			},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	mr := &mockRunner{runResults: []runResult{{}}}

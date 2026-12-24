@@ -128,13 +128,14 @@ func isInternalAction(actionName string) bool {
 
 // appVersionHintMap maps app version statuses to interpretation hints.
 var appVersionHintMap = map[string]string{
-	platform.AppVersionStatusActive:   "DEPLOYED: App version is deployed and running. Build pipeline complete. No further polling needed.",
-	statusBuilding:                    "IN_PROGRESS: Build is running. Continue polling; its log as it runs: zerops_logs facility=\"build\" for this event's service.",
-	statusBuildFailed:                 "FAILED: Build failed. Read this event's `failureClass` + `failureCause` for the structured diagnosis (populated when LogFetcher is available — same shape as DeployResult.FailureClassification). That IS the build diagnosis — a failed build never started a runtime process, so the service's app log is empty; the build's own log is zerops_logs facility=\"build\" for this event's service. Don't re-call zerops_deploy until the cause is identified — re-running without a fix loops the failure.",
-	platform.BuildStatusDeploying:     "IN_PROGRESS: Deploy is running. Continue polling.",
-	"PREPARING_RUNTIME_FAILED":        "FAILED: run.prepareCommands exited non-zero. The prepare output is at the end of this event's buildLogTail; read this event's `failureClass` + `failureCause` for the diagnosis.",
-	"DEPLOY_FAILED":                   "FAILED: the new container failed after the build (a run.initCommand, the start command or the container itself). Read this service's runtime log (zerops_logs for this event's service, since=10m) — NOT buildLogTail (that's build output).",
-	platform.AppVersionStatusCanceled: "CANCELED: Build was canceled.",
+	platform.AppVersionStatusActive.String():          "DEPLOYED: App version is deployed and running. Build pipeline complete. No further polling needed.",
+	platform.BuildStatusBuilding.String():             "IN_PROGRESS: Build is running. Continue polling; its log as it runs: zerops_logs facility=\"build\" for this event's service.",
+	platform.BuildStatusBuildFailed.String():          "FAILED: Build failed. Read this event's `failureClass` + `failureCause` for the structured diagnosis (populated when LogFetcher is available — same shape as DeployResult.FailureClassification). That IS the build diagnosis — a failed build never started a runtime process, so the service's app log is empty; the build's own log is zerops_logs facility=\"build\" for this event's service. Don't re-call zerops_deploy until the cause is identified — re-running without a fix loops the failure.",
+	platform.BuildStatusValidationFailed.String():     "FAILED: Zerops rejected the build configuration, so nothing was built. Fix zerops.yaml, then deploy again.",
+	platform.BuildStatusDeploying.String():            "IN_PROGRESS: Deploy is running. Continue polling.",
+	platform.BuildStatusPreparingRuntimeFail.String(): "FAILED: run.prepareCommands exited non-zero. The prepare output is at the end of this event's buildLogTail; read this event's `failureClass` + `failureCause` for the diagnosis.",
+	platform.BuildStatusDeployFailed.String():         "FAILED: the new container failed after the build (a run.initCommand, the start command or the container itself). Read this service's runtime log (zerops_logs for this event's service, since=10m) — NOT buildLogTail (that's build output).",
+	platform.AppVersionStatusCanceled.String():        "CANCELED: Build was canceled.",
 }
 
 // statusHint returns an interpretation hint for the given status and hint map.
@@ -251,7 +252,7 @@ func Events(
 		// poll site; we filter here at the timeline-construction site so
 		// every TimelineEvent represents a real build/deploy. F1 fix
 		// (round-3 audit). Pinned by `TestEvents_SkipsStartWithoutCode`.
-		if av.Source == "NONE" && av.Build == nil {
+		if isStartWithoutCodeEvent(&av) {
 			continue
 		}
 		svcName := svcMap[av.ServiceStackID]
@@ -263,16 +264,16 @@ func Events(
 			eventType = eventTypeBuild
 		}
 
-		if FailurePhaseFromStatus(av.Status) != "" {
+		if av.Status.Failed() {
 			failed[av.ID] = &appVersions[i]
 		}
 		events = append(events, TimelineEvent{
 			Timestamp:    av.Created,
 			Type:         eventType,
 			Action:       eventType,
-			Status:       av.Status,
+			Status:       av.Status.String(),
 			Service:      svcName,
-			Hint:         statusHint(av.Status, appVersionHintMap),
+			Hint:         statusHint(av.Status.String(), appVersionHintMap),
 			appVersionID: av.ID,
 		})
 	}
@@ -361,8 +362,7 @@ func classifyFailedVersion(ctx context.Context, client platform.Client, fetcher 
 	logs, tail := FetchBuildLogTail(ctx, client, fetcher, projectID, av, 200, buildLogTailLines)
 	te.BuildLogTail = tail
 	cls := ClassifyDeployFailure(FailureInput{
-		Phase:     FailurePhaseFromStatus(av.Status),
-		Status:    av.Status,
+		Phase:     DeployFailurePhase(av.Status.FailedPhase()),
 		BuildLogs: logs,
 	})
 	if cls == nil {

@@ -87,7 +87,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "appVersion ACTIVE uppercase",
 			appVer: &platform.AppVersionEvent{
-				ID: "av1", ServiceStackID: "svc-1", Status: "ACTIVE",
+				ID: "av1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(),
 				Created: "2024-01-01T00:01:00Z",
 			},
 			wantHint: "DEPLOYED: App version is deployed and running. Build pipeline complete. No further polling needed.",
@@ -95,7 +95,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "appVersion active lowercase",
 			appVer: &platform.AppVersionEvent{
-				ID: "av2", ServiceStackID: "svc-1", Status: "active",
+				ID: "av2", ServiceStackID: "svc-1", Status: platform.ReadVersionStatus("active"),
 				Created: "2024-01-01T00:02:00Z",
 			},
 			wantHint: "DEPLOYED: App version is deployed and running. Build pipeline complete. No further polling needed.",
@@ -103,7 +103,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "appVersion BUILDING",
 			appVer: &platform.AppVersionEvent{
-				ID: "av3", ServiceStackID: "svc-1", Status: statusBuilding,
+				ID: "av3", ServiceStackID: "svc-1", Status: platform.BuildStatusBuilding.Status(),
 				Created: "2024-01-01T00:03:00Z",
 			},
 			wantHint: "IN_PROGRESS: Build is running. Continue polling; its log as it runs: zerops_logs facility=\"build\" for this event's service.",
@@ -111,7 +111,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "appVersion BUILD_FAILED",
 			appVer: &platform.AppVersionEvent{
-				ID: "av4", ServiceStackID: "svc-1", Status: statusBuildFailed,
+				ID: "av4", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(),
 				Created: "2024-01-01T00:04:00Z",
 			},
 			wantHint: "FAILED: Build failed. Read this event's `failureClass` + `failureCause` for the structured diagnosis (populated when LogFetcher is available — same shape as DeployResult.FailureClassification). That IS the build diagnosis — a failed build never started a runtime process, so the service's app log is empty; the build's own log is zerops_logs facility=\"build\" for this event's service. Don't re-call zerops_deploy until the cause is identified — re-running without a fix loops the failure.",
@@ -119,7 +119,7 @@ func TestEvents_StatusHints(t *testing.T) {
 		{
 			name: "appVersion DEPLOYING",
 			appVer: &platform.AppVersionEvent{
-				ID: "av5", ServiceStackID: "svc-1", Status: "DEPLOYING",
+				ID: "av5", ServiceStackID: "svc-1", Status: platform.BuildStatusDeploying.Status(),
 				Created: "2024-01-01T00:05:00Z",
 			},
 			wantHint: "IN_PROGRESS: Deploy is running. Continue polling.",
@@ -276,7 +276,7 @@ func strPtr(s string) *string {
 func TestEvents_AFailedAppVersionHintPointsAtItsRealOutput(t *testing.T) {
 	t.Parallel()
 
-	prepare := statusHint(platform.BuildStatusPreparingRuntimeFail, appVersionHintMap)
+	prepare := statusHint(platform.BuildStatusPreparingRuntimeFail.String(), appVersionHintMap)
 	if !strings.Contains(prepare, "buildLogTail") {
 		t.Errorf("prepare hint %q, want it to point at buildLogTail", prepare)
 	}

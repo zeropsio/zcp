@@ -95,7 +95,7 @@ func TestPollBuild_BWBuildID_NamesTheProcessThatDrivesTheBuild(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		mock := platform.NewMock().WithPushes(make(chan struct{})).
-			WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuilding, Sequence: 2}}).
+			WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuilding.Status(), Sequence: 2}}).
 			WithProjectProcesses([]platform.Process{
 				{ID: "p-other", ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: "av-9"}},
 				{ID: "p-ours", ActionName: "stack.build", AppVersion: &platform.ProcessAppVersion{ID: "av-2"}},

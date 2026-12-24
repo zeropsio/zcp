@@ -55,7 +55,7 @@ func liveBuild(targetID, hostname, procID string) ([]platform.Process, *platform
 		ActionName: "stack.build",
 		Status:     platform.ProcessStatusRunning,
 		Created:    "2026-06-30T09:01:34Z",
-		AppVersion: &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding},
+		AppVersion: &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding.Status()},
 	}
 	return []platform.Process{p}, &platform.Process{ID: procID, Status: platform.ProcessStatusRunning, ActionName: "stack.build"}
 }
@@ -138,7 +138,7 @@ func TestAdoptGate_TerminalTarget_Proceeds(t *testing.T) {
 		ActionName:    "stack.build",
 		Status:        platform.ProcessStatusFailed,
 		Created:       "2026-06-30T09:04:27Z",
-		AppVersion:    &platform.ProcessAppVersion{Status: "WAITING_TO_BUILD"}, // frozen
+		AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusWaitingToBuild.Status()}, // frozen
 	}}
 	srv, _ := adoptActivityHarness(t,
 		[]platform.ServiceStack{svcID("id-appdev", "appdev", "nodejs@22")},

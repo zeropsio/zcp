@@ -52,7 +52,7 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 			synctest.Test(t, func(t *testing.T) {
 				svc := runsTestService("apistage", 3000, "v-1")
 				svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus(tc.status)
-				versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + tc.runs}}
+				versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + tc.runs}}
 				mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
 					WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
 					WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
@@ -118,7 +118,7 @@ func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.
 	synctest.Test(t, func(t *testing.T) {
 		svc := runsTestService("apistage", 3000, "v-1")
 		svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus("ACTIVE")
-		versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older}}
+		versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older}}
 		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
 			WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
 			WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})

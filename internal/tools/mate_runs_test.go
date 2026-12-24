@@ -267,8 +267,8 @@ func TestMateRuns_MRNameGone_NamesWhatRunsAndWhatFailedOnceTheirBuildsAreNotList
 	older, failed := strings.Repeat("a", 40), strings.Repeat("f", 40)
 	stage := runsTestService("apistage", 3000, "v-old")
 	versions := []platform.AppVersionEvent{
-		{ID: "v-fail", ServiceStackID: stage.ID, Status: platform.BuildStatusDeployFailed, Name: "zcp " + failed, Created: "2026-02-02T10:00:00Z"},
-		{ID: "v-old", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older, Created: "2026-02-01T10:00:00Z"},
+		{ID: "v-fail", ServiceStackID: stage.ID, Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + failed, Created: "2026-02-02T10:00:00Z"},
+		{ID: "v-old", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older, Created: "2026-02-01T10:00:00Z"},
 	}
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 		WithServices([]platform.ServiceStack{stage}).WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
@@ -862,25 +862,25 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		versions []platform.AppVersionEvent
 		deployed bool
 	}{
-		{built("oldstage", "v-old"), []platform.AppVersionEvent{{ID: "v-old", Status: platform.AppVersionStatusActive, Name: "zcp " + strings.Repeat("b", 40)}}, true},
-		{built("runstage", "v-run"), []platform.AppVersionEvent{{ID: "v-run", Status: platform.AppVersionStatusActive, Name: "zcp " + main}}, false},
+		{built("oldstage", "v-old"), []platform.AppVersionEvent{{ID: "v-old", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)}}, true},
+		{built("runstage", "v-run"), []platform.AppVersionEvent{{ID: "v-run", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}, false},
 		{built("failstage", "v-old2"), []platform.AppVersionEvent{
-			{ID: "v-fail", Status: platform.BuildStatusDeployFailed, Name: "zcp " + main},
-			{ID: "v-old2", Status: platform.AppVersionStatusActive, Name: "zcp " + strings.Repeat("b", 40)}}, false},
+			{ID: "v-fail", Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + main},
+			{ID: "v-old2", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)}}, false},
 		{built("buildstage", "v-old3"), []platform.AppVersionEvent{
-			{ID: "v-build", Status: platform.BuildStatusBuilding, Name: "zcp " + main},
-			{ID: "v-old3", Status: platform.AppVersionStatusActive, Name: "zcp " + strings.Repeat("b", 40)}}, false},
-		{built("standstage", "v-stand"), []platform.AppVersionEvent{{ID: "v-stand", Status: platform.AppVersionStatusActive, Name: "main " + main[:7]}}, false},
-		{built("barestage", "v-bare"), []platform.AppVersionEvent{{ID: "v-bare", Status: platform.AppVersionStatusActive, Name: main}}, false},
-		{built("dirtystage", "v-dirty"), []platform.AppVersionEvent{{ID: "v-dirty", Status: platform.AppVersionStatusActive, Name: "main " + main[:7] + "-dirty"}}, true},
+			{ID: "v-build", Status: platform.BuildStatusBuilding.Status(), Name: "zcp " + main},
+			{ID: "v-old3", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)}}, false},
+		{built("standstage", "v-stand"), []platform.AppVersionEvent{{ID: "v-stand", Status: platform.AppVersionStatusActive.Status(), Name: "main " + main[:7]}}, false},
+		{built("barestage", "v-bare"), []platform.AppVersionEvent{{ID: "v-bare", Status: platform.AppVersionStatusActive.Status(), Name: main}}, false},
+		{built("dirtystage", "v-dirty"), []platform.AppVersionEvent{{ID: "v-dirty", Status: platform.AppVersionStatusActive.Status(), Name: "main " + main[:7] + "-dirty"}}, true},
 		{unborn, nil, false},
 		// Zerops names a service by its last deploy, here a failed one of another commit: what runs is still told.
 		{built("afterfailstage", "v-old4"), []platform.AppVersionEvent{
-			{ID: "v-fail4", Status: platform.BuildStatusDeployFailed, Name: "zcp " + strings.Repeat("d", 40)},
-			{ID: "v-old4", Status: platform.AppVersionStatusActive, Name: "zcp " + strings.Repeat("b", 40)}}, true},
+			{ID: "v-fail4", Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + strings.Repeat("d", 40)},
+			{ID: "v-old4", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)}}, true},
 		{built("mainfailstage", "v-run5"), []platform.AppVersionEvent{
-			{ID: "v-fail5", Status: platform.BuildStatusDeployFailed, Name: "zcp " + strings.Repeat("d", 40)},
-			{ID: "v-run5", Status: platform.AppVersionStatusActive, Name: "zcp " + main}}, false},
+			{ID: "v-fail5", Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + strings.Repeat("d", 40)},
+			{ID: "v-run5", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}, false},
 	}
 	meta := runsTestPair("api", "", "")
 	meta.Stages = nil
@@ -937,7 +937,7 @@ func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) 
 	main, pinned, other := strings.Repeat("c", 40), strings.Repeat("b", 40), strings.Repeat("d", 40)
 	svc := runsTestService("apistage", 3000, "v-pin")
 	svc.ProjectID = "project"
-	versions := []platform.AppVersionEvent{{ID: "v-pin", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + pinned}}
+	versions := []platform.AppVersionEvent{{ID: "v-pin", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + pinned}}
 	for _, tc := range []struct {
 		name   string
 		stage  hq.StageHead
@@ -984,8 +984,8 @@ func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *tes
 		svc.ProjectID, svc.SubdomainAccess = "project", false
 		svc.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
 		versions := []platform.AppVersionEvent{
-			{ID: "v-main", ServiceStackID: svc.ID, Status: platform.BuildStatusBuilding, Name: "zcp " + main},
-			{ID: "v-old", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older},
+			{ID: "v-main", ServiceStackID: svc.ID, Status: platform.BuildStatusBuilding.Status(), Name: "zcp " + main},
+			{ID: "v-old", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older},
 		}
 		build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: svc.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
@@ -1042,8 +1042,8 @@ func TestPreviewPass_MRBeside_AMergedChangesPreviewsGoWhileTheStageStillBuilds(t
 		stage, preview := runsTestService("apistage", 3000, "v-old"), runsTestService("apic15", 3000, "v-15")
 		stage.ProjectID, preview.ProjectID = "project", "project"
 		versions := []platform.AppVersionEvent{
-			{ID: "v-main", ServiceStackID: stage.ID, Status: platform.BuildStatusBuilding, Name: "zcp " + main},
-			{ID: "v-old", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older},
+			{ID: "v-main", ServiceStackID: stage.ID, Status: platform.BuildStatusBuilding.Status(), Name: "zcp " + main},
+			{ID: "v-old", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older},
 		}
 		build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: stage.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
@@ -1116,7 +1116,7 @@ func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn
 			ServiceStacks: []platform.ServiceStackRef{{ID: stage.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: ops.AppVersionName(commit)}}}).
 		WithProcess(&platform.Process{ID: "build", Status: platform.ProcessStatusFinished}).
 		WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + stage.ID, Status: platform.ProcessStatusFinished}).
-		WithServiceAppVersions(stage.ID, []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive}})
+		WithServiceAppVersions(stage.ID, []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status()}})
 	stateDir := t.TempDir()
 	meta := runsTestPair("api", "apipool", "apistage")
 	meta.Mode = topology.PlanModeStandard
@@ -1155,7 +1155,7 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 		stage := runsTestService("apistage", 3000, "v-main")
 		stage.ProjectID, stage.SubdomainAccess = "project", false
 		stage.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
-		versions := []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + main}}
+		versions := []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}
 		mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 			WithServices([]platform.ServiceStack{stage}).WithService(&stage).
 			WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions).
@@ -1243,7 +1243,7 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 		pass := func(version, runs, main string) {
 			t.Helper()
 			stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}
-			versions := []platform.AppVersionEvent{{ID: version, ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + runs}}
+			versions := []platform.AppVersionEvent{{ID: version, ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + runs}}
 			mock.WithServices([]platform.ServiceStack{stage}).WithService(&stage).
 				WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
 			read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
@@ -1318,7 +1318,7 @@ func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
 		for n := range 6 {
 			svc := runsTestService(fmt.Sprintf("stage%d", n), 3000, fmt.Sprintf("v-%d", n))
 			svc.ProjectID = "project"
-			version := []platform.AppVersionEvent{{ID: svc.ActiveAppVersion.ID, ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive, Name: "zcp " + older}}
+			version := []platform.AppVersionEvent{{ID: svc.ActiveAppVersion.ID, ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older}}
 			mock.WithServiceAppVersions(svc.ID, version)
 			services, events = append(services, svc), append(events, version...)
 			meta.Stages = append(meta.Stages, topology.StageRef{Hostname: svc.Name, SetupName: "api"})
@@ -1470,8 +1470,8 @@ func TestPreviewPass_MRWritten_RunsAreWrittenOnceThePassOrABuildActed(t *testing
 		stage.ProjectID, preview.ProjectID = "project", "project"
 		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{stage, preview}).
 			WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
-			WithServiceAppVersions("apistage-id", []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive, Name: "zcp " + older}}).
-			WithAppVersionEvents([]platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive, Name: "zcp " + older}})
+			WithServiceAppVersions("apistage-id", []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older}}).
+			WithAppVersionEvents([]platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older}})
 		stateDir := t.TempDir()
 		if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "", "apistage")); err != nil {
 			t.Fatal(err)

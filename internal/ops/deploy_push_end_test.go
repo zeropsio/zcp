@@ -14,11 +14,11 @@ import (
 // version is the deploy's app version at sequence 3 in status, with a build
 // process once it is past its upload.
 func pushEndVersion(status string) []platform.AppVersionEvent {
-	v := platform.AppVersionEvent{ID: "av-3", ServiceStackID: "svc-1", Status: status, Sequence: 3}
-	if status != platform.AppVersionStatusUploading {
+	v := platform.AppVersionEvent{ID: "av-3", ServiceStackID: "svc-1", Status: platform.ReadVersionStatus(status), Sequence: 3}
+	if status != platform.AppVersionStatusUploading.String() {
 		v.Build = &platform.BuildInfo{}
 	}
-	return []platform.AppVersionEvent{{ID: "av-2", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive, Sequence: 2}, v}
+	return []platform.AppVersionEvent{{ID: "av-2", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2}, v}
 }
 
 // TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFailure:
@@ -31,7 +31,7 @@ func TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFail
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		mock := platform.NewMock().WithPushes(make(chan struct{})).
-			WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusUploading))
+			WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusUploading.String()))
 		start := time.Now()
 		pushEnd := func(context.Context) pushWord {
 			time.Sleep(3 * time.Second)
@@ -51,13 +51,13 @@ func TestPollBuild_BWPushEnd_ANonZeroPushExitBeforeTheBuildIsTheDeploysNamedFail
 // TestPollBuild_BWPushCancel_TheBuildAppearingStopsThePushWait: once Zerops
 // shows the deploy's build, the wait on zcli's exit is stopped and the build
 // alone is followed to its end; zcli's later word changes nothing.
-// witness: internal/ops/progress.go | 			stopEnd(build.Status) → 			_ = stopEnd
+// witness: internal/ops/progress.go | 			stopEnd(build.Status.String()) → 			_ = stopEnd
 func TestPollBuild_BWPushCancel_TheBuildAppearingStopsThePushWait(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		pushes := make(chan struct{})
 		mock := platform.NewMock().WithPushes(pushes).
-			WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusUploading))
+			WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusUploading.String()))
 		var stoppedAt, builtAt time.Time
 		pushEnd := func(ctx context.Context) pushWord {
 			select {
@@ -70,15 +70,15 @@ func TestPollBuild_BWPushCancel_TheBuildAppearingStopsThePushWait(t *testing.T) 
 		}
 		go func() {
 			time.Sleep(2 * time.Second)
-			mock.WithServiceAppVersions("svc-1", pushEndVersion(platform.BuildStatusBuilding))
+			mock.WithServiceAppVersions("svc-1", pushEndVersion(platform.BuildStatusBuilding.String()))
 			builtAt = time.Now()
 			pushes <- struct{}{}
 			time.Sleep(5 * time.Minute)
-			mock.WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusActive))
+			mock.WithServiceAppVersions("svc-1", pushEndVersion(platform.AppVersionStatusActive.String()))
 			pushes <- struct{}{}
 		}()
 		build, err := pollBuildFollowing(t.Context(), mock, &DeployResult{TargetServiceID: "svc-1", buildFrom: 3, pushEnd: pushEnd}, nil, waitConfig{timeout: buildWait.timeout})
-		if err != nil || build == nil || build.Status != platform.AppVersionStatusActive {
+		if err != nil || build == nil || !build.Status.Is(platform.AppVersionStatusActive) {
 			t.Fatalf("build %+v, err %v; want av-3 ACTIVE", build, err)
 		}
 		synctest.Wait()

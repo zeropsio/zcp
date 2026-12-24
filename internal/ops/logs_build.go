@@ -9,8 +9,8 @@ import (
 
 // BuildLogSource names the build a zerops_logs facility=build read came from.
 type BuildLogSource struct {
-	AppVersionID string `json:"appVersionId"`
-	Status       string `json:"status"`
+	AppVersionID string                 `json:"appVersionId"`
+	Status       platform.VersionStatus `json:"status"`
 	// Running is a build still on its way (uploading, building, preparing,
 	// deploying): a later read shows its newer lines.
 	Running bool `json:"running,omitempty"`
@@ -66,7 +66,7 @@ func fetchServiceBuildLog(
 		Build: &BuildLogSource{
 			AppVersionID: event.ID,
 			Status:       event.Status,
-			Running:      BuildInProgress(event.Status),
+			Running:      event.Status.InProgress(),
 		},
 	}
 	for i, e := range entries {

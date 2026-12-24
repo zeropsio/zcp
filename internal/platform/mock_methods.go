@@ -124,7 +124,7 @@ func (m *Mock) namedVersion(active *ActiveAppVersionDigest) *ActiveAppVersionDig
 	}
 	newest := m.appVersionEvents[i]
 	for j, e := range m.appVersionEvents {
-		if e.ServiceStackID == newest.ServiceStackID && e.Status != AppVersionStatusUploading &&
+		if e.ServiceStackID == newest.ServiceStackID && !e.Status.Is(AppVersionStatusUploading) &&
 			(e.Created > newest.Created || e.Created == newest.Created && j < i) {
 			newest = e
 		}
@@ -388,7 +388,7 @@ func (m *Mock) ListUploadingAppVersions(_ context.Context, projectID, serviceID 
 	defer m.mu.RUnlock()
 	var uploading []AppVersionEvent
 	for _, event := range m.appVersionEvents {
-		if event.ProjectID == projectID && event.ServiceStackID == serviceID && event.Status == AppVersionStatusUploading {
+		if event.ProjectID == projectID && event.ServiceStackID == serviceID && event.Status.Is(AppVersionStatusUploading) {
 			uploading = append(uploading, event)
 		}
 	}

@@ -36,7 +36,7 @@ func TestPollDeployBuild_PopulatesFailureClassification(t *testing.T) {
 			name: "build-failed-with-command-not-found",
 			event: &platform.AppVersionEvent{
 				ID:     "av-1",
-				Status: platform.BuildStatusBuildFailed,
+				Status: platform.BuildStatusBuildFailed.Status(),
 			},
 			buildLogs:    []string{"+ thisbinaryisnotreal_xy42", "/bin/sh: 1: thisbinaryisnotreal_xy42: not found"},
 			wantPhase:    ops.PhaseBuild,
@@ -46,7 +46,7 @@ func TestPollDeployBuild_PopulatesFailureClassification(t *testing.T) {
 			name: "preparing-runtime-failed",
 			event: &platform.AppVersionEvent{
 				ID:     "av-2",
-				Status: platform.BuildStatusPreparingRuntimeFail,
+				Status: platform.BuildStatusPreparingRuntimeFail.Status(),
 			},
 			buildLogs:    []string{"E: Unable to locate package imagemagick-dev"},
 			wantPhase:    ops.PhasePrepare,
@@ -56,7 +56,7 @@ func TestPollDeployBuild_PopulatesFailureClassification(t *testing.T) {
 			name: "deploy-failed-with-port-in-use",
 			event: &platform.AppVersionEvent{
 				ID:     "av-3",
-				Status: platform.BuildStatusDeployFailed,
+				Status: platform.BuildStatusDeployFailed.Status(),
 			},
 			runtimeLogs:  []string{"Error: listen EADDRINUSE :::3000"},
 			wantPhase:    ops.PhaseInit,
@@ -96,13 +96,12 @@ func TestPollDeployBuild_PopulatesFailureClassification(t *testing.T) {
 // path is obvious — if the production helper grows new fields, mirror
 // them here.
 func injectFailureClassificationForTest(result *ops.DeployResult, event *platform.AppVersionEvent) {
-	phase := ops.FailurePhaseFromStatus(event.Status)
+	phase := event.Status.FailedPhase()
 	if phase == "" {
 		return
 	}
 	result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
-		Phase:       phase,
-		Status:      event.Status,
+		Phase:       ops.DeployFailurePhase(phase),
 		BuildLogs:   result.BuildLogs,
 		RuntimeLogs: result.RuntimeLogs,
 	})

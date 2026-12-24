@@ -165,10 +165,10 @@ func TestGitPushBuildWatch_PairWithThreeStages_DeliveredOnlyWhenEveryStageLands(
 		},
 		{
 			name:          "a stage whose build failed keeps the push undelivered and names what landed",
-			statuses:      map[string]string{"svc-web": "ACTIVE", "svc-api": "FAILED", "svc-worker": "ACTIVE"},
+			statuses:      map[string]string{"svc-web": "ACTIVE", "svc-api": "BUILD_FAILED", "svc-worker": "ACTIVE"},
 			wantStatus:    "PUSHED",
-			wantActions:   `Landed and recorded on webstage and workerstage (ACTIVE). The integration build on "apistage" finished FAILED.`,
-			wantBuildStat: "FAILED",
+			wantActions:   `Landed and recorded on webstage and workerstage (ACTIVE). The integration build on "apistage" finished BUILD_FAILED.`,
+			wantBuildStat: "BUILD_FAILED",
 		},
 	}
 	for _, tt := range tests {
@@ -177,7 +177,7 @@ func TestGitPushBuildWatch_PairWithThreeStages_DeliveredOnlyWhenEveryStageLands(
 			stateDir := writeThreeStageGitPushPair(t, topology.BuildIntegrationActions)
 			events := make([]platform.AppVersionEvent, 0, len(tt.statuses))
 			for id, status := range tt.statuses {
-				events = append(events, platform.AppVersionEvent{ID: "av-" + id, ProjectID: "proj-1", ServiceStackID: id, Status: status, Created: built})
+				events = append(events, platform.AppVersionEvent{ID: "av-" + id, ProjectID: "proj-1", ServiceStackID: id, Status: platform.ReadVersionStatus(status), Created: built})
 			}
 			result := &ops.GitPushResult{Status: "PUSHED"}
 			finishGitPushWithBuildWatch(context.Background(), KeptCallDeps{Client: threeStageServices().WithAppVersionEvents(events), ProjectID: "proj-1", StateDir: stateDir},
@@ -212,7 +212,7 @@ func TestGitPushBuildWatch_OneStagePair_AsBefore(t *testing.T) {
 	pushedAt := time.Now().Add(-time.Minute)
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-dev", Name: "appdev"}, {ID: "svc-stage", Name: "appstage"}}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: "ACTIVE", Created: pushedAt.Add(time.Second).Format(time.RFC3339)}})
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-stage", Status: platform.AppVersionStatusActive.Status(), Created: pushedAt.Add(time.Second).Format(time.RFC3339)}})
 	result := &ops.GitPushResult{Status: "PUSHED"}
 	finishGitPushWithBuildWatch(context.Background(), KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir},
 		&gitPushSteps{Result: result, Input: DeploySSHInput{TargetService: "appdev", Strategy: "git-push"}, PushedAt: pushedAt}, false, nil, nil)

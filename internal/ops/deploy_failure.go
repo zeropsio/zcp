@@ -12,7 +12,7 @@ import (
 )
 
 // DeployFailurePhase is the lifecycle phase where the failure occurred.
-// Independent of Status because some failure phases (transport, preflight)
+// A version's own phases are platform.VersionPhase; transport and preflight
 // never produce a platform-side AppVersion event.
 type DeployFailurePhase string
 
@@ -26,29 +26,15 @@ const (
 	PhasePreflight DeployFailurePhase = "preflight"
 	// PhaseBuild — Zerops build pipeline failed (buildCommands, dependency
 	// install). Status=BUILD_FAILED.
-	PhaseBuild DeployFailurePhase = "build"
+	PhaseBuild DeployFailurePhase = DeployFailurePhase(platform.VersionPhaseBuild)
 	// PhasePrepare — runtime prepare failed (prepareCommands ran before
 	// deploy files arrived). Status=PREPARING_RUNTIME_FAILED.
-	PhasePrepare DeployFailurePhase = "prepare"
+	PhasePrepare DeployFailurePhase = DeployFailurePhase(platform.VersionPhasePrepare)
 	// PhaseInit — runtime container started but init crashed
 	// (run.initCommands, missing modules at runtime, port binding).
 	// Status=DEPLOY_FAILED.
-	PhaseInit DeployFailurePhase = "init"
+	PhaseInit DeployFailurePhase = DeployFailurePhase(platform.VersionPhaseInit)
 )
-
-// FailurePhaseFromStatus maps a platform AppVersion status string to the
-// canonical DeployFailurePhase. Returns "" for non-failure statuses.
-func FailurePhaseFromStatus(status string) DeployFailurePhase {
-	switch status {
-	case platform.BuildStatusBuildFailed:
-		return PhaseBuild
-	case platform.BuildStatusPreparingRuntimeFail:
-		return PhasePrepare
-	case platform.BuildStatusDeployFailed:
-		return PhaseInit
-	}
-	return ""
-}
 
 // FailureInput is the full set of facts ClassifyDeployFailure consumes.
 // Callers populate whichever fields they have; the classifier ignores
@@ -57,9 +43,6 @@ type FailureInput struct {
 	// Phase is the lifecycle stage where the failure occurred. Required —
 	// the classifier scopes pattern matching by phase.
 	Phase DeployFailurePhase
-	// Status is the raw platform AppVersion status (BUILD_FAILED, etc.) when
-	// known. Empty for transport/preflight failures.
-	Status string
 	// Strategy identifies the deploy mechanism (push-dev / push-git /
 	// manual). Used by credential-class signal matching — push-git auth
 	// failures look different from push-dev SSH failures.

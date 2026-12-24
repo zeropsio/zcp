@@ -16,7 +16,7 @@ import (
 // destructive recovery.
 //
 // Lives in ops because the classifier path it reuses
-// (FailurePhaseFromStatus + ClassifyDeployFailure) is here. The discriminator
+// (VersionStatus.FailedPhase + ClassifyDeployFailure) is here. The discriminator
 // "service has any failed history" is the empirical priority for diagnose-
 // before-destruct gates: healthy services don't need diagnosis, only services
 // with failure history do (plan v4 §3.1).
@@ -33,19 +33,6 @@ type FailedDeployContext struct {
 // failed-history detection reads through: 10 cover typical service churn.
 const failedContextLimit = 10
 
-// appVersionSourceNone is the marker for `startWithoutCode: true` bootstrap
-// stamps that carry no real build (Source="NONE", Build=nil). Skipped by
-// timeline construction (events.go) and failed-history scans alike — they
-// are never failures.
-const appVersionSourceNone = "NONE"
-
-// appVersionStatusWaitingToBuild is the appVersion status of a build that was
-// queued but never produced a recognized failure phase (FailurePhaseFromStatus
-// returns "" for it). A stuck WAITING_TO_BUILD whose underlying build PROCESS
-// FAILED is a build failure the appVersion status alone can't see — the P2
-// fallback consults the project's processes to tell genuinely-queued from stuck-failed.
-const appVersionStatusWaitingToBuild = "WAITING_TO_BUILD"
-
 // actionStackBuild is the Zerops API action name for the build pipeline (per
 // events.go::actionNameMap). The WAITING_TO_BUILD fallback matches a FAILED
 // process with this action bound to the target's serviceStackId.
@@ -55,7 +42,7 @@ const actionStackBuild = "stack.build"
 // classification + a suggested-read tool hint for the named service, or nil
 // when no failed history exists.
 //
-// Reuses the existing classification path (FailurePhaseFromStatus +
+// Reuses the existing classification path (VersionStatus.FailedPhase +
 // ClassifyDeployFailure) so async webhook builds, sync deploy responses, and
 // pre-flight gates all emit the same diagnostic vocabulary. fetcher feeds
 // FetchBuildLogs to enrich the classifier when the failure has recognizable
@@ -102,15 +89,14 @@ func LatestFailedAppVersionContext(
 		av := appVersions[i]
 		// Mirror ops/events.go: skip startWithoutCode appVersions
 		// (Source="NONE", no build info) — bootstrap stamps, not real builds.
-		if av.Source == appVersionSourceNone && av.Build == nil {
+		if isStartWithoutCodeEvent(&av) {
 			continue
 		}
-		phase := FailurePhaseFromStatus(av.Status)
-		if phase == "" {
+		if !av.Status.Failed() {
 			// A WAITING_TO_BUILD appVersion has no failure phase — but its build
 			// PROCESS may have FAILED (the recover-failed stuck case). Remember
 			// we saw one so the post-loop fallback can consult the processes.
-			if av.Status == appVersionStatusWaitingToBuild {
+			if av.Status.Is(platform.BuildStatusWaitingToBuild) {
 				sawWaitingToBuild = true
 			}
 			continue
@@ -121,8 +107,7 @@ func LatestFailedAppVersionContext(
 			buildLogs = FetchBuildLogs(ctx, client, fetcher, projectID, &av, 200)
 		}
 		cls := ClassifyDeployFailure(FailureInput{
-			Phase:     phase,
-			Status:    av.Status,
+			Phase:     DeployFailurePhase(av.Status.FailedPhase()),
 			BuildLogs: buildLogs,
 		})
 		if cls == nil {
@@ -204,7 +189,7 @@ func newestAppVersions(ctx context.Context, client platform.Client, serviceID st
 // Phase 2.2 of plans/eval-review-20260518-subset/fix-plan.md broadened the
 // discriminator: previously the develop-adopt path's recovery hint relied on
 // LatestFailedAppVersionContext != nil, which silently filtered out queued
-// states because FailurePhaseFromStatus returns "" for them. The launch-
+// states because VersionStatus.FailedPhase returns "" for them. The launch-
 // production path got a parallel fix via 33fb9358 (launchFirstDeployFailedResponse)
 // but the symmetric develop-adopt path missed the same coverage.
 //
@@ -238,7 +223,7 @@ func HasPriorDeployAttempt(
 		// Mirror LatestFailedAppVersionContext + events.go: skip
 		// startWithoutCode appVersions (Source="NONE", no build info) —
 		// bootstrap stamps, not real deploy attempts.
-		if av.Source == appVersionSourceNone && av.Build == nil {
+		if isStartWithoutCodeEvent(&av) {
 			continue
 		}
 		return true, nil

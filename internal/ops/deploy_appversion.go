@@ -80,9 +80,7 @@ func RedeployLastAppVersion(
 	// (deploy_rollback.go), not this newest-only recovery path.
 	// A refused status is the caller's parameter, coded like
 	// ReactivateAppVersion's refusal of the same id.
-	switch newest.Status {
-	case platform.BuildStatusDeployFailed:
-	default:
+	if !newest.Status.Is(platform.BuildStatusDeployFailed) {
 		return nil, fmt.Errorf("redeploy last app version: %w", platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("newest appVersion %s status is %s, want %s", newest.ID, newest.Status, platform.BuildStatusDeployFailed),

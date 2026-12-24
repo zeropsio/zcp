@@ -156,7 +156,7 @@ func TestProcessTool_WaitService(t *testing.T) {
 			ID: "build-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: svcID, Name: "appdev"}},
 			Created:       "2026-06-30T10:00:00Z",
-			AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding},
+			AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding.Status()},
 		}}).
 		WithProcess(&platform.Process{ID: "build-1", ActionName: "stack.build", Status: platform.ProcessStatusRunning}).
 		WithProcessScenario("build-1", platform.ProcessScenario{InitialStatus: platform.ProcessStatusRunning, Transitions: []platform.ProcessTransition{{AtCall: 1, Status: platform.ProcessStatusFinished}}})

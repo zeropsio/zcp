@@ -340,9 +340,9 @@ func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T)
 	svc := platform.ServiceStack{ID: "s1", Name: "appstage", ProjectID: "p1", Status: platform.ReadServiceStatus("ACTIVE"),
 		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "v1", Source: "GIT", Built: true}}
 	version := func(id, commit, status string) platform.AppVersionEvent {
-		return platform.AppVersionEvent{ID: id, ServiceStackID: "s1", Name: ops.AppVersionName(commit), Status: status}
+		return platform.AppVersionEvent{ID: id, ServiceStackID: "s1", Name: ops.AppVersionName(commit), Status: platform.ReadVersionStatus(status)}
 	}
-	old := version("v1", older, platform.AppVersionStatusActive)
+	old := version("v1", older, platform.AppVersionStatusActive.String())
 	for _, c := range []struct {
 		name     string
 		versions []platform.AppVersionEvent
@@ -350,13 +350,13 @@ func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T)
 		bound    time.Duration
 		want     bool
 	}{
-		{"main failed, older code runs", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old}, following, 0, true},
-		{"the service's own run", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old}, following, time.Minute, false},
+		{"main failed, older code runs", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old}, following, 0, true},
+		{"the service's own run", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old}, following, time.Minute, false},
 		{"main never deployed here", []platform.AppVersionEvent{old}, following, 0, false},
-		{"main still builds", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusBuilding), old}, following, 0, false},
-		{"held with nothing pinned", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old},
+		{"main still builds", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusBuilding.String()), old}, following, 0, false},
+		{"held with nothing pinned", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old},
 			&hq.MateRepo{Name: "app", MainHead: &main, StageHead: hq.StageHead{Named: true}}, 0, false},
-		{"HQ unread", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed), old}, nil, 0, false},
+		{"HQ unread", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old}, nil, 0, false},
 	} {
 		mock := platform.NewMock().WithServices([]platform.ServiceStack{svc}).WithService(&svc).
 			WithServiceAppVersions("s1", c.versions).WithAppVersionEvents(c.versions)

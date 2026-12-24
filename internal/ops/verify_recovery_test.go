@@ -28,7 +28,7 @@ func TestCheckServiceRunning_ReadyToDeployAttachesRecovery(t *testing.T) {
 			},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	result, err := Verify(context.Background(), mock, platform.NewMockLogFetcher(), testhttp.Own(t), "proj-1", "app")

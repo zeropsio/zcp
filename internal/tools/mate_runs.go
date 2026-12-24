@@ -651,7 +651,7 @@ func (p mateRuns) readZerops(ctx context.Context, read *mateRunsRead) {
 			newest := slices.MaxFunc(append(versions, platform.AppVersionEvent{}), func(a, b platform.AppVersionEvent) int {
 				return cmp.Compare(a.Created, b.Created)
 			})
-			read.failed[svc.ID] = reviewFailedStatus(newest.Status)
+			read.failed[svc.ID] = newest.Status.Failed() || newest.Status.Cancelled()
 			if read.failed[svc.ID] {
 				failedID = newest.ID
 			}

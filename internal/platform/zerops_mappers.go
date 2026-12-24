@@ -28,16 +28,6 @@ func processStatus(status string) string {
 	return status
 }
 
-// appVersionStatus is an app version's status as every read reports it: the
-// API's CANCELLED reads CANCELED, the spelling a process has, so one
-// comparison catches a canceled version and a canceled process.
-func appVersionStatus(status string) string {
-	if status == statusCancelled {
-		return AppVersionStatusCanceled
-	}
-	return status
-}
-
 // stringNullValue extracts the underlying string from a types.StringNull,
 // returning "" when the value is null. SDK v1.0.20 changed several scalar
 // fields (e.g. ServiceStack.Mode) from pointer-to-enum to types.StringNull;
@@ -128,7 +118,7 @@ func mapProcess(p output.Process) Process {
 	if p.AppVersion != nil && p.AppVersion.Status != nil {
 		appVersion = &ProcessAppVersion{
 			ID:     p.AppVersion.Id.TypedString().String(),
-			Status: appVersionStatus(p.AppVersion.Status.String()),
+			Status: ReadVersionStatus(p.AppVersion.Status.String()),
 		}
 		if name, ok := p.AppVersion.Name.Get(); ok {
 			appVersion.Name = name.String()

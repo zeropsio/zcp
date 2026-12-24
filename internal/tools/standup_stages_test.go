@@ -42,7 +42,7 @@ func TestStandup_DeploysEveryStageOfAPair(t *testing.T) {
 	f.ssh.zeropsYAML = map[string]string{"medusadev": body}
 	f.services = append(f.services, platform.ServiceStack{ID: "svc-adminstage", Name: "adminstage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}})
-	f.events = append(f.events, platform.AppVersionEvent{ID: "av-adminstage", ServiceStackID: "svc-adminstage", Status: "ACTIVE", Sequence: 2})
+	f.events = append(f.events, platform.AppVersionEvent{ID: "av-adminstage", ServiceStackID: "svc-adminstage", Status: platform.AppVersionStatusActive.Status(), Sequence: 2})
 	f.mock.WithServices(f.services).WithAppVersionEvents(f.events)
 
 	result, first := f.run(t)

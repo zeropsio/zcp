@@ -196,11 +196,12 @@ func (w *mainsWorld) build(ctx context.Context) platform.Process {
 	return process
 }
 
-// versions lists main's version with status, none for "", beside the older one.
-func (w *mainsWorld) versions(status string) {
-	versions := []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "main", Name: ops.AppVersionName(strings.Repeat("0", 40)), Status: platform.AppVersionStatusActive}}
-	if status != "" {
-		versions = append([]platform.AppVersionEvent{{ID: w.version(), ServiceStackID: "main", Name: ops.AppVersionName(w.main), Status: status}}, versions...)
+// versions lists main's version with the status word, none without one, beside
+// the older one.
+func (w *mainsWorld) versions(word ...platform.VersionWord) {
+	versions := []platform.AppVersionEvent{{ID: "v-old", ServiceStackID: "main", Name: ops.AppVersionName(strings.Repeat("0", 40)), Status: platform.AppVersionStatusActive.Status()}}
+	for _, status := range word {
+		versions = append([]platform.AppVersionEvent{{ID: w.version(), ServiceStackID: "main", Name: ops.AppVersionName(w.main), Status: status.Status()}}, versions...)
 	}
 	w.WithServiceAppVersions("main", versions).WithAppVersionEvents(versions)
 }
@@ -223,7 +224,7 @@ func mainsOutside(t *testing.T, from, call string, end outsideEnd) (left string,
 	w := &mainsWorld{outside: newOutside(call, end), t: t, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 			WithServices([]platform.ServiceStack{stage}).WithPushes(make(chan struct{}))}}
-	w.versions("")
+	w.versions()
 	switch from {
 	case fromBuilding:
 		w.build(t.Context())

@@ -345,7 +345,7 @@ func TestEnvelope_DeployHistory_SuppliedForNonRunning_Table(t *testing.T) {
 		{ID: "s-fresh", Name: "freshsvc", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		{ID: "s-failed", Name: "failedsvc", Status: platform.ReadServiceStatus("FAILED")},
 	}).WithAppVersionEvents([]platform.AppVersionEvent{
-		{ID: "av-1", ServiceStackID: "s-failed", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+		{ID: "av-1", ServiceStackID: "s-failed", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 	})
 
 	state, err := eng.GetState()

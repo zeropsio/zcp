@@ -315,7 +315,7 @@ func pollBuildFollowing(
 				told = build.ID
 				deploy.buildSeen(told)
 			}
-			stopEnd(build.Status)
+			stopEnd(build.Status.String())
 			tellBuildStarted(ctx, client, build)
 		} else if w := word.Load(); w != nil && w.seen && w.rc != 0 {
 			return build, false, &PushEndedError{ServiceID: serviceStackID, ExitCode: w.rc, Words: w.words}
@@ -327,7 +327,7 @@ func pollBuildFollowing(
 		waiting = func(build *platform.AppVersionEvent, elapsed time.Duration, silent *silence) {
 			status := "waiting"
 			if build != nil {
-				status = build.Status
+				status = build.Status.String()
 			}
 			onProgress(fmt.Sprintf("Build %s: %s%v", serviceStackID, status, silent), waitProgress(elapsed, cfg), 100)
 		}
@@ -349,13 +349,13 @@ func pollBuildFollowing(
 // buildAppeared reports whether build is past its upload: Zerops has a build
 // process for it, so zcli's request for the build was taken.
 func buildAppeared(build *platform.AppVersionEvent) bool {
-	return build != nil && (build.Build != nil || build.Status != platform.AppVersionStatusUploading)
+	return build != nil && (build.Build != nil || !build.Status.Is(platform.AppVersionStatusUploading))
 }
 
 // buildEndedAt is a build's status and the end time Zerops recorded. A failed
 // build has both times, so its failure time is read first.
 func buildEndedAt(build *platform.AppVersionEvent) string {
-	at := " " + build.Status
+	at := " " + build.Status.String()
 	if build.Build == nil {
 		return at
 	}
@@ -393,8 +393,8 @@ func namedBuild(versions []platform.AppVersionEvent, id string) *platform.AppVer
 		if id == "" || build.ID != id {
 			continue
 		}
-		if build.Status == platform.BuildStatusBackup {
-			build.Status = platform.AppVersionStatusActive
+		if build.Status.Is(platform.BuildStatusBackup) {
+			build.Status = platform.AppVersionStatusActive.Status()
 		}
 		return &build
 	}
@@ -416,44 +416,23 @@ func readBuildFrom(ctx context.Context, client platform.Client, serviceID string
 // build pipeline info. They must be skipped during poll to avoid treating
 // a pre-existing ACTIVE as a successful deploy result.
 func isStartWithoutCodeEvent(ev *platform.AppVersionEvent) bool {
-	return ev.Source == "NONE" && ev.Build == nil
+	return ev.Source == platform.AppVersionSourceNone && ev.Build == nil
 }
 
 // BuildFailed reports an observed pipeline failure or cancellation. The
 // pipelineFailed timestamp is authoritative even when the status has not
-// caught up. Reuse the failure-phase owner rather than another status list.
+// caught up.
 func BuildFailed(event *platform.AppVersionEvent) bool {
-	if event.Build != nil && event.Build.PipelineFailed != nil {
-		return true
-	}
-	if FailurePhaseFromStatus(event.Status) != "" {
-		return true
-	}
-	switch event.Status {
-	case platform.ProcessStatusFailed, platform.AppVersionStatusCanceled:
-		return true
-	}
-	return false
+	return event.Build != nil && event.Build.PipelineFailed != nil || event.Status.Failed() || event.Status.Cancelled()
 }
 
 // isBuildTerminal is whether a build has ended: ACTIVE, or failed or
 // canceled (BuildFailed). A status zcp does not know has not ended, so a wait
 // on it runs to its bound.
 func isBuildTerminal(event *platform.AppVersionEvent) bool {
-	return BuildFailed(event) || event.Status == platform.AppVersionStatusActive
+	return BuildFailed(event) || event.Status.Runs()
 }
 
-// BuildInProgress reports a build still on its way:
-// UPLOADING → WAITING_TO_BUILD → BUILDING → PREPARING_RUNTIME → WAITING_TO_DEPLOY → DEPLOYING → ACTIVE.
-func BuildInProgress(status string) bool {
-	switch status {
-	case platform.AppVersionStatusUploading, platform.BuildStatusWaitingToBuild, platform.BuildStatusBuilding,
-		platform.BuildStatusPreparingRuntime, platform.BuildStatusWaitingToDeploy, platform.BuildStatusDeploying:
-		return true
-	default:
-		return false
-	}
-}
 func pollProcess(
 	ctx context.Context,
 	client ProcessGetter,
@@ -477,7 +456,7 @@ func pollProcess(
 			} else {
 				message += proc.Status
 				if v := proc.AppVersion; v != nil {
-					message += ", app version " + v.ID + " " + v.Status
+					message += ", app version " + v.ID + " " + v.Status.String()
 				}
 				message += ProcessElapsedSuffix(proc, time.Now())
 			}

@@ -159,7 +159,7 @@ func TestLogsTool_FacilityBuild_ReadsTheRunningBuild(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "kioskdev", ProjectID: "proj-1"}}).
 		WithLogAccess(&platform.LogAccess{URL: "http://logs.test"}).
 		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
-			{ID: "av-9", ServiceStackID: "svc-1", Source: "CLI", Status: platform.BuildStatusBuilding, Sequence: 9},
+			{ID: "av-9", ServiceStackID: "svc-1", Source: "CLI", Status: platform.BuildStatusBuilding.Status(), Sequence: 9},
 		})
 	fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{
 		{Timestamp: recentTS(-60), Severity: "info", Facility: "local0", Tag: "zbuilder@av-9", Message: "vite build"},

@@ -122,8 +122,8 @@ func deployNextActionsFor(ctx context.Context, ssh ops.SSHDeployer, root string,
 // owned by the classifier baselines in `ops/deploy_failure.go` and sourced
 // into result.Suggestion by deploy_poll (P7 single-owner); this only handles
 // the no-classification tail so the response always carries something.
-func deploySuggestionForStatus(status string, _ bool) string {
-	if status == platform.AppVersionStatusCanceled {
+func deploySuggestionForStatus(status platform.VersionStatus, _ bool) string {
+	if status.Cancelled() {
 		return "Deploy was canceled. Re-run zerops_deploy."
 	}
 	return fmt.Sprintf("Deploy ended with status %s — inspect failedPhase + the logs in the response, then redeploy.", status)
@@ -132,8 +132,8 @@ func deploySuggestionForStatus(status string, _ bool) string {
 // deployNextActionForStatus is the FALLBACK next-action for an unclassified
 // non-ACTIVE status (see deploySuggestionForStatus — classified failures are
 // sourced from the classifier owner by deploy_poll).
-func deployNextActionForStatus(status string, _ bool) string {
-	if status == platform.AppVersionStatusCanceled {
+func deployNextActionForStatus(status platform.VersionStatus, _ bool) string {
+	if status.Cancelled() {
 		return "Re-run zerops_deploy."
 	}
 	return "Address the failure shown in the response, then re-run zerops_deploy."

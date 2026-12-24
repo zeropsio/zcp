@@ -164,7 +164,7 @@ func TestRepoConfigFile_ABuildFailureAndTheDiscoverEnvSource_NameTheReposOwnConf
 				}}).
 				WithAppVersionUserData("av-0", []platform.ServiceEnvVar{{Key: "FOO", Content: "fromyaml", Type: platform.ServiceEnvUser}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{
-					ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
+					ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1,
 					Build: &platform.BuildInfo{ServiceStackID: &buildSvcID},
 				}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})
@@ -230,7 +230,7 @@ func TestRepoConfigFile_ADeployReplyKeepsBuildLogsAndErrorsAsWritten(t *testing.
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 			}}).
 			WithAppVersionEvents([]platform.AppVersionEvent{{
-				ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
+				ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1,
 				Build: &platform.BuildInfo{ServiceStackID: &buildSvcID},
 			}}).
 			WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})
@@ -260,7 +260,7 @@ func TestRepoConfigFile_ADeployReplyKeepsBuildLogsAndErrorsAsWritten(t *testing.
 		mock := platform.NewMock().
 			WithServices([]platform.ServiceStack{{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}}).
 			WithServiceAppVersions("s1", []platform.AppVersionEvent{{
-				ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2,
+				ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2,
 				PublicGitSource: &platform.AppVersionGitSource{GitURL: "https://github.com/o/r", BranchName: "main\x7f"},
 			}})
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -307,7 +307,7 @@ func TestRepoConfigFile_ADeployNamesTheConfigFileItDeploysFrom(t *testing.T) {
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
 					}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{
-						ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
+						ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1,
 						Build: &platform.BuildInfo{ServiceStackID: &buildSvcID},
 					}}).
 					WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})

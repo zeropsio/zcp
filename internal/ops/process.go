@@ -18,13 +18,7 @@ import (
 // MCP connection alive across it (same as the deploy/import long-polls).
 const waitTotalBudget = 15 * time.Minute
 
-// Local aliases of platform process/build status values — kept so call
-// sites stay readable without sprinkling the platform. prefix everywhere.
-const (
-	statusBuilding    = platform.BuildStatusBuilding
-	statusBuildFailed = platform.BuildStatusBuildFailed
-	statusCanceled    = platform.ProcessStatusCanceled
-)
+const statusCanceled = platform.ProcessStatusCanceled
 
 // ProcessStatusResult contains the status of a process.
 type ProcessStatusResult struct {
@@ -144,20 +138,15 @@ func cancelRunningBuild(ctx context.Context, client platform.Client, p *platform
 		ProcessID:    p.ID,
 		Status:       status,
 		AppVersionID: version.ID,
-		Phase:        phase,
+		Phase:        phase.String(),
 		Message:      fmt.Sprintf("Zerops accepted the build cancel request; read right after it, the process is %s and app version %s is %s. Use %s to see how the process ends.", status, version.ID, phase, wait),
 	}, nil
 }
 
 // isBuildPhaseCancelable matches the Zerops console's isBuildInProgress in
 // frontend-legacy at c88b8fefb, libs/zui/src/process-item/process-item.component.ts.
-func isBuildPhaseCancelable(phase string) bool {
-	switch phase {
-	case platform.AppVersionStatusUploading, platform.BuildStatusWaitingToBuild, platform.BuildStatusBuilding:
-		return true
-	default:
-		return false
-	}
+func isBuildPhaseCancelable(phase platform.VersionStatus) bool {
+	return phase.Is(platform.AppVersionStatusUploading, platform.BuildStatusWaitingToBuild, platform.BuildStatusBuilding)
 }
 
 // isProcessCancelable reports whether a process can still be canceled: only

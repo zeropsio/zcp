@@ -933,7 +933,7 @@ func finishGitPushWithBuildWatch(ctx context.Context, d KeptCallDeps, steps *git
 	if pending == nil {
 		result.Status = gitPushStatusDelivered
 		result.BuildObserved = true
-		result.BuildStatus = platform.AppVersionStatusActive
+		result.BuildStatus = platform.AppVersionStatusActive.String()
 		result.AutoRecorded = true
 		result.VerifyTarget = buildHost
 		result.Message = fmt.Sprintf(
@@ -1001,15 +1001,15 @@ func watchIntegrationBuildOn(
 		)
 	case watch.TimedOut:
 		result.BuildObserved = true
-		result.BuildStatus = watch.Event.Status
+		result.BuildStatus = watch.Event.Status.String()
 		result.NextActions = fmt.Sprintf(
 			"Integration build observed on %q (status %s) but did not finish within the watch window. %s",
 			buildHost, watch.Event.Status, manualBridge,
 		)
-	case watch.Event.Status == platform.AppVersionStatusActive && !ops.BuildFailed(watch.Event):
+	case watch.Event.Status.Runs() && !ops.BuildFailed(watch.Event):
 		result.Status = gitPushStatusDelivered
 		result.BuildObserved = true
-		result.BuildStatus = watch.Event.Status
+		result.BuildStatus = watch.Event.Status.String()
 		result.AutoRecorded = true
 		result.VerifyTarget = buildHost
 		result.Message = fmt.Sprintf(
@@ -1028,7 +1028,7 @@ func watchIntegrationBuildOn(
 		}, takenUp)
 	default: // FAILED / CANCELED
 		result.BuildObserved = true
-		result.BuildStatus = watch.Event.Status
+		result.BuildStatus = watch.Event.Status.String()
 		if d.LogFetcher != nil {
 			result.BuildLogs = ops.FetchBuildLogs(ctx, d.Client, d.LogFetcher, d.ProjectID, watch.Event, 100)
 		}

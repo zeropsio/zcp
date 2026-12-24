@@ -71,7 +71,7 @@ func TestReviewVersion_RBActive_ActiveHead_Probes(t *testing.T) {
 		{"another build is live", other, seenInactive},
 		{"a process without a version is live", unnamed, seenInactive},
 	} {
-		got := reviewVersionOf("abcdef", "preview", "version", []platform.AppVersionEvent{{ID: "version", Name: "zcp abcdef", Status: "ACTIVE"}}, []platform.Process{tc.process})
+		got := reviewVersionOf("abcdef", "preview", "version", []platform.AppVersionEvent{{ID: "version", Name: "zcp abcdef", Status: platform.AppVersionStatusActive.Status()}}, []platform.Process{tc.process})
 		if got.seen != tc.want || got.id != "version" {
 			t.Errorf("%s: got %+v, want %d", tc.name, got, tc.want)
 		}
@@ -82,8 +82,8 @@ func TestReviewVersion_RBActive_ActiveHead_Probes(t *testing.T) {
 func TestReviewVersion_RBFailed_EndedHead_ReportsFailure(t *testing.T) {
 	t.Parallel()
 	for _, status := range []string{"BUILD_FAILED", "DEPLOY_FAILED", "PREPARING_RUNTIME_FAILED", "BUILDING"} {
-		got := reviewVersionOf("abcdef", "preview", "", []platform.AppVersionEvent{{ID: "version", Name: "zcp abcdef", Status: status}}, []platform.Process{reviewTestProcess("zcp abcdef", "FAILED")})
-		if got.seen != seenFailed || got.id != "version" || got.status != status {
+		got := reviewVersionOf("abcdef", "preview", "", []platform.AppVersionEvent{{ID: "version", Name: "zcp abcdef", Status: platform.ReadVersionStatus(status)}}, []platform.Process{reviewTestProcess("zcp abcdef", "FAILED")})
+		if got.seen != seenFailed || got.id != "version" || got.status.String() != status {
 			t.Fatalf("%s: got %+v", status, got)
 		}
 	}
@@ -1405,7 +1405,7 @@ func TestPreviewPass_RBSubmitSet_ReadyPartsBuildTogether(t *testing.T) {
 
 		end := func(i int, status, processStatus string) {
 			version := versions[i]
-			version.Status = status
+			version.Status = platform.ReadVersionStatus(status)
 			id := "build-" + version.ID
 			project.WithServiceAppVersions(version.ServiceStackID, []platform.AppVersionEvent{version}).
 				WithProcess(&platform.Process{ID: id, Status: processStatus})
@@ -1414,14 +1414,14 @@ func TestPreviewPass_RBSubmitSet_ReadyPartsBuildTogether(t *testing.T) {
 		project.serve(t.Context(), versions[1].ServiceStackID, versions[1].ID)
 		project.serve(t.Context(), versions[2].ServiceStackID, versions[2].ID)
 		for i := 1; i < len(versions); i++ {
-			end(i, platform.AppVersionStatusActive, platform.ProcessStatusFinished)
+			end(i, platform.AppVersionStatusActive.String(), platform.ProcessStatusFinished)
 		}
 		synctest.Wait()
 		if parts[1].result.Outcome != previewOK || parts[2].result.Outcome != previewOK || parts[0].settled() {
 			t.Fatalf("web and worker must pass while api is still pending, got api=%q web=%q worker=%q",
 				parts[0].result.Outcome, parts[1].result.Outcome, parts[2].result.Outcome)
 		}
-		end(0, platform.BuildStatusBuildFailed, platform.ProcessStatusFailed)
+		end(0, platform.BuildStatusBuildFailed.String(), platform.ProcessStatusFailed)
 		if err := <-finished; err != nil {
 			t.Fatal(err)
 		}
@@ -1663,9 +1663,9 @@ func TestPreviewBuild_RBResumeProgress_InheritedTake_ContinuesRecordedSteps(t *t
 			previewTestServices(mock, previewTestPreview(), workerMain, workerPreview).
 				WithServiceEnv("worker", previewTestMark(7, "workerstage")).
 				WithProjectProcesses([]platform.Process{process}).
-				WithServiceAppVersions("worker", []platform.AppVersionEvent{{ID: "worker-version", Status: "BACKUP"}}).
+				WithServiceAppVersions("worker", []platform.AppVersionEvent{{ID: "worker-version", Status: platform.BuildStatusBackup.Status()}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "worker-version", Name: previewTestVersion, ServiceStackID: "worker"}})
-			d.client = &previewJoinedStage{Client: mock, process: process, status: platform.BuildStatusDeployFailed}
+			d.client = &previewJoinedStage{Client: mock, process: process, status: platform.BuildStatusDeployFailed.String()}
 
 			var reports []hq.PreviewBuildProgress
 			highest := tc.sequence
@@ -1806,7 +1806,7 @@ func TestPreviewBuild_RBResumeSubmit_MissingCandidate_SubmitsOnTheTakenStages(t 
 			previewTestServices(mock, service)
 			if tc.olderVersion {
 				service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "prior"}
-				previewTestServices(mock, service).WithServiceAppVersions(service.ID, []platform.AppVersionEvent{{ID: "prior", Status: "ACTIVE"}}).
+				previewTestServices(mock, service).WithServiceAppVersions(service.ID, []platform.AppVersionEvent{{ID: "prior", Status: platform.AppVersionStatusActive.Status()}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{ID: "prior", Name: "zcp prior", ServiceStackID: service.ID}})
 			}
 			stage := &previewPublicStage{Mock: mock, service: service}
@@ -1865,8 +1865,8 @@ func TestPreviewBuild_RBUpdate_ATakeOfAnOlderZcp_IsReadByTheSameRows(t *testing.
 		active  bool
 		creates int
 	}{
-		{name: "its candidate serves", version: platform.AppVersionEvent{ID: "version", Status: "ACTIVE"}, active: true},
-		{name: "its upload was cut", version: platform.AppVersionEvent{ID: "version", Status: "UPLOADING"}, creates: 1},
+		{name: "its candidate serves", version: platform.AppVersionEvent{ID: "version", Status: platform.AppVersionStatusActive.Status()}, active: true},
+		{name: "its upload was cut", version: platform.AppVersionEvent{ID: "version", Status: platform.AppVersionStatusUploading.Status()}, creates: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1922,13 +1922,13 @@ type previewJoinedStage struct {
 // GetProcess ends the candidate's build with status on the preview.
 func (s *previewJoinedStage) GetProcess(_ context.Context, _ string) (*platform.Process, error) {
 	s.process.Status = platform.ProcessStatusFinished
-	if s.status == platform.BuildStatusDeployFailed {
+	if s.status == platform.BuildStatusDeployFailed.String() {
 		s.process.Status = platform.ProcessStatusFailed
 	}
-	s.process.AppVersion.Status = s.status
+	s.process.AppVersion.Status = platform.ReadVersionStatus(s.status)
 	mock := s.Client.(*platform.Mock)
 	mock.WithProjectProcesses([]platform.Process{s.process}).
-		WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: s.status}})
+		WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(s.status)}})
 	if s.status == "ACTIVE" {
 		preview := previewTestPreview()
 		preview.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "version"}
@@ -2010,7 +2010,7 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 			preview := previewTestPreview()
 			preview.Ports = []platform.Port{{Port: 3000, Scheme: "http"}}
 			mock := previewTestServices(d.client.(*platform.Mock), preview).
-				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: status, Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(status), Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
 				WithProjectProcesses([]platform.Process{reviewTestProcess(previewTestVersion, "FAILED")}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
 				WithServiceEnv("preview", append(previewTestMark(7, "apistage"), []platform.ServiceEnvVar{
@@ -2082,7 +2082,7 @@ func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *t
 			d := previewTestDeps(t)
 			mock := d.client.(*platform.Mock).WithError("BuildAndDeployAppVersion", errors.New("unexpected deployment"))
 			if tc.versionStatus != "" {
-				mock.WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: tc.versionStatus}}).
+				mock.WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(tc.versionStatus)}}).
 					WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", ServiceStackID: "preview", Name: previewTestVersion}})
 			}
 			if tc.processStatus != "" {
@@ -2103,7 +2103,7 @@ func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *t
 	}
 }
 
-// witness: internal/tools/review_build.go | v.Name != name || v.Status == platform.AppVersionStatusUploading { → v.Name != name {
+// witness: internal/tools/review_build.go | v.Name != name || v.Status.Is(platform.AppVersionStatusUploading) { → v.Name != name {
 func TestReviewStage_RBCut_InterruptedUpload_CleansBeforeBuild(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2118,7 +2118,7 @@ func TestReviewStage_RBCut_InterruptedUpload_CleansBeforeBuild(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			mock := d.client.(*platform.Mock)
-			cut := platform.AppVersionEvent{ID: "cut", ProjectID: "project", ServiceStackID: "preview", Name: previewTestVersion, Status: "UPLOADING"}
+			cut := platform.AppVersionEvent{ID: "cut", ProjectID: "project", ServiceStackID: "preview", Name: previewTestVersion, Status: platform.AppVersionStatusUploading.Status()}
 			mock.WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: cut.ID, Status: cut.Status}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{cut}).
 				WithError("BuildAndDeployAppVersion", errors.New("the stage did not answer"))
@@ -2146,7 +2146,7 @@ func TestReviewStage_RBCut_InterruptedUpload_CleansBeforeBuild(t *testing.T) {
 func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)
-	d.client.(*platform.Mock).WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: "BACKUP"}})
+	d.client.(*platform.Mock).WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBackup.Status()}})
 	_, _, err := reviewReadStageVersion(t.Context(), d, "preview", "candidate")
 	if err == nil || !strings.Contains(err.Error(), "not yet in the name search") {
 		t.Fatalf("nameless candidate gave %v", err)
@@ -2187,7 +2187,7 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 			}
 			mock := previewTestServices(d.client.(*platform.Mock), service).
 				WithProject(&platform.Project{ID: "project", SubdomainHost: "test.prg1.zerops.app"}).
-				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: "ACTIVE"}}).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.AppVersionStatusActive.Status()}}).
 				WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", Name: previewTestVersion, ServiceStackID: "preview"}}).
 				WithError("CreateAppVersion", errors.New("must not create a version"))
 			project := &previewProject{Mock: mock}
@@ -2668,7 +2668,7 @@ func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, 
 	process := reviewTestProcess(cmp.Or(s.version, previewTestVersion), platform.ProcessStatusFinished)
 	process.AppVersion.ID = id
 	previewTestServices(s.Mock, s.service).WithProcess(&process).WithProjectProcesses([]platform.Process{process}).
-		WithServiceAppVersions(s.service.ID, []platform.AppVersionEvent{{ID: id, Status: platform.AppVersionStatusActive}})
+		WithServiceAppVersions(s.service.ID, []platform.AppVersionEvent{{ID: id, Status: platform.AppVersionStatusActive.Status()}})
 	return &process, nil
 }
 
@@ -2851,7 +2851,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 					service.Ports = nil
 					service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: tc.version}
 					previewTestServices(mock, service).
-						WithServiceAppVersions(service.ID, []platform.AppVersionEvent{{ID: tc.version, Status: "ACTIVE"}}).
+						WithServiceAppVersions(service.ID, []platform.AppVersionEvent{{ID: tc.version, Status: platform.AppVersionStatusActive.Status()}}).
 						WithAppVersionEvents([]platform.AppVersionEvent{{ID: tc.version, Name: previewTestVersion, ServiceStackID: service.ID}})
 				}
 				diagnostic := fmt.Errorf("git fetch: %w", tc.cause)
@@ -3073,7 +3073,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 				}
 				candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
 				d.client.(*platform.Mock).WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(candidate), platform.ProcessStatusFailed)}).
-					WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed}})
+					WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed.Status()}})
 				start := time.Now()
 				var first hq.PreviewBuildProgress
 				var reportAt []time.Duration
@@ -4028,8 +4028,8 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 		want    hq.PreviewBuildState
 		deleted []string
 	}{
-		{"passed", platform.AppVersionStatusActive, hq.PreviewBuildPassed, []string{"worker"}},
-		{"failed", platform.BuildStatusBuildFailed, hq.PreviewBuildFailed, nil},
+		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker"}},
+		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4037,7 +4037,7 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			api, worker, other := previewTestPreview(), previewTestPreview(), previewTestPreview()
 			api.Ports, worker.ID, worker.Name, other.ID, other.Name = nil, "worker", "workerc7", "other", "workerc8"
 			process := reviewTestProcess(previewTestVersion, platform.ProcessStatusFinished)
-			if tc.status != platform.AppVersionStatusActive {
+			if tc.status != platform.AppVersionStatusActive.String() {
 				process.Status = platform.ProcessStatusFailed
 			} else {
 				api.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "version"}
@@ -4045,7 +4045,7 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			mock := previewTestServices(d.client.(*platform.Mock), api, worker, other).
 				WithServiceEnv("worker", previewTestMark(7, "workerstage")).
 				WithServiceEnv("other", previewTestMark(8, "workerstage")).
-				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: tc.status}}).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(tc.status)}}).
 				WithProjectProcesses([]platform.Process{process})
 			project := &previewProject{Mock: mock}
 			d.client = project

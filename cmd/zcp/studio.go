@@ -229,7 +229,7 @@ func deployStudioAndWait(ctx context.Context, client platform.Client, projectID 
 		if event, perr := ops.PollBuild(ctx, client, result, onProgress); perr != nil {
 			result.TimedOut = true
 		} else {
-			result.BuildStatus = event.Status
+			result.BuildStatus = event.Status.String()
 		}
 	}
 

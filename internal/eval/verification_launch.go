@@ -14,11 +14,6 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// launchShapeAppVersionSourceNone mirrors internal/ops's unexported
-// appVersionSourceNone constant: the Source value the platform stamps on a
-// startWithoutCode bootstrap appVersion (no real build, Build == nil).
-const launchShapeAppVersionSourceNone = "NONE"
-
 // launchShapeRowID builds the stable row id for one O6 launch-shape field
 // (docs/spec-eval-farm.md §4.4 O6): `launch_shape/<field>`.
 func launchShapeRowID(field string) string {
@@ -291,10 +286,10 @@ func evaluateLaunchProdRuntimeRows(ctx context.Context, client platform.Client, 
 				// independent buildFromGit build happened on a prod runtime.
 				hasGitBuild = true
 			}
-			if i == 0 && av.Build == nil && av.Source != launchShapeAppVersionSourceNone {
+			if i == 0 && av.Build == nil && av.Source != platform.AppVersionSourceNone {
 				// A first appVersion carrying neither a build nor the
 				// startWithoutCode marker is evidence outside the
-				// documented shape (appVersionSourceNone, internal/ops).
+				// documented shape (platform.AppVersionSourceNone).
 				noCodeFails = append(noCodeFails, fmt.Sprintf("%s: first appVersion source=%q has no startWithoutCode marker", svc.Name, av.Source))
 			}
 		}
@@ -329,7 +324,7 @@ func firstReleaseNotFirstBuildFails(runtimes []platform.ServiceStack, byService 
 			if av.Build != nil && firstBuildIdx == -1 {
 				firstBuildIdx = i
 			}
-			if av.Status == "ACTIVE" && firstActiveIdx == -1 {
+			if av.Status.Runs() && firstActiveIdx == -1 {
 				firstActiveIdx = i
 			}
 		}

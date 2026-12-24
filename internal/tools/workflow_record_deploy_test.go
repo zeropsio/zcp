@@ -31,7 +31,7 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	}
 	for created, lands := range map[string]bool{"2026-12-23T04:00:09.900Z": false, "2026-12-23T04:00:14.100Z": true} {
 		client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "svc-app", Source: "GIT", Status: platform.AppVersionStatusActive, Sequence: 2, Build: &platform.BuildInfo{}, Created: created}})
+			{ID: "av-2", ServiceStackID: "svc-app", Source: "GIT", Status: platform.AppVersionStatusActive.Status(), Sequence: 2, Build: &platform.BuildInfo{}, Created: created}})
 		result, _, err := handleRecordDeploy(t.Context(), client, nil, "proj-1", dir, WorkflowInput{TargetService: "appdev"}, runtime.Info{})
 		if err != nil {
 			t.Fatal(err)
@@ -49,9 +49,9 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 // witness: internal/tools/workflow_record_deploy.go | if !built { → if built {
 func TestRecordDeploy_BWRecord_ReadsTheServicesOwnVersionList(t *testing.T) {
 	t.Parallel()
-	for status, lands := range map[string]bool{platform.AppVersionStatusActive: true, platform.BuildStatusBuildFailed: false} {
+	for status, lands := range map[string]bool{platform.AppVersionStatusActive.String(): true, platform.BuildStatusBuildFailed.String(): false} {
 		client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "svc-app", Source: "CLI", Status: status, Sequence: 2, Build: &platform.BuildInfo{}, Created: "2026-01-01T00:00:00Z"}})
+			{ID: "av-2", ServiceStackID: "svc-app", Source: "CLI", Status: platform.ReadVersionStatus(status), Sequence: 2, Build: &platform.BuildInfo{}, Created: "2026-01-01T00:00:00Z"}})
 		_, refused := recordDeployBuildStatusGate(t.Context(), client, "proj-1", "app", time.Time{})
 		if (refused == nil) != lands {
 			t.Errorf("a %s build: refused %v", status, refused)

@@ -41,10 +41,10 @@ import (
 // Unknown statuses fall through to FailureClassOther — Reason still
 // carries the raw status string so the LLM has the diagnostic content.
 func classifyDeployStatus(status string) topology.FailureClass {
-	switch status {
-	case platform.BuildStatusBuildFailed:
+	switch platform.ReadVersionStatus(status).FailedPhase() {
+	case platform.VersionPhaseBuild:
 		return topology.FailureClassBuild
-	case platform.BuildStatusPreparingRuntimeFail, platform.BuildStatusDeployFailed:
+	case platform.VersionPhasePrepare, platform.VersionPhaseInit:
 		return topology.FailureClassStart
 	default:
 		return topology.FailureClassOther

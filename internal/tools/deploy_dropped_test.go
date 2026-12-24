@@ -41,7 +41,7 @@ func (c *dropClient) ListServiceAppVersions(ctx context.Context, serviceID strin
 	if c.polls.Add(1) == 1 {
 		c.drop()
 		<-c.dropped
-		return []platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "BUILDING", Sequence: 1}}, nil
+		return []platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuilding.Status(), Sequence: 1}}, nil
 	}
 	return c.Mock.ListServiceAppVersions(ctx, serviceID)
 }
@@ -100,7 +100,7 @@ func TestDeployTool_CallerDropsMidBuild_StillEnablesPublicAccess(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{svc}).WithService(&svc).
 		WithProject(&platform.Project{ID: "proj-1", Name: "t", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"}).
-		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1}}).
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1}}).
 		WithProcess(&platform.Process{ID: "proc-subdomain-enable-svc-1", Status: platform.ProcessStatusFinished})
 
 	callCtx, drop := context.WithCancel(context.Background())

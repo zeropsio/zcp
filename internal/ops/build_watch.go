@@ -101,7 +101,7 @@ func WatchIntegrationBuild(
 	if onProgress != nil {
 		waiting = func(ev *platform.AppVersionEvent, _ time.Duration, silent *silence) {
 			if ev != nil {
-				onProgress("integration build "+ev.Status+" on "+serviceID+silent.String(), 0, 0)
+				onProgress("integration build "+ev.Status.String()+" on "+serviceID+silent.String(), 0, 0)
 				return
 			}
 			onProgress("waiting for the integration build to appear on "+serviceID+silent.String(), 0, 0)

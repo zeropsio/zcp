@@ -34,7 +34,6 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			name: "command-not-found",
 			input: FailureInput{
 				Phase:     PhaseBuild,
-				Status:    platform.BuildStatusBuildFailed,
 				BuildLogs: []string{"+ thisbinaryisnotreal_xy42", "/bin/sh: 1: thisbinaryisnotreal_xy42: not found"},
 			},
 			wantCategory: topology.FailureClassBuild,
@@ -54,7 +53,6 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			name: "build-operand-missing-not-command",
 			input: FailureInput{
 				Phase:     PhaseBuild,
-				Status:    platform.BuildStatusBuildFailed,
 				BuildLogs: []string{"+ cp -r public dist", "cp: cannot stat 'public': No such file or directory"},
 			},
 			wantCategory:             topology.FailureClassBuild,
@@ -66,7 +64,6 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			name: "npm-package-missing",
 			input: FailureInput{
 				Phase:     PhaseBuild,
-				Status:    platform.BuildStatusBuildFailed,
 				BuildLogs: []string{"npm ERR! 404 Not Found - GET https://registry.npmjs.org/@scope%2fpkg-typo"},
 			},
 			wantCategory: topology.FailureClassBuild,
@@ -82,8 +79,7 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			// and had to read zerops_events to learn the real cause.
 			name: "npm-ci-missing-lockfile",
 			input: FailureInput{
-				Phase:  PhaseBuild,
-				Status: platform.BuildStatusBuildFailed,
+				Phase: PhaseBuild,
 				BuildLogs: []string{
 					"npm error code EUSAGE",
 					"npm error",
@@ -135,7 +131,6 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			name: "build-baseline-no-pattern",
 			input: FailureInput{
 				Phase:     PhaseBuild,
-				Status:    platform.BuildStatusBuildFailed,
 				BuildLogs: []string{"some unrecognized build chatter"},
 			},
 			wantCategory: topology.FailureClassBuild,
@@ -153,7 +148,6 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			name: "build-baseline-empty-logs",
 			input: FailureInput{
 				Phase:     PhaseBuild,
-				Status:    platform.BuildStatusBuildFailed,
 				BuildLogs: nil,
 			},
 			wantCategory:             topology.FailureClassBuild,
@@ -786,28 +780,6 @@ func TestClassifyDeployFailure_NoPhase(t *testing.T) {
 	})
 	if got != nil {
 		t.Errorf("expected nil for missing phase, got %+v", got)
-	}
-}
-
-// TestFailurePhaseFromStatus pins the platform-status → phase mapping that
-// callers in tools/deploy_poll.go rely on. Drift here would silently
-// skip classification on whichever status fell out.
-func TestFailurePhaseFromStatus(t *testing.T) {
-	t.Parallel()
-	cases := map[string]DeployFailurePhase{
-		platform.BuildStatusBuildFailed:          PhaseBuild,
-		platform.BuildStatusPreparingRuntimeFail: PhasePrepare,
-		platform.BuildStatusDeployFailed:         PhaseInit,
-		platform.BuildStatusDeployed:             "",
-		"":                                       "",
-	}
-	for status, want := range cases {
-		t.Run(status, func(t *testing.T) {
-			t.Parallel()
-			if got := FailurePhaseFromStatus(status); got != want {
-				t.Errorf("FailurePhaseFromStatus(%q) = %q, want %q", status, got, want)
-			}
-		})
 	}
 }
 

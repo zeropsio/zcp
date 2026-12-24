@@ -1101,10 +1101,10 @@ func (r *previewRun) fetchFailure(ctx context.Context, part string, err error) s
 // failureReason reads a failed version's reason from the owner of its failed
 // phase. A version that failed to deploy was built: its container's runtime
 // log and the readiness check it did not pass say why, not its build log.
-func (r *previewRun) failureReason(ctx context.Context, part *previewPart, status string) string {
+func (r *previewRun) failureReason(ctx context.Context, part *previewPart, status platform.VersionStatus) string {
 	versionID := part.result.AppVersionID
 	var line string
-	if status != platform.BuildStatusDeployFailed {
+	if !status.Is(platform.BuildStatusDeployFailed) {
 		lines, err := ops.FetchVersionBuildLogs(ctx, r.d.client, r.d.logFetcher, r.d.rt.ProjectID, part.svc.Name, versionID, 200)
 		if err == nil {
 			line = reviewFailureLine(lines)
@@ -1121,13 +1121,13 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 		if redacted != "" {
 			return previewReason(redacted)
 		}
-	} else if status == platform.BuildStatusDeployFailed {
+	} else if status.Is(platform.BuildStatusDeployFailed) {
 		if check, ok := part.source.readiness(ctx, r.app+"/"+part.binding.part.Repo, r.candidate(part.binding)); ok {
 			line := fmt.Sprintf("the readiness check GET %s on port %d did not pass", check.Path, check.Port)
 			return previewReason(maskReviewLogCredentials(line))
 		}
 	}
-	return previewReason(status)
+	return previewReason(status.String())
 }
 
 // previewSettleBound is how long a probe waits for Zerops to push a settled
@@ -1388,12 +1388,10 @@ type previewProcess struct {
 
 func (p *previewProcess) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
 	process, err := p.ProcessGetter.GetProcess(ctx, id)
-	if p.deploy != nil && err == nil && process != nil && process.AppVersion != nil {
-		switch process.AppVersion.Status {
-		case platform.BuildStatusDeploying, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail:
-			p.deploy()
-			p.deploy = nil
-		}
+	if p.deploy != nil && err == nil && process != nil && process.AppVersion != nil &&
+		process.AppVersion.Status.Is(platform.BuildStatusDeploying, platform.BuildStatusDeployFailed, platform.BuildStatusPreparingRuntimeFail) {
+		p.deploy()
+		p.deploy = nil
 	}
 	return process, err
 }

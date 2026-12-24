@@ -259,14 +259,14 @@ type Process struct {
 type ProcessAppVersion struct {
 	// ID and Name are the version the process drives; a commit deploy finds
 	// its version in flight by Name (ops.CommitDeploy).
-	ID     string `json:"id,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Status string `json:"status"`
+	ID     string        `json:"id,omitempty"`
+	Name   string        `json:"name,omitempty"`
+	Status VersionStatus `json:"status"`
 }
 
-// Process / build / service-stack status values returned by the Zerops API.
-// These are wire-format strings — keep them in sync with the API rather
-// than redefining them per-package.
+// Process status values returned by the Zerops API. These are wire-format
+// strings — keep them in sync with the API rather than redefining them
+// per-package.
 const (
 	ProcessStatusPending = "PENDING"
 	ProcessStatusRunning = "RUNNING"
@@ -281,27 +281,9 @@ const (
 	ProcessStatusFailed      = "FAILED"
 	ProcessStatusCanceled    = "CANCELED"
 
-	AppVersionStatusUploading = "UPLOADING"
-	// AppVersionStatusActive is the status of the running app version.
-	AppVersionStatusActive = "ACTIVE"
-	// AppVersionStatusCanceled is a cancelled version as the adapter reports it:
-	// the API spells it CANCELLED, a process CANCELED, and every read here
-	// carries the one spelling.
-	AppVersionStatusCanceled        = "CANCELED"
-	BuildStatusWaitingToBuild       = "WAITING_TO_BUILD"
-	BuildStatusBuilding             = "BUILDING"
-	BuildStatusPreparingRuntime     = "PREPARING_RUNTIME"
-	BuildStatusWaitingToDeploy      = "WAITING_TO_DEPLOY"
-	BuildStatusDeploying            = "DEPLOYING"
-	BuildStatusBuildFailed          = "BUILD_FAILED"
-	BuildStatusDeployFailed         = "DEPLOY_FAILED"
-	BuildStatusPreparingRuntimeFail = "PREPARING_RUNTIME_FAILED"
-	BuildStatusDeployed             = "DEPLOYED"
-	// BuildStatusBackup is the appVersion status the PREVIOUSLY active
-	// version flips to once a newer one activates (live-verified
-	// 2026-09-14, docs/spec-workflows.md §8 R2 / §12.6 GF-8) — the only
-	// status ops.ReactivateAppVersion accepts as a rollback target.
-	BuildStatusBackup = "BACKUP"
+	// BuildStatusDeployed is a deploy's own word for a version that runs; a
+	// version's status never says it.
+	BuildStatusDeployed = "DEPLOYED"
 )
 
 // ServiceDeleting reports whether a service status says the service is being
@@ -317,9 +299,9 @@ func ServiceDeleted(status ServiceStatus) bool {
 }
 
 // KnownStatusStrings is the single owner of "is this a real platform status
-// string". It unions ZCP's curated build/process constants — which
-// include DEPLOYED, a state the SDK enums omit — with the service-stack status
-// list and the SDK status enums. Atom-content lint validates status tokens against this so a phantom like
+// string". It unions ZCP's curated process constants and DEPLOYED, a state the
+// SDK enums omit, with the service-stack and app-version status lists and the
+// SDK status enums. Atom-content lint validates status tokens against this so a phantom like
 // NOT_YET_DEPLOYED (which exists in neither) cannot ship in agent-facing prose.
 func KnownStatusStrings() map[string]bool {
 	set := make(map[string]bool)
@@ -328,12 +310,13 @@ func KnownStatusStrings() map[string]bool {
 		// CANCELING left the SDK's ProcessStatusEnum in zerops-go v1.0.31;
 		// it stays a known word so the set (and the prose lint) is unchanged.
 		"CANCELING",
-		BuildStatusBuilding, BuildStatusBuildFailed, BuildStatusDeployFailed, BuildStatusPreparingRuntimeFail, BuildStatusDeployed,
+		BuildStatusDeployed,
 	} {
 		set[s] = true
 	}
 	for _, group := range [][]string{
 		serviceWords[1:],
+		versionWords[1:],
 		enum.ServiceStatusEnumAllStrings(),
 		enum.AppVersionStatusEnumAllStrings(),
 		enum.ProcessStatusEnumAllStrings(),
@@ -547,7 +530,7 @@ type AppVersionEvent struct {
 	ProjectID       string               `json:"projectId"`
 	ServiceStackID  string               `json:"serviceStackId"`
 	Source          string               `json:"source"`
-	Status          string               `json:"status"`
+	Status          VersionStatus        `json:"status"`
 	Sequence        int                  `json:"sequence"`
 	Build           *BuildInfo           `json:"build,omitempty"`
 	PublicGitSource *AppVersionGitSource `json:"publicGitSource,omitempty"`

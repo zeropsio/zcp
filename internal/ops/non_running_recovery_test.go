@@ -22,7 +22,7 @@ func TestNonRunningRecovery_ReadyToDeployWithFailed_PointsAtEvents(t *testing.T)
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 		})
 
 	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("READY_TO_DEPLOY"))
@@ -114,7 +114,7 @@ func TestNonRunningRecovery_RunningReturnsNil(t *testing.T) {
 
 // TestNonRunningRecovery_ReadyToDeployWithQueuedBuild_PointsAtEvents pins that a
 // READY_TO_DEPLOY service with a queued/stalled appVersion (WAITING_TO_BUILD,
-// no FailurePhaseFromStatus mapping) is treated as prior history and routed
+// which has no failed phase) is treated as prior history and routed
 // READ-FIRST to zerops_events. Before the Wave-1 fix this returned a
 // destructive zerops_import override; reading the timeline first lets the agent
 // see WHY it stalled before any reset (reset stays available, gated). The
@@ -126,7 +126,7 @@ func TestNonRunningRecovery_ReadyToDeployWithQueuedBuild_PointsAtEvents(t *testi
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "api"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-queued", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
+			{ID: "av-queued", ServiceStackID: "s1", Status: platform.BuildStatusWaitingToBuild.Status(), Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 		})
 
 	rec := NonRunningRecovery(context.Background(), client, nil, "p-1", "api", platform.ReadServiceStatus("READY_TO_DEPLOY"))
@@ -158,7 +158,7 @@ func TestNonRunningRecovery_MatchesRecoveryState_Table(t *testing.T) {
 			name:   "ready_to_deploy_with_failed_history",
 			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 		},
 		{
@@ -169,7 +169,7 @@ func TestNonRunningRecovery_MatchesRecoveryState_Table(t *testing.T) {
 			name:   "ready_to_deploy_queued_build",
 			status: "READY_TO_DEPLOY",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-queued", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
+				{ID: "av-queued", ServiceStackID: "s1", Status: platform.BuildStatusWaitingToBuild.Status(), Source: "GIT_PUSH", Created: "2026-05-18T14:00:00Z"},
 			},
 		},
 		{
@@ -226,21 +226,21 @@ func TestHasPriorDeployAttempt_TableDriven(t *testing.T) {
 		{
 			name: "failed_build_returns_true",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed, Source: "GIT_PUSH"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBuildFailed.Status(), Source: "GIT_PUSH"},
 			},
 			want: true,
 		},
 		{
 			name: "queued_build_returns_true",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: "WAITING_TO_BUILD", Source: "GIT_PUSH"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusWaitingToBuild.Status(), Source: "GIT_PUSH"},
 			},
 			want: true,
 		},
 		{
 			name: "active_build_returns_true",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "s1", Status: "ACTIVE", Source: "GIT_PUSH"},
+				{ID: "av-1", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Source: "GIT_PUSH"},
 			},
 			want: true,
 		},
@@ -250,14 +250,14 @@ func TestHasPriorDeployAttempt_TableDriven(t *testing.T) {
 				// Source=NONE + Build=nil marks bootstrap startWithoutCode
 				// stamps; these are not deploy attempts and must NOT trigger
 				// import recovery.
-				{ID: "av-bootstrap", ServiceStackID: "s1", Status: "ACTIVE", Source: "NONE"},
+				{ID: "av-bootstrap", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Source: "NONE"},
 			},
 			want: false,
 		},
 		{
 			name: "different_service_returns_false",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "other-service", Status: platform.BuildStatusBuildFailed, Source: "GIT_PUSH"},
+				{ID: "av-1", ServiceStackID: "other-service", Status: platform.BuildStatusBuildFailed.Status(), Source: "GIT_PUSH"},
 			},
 			want: false,
 		},

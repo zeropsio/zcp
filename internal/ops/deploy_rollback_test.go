@@ -22,8 +22,8 @@ func TestReactivateAppVersion_Backup_Reactivates(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		}).
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})
@@ -66,8 +66,8 @@ func TestReactivateAppVersion_Active_RefusesNoOp(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		})
 
 	_, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-new")
@@ -92,8 +92,8 @@ func TestReactivateAppVersion_UnknownID_RefusesWithCandidates(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		})
 
 	_, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-nope")
@@ -120,15 +120,15 @@ func TestReactivateAppVersion_WrongStatus_Refuses(t *testing.T) {
 	client := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Sequence: 1},
 		})
 
 	_, err := ReactivateAppVersion(context.Background(), client, platform.ServiceStack{ID: "s1", Name: "appstage"}, "av-failed")
 	if err == nil {
 		t.Fatal("expected an error naming the status, got nil")
 	}
-	if !strings.Contains(err.Error(), platform.BuildStatusDeployFailed) {
+	if !strings.Contains(err.Error(), platform.BuildStatusDeployFailed.String()) {
 		t.Errorf("err = %q, want it to name %s", err.Error(), platform.BuildStatusDeployFailed)
 	}
 	if len(client.CapturedRedeployAppVersion) != 0 {
@@ -146,9 +146,9 @@ func TestAppVersionCandidates_MarksActiveAndBackup(t *testing.T) {
 
 	client := platform.NewMock().
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 3, Created: "2026-09-14T10:00:00Z"},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 2, Created: "2026-09-13T10:00:00Z"},
-			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Sequence: 1, Created: "2026-09-12T10:00:00Z"},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 3, Created: "2026-09-14T10:00:00Z"},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 2, Created: "2026-09-13T10:00:00Z"},
+			{ID: "av-failed", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Sequence: 1, Created: "2026-09-12T10:00:00Z"},
 		})
 
 	candidates, err := AppVersionCandidates(context.Background(), client, "s1")
@@ -190,9 +190,9 @@ func TestAppVersionCandidates_OrderedNewestFirst(t *testing.T) {
 
 	client := platform.NewMock().
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-3", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 3},
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 2},
-			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-3", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 3},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 2},
+			{ID: "av-1", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		})
 
 	candidates, err := AppVersionCandidates(context.Background(), client, "s1")

@@ -89,7 +89,7 @@ func TestE2E_GitDeliveryFullChain(t *testing.T) {
 	if !watch.Observed {
 		t.Fatalf("integration build did not appear within the discovery budget — check the repo's Actions runs")
 	}
-	if watch.TimedOut || watch.Event.Status != "ACTIVE" {
+	if watch.TimedOut || !watch.Event.Status.Is(platform.AppVersionStatusActive) {
 		t.Fatalf("integration build did not reach ACTIVE (status=%s timedOut=%v)", watch.Event.Status, watch.TimedOut)
 	}
 	t.Logf("integration build ACTIVE (appVersion %s)", watch.Event.ID)

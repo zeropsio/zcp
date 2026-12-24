@@ -116,8 +116,8 @@ func liveOpFromProcess(p platform.Process) LiveOp {
 	action := mapActionName(p.ActionName)
 	status := p.Status
 	if p.ActionName == actionStackBuild && p.AppVersion != nil && isAppVersionInProgress(p.AppVersion.Status) {
-		status = p.AppVersion.Status
-		if p.AppVersion.Status == platform.BuildStatusDeploying {
+		status = p.AppVersion.Status.String()
+		if p.AppVersion.Status.Is(platform.BuildStatusDeploying) {
 			action = "deploy"
 		} else {
 			action = "build"
@@ -143,11 +143,6 @@ func IsProcessLive(status string) bool {
 // service busy on its own. Terminal/queued/failed states (ACTIVE, BUILD_FAILED,
 // WAITING_TO_BUILD, ...) return false, so a frozen WAITING_TO_BUILD or a stuck
 // BUILDING can never false-label.
-func isAppVersionInProgress(status string) bool {
-	switch status {
-	case platform.BuildStatusBuilding, platform.BuildStatusDeploying:
-		return true
-	default:
-		return false
-	}
+func isAppVersionInProgress(status platform.VersionStatus) bool {
+	return status.Is(platform.BuildStatusBuilding, platform.BuildStatusDeploying)
 }

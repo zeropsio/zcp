@@ -57,7 +57,7 @@ func pollDeployBuild(
 		result.NextActions = result.Suggestion
 		if event != nil {
 			result.AppVersionID = event.ID
-			result.BuildStatus = event.Status
+			result.BuildStatus = event.Status.String()
 		}
 		return
 	}
@@ -67,7 +67,7 @@ func pollDeployBuild(
 		build := "the build of this deploy"
 		if event != nil {
 			result.AppVersionID = event.ID
-			result.BuildStatus = event.Status
+			result.BuildStatus = event.Status.String()
 			build += " (app version " + event.ID + ")"
 		}
 		cut := waitCutBy(ctx, err, build, fmt.Sprintf(`zerops_process action="wait" service=%q`, result.TargetService))
@@ -76,10 +76,10 @@ func pollDeployBuild(
 	}
 
 	result.AppVersionID = event.ID
-	result.BuildStatus = event.Status
+	result.BuildStatus = event.Status.String()
 	result.BuildDuration = calcBuildDuration(event)
 
-	if event.Status == platform.AppVersionStatusActive {
+	if event.Status.Runs() {
 		result.Status = platform.BuildStatusDeployed
 		result.MonitorHint = ""
 		// Post-deploy message is runtime-class-agnostic and strategy-agnostic
@@ -146,15 +146,15 @@ func pollDeployBuild(
 		}
 	} else {
 		// Any non-ACTIVE status is a failure — preserve actual API status.
-		result.Status = event.Status
-		result.FailedPhase = failedPhaseForStatus(event.Status)
+		result.Status = event.Status.String()
+		phase := event.Status.FailedPhase()
+		result.FailedPhase = string(phase)
 		if logFetcher != nil {
 			// Fetch logs from the right container based on failure phase.
 			// BUILD_FAILED + PREPARING_RUNTIME_FAILED: the build's log has the
 			// stderr (the prepare phase logs under the build's tag).
 			// DEPLOY_FAILED: runtime container has the initCommand stderr.
-			switch event.Status {
-			case platform.BuildStatusDeployFailed:
+			if event.Status.Is(platform.BuildStatusDeployFailed) {
 				// Anchor the runtime log fetch to the current container's
 				// creation so stale crashes from a previous deploy's
 				// container do not bleed in.
@@ -163,7 +163,7 @@ func pollDeployBuild(
 				if len(result.RuntimeLogs) > 0 {
 					result.RuntimeLogsSource = "runtime_container"
 				}
-			default:
+			} else {
 				result.BuildLogs = ops.FetchBuildLogs(ctx, client, logFetcher, projectID, event, 50)
 				if len(result.BuildLogs) > 0 {
 					result.BuildLogsSource = buildContainerSource
@@ -177,11 +177,9 @@ func pollDeployBuild(
 		// phase maps (e.g. CANCELED). buildLogs / runtimeLogs / failedPhase
 		// remain on the response for diagnostic depth — classification is the
 		// hint, not a replacement.
-		phase := ops.FailurePhaseFromStatus(event.Status)
 		if phase != "" {
 			result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
-				Phase:       phase,
-				Status:      event.Status,
+				Phase:       ops.DeployFailurePhase(phase),
 				Strategy:    "", // strategy already drove which deploy path got us here; classifier only needs it for transport
 				BuildLogs:   result.BuildLogs,
 				RuntimeLogs: result.RuntimeLogs,
@@ -207,25 +205,10 @@ func pollDeployBuild(
 // and before Zerops showed its build.
 const deployStatusPushFailed = "PUSH_FAILED"
 
-// platformBuildToken is the Zerops platform's canonical "build" identifier —
-// the same wire string surfaces as a failure-PHASE id (here), a timeline
-// event-TYPE (workflow_record_deploy.go), and a zerops.yaml setup-block KEY
-// (launch_prod_setup_derive.go). One token, three reader contexts; kept as a
-// single const so goconst sees one owner rather than three drifting literals.
+// platformBuildToken is Zerops' "build": a live operation's action
+// (standup_status.go) and a zerops.yaml setup-block key
+// (launch_prod_setup_derive.go).
 const platformBuildToken = "build"
-
-// failedPhaseForStatus maps app version status to a short phase identifier.
-func failedPhaseForStatus(status string) string {
-	switch status {
-	case platform.BuildStatusBuildFailed:
-		return platformBuildToken
-	case platform.BuildStatusPreparingRuntimeFail:
-		return "prepare"
-	case platform.BuildStatusDeployFailed:
-		return "init"
-	}
-	return ""
-}
 
 // containerCreationAnchor returns the Since anchor for a version's runtime
 // log: Build.ContainerCreationStart, else Build.PipelineStart. Both come

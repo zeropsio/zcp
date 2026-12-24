@@ -69,7 +69,7 @@ func TestDeployTool_SSHMode(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-2",
-				Status:         "ACTIVE",
+				Status:         platform.AppVersionStatusActive.Status(),
 				Sequence:       1,
 			},
 		})
@@ -172,7 +172,7 @@ func TestDeployIntoDerivedClosedSession_SucceedsAndRecords(t *testing.T) {
 			},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -259,7 +259,7 @@ func TestDeployTool_SSHMode_AutoEnablesSubdomain(t *testing.T) {
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
@@ -348,7 +348,7 @@ func TestDeployResult_CarriesPublicAccessSummary(t *testing.T) {
 			SubdomainHost: "abc1.prg1.zerops.app",
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		}).
 		WithProcess(&platform.Process{
 			ID:     "proc-subdomain-enable-svc-1",
@@ -398,7 +398,7 @@ func TestDeployTool_SelfDeploy_TargetOnly(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-1",
-				Status:         "ACTIVE",
+				Status:         platform.AppVersionStatusActive.Status(),
 				Sequence:       1,
 			},
 		})
@@ -448,7 +448,7 @@ func TestDeployTool_ActiveDeploy_WithBuildWarnings(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-2",
-				Status:         "ACTIVE",
+				Status:         platform.AppVersionStatusActive.Status(),
 				Sequence:       1,
 				Build: &platform.BuildInfo{
 					ServiceStackID: &buildSvcID,
@@ -508,7 +508,7 @@ func TestDeployTool_ActiveDeploy_NoBuildWarnings(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-2",
-				Status:         "ACTIVE",
+				Status:         platform.AppVersionStatusActive.Status(),
 				Sequence:       1,
 				Build: &platform.BuildInfo{
 					ServiceStackID: &buildSvcID,
@@ -557,7 +557,7 @@ func TestDeployTool_BuildFailed(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-1",
-				Status:         platform.BuildStatusBuildFailed,
+				Status:         platform.BuildStatusBuildFailed.Status(),
 				Sequence:       1,
 			},
 		})
@@ -579,10 +579,10 @@ func TestDeployTool_BuildFailed(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusBuildFailed {
+	if parsed.Status != platform.BuildStatusBuildFailed.String() {
 		t.Errorf("status = %s, want BUILD_FAILED", parsed.Status)
 	}
-	if parsed.BuildStatus != platform.BuildStatusBuildFailed {
+	if parsed.BuildStatus != platform.BuildStatusBuildFailed.String() {
 		t.Errorf("buildStatus = %s, want BUILD_FAILED", parsed.BuildStatus)
 	}
 	if !strings.Contains(parsed.Suggestion, "before producing logs") {
@@ -606,7 +606,7 @@ func TestDeployTool_BuildFailed_WithBuildLogs(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-1",
-				Status:         platform.BuildStatusBuildFailed,
+				Status:         platform.BuildStatusBuildFailed.Status(),
 				Sequence:       1,
 				Build: &platform.BuildInfo{
 					ServiceStackID: &buildSvcID,
@@ -638,7 +638,7 @@ func TestDeployTool_BuildFailed_WithBuildLogs(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusBuildFailed {
+	if parsed.Status != platform.BuildStatusBuildFailed.String() {
 		t.Errorf("status = %s, want BUILD_FAILED", parsed.Status)
 	}
 	if len(parsed.BuildLogs) != 2 {
@@ -668,7 +668,7 @@ func TestAFailedBuildStoppedForMemorySaysSoInTheDeployReply(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "webstage"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{
-			ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Sequence: 1,
+			ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1,
 			Build: &platform.BuildInfo{ServiceStackID: &buildSvcID, PipelineStart: &pipelineStart},
 		}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})
@@ -732,7 +732,7 @@ func TestDeployTool_SSHReadinessTimeout(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-1",
-				Status:         "ACTIVE",
+				Status:         platform.AppVersionStatusActive.Status(),
 				Sequence:       1,
 			},
 		})
@@ -801,7 +801,7 @@ func TestDeployTool_SelfDeploy_NeutralMessage(t *testing.T) {
 			},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -859,7 +859,7 @@ func TestDeployTool_CrossDeploy_StandardResponse(t *testing.T) {
 			},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -927,7 +927,7 @@ func TestDeployTool_SSHMode_Exit255PollsSuccessfully(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-2",
-				Status:         "ACTIVE",
+				Status:         platform.AppVersionStatusActive.Status(),
 				Sequence:       1,
 			},
 		})
@@ -1001,10 +1001,10 @@ func TestDeployTool_SelfDeploySSHFailed_NoContainerArtifactBuilt_SuggestsAppVers
 			{ID: "s1", Name: "api", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Created: "2026-09-14T10:00:00Z"},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Created: "2026-09-14T10:00:00Z"},
 		}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed, Source: "GIT", Sequence: 2},
+			{ID: "av-2", ServiceStackID: "s1", Status: platform.BuildStatusDeployFailed.Status(), Source: "GIT", Sequence: 2},
 		})
 	ssh := &stubSSH{err: fmt.Errorf("ssh failed: no route to host")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -1040,7 +1040,7 @@ func TestDeployTool_PreparingRuntimeFailed(t *testing.T) {
 				ID:             "av-1",
 				ProjectID:      "proj-1",
 				ServiceStackID: "svc-1",
-				Status:         "PREPARING_RUNTIME_FAILED",
+				Status:         platform.BuildStatusPreparingRuntimeFail.Status(),
 				Sequence:       1,
 				Build: &platform.BuildInfo{
 					ServiceStackID: &buildSvcID,
@@ -1103,7 +1103,7 @@ func TestDeployTool_PreparingRuntimeFailed_CarriesPrepareStderr(t *testing.T) {
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{
 			ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1",
-			Status: "PREPARING_RUNTIME_FAILED", Sequence: 1,
+			Status: platform.BuildStatusPreparingRuntimeFail.Status(), Sequence: 1,
 			Build: &platform.BuildInfo{ServiceStackID: &buildSvcID, ContainerCreationStart: &created},
 		}}).
 		WithLogAccess(&platform.LogAccess{URL: "https://log.example.com/logs"})
@@ -1316,7 +1316,7 @@ func TestDeployTool_AdoptionGate_AllowsAdoptedService(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -1349,7 +1349,7 @@ func TestDeployTool_AdoptionGate_AllowsStageHostname(t *testing.T) {
 			{ID: "svc-2", Name: "appstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-2", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -2211,7 +2211,7 @@ func TestDeployTool_AdoptionGate_EmptyStateDir_Skips(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -2238,7 +2238,7 @@ func TestDeployTool_AdoptionGate_NoServicesDir_Skips(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}

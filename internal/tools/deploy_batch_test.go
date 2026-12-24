@@ -31,9 +31,9 @@ func TestDeployBatch_ThreeTargetsAllSucceed(t *testing.T) {
 			{ID: "svc-worker-tgt", Name: "workerstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -175,9 +175,9 @@ func TestDeployBatch_CrossDeploy_PreflightReadsSourceMounts(t *testing.T) {
 			{ID: "svc-worker-tgt", Name: "workerstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-worker", ServiceStackID: "svc-worker-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSH{output: []byte("ok")}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -247,8 +247,8 @@ func TestDeployBatch_Deployed_NoTagOperations(t *testing.T) {
 			{ID: "svc-app-tgt", Name: "appstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSHSHA{headSHA: "f00dbeef1234567"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
@@ -302,8 +302,8 @@ func TestDeployBatch_TargetSHA_DeploysThatCommit(t *testing.T) {
 			{ID: "svc-app-tgt", Name: "appstage"},
 		}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
-			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: "ACTIVE", Sequence: 1},
-			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: "ACTIVE", Sequence: 1},
+			{ID: "av-api", ServiceStackID: "svc-api-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
+			{ID: "av-app", ServiceStackID: "svc-app-tgt", Status: platform.AppVersionStatusActive.Status(), Sequence: 1},
 		})
 	ssh := &stubSSHSHA{sha: mainSHA, tmp: "/tmp/zcp-extract-7", headSHA: "f00dbeef1234567"}
 	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}

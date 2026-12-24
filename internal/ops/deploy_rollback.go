@@ -23,11 +23,11 @@ const maxRollbackCandidates = 5
 // `zerops_deploy appVersion=<id>` — never by probing with a fake id to
 // harvest the list from the refusal error.
 type AppVersionCandidate struct {
-	ID       string `json:"id"`
-	Name     string `json:"name,omitempty"`
-	Status   string `json:"status"`
-	Sequence int    `json:"sequence"`
-	Created  string `json:"created,omitempty"`
+	ID       string                 `json:"id"`
+	Name     string                 `json:"name,omitempty"`
+	Status   platform.VersionStatus `json:"status"`
+	Sequence int                    `json:"sequence"`
+	Created  string                 `json:"created,omitempty"`
 	// Active marks the CURRENTLY active appVersion (platform.ServiceStatusActive).
 	Active bool `json:"active,omitempty"`
 	// Backup marks a rollback-eligible appVersion (platform.BuildStatusBackup)
@@ -65,8 +65,8 @@ func versionCandidates(versions []platform.AppVersionEvent) []AppVersionCandidat
 			Status:   v.Status,
 			Sequence: v.Sequence,
 			Created:  v.Created,
-			Active:   v.Status == platform.AppVersionStatusActive,
-			Backup:   v.Status == platform.BuildStatusBackup,
+			Active:   v.Status.Runs(),
+			Backup:   v.Status.Is(platform.BuildStatusBackup),
 		})
 	}
 	return out
@@ -127,14 +127,14 @@ func ReactivateAppVersion(
 		)
 	}
 
-	switch target.Status {
-	case platform.AppVersionStatusActive:
+	switch {
+	case target.Status.Runs():
 		return nil, platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("appVersion %s is already active, nothing to do", appVersionID),
 			"",
 		)
-	case platform.BuildStatusBackup:
+	case target.Status.Is(platform.BuildStatusBackup):
 		// proceed
 	default:
 		return nil, platform.NewPlatformError(
@@ -186,12 +186,9 @@ func (r *Reactivation) Follow(ctx context.Context, client platform.Client) (*Dep
 		return result, nil
 	}
 
-	result.Status = platform.BuildStatusDeployFailed
-	result.FailedPhase = "init"
-	result.FailureClassification = ClassifyDeployFailure(FailureInput{
-		Phase:  PhaseInit,
-		Status: platform.BuildStatusDeployFailed,
-	})
+	result.Status = platform.BuildStatusDeployFailed.String()
+	result.FailedPhase = string(PhaseInit)
+	result.FailureClassification = ClassifyDeployFailure(FailureInput{Phase: PhaseInit})
 	if result.FailureClassification != nil && result.FailureClassification.SuggestedAction != "" {
 		result.Suggestion = result.FailureClassification.SuggestedAction
 	}

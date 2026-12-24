@@ -63,8 +63,8 @@ func TestMateDeploy_MDRollbackDirect_ARollbackReadsTheServiceDirectly(t *testing
 			{ID: "s1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")},
 		}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: "ACTIVE", Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup, Sequence: 1},
+			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
 		}).
 		WithRedeployAppVersionProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusPending, ActionName: "stack.deploy.backup"}).
 		WithProcess(&platform.Process{ID: "proc-1", Status: platform.ProcessStatusFinished, ActionName: "stack.deploy.backup"})

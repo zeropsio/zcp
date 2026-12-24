@@ -32,9 +32,9 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 	t.Run("active build observed", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
-				{ID: "old", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-06-10T11:00:00Z"},
-				{ID: "new", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-06-10T12:00:05.123456Z"},
-				{ID: "other", ServiceStackID: "svc-2", Status: "ACTIVE", Created: "2026-06-10T12:00:06Z"},
+				{ID: "old", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-06-10T11:00:00Z"},
+				{ID: "new", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-06-10T12:00:05.123456Z"},
+				{ID: "other", ServiceStackID: "svc-2", Status: platform.AppVersionStatusActive.Status(), Created: "2026-06-10T12:00:06Z"},
 			})
 			res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", IntegrationPush{At: pushedAt}, nil)
 			if err != nil {
@@ -52,14 +52,14 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 	t.Run("failed build observed", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
-				{ID: "b1", ServiceStackID: "svc-1", Status: "FAILED", Created: "2026-06-10T12:01:00Z"},
+				{ID: "b1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-06-10T12:01:00Z"},
 			})
 			res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", IntegrationPush{At: pushedAt}, nil)
 			if err != nil {
 				t.Fatalf("watch: %v", err)
 			}
-			if !res.Observed || res.Event.Status != "FAILED" {
-				t.Fatalf("expected FAILED terminal; got %+v", res)
+			if !res.Observed || !res.Event.Status.Is(platform.BuildStatusBuildFailed) {
+				t.Fatalf("expected BUILD_FAILED terminal; got %+v", res)
 			}
 		})
 	})
@@ -67,7 +67,7 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 	t.Run("nothing fires within discovery budget", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			client := platform.NewMock().WithAppVersionEvents([]platform.AppVersionEvent{
-				{ID: "pre", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-06-10T11:59:59Z"},
+				{ID: "pre", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-06-10T11:59:59Z"},
 			}).WithPushes(make(chan struct{}))
 			res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", IntegrationPush{At: pushedAt}, nil)
 			if err != nil {
@@ -90,7 +90,7 @@ func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T)
 		client := platform.NewMock().WithPushes(make(chan struct{}))
 		go func() {
 			time.Sleep(time.Minute)
-			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: "ACTIVE", Created: created}})
+			client.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "ours", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: created}})
 		}()
 		res, err := WatchIntegrationBuild(context.Background(), client, "svc-1", IntegrationPush{At: pushedAt}, nil)
 		if err != nil || !res.Observed || res.Event.ID != "ours" {

@@ -200,7 +200,7 @@ func classifiedFailureState(
 		topology.FailureClassOther:
 		// LatestFailedAppVersionContext only ever classifies via the
 		// build/prepare/init phases reachable from an appVersion status
-		// (FailurePhaseFromStatus); prepare/init both map to
+		// (VersionStatus.FailedPhase); prepare/init both map to
 		// FailureClassStart. Every non-build class here collapses to
 		// failed-init (the shape's default) — build is the only class
 		// this classifier path produces that needs its own shape.
@@ -250,7 +250,7 @@ func attachArtifactFacts(
 				}
 			}
 			state.LastAppVersionID = newest.ID
-			state.ArtifactBuilt = newest.Status == platform.BuildStatusDeployFailed
+			state.ArtifactBuilt = newest.Status.Is(platform.BuildStatusDeployFailed)
 			state.GitProvisioned = newest.Source == appVersionSourceGit || newest.PublicGitSource != nil
 		}
 	}

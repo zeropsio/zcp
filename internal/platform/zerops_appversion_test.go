@@ -113,7 +113,7 @@ func TestListServiceAppVersions_MapsListNewestFirst(t *testing.T) {
 	if events[0].ID != "av-2" {
 		t.Errorf("events[0].ID = %q, want av-2 (newest by sequence)", events[0].ID)
 	}
-	if events[0].Status != "DEPLOY_FAILED" {
+	if !events[0].Status.Is(BuildStatusDeployFailed) {
 		t.Errorf("events[0].Status = %q, want DEPLOY_FAILED", events[0].Status)
 	}
 	if events[0].PublicGitSource == nil || events[0].PublicGitSource.GitURL != "https://github.com/example/repo" {

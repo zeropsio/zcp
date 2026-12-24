@@ -63,8 +63,8 @@ func variantBTierFixture(t *testing.T) *standupFixture {
 		platform.ServiceStack{ID: "svc-vol", Name: "vol", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "local-storage:single@1", ServiceStackTypeCategoryName: "STANDARD"}},
 	)
 	f.events = append(f.events,
-		platform.AppVersionEvent{ID: "av-apidev", ServiceStackID: "svc-apidev", Status: "ACTIVE", Sequence: 2},
-		platform.AppVersionEvent{ID: "av-apistage", ServiceStackID: "svc-apistage", Status: "ACTIVE", Sequence: 2})
+		platform.AppVersionEvent{ID: "av-apidev", ServiceStackID: "svc-apidev", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+		platform.AppVersionEvent{ID: "av-apistage", ServiceStackID: "svc-apistage", Status: platform.AppVersionStatusActive.Status(), Sequence: 2})
 	f.mock.WithServices(f.services).WithAppVersionEvents(f.events)
 	return f
 }

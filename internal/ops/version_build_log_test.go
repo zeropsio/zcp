@@ -144,7 +144,7 @@ func TestServiceBuildLog_VBLDirect_LatestBuild_ReadsDirectBuildFacts(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			svc := platform.ServiceStack{ID: "stage", Name: "appstage", ProjectID: "project"}
-			version := platform.AppVersionEvent{ID: "version", Source: "CLI", Status: platform.BuildStatusBuildFailed}
+			version := platform.AppVersionEvent{ID: "version", Source: "CLI", Status: platform.BuildStatusBuildFailed.Status()}
 			if tc.withBuild {
 				stackID, pipelineStart := stack, start
 				version.Build = &platform.BuildInfo{ServiceStackID: &stackID, PipelineStart: &pipelineStart}

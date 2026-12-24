@@ -267,11 +267,7 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && d.runBound > 0 {
 			return fmt.Sprintf("%s did not finish within the stand-up's %s", in.Hostname, d.runBound)
 		}
-		status := in.AppVersionStatus
-		if status == "" {
-			status = "building"
-		}
-		return fmt.Sprintf("%s was still %s when the stand-up ended", in.Hostname, status)
+		return fmt.Sprintf("%s was still %s when the stand-up ended", in.Hostname, cmp.Or(in.AppVersionStatus.String(), "building"))
 	})
 	out.verdict = rows.verdict()
 	return out
@@ -455,7 +451,7 @@ func stageWithoutCommit(host string, repos []hq.MateRepo) string {
 func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platform.ServiceStack, rows *standupVerdictRows) {
 	commit := d.builtCommit(ctx, svc.ActiveAppVersion.ID)
 	rows.set(s.host, func(in *ops.StandupRowInput) {
-		in.AppVersionID, in.AppVersionStatus = svc.ActiveAppVersion.ID, platform.AppVersionStatusActive
+		in.AppVersionID, in.AppVersionStatus = svc.ActiveAppVersion.ID, platform.AppVersionStatusActive.Status()
 		in.ProcessStatus = platform.ProcessStatusFinished
 		in.Commit = commit
 	})
@@ -523,7 +519,7 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		}
 		in.AppVersionStatus = version.Status
 	})
-	if version == nil || version.Status != platform.AppVersionStatusActive {
+	if version == nil || !version.Status.Runs() {
 		return true
 	}
 	if _, _, err := workflow.RecordExternalDeploy(d.batch.stateDir, s.host); err != nil {
@@ -591,7 +587,7 @@ func (d standupDeps) waitBuild(ctx context.Context, host, serviceID string, res 
 		case errors.Is(waitCtx.Err(), context.DeadlineExceeded):
 			// The bound ended the wait: name it, with where the build stood.
 			read, cancel := context.WithTimeout(context.WithoutCancel(ctx), standupBootRead)
-			var status string
+			var status platform.VersionStatus
 			if v := d.appVersion(read, serviceID, res.AppVersionID); v != nil {
 				status = v.Status
 			}
@@ -599,7 +595,7 @@ func (d standupDeps) waitBuild(ctx context.Context, host, serviceID string, res 
 			rows.set(host, func(in *ops.StandupRowInput) {
 				in.AppVersionStatus = status
 				in.Class = platform.ClassUnreachable
-				in.Cause = fmt.Sprintf("%s was still %s after %s %s; the build goes on in Zerops", host, cmp.Or(status, "building"), whose, bound)
+				in.Cause = fmt.Sprintf("%s was still %s after %s %s; the build goes on in Zerops", host, cmp.Or(status.String(), "building"), whose, bound)
 			})
 			return "", false
 		case waitCtx.Err() != nil:
@@ -668,7 +664,7 @@ func (d standupDeps) failedVersionLogs(ctx context.Context, svc *platform.Servic
 		return nil
 	}
 	var lines []string
-	if version.Status == platform.BuildStatusDeployFailed {
+	if version.Status.Is(platform.BuildStatusDeployFailed) {
 		lines = ops.FetchDeployRuntimeErrors(ctx, d.batch.client, d.batch.logFetcher, d.batch.projectID, svc.ID, version, limit)
 	} else {
 		lines = ops.FetchBuildLogs(ctx, d.batch.client, d.batch.logFetcher, d.batch.projectID, version, limit)
@@ -859,7 +855,7 @@ func bootstrapStandupNote(ctx context.Context, client ops.ProcessGetter) string 
 			continue
 		}
 		if proc.AppVersion != nil {
-			rows[i] += " " + proc.AppVersion.Status
+			rows[i] += " " + proc.AppVersion.Status.String()
 		}
 		rows[i] += ops.ProcessElapsedSuffix(proc, time.Now())
 	}

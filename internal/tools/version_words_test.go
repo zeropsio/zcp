@@ -24,9 +24,9 @@ import (
 // between two answers is the word's alone.
 var versionWordAnswers = []struct {
 	reader string
-	answer func(t *testing.T, word string) string
+	answer func(t *testing.T, word platform.VersionStatus) string
 }{
-	{"deploy that followed its build", func(t *testing.T, word string) string {
+	{"deploy that followed its build", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		var said string
 		synctest.Test(t, func(t *testing.T) {
@@ -41,10 +41,10 @@ var versionWordAnswers = []struct {
 		})
 		return said
 	}},
-	{"attempt a deploy records", func(_ *testing.T, word string) string {
-		return string(classifyDeployStatus(word))
+	{"attempt a deploy records", func(_ *testing.T, word platform.VersionStatus) string {
+		return string(classifyDeployStatus(word.String()))
 	}},
-	{"git push that followed its integration build", func(t *testing.T, word string) string {
+	{"git push that followed its integration build", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		var said string
 		stateDir := t.TempDir()
@@ -61,7 +61,7 @@ var versionWordAnswers = []struct {
 		})
 		return said
 	}},
-	{"record-deploy", func(t *testing.T, word string) string {
+	{"record-deploy", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		_, refused := recordDeployBuildStatusGate(context.Background(), versionWordClient(word, versionWordCreated), "proj-1", versionWordService.Name, time.Time{})
 		if refused == nil {
@@ -75,7 +75,7 @@ var versionWordAnswers = []struct {
 		}
 		return "refused: " + answer.Error
 	}},
-	{"version a change's preview sees", func(t *testing.T, word string) string {
+	{"version a change's preview sees", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		versions, err := versionWordClient(word, versionWordCreated).ListServiceAppVersions(context.Background(), versionWordService.ID)
 		if err != nil {
@@ -87,7 +87,7 @@ var versionWordAnswers = []struct {
 		other := reviewVersionOf("abc", versionWordService.ID, "v-0", versions, nil)
 		return fmt.Sprintf("%s, named active by its service %s", seen[other.seen], seen[active.seen])
 	}},
-	{"phase and reason of a failed preview", func(_ *testing.T, word string) string {
+	{"phase and reason of a failed preview", func(_ *testing.T, word platform.VersionStatus) string {
 		client := versionWordClient(word, versionWordCreated)
 		started := versionWordCreated.Format(time.RFC3339)
 		r := &previewRun{d: devGitDeps{client: client, logFetcher: versionWordLogs(versionWordCreated), rt: runtime.Info{ProjectID: "proj-1"}}, report: &previewReport{}}
@@ -95,7 +95,7 @@ var versionWordAnswers = []struct {
 		part.result = &hq.PreviewBuildPart{AppVersionID: "v-1"}
 		return reviewFailurePhase(word) + ": " + r.failureReason(context.Background(), part, word)
 	}},
-	{"preview deploying while its process runs", func(t *testing.T, word string) string {
+	{"preview deploying while its process runs", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		noted := false
 		client := platform.NewMock().WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusRunning, AppVersion: &platform.ProcessAppVersion{ID: "v-1", Status: word}})
@@ -104,7 +104,7 @@ var versionWordAnswers = []struct {
 		}
 		return fmt.Sprint(noted)
 	}},
-	{"main's preview shown as failed", func(t *testing.T, word string) string {
+	{"main's preview shown as failed", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		read := mateRunsRead{metas: []*workflow.ServiceMeta{{
 			Hostname: "appdev", Mode: topology.PlanModeStandard, HQ: &workflow.HQRepoRef{Repo: "app"},
@@ -116,7 +116,7 @@ var versionWordAnswers = []struct {
 		}
 		return fmt.Sprint(read.failed[versionWordService.ID])
 	}},
-	{"log a stand-up shows for a failed version", func(_ *testing.T, word string) string {
+	{"log a stand-up shows for a failed version", func(_ *testing.T, word platform.VersionStatus) string {
 		started := versionWordCreated.Format(time.RFC3339)
 		d := standupDeps{batch: batchDeployer{client: versionWordClient(word, versionWordCreated), projectID: "proj-1", logFetcher: versionWordLogs(versionWordCreated)}}
 		return strings.Join(d.failedVersionLogs(context.Background(), &versionWordService, &platform.AppVersionEvent{ID: "v-1", Status: word, Build: &platform.BuildInfo{PipelineStart: &started}}), " ")
@@ -130,7 +130,7 @@ var (
 
 // versionWordClient holds one service whose only version, built from created
 // on, has word as its status. Zerops pushes nothing.
-func versionWordClient(word string, created time.Time) *platform.Mock {
+func versionWordClient(word platform.VersionStatus, created time.Time) *platform.Mock {
 	at := created.Format(time.RFC3339)
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{versionWordService}).
@@ -151,7 +151,7 @@ func versionWordLogs(at time.Time) platform.LogFetcher {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if status != platform.BuildStatusDeployFailed { → if status == platform.BuildStatusDeployFailed {
+// witness: internal/tools/review_build_run.go | if !status.Is(platform.BuildStatusDeployFailed) { → if status.Is(platform.BuildStatusDeployFailed) {
 func TestVersionWords_VWTools_EveryReaderAnswersEachWordAsStored(t *testing.T) {
 	t.Parallel()
 	const file = "testdata/version_words.json"
@@ -163,7 +163,7 @@ func TestVersionWords_VWTools_EveryReaderAnswersEachWordAsStored(t *testing.T) {
 	for _, reader := range versionWordAnswers {
 		got[reader.reader] = map[string]string{}
 		for _, word := range words {
-			got[reader.reader][word] = reader.answer(t, word)
+			got[reader.reader][word] = reader.answer(t, platform.ReadVersionStatus(word))
 		}
 	}
 	raw, err := os.ReadFile(file)

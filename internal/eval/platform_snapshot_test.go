@@ -36,7 +36,7 @@ func TestCollectBehavioralPlatformEvidence_DirectPositiveStateAndFreshProcesses(
 				ID: "fresh", ActionName: "stack.build", Status: platform.ProcessStatusFailed,
 				Created: "2026-07-15T10:01:00Z", FailReason: &failedReason,
 				ServiceStacks: []platform.ServiceStackRef{{ID: "app-1", Name: "appdev"}},
-				AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuildFailed},
+				AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuildFailed.Status()},
 			},
 		})
 	scenario := &Scenario{Verification: &VerificationConfig{
@@ -54,7 +54,7 @@ func TestCollectBehavioralPlatformEvidence_DirectPositiveStateAndFreshProcesses(
 	if len(snapshot.Services) != 1 || snapshot.Services[0].Hostname != "appdev" || snapshot.Services[0].Type != "nodejs@22" || !snapshot.Services[0].SubdomainEnabled {
 		t.Fatalf("snapshot services = %+v", snapshot.Services)
 	}
-	if len(snapshot.Processes) != 1 || snapshot.Processes[0].ID != "fresh" || snapshot.Processes[0].AppVersionStatus != platform.BuildStatusBuildFailed {
+	if len(snapshot.Processes) != 1 || snapshot.Processes[0].ID != "fresh" || snapshot.Processes[0].AppVersionStatus != platform.BuildStatusBuildFailed.String() {
 		t.Fatalf("snapshot processes = %+v", snapshot.Processes)
 	}
 	if len(findings) != 1 || findings[0].Check != "no_failed_processes" || !strings.Contains(findings[0].Message, "fresh") {

@@ -17,7 +17,7 @@ func (source standupLogSource) FetchLogs(ctx context.Context, access *platform.L
 	return nil, nil
 }
 
-// witness: internal/tools/standup_pooled.go | if version.Status == platform.BuildStatusDeployFailed { → if version.Status == platform.BuildStatusPreparingRuntimeFail {
+// witness: internal/tools/standup_pooled.go | if version.Status.Is(platform.BuildStatusDeployFailed) { → if version.Status.Is(platform.BuildStatusPreparingRuntimeFail) {
 func TestStandupFailureLogs_SRFailureLog_FailedPhase_ReadsItsOwnLog(t *testing.T) {
 	t.Parallel()
 	const (
@@ -31,9 +31,9 @@ func TestStandupFailureLogs_SRFailureLog_FailedPhase_ReadsItsOwnLog(t *testing.T
 		name, status, buildLine string
 		want                    []string
 	}{
-		{name: "build", status: platform.BuildStatusBuildFailed, buildLine: failed, want: []string{failed}},
-		{name: "prepare", status: platform.BuildStatusPreparingRuntimeFail, buildLine: failed, want: []string{failed}},
-		{name: "deploy", status: platform.BuildStatusDeployFailed, buildLine: "✅ BUILD ARTEFACTS READY TO DEPLOY",
+		{name: "build", status: platform.BuildStatusBuildFailed.String(), buildLine: failed, want: []string{failed}},
+		{name: "prepare", status: platform.BuildStatusPreparingRuntimeFail.String(), buildLine: failed, want: []string{failed}},
+		{name: "deploy", status: platform.BuildStatusDeployFailed.String(), buildLine: "✅ BUILD ARTEFACTS READY TO DEPLOY",
 			want: []string{oom, "Connection refused for [redacted]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestStandupFailureLogs_SRFailureLog_FailedPhase_ReadsItsOwnLog(t *testing.T
 			stage := &platform.ServiceStack{ID: "stage", Name: "appstage"}
 			d := standupDeps{batch: batchDeployer{client: client, projectID: "project", logFetcher: source}}
 			builder, start := "builder", "2026-11-30T18:59:31Z"
-			version := &platform.AppVersionEvent{ID: "version", Status: tc.status,
+			version := &platform.AppVersionEvent{ID: "version", Status: platform.ReadVersionStatus(tc.status),
 				Build: &platform.BuildInfo{ServiceStackID: &builder, PipelineStart: &start}}
 			if got := d.failedVersionLogs(t.Context(), stage, version); !slices.Equal(got, tc.want) {
 				t.Errorf("failure log = %q, want %q", got, tc.want)

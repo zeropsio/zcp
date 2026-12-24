@@ -304,7 +304,7 @@ func TestPoolMigrateImageStep_BuildInFlight_Waits(t *testing.T) {
 			ID: "proc-build", ActionName: "stack.build", Status: "RUNNING",
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-pool", Name: "apppool"}},
 			Created:       "2026-10-24T09:00:00Z",
-			AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding},
+			AppVersion:    &platform.ProcessAppVersion{Status: platform.BuildStatusBuilding.Status()},
 		}}
 	})
 	out, _ := f.run(t)

@@ -18,62 +18,62 @@ import (
 // between two answers is the word's alone.
 var versionWordAnswers = []struct {
 	reader string
-	answer func(t *testing.T, word string) string
+	answer func(t *testing.T, word platform.VersionStatus) string
 }{
-	{"build failed", func(_ *testing.T, word string) string {
+	{"build failed", func(_ *testing.T, word platform.VersionStatus) string {
 		return fmt.Sprint(BuildFailed(&platform.AppVersionEvent{Status: word}))
 	}},
-	{"build wait ends", func(_ *testing.T, word string) string {
+	{"build wait ends", func(_ *testing.T, word platform.VersionStatus) string {
 		return fmt.Sprint(isBuildTerminal(&platform.AppVersionEvent{Status: word}))
 	}},
-	{"build in progress", func(_ *testing.T, word string) string {
-		return fmt.Sprint(BuildInProgress(word))
+	{"build in progress", func(_ *testing.T, word platform.VersionStatus) string {
+		return fmt.Sprint(word.InProgress())
 	}},
-	{"failed phase", func(_ *testing.T, word string) string {
-		return string(FailurePhaseFromStatus(word))
+	{"failed phase", func(_ *testing.T, word platform.VersionStatus) string {
+		return string(word.FailedPhase())
 	}},
-	{"build past its upload", func(_ *testing.T, word string) string {
+	{"build past its upload", func(_ *testing.T, word platform.VersionStatus) string {
 		return fmt.Sprint(buildAppeared(&platform.AppVersionEvent{Status: word}))
 	}},
-	{"version a deploy named, read later", func(_ *testing.T, word string) string {
-		return namedBuild([]platform.AppVersionEvent{{ID: "v-1", Status: word}}, "v-1").Status
+	{"version a deploy named, read later", func(_ *testing.T, word platform.VersionStatus) string {
+		return namedBuild([]platform.AppVersionEvent{{ID: "v-1", Status: word}}, "v-1").Status.String()
 	}},
-	{"running build shown as", func(_ *testing.T, word string) string {
+	{"running build shown as", func(_ *testing.T, word platform.VersionStatus) string {
 		op := liveOpFromProcess(platform.Process{
 			ID: "p-1", ActionName: actionStackBuild, Status: platform.ProcessStatusRunning,
 			AppVersion: &platform.ProcessAppVersion{ID: "v-1", Status: word},
 		})
 		return op.Action + " " + op.Status
 	}},
-	{"build can be cancelled", func(_ *testing.T, word string) string {
+	{"build can be cancelled", func(_ *testing.T, word platform.VersionStatus) string {
 		return fmt.Sprint(isBuildPhaseCancelable(word))
 	}},
-	{"events hint", func(t *testing.T, word string) string {
+	{"events hint", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		event := versionWordEvents(t, word).Events[0]
 		hint, _, _ := strings.Cut(event.Hint, ":")
 		return hint
 	}},
-	{"events failure class", func(t *testing.T, word string) string {
+	{"events failure class", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		return versionWordEvents(t, word).Events[0].FailureClass
 	}},
-	{"events offers it as a version to go back to", func(t *testing.T, word string) string {
+	{"events offers it as a version to go back to", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		candidate := versionWordEvents(t, word).AppVersions[0]
 		return fmt.Sprintf("active %t, backup %t", candidate.Active, candidate.Backup)
 	}},
-	{"put this version up", func(_ *testing.T, word string) string {
+	{"put this version up", func(_ *testing.T, word platform.VersionStatus) string {
 		client := versionWordClient(word)
 		_, err := ReactivateAppVersion(context.Background(), client, versionWordService, "v-1")
 		return startedOr(err)
 	}},
-	{"put the newest version up again", func(_ *testing.T, word string) string {
+	{"put the newest version up again", func(_ *testing.T, word platform.VersionStatus) string {
 		client := versionWordClient(word).WithAppVersionZeropsYaml("v-1", "zerops:\n  - setup: prod\n")
 		_, err := RedeployLastAppVersion(context.Background(), client, "proj-1", versionWordService.Name, "prod")
 		return startedOr(err)
 	}},
-	{"a service that never ran", func(t *testing.T, word string) string {
+	{"a service that never ran", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		state, err := ComputeRecoveryState(context.Background(), versionWordClient(word), nil, "proj-1", versionWordService.Name, platform.ReadServiceStatus("READY_TO_DEPLOY"))
 		if err != nil {
@@ -81,7 +81,7 @@ var versionWordAnswers = []struct {
 		}
 		return fmt.Sprintf("%s, built %t", state.Shape, state.ArtifactBuilt)
 	}},
-	{"last failed deploy", func(t *testing.T, word string) string {
+	{"last failed deploy", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		failed, err := LatestFailedAppVersionContext(context.Background(), versionWordClient(word), nil, "proj-1", versionWordService.Name)
 		if err != nil {
@@ -92,7 +92,7 @@ var versionWordAnswers = []struct {
 		}
 		return string(failed.FailureClass)
 	}},
-	{"build log with no line", func(t *testing.T, word string) string {
+	{"build log with no line", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		log, err := fetchServiceBuildLog(context.Background(), versionWordClient(word), platform.NewMockLogFetcher(), "proj-1", &versionWordService, "", 10, "")
 		if err != nil {
@@ -100,22 +100,22 @@ var versionWordAnswers = []struct {
 		}
 		return fmt.Sprintf("running %t, %s", log.Build.Running, log.EmptyReason)
 	}},
-	{"setup row of a stage", func(_ *testing.T, word string) string {
+	{"setup row of a stage", func(_ *testing.T, word platform.VersionStatus) string {
 		return rowAnswer(StandupRowOf(StandupRowInput{Hostname: "appstage", Kind: mate.RowStage, AppVersionID: "v-1", AppVersionStatus: word}))
 	}},
-	{"setup row of a pool", func(_ *testing.T, word string) string {
+	{"setup row of a pool", func(_ *testing.T, word platform.VersionStatus) string {
 		return rowAnswer(StandupRowOf(StandupRowInput{Hostname: "app", Kind: mate.RowPool, AppVersionID: "v-1", AppVersionStatus: word, BearerResolves: true}))
 	}},
-	{"setup row of a stage Zerops stopped answering for", func(_ *testing.T, word string) string {
+	{"setup row of a stage Zerops stopped answering for", func(_ *testing.T, word platform.VersionStatus) string {
 		return rowAnswer(StandupRowOf(StandupRowInput{
 			Hostname: "appstage", Kind: mate.RowStage, AppVersionID: "v-1", AppVersionStatus: word,
 			Class: platform.ClassUnreachable, Cause: "Zerops did not answer.",
 		}))
 	}},
-	{"setup row of a failed stage beside a pool with this version", func(_ *testing.T, word string) string {
+	{"setup row of a failed stage beside a pool with this version", func(_ *testing.T, word platform.VersionStatus) string {
 		rows := StandupRowsOf([]StandupRowInput{
 			{Hostname: "app", Kind: mate.RowPool, AppVersionID: "v-2", AppVersionStatus: word, BearerResolves: true},
-			{Hostname: "appstage", Kind: mate.RowStage, Pool: "app", AppVersionID: "v-1", AppVersionStatus: "BUILD_FAILED"},
+			{Hostname: "appstage", Kind: mate.RowStage, Pool: "app", AppVersionID: "v-1", AppVersionStatus: platform.BuildStatusBuildFailed.Status()},
 		})
 		return rows[1].Next
 	}},
@@ -124,7 +124,7 @@ var versionWordAnswers = []struct {
 var versionWordService = platform.ServiceStack{ID: "svc-1", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE")}
 
 // versionWordClient holds one service whose only version has word as its status.
-func versionWordClient(word string) *platform.Mock {
+func versionWordClient(word platform.VersionStatus) *platform.Mock {
 	return platform.NewMock().
 		WithServices([]platform.ServiceStack{versionWordService}).
 		WithServiceAppVersions(versionWordService.ID, []platform.AppVersionEvent{{
@@ -135,7 +135,7 @@ func versionWordClient(word string) *platform.Mock {
 		WithRedeployAppVersionProcess(&platform.Process{ID: "p-1", ActionName: "stack.deploy", Status: platform.ProcessStatusPending})
 }
 
-func versionWordEvents(t *testing.T, word string) *EventsResult {
+func versionWordEvents(t *testing.T, word platform.VersionStatus) *EventsResult {
 	t.Helper()
 	events, err := Events(context.Background(), versionWordClient(word), platform.NewMockLogFetcher(), "proj-1", versionWordService.Name, 10)
 	if err != nil {
@@ -155,7 +155,7 @@ func rowAnswer(row mate.StandupRow) string {
 	return strings.TrimRight(strings.Join([]string{string(row.State), row.Cause, row.Next}, " | "), " |")
 }
 
-// witness: internal/ops/deploy_failure.go | case platform.BuildStatusDeployFailed: → case platform.BuildStatusDeployed:
+// witness: internal/ops/standup_verdict.go | case version.Is(platform.BuildStatusBuildFailed): → case version.Is(platform.BuildStatusDeployFailed):
 func TestVersionWords_VWOps_EveryReaderAnswersEachWordAsStored(t *testing.T) {
 	t.Parallel()
 	const file = "testdata/version_words.json"
@@ -167,7 +167,7 @@ func TestVersionWords_VWOps_EveryReaderAnswersEachWordAsStored(t *testing.T) {
 	for _, reader := range versionWordAnswers {
 		got[reader.reader] = map[string]string{}
 		for _, word := range words {
-			got[reader.reader][word] = reader.answer(t, word)
+			got[reader.reader][word] = reader.answer(t, platform.ReadVersionStatus(word))
 		}
 	}
 	raw, err := os.ReadFile(file)

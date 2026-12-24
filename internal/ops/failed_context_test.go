@@ -2,7 +2,7 @@
 // Pinned by these tests:
 //   - empty / non-failure history returns nil
 //   - most-recent failed appVersion is classified via the same path that
-//     ops/events.go uses (FailurePhaseFromStatus + ClassifyDeployFailure)
+//     ops/events.go uses (VersionStatus.FailedPhase + ClassifyDeployFailure)
 package ops
 
 import (
@@ -42,7 +42,7 @@ func TestLatestFailedAppVersionContext_NoHistoryReturnsNil(t *testing.T) {
 				{ID: "svc-1", Name: "api"},
 			},
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 		},
 		{
@@ -52,7 +52,7 @@ func TestLatestFailedAppVersionContext_NoHistoryReturnsNil(t *testing.T) {
 				{ID: "svc-2", Name: "worker"},
 			},
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "svc-2", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-2", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 		},
 		{
@@ -61,7 +61,7 @@ func TestLatestFailedAppVersionContext_NoHistoryReturnsNil(t *testing.T) {
 				{ID: "svc-1", Name: "api"},
 			},
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "svc-1", Source: "NONE", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-1", Source: "NONE", Status: platform.AppVersionStatusActive.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 		},
 	}
@@ -97,32 +97,32 @@ func TestLatestFailedAppVersionContext_ReturnsClassifiedRecent(t *testing.T) {
 			name: "most-recent-build-failed",
 			appVersions: []platform.AppVersionEvent{
 				// Most recent first — API returns sorted desc by created.
-				{ID: "av-3", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T12:00:00Z"},
-				{ID: "av-2", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-05-05T11:00:00Z"},
-				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusDeployFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-3", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T12:00:00Z"},
+				{ID: "av-2", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-05-05T11:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusDeployFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			wantFailureClass: topology.FailureClassBuild,
 		},
 		{
 			name: "deploy-failed-most-recent",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-2", ServiceStackID: "svc-1", Status: platform.BuildStatusDeployFailed, Created: "2026-05-05T12:00:00Z"},
-				{ID: "av-1", ServiceStackID: "svc-1", Status: "ACTIVE", Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-2", ServiceStackID: "svc-1", Status: platform.BuildStatusDeployFailed.Status(), Created: "2026-05-05T12:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			wantFailureClass: topology.FailureClassStart,
 		},
 		{
 			name: "preparing-runtime-failed",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusPreparingRuntimeFail, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusPreparingRuntimeFail.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			wantFailureClass: topology.FailureClassStart,
 		},
 		{
 			name: "skip-failure-on-other-service-pick-this-one",
 			appVersions: []platform.AppVersionEvent{
-				{ID: "av-other", ServiceStackID: "svc-2", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T13:00:00Z"},
-				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed, Created: "2026-05-05T10:00:00Z"},
+				{ID: "av-other", ServiceStackID: "svc-2", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T13:00:00Z"},
+				{ID: "av-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Created: "2026-05-05T10:00:00Z"},
 			},
 			wantFailureClass: topology.FailureClassBuild,
 		},
@@ -169,7 +169,7 @@ func TestLatestFailedAppVersionContext_PassesThroughClassifyDeployFailure(t *tes
 	av := platform.AppVersionEvent{
 		ID:             "av-1",
 		ServiceStackID: "svc-1",
-		Status:         platform.BuildStatusBuildFailed,
+		Status:         platform.BuildStatusBuildFailed.Status(),
 		Created:        "2026-05-05T10:00:00Z",
 	}
 	client := platform.NewMock().
@@ -187,8 +187,7 @@ func TestLatestFailedAppVersionContext_PassesThroughClassifyDeployFailure(t *tes
 
 	// Same input fed to ClassifyDeployFailure directly — categories must align.
 	cls := ClassifyDeployFailure(FailureInput{
-		Phase:  FailurePhaseFromStatus(av.Status),
-		Status: av.Status,
+		Phase: PhaseBuild,
 	})
 	if cls == nil {
 		t.Fatalf("ClassifyDeployFailure baseline returned nil for BUILD_FAILED")
@@ -209,7 +208,7 @@ func TestLatestFailedAppVersionContext_WaitingToBuildFallback(t *testing.T) {
 	t.Parallel()
 	// Source non-empty so the appVersion isn't skipped as a startWithoutCode stamp.
 	waiting := []platform.AppVersionEvent{
-		{ID: "av-1", ServiceStackID: "svc-1", Source: "GIT", Status: "WAITING_TO_BUILD", Created: "2026-05-05T10:00:00Z"},
+		{ID: "av-1", ServiceStackID: "svc-1", Source: "GIT", Status: platform.BuildStatusWaitingToBuild.Status(), Created: "2026-05-05T10:00:00Z"},
 	}
 
 	t.Run("failed_build_process_classifies_as_build", func(t *testing.T) {
