@@ -59,13 +59,29 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 	}
 	targets := pooledPlanTargets(input.Plan)
 
-	if state, err := engine.GetState(); err == nil && state.Bootstrap != nil {
+	state, err := engine.GetState()
+	if err != nil && engine.SessionID() != "" {
+		return convertError(platform.NewPlatformError(platform.ErrWorkflowActive,
+			fmt.Sprintf("What this conversation has open did not read: %v. Nothing was opened, written or imported.", err),
+			"Send the same call again. If it says this again, call zerops_workflow action=\"reset\" and then send it: parts that stand are kept."), WithRecoveryStatus())
+	}
+	if err == nil && state.Bootstrap != nil {
 		classic := state.Bootstrap.Route == "" || state.Bootstrap.Route == workflow.BootstrapRouteClassic
 		atDiscover := state.Bootstrap.Active && state.Bootstrap.CurrentStepName() == workflow.StepDiscover
 		switch {
 		case !state.Bootstrap.Active:
-			// The answer of this very call was lost: nothing runs twice.
-			if samePooledPlan(state.Bootstrap.Plan, targets, repository) {
+			// The answer of this very call was lost: nothing runs twice. Parts
+			// deleted since are born again.
+			same := samePooledPlan(state.Bootstrap.Plan, targets, repository)
+			stand := false
+			if same {
+				if stand, err = plannedPartsStand(ctx, steps, targets); err != nil {
+					return convertError(platform.NewPlatformError(platform.ErrAPIError,
+						fmt.Sprintf("This start finished before, and whether its parts still stand did not read: %v", err),
+						"Nothing was opened, written or imported. Send the same call again."), WithRecoveryStatus())
+				}
+			}
+			if stand {
 				resp := engine.CompletedBootstrap()
 				resp.Message += "\n\n" + workflow.BuildTransitionMessage(state)
 				return bootstrapResult(ctx, resp, engine, steps.client, steps.projectID, steps.rt)
@@ -90,6 +106,27 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 		return convertError(mateStartFailed(err), WithRecoveryStatus())
 	}
 	return handleMatePooledPlan(ctx, engine, schemas, input, steps, birth)
+}
+
+// plannedPartsStand is whether the project still holds every pool and stage
+// of targets.
+func plannedPartsStand(ctx context.Context, steps bootstrapSteps, targets []workflow.BootstrapTarget) (bool, error) {
+	services, err := listExistingServices(ctx, steps.client, steps.projectID, steps.rt)
+	if err != nil {
+		return false, err
+	}
+	live := make(map[string]bool, len(services))
+	for _, s := range services {
+		live[s.Name] = true
+	}
+	for _, t := range targets {
+		for _, h := range append([]string{t.Runtime.DevHostname}, t.Runtime.StageHostnames()...) {
+			if !live[h] {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 func mateStartFailed(cause error) *platform.PlatformError {

@@ -124,7 +124,8 @@ I'll take it from there". Credentials are user-owned — never fabricate repo ac
 - The opening itself makes no tool calls. Picking a menu option is not consent to
   provision; nothing is PROVISIONED before the plain yes in §3. In a FRESH project the
   route menu and the route commit only return the plan and open bookkeeping; in a
-  POPULATED project even they wait for the yes (§3).
+  POPULATED project even they wait for the yes (§3). In a Mate the one start with its
+  plan creates the parts, so it always comes after that yes.
 - Once the person chooses, hand off — this playbook never replaces the guidance the
   workflows return, and it never re-styles the next-step suggestions the typed Plan
   already owns.

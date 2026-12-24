@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -107,17 +109,69 @@ func TestMateStart_MSTakeOver_TheSamePartsOfAnInterruptedBootstrapStart(t *testi
 	}
 }
 
-// witness: internal/tools/mate_start.go | if samePooledPlan(state.Bootstrap.Plan, targets, repository) { → if false {
-func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
-	t.Parallel()
-	f := newPooledPlanFixture(t)
-	engine := startedMateEngine(t, f.dir)
+// finishedStart is a Mate engine whose bootstrap of lfa and lfb has ended.
+func finishedStart(t *testing.T, dir string) *workflow.Engine {
+	t.Helper()
+	engine := startedMateEngine(t, dir)
 	completedPooledDiscover(t, engine, pooledParts("lfa", "lfb"), "l2fmono")
 	for _, step := range []string{workflow.StepProvision, workflow.StepClose} {
 		if _, err := engine.BootstrapComplete(context.Background(), step, "the parts stand", nil); err != nil {
 			t.Fatalf("complete %s: %v", step, err)
 		}
 	}
+	return engine
+}
+
+// servicesNamed are active services of these hostnames.
+func servicesNamed(names ...string) []platform.ServiceStack {
+	services := make([]platform.ServiceStack, 0, len(names))
+	for _, n := range names {
+		services = append(services, platform.ServiceStack{ID: "s-" + n, Name: n})
+	}
+	return services
+}
+
+// witness: internal/tools/mate_start.go | 			if !live[h] { → 			if false {
+// witness: internal/tools/mate_start.go | if stand, err = plannedPartsStand(ctx, steps, targets); err != nil { → if stand, err = plannedPartsStand(ctx, steps, targets); false {
+func TestMateStart_MSGone_AFinishedStartIsNoAnswerForDeletedParts(t *testing.T) {
+	t.Parallel()
+	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Code: codeNew, Plan: shortParts("lfa", "lfb")}
+
+	f := newPooledPlanFixture(t)
+	f.client.WithServices(servicesNamed("lfapool", "lfastage", "lfbpool"))
+	text, isError := f.startCall(t, finishedStart(t, f.dir), call)
+	if hqCalls, _ := f.calls(); !isError || hqCalls == 0 {
+		t.Errorf("a stage deleted since: the birth did not run again (%d HQ calls):\n%s", hqCalls, text)
+	}
+
+	unread := newPooledPlanFixture(t)
+	unread.client.WithError("ListServicesDirect", errors.New("the platform did not answer"))
+	text, isError = unread.startCall(t, finishedStart(t, unread.dir), call)
+	if hqCalls, imports := unread.calls(); !isError || hqCalls != 0 || imports != 0 || !strings.Contains(text, "did not read") {
+		t.Errorf("services not read: %d HQ calls, %d imports, want a refusal that says so:\n%s", hqCalls, imports, text)
+	}
+}
+
+// witness: internal/tools/mate_start.go | if err != nil && engine.SessionID() != "" { → if false {
+func TestMateStart_MSUnread_ABootstrapThatDoesNotReadIsNotNone(t *testing.T) {
+	t.Parallel()
+	f := newPooledPlanFixture(t)
+	engine := startedMateEngine(t, f.dir)
+	if err := os.WriteFile(filepath.Join(f.dir, "sessions", engine.SessionID()+".json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	text, isError := f.startCall(t, engine, WorkflowInput{Intent: "two parts", Repository: "l2fmono", Code: codeNew, Plan: shortParts("lfa", "lfb")})
+	if hqCalls, imports := f.calls(); !isError || hqCalls != 0 || imports != 0 || !strings.Contains(text, "did not read") {
+		t.Errorf("%d HQ calls, %d imports, want a refusal that says it did not read:\n%s", hqCalls, imports, text)
+	}
+}
+
+// witness: internal/tools/mate_start.go | same := samePooledPlan(state.Bootstrap.Plan, targets, repository) → same := false
+func TestMateStart_MSReplay_AFinishedStartAnswersItselfAgain(t *testing.T) {
+	t.Parallel()
+	f := newPooledPlanFixture(t)
+	f.client.WithServices(servicesNamed("lfapool", "lfastage", "lfbpool", "lfbstage"))
+	engine := finishedStart(t, f.dir)
 
 	text, isError := f.startCall(t, engine, WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")})
 	if isError || !strings.Contains(text, "lfapool") || strings.Contains(text, `"current":{`) {
