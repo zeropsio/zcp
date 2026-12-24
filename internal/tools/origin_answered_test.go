@@ -128,7 +128,7 @@ func TestOrigin_ORAnswered_TheMatesAnswerEndsTheAskOutsideGitHub(t *testing.T) {
 // witness: internal/tools/origin.go | 		if kept != "" { → 		if false {
 // witness: internal/workflow/hq_origin_ask.go | 		if withdrawn && l.Unasked { → 		if false {
 // witness: internal/workflow/hq_origin_ask.go | unasked = unasked && (!l.Answered || l.Unasked) → unasked = unasked && true
-func TestOrigin_OROnce_OutsideGitHubIsRecordedAndNeverAsked(t *testing.T) {
+func TestOrigin_OROnce_AnAnsweredAskIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
 	const gitlab = "https://gitlab.com/acme/shop"
 	app := "a1"
