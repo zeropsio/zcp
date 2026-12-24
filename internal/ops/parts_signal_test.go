@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -24,10 +23,6 @@ func (p partsSSH) ExecSSH(_ context.Context, _, command string) ([]byte, error) 
 
 func (p partsSSH) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return p.ExecSSH(ctx, hostname, command)
-}
-
-func (p partsSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // TestReadPartsSignal: a repo is multi-part when its zerops.yaml declares

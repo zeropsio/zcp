@@ -55,10 +55,6 @@ func (s *localCheckoutSSH) ExecSSHStdin(ctx context.Context, host, command strin
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *localCheckoutSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 // indexIdentity is the inode and modification time of a checkout's
 // .git/index: a rewrite gives it a new inode (git renames index.lock over it)
 // and a new mtime, even with the same bytes.

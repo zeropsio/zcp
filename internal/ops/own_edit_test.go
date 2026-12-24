@@ -44,10 +44,6 @@ func (s ownEditShell) ExecSSHStdin(ctx context.Context, hostname, command string
 	return s.ExecSSH(ctx, hostname, command)
 }
 
-func (ownEditShell) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
-}
-
 // TestCommitOwnEdit_CommitsOnlyZcpsFilesOnTheWorkBranchAsZcp runs zcp's read
 // and commit of its own edit against a real repository (docs/spec-mate.md
 // §2.8a.2): the read names the branch and which of the asked-about files hold

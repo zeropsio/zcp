@@ -91,10 +91,6 @@ func (s *parkSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []by
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *parkSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 func (s *parkSSH) sentTo() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

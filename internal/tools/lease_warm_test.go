@@ -301,10 +301,6 @@ func (s *warmCloneHostSSH) ExecSSHStdin(ctx context.Context, host, command strin
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *warmCloneHostSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 // TestLeaseTool_Acquire_NewWarmContainerGetsTheRepository: the warm container
 // the background create makes after an acquire gets the clone of the pool's
 // recorded repository, over ssh to its own hostname, and

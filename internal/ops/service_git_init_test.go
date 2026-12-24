@@ -28,9 +28,6 @@ func TestInitServiceGit_HappyPath(t *testing.T) {
 	if call.hostname != "probe" {
 		t.Errorf("hostname: got %q, want %q", call.hostname, "probe")
 	}
-	if call.background {
-		t.Errorf("expected foreground ExecSSH, got background spawn")
-	}
 
 	wantSubstrings := []string{
 		"cd '/var/www'",

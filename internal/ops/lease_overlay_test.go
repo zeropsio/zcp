@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -139,10 +138,6 @@ func (s zeropsYamlSSH) ExecSSH(context.Context, string, string) ([]byte, error) 
 }
 
 func (s zeropsYamlSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
-func (s zeropsYamlSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
 }
 

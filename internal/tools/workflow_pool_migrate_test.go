@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -83,13 +82,6 @@ func (s *poolMigrateSSH) ExecSSH(ctx context.Context, hostname, command string) 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *poolMigrateSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *poolMigrateSSH) ExecSSHBackground(_ context.Context, hostname, command string, _ time.Duration) ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.commands = append(s.commands, "background "+hostname+": "+command)
-	return nil, errors.New("pool-migrate never runs a background command")
 }
 
 func (s *poolMigrateSSH) recorded() []string {

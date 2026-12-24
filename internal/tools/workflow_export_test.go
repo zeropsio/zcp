@@ -46,10 +46,6 @@ func (s *routedSSH) ExecSSHStdin(ctx context.Context, hostname, command string, 
 	return s.ExecSSH(ctx, hostname, command)
 }
 
-func (s *routedSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, nil
-}
-
 const exportTestZeropsYAML = `zerops:
   - setup: appdev
     build:
@@ -1471,11 +1467,6 @@ func (s *exportCallLogSSH) ExecSSH(_ context.Context, _ string, command string) 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *exportCallLogSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *exportCallLogSSH) ExecSSHBackground(_ context.Context, _, command string, _ time.Duration) ([]byte, error) {
-	s.commands = append(s.commands, command)
-	return nil, nil
 }
 
 // TestExport_PoolAsRuntime_Refused pins spec-workflows.md §8 PS-3: a Swarm

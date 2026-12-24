@@ -254,10 +254,6 @@ func (s *deployEndSSH) ExecSSHStdin(ctx context.Context, host, command string, _
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *deployEndSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 func pushOverSSH(target string) func(*testing.T, *deployEndProject) any {
 	return func(t *testing.T, p *deployEndProject) any {
 		t.Helper()

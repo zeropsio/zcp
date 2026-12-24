@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -38,10 +37,6 @@ func (s *localLeasesSSH) ExecSSH(ctx context.Context, host, command string) ([]b
 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *localLeasesSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *localLeasesSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
 }
 

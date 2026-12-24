@@ -297,10 +297,6 @@ func (s *standupSSH) ExecSSHStdin(ctx context.Context, hostname, command string,
 	return s.ExecSSH(ctx, hostname, command)
 }
 
-func (s *standupSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return []byte("ok"), nil
-}
-
 // meet holds a push to one of the together ids until every one of them is in
 // flight. A serial deployment cannot pass this barrier.
 func (s *standupSSH) meet(id string) {

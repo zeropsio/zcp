@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -33,10 +32,6 @@ func (s *launchSSHStub) ExecSSH(_ context.Context, _ string, command string) ([]
 
 func (s *launchSSHStub) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *launchSSHStub) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // sequenceLaunchYAML is the canned source zerops.yaml the SSH stub

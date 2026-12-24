@@ -17,7 +17,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/testexec"
@@ -69,10 +68,6 @@ func (l localContainer) ExecSSH(ctx context.Context, host, command string) ([]by
 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (l localContainer) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return l.ExecSSH(ctx, host, command)
-}
-
-func (l localContainer) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return l.ExecSSH(ctx, host, command)
 }
 

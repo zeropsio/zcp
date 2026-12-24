@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
@@ -92,10 +91,6 @@ func (s *rewireToolSSH) ExecSSH(ctx context.Context, host, command string) ([]by
 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *rewireToolSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *rewireToolSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
 }
 

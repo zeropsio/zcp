@@ -57,9 +57,6 @@ type nopSSH struct{}
 func (*nopSSH) ExecSSH(_ context.Context, _, _ string) ([]byte, error) { return nil, nil }
 
 func (*nopSSH) ExecSSHStdin(context.Context, string, string, []byte) ([]byte, error) { return nil, nil }
-func (*nopSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, nil
-}
 
 // witness: internal/tools/lease.go | Title:           "Prepare a draft" → Title:           "Lease a pool container"
 func TestAnnotations_ANTable_AllToolsHaveTitleAndAnnotations(t *testing.T) {

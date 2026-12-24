@@ -250,10 +250,6 @@ func (s *leaseStubSSH) ExecSSHStdin(ctx context.Context, host, command string, _
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *leaseStubSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 func (s *leaseStubSSH) sawCommand(sub string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1100,10 +1096,6 @@ func (s *guardSSH) ExecSSH(_ context.Context, host, command string) ([]byte, err
 
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *guardSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *guardSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
 }
 

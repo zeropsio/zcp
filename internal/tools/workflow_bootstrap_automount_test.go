@@ -11,7 +11,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -80,10 +79,6 @@ func (s *sshRecorder) ExecSSH(_ context.Context, hostname, command string) ([]by
 
 func (s *sshRecorder) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *sshRecorder) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // seedBootstrapPlan drives the engine through start + plan submission so

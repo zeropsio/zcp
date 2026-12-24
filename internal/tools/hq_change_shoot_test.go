@@ -543,10 +543,6 @@ func (s *startingSSH) ExecSSHStdin(ctx context.Context, host, command string, _ 
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *startingSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 // HC-SHOOT-START — a describe whose Draft's dev server is starting waits for
 // it through the supervisor's own wait when `ctl version` lists wait, checks
 // the copy again and pictures the started page; an older supervisor, a copy

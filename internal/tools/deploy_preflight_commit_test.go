@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -52,10 +51,6 @@ func (s *checkoutShell) ExecSSH(ctx context.Context, _, command string) ([]byte,
 }
 
 func (s *checkoutShell) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *checkoutShell) ExecSSHBackground(ctx context.Context, hostname, command string, _ time.Duration) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
 }
 

@@ -296,7 +296,6 @@ func TestMirrorPass_HWMirrorUnread_KeepsTheMirrorTold(t *testing.T) {
 // (ops.ReadRepositoryRoots). The wiring command answers as a wiring that
 // went through does.
 type plainCheckoutSSH struct {
-	stubSSHDeployer
 	origins, roots map[string]string
 }
 

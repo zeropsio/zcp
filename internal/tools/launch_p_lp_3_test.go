@@ -22,7 +22,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -60,10 +59,6 @@ func (s *stubSSHDeployer) ExecSSH(_ context.Context, _ string, command string) (
 
 func (s *stubSSHDeployer) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *stubSSHDeployer) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
 }
 
 // pLP3ContainerRuntime is the runtime info for SSH-mode test paths.

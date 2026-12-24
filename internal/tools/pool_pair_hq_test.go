@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -47,16 +46,6 @@ func (s *hostLogSSH) ExecSSH(ctx context.Context, hostname, command string) ([]b
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *hostLogSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *hostLogSSH) ExecSSHBackground(ctx context.Context, hostname, command string, timeout time.Duration) ([]byte, error) {
-	s.mu.Lock()
-	s.hosts = append(s.hosts, hostname)
-	s.mu.Unlock()
-	if s.inner == nil {
-		return nil, nil
-	}
-	return s.inner.ExecSSHBackground(ctx, hostname, command, timeout)
 }
 
 // reached is how many times host was reached.

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -181,10 +180,6 @@ func (s *stubSSHBarrier) ExecSSH(ctx context.Context, _ string, _ string) ([]byt
 
 func (s *stubSSHBarrier) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *stubSSHBarrier) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return s.output, nil
 }
 
 // TestAttachRepoStatus_ManyServices_ReadsRunConcurrently holds the first

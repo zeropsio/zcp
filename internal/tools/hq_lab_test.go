@@ -1361,10 +1361,6 @@ func (s *labSSH) ExecSSHStdin(ctx context.Context, hostname, command string, std
 	return s.run(ctx, hostname, command, stdin)
 }
 
-func (s *labSSH) ExecSSHBackground(ctx context.Context, hostname, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, hostname, command)
-}
-
 // env is a session's environment on hostname: the GIT_TOKEN the platform
 // holds for the service now among it.
 func (s *labSSH) env(ctx context.Context, hostname, command string) []string {

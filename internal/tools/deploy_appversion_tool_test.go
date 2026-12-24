@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -30,11 +29,6 @@ func (s *countingSSH) ExecSSH(_ context.Context, _, _ string) ([]byte, error) {
 
 func (s *countingSSH) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *countingSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	s.calls++
-	return nil, nil
 }
 
 // TestDeploySSH_AppVersionLatest_SkipsSourceAndRedeploys pins the R2

@@ -149,10 +149,6 @@ func (s *whereBlockedSSH) ExecSSHStdin(ctx context.Context, host, cmd string, _ 
 	return s.ExecSSH(ctx, host, cmd)
 }
 
-func (s *whereBlockedSSH) ExecSSHBackground(ctx context.Context, host, cmd string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, cmd)
-}
-
 // witness: internal/tools/where.go | if !event.lease { → if event.lease {
 func TestWhere_WGBaseRead_ReadsMainBesideTheClassicRef(t *testing.T) {
 	t.Parallel()

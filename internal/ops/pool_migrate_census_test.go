@@ -58,10 +58,6 @@ func (s *censusLocalSSH) ExecSSHStdin(ctx context.Context, host, command string,
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *censusLocalSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, errors.New("the census never runs a background command")
-}
-
 // censusGit runs git in dir with a fixed identity and no user config; it
 // fails the test unless git succeeds.
 func censusGit(t *testing.T, dir string, args ...string) {

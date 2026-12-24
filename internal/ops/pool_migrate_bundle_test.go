@@ -63,10 +63,6 @@ func (s *bundleLocalSSH) ExecSSHStdin(ctx context.Context, host, command string,
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *bundleLocalSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, errors.New("the bundle never runs a background command")
-}
-
 func (s *bundleLocalSSH) StreamSSH(ctx context.Context, hostname, command string, stdout io.Writer) error {
 	s.record("stream " + hostname + ": " + command)
 	s.mu.Lock()
@@ -98,11 +94,6 @@ func (s *execOnlySSH) ExecSSH(_ context.Context, hostname, command string) ([]by
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *execOnlySSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *execOnlySSH) ExecSSHBackground(_ context.Context, hostname, command string, _ time.Duration) ([]byte, error) {
-	s.calls = append(s.calls, hostname+": "+command)
-	return nil, errors.New("not reached")
 }
 
 // truncating passes on only the first n bytes of what is written to it.

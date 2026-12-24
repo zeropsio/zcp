@@ -13,7 +13,6 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -61,13 +60,8 @@ func (r *siblingReleaseRace) ExecSSH(ctx context.Context, host, command string) 
 	return r.SSHDeployer.ExecSSH(ctx, host, command)
 }
 
-// ExecSSHStdin and ExecSSHBackground go through ExecSSH, so every command is
-// seen.
+// ExecSSHStdin goes through ExecSSH, so every command is seen.
 func (r *siblingReleaseRace) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return r.ExecSSH(ctx, host, command)
-}
-
-func (r *siblingReleaseRace) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return r.ExecSSH(ctx, host, command)
 }
 

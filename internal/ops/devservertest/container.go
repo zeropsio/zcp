@@ -299,11 +299,6 @@ func (c *Container) ExecSSHStdin(ctx context.Context, hostname, command string, 
 	return c.ExecSSH(ctx, hostname, command)
 }
 
-// ExecSSHBackground answers like ExecSSH; zcp's dev-server path never uses it.
-func (c *Container) ExecSSHBackground(ctx context.Context, hostname, command string, _ time.Duration) ([]byte, error) {
-	return c.ExecSSH(ctx, hostname, command)
-}
-
 // SetYAML replaces the repository's zerops.yaml, as a push does, while zcp may read it.
 func (c *Container) SetYAML(yaml string) {
 	c.mu.Lock()

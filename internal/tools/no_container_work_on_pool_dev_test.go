@@ -30,7 +30,7 @@ import (
 // is a wire shape, mostly holding what a caller sent) — into container
 // work:
 //
-//   - ssh: an SSHDeployer's ExecSSH / ExecSSHBackground host;
+//   - ssh: an SSHDeployer's ExecSSH host;
 //   - mount: a Mounter's Mount / Unmount / ForceUnmount / HasUnit /
 //     CleanupUnit host;
 //   - a local read under a mount root: filepath.Join beside an argument
@@ -734,8 +734,8 @@ func sinkArgs(body ast.Node, pkg *poolGuardPackage, sinks, opsSinks map[string]m
 // containerMethods are the SSHDeployer and Mounter methods whose second
 // argument is the service hostname the work lands on.
 var containerMethods = map[string]bool{
-	"ExecSSH": true, "ExecSSHBackground": true,
-	"Mount": true, "Unmount": true, "ForceUnmount": true, "HasUnit": true, "CleanupUnit": true,
+	"ExecSSH": true,
+	"Mount":   true, "Unmount": true, "ForceUnmount": true, "HasUnit": true, "CleanupUnit": true,
 }
 
 // primitiveSinkArgs are the arguments of call that name where container

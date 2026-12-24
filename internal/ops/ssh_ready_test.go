@@ -29,12 +29,6 @@ func (s *sequencingSSH) ExecSSHStdin(ctx context.Context, hostname, command stri
 	return s.ExecSSH(ctx, hostname, command)
 }
 
-// ExecSSHBackground — waitSSHReady never uses the background variant but
-// the interface requires both methods, so stub it with the same pattern.
-func (s *sequencingSSH) ExecSSHBackground(_ context.Context, _ string, _ string, _ time.Duration) ([]byte, error) {
-	return nil, nil
-}
-
 func TestWaitSSHReady(t *testing.T) {
 	t.Parallel()
 
@@ -130,10 +124,6 @@ func (s *answersSSH) ExecSSH(_ context.Context, _, _ string) ([]byte, error) {
 
 func (s *answersSSH) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *answersSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // witness: internal/platform/errors.go | if SSHExitCode(err) > 0 { → if SSHExitCode(err) == 1 {

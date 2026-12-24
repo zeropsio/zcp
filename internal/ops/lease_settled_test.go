@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -30,10 +29,6 @@ func (s shellCheckoutSSH) ExecSSH(ctx context.Context, host, command string) ([]
 }
 
 func (s shellCheckoutSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
-func (s shellCheckoutSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
 }
 

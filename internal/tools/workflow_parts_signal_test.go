@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -32,10 +31,6 @@ func (p *partsRepos) ExecSSH(_ context.Context, host, command string) ([]byte, e
 
 func (p *partsRepos) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return p.ExecSSH(ctx, hostname, command)
-}
-
-func (p *partsRepos) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // TestAttachPartsSignal: in a container, every dev half's repo is read for the

@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -60,10 +59,6 @@ func (s *envLocalSSH) ExecSSH(ctx context.Context, hostname, command string) ([]
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *envLocalSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *envLocalSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, errors.New("the env step never runs a background command")
 }
 
 func (s *envLocalSSH) recorded() []string {
@@ -1060,10 +1055,6 @@ func (s *hostEnvSSH) ExecSSH(ctx context.Context, hostname, command string) ([]b
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *hostEnvSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (s *hostEnvSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return nil, errors.New("the env step never runs a background command")
 }
 
 func (s *hostEnvSSH) recorded() []string {

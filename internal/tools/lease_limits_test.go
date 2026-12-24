@@ -257,10 +257,6 @@ func (s hostStubSSH) ExecSSHStdin(ctx context.Context, host, command string, _ [
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s hostStubSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 // TestLeaseTool_Acquire_FullPool_ListsYourLeasesOldestActivityFirst: a full
 // pool's refusal through the tool lists zcp's own leases on it oldest activity
 // first, each with what a release would lose, and names the release of the

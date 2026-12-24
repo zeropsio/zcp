@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -20,10 +19,6 @@ func (s catSSH) ExecSSH(context.Context, string, string) ([]byte, error) { retur
 
 func (s catSSH) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s catSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // TestAdoptVolumeSetups_ReadFromTheRuntimeContainerBeforeAnyMountExists: the
@@ -62,10 +57,6 @@ func (s volumeSSH) ExecSSH(_ context.Context, host, cmd string) ([]byte, error) 
 
 func (s volumeSSH) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (volumeSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // TestAdoptVolumeSetups_ReadWhetherTheDevSetupsWorkInTheVolumeAndWhatItHolds:
@@ -150,10 +141,6 @@ func (s *hostCatSSH) ExecSSHStdin(ctx context.Context, host, command string, _ [
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (*hostCatSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
-}
-
 // TestAdoptVolumeSetups_SkipsPool: a pool or a Box is never read for the
 // repository's zerops.yaml — by service hostname that reaches a random pool
 // container (docs/spec-workflows.md §8 PS-3) — so the setups come from the
@@ -219,10 +206,6 @@ func (s *repoSSH) ExecSSH(_ context.Context, host, cmd string) ([]byte, error) {
 // ExecSSHStdin answers one command as ExecSSH does; the input is not read.
 func (s *repoSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, host, command)
-}
-
-func (*repoSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // s2Project is the live project of the variant-B adopt (S2): the owner's

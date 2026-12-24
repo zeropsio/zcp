@@ -52,9 +52,6 @@ var errStubSSHNoRepo = &stubSSHNoRepoError{}
 type stubSSHNoRepoError struct{}
 
 func (*stubSSHNoRepoError) Error() string { return "fatal: not a git repository" }
-func (s *stubSSH) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return s.output, s.err
-}
 
 func TestDeployTool_SSHMode(t *testing.T) {
 	t.Parallel()
@@ -714,9 +711,6 @@ func (s *stubSSHWithReadiness) ExecSSH(_ context.Context, _ string, command stri
 
 func (s *stubSSHWithReadiness) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-func (s *stubSSHWithReadiness) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return s.deployOutput, s.deployErr
 }
 
 func TestDeployTool_SSHReadinessTimeout(t *testing.T) {
@@ -1470,9 +1464,6 @@ func (s *stubSSHWithCommands) ExecSSH(_ context.Context, _ string, command strin
 
 func (s *stubSSHWithCommands) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-func (s *stubSSHWithCommands) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return s.pushOutput, s.pushErr
 }
 
 // TestDeployTool_GitPush_TokenMissing_PointsAtSetupRerun pins the

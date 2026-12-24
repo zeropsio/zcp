@@ -697,9 +697,6 @@ func (nopStandupSSH) ExecSSH(context.Context, string, string) ([]byte, error) { 
 func (nopStandupSSH) ExecSSHStdin(context.Context, string, string, []byte) ([]byte, error) {
 	return nil, nil
 }
-func (nopStandupSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
-}
 
 // TestServer_StandupToolGating: zerops_standup is a Mate's — registered only
 // in a container with ZCP_MATE_ENABLED and an SSH deployer, so a container

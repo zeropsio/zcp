@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -82,10 +81,6 @@ func (s *stubSSHSHA) ExecSSH(_ context.Context, _, command string) ([]byte, erro
 
 func (s *stubSSHSHA) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, hostname, command)
-}
-
-func (s *stubSSHSHA) ExecSSHBackground(_ context.Context, _, _ string, _ time.Duration) ([]byte, error) {
-	return []byte("ok"), nil
 }
 
 func TestDeployTool_SSHMode_WithSHA_ThreadsWithoutTagOperations(t *testing.T) {

@@ -44,10 +44,6 @@ func (s *ctxSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byt
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *ctxSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 func (s *ctxSSH) hosts() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

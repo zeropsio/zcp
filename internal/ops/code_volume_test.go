@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -109,10 +108,6 @@ func (l localShell) ExecSSH(ctx context.Context, _, command string) ([]byte, err
 
 func (l localShell) ExecSSHStdin(ctx context.Context, hostname, command string, _ []byte) ([]byte, error) {
 	return l.ExecSSH(ctx, hostname, command)
-}
-
-func (l localShell) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // TestCodeVolume_OnlyAnEmptyVolumeIsFilledAndOnlyThisRepositoryCountsAsItsCheckout:

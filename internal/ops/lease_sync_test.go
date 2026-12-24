@@ -125,10 +125,6 @@ func (r *syncRemote) ExecSSHStdin(ctx context.Context, host, command string, _ [
 	return r.ExecSSH(ctx, host, command)
 }
 
-func (r *syncRemote) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return r.ExecSSH(ctx, host, command)
-}
-
 // sent are the commands sent to host, in order.
 func (r *syncRemote) sent(host string) []string {
 	r.mu.Lock()
@@ -804,10 +800,6 @@ func (r syncDevsupRemote) ExecSSH(ctx context.Context, host, command string) ([]
 		return c.ExecSSH(ctx, host, command)
 	}
 	return r.syncRemote.ExecSSH(ctx, host, command)
-}
-
-func (r syncDevsupRemote) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return r.ExecSSH(ctx, host, command)
 }
 
 // TestLeaseSync_FastForwardChangedDeclaration_SendsOverlayThenReloads: a

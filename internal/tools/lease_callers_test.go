@@ -108,10 +108,6 @@ func (s *callersSSH) ExecSSHStdin(ctx context.Context, host, command string, _ [
 	return s.ExecSSH(ctx, host, command)
 }
 
-func (s *callersSSH) ExecSSHBackground(ctx context.Context, host, command string, _ time.Duration) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
-
 func newCallersRig(t *testing.T) *callersRig {
 	t.Helper()
 	stateDir := t.TempDir()

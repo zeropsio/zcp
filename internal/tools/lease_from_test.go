@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -59,10 +58,6 @@ func (s *localGitSSH) ExecSSH(ctx context.Context, alias, command string) ([]byt
 
 func (s *localGitSSH) ExecSSHStdin(ctx context.Context, alias, command string, _ []byte) ([]byte, error) {
 	return s.ExecSSH(ctx, alias, command)
-}
-
-func (s *localGitSSH) ExecSSHBackground(context.Context, string, string, time.Duration) ([]byte, error) {
-	return nil, nil
 }
 
 // head is the commit alias's checkout is on.
