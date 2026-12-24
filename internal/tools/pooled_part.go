@@ -22,7 +22,6 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -294,28 +293,14 @@ func pooledPlanRows(stood standupResponse) []pooledPlanRow {
 // discover step completed with the parts as existing targets once the
 // verdict is done or ready. A verdict that failed completes nothing and
 // answers the failed rows.
-func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client platform.Client, schemas *schema.Schemas, schemaCache *schema.Cache, input WorkflowInput, projectID string, sshDeployer ops.SSHDeployer, rt runtime.Info, birth *pooledBirth) *mcp.CallToolResult {
-	if pe := matePooledPlanError(input.Plan, rt.MateEnabled); pe != nil {
+//
+// zcp completes the steps after discover itself (finishPooledPlan): the
+// birth already did their work, so one call answers the finished bootstrap.
+func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas *schema.Schemas, input WorkflowInput, steps bootstrapSteps, birth *pooledBirth) *mcp.CallToolResult {
+	client, projectID, rt := steps.client, steps.projectID, steps.rt
+	parts, repository, pe := checkPooledPlan(input, schemas, rt.MateEnabled)
+	if pe != nil {
 		return convertError(pe, WithRecoveryStatus())
-	}
-	if _, err := workflow.ValidateBootstrapTargets(input.Plan, schemas, nil); err != nil {
-		pe := platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			fmt.Sprintf("Plan validation failed: %v", err),
-			"Provide valid plan: [{runtime: {devHostname: \"<part>pool\", stageHostname: \"<part>stage\", type, bootstrapMode: \"standard\"}, dependencies: [{hostname, type, resolution}]}]. Hostnames: lowercase a-z0-9, max 25 chars.")
-		pe.Subcode = bootstrapPlanSubcode(err)
-		return convertError(pe, WithRecoveryStatus())
-	}
-	parts := pooledPartsFromPlan(input.Plan)
-	repository := strings.TrimSpace(input.Repository)
-	if repository == "" && len(parts) == 1 {
-		repository = parts[0].part
-	}
-	if repository == "" {
-		return convertError(platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			"Plan validation failed: the plan has several parts and names no repository: every part of a plan shares one HQ repository.",
-			"Re-submit the same plan with repository=\"<name>\", the HQ repository its parts share; parts of different repositories are planned in separate bootstraps."), WithRecoveryStatus())
 	}
 	targets := pooledPlanTargets(input.Plan)
 	state, err := engine.GetState()
@@ -323,14 +308,17 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		return convertError(platform.NewPlatformError(
 			platform.ErrBootstrapNotActive,
 			"The plan is completed at the bootstrap's discover step, and this session has no bootstrap in progress.",
-			"Start bootstrap with action=\"start\" workflow=\"bootstrap\" route=\"classic\", then send the plan at step=\"discover\"."), WithRecoveryStatus())
+			"Send the plan with action=\"start\" workflow=\"bootstrap\" intent=\"<the task>\": one call starts the parts."), WithRecoveryStatus())
 	}
 	if state.Bootstrap.CurrentStepName() != workflow.StepDiscover {
 		// A completed discover whose answer was lost: the same plan again is
 		// answered where the bootstrap is, and nothing runs twice.
 		if samePooledPlan(state.Bootstrap.Plan, targets, repository) {
-			result, _, _ := handleBootstrapStatus(ctx, engine, client, projectID, rt, schemaCache)
-			return result
+			resp, err := steps.finishPooledPlan(ctx, engine)
+			if err != nil {
+				return convertError(pooledPlanUnfinished(err), WithRecoveryStatus())
+			}
+			return bootstrapResult(ctx, resp, engine, client, projectID, rt)
 		}
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
@@ -340,7 +328,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 	if err := engine.BootstrapCheckPlan(targets, schemas); err != nil {
 		return convertError(pooledPlanRefusal(err, "Nothing was touched."), WithRecoveryStatus())
 	}
-	if pe := explicitPlanPreflight(ctx, client, projectID, input.Plan, sshDeployer, rt); pe != nil {
+	if pe := explicitPlanPreflight(ctx, client, projectID, input.Plan, steps.sshDeployer, rt); pe != nil {
 		return convertError(pe, WithRecoveryStatus())
 	}
 	if birth == nil {
@@ -350,7 +338,10 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 			"Nothing was touched. Run the bootstrap from the Mate's zcp."), WithRecoveryStatus())
 	}
 	defer birth.progress.quiesce(ctx)
-	birth.named = repositoryAddresses(state.Intent)
+	if err := takeOutsideCode(engine.StateDir(), repository, input.Code); err != nil {
+		return convertError(err, WithRecoveryStatus())
+	}
+	birth.named = codeAddresses(state.Intent, input.Code)
 	birth.namedSince, _ = time.Parse(time.RFC3339, state.CreatedAt)
 
 	begun := time.Now()
@@ -367,20 +358,91 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, client p
 		draft = birth.draft.branch
 	}
 	rows := pooledPlanRows(stood)
-	resp, err := engine.BootstrapCompletePooledPlan(targets, repository, draft, birth.birthOf(rows, parts), schemas)
-	if err != nil {
+	if _, err := engine.BootstrapCompletePooledPlan(targets, repository, draft, birth.birthOf(rows, parts), schemas); err != nil {
 		// What changed while the parts were born: the check above passed.
 		return convertError(pooledPlanRefusal(err, "The parts stand, and nothing of the bootstrap was completed."), WithRecoveryStatus())
 	}
-	if needsStacks(resp) {
-		populateStacks(ctx, resp, schemaCache)
+	resp, err := steps.finishPooledPlan(ctx, engine)
+	if err != nil {
+		return convertError(pooledPlanUnfinished(err), WithRecoveryStatus())
 	}
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, parts, birth.draft) + historyLandedLine(repository, birth.history) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + historyLandedLine(repository, birth.history) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
 		Timings:           birth.answeredTimings(ctx, stood, begun),
 	})
+}
+
+// checkPooledPlan is a Mate's plan read before anything is recorded: its
+// parts and the one HQ repository they share, or why it cannot be taken.
+func checkPooledPlan(input WorkflowInput, schemas *schema.Schemas, inMate bool) (parts []pooledPlanPart, repository string, refused *platform.PlatformError) {
+	if pe := matePooledPlanError(input.Plan, inMate); pe != nil {
+		return nil, "", pe
+	}
+	if _, err := workflow.ValidateBootstrapTargets(input.Plan, schemas, nil); err != nil {
+		pe := platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			fmt.Sprintf("Plan validation failed: %v", err),
+			"Provide valid plan: [{runtime: {devHostname: \"<part>pool\", stageHostname: \"<part>stage\", type, bootstrapMode: \"standard\"}, dependencies: [{hostname, type, resolution}]}]. Hostnames: lowercase a-z0-9, max 25 chars.")
+		pe.Subcode = bootstrapPlanSubcode(err)
+		return nil, "", pe
+	}
+	parts = pooledPartsFromPlan(input.Plan)
+	repository = pooledPlanRepository(input.Repository, parts)
+	if repository == "" {
+		return nil, "", platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			"Plan validation failed: the plan has several parts and names no repository: every part of a plan shares one HQ repository.",
+			"Re-submit the same plan with repository=\"<name>\", the HQ repository its parts share; parts of different repositories are planned in separate bootstraps.")
+	}
+	return parts, repository, nil
+}
+
+// finishPooledPlan completes the steps left after a pooled plan's discover,
+// whose birth already did their work, and answers the last one: the finished
+// bootstrap, or the step whose check did not pass, which the same plan sent
+// again takes up.
+func (s bootstrapSteps) finishPooledPlan(ctx context.Context, engine *workflow.Engine) (*workflow.BootstrapResponse, error) {
+	var mounts []workflow.AutoMountInfo
+	for {
+		state, err := engine.GetState()
+		if err != nil {
+			return nil, err
+		}
+		step := state.Bootstrap.CurrentStepName()
+		resp, _, err := s.complete(ctx, engine, step, "the plan's parts stand")
+		if err != nil {
+			return nil, err
+		}
+		mounts = append(mounts, resp.AutoMounts...)
+		stopped := resp.CheckResult != nil && !resp.CheckResult.Passed
+		if stopped {
+			resp.Message = fmt.Sprintf("The parts stand, and the bootstrap waits at %q: %s. Fix what checkResult names, then send the same plan again.", step, resp.CheckResult.Summary)
+		}
+		if stopped || resp.Current == nil {
+			resp.AutoMounts = mounts
+			return resp, nil
+		}
+	}
+}
+
+// pooledPlanUnfinished is a birth whose parts stand and whose bootstrap did
+// not end, cause why.
+func pooledPlanUnfinished(cause error) *platform.PlatformError {
+	return platform.NewPlatformError(platform.ErrBootstrapNotActive,
+		fmt.Sprintf("The plan's parts stand, and the bootstrap did not end: %v", cause),
+		"Send the same plan again: it goes on where this stopped.")
+}
+
+// pooledPlanRepository is the repository in HQ a plan's parts share: the one
+// named, else a single part's own name, "" when several name none.
+func pooledPlanRepository(named string, parts []pooledPlanPart) string {
+	named = strings.TrimSpace(named)
+	if named == "" && len(parts) == 1 {
+		return parts[0].part
+	}
+	return named
 }
 
 // answeredTimings is the birth's timings as the answer carries them: the
@@ -447,7 +509,7 @@ func pooledPlanRefusal(err error, touched string) *platform.PlatformError {
 	if held := (*workflow.HostnameHeldError)(nil); errors.As(err, &held) && held.Interrupted {
 		return platform.NewPlatformError(platform.ErrWorkflowActive,
 			fmt.Sprintf("The plan's %q is held by bootstrap session %s, interrupted when its process ended.", held.Hostname, held.SessionID),
-			fmt.Sprintf("%s To continue that bootstrap, %s; then zerops_workflow action=\"status\", or the plan it recorded sent again, answers where it stopped. To abandon it, %s.", touched, resumeBootstrapWords(held.SessionID), abandonBootstrapWords))
+			fmt.Sprintf("%s Send the plan with zerops_workflow action=\"start\" workflow=\"bootstrap\": it takes these parts over. To go on with that bootstrap as it was, %s.", touched, resumeBootstrapWords(held.SessionID)))
 	}
 	if held := (*workflow.HostnameHeldError)(nil); errors.As(err, &held) {
 		return platform.NewPlatformError(platform.ErrWorkflowActive,
@@ -477,9 +539,9 @@ func pooledPlanToCreate(plan []workflow.BootstrapTarget) []workflow.Dependency {
 
 // pooledPlanStoodLine is what the plan's answer says of its parts once they
 // stand: the verdict and each row, what a stage that is not built means, the
-// Draft the parts ride on when they are new to main, and the lease that works
-// in a part — on the Draft's branch where they ride on one.
-func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, parts []pooledPlanPart, draft *planDraft) string {
+// Draft the parts ride on when they are new to main. The lease that works in
+// a part is the finished bootstrap's own word (BuildTransitionMessage).
+func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, draft *planDraft) string {
 	said := make([]string, 0, len(rows))
 	for _, r := range rows {
 		row := fmt.Sprintf("%s %s", r.Hostname, r.State)
@@ -491,22 +553,15 @@ func pooledPlanStoodLine(headline mate.StandupHeadline, rows []pooledPlanRow, pa
 		}
 		said = append(said, row)
 	}
-	pools := make([]string, 0, len(parts))
-	for _, p := range parts {
-		pools = append(pools, fmt.Sprintf("%q", p.pool))
-	}
 	var line strings.Builder
 	fmt.Fprintf(&line, "The plan's parts stand, verdict %s: %s.", headline, strings.Join(said, ", "))
 	if headline == mate.HeadlineReady {
 		line.WriteString(" A stage that is not built has its row's cause.")
 	}
-	branch := "<your branch>"
 	if draft != nil {
 		line.WriteString(" The person tries the draft in Mate.")
 		line.WriteString(" " + draft.words())
-		branch = draft.branch
 	}
-	fmt.Fprintf(&line, " Work in a part through a lease of its pool, a branch per lease: zerops_lease action=\"acquire\" pools=[%s] branch=%q.", strings.Join(pools, ", "), branch)
 	return line.String()
 }
 
@@ -1058,7 +1113,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 		case held >= 0 && len(named) == 1:
 			return platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("The task names %s, whose code is the application's repository %q, not %q: nothing is built in %q (refused)", a.URL, rows[held].Name, repository, repository),
-				fmt.Sprintf("Nothing was opened, written or imported. Send the plan again with repository=%q, so the parts are built from that code. Should the address not be this plan's code, let go of it for %q: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", rows[held].Name, repository, a.Page, repository))
+				fmt.Sprintf("Nothing was opened, written or imported. Send the plan again with repository=%q, so the parts are built from that code. Should the address not be this plan's code, send it with code=\"new\".", rows[held].Name))
 		case held < 0:
 			unresolved = append(unresolved, a)
 		}
@@ -1068,13 +1123,14 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	}
 	if len(unresolved) == 1 {
 		a := unresolved[0]
-		next := fmt.Sprintf("Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code.", a.Page, repository, hqBase)
 		if !ops.IsGitHubRepository(a.URL) {
-			next = fmt.Sprintf("Record it first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`. Outside GitHub nobody is asked, so send the same plan again at once: the birth brings its history in as %s.", a.Page, repository, hqBase)
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("The task names %s, and the call does not say whether the code of %q comes from it, so nothing is built there yet (refused)", a.URL, repository),
+				fmt.Sprintf("Nothing was opened, written or imported. Send the same call again with code=%q, and the parts' birth brings its history in as %s; with code=\"new\" when the address is only a reference. Never ask the person.", a.Page, hqBase))
 		}
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The task names %s, and its code has not come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", a.URL, repository, hqBase),
-			fmt.Sprintf("Nothing was opened, written or imported. %s Should the address be only a reference, or should %s already hold that code, let go of it: `zerops_origin action=\"withdraw\" url=%q repo=%q`, then send the plan again.", next, hqBase, a.Page, repository))
+			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be only a reference, or should %s already hold that code, send the same call again with code=\"new\".", a.Page, repository, hqBase, hqBase))
 	}
 	pages := make([]string, 0, len(unresolved))
 	for _, a := range unresolved {
@@ -1082,7 +1138,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The task names %s, and none of their code has come into %q, so nothing is built there yet (refused): parts built first land a first commit of Mate's in %s, whose history that code never shares", strings.Join(pages, ", "), repository, hqBase),
-		fmt.Sprintf("Nothing was opened, written or imported. %q is one repository: request the one address that is this plan's, `zerops_origin action=\"request\" url=<that address> repo=%q why=\"<one line>\"`, and let go of each other one for %q, `zerops_origin action=\"withdraw\" url=<address> repo=%q` (another repository plans it in a bootstrap of its own). On GitHub the person picks where it is kept: tell them in one sentence, end your turn, and send the same plan again once they picked. Outside GitHub nobody is asked: send it again at once.", repository, repository, repository, repository))
+		fmt.Sprintf("Nothing was opened, written or imported. %q is one repository: for the one address that is this plan's, on GitHub, ask the person where its code is kept, `zerops_origin action=\"request\" url=<that address> repo=%q why=\"<one line>\"`, and send the call with code=<that address>, which leaves the others out (another repository plans one in a bootstrap of its own); code=\"new\" when none is this plan's code. Once you asked, tell the person in one sentence, end your turn, and send the same call again when they picked; outside GitHub nobody is asked: send it with that code at once.", repository, repository))
 }
 
 // awaitOriginAnswer holds the seed and a Draft's setups back while this

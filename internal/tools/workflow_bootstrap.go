@@ -48,6 +48,7 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 		return bootstrapResult(ctx, resp, engine, client, projectID, rt), nil, nil
 	}
 
+	steps := bootstrapSteps{client: client, httpClient: httpClient, schemaCache: schemaCache, logFetcher: logFetcher, projectID: projectID, stateDir: stateDir, mounter: mounter, sshDeployer: sshDeployer, rt: rt}
 	// Schema-derived catalog for plan validation + stack listing (the single
 	// client-side source; nil-safe when the cache is absent).
 	var schemas *schema.Schemas
@@ -141,7 +142,7 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 			return bootstrapResult(ctx, resp, engine, client, projectID, rt), nil, nil
 		}
 		if input.Plan != nil {
-			return handleClassicPlan(ctx, engine, client, schemas, schemaCache, input, projectID, sshDeployer, rt, birth), nil, nil
+			return handleClassicPlan(ctx, engine, schemas, input, steps, birth), nil, nil
 		}
 	}
 
@@ -153,23 +154,53 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 			"Describe what was accomplished in this step"), WithRecoveryStatus()), nil, nil
 	}
 
-	checker := buildStepChecker(input.Step, client, logFetcher, projectID, httpClient, engine, stateDir, sshDeployer, rt)
-
-	resp, err := engine.BootstrapComplete(ctx, input.Step, input.Attestation, checker)
+	resp, adopted, err := steps.complete(ctx, engine, input.Step, input.Attestation)
 	if err != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrBootstrapNotActive,
 			fmt.Sprintf("Complete step failed: %v", err),
 			"Start bootstrap first with action=start workflow=bootstrap"), WithRecoveryStatus()), nil, nil
 	}
+	// The adopt route's provision-complete response is the one place that
+	// tells the agent to check services[].repo before reporting done
+	// (buildAdoptionTransitionMessage, bootstrap-adopt-baseline-commit) —
+	// carry the same block action="status" renders in THIS response
+	// instead of sending the agent to a separate status call. Every other
+	// path stays on the terser bootstrapResult.
+	if adopted {
+		return bootstrapResultWithRepoStatus(ctx, resp, engine, client, projectID, rt, sshDeployer), nil, nil
+	}
+	return bootstrapResult(ctx, resp, engine, client, projectID, rt), nil, nil
+}
 
+// bootstrapSteps completes a bootstrap's steps after discover, with the
+// checks and the work each does.
+type bootstrapSteps struct {
+	client      platform.Client
+	httpClient  ops.HTTPDoer
+	schemaCache *schema.Cache
+	logFetcher  platform.LogFetcher
+	projectID   string
+	stateDir    string
+	mounter     ops.Mounter
+	sshDeployer ops.SSHDeployer
+	rt          runtime.Info
+}
+
+// complete completes step with attestation. adopted is whether it ended the
+// adopt route's provision.
+func (s bootstrapSteps) complete(ctx context.Context, engine *workflow.Engine, step, attestation string) (resp *workflow.BootstrapResponse, adopted bool, err error) {
+	checker := buildStepChecker(step, s.client, s.logFetcher, s.projectID, s.httpClient, engine, s.stateDir, s.sshDeployer, s.rt)
+	resp, err = engine.BootstrapComplete(ctx, step, attestation, checker)
+	if err != nil {
+		return nil, false, err
+	}
 	// Auto-mount runtime services after successful provision completion.
 	// mounter is nil in local env — no-op naturally.
-	adoptProvisionComplete := false
-	if input.Step == workflow.StepProvision && (resp.CheckResult == nil || resp.CheckResult.Passed) {
-		resp.AutoMounts = autoMountTargets(ctx, client, projectID, mounter, sshDeployer, engine)
-		cleanupImportYAML(stateDir, resp.AutoMounts, engine.Environment() == workflow.EnvContainer)
-		adoptProvisionComplete = bootstrapSessionRoute(engine) == workflow.BootstrapRouteAdopt
+	if step == workflow.StepProvision && (resp.CheckResult == nil || resp.CheckResult.Passed) {
+		resp.AutoMounts = autoMountTargets(ctx, s.client, s.projectID, s.mounter, s.sshDeployer, engine)
+		cleanupImportYAML(s.stateDir, resp.AutoMounts, engine.Environment() == workflow.EnvContainer)
+		adopted = bootstrapSessionRoute(engine) == workflow.BootstrapRouteAdopt
 	}
 
 	// The terminal step REPLACES the message (appendTransitionMessage), so
@@ -180,12 +211,12 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 	// A4: bootstrap's terminal step is where the metas the adopt route wrote
 	// at discover become complete — and so the first moment the git-push
 	// reflect-and-report can see them at all.
-	reconcileGitPushOnBootstrapFinish(ctx, client, sshDeployer, rt, projectID, stateDir, resp)
+	reconcileGitPushOnBootstrapFinish(ctx, s.client, s.sshDeployer, s.rt, s.projectID, s.stateDir, resp)
 
 	// The terminal step is where every route records its runtimes complete —
 	// the moment a dev runtime is set to one container (§8 O7).
 	if resp != nil && resp.Current == nil {
-		if lines := holdDevContainers(ctx, client, projectID, stateDir, bootstrapDevHostnames(engine)); len(lines) > 0 {
+		if lines := holdDevContainers(ctx, s.client, s.projectID, s.stateDir, bootstrapDevHostnames(engine)); len(lines) > 0 {
 			resp.Message += " " + strings.Join(lines, " ")
 		}
 	}
@@ -202,23 +233,14 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 	// outside a Mate, backs off per pair, and never blocks bootstrap.
 	if resp != nil && resp.Current == nil {
 		appendRepositoryReport(resp, reconcileMateRepositories(
-			ctx, client, httpClient, sshDeployer, rt, stateDir, hqPassBackedOff, schemaCache))
+			ctx, s.client, s.httpClient, s.sshDeployer, s.rt, s.stateDir, hqPassBackedOff, s.schemaCache))
 	}
 
-	populateRuntimeURLs(ctx, client, projectID, engine, resp, rt.MateEnabled)
+	populateRuntimeURLs(ctx, s.client, s.projectID, engine, resp, s.rt.MateEnabled)
 	if needsStacks(resp) {
-		populateStacks(ctx, resp, schemaCache)
+		populateStacks(ctx, resp, s.schemaCache)
 	}
-	// The adopt route's provision-complete response is the one place that
-	// tells the agent to check services[].repo before reporting done
-	// (buildAdoptionTransitionMessage, bootstrap-adopt-baseline-commit) —
-	// carry the same block action="status" renders in THIS response
-	// instead of sending the agent to a separate status call. Every other
-	// path stays on the terser bootstrapResult.
-	if adoptProvisionComplete {
-		return bootstrapResultWithRepoStatus(ctx, resp, engine, client, projectID, rt, sshDeployer), nil, nil
-	}
-	return bootstrapResult(ctx, resp, engine, client, projectID, rt), nil, nil
+	return resp, adopted, nil
 }
 
 // bootstrapDevHostnames is every runtime the finished bootstrap's plan may
@@ -623,11 +645,13 @@ func populateStacks(ctx context.Context, resp *workflow.BootstrapResponse, schem
 // explicit plan the call carries: in a Mate the plan creates its parts pooled
 // (pooled_part.go, docs/spec-mate.md §2.8b B-9); elsewhere the plan is
 // preflighted and recorded for the provision step.
-func handleClassicPlan(ctx context.Context, engine *workflow.Engine, client platform.Client, schemas *schema.Schemas, schemaCache *schema.Cache, input WorkflowInput, projectID string, sshDeployer ops.SSHDeployer, rt runtime.Info, birth *pooledBirth) *mcp.CallToolResult {
+func handleClassicPlan(ctx context.Context, engine *workflow.Engine, schemas *schema.Schemas, input WorkflowInput, steps bootstrapSteps, birth *pooledBirth) *mcp.CallToolResult {
+	client, schemaCache, projectID, rt := steps.client, steps.schemaCache, steps.projectID, steps.rt
 	if rt.MateEnabled && len(input.Plan) > 0 {
-		return handleMatePooledPlan(ctx, engine, client, schemas, schemaCache, input, projectID, sshDeployer, rt, birth)
+		input.Plan = completedMatePlan(input.Plan)
+		return handleMatePooledPlan(ctx, engine, schemas, input, steps, birth)
 	}
-	if pe := explicitPlanPreflight(ctx, client, projectID, input.Plan, sshDeployer, rt); pe != nil {
+	if pe := explicitPlanPreflight(ctx, client, projectID, input.Plan, steps.sshDeployer, rt); pe != nil {
 		return convertError(pe, WithRecoveryStatus())
 	}
 	resp, err := engine.BootstrapCompletePlan(input.Plan, schemas, nil)

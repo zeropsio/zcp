@@ -3,6 +3,7 @@ package workflow
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,6 +12,20 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
+
+// mateStartAtom is the guide of the one call that starts new parts in a Mate
+// (docs/spec-mate.md §2.8b B-9).
+const mateStartAtom = "bootstrap-start-mate"
+
+// MateStartGuide is that guide's text, what a Mate's start without a plan
+// answers.
+func MateStartGuide() (string, error) {
+	corpus, err := LoadAtomCorpus()
+	if err != nil {
+		return "", fmt.Errorf("the start's guide did not load: %w", err)
+	}
+	return LookupAtomBody(corpus, mateStartAtom), nil
+}
 
 // buildGuide assembles a step guide by synthesizing knowledge atoms against a
 // minimal StateEnvelope derived from the live BootstrapState.
@@ -31,6 +46,11 @@ func (b *BootstrapState) buildGuide(step string, env Environment) string {
 	corpus, err := LoadAtomCorpus()
 	if err != nil {
 		return fmt.Sprintf("## ERROR: failed to load atom corpus\n\n%v\n\nThis is a build-time defect — report it. Bootstrap guidance is unavailable until the corpus loads cleanly.", err)
+	}
+	if step == StepDiscover && b.inMate && (b.Route == "" || b.Route == BootstrapRouteClassic) {
+		// A birth that was refused leaves its bootstrap here: the one call that
+		// starts new parts in a Mate takes it up.
+		return LookupAtomBody(corpus, mateStartAtom)
 	}
 	envelope := b.synthesisEnvelope(step, env)
 	matches, err := Synthesize(envelope, corpus)
@@ -631,6 +651,9 @@ func buildPooledTransitionMessage(plan *ServicePlan) string {
 	}
 	if plan.Draft == "" {
 		sb.WriteString("\n" + topology.ExistingHistoryWay + "\n")
+	}
+	if slices.ContainsFunc(plan.Targets, func(t BootstrapTarget) bool { return len(t.Dependencies) > 0 }) {
+		sb.WriteString("\nThe names of their services' variables: `zerops_discover includeEnvs=true` (keys only).\n")
 	}
 	fmt.Fprintf(&sb, "\nWork in a part through a lease of its pool: `zerops_lease action=\"acquire\" pools=[%s] branch=%q`. What to do and say now is under Runtime URLs.\n", strings.Join(pools, ", "), branch)
 	return sb.String()

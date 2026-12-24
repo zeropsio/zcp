@@ -1,0 +1,187 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// codeNew is the start's code value for code the agent writes itself.
+const codeNew = "new"
+
+// startsMatePlan is whether input is a Mate's start of new parts, which one
+// call carries whole (docs/spec-mate.md §2.8b B-9). Adopting and resuming keep
+// their own routes.
+func startsMatePlan(input WorkflowInput, rt runtime.Info) bool {
+	route := workflow.BootstrapRoute(input.Route)
+	return rt.MateEnabled && input.Workflow == workflowBootstrap && (route == "" || route == workflow.BootstrapRouteClassic)
+}
+
+// mateStartGuide is the answer of a start that carries no plan: the one call
+// that does, and what else this project has open. It starts no session.
+type mateStartGuide struct {
+	Kind            string   `json:"kind"`
+	Message         string   `json:"message"`
+	AvailableStacks string   `json:"availableStacks,omitempty"`
+	AdoptServices   []string `json:"adoptServices,omitempty"`
+}
+
+// handleMateStart starts new parts in a Mate by one call: the plan in the
+// start, its birth, and the steps after it. Whatever bootstrap this
+// conversation or an ended one left for the same parts is taken over, so a
+// call whose answer was lost, or whose process ended, is sent again as it was.
+func handleMateStart(ctx context.Context, engine *workflow.Engine, input WorkflowInput, steps bootstrapSteps, birth *pooledBirth) *mcp.CallToolResult {
+	if len(input.Plan) == 0 {
+		return mateStartGuidance(ctx, engine, input, steps)
+	}
+	if strings.TrimSpace(input.Intent) == "" {
+		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+			"intent is required: it keeps the task and every address the person gave.",
+			"Send the same call with intent=\"<the task in the person's words>\"."), WithRecoveryStatus())
+	}
+	var schemas *schema.Schemas
+	if steps.schemaCache != nil {
+		schemas = steps.schemaCache.Get(ctx)
+	}
+	input.Plan = completedMatePlan(input.Plan)
+	_, repository, pe := checkPooledPlan(input, schemas, steps.rt.MateEnabled)
+	if pe != nil {
+		return convertError(pe, WithRecoveryStatus())
+	}
+	targets := pooledPlanTargets(input.Plan)
+
+	if state, err := engine.GetState(); err == nil && state.Bootstrap != nil {
+		classic := state.Bootstrap.Route == "" || state.Bootstrap.Route == workflow.BootstrapRouteClassic
+		atDiscover := state.Bootstrap.Active && state.Bootstrap.CurrentStepName() == workflow.StepDiscover
+		switch {
+		case !state.Bootstrap.Active:
+			// The answer of this very call was lost: nothing runs twice.
+			if samePooledPlan(state.Bootstrap.Plan, targets, repository) {
+				resp := engine.CompletedBootstrap()
+				resp.Message += "\n\n" + workflow.BuildTransitionMessage(state)
+				return bootstrapResult(ctx, resp, engine, steps.client, steps.projectID, steps.rt)
+			}
+		case !classic && !atDiscover:
+			return convertError(platform.NewPlatformError(platform.ErrWorkflowActive,
+				fmt.Sprintf("This conversation is adopting services, at step %q; new parts start once that ends.", state.Bootstrap.CurrentStepName()),
+				"Finish it as zerops_workflow action=\"status\" says, then send the same call again."), WithRecoveryStatus())
+		case classic && (!atDiscover || state.Intent == input.Intent):
+			return handleMatePooledPlan(ctx, engine, schemas, input, steps, birth)
+		default:
+			if err := engine.Reset(); err != nil {
+				return convertError(mateStartFailed(err), WithRecoveryStatus())
+			}
+		}
+	}
+	if err := workflow.DropInterruptedBootstraps(engine.StateDir(), targets); err != nil {
+		return convertError(mateStartFailed(err), WithRecoveryStatus())
+	}
+	pruneOrphanMetasBeforeBootstrap(ctx, steps.client, steps.projectID, engine.StateDir())
+	if _, err := engine.BootstrapStartWithRoute(steps.projectID, input.Intent, workflow.BootstrapRouteClassic, ""); err != nil {
+		return convertError(mateStartFailed(err), WithRecoveryStatus())
+	}
+	return handleMatePooledPlan(ctx, engine, schemas, input, steps, birth)
+}
+
+func mateStartFailed(cause error) *platform.PlatformError {
+	return platform.NewPlatformError(platform.ErrWorkflowActive,
+		fmt.Sprintf("The app did not start: %v. Nothing was opened, written or imported.", cause),
+		"Send the same call again; zerops_workflow action=\"status\" shows what is open.")
+}
+
+// mateStartGuidance answers a start without a plan: the call that carries it,
+// the types it may name, and the services and interrupted bootstraps the
+// project holds.
+func mateStartGuidance(ctx context.Context, engine *workflow.Engine, input WorkflowInput, steps bootstrapSteps) *mcp.CallToolResult {
+	guide, err := workflow.MateStartGuide()
+	if err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrAPIError, err.Error(), ""), WithRecoveryStatus())
+	}
+	answer := mateStartGuide{Kind: "start-guide", Message: "Nothing has started: the start carries the plan.\n\n" + guide}
+	existing, err := listExistingServices(ctx, steps.client, steps.projectID, steps.rt)
+	if err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("What this project already holds did not read: %v", err), "Send the call again."), WithRecoveryStatus())
+	}
+	menu, err := engine.BootstrapDiscover(steps.projectID, input.Intent, existing, steps.rt) //nolint:contextcheck,nolintlint // synchronous discovery, as handleBootstrapStart
+	if err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrAPIError, err.Error(), "Send the call again."), WithRecoveryStatus())
+	}
+	for _, option := range menu.RouteOptions {
+		if option.Route == workflow.BootstrapRouteAdopt {
+			answer.AdoptServices = option.AdoptServices
+			answer.Message += fmt.Sprintf("\n\nThis project already runs %s without zcp's record. When the task is about them, adopt them instead: `zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"adopt\" intent=\"...\"`.", strings.Join(option.AdoptServices, ", "))
+		}
+	}
+	for _, s := range workflow.InterruptedBootstraps(engine.StateDir()) {
+		answer.Message += fmt.Sprintf("\n\nBootstrap %s (%q) was interrupted. A start that plans its parts takes it over; to go on with it as it was, %s.", s.SessionID, s.Intent, resumeBootstrapWords(s.SessionID))
+	}
+	stacks := &workflow.BootstrapResponse{}
+	populateStacks(ctx, stacks, steps.schemaCache)
+	answer.AvailableStacks = stacks.AvailableStacks
+	return jsonResult(answer)
+}
+
+// codeAddresses is the repository addresses a plan's code may come from: what
+// the call's code says, else every address the task names. Code the agent
+// writes comes from none.
+func codeAddresses(intent, code string) []namedAddress {
+	switch code = strings.TrimSpace(code); code {
+	case "":
+		return repositoryAddresses(intent)
+	case codeNew:
+		return nil
+	}
+	return repositoryAddresses(code)
+}
+
+// takeOutsideCode records that repository's code comes from the address
+// outside GitHub code names, "" and codeNew for none: it can be kept in Mate
+// only, so nobody is asked, and the parts' birth lands its history as main
+// (keptOutsideGitHub). An address on GitHub waits for the person's answer
+// (originNamedFirst).
+func takeOutsideCode(stateDir, repository, code string) error {
+	code = strings.TrimSpace(code)
+	if code == "" || code == codeNew {
+		return nil
+	}
+	named := repositoryAddresses(code)
+	if len(named) != 1 {
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("code=%q is no repository's address.", code),
+			"Nothing was opened, written or imported. Send the same call with code=\"new\" when you write the code, or with the https address of the one repository it comes from (one outside GitHub, GitLab, Bitbucket and Codeberg ends in .git).")
+	}
+	if ops.IsGitHubRepository(named[0].URL) {
+		return nil
+	}
+	req, err := ops.NewOriginRequest(named[0].Page, "", repository, "the task names it")
+	if err != nil {
+		return err
+	}
+	answered, err := originAnsweredBefore(stateDir, req)
+	if err != nil {
+		return err
+	}
+	if answered {
+		return nil
+	}
+	ask, open, err := workflow.ReadHQOriginAsk(stateDir, repository)
+	if err != nil {
+		return err
+	}
+	if open && topology.SameRepoURL(ask.URL, req.URL) {
+		if err := workflow.EndHQOriginAsk(stateDir, repository); err != nil {
+			return err
+		}
+	}
+	return workflow.RecordHQOriginKept(stateDir, workflow.HQOriginAsk{URL: req.URL, Repo: repository, Ref: req.Ref})
+}

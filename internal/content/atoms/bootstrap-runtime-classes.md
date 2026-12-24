@@ -4,6 +4,7 @@ priority: 3
 phases: [bootstrap-active]
 routes: [classic]
 steps: [discover]
+mate: [outside]
 title: "Runtime classes — pick the right stack"
 ---
 

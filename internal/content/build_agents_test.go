@@ -904,8 +904,6 @@ func TestBuildAgentsMD_Container_GitHostSaysWhereTheCodeLives(t *testing.T) {
 	t.Parallel()
 	wants := []string{
 		"live in its repository in the application's HQ",
-		"On an empty project, bootstrap",
-		"ZCP wires the pair's repository",
 		"never ask the person for a GitHub",
 	}
 	for _, tc := range []struct {

@@ -198,7 +198,7 @@ func Quoted(text string) string {
 // personWordsRules close every message a tool words for the person, with
 // trunk as its code's main branch.
 func personWordsRules(trunk string) string {
-	return "Write it in the person's language, in natural words of that language, with \"Draft\" and \"" + trunk + "\" kept as they are. Add at most one sentence of your own, and only when they need it to try the app. Name no hostname, pool, stage, lease, branch, release or production, and nothing of what an HQ report after this message says (a recipe, its environments, a change it proposes there): that is Mate's own work."
+	return "Write it in the person's language, in natural words of that language, with \"Draft\" and \"" + trunk + "\" kept as they are. Add at most one sentence of your own, and only when they need it to try the app. Name no hostname, pool, stage, lease, branch, release or production, and nothing of what an HQ report after this message says (a recipe, its environments, a change it proposes there): that is Mate's own work. Only where they asked for a service by name, or to have it deployed, say in one sentence what it is called here and that it runs there once they accept and merge the Draft."
 }
 
 // draftClosing is the closing of a plan whose parts ride on a Draft. The

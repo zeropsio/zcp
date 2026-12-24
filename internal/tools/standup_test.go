@@ -785,6 +785,9 @@ func TestStandup_HQMigrationDecisions(t *testing.T) {
 		if !result.IsError || !strings.Contains(getTextContent(t, result), "names no pair built from the application's repositories") {
 			t.Fatalf("foreign application's recipe must be refused: %s", getTextContent(t, result))
 		}
+		if said := getTextContent(t, result); !strings.Contains(said, `action=\"group-recipe\" branch=`) {
+			t.Errorf("the refusal does not name the call that corrects the tier: %s", said)
+		}
 		if len(f.hq.asked) != 0 || len(f.ssh.pushes()) != 0 || len(f.mounter.mounted) != 0 {
 			t.Errorf("foreign recipe touched a runtime: asked=%v pushes=%v mounted=%v", f.hq.asked, f.ssh.pushes(), f.mounter.mounted)
 		}

@@ -3,6 +3,7 @@ id: idle-bootstrap-entry
 priority: 1
 phases: [idle]
 idleScenarios: [empty]
+mate: [outside]
 title: "Bootstrap entry"
 ---
 

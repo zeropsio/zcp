@@ -225,7 +225,7 @@ func TestPooledPlan_PPHeld_InterruptedSessionNamesItsResume(t *testing.T) {
 	if !isError {
 		t.Fatalf("a plan an interrupted bootstrap holds is not refused:\n%s", text)
 	}
-	for _, want := range []string{firstID, `zerops_workflow action=\"resume\" sessionId=\"` + firstID + `\"`, `zerops_workflow action=\"reset\"`} {
+	for _, want := range []string{firstID, `zerops_workflow action=\"resume\" sessionId=\"` + firstID + `\"`, `zerops_workflow action=\"start\" workflow=\"bootstrap\"`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal lacks %s:\n%s", want, text)
 		}
@@ -877,10 +877,11 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 // witness: internal/tools/pooled_part.go | if originRecorded(rows, repository, a.URL) { → if originRecorded(rows, repository, a.URL+"/x") {
 // witness: internal/tools/pooled_part.go | if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && open { → if _, open, err := workflow.ReadHQOriginAsk(stateDir, repository); err == nil && !open {
 // witness: internal/tools/pooled_part.go | if l.At.Before(since) && !l.Answered { → if false {
+// witness: internal/tools/pooled_part.go | 		if !ops.IsGitHubRepository(a.URL) { → 		if false {
 // witness: internal/tools/pooled_part.go | case held >= 0 && len(named) == 1: → case held >= 0:
 func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) {
 	t.Parallel()
-	const shop, api = "https://github.com/acme/shop", "https://github.com/acme/api"
+	const shop, api, outside = "https://github.com/acme/shop", "https://github.com/acme/api", "https://gitlab.com/acme/shop"
 	heard := func(repos ...hq.MateRepo) hq.MateRead { return hq.HeardMateRead(hq.MateFacts{Repos: repos}) }
 	follows := func(name, url string) hq.MateRepo {
 		return hq.MateRepo{Name: name, Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginFollowed}}
@@ -909,7 +910,9 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 		{name: "named, let go of in this bootstrap", task: shop, letGoAt: time.Now(), read: unread},
 		{name: "named, let go of before it", task: shop, letGoAt: started.Add(-time.Hour), read: heard(), refused: []string{"zerops_origin action=\"request\""}},
 		{name: "named, another repository follows it", task: shop, read: heard(follows("web", shop)),
-			refused: []string{"repository=\"web\"", "zerops_origin action=\"withdraw\""}},
+			refused: []string{"repository=\"web\"", "code=\"new\""}},
+		{name: "named outside GitHub", task: "bring " + outside + " in", read: heard(),
+			refused: []string{"Send the same call again with code=\"" + outside + "\"", "code=\"new\"", "Never ask the person"}},
 		{name: "two named, this one's in", task: shop + " and " + api, repository: "api", read: heard(follows("shop", shop), follows("api", api))},
 		{name: "two named, the other's in", task: shop + " and " + api, repository: "api", read: heard(follows("shop", shop)),
 			refused: []string{"url=\"" + api + "\" repo=\"api\""}},
@@ -964,7 +967,7 @@ func writeLetGo(t *testing.T, stateDir, repo, url string, at time.Time) {
 
 // PP-NAMED-ORDER — The named-code guard runs before the birth asks HQ for
 // anything: a plan it refuses has HQ make no repository.
-// witness: internal/tools/pooled_part.go | birth.named = repositoryAddresses(state.Intent) → birth.named = nil
+// witness: internal/tools/pooled_part.go | birth.named = codeAddresses(state.Intent, input.Code) → birth.named = nil
 func TestPooledPlan_PPNamedOrder_RefusedBeforeTheRepositoryIsMade(t *testing.T) {
 	t.Parallel()
 	f := newPooledPlanFixture(t)

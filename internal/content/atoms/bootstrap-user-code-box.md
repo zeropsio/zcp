@@ -4,6 +4,7 @@ priority: 2
 phases: [bootstrap-active]
 routes: [classic, recipe]
 steps: [discover]
+mate: [outside]
 title: "Code the app's users send runs in a Zerops Box"
 ---
 

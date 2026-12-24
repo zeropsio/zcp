@@ -154,7 +154,7 @@ type RuntimeTarget struct {
 	DevHostname   string        `json:"devHostname"`
 	Type          string        `json:"type"`
 	IsExisting    bool          `json:"isExisting,omitempty"`
-	BootstrapMode topology.Mode `json:"bootstrapMode"`           // required: standard, dev, or simple
+	BootstrapMode topology.Mode `json:"bootstrapMode,omitempty"` // required: standard, dev, or simple
 	ExplicitStage string        `json:"stageHostname,omitempty"` // explicit stage hostname for standard mode
 	// StageType is the stage half's runtime type when it differs from Type
 	// (cross-type pair, e.g. dev nodejs → stage static). Empty means the
@@ -352,8 +352,8 @@ func (r RuntimeTarget) StageHostnames() []string {
 type Dependency struct {
 	Hostname   string `json:"hostname"`
 	Type       string `json:"type"`
-	Mode       string `json:"mode,omitempty"` // NON_HA (or SINGLE) or HA, defaults to NON_HA for managed services that take a mode
-	Resolution string `json:"resolution"`     // CREATE, EXISTS, SHARED
+	Mode       string `json:"mode,omitempty"`       // NON_HA (or SINGLE) or HA, defaults to NON_HA for managed services that take a mode
+	Resolution string `json:"resolution,omitempty"` // CREATE, EXISTS, SHARED
 }
 
 // ServicePlan is the structured plan submitted during the bootstrap "plan" step.

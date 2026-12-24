@@ -55,6 +55,16 @@ func idleGoldenScenarios() []goldenScenario {
 			},
 		},
 		{
+			id:          "idle/empty-mate",
+			description: "Fresh Mate, no part of the app yet: the one call that starts it.",
+			envelope: StateEnvelope{
+				Phase:        PhaseIdle,
+				Environment:  EnvContainer,
+				Mate:         true,
+				IdleScenario: IdleEmpty,
+			},
+		},
+		{
 			id:          "idle/bootstrapped-with-managed",
 			description: "Idle project with one runtime + one managed dep, both bootstrapped and deployed.",
 			envelope: StateEnvelope{
@@ -186,19 +196,6 @@ func bootstrapGoldenScenarios() []goldenScenario {
 			envelope: StateEnvelope{
 				Phase:       PhaseBootstrapActive,
 				Environment: EnvContainer,
-				Bootstrap: &BootstrapSessionSummary{
-					Route: BootstrapRouteClassic,
-					Step:  StepDiscover,
-				},
-			},
-		},
-		{
-			id:          "bootstrap/classic/discover-mate",
-			description: "Classic route, discover step on a Mate — the first part of a new app.",
-			envelope: StateEnvelope{
-				Phase:       PhaseBootstrapActive,
-				Environment: EnvContainer,
-				Mate:        true,
 				Bootstrap: &BootstrapSessionSummary{
 					Route: BootstrapRouteClassic,
 					Step:  StepDiscover,

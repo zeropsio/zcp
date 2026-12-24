@@ -416,8 +416,10 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 	}
 	tier, err := workflow.ParseMateTier(read.ImportYAML, hqc.Address(), src.appID, recorded...)
 	if err != nil {
-		return standupSource{}, stop(platform.ErrInvalidImportYml, nil,
+		s := stop(platform.ErrInvalidImportYml, nil,
 			fmt.Sprintf("%s@%s:%s cannot be stood up: %v.", src.groupRepo, hqBase, path, err))
+		s.suggestion = fmt.Sprintf("Nothing was touched. Correct %s on a change of your own: zerops_workflow action=\"group-recipe\" branch=\"<a branch of yours>\" title=\"<what it does>\" opens it, push your edit to that branch, and run zerops_standup again once it merged.", path)
+		return standupSource{}, s
 	}
 	src.tier, src.tierYAML = tier, read.ImportYAML
 	return src, nil

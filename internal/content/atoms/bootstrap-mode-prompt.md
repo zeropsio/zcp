@@ -4,6 +4,7 @@ priority: 3
 phases: [bootstrap-active]
 routes: [classic]
 steps: [discover]
+mate: [outside]
 title: "Confirm mode — dev / standard / simple per service (classic route)"
 references-fields: [workflow.ServiceSnapshot.Mode, workflow.ServiceSnapshot.Stages]
 ---

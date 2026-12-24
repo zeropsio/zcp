@@ -4,6 +4,7 @@ priority: 2
 phases: [bootstrap-active]
 routes: [classic]
 steps: [discover]
+mate: [outside]
 title: "Classic bootstrap — dynamic runtime plan"
 ---
 

@@ -87,7 +87,7 @@ func TestBootstrapDiscover_BGMateClassic_NoRecipeRouteInAMate(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/bootstrap_guide_assembly.go | Mate:        b.inMate, → Mate:        false,
+// witness: internal/workflow/bootstrap_guide_assembly.go | step == StepDiscover && b.inMate && → step == StepDiscover &&
 func TestBootstrapStart_BGContainers_OnlyAMatesPlanIsForTwoContainers(t *testing.T) {
 	t.Parallel()
 	const said = "Every part runs in two or more containers"

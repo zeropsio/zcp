@@ -413,7 +413,7 @@ func TestParseMateTier_Refusals(t *testing.T) {
 			name:    "services, but no pair",
 			yaml:    "services:\n  - hostname: db\n    type: postgresql@17\n  - hostname: mailpit\n    type: alpine@3.20\n    buildFromGit: https://github.com/zeropsio/recipe-mailpit\n",
 			wantErr: ErrMateTierNoPairs,
-			want:    "db",
+			want:    "db (managed), mailpit (platform-build, built from https://github.com/zeropsio/recipe-mailpit); the application's own repositories are " + tierHQ + "/git/<organisation>/" + tierApp + "/<repository>.git",
 		},
 	}
 	for _, tt := range tests {

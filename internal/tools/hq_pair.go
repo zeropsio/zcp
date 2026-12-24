@@ -56,6 +56,38 @@ func matePooledPart(rt workflow.RuntimeTarget) (pool, stage, part string, ok boo
 	return "", "", "", false
 }
 
+// completedMatePlan is a Mate's plan with what has one answer filled in: a
+// part's pool stands beside its stage in standard mode, and a service of the
+// plan is created, or shared once an earlier part of it names it. What the
+// plan says itself stays.
+func completedMatePlan(plan []workflow.BootstrapTarget) []workflow.BootstrapTarget {
+	plan = slices.Clone(plan)
+	planned := map[string]bool{}
+	for i := range plan {
+		rt := &plan[i].Runtime
+		if stage, _, found := workflow.StageOfPool(rt.DevHostname); found {
+			if rt.BootstrapMode == "" {
+				rt.BootstrapMode = topology.PlanModeStandard
+			}
+			if len(rt.StageHostnames()) == 0 {
+				rt.ExplicitStage = stage
+			}
+		}
+		plan[i].Dependencies = slices.Clone(plan[i].Dependencies)
+		for j := range plan[i].Dependencies {
+			dep := &plan[i].Dependencies[j]
+			if dep.Resolution == "" {
+				dep.Resolution = "CREATE"
+				if planned[dep.Hostname] {
+					dep.Resolution = "SHARED"
+				}
+			}
+			planned[dep.Hostname] = true
+		}
+	}
+	return plan
+}
+
 // matePooledPlanError refuses a Mate's classic plan whose runtime is not a
 // part's dev pool beside its one stage, before anything is recorded: the
 // error names the pooled plan for that target. mate is
@@ -85,29 +117,6 @@ func matePooledPlanError(plan []workflow.BootstrapTarget, mate bool) *platform.P
 // matePooledPlanKeeps is what the pooled rule leaves as it is, said wherever
 // the rule is.
 const matePooledPlanKeeps = "A dev service with its stage this project already has keeps working untouched; nothing moves it."
-
-// matePooledPlanNote is the pooled rule a Mate's classic discover step states
-// before any plan is submitted (matePooledPlanError refuses the plans it
-// rules out).
-const matePooledPlanNote = "**This Mate keeps its code in HQ and creates each part of the app as a dev pool beside its stage.** " +
-	"Plan each runtime as `devHostname=\"<part>pool\"`, `stageHostname=\"<part>stage\"`, its type and `bootstrapMode=\"standard\"` (apppool → appstage), " +
-	"and name the HQ repository all parts share with `repository` (one part defaults to its name). " +
-	"Completing discover with that plan creates the repository, its first commit, the pools and the stages and builds them — it takes minutes and reports progress; " +
-	"on a repository whose `main` already holds code without the parts' dev pool setups, it writes them on this conversation's Draft — the branch of the lease it holds, or with no lease the Mate's default change, whose branch its answer names to acquire — together with the parts' entries in the recipe repository, and creates each new part's pool alone, built from the Draft's branch: its stage comes when the Draft merges; " +
-	"the same plan again continues where it stopped, and once discover is complete it answers where the bootstrap is; after zcp restarted, its answer names the interrupted bootstrap to resume. A plan with a dev service or another pairing is refused. " + matePooledPlanKeeps
-
-// appendMatePooledPlanNote adds matePooledPlanNote to the discover step's
-// guide of a Mate's classic route — a session records no route for classic —
-// and nothing outside a Mate, on another route or past discover.
-func appendMatePooledPlanNote(resp *workflow.BootstrapResponse, engine *workflow.Engine, mate bool) {
-	if !mate || resp == nil || resp.Current == nil || resp.Current.Name != workflow.StepDiscover {
-		return
-	}
-	if route := bootstrapSessionRoute(engine); route != "" && route != workflow.BootstrapRouteClassic {
-		return
-	}
-	resp.Current.DetailedGuide = strings.TrimSpace(resp.Current.DetailedGuide + "\n\n" + matePooledPlanNote)
-}
 
 // hqLaunchProductionRefusal refuses the whole launch-production workflow in a
 // Mate, linked to its HQ or not yet: launch-production creates and

@@ -98,7 +98,7 @@ func TestOriginRequest_ORAskEnds_AnAnsweredAskEnds(t *testing.T) {
 func TestOriginRequest_ORHead_TheFollowedDefaultBranchIsFetchedByHead(t *testing.T) {
 	for _, url := range []string{"https://github.com/acme/app", "https://gitlab.com/acme/app"} {
 		t.Run(url, func(t *testing.T) {
-			srv, _ := originHQ(t, `[]`)
+			srv, _, _ := originHQIn(t, originPairState(t), `[{"name":"appdev"}]`)
 			answer, _ := originAnswerTo(t, srv, url)
 			if !strings.Contains(answer.NextActions, "`zcp git appdev fetch upstream HEAD && zcp git appdev merge FETCH_HEAD`") {
 				t.Errorf("new work is not fetched by HEAD: %s", answer.NextActions)

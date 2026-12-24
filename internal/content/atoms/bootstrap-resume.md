@@ -3,6 +3,7 @@ id: bootstrap-resume
 priority: 1
 phases: [idle]
 idleScenarios: [incomplete]
+mate: [outside]
 title: "Resume interrupted bootstrap"
 references-fields: [workflow.StateEnvelope.IdleScenario, workflow.ServiceSnapshot.Resumable, workflow.BootstrapRouteOption.ResumeSession, workflow.BootstrapRouteOption.ResumeServices, ops.ServiceInfo.AdoptionState]
 ---

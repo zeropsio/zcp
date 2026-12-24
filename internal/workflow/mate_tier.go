@@ -292,9 +292,13 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 	if len(tier.Pairs) == 0 {
 		held := make([]string, 0, len(tier.Skipped))
 		for _, s := range tier.Skipped {
-			held = append(held, s.Hostname+" ("+string(s.Reason)+")")
+			row := s.Hostname + " (" + string(s.Reason)
+			if s.Source != "" {
+				row += ", built from " + s.Source
+			}
+			held = append(held, row+")")
 		}
-		return tier, fmt.Errorf("%w; it holds %s", ErrMateTierNoPairs, strings.Join(held, ", "))
+		return tier, fmt.Errorf("%w; it holds %s; the application's own repositories are %s/git/<organisation>/%s/<repository>.git", ErrMateTierNoPairs, strings.Join(held, ", "), strings.TrimSuffix(address, "/"), appID)
 	}
 	tier.ProjectEnvs = vaultAndLegacyEnvs(doc.Project.Vault, doc.Project.EnvVariables)
 	return tier, nil

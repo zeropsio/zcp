@@ -167,9 +167,8 @@ func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 }
 
 // NP-NO-LEASE — A conversation holding no lease gets the Mate's default
-// change in the repository: the setups go on the branch HQ names for it,
-// and the plan's answer names that branch for the acquire.
-// witness: internal/tools/pooled_part.go | branch = draft.branch → branch = "<your branch>"
+// change in the repository: the setups go on the branch HQ names for it.
+// witness: internal/tools/pooled_draft.go | byDefault: leased == ""} → byDefault: false}
 func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false)
@@ -184,10 +183,6 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 	}
 	if !strings.Contains(lab.fileAt("app", "refs/heads/"+d.branch, "zerops.yaml"), "setup: sitepool") {
 		t.Errorf("the default change's branch %s lacks the pool's setup", d.branch)
-	}
-	line := pooledPlanStoodLine(mate.HeadlineReady, nil, lab.parts, d)
-	if want := `branch="` + d.branch + `"`; !strings.Contains(line, want) {
-		t.Errorf("the answer does not name %s for the acquire:\n%s", want, line)
 	}
 }
 
@@ -1174,7 +1169,7 @@ func TestPlanNewPart_NPOnHead_TheSetupsMoveTheDraftsBranchForward(t *testing.T) 
 func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T) {
 	t.Parallel()
 	d := &planDraft{repository: "app", branch: "add-site", number: 3, setups: "1111111111111111111111111111111111111111"}
-	line := pooledPlanStoodLine(mate.HeadlineReady, nil, pooledPartsFromPlan(pooledParts("site")), d)
+	line := pooledPlanStoodLine(mate.HeadlineReady, nil, d)
 	for _, want := range []string{`change #3 on branch "add-site"`, "never hand them a file in this container or a command to run"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the plan's answer lacks %q:\n%s", want, line)

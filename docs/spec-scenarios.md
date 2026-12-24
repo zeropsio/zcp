@@ -109,7 +109,7 @@ User's first action in any session is always `zerops_workflow action=status`. Th
 
 ## 2. Phase: `bootstrap-active`
 
-Entered via `zerops_workflow action=start workflow=bootstrap`. Entry is a two-call discovery+commit flow: the first call (no `route` argument) returns a `routeOptions[]` list ranked `resume` > `adopt` > `recipe` (top matches above `MinRecipeConfidence`) > `classic`. The second call supplies `route=<chosen>` and opens a session. Bootstrap is infrastructure-only; it writes ServiceMeta + zerops.yaml scaffolding for verification but no application code and no first deploy.
+Entered via `zerops_workflow action=start workflow=bootstrap`. Entry is a two-call discovery+commit flow: the first call (no `route` argument) returns a `routeOptions[]` list ranked `resume` > `adopt` > `recipe` (top matches above `MinRecipeConfidence`) > `classic`. The second call supplies `route=<chosen>` and opens a session. In a Mate new parts take one call with their plan instead (spec-mate.md §2.8b B-9), and its guide is one atom, `bootstrap-start-mate`. Bootstrap is infrastructure-only; it writes ServiceMeta + zerops.yaml scaffolding for verification but no application code and no first deploy.
 
 Bootstrap runs three steps: `discover`, `provision`, `close`. `discover` and `provision` are mandatory; `close` is always reachable. Bootstrap is infrastructure-only — application code scaffolding and first deploy are owned by the develop workflow's first-deploy branch (`deployStates=[never-deployed]`).
 

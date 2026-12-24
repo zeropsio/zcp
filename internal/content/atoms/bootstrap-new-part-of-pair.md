@@ -6,6 +6,7 @@ routes: [classic]
 steps: [discover]
 modes: [standard]
 parts: [single]
+mate: [outside]
 title: "A new part of this repo is a stage of the pair, not a new service"
 ---
 
