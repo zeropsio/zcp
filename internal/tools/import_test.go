@@ -383,6 +383,21 @@ func TestImportTool_IMGitBuild_RefusesAGitBuildIntoAMate(t *testing.T) {
 	}
 }
 
+// TestImportTool_IMDocFirst_AForbiddenDocumentIsRefusedBeforeTheWorkflow: a git
+// build into a Mate is refused for what it is with no workflow open.
+// witness: internal/tools/import.go | if blocked := refuseGitBuildInAMate(rt, input); blocked != nil { → if blocked := refuseGitBuildInAMate(rt, input); blocked != nil && engine.HasActiveSession() {
+func TestImportTool_IMDocFirst_AForbiddenDocumentIsRefusedBeforeTheWorkflow(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	registerImport(srv, platform.NewMock(), "proj-1", workflow.NewEngine(stateDir, workflow.EnvLocal, nil), stateDir, nil, runtime.Info{MateEnabled: true}, nil)
+
+	result := callTool(t, srv, "zerops_import", map[string]any{"content": "services:\n  - hostname: lint\n    type: nodejs@22\n    buildFromGit: https://github.com/acme/lint\n"})
+	if text := getTextContent(t, result); !result.IsError || !strings.Contains(text, "straight from git") || strings.Contains(text, "WORKFLOW_REQUIRED") {
+		t.Errorf("want the document's own refusal, got: %s", text)
+	}
+}
+
 // mailpitImportYAML is the bundled mailpit recipe's import document, as an
 // agent following internal/knowledge/recipes/mailpit.md imports it.
 func mailpitImportYAML(t *testing.T) string {

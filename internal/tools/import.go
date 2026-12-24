@@ -129,9 +129,6 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 			DestructiveHint: boolPtr(true),
 		},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input ImportInput) (*mcp.CallToolResult, any, error) {
-		if blocked := requireWorkflowContext(engine, stateDir, recipeProbe); blocked != nil {
-			return blocked, nil, nil
-		}
 		// The document is read once: every check below and the import
 		// itself read the same bytes, so a file replaced between them
 		// changes none of them.
@@ -150,6 +147,11 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 			return blocked, nil, nil
 		}
 		if blocked := refuseBoxOutsideItsRegion(ctx, client, projectID, input); blocked != nil {
+			return blocked, nil, nil
+		}
+		// After the refusals above: a document no workflow can import is not
+		// worth starting one for.
+		if blocked := requireWorkflowContext(engine, stateDir, recipeProbe); blocked != nil {
 			return blocked, nil, nil
 		}
 		overridden, err := ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.Override.Bool())

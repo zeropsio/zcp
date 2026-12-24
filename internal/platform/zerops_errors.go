@@ -32,7 +32,7 @@ func mapSDKError(err error, entityType string) error {
 		return withCause(NewPlatformError(ErrNetworkError, err.Error(), "Check API host DNS"), err)
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return withCause(NewPlatformError(ErrAPITimeout, "API request timed out", "Retry the operation"), err)
+		return withCause(NewPlatformError(ErrAPITimeout, "the Zerops API did not answer in time", "Retry the operation"), err)
 	}
 	if errors.Is(err, context.Canceled) {
 		return withCause(NewPlatformError(ErrAPIError, "request canceled", ""), err)
