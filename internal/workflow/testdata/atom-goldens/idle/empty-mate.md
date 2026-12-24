@@ -25,7 +25,10 @@ types or its names. The same call sent again goes on where it stopped.
   task, all in one `repository`; another repository is a start of its own. A
   service the project has: `"resolution": "EXISTS"`.
 - **`code`**: `"new"` when you write it; the repository's https address when the
-  person named one the code comes from.
+  person named one the code comes from; the path of the git bundle, or of the zip
+  with its `.git`, when they attached one: its history becomes the app's. Files
+  without a history are `"new"`. Never put a person's code at a public link or
+  in a public repository to bring it in.
 - **Type**: `ubuntu/<runtime>@<version>`. Plain pages take `ubuntu/static@1.0`;
   pages a build makes take `ubuntu/nodejs@24` with `"stageType": "ubuntu/static@1.0"`;
   PHP takes `ubuntu/php-nginx@<version>`. A version Zerops lacks is refused with
